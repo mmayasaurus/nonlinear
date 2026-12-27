@@ -72,7 +72,7 @@ The server's log has a line with what was found and the name of the copy, also a
 - There is something that only the core can judge, such as a link in the place of the database, or an empty database beside a log: the core says what is wrong. A first start that was cut off while it made the database looks like that too. So a new one may begin there, but only without a note, and if nothing else is left.
 - There is no database, and no note, and nothing in the folder that Nonlinear only makes once it has one: a new Nonlinear begins.
 - The folder is on a disk that isn't there, or it is a link that leads nowhere: never a new one, with or without a note.
-- There is no database, but attached files, backups, copies from before a start, or `server.json`: never a new one, with or without a note.
+- There is no database, but anything that Nonlinear only makes once it has one: attached files and the copies of them for other programs, backups, copies from before a start or an upgrade, the keys, or `server.json`. Never a new one then, with or without a note. It would write its own keys over those of the agents. A copy from before an upgrade is a whole database, so the page names it if there is nothing newer.
 - There is no database, and a note: never a new one by itself.
 
 **Beginning anew** is a small line at the end of the page, and only where nothing is left of the old one, and no file stands in the place of its database. After it the Mac asks once more, and Escape is a no. If the database is back by then, that one is opened. Otherwise the page says to move everything out first and to keep it: a new Nonlinear would thin out the old one's backups with its own.

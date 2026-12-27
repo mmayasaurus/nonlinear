@@ -252,10 +252,19 @@ fn by_hand(remains: &Remains) -> Option<String> {
             name.to_string_lossy()
         ));
     }
-    remains.has_a_copy.then(|| {
-        "copy every file whose name begins with nonlinear.db from the newest folder in \
-         “before-start” into Nonlinear’s folder."
-            .into()
+    if remains.has_a_copy {
+        return Some(
+            "copy every file whose name begins with nonlinear.db from the newest folder in \
+             “before-start” into Nonlinear’s folder."
+                .into(),
+        );
+    }
+    remains.before_upgrade.as_ref().map(|name| {
+        format!(
+            "you can go back to “{name}” in Nonlinear’s folder. It has your issues as they were \
+             before Nonlinear was updated. Duplicate it in the Finder, and give the duplicate the \
+             name nonlinear.db."
+        )
     })
 }
 

@@ -12,15 +12,15 @@ use nonlinear_core::{
     Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, What, key_hash, new_key,
     same_hash,
 };
-use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
+use nonlinear_wire::{CREW_FILE, CopyKind, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile};
 
 use crate::auth::Caller;
 use crate::log::Log;
 use crate::window::{STARTS, Window};
 
-pub(crate) const OWNER: &str = "owner.key";
-const READ: &str = "read.key";
-const CREW: &str = "keys.json";
+pub(crate) const OWNER: &str = OWNER_FILE;
+const READ: &str = READ_FILE;
+const CREW: &str = CREW_FILE;
 pub(crate) const SERVER: &str = SERVER_FILE;
 
 /// How many letters and digits at random the name of an unfinished file ends with.

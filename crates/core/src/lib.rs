@@ -92,7 +92,7 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;
-pub use remains::{Remains, what_remains};
+pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};

@@ -134,7 +134,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
 - The app never begins with an empty database by itself where there was another. `src/start.rs`
   decides that before anything is opened, and `src/note.rs` keeps the note that there was one.
   The design of the safe start says how. If a data folder gets something new that Nonlinear only
-  makes once it has a database, add it to `what_remains` in the core.
+  makes once it has a database, add it to the list in `crates/core/src/remains.rs`.
+  `crates/server/tests/left.rs` starts a real one and fails until that is done.
 - What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
   refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
   no command. Once the app can put a backup back, change `by_hand` there too.

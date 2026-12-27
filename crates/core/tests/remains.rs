@@ -79,11 +79,32 @@ fn what_a_first_start_leaves_is_nothing() {
     fs::write(folder.join(".DS_Store"), "of the Mac").unwrap();
     // Somebody's own, in a folder that Nonlinear was never in.
     fs::write(folder.join("notes.txt"), "mine").unwrap();
-    for made in ["files", "backups", "before-start"] {
+    for made in ["files", "backups", "before-start", "copies"] {
         fs::create_dir(folder.join(made)).unwrap();
         fs::write(folder.join(made).join(".DS_Store"), "of the Mac").unwrap();
     }
     assert_eq!(what_remains(&folder), Remains::default());
+}
+
+/// The one from the newest version is the one to go back to, and of two from the same version the
+/// later one.
+#[test]
+fn it_knows_the_newest_copy_from_before_an_upgrade() {
+    let folder = TempDir::new().unwrap();
+    let newest = |made: &[&str]| {
+        for name in made {
+            fs::write(folder.path().join(name), "x").unwrap();
+        }
+        what_remains(folder.path()).before_upgrade
+    };
+    assert_eq!(newest(&[]), None);
+    let first = newest(&["before-upgrade-2.db", "before-upgrade-1-3.db"]);
+    assert_eq!(first.as_deref(), Some("before-upgrade-2.db"));
+    let more = ["before-upgrade-10.db", "before-upgrade-10-2.db"];
+    assert_eq!(newest(&more).as_deref(), Some("before-upgrade-10-2.db"));
+    // Somebody's own, with a name that is only like it.
+    let own = ["before-upgrade-11 copy.db", "before-upgrade-x.db"];
+    assert_eq!(newest(&own).as_deref(), Some("before-upgrade-10-2.db"));
 }
 
 /// Each of these is made only once there is a database.
@@ -100,6 +121,18 @@ fn whatever_nonlinear_left_is_something() {
     };
     let a_file: &dyn Fn(&Path) = &|path| fs::write(path, "x").unwrap();
     left("server.json", a_file);
+    // The keys of the agents, of the owner and of whoever only reads. A new one would write its own
+    // in their place.
+    for keys in ["keys.json", "owner.key", "read.key"] {
+        left(keys, a_file);
+    }
+    // For other programs, and there may be something in it that somebody changed.
+    left("copies/ab/letter.txt", a_file);
+    // A whole database, from before an upgrade, and one that was cut off while it was made.
+    let there = left("before-upgrade-1.db", a_file);
+    assert_eq!(there.before_upgrade.as_deref(), Some("before-upgrade-1.db"));
+    let there = left("before-upgrade.partial", a_file);
+    assert_eq!(there.before_upgrade, None);
     // Not counted, because it isn't a backup, and still a sign of one.
     let there = left("backups/something", a_file);
     assert_eq!((there.backups, there.newest_backup), (0, None));

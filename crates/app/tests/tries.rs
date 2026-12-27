@@ -2216,6 +2216,47 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
     }
 }
 
+/// The keys say that there was a Nonlinear, also if all the rest is gone, and the note too. A new
+/// one would write its own over those of the agents.
+#[test]
+fn the_keys_of_an_old_one_keep_a_new_one_from_beginning() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    let (data, away) = (mac.data(), mac.dir.path().join("away"));
+    fs::rename(&data, &away).unwrap();
+    fs::create_dir(&data).unwrap();
+    let keys = data.join("keys.json");
+    fs::write(&keys, "the keys of somebody's agents").unwrap();
+    for has_a_note in [true, false] {
+        if !has_a_note {
+            let settings = mac.dir.path().join("home/Library/Application Support");
+            let mut notes = files_in(&settings);
+            notes.retain(|file| file.ends_with("had-a-database.txt"));
+            assert_eq!(notes.len(), 1, "{notes:?}");
+            fs::remove_file(&notes[0]).unwrap();
+        }
+        let mut app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        assert!(
+            shown.contains("the database with your issues is missing"),
+            "{shown}"
+        );
+        assert!(!shown.contains("Begin with an empty"), "{shown}");
+        app.click(&problem, "try again");
+        app.next_problem(&problem);
+        assert!(!data.join("nonlinear.db").exists());
+        let left = fs::read_to_string(&keys).unwrap();
+        assert_eq!(left, "the keys of somebody's agents");
+        assert!(app.shut_down());
+        assert!(app.ended().success());
+    }
+}
+
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
 /// asks. Only a click on the second button there is a yes.
 #[test]

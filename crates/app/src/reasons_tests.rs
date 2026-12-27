@@ -416,6 +416,23 @@ fn whoever_has_no_database_is_sent_to_what_there_is() {
     let all = page(&only_a_copy);
     assert!(!all.contains("READ ME") && !all.contains("backup"), "{all}");
     assert!(all.contains("newest folder in “before-start”"), "{all}");
+    // A whole database, and older than any backup. So it is named only if there is none.
+    let before_upgrade = Some("before-upgrade-3-2.db".to_owned());
+    let mut also = with_backup.clone();
+    also.before_upgrade = before_upgrade.clone();
+    assert!(!page(&also).contains("before-upgrade"));
+    let only_from_an_upgrade = Remains {
+        before_upgrade,
+        ..Remains::default()
+    };
+    let all = page(&only_from_an_upgrade);
+    for word in [
+        "“before-upgrade-3-2.db”",
+        "before Nonlinear was updated",
+        "nonlinear.db",
+    ] {
+        assert!(all.contains(word), "{word}: {all}");
+    }
     let all = page(&Remains::default());
     assert!(all.contains("Keep every file in its folder"), "{all}");
     assert!(

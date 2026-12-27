@@ -30,7 +30,7 @@ use crate::kinds::{START, opens_as};
 use crate::refusal::Refusal;
 
 /// Where they are in the data folder.
-const FOLDER: &str = "copies";
+const FOLDER: &str = nonlinear_core::FOR_OTHERS;
 /// What stands before the name of a copy's folder until the copy is whole. The Finder
 /// doesn't show such a folder, and nobody would call one of their own like that.
 const UNFINISHED: &str = ".unfinished-";
