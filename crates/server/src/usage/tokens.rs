@@ -182,8 +182,13 @@ impl<'a> Look<'a> {
     fn at_all(&mut self) -> Result<bool, CoreError> {
         let mut there = There::default();
         let folders = self.source.folders();
-        // If there is none at all, it may be on a disk that isn't connected.
         self.settles = folders.iter().any(|folder| folder.is_dir());
+        // A link that leads nowhere, or nothing where something was before: that can be on a disk
+        // that isn't connected.
+        let leads_nowhere = |path: &PathBuf| path.is_symlink() && !path.exists();
+        let is_away = leads_nowhere(&self.source.home)
+            || folders.iter().any(leads_nowhere)
+            || (!self.settles && !self.known.is_empty());
         for folder in folders {
             there.look_into(self.source, &folder, 0);
         }
@@ -221,6 +226,11 @@ impl<'a> Look<'a> {
         // Whoever wants it to stop waits for this much. Otherwise a look that is always stopped
         // here would never get to the next program.
         self.save()?;
+        if is_away {
+            // What is known of its files stays, for when it comes back.
+            (self.store).tokens_are_away(self.source.program, &self.folder)?;
+            return Ok(true);
+        }
         self.store.tokens_are_read(
             self.source.program,
             &self.folder,

@@ -194,7 +194,8 @@ END;
 CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
   read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
   sure_from TEXT,                                             -- from this day on a day without a number had nothing
-  settled INTEGER) STRICT;                                    -- every answer from before then is counted already
+  settled INTEGER,                                            -- every answer from before then is counted already
+  is_away INTEGER NOT NULL DEFAULT 0) STRICT;                 -- it wasn't there the last time, or a part of it, and may come back
 -- How far each file was read, and what the lines after that go by. file: a hash of its place in there.
 CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, file TEXT NOT NULL,
   read_to INTEGER NOT NULL, tail INTEGER NOT NULL,            -- tail: a hash of the last bytes before that

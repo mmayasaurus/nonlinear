@@ -23,6 +23,7 @@ since: string | null,
  */
 not_understood: number, 
 /**
- * So many of its files couldn't be read, and aren't counted either.
+ * So many of its files and folders couldn't be read, and aren't counted either. A folder on
+ * a disk that isn't connected is one of them.
  */
 not_read: number, };

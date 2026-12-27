@@ -151,20 +151,21 @@ fn by_day(
     for row in rows {
         *sums.entry(&row.day).or_default() += row.tokens();
     }
-    let sure = "SELECT max(sure_from), min(read_at) FROM token_folders
+    let sure = "SELECT max(sure_from), min(read_at), max(is_away) FROM token_folders
                 HAVING count(*) > 0 AND count(sure_from) = count(*)";
-    let sure: Option<(String, Ms)> = conn
-        .query_row(sure, [], |r| Ok((r.get(0)?, r.get(1)?)))
+    let sure: Option<(String, Ms, bool)> = conn
+        .query_row(sure, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
     let today = span.day_of(span.now).map(|day| day.to_string());
     let known = |day: &String| {
-        let Some((from, read_at)) = &sure else {
+        let Some((from, read_at, is_away)) = &sure else {
             return false;
         };
         let read_on = span.day_of(*read_at).map(|day| day.to_string());
         // On the day of the last look something can have come after it.
         let before = read_on.as_ref().is_some_and(|read_on| day < read_on);
-        day >= from && (before || (read_on == today && Some(day) == today.as_ref()))
+        let is_today = read_on == today && Some(day) == today.as_ref();
+        day >= from && (before || (is_today && !is_away))
     };
     let gaps: HashSet<String> = conn
         .prepare("SELECT day FROM token_gaps")?
@@ -213,7 +214,8 @@ fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, Cor
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),
                  (SELECT coalesce(sum(not_read), 0) FROM token_files
-                  JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)";
+                  JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)
+                 + (SELECT count(*) FROM token_folders WHERE program = ?1 AND is_away)";
         let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
         let (not_understood, not_read) = conn.query_row(sql, [program.word()], missing)?;
         Ok(ProgramTokens {
@@ -295,8 +297,9 @@ fn by_issue(
     Ok((listed, others))
 }
 
-/// Whether some folder hasn't been read through yet, not even once.
+/// Whether some folder hasn't been read through yet, not even once. One that isn't there isn't
+/// being read.
 fn is_reading(conn: &Connection) -> Result<bool, CoreError> {
-    let sql = "SELECT count(read_at) < max(count(*), 1) FROM token_folders";
+    let sql = "SELECT count(*) = 0 OR sum(read_at IS NULL AND NOT is_away) > 0 FROM token_folders";
     Ok(is_counting(conn)? && conn.query_row(sql, [], |r| r.get::<_, bool>(0))?)
 }

@@ -105,7 +105,8 @@ pub struct ProgramTokens {
     /// So many lines of its files had a form that Nonlinear doesn't know. They aren't
     /// counted, so its numbers can be too low.
     pub not_understood: i64,
-    /// So many of its files couldn't be read, and aren't counted either.
+    /// So many of its files and folders couldn't be read, and aren't counted either. A folder on
+    /// a disk that isn't connected is one of them.
     pub not_read: i64,
 }
 

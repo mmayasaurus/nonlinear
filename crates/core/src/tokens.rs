@@ -270,13 +270,27 @@ impl Store {
                 false => settled,
             };
             tx.conn.execute(
-                "UPDATE token_folders SET read_at = ?1, sure_from = ?2, settled = ?3 WHERE id = ?4",
+                "UPDATE token_folders SET read_at = ?1, sure_from = ?2, settled = ?3, is_away = 0
+                 WHERE id = ?4",
                 params![began, sure_from, settled, folder],
             )?;
             tx.conn.execute(
                 "DELETE FROM token_answers WHERE folder_id = ?1 AND at < ?2",
                 params![folder, settled],
             )?;
+            Ok(())
+        })
+    }
+
+    /// Notes that a folder isn't there, or a part of it, and may come back: it is on a disk that
+    /// isn't connected. Nobody knows of any day since it was read the last time. What was counted
+    /// stays, and how far its files were read.
+    pub fn tokens_are_away(&self, program: AiProgram, folder: &str) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            wanted(tx.conn)?;
+            let (folder, _) = folder_of(tx, program, folder)?;
+            let sql = "UPDATE token_folders SET is_away = 1 WHERE id = ?1";
+            tx.conn.execute(sql, [folder])?;
             Ok(())
         })
     }

@@ -1468,6 +1468,87 @@ fn a_folder_that_comes_later_brings_its_old_work_along() {
     );
 }
 
+/// What the look says when the folder isn't there: today and yesterday, how many weren't read,
+/// and whether old files are still being read.
+fn away(w: &World) -> (Option<i64>, Option<i64>, i64, bool) {
+    assert!(w.look().is_done);
+    let tokens = w.tokens();
+    let last = tokens.days.len() - 1;
+    let yesterday = last.checked_sub(1).and_then(|day| tokens.days[day].tokens);
+    let not_read = tokens.programs[0].not_read;
+    (
+        tokens.days[last].tokens,
+        yesterday,
+        not_read,
+        tokens.is_reading,
+    )
+}
+
+#[test]
+fn while_a_folder_that_was_read_is_away_nobody_knows_its_days() {
+    let w = World::new();
+    write(
+        &w.claude("one.jsonl"),
+        &[w.answer(RUN, "msg_1", [100, 0, 0, 0])],
+    );
+    w.look();
+    w.b.clock.advance(DAY);
+    assert_eq!(away(&w), (Some(0), Some(100), 0, false));
+    let (there, gone) = (w.home.path().join(".claude"), w.home.path().join("gone"));
+    fs::rename(&there, &gone).unwrap();
+    // It was looked at on this day, and since then nobody knows.
+    assert_eq!(away(&w), (None, Some(100), 1, false));
+    w.b.clock.advance(DAY);
+    assert_eq!(away(&w), (None, None, 1, false));
+    // Everything that was done meanwhile counts once it is back.
+    fs::rename(&gone, &there).unwrap();
+    write(
+        &w.claude("two.jsonl"),
+        &[w.answer(RUN, "msg_2", [7, 0, 0, 0])],
+    );
+    w.b.clock.advance(20 * DAY);
+    assert_eq!(away(&w), (Some(0), Some(0), 0, false));
+    assert_eq!((on(&w, 20), on(&w, 21)), (Some(7), Some(0)));
+    assert_eq!(w.of(AiProgram::Claude).read, 107);
+}
+
+#[test]
+fn a_folder_that_is_a_link_to_nothing_isnt_read() {
+    // The disk with all sessions isn't connected, from the beginning.
+    for link in [".claude/projects", ".claude"] {
+        let w = World::new();
+        let (link, disk) = (w.home.path().join(link), w.home.path().join("disk"));
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&disk, &link).unwrap();
+        assert_eq!(away(&w), (None, None, 1, false), "{}", link.display());
+        fs::create_dir_all(&disk).unwrap();
+        write(
+            &w.claude("one.jsonl"),
+            &[w.answer(RUN, "msg_1", [5, 0, 0, 0])],
+        );
+        assert_eq!(away(&w), (Some(5), None, 0, false), "{}", link.display());
+    }
+
+    // One of the two folders of Codex. What is in the other one counts.
+    let w = World::new();
+    write(
+        &w.codex("one.jsonl"),
+        &[meta(T1), turn(None), w.count([9, 0, 0], [9, 0, 0])],
+    );
+    let away = w.home.path().join(".codex/archived_sessions");
+    symlink(w.home.path().join("disk"), away).unwrap();
+    w.look();
+    let tokens = w.tokens();
+    assert_eq!(
+        (tokens.programs[1].counts.read, tokens.programs[1].not_read),
+        (9, 1)
+    );
+    assert_eq!((on(&w, 0), tokens.is_reading), (Some(9), false));
+    w.b.clock.advance(DAY);
+    w.look();
+    assert_eq!(on(&w, 0), None);
+}
+
 #[test]
 fn old_work_that_comes_too_late_is_said_and_its_days_arent_nothing() {
     let w = World::new();
