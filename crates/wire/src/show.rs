@@ -1,4 +1,5 @@
-//! What was found, in words. Every piece of text that somebody wrote stands on
+//! What was found, in words, as `non` prints it and as the window copies an issue. It is
+//! here so that both say the same. Every piece of text that somebody wrote stands on
 //! lines of its own that start with `> `, titles and names of files too, so that
 //! none of it can pass for something that Nonlinear says. Only the names of crew
 //! members stand in sentences, in quotation marks: the owner gave them, and they
@@ -6,18 +7,17 @@
 
 use std::cmp::Reverse;
 
-use nonlinear_wire::{
+use crate::time::Times;
+use crate::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
     Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
 };
-
-use crate::time::Times;
 
 /// How many comments and answers `view` shows.
 const NEWEST: usize = 3;
 
 /// Knows what time it is, and who is reading.
-pub(crate) struct Show {
+pub struct Show {
     times: Times,
     /// The reader's name in the form that names are compared in.
     me: Option<String>,
@@ -33,13 +33,13 @@ fn field(label: &str, text: &str, outside: bool) -> String {
     format!("{label}:\n{}", quoted_from(text, outside))
 }
 
-pub(crate) fn counted(count: usize, what: &str) -> String {
+pub fn counted(count: usize, what: &str) -> String {
     let s = if count == 1 { "" } else { "s" };
     format!("{count} {what}{s}")
 }
 
 /// A size as a person reads it.
-pub(crate) fn size(bytes: u64) -> String {
+pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 3] = ["KB", "MB", "GB"];
     if bytes < 1024 {
         return counted(usize::try_from(bytes).unwrap_or(usize::MAX), "byte");
@@ -53,14 +53,14 @@ pub(crate) fn size(bytes: u64) -> String {
 }
 
 impl Show {
-    pub(crate) fn new(me: Option<&str>) -> Show {
+    pub fn new(me: Option<&str>) -> Show {
         Show {
             times: Times::here(),
             me: me.map(name_key),
         }
     }
 
-    pub(crate) fn at(&self, ms: i64) -> String {
+    pub fn at(&self, ms: i64) -> String {
         self.times.at(ms)
     }
 
@@ -87,7 +87,7 @@ impl Show {
 
     // ---- Several issues ----
 
-    pub(crate) fn list(&self, issues: &[IssueView]) -> String {
+    pub fn list(&self, issues: &[IssueView]) -> String {
         let one = |issue: &IssueView| {
             format!(
                 "{}\n{}",
@@ -98,7 +98,7 @@ impl Show {
         apart(issues.iter().map(one).collect())
     }
 
-    pub(crate) fn next(&self, items: &[NextItem]) -> String {
+    pub fn next(&self, items: &[NextItem]) -> String {
         let one = |(number, item): (usize, &NextItem)| {
             let issue = &item.issue;
             let why = match item.why {
@@ -128,7 +128,7 @@ impl Show {
         apart((1..).zip(items).map(one).collect())
     }
 
-    pub(crate) fn areas(&self, areas: &[(String, u32)]) -> String {
+    pub fn areas(&self, areas: &[(String, u32)]) -> String {
         let one = |(area, count): &(String, u32)| {
             let count = counted(usize::try_from(*count).unwrap_or(usize::MAX), "open issue");
             field(&format!("{count} in the area"), area, false)
@@ -192,7 +192,7 @@ impl Show {
 
     // ---- One issue ----
 
-    pub(crate) fn view(&self, issue: &IssueView) -> String {
+    pub fn view(&self, issue: &IssueView) -> String {
         let id = &issue.id;
         let mut parts = vec![self.top(issue)];
         if !issue.description.trim().is_empty() {
@@ -400,7 +400,7 @@ impl Show {
     }
 
     /// A question with everything that belongs to it, and its answer if it has one.
-    pub(crate) fn question(&self, ask: &AskView) -> String {
+    pub fn question(&self, ask: &AskView) -> String {
         let on = match &ask.issue {
             Some(issue) => format!(" on {issue}"),
             None => String::new(),
@@ -493,7 +493,7 @@ impl Show {
         part
     }
 
-    pub(crate) fn comments(&self, comments: &[CommentView]) -> String {
+    pub fn comments(&self, comments: &[CommentView]) -> String {
         apart(comments.iter().map(|c| self.comment(c)).collect())
     }
 
@@ -520,7 +520,7 @@ impl Show {
 
     // ---- Search ----
 
-    pub(crate) fn hits(&self, hits: &[Hit]) -> String {
+    pub fn hits(&self, hits: &[Hit]) -> String {
         apart(hits.iter().map(|hit| self.hit(hit)).collect())
     }
 

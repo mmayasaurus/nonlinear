@@ -3,7 +3,7 @@ use nonlinear_wire::{Me, Role};
 use super::{failed, for_a_shell, summed_up, whoami};
 use crate::args::Command;
 use crate::client::ClientError;
-use crate::show::Show;
+use nonlinear_wire::Show;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {

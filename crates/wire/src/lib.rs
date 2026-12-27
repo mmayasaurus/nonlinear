@@ -8,7 +8,9 @@ mod quote;
 mod reads;
 mod rows;
 mod server_file;
+mod show;
 mod text;
+mod time;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
@@ -35,7 +37,9 @@ pub use server_file::{
     CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer, OWNER_FILE,
     READ_FILE, SERVER_FILE, ServerFile, hex,
 };
+pub use show::{Show, counted, size};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use time::Times;
 pub use trash::{
     BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView, ShownInTrash,
     ToTrash, Trash, TrashId, TrashItem, TrashKind,

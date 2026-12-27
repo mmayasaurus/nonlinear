@@ -1,5 +1,5 @@
+use crate::{AskView, Hit, IssueView, NextItem};
 use jiff::tz::TimeZone;
-use nonlinear_wire::{AskView, Hit, IssueView, NextItem};
 use serde_json::{Value, json};
 
 use super::{Show, size};
@@ -13,7 +13,7 @@ const DAY: i64 = 24 * 60 * MINUTE;
 fn show() -> Show {
     Show {
         times: Times::new(NOW, TimeZone::UTC),
-        me: Some(nonlinear_wire::name_key("agent-a")),
+        me: Some(crate::name_key("agent-a")),
     }
 }
 
@@ -374,7 +374,7 @@ fn nobodys_text_passes_for_ours() {
 
 #[test]
 fn text_from_outside_is_announced() {
-    let outside = nonlinear_wire::OUTSIDE;
+    let outside = crate::OUTSIDE;
     let mut issue = full();
     assert!(!view_of(issue.clone()).contains(outside));
     issue["outside"] = json!(true);
@@ -494,7 +494,7 @@ fn what_could_be_done_next_says_why() {
     let marked = format!(
         "\nTST-9 is being worked on at the moment, and it changes the same files:\n{}\n> src/a.rs\n\
          > src/b.rs",
-        nonlinear_wire::OUTSIDE
+        crate::OUTSIDE
     );
     let shown = show().next(&[work]);
     assert!(shown.ends_with(&marked), "{shown}");
@@ -601,7 +601,7 @@ fn what_was_found_says_what_it_is() {
         stays_marked(&hit(json!({ field: FAKE })), field);
     }
     let outside = hit(json!({ "outside": true }));
-    assert_eq!(outside.matches(nonlinear_wire::OUTSIDE).count(), 2);
+    assert_eq!(outside.matches(crate::OUTSIDE).count(), 2);
 }
 
 #[test]

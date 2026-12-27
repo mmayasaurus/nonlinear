@@ -17,8 +17,6 @@ mod output;
 mod place;
 mod run;
 mod save;
-mod show;
-mod time;
 mod words;
 
 use std::cell::Cell;
