@@ -420,6 +420,13 @@ pub(crate) fn back_up(
                 }
                 Err(CoreError::Internal(said))
             });
+            // Whatever came of the backup: a second copy can have looked at its files all the
+            // same. Only what did something is a line.
+            for went in store.take_let_go() {
+                if went.says_something() {
+                    log.line(went);
+                }
+            }
             match &made {
                 Ok(_) => log.line("backup made"),
                 // It has told the owner itself, unless it crashed.
