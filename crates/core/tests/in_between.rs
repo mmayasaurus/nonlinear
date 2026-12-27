@@ -1625,6 +1625,73 @@ fn an_older_limit_that_came_back_since_holds_too() {
     }
 }
 
+/// A call that is taken back or done again counts for all that it was about, also for what it
+/// finds as it wants it and so has no new line for. Here one call is about something that says
+/// what agents may do and about something else: another agent, or the name of a team.
+#[test]
+fn a_call_about_two_things_counts_for_both_of_them() {
+    let b = two_teams();
+    let other = |at: usize| {
+        let name = json!(format!("Name {at}"));
+        let other = What::Crew(b.agent(&format!("other-{at}"), "one").id);
+        match at % 2 {
+            0 => edit(What::Team("OTH".into()), Field::Name, json!("Other"), name),
+            _ => edit(other, Field::Teams, json!([]), json!(["OTH"])),
+        }
+    };
+    for (at, (what, field, [was, limited, _], _)) in rulings(&b).into_iter().enumerate() {
+        for other in [other(2 * at), other(2 * at + 1)] {
+            let one =
+                |from: &Value, to: &Value| edit(what.clone(), field, from.clone(), to.clone());
+            let make = |edits: &[Edit]| b.store.edit(&owner_ctx(), edits).unwrap()[0];
+            let is = |value: &Value| {
+                assert_eq!(
+                    b.store.edit(&owner_ctx(), &[one(value, value)]).unwrap(),
+                    [0; 0]
+                )
+            };
+
+            // A call limits both and is taken back. The owner limits the one by hand, and does
+            // the call again. So the first limit holds too, and the newer one isn't lifted
+            // without a question.
+            let call = make(&[one(&was, &limited), other.clone()]);
+            let back = undo(&b, call).unwrap().events[0];
+            let by_hand = make(&[one(&was, &limited)]);
+            assert_eq!(undo(&b, back).unwrap().events.len(), 1);
+            let (over, _) = asked(&b, by_hand);
+            assert_eq!((over.len(), over[0].field), (1, Some(field)), "{what:?}");
+            undo_anyway(&b, by_hand).unwrap();
+            is(&was);
+            // The call still holds for the other one.
+            assert_eq!(undo(&b, call).unwrap().events.len(), 1);
+        }
+    }
+}
+
+/// The other way round: a call lifts two limits, the owner sets the one again, and takes the
+/// call back. Nothing holds any more that lifts it, so the newer limit stays unless the owner
+/// says yes.
+#[test]
+fn a_limit_stays_once_the_call_that_lifted_two_is_taken_back() {
+    let b = two_teams();
+    let [one, two] = ["agent-a", "agent-b"].map(|name| What::Crew(b.agent(name, "one").id));
+    let both = |from: Value, to: Value| {
+        let edits = [&one, &two].map(|what| {
+            let what = what.clone();
+            edit(what, Field::Teams, from.clone(), to.clone())
+        });
+        b.store.edit(&owner_ctx(), &edits).unwrap()[0]
+    };
+    let (all, limited) = (|| json!([]), || json!(["TST"]));
+    both(all(), limited());
+    let lifted = both(limited(), all());
+    let again = change_it(&b, one.clone(), Field::Teams, all(), limited()).unwrap()[0];
+    assert_eq!(undo(&b, lifted).unwrap().events.len(), 1);
+
+    let (over, _) = asked(&b, again);
+    assert_eq!((over.len(), over[0].field), (1, Some(Field::Teams)));
+}
+
 /// What the same undo has taken back already is no other decision. Here a call changed what an
 /// agent may do and the name of a team, and the name goes back first.
 #[test]

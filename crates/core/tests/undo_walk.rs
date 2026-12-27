@@ -1184,24 +1184,34 @@ proptest! {
 
 // ---- Whether somebody has to be asked ----
 
-/// What the owner does about one setting that says what agents may do.
+/// What the owner does about one or two settings.
 #[derive(Debug, Clone)]
-enum OfASetting {
-    /// Sets it to one of its values.
-    Set(usize),
-    /// Takes back a line of it, and says yes or no if there is a question.
+enum OfSettings {
+    /// Sets one of them to one of its values, or both in one call.
+    Set(usize, [usize; 2], bool),
+    /// Takes back a line about them, and says yes or no if there is a question.
     TakeBack(Index, bool),
 }
 
-/// A line of the history of a setting.
-struct Line {
+/// Something that can be set, and to what.
+struct Setting {
+    what: What,
+    field: Field,
+    values: Vec<Value>,
+    /// Whether it says what agents may do. Only there it counts what else holds.
+    rules: bool,
+}
+
+/// What one call did, as far as the history has it.
+struct Made {
     event: i64,
-    /// Which decision it is about, and whether that one holds since this line. A decision is
-    /// what the owner set by hand. Taking it back and doing it again are about the same one.
+    /// Which decision it is about, and whether that one holds since then. A decision is what
+    /// the owner set by hand in one call. Taking it back and doing it again are about the same
+    /// one.
     decision: usize,
     holds: bool,
-    /// The values before it and after it.
-    values: [Value; 2],
+    /// Which settings it changed, from what, and to what.
+    changed: Vec<(usize, [Value; 2])>,
     /// Which decisions held right after it.
     held: Vec<bool>,
 }
@@ -1213,66 +1223,118 @@ struct Line {
 fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
     let steps = prop::collection::vec(
         prop_oneof![
-            2 => (0..3_usize).prop_map(OfASetting::Set),
+            2 => (0..2_usize, prop::array::uniform2(0..3_usize), any::<bool>())
+                .prop_map(|(which, to, both)| OfSettings::Set(which, to, both)),
             5 => (any::<Index>(), prop::bool::weighted(0.7))
-                .prop_map(|(which, yes)| OfASetting::TakeBack(which, yes)),
+                .prop_map(|(which, yes)| OfSettings::TakeBack(which, yes)),
         ],
         10..40,
     );
-    // To open a database is what takes time. So all share one, and each has a team or an agent
+    // To open a database is what takes time. So all share one, and each has a team or agents
     // of its own.
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let count = Cell::new(0);
-    let walk = |(of_an_agent, steps): (bool, Vec<OfASetting>)| {
+    let agent = || {
         count.set(count.get() + 1);
-        let (what, field, all) = if of_an_agent {
-            let agent = b.agent(&format!("agent-{}", count.get()), "one").id;
-            let all = vec![json!([]), json!(["OTH"]), json!(["TST"])];
-            (What::Crew(agent), Field::Teams, all)
-        } else {
-            let team = format!("T{}", count.get());
-            b.store.add_team(&owner_ctx(), &team, &team).unwrap();
-            let all = vec![json!(true), json!(false)];
-            (What::Team(team), Field::AgentsCheck, all)
+        What::Crew(b.agent(&format!("agent-{}", count.get()), "one").id)
+    };
+    let teams_of = |what: What| Setting {
+        what,
+        field: Field::Teams,
+        values: vec![json!([]), json!(["OTH"]), json!(["TST"])],
+        rules: true,
+    };
+    let walk = |(about, steps): (usize, Vec<OfSettings>)| {
+        let settings = match about {
+            0 => [teams_of(agent()), teams_of(agent())],
+            1 => {
+                let what = agent();
+                let strengths = Setting {
+                    what: what.clone(),
+                    field: Field::Strengths,
+                    values: vec![json!(""), json!("One"), json!("Two")],
+                    rules: false,
+                };
+                [teams_of(what), strengths]
+            }
+            _ => {
+                count.set(count.get() + 1);
+                let team = format!("T{}", count.get());
+                b.store.add_team(&owner_ctx(), &team, &team).unwrap();
+                let names = ["", " one", " two"].map(|more| json!(format!("{team}{more}")));
+                let of = |field, values, rules| Setting {
+                    what: What::Team(team.clone()),
+                    field,
+                    values,
+                    rules,
+                };
+                let check = vec![json!(true), json!(false)];
+                [
+                    of(Field::AgentsCheck, check, true),
+                    of(Field::Name, names.into(), false),
+                ]
+            }
         };
-        questions_about(&b, &what, field, &all, &steps)
+        questions_about(&b, &settings, &steps)
     };
     let mut runner = TestRunner::new(worlds(100));
-    let found = runner.run(&(any::<bool>(), steps), walk);
+    let found = runner.run(&(0..3_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }
 
-/// Takes these steps with one setting that has the first of these values.
+/// Takes these steps with settings that have the first of their values.
 fn questions_about(
     b: &Bench,
-    what: &What,
-    field: Field,
-    all: &[Value],
-    steps: &[OfASetting],
+    settings: &[Setting; 2],
+    steps: &[OfSettings],
 ) -> Result<(), TestCaseError> {
-    let set = |from: &Value, to: &Value| {
-        let one = edit(what.clone(), field, from.clone(), to.clone());
-        b.store.edit(&owner_ctx(), &[one]).unwrap()
+    let set = |all: &[(usize, [Value; 2])]| {
+        let one = |(at, [from, to]): &(usize, [Value; 2])| {
+            let Setting { what, field, .. } = &settings[*at];
+            edit(what.clone(), *field, from.clone(), to.clone())
+        };
+        let edits: Vec<Edit> = all.iter().map(one).collect();
+        b.store.edit(&owner_ctx(), &edits).unwrap()
     };
-    let mut now = all[0].clone();
-    let mut lines: Vec<Line> = Vec::new();
+    let mut now = settings.each_ref().map(|one| one.values[0].clone());
+    let mut made: Vec<Made> = Vec::new();
     let mut holds: Vec<bool> = Vec::new();
+    // Which settings each decision changed when it was made.
+    let mut about: Vec<[bool; 2]> = Vec::new();
     for step in steps {
-        let (events, decision, is_on, to) = match step {
-            OfASetting::Set(to) => {
-                let to = all[to % all.len()].clone();
+        // What is to be, and how many lines there are about that.
+        let (events, decision, is_on, wanted) = match step {
+            OfSettings::Set(which, to, both) => {
+                let value = |at: usize| {
+                    let values = &settings[at].values;
+                    [now[at].clone(), values[to[at] % values.len()].clone()]
+                };
+                let these = (0..2).filter(|at| at == which || *both);
+                let wanted: Vec<_> = these.map(|at| (at, value(at))).collect();
+                let mut its = [false; 2];
+                for (at, [from, to]) in &wanted {
+                    its[*at] = from != to;
+                }
                 holds.push(false);
-                (set(&now, &to), holds.len() - 1, true, to)
+                about.push(its);
+                (set(&wanted), holds.len() - 1, true, wanted)
             }
-            OfASetting::TakeBack(which, yes) => {
-                let Some(line) = one_of(&lines, which) else {
+            OfSettings::TakeBack(which, yes) => {
+                let Some(line) = one_of(&made, which) else {
                     continue;
                 };
-                let [before, after] = &line.values;
-                let mut held = line.held.clone();
-                held.resize(holds.len(), false);
-                let expected = now != *before && (now != *after || held != holds);
+                // Whether anything else holds about a setting than right after that line.
+                let ruled = |at: usize| {
+                    let held = |decision| line.held.get(decision) == Some(&true);
+                    let differs = |decision: usize| holds[decision] != held(decision);
+                    let mut its = (0..holds.len()).filter(|decision| about[*decision][at]);
+                    settings[at].rules && its.any(differs)
+                };
+                let asks = |(at, [before, after]): &(usize, [Value; 2])| {
+                    now[*at] != *before && (now[*at] != *after || ruled(*at))
+                };
+                let expected = line.changed.iter().any(asks);
                 let undone = match undo(b, line.event) {
                     // Taken back already.
                     Err(CoreError::Invalid(_)) => continue,
@@ -1289,22 +1351,34 @@ fn questions_about(
                         undone.unwrap()
                     }
                 };
-                (undone.events, line.decision, !line.holds, before.clone())
+                let back = |(at, [before, _]): &(usize, [Value; 2])| {
+                    (*at, [now[*at].clone(), before.clone()])
+                };
+                let wanted: Vec<_> = line.changed.iter().map(back).collect();
+                (undone.events, line.decision, !line.holds, wanted)
             }
         };
-        // It is what it should be, so to set it to that changes nothing.
-        prop_assert_eq!(set(&to, &to), [0_i64; 0]);
-        if let [event] = events[..] {
+        for (at, [_, to]) in &wanted {
+            now[*at] = to.clone();
+        }
+        // All is what it should be, so to set it to that changes nothing.
+        let same = [0, 1].map(|at| (at, [now[at].clone(), now[at].clone()]));
+        prop_assert_eq!(set(&same), [0_i64; 0]);
+        let changed: Vec<_> = wanted
+            .into_iter()
+            .filter(|(_, [from, to])| from != to)
+            .collect();
+        prop_assert_eq!(events.len(), changed.len());
+        if let [event, ..] = events[..] {
             holds[decision] = is_on;
-            lines.push(Line {
+            made.push(Made {
                 event,
                 decision,
                 holds: is_on,
-                values: [now, to.clone()],
+                changed,
                 held: holds.clone(),
             });
         }
-        now = to;
     }
     Ok(())
 }

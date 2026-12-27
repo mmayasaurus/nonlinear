@@ -236,15 +236,16 @@ fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result
     if !says_what_agents_may_do(thing.kind, field) {
         return Ok(false);
     }
-    // No call changes one of these twice. So nothing of the same step is found here, and
-    // nothing that whoever takes it back has written so far.
+    // Every decision about it, by the step that made it, and wherever it stands: one from before
+    // can have come back or gone since. The step that did that doesn't always have a line about
+    // this, because it writes none where it finds all as it wants it.
     let (name, _) = thing.kind.in_events();
-    let mut later = tx.conn.prepare(
-        "SELECT DISTINCT later.step, it.step FROM events it, events later
-         WHERE it.id = ?1 AND later.id > it.id AND later.after -> 'fields' -> ?2 IS NOT NULL
-           AND later.after ->> ?3 = ?4",
+    let mut decisions = tx.conn.prepare(
+        "SELECT DISTINCT made.step, it.step FROM events it, events made
+         WHERE it.id = ?1 AND made.undoes IS NULL AND (made.step IS NOT NULL OR made.id > it.id)
+           AND made.kind = it.kind AND made.after ->> ?2 = ?3",
     )?;
-    let mut rows = later.query(params![event, name_of(field), name, thing.id])?;
+    let mut rows = decisions.query(params![event, name, thing.id])?;
     // Before what this call has done so far.
     let last = tx.call.map_or(i64::MAX, |call| call.step - 1);
     while let Some(row) = rows.next()? {
