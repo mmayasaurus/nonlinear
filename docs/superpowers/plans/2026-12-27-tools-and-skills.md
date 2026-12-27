@@ -148,7 +148,7 @@ So **"sign in once" doesn't work for every service.** The page says which of the
 
 **2. On each account by itself.** Nonlinear shows one account after the other, with the company's own command and what happens then. You press, the command runs in Terminal, and Nonlinear looks again. That is the way for company plug-ins, for connectors that live at the company, and for what the table above rules out.
 
-**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above, or by your answer. As long as the question is open, both are there. "Use the account's own here" turns it round, for that account.
+**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above or by your answer, and only once you have said it for that account (see below). As long as a question is open, both are there. "Use the account's own here" turns it round, for that account.
 
 **The same address doesn't say that it is the same person there.** The account's own can be signed in as somebody else, or be allowed more or less, and Nonlinear can't see that in the lists. So nothing is replaced without your seeing it: before you add a tool, the pane names each account that has the same one by itself, says "Nonlinear can't see who is signed in there", and has "Keep its own" or "Use the new one" beside it. With "Add a tool" the first is "Keep its own", with "Use it everywhere" it is the new one, because that is what you pressed. An account that gets the same one later has both, until you have answered.
 
