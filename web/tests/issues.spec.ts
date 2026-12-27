@@ -908,9 +908,11 @@ test('a press doesn’t move the list, also on a row that is cut by its edge', a
   await page.mouse.down()
   await stays()
   await page.mouse.up()
-  await expect.poll(() => page.evaluate(() => window.gallery.opened)).toEqual([cut])
   await expect(row(page, cut)).toBeFocused()
   await stays()
+  // A short one, because React Aria lets go of a press after half a second.
+  await page.mouse.click(400, y)
+  await expect.poll(() => page.evaluate(() => window.gallery.opened)).toContain(cut)
 })
 
 test('Shift begins where the keyboard is, and Esc forgets the place', async ({ page }) => {
