@@ -290,7 +290,11 @@ When you build a screen:
   the letters in which people write long words. Only a word of those stays whole up to
   forty letters. A word with any other costly letter gets places to break after twenty,
   and all of it counts as the worst that was measured for any letter. So a letter that
-  nobody thought of is slow to get its format, but never slow to show. Whoever puts a
+  nobody thought of is slow to get its format, but never slow to show. That has a price
+  for whoever writes in such letters: a text that waits for its turn, or gets no format,
+  shows only its beginning at first, as much as takes ten milliseconds by that count.
+  That is 150 to 300 of these letters. The rest comes with a button. So a script that
+  people write whole comments in belongs on the list, if it is fast enough. Whoever puts a
   range into the list measures it first, in whole words of 38 and of 20 by chance, in
   four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
   46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
