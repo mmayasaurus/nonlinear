@@ -386,10 +386,17 @@ fn set_owners(
         let person = person(tx.conn, named)?;
         let is_there = there.contains(&person) && !off.contains(&person);
         if !is_there && !on.contains(&person) {
-            on.push(if anybody {
-                person
-            } else {
-                person.can_be_chosen()?
+            on.push(match purpose {
+                _ if anybody => person,
+                // Nobody chooses anybody here.
+                Purpose::TakeBack { .. } if person.retired => {
+                    return Err(CoreError::Invalid(format!(
+                        "\"{}\" isn't in the crew any more, so {} can't go back to it. Bring it \
+                         back first.",
+                        person.name, issue.name
+                    )));
+                }
+                _ => person.can_be_chosen()?,
             });
         }
     }

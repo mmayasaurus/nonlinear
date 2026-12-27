@@ -776,18 +776,28 @@ fn event_of_the_move(b: &Bench, id: &str) -> i64 {
 /// Only what is finished says whose it was.
 #[test]
 fn nobody_who_is_retired_gets_an_open_issue_back() {
-    let b = Bench::quick();
-    let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
-    set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
-    let off = remove(json!(["agent-a"]));
-    let events = set(&b, &id, Field::Owners, json!(null), off).unwrap();
-    trash(&b, TrashKind::Crew, a.id);
-    let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], true);
-    let e = nothing_changes(&b, &owner_ctx(), undo);
-    assert!(invalid::<()>(Err(e)).contains("agent-a"));
-    dragged(&b, &id, "done");
-    undo(&owner_ctx()).unwrap();
-    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+    for back_again in [true, false] {
+        let b = Bench::quick();
+        let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
+        set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+        let off = remove(json!(["agent-a"]));
+        let events = set(&b, &id, Field::Owners, json!(null), off).unwrap();
+        trash(&b, TrashKind::Crew, a.id);
+        let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], true);
+        let e = nothing_changes(&b, &owner_ctx(), undo);
+        // There is nobody to choose here.
+        let words = "\"agent-a\" isn't in the crew any more, so TST-1 can't go back to it. Bring \
+                     it back first.";
+        assert_eq!(invalid::<()>(Err(e)), words);
+        // Once it is back, or the issue is finished, it can.
+        if back_again {
+            put_back(&b, TrashKind::Crew, a.id);
+        } else {
+            dragged(&b, &id, "done");
+        }
+        undo(&owner_ctx()).unwrap();
+        assert_eq!(row(&b, &id).owners, ["agent-a"]);
+    }
 }
 
 /// The return is taken back, and somebody gave them something to do in between. The owner has
