@@ -232,7 +232,7 @@ One builder for the core (44 to 46, 48, 53, 57), one for the server (47, 49 to 5
 
 **Waits for:** Task 43, 9c's Task 2 (`Risk`), stage 4's Task 5.
 
-**Interfaces. Consumes:** `ForWhom` (Task 38), `ProofLevel`. **Produces:** table `ways(version PRIMARY KEY, body, by, at)`, whose rows never change; `issues.way`; and
+**Interfaces. Consumes:** `ForWhom` (Task 38), `ProofLevel`. **Produces:** table `ways(version PRIMARY KEY, body, by CHECK(by IN ('owner','nonlinear')), at)`, whose rows never change; `issues.way`; and
 ```rust
 pub struct Ways { pub version: u32, pub ways: Vec<Way>, pub which: Vec<WhichWay>, pub rules: Vec<HouseRule> }     // one version for all three. HouseRule: Task 45
 pub struct Way { pub id: i64, pub name: String, pub about: String, pub steps: Vec<WayStep> }
@@ -243,6 +243,8 @@ pub enum StepWhat { PlanFirst { yes: PlanYes, looked_at: bool }, Build { tests_f
 pub struct Rounds { pub rounds: u8, pub stop_early: bool, pub new_each: bool, pub other_family: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen }
 pub enum PlanYes { Always, OnlyBig, Never }   pub enum LookFor { Security, LostData, Beginners, Own(String) }   pub enum WhatCounts { Important, Everything }
 pub enum StillOpen { AskMe, OneMoreBuilder, GoOnAndSay }   pub enum MergeHow { ByItself, AskMe, AskFrom(Risk) }
+pub struct NewWays { pub ways: Vec<Way>, pub which: Vec<WhichWay>, pub rules: Vec<HouseRule> }
+pub enum WayProblem { WrongOrder { step: u8, belongs: String }, Twice(u8), OutsideItsLimits { step: u8, low: u32, high: u32 }, NoBuild, TooMany, Unknown(String) }
 pub fn way_problems(steps: &[WayStep]) -> Vec<WayProblem>;                          // pure
 pub fn stricter(a: &Way, than: &Way) -> bool;                                       // pure: every step of `than` is in `a`, and no number or choice of it is looser
 pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) -> Option<i64>;     // pure. None: as today
@@ -277,10 +279,14 @@ only_the_owner_saves()                                 // `non`, agents, templat
 ```rust
 pub struct HouseRule { pub id: i64, pub is_for: RuleFor, pub group: RuleGroup, pub words: String, pub ways: Vec<HowHeard>, pub decides: Decides, pub different_here: bool, pub on: bool }     // `words`: the owner's, never changed by us
 pub enum RuleFor { All, Team(String), Project(i64) }        pub enum Decides { Nonlinear, Me }                    // how it is heard. At first Nonlinear
+pub enum RuleGroup { BeforeWork, WhileWorking, Limits, BeforeThePull, BeforeMerging, WhenStuck, Writing, Own }      // the groups of the list
 pub enum HowHeard { MadeSure(Checked), AtTheMoment(Moment), AlwaysInMind, Again { minutes: Option<u16>, steps: Option<u16> }, AfterCompaction, InTheBrief(Filter), Reviewers, ToLookUp }
 pub enum Checked { AskAboveFiles(u16), NeedsDoneMeans, NotWithoutMe(Vec<String>), NotThisCommand(Vec<String>), AskNewPackage, MostLines(u32), AtOnce(u8), NothingStarts(Hours), MostOfPlan(u8), MostCentsAWeek(u32),
                    NeverInPull(Vec<String>), WaitBeforeMerge { minutes: u16 }, OtherFamilyAfter(u8), MeAfter(u8) }
 pub enum Moment { AddsAPackage, Runs(Vec<String>), Changes(Vec<String>), Commits, OpensAPull, Starts, Ends }
+pub struct InForce { pub rule: HouseRule, pub from: RuleFor }          pub struct Broken { pub what: String, pub places: Vec<String> }
+pub struct PullText { pub title: String, pub body: String, pub commits: Vec<String> }
+pub struct RuleFacts { pub at_once: u8, pub last_commit: Option<Ms>, pub failed: u8, pub done_means: bool, pub used_of_week: Option<f64>, pub cents_this_week: u32, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
 pub fn in_force(rules: &[HouseRule], team: &str, project: Option<i64>) -> Vec<InForce>;          // pure; says for each where it comes from
 pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &RuleFacts) -> Option<Broken>;    // pure
 ```
@@ -354,7 +360,7 @@ what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "
 
 **Waits for:** Task 46.
 
-**Interfaces. Produces:** `moment_of(tool: &str, command: Option<&str>, files: &[String]) -> Vec<Moment>`, pure; `Report::Moment`, the hook's question to the server with the name of the tool, the command and the files; table `rule_said(session, rule_id, at, step)`; table `rule_broken(rule_id, issue_id, run_id, seen_by CHECK(seen_by IN ('code','review','check')), at)`; table `rule_grown(rule_id, way, version, at, undone_at)`; `Store::rules_grow(now) -> Vec<Grown>` for rules with `Decides::Nonlinear`, each a new version of the ways by `By::Nonlinear` with one line `InboxKind::RuleGotStronger`; `Store::rule_offers(now) -> Vec<RuleOffer>` with `enum RuleOffer { Stronger { rule, times: u32, way: HowHeard }, MakeSure { rule, what: Checked }, LookUp { rule } }`; `non rule 7`.
+**Interfaces. Produces:** `moment_of(tool: &str, command: Option<&str>, files: &[String]) -> Vec<Moment>`, pure; `Report::Moment`, the hook's question to the server with the name of the tool, the command and the files; table `rule_said(session, rule_id, at, step)`; table `rule_broken(rule_id, issue_id, run_id, seen_by CHECK(seen_by IN ('code','review','check')), at)`; table `rule_grown(rule_id, way, version, at, undone_at)`; `Store::rules_grow(now) -> Vec<Grown>` with `struct Grown { id: i64, rule: i64, way: HowHeard, version: u32 }`, for rules with `Decides::Nonlinear`. The server calls it after each new row in `rule_broken`. Each is a new version of the ways by 'nonlinear', with one line `InboxKind::RuleGotStronger`; "Undo" is `OwnerOp::UndoGrown { id: i64 }`; `Store::rule_offers(now) -> Vec<RuleOffer>` with `enum RuleOffer { Stronger { rule, times: u32, way: HowHeard }, MakeSure { rule, what: Checked }, LookUp { rule } }`; `non rule 7`.
 
 **How it is today,** read in `crates/non/src/{hook,hooks}.rs`: the hook before a command runs without waiting (`async`), and nothing is answered there. By Claude's page, what such a hook says arrives only with the next message. The one after a tool answers, but asks the server only now and then. So two things are new:
 - **One more hook that waits,** for the tools that run a command or change a file. It is there only while a rule has such a moment. Runs of Nonlinear get it with their start. For agents that the owner opened it is one more line on 1b's page "Hooks", added by a press, and Codex asks once whether it may be trusted. Until then they hear the rule right after the tool.
@@ -392,6 +398,10 @@ no_rule_no_hook_and_no_call()                          // 500 commands that no r
 ```rust
 pub enum StepState { Next, Doing, Mending { important: u32 }, Waits(WaitsFor), Done, Skipped(String), GoesOnOpen { important: u32 } }
 pub enum WaitsFor { You(YouWhy), SomebodyFree, OtherFamily, Github, Reset(Option<Ms>), Minutes(u16) }
+pub enum YouWhy { ThePlan, LookAtIt, StillOpen { findings: Vec<i64> }, TooManyLines(u32), ThirdFailedTry, MayMerge, CommentsGoOn }
+pub struct StepRow { pub id: i64, pub step: u8, pub round: u8, pub times_back: u8, pub state: StepState, pub commit: Option<String> }
+pub struct WayFacts { pub commit: Option<String>, pub lines: u32, pub lines_since_last_round: u32, pub risk: Option<Risk>, pub open: Vec<(i64, Weight)>, pub commands: Option<bool>, pub comments_open: u32, pub team_level: ProofLevel, pub free: bool, pub answer: Option<String> }     // `answer`: what the owner pressed
+pub struct WayView { pub way: String, pub version: u32, pub steps: Vec<(WayStep, Option<StepRow>, String)>, pub missing: Vec<String> }     // the String: who did it, in words
 pub enum WayDo { Begin { step: u8, round: u8 }, BackToBuilder { step: u8, what: Vec<Thing> }, FailedTry { step: u8 }, AskOwner(YouWhy), Wait(WaitsFor), OneMoreLook { findings: Vec<i64> }, Finished }     // Thing: a finding, or the end of a command's output
 pub fn next(way: &Way, done: &[StepRow], facts: &WayFacts, now: Ms) -> WayDo;                    // pure
 Store::{way_begin(piece: i64), step_begin(way_run, step, round) -> Option<i64> /* None: it is there */, step_end(id, StepState), way_view(issue: &str) -> Option<WayView>}
@@ -452,7 +462,7 @@ the_limit_comes_in_the_middle()                        // it rests as in stage 6
 
 **Waits for:** Task 48. **Consumes:** stage 6's `ready` command and its fence (Task 13).
 
-**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, seal, at, trashed_at)`; for the pane only `Inside::{command_save(NewCommand) -> i64, command_away(id)}`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
+**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, seal, at, trashed_at)`; for the pane only `Inside::{command_save(NewCommand) -> i64, command_away(id)}` with `NewCommand { name, command, repo, minutes }`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
 
 - [ ] **Step 1: Write the failing tests:** no `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` writes one, and a test goes through all four lists; the page shows each in full with unseen letters made visible, and can't change it; it runs in the piece's worktree, inside the worker's fence, with no key, no sign-in and nothing that begins with `NONLINEAR_`; one after another, and the first that fails ends the step; the last 200 lines go back to the builder as information, not as orders; 30 minutes without output is a hang, and its own limit in minutes ends it; what it changed in files that git knows is a failure and is named (a command that tidies up has to be run by the builder); after a mended commit all run again; a changed script that a command uses is named to whoever reviews; "Stop" ends it within 5 seconds with all that it started; one that is taken away is gone from new versions of the ways and stays readable in old ones; the same command in two worktrees at once is fine.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: run the owner's own commands as a step"`
@@ -474,7 +484,7 @@ comments_are_waited_for_and_the_wait_ends()            // the ones by name, 30 m
 the_stricter_of_way_and_yes_merges()                   // 9 pairs; a file that starts programs always asks
 afterwards_only_suggests()                             // the note waits for a check as every fact does; issues stand in Triage; the worktree is on stage 3's list, and nothing removes it
 each_round_takes_one_of_the_four_places()              // and finishing goes before beginning
-a_yes_covers_the_version_that_it_showed()              // a way that was changed in between: refused with what is new
+a_yes_covers_the_version_that_it_showed()              // a way that was changed in between: refused with what is new. A rule that only got stronger by itself is no such change: the yes holds, with the version that it showed
 a_goal_without_a_way_is_as_in_stage_6()                // its whole table of facts once more
 a_hundred_hard_stops_in_careful()                      // 6 pieces: each step once, no pull request before its rounds, no claim lost
 ```
@@ -509,7 +519,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 **Waits for:** Task 51.
 
-**Interfaces. Produces,** pure: `way_costs::more_runs(way: &Way) -> (u8, u8)` (usual, at most); `Store::way_used(way: i64) -> Option<WayUsed>` (a share of the week, from finished issues with this way, from 5 on); `way_costs::cant(way: &Way, crew: &[Could]) -> Vec<WayCant>` with `enum WayCant { OnlyOneFamily(String), TooFewReviewers { rounds: u8, there: u8 }, NobodyFor(i64), CommandIsGone(i64), NobodyForPrivate }`.
+**Interfaces. Produces,** pure: `way_costs::more_runs(way: &Way) -> (u8, u8)` (usual, at most); `Store::way_used(way: i64) -> Option<WayUsed>` with `WayUsed { issues: u32, runs: f64, of_a_week: f64 }` (from finished issues with this way, from 5 on); `way_costs::cant(way: &Way, crew: &[Could]) -> Vec<WayCant>` with `enum WayCant { OnlyOneFamily(String), TooFewReviewers { rounds: u8, there: u8 }, NobodyFor(i64), CommandIsGone(i64), NobodyForPrivate }`.
 
 - [ ] **Step 1: Write the failing tests:** `quick_is_0_usual_1_careful_4` (Careful at most 7: one more round after a late change, and two if somebody else builds, its run and its round); `our_own_numbers_from_five_issues_on`; `each_cant_has_a_sentence_and_a_way_out` ("Another family of models is asked for, but only one is signed in": sign in with another one, or take the same family for now); `the_work_waits_there_and_says_so_once`; `taking_the_same_family_for_now_ends_when_another_is_there`; `it_is_said_when_the_way_is_saved_and_again_in_the_yes`.
 - [ ] **Step 2: Run, implement, run.** Expected: 6 passed. **Step 3: Commit.** `git commit -m "core: say what a way of working costs and what is missing for it"`
@@ -535,10 +545,10 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 pub enum PutWhere { Rule(HouseRule), Told(Instruction), Step { way: i64, step: WayStep, goes: Option<WhichWay> }, Job { job: i64, who: Vec<Named>, firmly: Firmly }, SetThere(SetOn) }
 pub enum SetOn { PaidBy, Commands, Accounts, TheirText, NeverOff }                                   // not set from here: the card says where it is, and goes there
 pub struct WishCard { pub part: String, pub put: PutWhere, pub first: Option<String> }               // `part`: the owner's words. `first`: why "Do it" can't be pressed yet, such as an account that isn't ticked
-pub enum Found { Cards(Vec<WishCard>), Ask { asks: String, one_for_each_answer: Vec<WishCard> }, DontKnow }
-pub fn find_place(words: &str, here: &KnownHere) -> Found;                                           // pure. `KnownHere` also gets jobs, ways, crew and accounts with their names
+pub enum PlaceFound { Cards(Vec<WishCard>), Ask { asks: String, one_for_each_answer: Vec<WishCard> }, DontKnow }
+pub fn find_place(words: &str, here: &KnownHere) -> PlaceFound;                                           // pure. `KnownHere` also gets jobs, ways, crew and accounts with their names
 pub fn card_words(card: &WishCard, here: &KnownHere) -> CardWords;                                   // pure: { sets, stands, costs: Option<String> }. Ours, never a model's
-Op::PutWhere { parts: Vec<(String, PutWhere)>, asks: Option<String> }                                // the main agent's answer where our code doesn't know; asked as in Task 46
+Op::PlaceWish { parts: Vec<(String, PutWhere)>, asks: Option<String> }                                // the main agent's answer where our code doesn't know. Asked as in Task 46, in a chat of its own that sees the owner's words and the names here, and nothing else
 Op::LooksLikeAWish { said: i64 }                                                                     // for the main agent's chat: a message that the owner typed there
 ```
 and table `wish_cards(said, part, done_at, not_now_at)` for cards in a chat. **"Do it" is no new call:** it is the `OwnerOp` that the page itself uses (`SaveWays`, `SaveInstruction`, `SaveJob`), with its undo and its refusal if something changed meanwhile. What a page saves only in the pane, goes to the pane from here too.
@@ -648,7 +658,7 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 - *9b's list of measures* has "Sent back" but neither "passed the first check" nor "tries". They are made here and move there.
 - *The pull request says that it was opened early* only on our card, and in its own text if `non pr` opened it. Stage 3 lets nothing of ours write on a pull request that is open already.
 - *Tidying the worktree* only puts it on stage 3's list. Nothing is removed without a yes.
-- *A button "Give this to…"* opens the pane and starts nothing by itself, and *a rule that an agent suggests* opens the page. So stage 6's list of what can be offered stays closed. A card "What should be different?" can be done right in the chat, because no model wrote it: our code makes it out of what you typed there.
+- *A button "Give this to…"* opens the pane and starts nothing by itself, and *a rule that an agent suggests* opens the page. So stage 6's list of what can be offered stays closed. A card "What should be different?" can be done right in the chat. That isn't against stage 6, whose list has nothing "for a rule or a setting": there the orchestrator offers something of its own. Here the words are yours, letter by letter. The place comes from our code, or from one question that sees nothing but those words. And what the card says is ours.
 - *Instructions count from the next conversation on,* not from the next run: a run that goes on in its conversation keeps what it began with, because Claude Code does it so.
 - *1a has no check for keys in a text,* only the rule that none may be kept. Task 29 makes one.
 - *"At the right moment"* needs a hook that waits. The one that is there before a command doesn't, so there is one more (Task 47). It still refuses nothing.

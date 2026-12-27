@@ -207,7 +207,7 @@ The last two always carry the warning in plain sight: "This can change how the a
 
 ### Easy first: what is in sight
 
-For the pages of both files. At most five things on a page are in sight. A list counts as one.
+For the pages of both files. At most five things on a page are in sight. A list counts as one. "What should be different?" comes last, with Task 54b, which puts it onto both pages.
 
 | Page | In sight | Behind "More options" |
 |---|---|---|
@@ -459,7 +459,7 @@ A choice with several names keeps their order. `Because` is the line in which th
 
 **Waits for:** Task 27.
 
-**Interfaces. Produces:** `ChatPlace::Automatic` (only until the first message is judged; then the chat has a real place); `Judged { job: i64, needs: Needs }`; `judge::ask(first: &str, files: &[ChatFile]) -> Judged`; `ChatOp::AskSomebodyElse { said: i64, who: Candidate }`; table `picks(id AUTOINCREMENT, job_id, issue_id, run_id, chat_id, said_id, crew_id, pick, pays, because, facts, others, by CHECK(by IN ('code','main','owner')), why, at)`; `Store::{pick_new(&NewPick) -> i64, why(pick: i64) -> WhyView}`; `<Why pick={id} />`.
+**Interfaces. Produces:** `ChatPlace::Automatic` (only until the first message is judged; then the chat has a real place); `Judged { job: i64, needs: Needs }`; `judge::ask(first: &str, files: &[ChatFile]) -> Judged`; `ChatOp::AskSomebodyElse { said: i64, who: Candidate }`; table `picks(id AUTOINCREMENT, job_id, issue_id, run_id, chat_id, said_id, crew_id, pick, pays, because, facts, others, by CHECK(by IN ('code','main','owner')), why, at)`; `Store::{pick_new(&NewPick) -> i64, why(pick: i64) -> WhyView}` (`NewPick`: a row of `picks` without its number; `WhyView`: who, the one reason, and who else could and couldn't with their facts, in the order of the crew page); `<Why pick={id} />`.
 
 The judge is the first that `rank` gives for the job Small with `Wants::Answer`. It gets at most 4,000 letters of the message, the names of the files, and the names of the jobs with their sentences. It answers with one of these names. Then `rank` is asked for that job. As long as 6b isn't there, `Room` is worked out from 1b's `KnownLimits`.
 
@@ -493,6 +493,8 @@ pub enum ForWhomTold { Everybody, Company(AiProgram), Account(ChatPlace), Model(
 pub enum HowTold { AddTo, Revise { program: AiProgram, changes: Vec<TextChange> }, InPlace }
 pub struct Instruction { pub id: i64, pub is_for: ForWhomTold, pub text: String, pub how: HowTold, pub on: bool }
 pub enum Base { Theirs { version: String }, Revised { version: String, fits: u8, of: u8 }, Mine, NotThere }                                      // NotThere: a chat that just talks
+pub struct WhoGets { pub crew: Option<i64>, pub place: ChatPlace, pub model: String, pub job: Option<i64>, pub team: Option<String>, pub project: Option<i64>, pub just_talks: bool }
+pub enum ToldFrom { Owner(ForWhomTold), Rules, Nonlinear }
 pub struct ToldPiece { pub from: ToldFrom, pub heading: String, pub text: String, pub words: u32 }
 pub struct Told { pub base: Base, pub pieces: Vec<ToldPiece>, pub words: u32, pub always: u8 }                                                    // `always`: rules that are always in mind (6d)
 pub fn put_together(who: &WhoGets, all: &[Instruction], always: &[ToldPiece]) -> Told;                                                           // pure
@@ -522,7 +524,7 @@ only_the_owner_writes_them()                          // and each change has its
 
 **Waits for:** Task 29. What is about work in a project also for 12b.
 
-**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`.
+**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -736,6 +738,7 @@ nobody_but_the_owner_sets_it()                        // no agent, no template t
 Op::HandOn { said: i64, job: i64, issues: Vec<String>, instead: Option<Instead>, why: String }   // for the main agent's chat. `said`: a message of the owner's in this chat, as in stage 6's `Op::Wish`
 Op::OfferWork { issue: String, job: i64, instead: Option<Instead>, why: String } -> i64          // makes a goal with a plan of one piece, which waits for the yes
 Op::AskHelper { task: String, files: Vec<String> } -> HelperAnswer                               // `non helper "…" --file a.txt`, and a tool of `non mcp`
+pub struct HelperAnswer { pub answer: Option<String>, pub by: Option<ModelPick> }                 // `answer` None: nobody was free
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
 `OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
