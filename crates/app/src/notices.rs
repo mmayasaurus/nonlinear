@@ -245,7 +245,7 @@ impl Notices {
             Ok(_) => return,
             Err(why) => return self.once_more(&mut coming, last, &why),
         }
-        let there = self.standing();
+        let there = self.standing(Some(&last));
         let is_there = there.iter().any(|one| one.name == last.name);
         let mut all = Vec::new();
         if is_there {
@@ -298,11 +298,25 @@ impl Notices {
         self.page.tell_the_front(TOLD, &json!(words))
     }
 
-    /// Our own notices in Notification Center.
-    fn standing(&self) -> Vec<Standing> {
-        let mut there = self.center.there().unwrap_or_default();
-        there.retain(|one| self.is_ours(&one.name));
-        there
+    /// Our own notices in Notification Center. If the Mac doesn't say, the last one that was shown
+    /// counts as there: taking away what isn't there does no harm.
+    fn standing(&self, last: Option<&Coming>) -> Vec<Standing> {
+        match self.center.there() {
+            Ok(mut there) => {
+                there.retain(|one| self.is_ours(&one.name));
+                there
+            }
+            Err(why) => {
+                self.log.line(format!(
+                    "the Mac doesn't say which notices stand there: {why}"
+                ));
+                let shown = last.map(|last| Standing {
+                    name: last.name.clone(),
+                    lines: last.shown.iter().map(|one| one.line).collect(),
+                });
+                shown.into_iter().collect()
+            }
+        }
     }
 
     fn is_ours(&self, name: &str) -> bool {
@@ -314,7 +328,7 @@ impl Notices {
     /// The lines that a notice stands for now, or will in a moment.
     pub fn there(&self) -> Vec<i64> {
         let coming = self.coming();
-        let there = self.standing();
+        let there = self.standing(coming.as_ref());
         let mut lines: Vec<i64> = there.into_iter().flat_map(|one| one.lines).collect();
         if let Some(coming) = &*coming {
             lines.extend(coming.since.iter().map(|one| one.line));
@@ -327,12 +341,12 @@ impl Notices {
     /// Takes away each notice of which all lines are over.
     pub fn over(&self, over: &[i64]) {
         let mut coming = self.coming();
+        let there = self.standing(coming.as_ref());
         if let Some(coming) = &mut *coming {
             coming.since.retain(|one| !over.contains(&one.line));
             // What is put together later counts only what still is so.
             coming.shown.retain(|one| !over.contains(&one.line));
         }
-        let there = self.standing();
         let is_over = |one: &Standing| {
             !one.lines.is_empty() && one.lines.iter().all(|line| over.contains(line))
         };

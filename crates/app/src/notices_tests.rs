@@ -26,6 +26,8 @@ pub struct MadeUp {
     shown: Mutex<Vec<Card>>,
     asked: Mutex<u32>,
     refuses: AtomicBool,
+    /// It doesn't say what stands there.
+    keeps_it_to_itself: AtomicBool,
     /// Done once, when the Mac has its next answer and hasn't given it yet.
     before_it_says: Mutex<Option<Work>>,
 }
@@ -56,6 +58,9 @@ impl Center for MadeUp {
         Ok(())
     }
     fn there(&self) -> Result<Vec<Standing>, String> {
+        if self.keeps_it_to_itself.load(Ordering::SeqCst) {
+            return Err("it hangs".into());
+        }
         let there = self.there.lock().unwrap();
         let standing = |card: &Card| Standing {
             name: card.name.clone(),
@@ -162,6 +167,7 @@ pub fn bench() -> Bench {
         shown: Mutex::default(),
         asked: Mutex::default(),
         refuses: AtomicBool::new(false),
+        keeps_it_to_itself: AtomicBool::new(false),
         before_it_says: Mutex::default(),
     });
     on(mac, "one")
@@ -727,4 +733,39 @@ fn two_copies_of_the_app_leave_each_others_notices_alone() {
     assert_eq!(other.notices.there(), [4, 5]);
     other.notices.over(&[4, 5]);
     assert!(one.there().is_empty());
+}
+
+/// Then what this start has shown itself counts as there, and none stays beside the new one.
+#[test]
+fn a_list_that_the_mac_doesnt_give_leaves_nothing_behind() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    b.tell(3, NoticeKind::Asked);
+    b.notices.over(&[1]);
+    b.mac.keeps_it_to_itself.store(true, Ordering::SeqCst);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    assert!(b.said.lock().unwrap()[0].contains("it hangs"));
+    assert_eq!(b.notices.there(), [2, 3]);
+    b.notices.over(&[2, 3]);
+    assert!(b.there().is_empty());
+}
+
+/// It would alert anew, and say nothing new.
+#[test]
+fn a_line_that_comes_again_right_away_isnt_shown_again() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
+    b.time_goes_by();
+    assert_eq!((b.how_often_shown(), b.nothing_waits()), (1, true));
+    // Later it is something new, and so it is once the owner has clicked the first one.
+    b.tell(1, NoticeKind::Asked);
+    assert_eq!(b.how_often_shown(), 2);
+    b.mac.there.lock().unwrap().clear();
+    assert_eq!(b.tell(1, NoticeKind::Asked), Told::WithOthers);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["agent-a asks you something"]);
 }
