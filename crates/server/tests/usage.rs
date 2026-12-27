@@ -351,11 +351,13 @@ fn a_link_that_isnt_followed_is_said_if_something_is_behind_it() {
     w.look();
     assert_eq!((w.of(AiProgram::Claude).read, not_read()), (1, 1));
     // Old work still settles.
-    let settled = "SELECT count(settled) FROM token_folders WHERE program = 'claude'";
+    w.b.clock.advance(DAY);
+    w.look();
+    let settled = "SELECT settled FROM token_folders WHERE program = 'claude'";
     let settled =
         w.b.store
             .read(|c| Ok(c.query_row(settled, [], |r| r.get::<_, i64>(0))?));
-    assert_eq!(settled.unwrap(), 1);
+    assert_eq!(settled.unwrap(), w.b.clock.now() - 7 * DAY);
     // The whole folder can be a link, for whoever keeps it on another disk.
     let w = World::new();
     let elsewhere = w.home.path().join("elsewhere");
@@ -916,10 +918,10 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
     assert_eq!(w.of(AiProgram::Codex), counts(5257, 531, 50, 1));
     let mini = || ("gpt-5.5-mini".to_owned(), [5157, 521, 50]);
     assert_eq!(by_model(&w), [("gpt-5.5".into(), [100, 10, 0]), mini()]);
-    // One without a name before it counts as it did.
-    write(&one, &[w.count([407, 50, 41], [100, 0, 10])]);
+    // One without a name before it counts as it did, also if it took as much as another one.
+    write(&one, &[w.count([314, 50, 32], [7, 0, 1])]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5357, 541, 50, 1));
+    assert_eq!(w.of(AiProgram::Codex), counts(5264, 532, 50, 1));
     assert_eq!(w.not_understood(1), 0);
 
     let mut nobody = record(&w, T1, "resp_4", [1, 0, 1], [1, 0, 1]);
@@ -930,7 +932,7 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
     let nothing = record(&w, T1, "resp_6", [0, 0, 0], [0, 0, 0]);
     write(&one, &[nobody, nameless, broken, nothing]);
     w.look();
-    assert_eq!(w.of(AiProgram::Codex), counts(5357, 541, 50, 1));
+    assert_eq!(w.of(AiProgram::Codex), counts(5264, 532, 50, 1));
     assert_eq!(w.not_understood(1), 3);
 }
 
@@ -1066,14 +1068,16 @@ fn what_codex_keeps_for_later_is_a_part_of_what_was_new() {
             with(30, w.count([100, 60, 5], [100, 60, 5])),
         ],
     );
+    // More than was new.
+    let mut too_much = with(41, w.count([200, 120, 10], [100, 60, 5]));
+    too_much["payload"]["info"]["total_token_usage"]["cache_write_input_tokens"] = json!(71);
     write(
         &w.codex("two.jsonl"),
         &[
             meta(T2),
             turn(None),
             with(30, w.count([100, 60, 5], [100, 60, 5])),
-            // More than was new.
-            with(41, w.count([200, 120, 10], [100, 60, 5])),
+            too_much,
         ],
     );
     w.look();
