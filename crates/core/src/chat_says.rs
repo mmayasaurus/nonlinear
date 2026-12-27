@@ -6,8 +6,9 @@
 //! it ended. A start after a hard stop marks what was still coming as stopped.
 //!
 //! The words of an answer are saved as they come, without a line in the history for each
-//! piece: for all chats together, at most twice a second. The message has a line there, and so
-//! has the end of the answer.
+//! piece: for all chats together, at most twice a second. What comes in between waits in
+//! memory until the server asks again, see `Store::chat_add`. The message has a line in the
+//! history, and so has the end of the answer.
 //!
 //! The words are text and nothing more. Some are from a model, and none of them is ever an
 //! instruction to whoever reads them.
@@ -186,13 +187,22 @@ impl Store {
     }
 
     /// More words of answers that are coming, each by the number of its answer, for all
-    /// chats at once. They are saved together, at most twice a second, so some of them wait
-    /// here for a moment. For the server only.
+    /// chats at once. For the server only.
+    ///
+    /// They are saved together, at most twice a second. So this call saves only if the last
+    /// save was half a second ago or longer. If it was not, the words are kept in memory and
+    /// nothing here saves them later: no clock runs in the core. They wait until somebody
+    /// calls `chat_add` or `chat_save` again. **The server has to call `chat_save` half a
+    /// second after a call of this one, unless it called this one again by then.** Without
+    /// that, a model that pauses in the middle of an answer leaves its last words unsaved for
+    /// as long as it pauses, and a hard stop loses them. With it, a hard stop loses at most
+    /// the words of the last half second.
     ///
     /// Gives back the answers that take nothing: one that has ended, one whose chat was
     /// removed for good, and one that is too long. Whoever writes them should stop. An answer
     /// that took nothing once takes nothing more, whatever comes, and is given back each time.
-    /// It is known only when words are saved, so the first time can be a moment later.
+    /// It is known only when words are saved, so an answer can be given back for the first
+    /// time by a later call than the one that brought the words.
     pub fn chat_add(&self, pieces: &[(i64, String)]) -> Result<Vec<i64>, CoreError> {
         let now = self.now();
         let mut refused = BTreeSet::new();
@@ -217,8 +227,9 @@ impl Store {
         Ok(refused.into_iter().collect())
     }
 
-    /// Saves the words that still wait, whatever the time. Whoever stops saving does that.
-    /// Gives back what `chat_add` does.
+    /// Saves the words that still wait, whatever the time, and does nothing if none do. The
+    /// server calls it half a second after words that `chat_add` didn't save, and whoever
+    /// stops saving calls it too. Gives back what `chat_add` does.
     pub fn chat_save(&self) -> Result<Vec<i64>, CoreError> {
         self.save_words(false)
     }

@@ -294,6 +294,33 @@ fn words_that_wait_are_saved_by_the_housekeeping_and_before_a_stop() {
     assert_eq!(said(&b.store, chat)[1].1, "One two three");
 }
 
+/// Nothing in the core runs by itself, so words that came within half a second after a save
+/// wait until somebody asks again. The server does, half a second later.
+#[test]
+fn what_waits_is_saved_by_chat_save_alone_and_is_there_after_a_hard_stop() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "First. ")]);
+    b.clock.advance(100);
+    add(&b.store, &[(coming, "Then this, and the model thinks.")]);
+    // The model says nothing for a long time, and nobody else does anything.
+    b.clock.advance(29_000);
+    let before = stopped_hard(&b);
+    assert_eq!(said(&open(before.path()), chat)[1].1, "First. ");
+
+    let saved = saves(&b);
+    assert_eq!(b.store.chat_save().unwrap(), [0; 0]);
+    assert_eq!(saved.lock().unwrap().len(), 1);
+    let after = stopped_hard(&b);
+    let whole = "First. Then this, and the model thinks.";
+    assert_eq!(said(&open(after.path()), chat)[1].1, whole);
+    // Asked again with nothing that waits, it saves nothing.
+    assert_eq!(b.store.chat_save().unwrap(), [0; 0]);
+    assert_eq!(saved.lock().unwrap().len(), 1);
+    assert_eq!(said(&b.store, chat)[1].1, whole);
+}
+
 #[test]
 fn a_message_is_taken_once() {
     let b = Bench::quick();
