@@ -125,17 +125,33 @@ pub(crate) struct Client {
     open: Option<Open>,
 }
 
-/// The data folder. There is no usual one yet: that is the app's.
+/// The data folder that `NONLINEAR_HOME` names, or else the usual one, if this copy has one.
 pub(crate) fn home() -> Result<PathBuf, String> {
     match env::var_os("NONLINEAR_HOME") {
         Some(home) if !home.is_empty() => Ok(home.into()),
-        _ => Err(
-            "NONLINEAR_HOME isn't set, so `non` doesn't know which Nonlinear to talk to. Set it \
-             to the data folder that the server was started with. If you don't know which that \
-             is, ask the owner."
-                .into(),
-        ),
+        _ => usual_home(),
     }
+}
+
+/// The copy that comes with the app talks to the app.
+#[cfg(all(feature = "everyday", not(debug_assertions)))]
+fn usual_home() -> Result<PathBuf, String> {
+    let user = env::home_dir().ok_or(
+        "`non` can't find your home folder, so it doesn't know where Nonlinear's data is. Set \
+         NONLINEAR_HOME to the data folder, then try again.",
+    )?;
+    Ok(user.join(PathBuf::from_iter(nonlinear_wire::EVERYDAY_FOLDER)))
+}
+
+/// Every other copy is for tests, and has to be told.
+#[cfg(not(all(feature = "everyday", not(debug_assertions))))]
+fn usual_home() -> Result<PathBuf, String> {
+    Err(
+        "NONLINEAR_HOME isn't set, so `non` doesn't know which Nonlinear to talk to. Set it to \
+         the data folder that the server was started with. If you don't know which that is, ask \
+         the owner."
+            .into(),
+    )
 }
 
 impl Client {

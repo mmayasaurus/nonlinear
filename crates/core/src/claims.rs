@@ -275,6 +275,15 @@ impl Store {
         })
     }
 
+    /// How many agents have an issue now, to work on it or to check it. For the app, which
+    /// asks the owner before it leaves them alone.
+    pub fn agents_at_work(&self) -> Result<u32, CoreError> {
+        self.read(|conn| {
+            let count = "SELECT count(DISTINCT crew_id) FROM claims WHERE ended_at IS NULL";
+            Ok(conn.query_row(count, [], |r| r.get(0))?)
+        })
+    }
+
     /// Notes a sign of life from a session, which adds nothing to the history,
     /// and says whether it is still open. One from a session that has ended, if
     /// only in this very moment, changes nothing.

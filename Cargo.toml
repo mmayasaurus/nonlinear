@@ -38,6 +38,25 @@ rustix = { version = "1.1", features = ["fs", "process"] }
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }
 rmcp = { version = "3.17", features = ["server", "transport-io"] }
+
+# The Mac app. `custom-protocol` is what Tauri's own tool adds for a release. With it every
+# build takes the app's own pages from inside the program, and never from an address.
+tauri = { version = "2.13", features = ["custom-protocol", "tray-icon"] }
+tauri-build = "2.8"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+# The dialogs of the Mac. Tauri's own plugin is made from this one.
+plist = "1.11"
+rfd = { version = "0.18", default-features = false }
+# The Mac's own interface, in the versions that Tauri uses.
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-foundation = "0.3"
+objc2-web-kit = { version = "0.3", default-features = false }
 serde = "1"
 # A place in a column is a number with many digits, and each of them counts.
 serde_json = { version = "1", features = ["float_roundtrip"] }
@@ -65,3 +84,7 @@ unwrap_used = "deny"
 expect_used = "deny"
 print_stdout = "deny"
 dbg_macro = "deny"
+
+[profile.release]
+# Else the finished programs name the folders of whoever built them, hundreds of times.
+trim-paths = "object"

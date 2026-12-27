@@ -396,8 +396,6 @@ fn whoever_does_what_the_text_says_has_everything_back() {
     says("If it starts, first look whether anything is missing in it.");
     says("If not, leave everything as it is.");
     says("or if Nonlinear had already run between the swap and the date of the folder: the");
-    says("press Control-C in the Terminal window in which nonlinear-server runs.");
-    says("If you can't find it, restart the Mac.");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
@@ -450,6 +448,34 @@ fn whoever_does_what_the_text_says_has_everything_back() {
             let (status, answer) = server.ask_with(&key, mine.clone()).unwrap();
             assert_eq!(status, 200, "{what:?}: {answer}");
         }
+    }
+}
+
+/// Whoever moves the files of a database that is in use loses work. The app can be there without
+/// a window, and beside a server that has the folder. It needs a while to end, and it can come
+/// back by itself with the Mac. That the menu really has these words is a rule of the app's own
+/// tests.
+#[test]
+fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
+    let in_this_order = [
+        "1. Stop Nonlinear.",
+        "It can run in two ways, also in both at once, so look for both:",
+        "As the app, maybe without a window.",
+        "Click its icon in the menu bar, which looks like an N, and choose \"Quit Nonlinear\".",
+        "If you can't see the icon, Control-click Nonlinear in the Dock, and choose \"Quit\".",
+        "If it asks first, choose \"Quit\".",
+        "Then wait until the icon is gone, and until a Control-click in the Dock no longer shows \"Quit\".",
+        "That can take half a minute.",
+        "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
+        "If you find neither, restart the Mac.",
+        "Look for both again a few minutes later: if Nonlinear has come back by itself, quit it as above before you go on.",
+        "2. If you need a folder from here",
+    ];
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut rest = text.as_str();
+    for words in in_this_order {
+        let after = rest.split_once(words);
+        (_, rest) = after.unwrap_or_else(|| panic!("not there, or too early: {words}"));
     }
 }
 

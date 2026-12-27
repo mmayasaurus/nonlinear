@@ -37,12 +37,14 @@ for folder in crates web; do
   fi
 done
 
-# Everything of ours. Under web/ that leaves out the packages and what the tools make,
-# as .gitignore does.
-places=(crates)
+# Everything of ours. That leaves out the packages and what the tools make, as .gitignore
+# does. The page with the licenses names everybody who made a package.
+places=()
 shopt -s dotglob nullglob
-for place in web/*; do
+for place in crates/* crates/app/* crates/app/pages/* web/*; do
   case "$place" in
+    crates/app | crates/app/pages) ;; # what is in them comes one by one
+    crates/app/gen | crates/app/binaries | crates/app/pages/licenses.html) ;;
     web/node_modules | web/dist | web/test-results | web/playwright-report) ;;
     *) places+=("$place") ;;
   esac
