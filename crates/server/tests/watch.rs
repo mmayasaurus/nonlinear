@@ -17,7 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use common::{Lines, one, wait_for_the_last_hold};
-use nonlinear_core::testing::{TestClock, owner_ctx, stand_in};
+use nonlinear_core::testing::{TestClock, built, owner_ctx, stand_in};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Report, SignOn,
     Spot, Start, Store, SystemClock,
@@ -1594,7 +1594,7 @@ impl Drop for Program {
 impl Place {
     fn program(&self, shell: &str, change: impl FnOnce(&mut Command)) -> Program {
         let mut command = Command::new("/bin/sh");
-        let server = env!("CARGO_BIN_EXE_nonlinear-server");
+        let server = built(env!("CARGO_BIN_EXE_nonlinear-server"));
         command
             .args(["-c", &format!("{shell} exec '{server}'")])
             .env_clear()

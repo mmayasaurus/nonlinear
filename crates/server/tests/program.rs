@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
+use nonlinear_core::testing::built;
 use nonlinear_wire::{FolderId, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
@@ -23,7 +24,7 @@ const LONG: Duration = Duration::from_secs(60);
 /// The program with nothing in its environment that could lead it to anybody's
 /// real data.
 fn program(user: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"));
+    let mut command = Command::new(built(env!("CARGO_BIN_EXE_nonlinear-server")));
     command.env_clear().env("HOME", user);
     command
 }

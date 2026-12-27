@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, run, until_read};
+use common::{Agent, Said, Server, Team, again, in_time, non, program, run, until_read};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -1055,7 +1055,7 @@ fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
     let odd = dir.path().join("it's $HOME; \"here\"");
     fs::create_dir_all(&odd).unwrap();
     let this = odd.join("non");
-    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_non"), &this).unwrap();
+    std::os::unix::fs::symlink(program(), &this).unwrap();
     // One that a repository has brought along, in a PATH that begins with it.
     let other = work.join("non");
     fs::write(&other, "#!/bin/sh\necho another").unwrap();
