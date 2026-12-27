@@ -47,3 +47,13 @@ test('what is marked is what stands there, with its accents', () => {
   expect(marksIn('Bring issues over', 'Over')).toBe('over')
   expect(marksIn('Bring issues over', ' ')).toBe('')
 })
+
+test('an apostrophe is the same whether the keyboard typed it or a text has the curly one', () => {
+  const both = [row('TST-3', 'Two agents can\u2019t claim one issue'), row('TST-4', 'It can\'t be opened'), row('TST-5', 'Cant of a roof')]
+  const ids = (typed: string) => search(both, typed).map(({ id }) => id)
+  expect(ids('can\'t')).toEqual(['TST-3', 'TST-4'])
+  expect(ids('can\u2019t')).toEqual(['TST-3', 'TST-4'])
+  expect(ids('cant')).toEqual(['TST-5'])
+  // What is marked is what stands there.
+  expect(marksIn('Two agents can\u2019t claim', 'can\'t').split(' ')).toEqual(['can\'t', 'can\u2019t'])
+})

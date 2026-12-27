@@ -3,9 +3,11 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 // Searching inside a view. It only looks at what the rows have: the title and the key. The
 // big search, on the server, looks at the texts too.
 
-/** Letters as they are compared: big and small ones are the same, and accents don't count. */
+/** Letters as they are compared: big and small ones are the same, and accents don't count. An
+    apostrophe is the straight one: the keyboard types that, and a title can have the curly
+    one. */
 function plain(text: string): string {
-  return text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
+  return text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019\u02bc]/g, '\'')
 }
 function wordsOf(typed: string): string[] {
   return plain(typed).split(/\s+/).filter((word) => word !== '')
