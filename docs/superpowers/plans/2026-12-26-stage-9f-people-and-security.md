@@ -78,7 +78,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Keys, connections, backups, folders, crew, the log, the trash | No | No | No |
 
    A *team owner* is a member who also looks after that team. Agents stay crew and never become people.
-3. **Private teams.** Whoever isn't in it doesn't see that it is there. The owner sees all teams, always, because the database is on their Mac, and the page says so to everybody in a private team. A file is judged by the issue it belongs to. (Linear says of its own that a direct link to a file works for everybody in the workspace. Here a hash alone opens nothing.) A project here belongs to one team, so it is private with it.
+3. **Private teams.** Whoever isn't in it doesn't see that it is there. The owner sees all teams, always, because the database is on their Mac, and the page says so to everybody in a private team. A file is judged by the issue it belongs to. (Linear says of its own that a direct link to a file works for everybody in the workspace. From 9e's Task 2 on, a hash alone opens nothing here.) A project here belongs to one team, so it is private with it.
 4. **Sub-teams.** A team can stand under another, one level deep. Statuses and labels can be taken from the one above. Who is in the lower one of a private team must be in the upper one, except guests. More levels exist in Linear for its largest customers only. Nothing here needs them.
 5. **What was "the owner's" becomes "whose".** Inbox, follows, favorites, saved looks, drafts and quiet hours get a person. That is the real work of part two: these tables are written for one person today.
 6. **Their app** is the web app of stage 2: on a phone with its screens, on a computer with those of the window, both from the copy they were sent.
@@ -103,7 +103,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 
 ## What it won't do
 
-- **Sign in by email link.** Nonlinear sends no mail, and a free way to send it that everybody can use doesn't exist.
+- **Sign in by email link.** Nonlinear sends no mail, and we know of no free way to send it that would work for everybody's copy.
 - **Claim a domain.** Linear needs that because all companies share one service, and one could take another's name. A copy of one's own has nobody to share with. The list of allowed addresses does the same work.
 - **Limit by internet address.** Each device has a key that can't be copied out, which says more than an address. A mistake in such a list would lock out the owner's phone on a trip.
 - **Look over the owner's shoulder.** No role can. Whoever joins somebody's board should know that its owner sees all of it, and the app tells them before they join.

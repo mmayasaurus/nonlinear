@@ -131,13 +131,13 @@ GET   /api/1/openapi.json               the description, made from the same type
 Those of 1b, 1c and 3, with these additions:
 
 - **No door.** A test looks at every place where the server listens: `127.0.0.1` and nothing else.
-- **Three places may speak to the internet,** each with its own list of addresses: `outbox/` (webhooks), `services/` (one list for each service) and `crates/import/` (one for each source). A test holds every request against its list. GitHub stays with `gh`.
+- **Of what is new here, three places may speak to the internet,** each with its own list of addresses: `outbox/` (webhooks), `services/` (one list for each service) and `crates/import/` (one for each source). A test holds every request against its list. GitHub stays with `gh`.
 - **Only the window** makes, changes or ends a key, a webhook, a connection or a tool server. Each of these is an event, and none of them ever has the key or the whole address in it.
 - **Keys of other services** are in the Keychain through `Safe` (stage 2, Task 8). If stage 2 isn't built yet, Task 3 here builds `safe.rs` in the same form.
 - **Everything that comes in is outside text.** Everything that goes out was shown to the owner in that form before.
 - **What nobody could try says so.** A service that was built without an account has the line "Built from its documentation. Nobody has tried it yet" on its page.
 - **Free.** No service, store or key that costs money. A service's own price is named beside it, with the date it was read.
-- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Licenses are looked up when they are added.
+- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added.
 
 ## Review Focus
 
@@ -183,10 +183,11 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 ---
 
 ### Task 1: Read, try, draw
-**Files:** Create: `docs/notes/connections-trial.md`. Modify: this plan, `docs/mockups/*.py`
+**Files:** Create: `docs/security/connections.md`, `docs/notes/connections-trial.md`. Modify: this plan, `docs/mockups/*.py`
 
 - [ ] **Step 1: Read this plan against the code as it is by then,** and correct it. Above all `judge`, `rule` and `Needs`, the reading methods of `Store`, `links` from 1c and `Safe` from 2.
-- [ ] **Step 2: Try on this Mac,** with made-up data:
+- [ ] **Step 2: Write the threat model before any code:** the table "The attacks first", each line with the test that shows it. An agent of another model family reads only that file and the short design, and names what is missing. Each point is answered there.
+- [ ] **Step 3: Try on this Mac,** with made-up data:
 
 | Question | If not |
 |---|---|
@@ -196,8 +197,8 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 | Can `schemars` describe our types well enough for OpenAPI 3.1? | Write the description by hand, and keep the test that compares it with real answers |
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
-- [ ] **Step 3: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; the small window from the browser with its mark; tool servers of a project.
-- [ ] **Step 4 (owner):** Say yes to the drawings, and answer questions 1 to 6. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
+- [ ] **Step 4: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; the small window from the browser with its mark; tool servers of a project.
+- [ ] **Step 5 (owner):** Say yes to the drawings, and answer questions 1 to 6. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
 
 ### Task 2: Core: reach
 **Files:** Create: `crates/core/src/reach.rs`. Modify: `events.rs` (`Ctx`), `views.rs`, `search.rs`, `brief*.rs`, `next.rs`, `files.rs`, `asks.rs`, `duplicates.rs`, `overlaps.rs`, `relations.rs`, `history.rs`, `projects.rs`, `crates/server/src/call.rs`. Test: `crates/core/tests/reach.rs`. **Interfaces, produces:**
@@ -355,7 +356,7 @@ One source is one branch, with its own reviewer. **None is begun before question
 - [ ] **Step 3: Implement, then one try with the real account,** or the line that nobody tried it. **Commit:** `git commit -m "server, web: connect <service>"`
 
 ### Task 16: The attack, and the proof
-**Files:** Create: `docs/security/connections.md`, `docs/notes/stage-9e-results.md`, a failing test for each finding
+**Files:** Create: `docs/notes/stage-9e-results.md`, a failing test for each finding. Modify: `docs/security/connections.md`
 
 - [ ] **Step 1:** The six points of "It works when", with numbers.
 - [ ] **Step 2: A fresh agent,** who built nothing here, gets the code, a running test copy and the table "The attacks first". The job: read a word of a team without the right to; reach something in a made-up home network through a webhook; act as the owner with an app's key; make an issue from a web page without a press; make an import run something; make the Mac slow. Attacks that run, not opinions. Only against the copies on this Mac.
