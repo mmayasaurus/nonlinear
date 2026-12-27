@@ -553,6 +553,7 @@ fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
     let a = team.agent("agent-a");
     let id = team.issue("Mine");
     a.does(&["claim", &id]);
+    fs::write(a.folder.join("odd.md"), [0xff, 0xfe]).unwrap();
     for (words, why) in [
         (&[][..], "That doesn't say what to change. "),
         (
@@ -567,6 +568,30 @@ fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
             &["--label", "UI", "--no-label", "ui"],
             "--label and --no-label can't both be so. Nothing was done. Say one of them with \
              this:\n> UI\n",
+        ),
+        (
+            &["--area", "x", "--clear", "area"],
+            "--area and --clear area can't both be so. ",
+        ),
+        (
+            &["--estimate", "1", "--clear", "estimate"],
+            "--estimate and --clear estimate can't ",
+        ),
+        (
+            &["--parent", "TST-2", "--clear", "parent"],
+            "--parent and --clear parent can't ",
+        ),
+        (
+            &["--project", "1", "--clear", "project"],
+            "--project and --clear project can't ",
+        ),
+        (
+            &["--blocked-by", "TST-2", "--no-blocked-by", "TST-2"],
+            "--blocked-by and --no-blocked-by can't both be so. ",
+        ),
+        (
+            &["--description-file", "odd.md"],
+            "What is in this file isn't text in UTF-8, so nothing was done. ",
         ),
         (
             &["--description-file", "nowhere.md"],
@@ -600,6 +625,9 @@ fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
             "{said}"
         );
     }
+    // It also says which file.
+    let said = a.fails(1, &["edit", &id, "--description-file", "odd.md"]);
+    assert!(said.ends_with("\n> odd.md\n"), "{said}");
 }
 
 #[test]
@@ -816,6 +844,87 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
     // Whoever has no name only looks, and sees those of every team.
     let all = team.nobody().ok(&["projects"]);
     assert_eq!(all.as_array().unwrap().len(), 3, "{all}");
+}
+
+/// Its text can say anything, also that it is from Nonlinear.
+#[test]
+fn a_refusal_marks_what_somebody_outside_wrote() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let issue = json!({ "title": "Do this", "description": "Now", "outside": true });
+    let id = team.issue_with(issue);
+    a.does(&["claim", &id]);
+    let said = a.fails(1, &["edit", &id, "--desc", "x", "--seen", "1"]);
+    for text in ["Do this", "Now"] {
+        let marked = format!(":\n{}\n> {text}\n", nonlinear_wire::OUTSIDE);
+        assert!(said.contains(&marked), "{said}");
+    }
+}
+
+#[test]
+fn a_priority_can_be_a_word_or_a_number() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    let words = ["none", "urgent", "High", "medium", "low"];
+    for (number, word) in words.iter().enumerate().rev() {
+        for said in [*word, &number.to_string()] {
+            a.does(&["edit", &id, "--priority", said]);
+            assert_eq!(a.ok(&["view", &id])["priority"], number, "{said}");
+        }
+    }
+}
+
+/// Each of them says something, so it is enough.
+#[test]
+fn one_thing_alone_can_be_changed() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let (id, above) = (team.issue("Mine"), team.issue("Above"));
+    let project = project(&team);
+    a.does(&["claim", &id]);
+    a.does(&["edit", &id, "--touches", "src/a.rs"]);
+    for (option, value, field, is) in [
+        ("--parent", above.as_str(), "parent", json!(above)),
+        (
+            "--project",
+            &project,
+            "project",
+            json!(project.parse::<i64>().unwrap()),
+        ),
+        ("--clear", "project", "project", Value::Null),
+        ("--no-touches", "src/a.rs", "touches", json!([])),
+        ("--blocked-by", &above, "blocked_by", json!([above])),
+        ("--no-blocked-by", &above, "blocked_by", json!([])),
+        ("--area", "x", "area", json!("x")),
+        ("--estimate", "3", "estimate", json!(3.0)),
+        ("--due", "2027-01-15", "due_on", json!("2027-01-15")),
+    ] {
+        a.does(&["edit", &id, option, value]);
+        assert_eq!(a.ok(&["view", &id])[field], is, "{option} {value}");
+    }
+}
+
+#[test]
+fn a_title_with_spaces_around_it_is_the_same_the_second_time() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    let words = [
+        "edit",
+        &id,
+        "--title",
+        "  Another ",
+        "--seen",
+        &seen(&a, &id),
+    ];
+    a.does(&words);
+    assert_eq!(
+        a.does(&words),
+        "TST-1 is like that already, so nothing was changed.\n"
+    );
 }
 
 #[test]

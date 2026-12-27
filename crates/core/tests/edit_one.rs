@@ -266,3 +266,81 @@ fn a_new_issue_says_what_it_waits_for_or_isnt_filed() {
     let next = file(&a.ctx(), "The next one", &[]).unwrap();
     assert_eq!(next, "TST-4");
 }
+
+/// A request that comes again gets its first answer, but only if it is the same one.
+#[test]
+fn what_blocks_an_issue_belongs_to_the_request() {
+    let b = Bench::quick();
+    let (mine, one, two) = (b.issue("Mine"), b.issue("One"), b.issue("Two"));
+    let again = || Ctx {
+        request_id: Some(uuid::Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let refused = |answer: Result<(), CoreError>| {
+        let why = answer.unwrap_err().to_string();
+        assert!(why.contains("request"), "{why}");
+    };
+    let ctx = again();
+    let first = waits(&b, &ctx, &mine, &[], [&[&one], &[]]).unwrap();
+    assert_eq!(waits(&b, &ctx, &mine, &[], [&[&one], &[]]).unwrap(), first);
+    refused(waits(&b, &ctx, &mine, &[], [&[&two], &[]]).map(drop));
+    refused(waits(&b, &ctx, &mine, &[], [&[&one], &[&two]]).map(drop));
+    assert_eq!(view(&b, &mine).blocked_by, [one.as_str()]);
+
+    let ctx = again();
+    let file = |on: &String| {
+        let on = std::slice::from_ref(on);
+        b.store.file_issue(&ctx, new_issue("New"), false, on)
+    };
+    let id = file(&one).unwrap();
+    assert_eq!(file(&one).unwrap(), id);
+    refused(file(&two).map(drop));
+}
+
+#[test]
+fn one_call_has_a_limit() {
+    let b = Bench::quick();
+    let id = b.issue("Mine");
+    let other = b.issue("Another");
+    let limit = "At most 1,000 things can be changed at once. Change them in several steps.";
+    let many: Vec<Change> = std::iter::repeat_n(urgent(), 1001).flatten().collect();
+    let ids: Vec<&str> = std::iter::repeat_n(other.as_str(), 1001).collect();
+    for (changes, ties) in [
+        (&many[..], [&[][..], &[]]),
+        (&[], [&ids[..], &[]]),
+        (&[], [&[], &ids[..]]),
+    ] {
+        let try_it = |ctx: &Ctx| waits(&b, ctx, &id, changes, ties);
+        assert_eq!(nothing_changes(&b, &owner_ctx(), try_it).to_string(), limit);
+    }
+    waits(&b, &owner_ctx(), &id, &[], [&ids[..1000], &[]]).unwrap();
+}
+
+#[test]
+fn a_list_of_projects_leaves_out_the_trash() {
+    let b = Bench::quick();
+    let add = |name: &str| {
+        b.store
+            .add_project(&owner_ctx(), new_project(name))
+            .unwrap()
+    };
+    let (here, gone) = (add("Here"), add("Gone"));
+    for title in ["There", "Trashed"] {
+        let mut new = new_issue(title);
+        new.project = Some(here);
+        b.store.create_issue(&owner_ctx(), new, true).unwrap();
+    }
+    seed(
+        &b,
+        "one",
+        &format!("UPDATE projects SET trashed_at = 1 WHERE id = {gone}"),
+    );
+    seed(
+        &b,
+        "two",
+        "UPDATE issues SET trashed_at = 1 WHERE title = 'Trashed'",
+    );
+    let there = b.store.projects(&owner_ctx()).unwrap();
+    let lines: Vec<(i64, u32)> = there.iter().map(|line| (line.id, line.open)).collect();
+    assert_eq!(lines, [(here, 1)]);
+}
