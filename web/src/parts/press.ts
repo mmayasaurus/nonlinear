@@ -30,6 +30,8 @@ const TAKES =
   'button, a[href], summary, label, [role=button], [role=link], [role^=menuitem], [role=option], [role=radio], [role=checkbox], [role=switch], [role=tab], [role=row], [data-takes-press]'
 /** Where a line can be one of many, and its words change by themselves: a time, for example. */
 const LINES = '[role=row], [role=option]'
+/** The ground around a dialog. A press on it closes the dialog, so it takes a press too. */
+const VEIL = '.veil'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 
@@ -64,6 +66,8 @@ let wheeled = -Infinity
 let isHeld = false
 /** What the press that is on now began on, if it wasn't held back. */
 let began: Under | undefined
+/** Whether the first half of a double press was on something that takes one. */
+let wasOnOne = false
 /** The last tap of a finger. Nothing says what comes up under a finger that isn't there. */
 let tapped: { at: number; place: Place; under: Under } | undefined
 let watching: MutationObserver | undefined
@@ -77,12 +81,13 @@ function lineOf(one: Element): string | null {
     are no words, as on a button that is an icon. Elsewhere such a name also says how things
     are, "selected" for example, and that makes nothing another thing. */
 function wordsOf(one: Element): string {
-  if (one.matches(LINES)) return ''
+  if (one.matches(LINES) || one.matches(VEIL)) return ''
   return (one.textContent.trim() || (one.getAttribute('aria-label') ?? '')).slice(0, 200)
 }
 
 function whatTakes(target: EventTarget | null): Under {
-  const one = target instanceof Element ? target.closest(TAKES) : null
+  // Only the ground itself: what stands in a dialog isn't the ground.
+  const one = target instanceof Element ? (target.matches(VEIL) ? target : target.closest(TAKES)) : null
   return one ? { one, line: lineOf(one), words: wordsOf(one) } : { one: null, line: null, words: '' }
 }
 
@@ -174,10 +179,16 @@ function onDown(event: PointerEvent) {
     else see(now)
   }
   last = at
-  if (!now.one) return
-  if (isResting(time, at)) hold(event, 'came up', now)
-  else if (event.detail > 1 && !now.one.closest('[data-again]') && !now.one.matches(LINES)) hold(event, 'twice', now)
-  else began = now
+  // A double press is meant once. A line of a list opens by one, and what is pressed again
+  // and again counts each time.
+  const takesOne = now.one !== null && !now.one.matches(LINES) && !now.one.closest('[data-again]')
+  // Its second half does nothing wherever it lands: the first one may have opened a menu,
+  // and a press beside a menu closes it.
+  const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))
+  if (event.detail <= 1) wasOnOne = takesOne
+  if (now.one && isResting(time, at)) hold(event, 'came up', now)
+  else if (isSecond) hold(event, 'twice', now)
+  else if (now.one) began = now
 }
 
 /** A press takes a tenth of a second, and what is pressed can become something else in it.

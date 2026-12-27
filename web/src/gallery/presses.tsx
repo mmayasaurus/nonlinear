@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../parts/button.tsx'
 import { Answer } from '../parts/choices.tsx'
+import { Dialog } from '../parts/dialog.tsx'
 import { Field } from '../parts/field.tsx'
 import { TextLink } from '../parts/link.tsx'
+import { Menu, MenuItem } from '../parts/menu.tsx'
+import { Popup } from '../parts/popup.tsx'
 import { restPresses } from '../parts/press.ts'
 import { Tick } from '../parts/tick.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -17,7 +20,8 @@ const steps = ['Your name', 'Your team', 'Backups', 'Ready'] as const
     place of another, a step takes the place of a step, an agent changes what is asked.
 
     `?slow=300` makes the made-up server take that long. The tests say what an agent does with
-    the events `gallery-agent-answers` and `gallery-agent-words`. */
+    the events `gallery-agent-answers`, `gallery-agent-words` and `gallery-agent-asks` (a
+    question comes by itself, over the whole screen). */
 export function Presses() {
   useLook({ ...usualLook, mode: 'light' })
   const slow = Number(new URLSearchParams(window.location.search).get('slow') ?? 0)
@@ -40,6 +44,8 @@ export function Presses() {
   const [count, setCount] = useState(0)
   const [isTicked, setTicked] = useState(false)
   const [words, setWords] = useState('Two words')
+  const [opened, setOpened] = useState<'by a press' | 'by itself' | null>(null)
+  const [note, setNote] = useState('')
 
   useEffect(() => {
     const listening = new AbortController()
@@ -48,6 +54,9 @@ export function Presses() {
     }, listening)
     window.addEventListener('gallery-agent-words', () => {
       setSignIn('Open it again')
+    }, listening)
+    window.addEventListener('gallery-agent-asks', () => {
+      setOpened('by itself')
     }, listening)
     return () => {
       listening.abort()
@@ -75,6 +84,7 @@ export function Presses() {
               setSameStep(0)
               setPassedOn(false)
               setCount(0)
+              setOpened(null)
             }}
           >
             Begin anew
@@ -181,8 +191,11 @@ export function Presses() {
       <Part name="An agent changes what is asked">
         <div className="gallery-press-answers">
           {isPassedOn ? (
+            // Each is another thing than the one whose place it takes, and as high.
             <>
               <Answer
+                key="yes"
+                note="The answer stays as it is."
                 onPress={() => {
                   say('yes, I said that')
                 }}
@@ -190,6 +203,8 @@ export function Presses() {
                 Yes, I said that
               </Answer>
               <Answer
+                key="no"
+                note="The question is open again."
                 onPress={() => {
                   say('that is not what I said')
                   later(() => {
@@ -203,6 +218,7 @@ export function Presses() {
           ) : (
             <>
               <Answer
+                key="keep"
                 note="Nothing is lost for a day."
                 onPress={() => {
                   say('keep them for a day')
@@ -211,6 +227,7 @@ export function Presses() {
                 Keep them for a day
               </Answer>
               <Answer
+                key="remove"
                 note="The folder is empty at once."
                 onPress={() => {
                   say('remove them right away')
@@ -221,6 +238,44 @@ export function Presses() {
             </>
           )}
         </div>
+      </Part>
+
+      <Part name="What a press beside it closes">
+        <Row name="Each opens something">
+          <Button
+            onPress={() => {
+              say('opened a window')
+              setOpened('by a press')
+            }}
+          >
+            Open a window
+          </Button>
+          <Menu label="Things to do" button={<Button>Open a menu</Button>}>
+            <MenuItem
+              onAction={() => {
+                say('did it')
+              }}
+            >
+              Do it
+            </MenuItem>
+          </Menu>
+          <Popup label="A note" button={<Button>Open a note</Button>}>
+            <Field label="A note" value={note} onChange={setNote} />
+          </Popup>
+        </Row>
+        <Dialog
+          title={opened === 'by itself' ? 'An agent asks something' : 'A window'}
+          role={opened === 'by itself' ? 'alertdialog' : 'dialog'}
+          width={320}
+          isOpen={opened !== null}
+          close="Close"
+          onClose={() => {
+            say('closed the window')
+            setOpened(null)
+          }}
+        >
+          It closes by a press beside it.
+        </Dialog>
       </Part>
 
       <Part name="What is meant twice">

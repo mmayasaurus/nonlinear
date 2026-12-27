@@ -73,7 +73,7 @@ test('what an agent puts under the pointer takes no press until the pointer has 
   for (const gap of gaps) {
     await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
     await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
-    await expect(button(page, 'That’s not what I said')).toBeVisible()
+    await expect(button(page, 'That’s not what I said The question is open again.')).toBeVisible()
     await page.clock.runFor(gap)
     await press(page)
     await expect(pressed(page), `${String(gap)} ms later`).toHaveCount(0)
@@ -82,7 +82,7 @@ test('what an agent puts under the pointer takes no press until the pointer has 
   // A hand that only trembles hasn't moved.
   const at = await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
-  await expect(button(page, 'That’s not what I said')).toBeVisible()
+  await expect(button(page, 'That’s not what I said The question is open again.')).toBeVisible()
   await page.mouse.move(at.x + 3, at.y + 2)
   await press(page)
   await page.mouse.move(at.x - 4, at.y - 3)
@@ -106,7 +106,7 @@ test('after a second and a half it takes the press, also if the pointer never mo
   await page.clock.runFor(110)
   await press(page)
   await expect(pressed(page)).toHaveText(['that is not what I said'])
-  expect(heldIn(said)).toEqual(['came up: That’s not what I said'])
+  expect(heldIn(said)).toEqual(['came up: That’s not what I saidThe question is open again.'])
 })
 
 test('the same button with other words is noticed while the pointer rests on it', async ({ page }) => {
@@ -147,6 +147,60 @@ test('a button that becomes something else while the mouse button is down takes 
   await page.clock.runFor(300)
   await page.mouse.up()
   await expect(pressed(page)).toHaveText(['sign in'])
+})
+
+test('a press beside a question that has just come up by itself doesn’t close it', async ({ page }) => {
+  const said = await openStill(page, { only: 'press' })
+  const asks = page.getByRole('alertdialog', { name: 'An agent asks something' })
+  for (const gap of [50, 200, 600]) {
+    // The pointer is on something of the page, far from where the question comes up.
+    await pointAt(page, button(page, 'Begin anew'))
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-asks')))
+    await expect(asks).toBeVisible()
+    await page.clock.runFor(gap)
+    await press(page)
+    await page.clock.runFor(100)
+    await expect(asks, `pressed ${String(gap)} ms later`).toBeVisible()
+    await expect(pressed(page)).toHaveCount(0)
+    // Whoever has seen it and presses beside it means it.
+    await page.clock.runFor(1500)
+    await press(page)
+    await expect(asks).toBeHidden()
+    await expect(pressed(page)).toHaveText(['closed the window'])
+    await page.mouse.move(5, 5)
+    await button(page, 'Begin anew').click()
+  }
+  expect(heldIn(said)).toHaveLength(3)
+})
+
+for (const [opens, what] of [['Open a window', 'dialog'], ['Open a menu', 'menu'], ['Open a note', 'dialog']] as const) {
+  test(`a double press on "${opens}" doesn’t close it again`, async ({ page }) => {
+    await openStill(page, { only: 'press' })
+    for (const gap of [30, 80, 250, 450]) {
+      await pointAt(page, button(page, opens))
+      await twice(page, gap)
+      await page.clock.runFor(100)
+      await expect(page.getByRole(what), `${String(gap)} ms apart`).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole(what)).toBeHidden()
+      // The button has come up under the pointer again, so the hand aims anew.
+      await page.mouse.move(5, 5)
+    }
+    if (what === 'dialog' && opens === 'Open a window') return
+    // A press of its own beside a menu or a note closes it, as ever.
+    await pointAt(page, button(page, opens))
+    await twice(page, 700)
+    await page.clock.runFor(100)
+    await expect(page.getByRole(what)).toBeHidden()
+  })
+}
+
+test('a double press on words that take no press holds nothing back', async ({ page }) => {
+  const said = await openStill(page, { only: 'press' })
+  await pointAt(page, page.getByText('Each opens something'))
+  await twice(page, 100)
+  await page.clock.runFor(100)
+  expect(heldIn(said)).toEqual([])
 })
 
 test('a press somewhere else counts at once, and so does a click by a test', async ({ page }) => {
@@ -288,7 +342,7 @@ test('what comes up right as the pointer gets there is held back too', async ({ 
   // The pointer goes to an answer, and in the same moment an agent puts others there.
   await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
-  await expect(button(page, 'That’s not what I said')).toBeVisible()
+  await expect(button(page, 'That’s not what I said The question is open again.')).toBeVisible()
   for (const later of [30, 70, 200, 400, 700]) {
     await page.clock.runFor(later)
     await press(page)
