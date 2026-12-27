@@ -616,6 +616,105 @@ fn a_chat_is_named_by_its_first_words_until_the_owner_names_it() {
 }
 
 #[test]
+fn a_chats_own_name_has_nothing_that_a_name_refuses() {
+    let b = Bench::quick();
+    let name_after = |first: &str| {
+        let chat = new_chat(&b);
+        say(&b, chat, first);
+        (chat, page(&b.store, chat).chat.name)
+    };
+    let (_, name) = name_after("\u{202e}Plan\u{1b}[31m for\0 the\u{200b} week\u{7}");
+    assert_eq!(name, "Plan[31m for the week");
+    // Whatever it is called by itself, the owner could have typed: the same field takes it.
+    let odd = [
+        "\u{202e}abc",
+        "a\u{e0041}b",
+        "a\u{fe0f}b",
+        "\u{200d}\u{200d}x",
+        "tab\there",
+        "\u{feff}first",
+        "x\u{2066}y\u{2069}",
+        "a\u{200b}\u{fe0f}b",
+        "line\u{2028}two\u{85}three\u{b}four",
+    ];
+    for first in odd {
+        let (chat, name) = name_after(first);
+        assert!(!name.is_empty(), "{first:?}");
+        let taken = b.store.chat_rename(&owner_ctx(), chat, &name);
+        assert!(taken.is_ok(), "{first:?} became {name:?}: {taken:?}");
+        assert_eq!(page(&b.store, chat).chat.name, name);
+        let plain = |c: char| !c.is_control() && !nonlinear_wire::is_hidden(c);
+        assert!(name.chars().all(plain), "{first:?} became {name:?}");
+    }
+    // Typed as it was, the first one is refused.
+    let (chat, _) = name_after("Something else.");
+    assert_eq!(
+        invalid(b.store.chat_rename(&owner_ctx(), chat, odd[0])),
+        "The name of a chat can't contain hidden characters that change which way text reads."
+    );
+}
+
+#[test]
+fn a_message_that_says_nothing_is_called_by_its_file_or_refused() {
+    let b = Bench::quick();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"%PDF"[..]).unwrap();
+    let nothing = [
+        "\u{a0}",
+        "\u{2003}\u{3000}",
+        "\u{200b}",
+        "\0",
+        "\u{202e}",
+        " \t\r\n\u{85}",
+    ];
+    for words in nothing {
+        let chat = new_chat(&b);
+        assert_eq!(
+            invalid(b.store.chat_say(&owner_ctx(), chat, words, &[])),
+            "A message needs words or a file.",
+            "{words:?}"
+        );
+        assert_eq!(page(&b.store, chat).said.len(), 0);
+        let file = NewChatFile {
+            name: "plan.pdf".into(),
+            sha: sha.clone(),
+        };
+        let sent = b.store.chat_say(&owner_ctx(), chat, words, &[file]);
+        let sent = sent.unwrap();
+        assert_eq!(page(&b.store, chat).chat.name, "plan.pdf", "{words:?}");
+        // It is kept as a message without words, and passed on as none.
+        assert_eq!(said(&b.store, chat)[0].1, "", "{words:?}");
+        let coming = take(&b, sent);
+        assert_eq!(so_far(&b, chat, 1000), "", "{words:?}");
+        // An answer that says nothing is none either.
+        add(&b.store, &[(coming, words)]);
+        assert!(b.store.chat_said(coming, SaidState::Whole).unwrap());
+        assert_eq!(said(&b.store, chat)[1].1, "", "{words:?}");
+        assert_eq!(so_far(&b, chat, 1000), "", "{words:?}");
+    }
+}
+
+#[test]
+fn a_nul_in_an_answer_is_left_out_and_its_limit_holds() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Much, please."));
+    assert_eq!(add(&b.store, &[(coming, "x\0y\0")]), [0; 0]);
+    assert_eq!(said(&b.store, chat)[1].1, "xy");
+    let much = "z".repeat(1_999_998);
+    for _ in 0..2 {
+        b.clock.advance(500);
+        add(&b.store, &[(coming, &much)]);
+    }
+    b.clock.advance(500);
+    assert_eq!(add(&b.store, &[(coming, "more")]), [coming]);
+    assert!(b.store.chat_said(coming, SaidState::Whole).unwrap());
+    // So long that a page holds nothing else.
+    let words = &said(&b.store, chat)[0].1;
+    assert_eq!(words.chars().count(), 2_000_000);
+    assert!(words.starts_with("xyzz"));
+}
+
+#[test]
 fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");

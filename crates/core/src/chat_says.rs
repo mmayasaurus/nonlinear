@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nonlinear_wire::{ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState};
+use nonlinear_wire::{ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, hidden_in, is_hidden};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -123,6 +123,8 @@ impl Store {
         files: &[NewChatFile],
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
+        // Kept as a message without words, so that it is one for everything that asks.
+        let words = if says_nothing(words) { "" } else { words };
         let checked = fits(words, files);
         // Before the change, which makes everyone else wait.
         let looked: Vec<_> = files.iter().map(|file| self.checked(&file.sha)).collect();
@@ -211,7 +213,10 @@ impl Store {
                 if waiting.closed.contains(said) {
                     refused.insert(*said);
                 } else {
-                    waiting.words.entry(*said).or_default().push_str(words);
+                    // Never a NUL: SQLite stops counting the characters of a text at the
+                    // first one, and how long an answer may get goes by that count.
+                    let words = words.chars().filter(|c| *c != '\0');
+                    waiting.words.entry(*said).or_default().extend(words);
                 }
             }
             // Also if the clock went back.
@@ -398,7 +403,8 @@ impl Store {
     }
 }
 
-/// What a message is given, checked without the database: the name of each file.
+/// What a message is given, checked without the database: the name of each file. Words
+/// that say nothing have been made none before.
 fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
     at_most(
         MESSAGE,
@@ -412,7 +418,7 @@ fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
              next one."
         )));
     }
-    if words.trim().is_empty() && files.is_empty() {
+    if words.is_empty() && files.is_empty() {
         return Err(CoreError::Invalid(
             "A message needs words or a file.".into(),
         ));
@@ -420,15 +426,48 @@ fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
     files.iter().map(|file| file_name(&file.name)).collect()
 }
 
+/// What of a text shows, on one line. Line breaks and tabs are spaces, and what the name of
+/// a chat refuses is left out: control characters, what turns the text around it, and what
+/// can't be seen.
+pub(crate) fn shown(text: &str) -> String {
+    let space = |c: char| if c.is_whitespace() { ' ' } else { c };
+    let mut text: String = text.chars().map(space).collect();
+    // Until nothing more goes: without one of them, the next can stand where it means nothing.
+    loop {
+        let marked = hidden_in(&text).into_iter();
+        let seen = marked.filter(|(c, why)| why.is_none() && !is_hidden(*c));
+        let seen: String = seen.map(|(c, _)| c).collect();
+        if seen.len() == text.len() {
+            return one_line(&text);
+        }
+        text = seen;
+    }
+}
+
+/// Whether nothing of a text shows. Everything that asks whether a message has words asks
+/// this, or whether the words are `''`, which such a message is saved with.
+pub(crate) fn says_nothing(words: &str) -> bool {
+    shown(words).is_empty()
+}
+
 /// How a chat is called until the owner names it: by how its first message begins, or by
-/// the file that it came with.
+/// the first file that it came with if it has no words.
 pub(crate) fn first_words(conn: &Connection, chat: i64) -> Result<String, CoreError> {
-    let sql = "SELECT iif(trim(words, char(32, 9, 10, 13)) = '',
-                      coalesce((SELECT name FROM chat_files WHERE said_id = chat_said.id
-                                ORDER BY id LIMIT 1), ''), words)
-               FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner' ORDER BY id LIMIT 1";
-    let first: Option<String> = conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
-    Ok(cut(&one_line(&first.unwrap_or_default()), NAME_SHOWN))
+    let sql = "SELECT id, words FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner'
+               ORDER BY id LIMIT 1";
+    let first: Option<(i64, String)> = conn
+        .query_row(sql, [chat], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let Some((said, words)) = first else {
+        return Ok(String::new());
+    };
+    let mut name = shown(&words);
+    if name.is_empty() {
+        let sql = "SELECT name FROM chat_files WHERE said_id = ?1 ORDER BY id LIMIT 1";
+        let file: Option<String> = conn.query_row(sql, [said], |r| r.get(0)).optional()?;
+        name = shown(&file.unwrap_or_default());
+    }
+    Ok(cut(&name, NAME_SHOWN))
 }
 
 /// Something was said in a chat just now.
@@ -491,6 +530,11 @@ fn end_answer(
     let (chat, words): (i64, String) = tx
         .conn
         .query_row(sql, [said], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    // An answer that says nothing is kept as one without words, as a message is.
+    if !words.is_empty() && says_nothing(&words) {
+        let sql = "UPDATE chat_said SET words = '' WHERE id = ?1";
+        tx.conn.execute(sql, [said])?;
+    }
     chat_search::said_row(tx.conn, chat, said, &words)?;
     // A start is nothing that was said.
     if !cut_off {
@@ -573,7 +617,7 @@ pub(crate) fn said_before(
 fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError> {
     // What was sent and what was answered, as far as it has words.
     const IN_IT: &str = "chat_id = ?1 AND said_by IN ('owner', 'model')
-         AND state IN ('whole', 'stopped', 'failed') AND trim(words, char(32, 9, 10, 13)) <> ''";
+         AND state IN ('whole', 'stopped', 'failed') AND words <> ''";
     let count = format!("SELECT count(*) FROM chat_said WHERE {IN_IT}");
     let all: u32 = conn.query_row(&count, [chat], |r| r.get(0))?;
     let all = all as usize;

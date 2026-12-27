@@ -9,6 +9,7 @@ use nonlinear_wire::is_invisible;
 use rusqlite::{Connection, params};
 
 use crate::CoreError;
+use crate::chat_says::says_nothing;
 use crate::search::{SNIPPET_SHOWN, cut, one_line, query_of};
 use crate::snippets::{PIECE, of_pieces};
 
@@ -35,7 +36,7 @@ fn visible(text: &str) -> String {
 
 fn put(conn: &Connection, row: i64, chat: i64, words: &str) -> Result<(), CoreError> {
     conn.execute("DELETE FROM search_chats WHERE rowid = ?1", [row])?;
-    if !words.trim().is_empty() {
+    if !says_nothing(words) {
         conn.execute(
             "INSERT INTO search_chats(rowid, chat, words) VALUES(?1, ?2, ?3)",
             params![row, chat, visible(words)],
