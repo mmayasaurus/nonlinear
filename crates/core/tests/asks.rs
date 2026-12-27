@@ -663,6 +663,31 @@ fn a_choice_is_kept_with_ordinary_line_breaks() {
     assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("Bell"));
 }
 
+/// The first line of a choice is what the owner chooses. One with nothing in it that can
+/// be seen would be a button without words.
+#[test]
+fn a_choice_whose_first_line_cant_be_seen_is_refused() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str]| {
+        let mut new = new_ask("TST-1", "Which one?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        b.store.ask(&a.ctx(), new)
+    };
+    let unseen = "The first line of a choice has nothing in it that can be seen. That line is \
+                  what the owner chooses.";
+    for first in ["\u{200b}", "\u{200b} \u{2060}", "\u{feff}"] {
+        let choice = format!("{first}\nloud");
+        assert_eq!(invalid(with(&[&choice, "Drum"])), unseen, "{first:?}");
+        assert_eq!(invalid(with(&[first, "Drum"])), unseen, "{first:?}");
+    }
+    assert_eq!(
+        invalid(with(&["\n \n", "Drum"])),
+        "A choice can't be empty."
+    );
+    // Beside something that can be seen, such a character is as it was.
+    with(&["Bell\u{200b}", "Drum"]).unwrap();
+}
+
 /// An explanation can have a list in it. In the decision that is saved, its lines stand
 /// further in than the choices, so that none of them passes for one more choice.
 #[test]

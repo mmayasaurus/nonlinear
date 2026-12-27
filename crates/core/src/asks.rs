@@ -18,7 +18,7 @@ use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::{Actor, AskView, CoreError, Ctx, InboxKind, Ms, NewAsk, Store, Tx};
-use nonlinear_wire::quoted_choice;
+use nonlinear_wire::{is_invisible, quoted_choice};
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
@@ -454,6 +454,14 @@ fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
         at_most(LINE, choice, "A choice with what explains it", SHORTER)?;
         let choice = clean_choice(choice)
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
+        let unseen = |c: char| c.is_whitespace() || is_invisible(c);
+        if first_line(&choice).chars().all(unseen) {
+            return Err(CoreError::Invalid(
+                "The first line of a choice has nothing in it that can be seen. That line is \
+                 what the owner chooses."
+                    .into(),
+            ));
+        }
         if !seen.insert(first_line(&choice).to_owned()) {
             return Err(CoreError::Invalid(format!(
                 "The choice \"{}\" is there twice.",
