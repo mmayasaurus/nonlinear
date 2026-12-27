@@ -259,6 +259,12 @@ impl Store {
         })
     }
 
+    /// Refuses whoever isn't in the crew any more. A key is looked at when a request comes in,
+    /// and what it asks for may have to wait after that.
+    pub fn still_here(&self, actor: Actor) -> Result<(), CoreError> {
+        self.read(|conn| still_here(conn, actor))
+    }
+
     /// Whose key this is, if it still works. Every key that does is looked at, so
     /// the time this takes says nothing about any of them.
     pub fn crew_for_key(&self, key: &str) -> Result<Option<i64>, CoreError> {
@@ -1254,8 +1260,8 @@ fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> 
 
 /// Refuses whoever isn't in the crew any more. They asked while they still were, and had to
 /// wait for their turn.
-pub(crate) fn still_here(conn: &Connection, ctx: &Ctx) -> Result<(), CoreError> {
-    let Actor::Crew(id) = ctx.actor else {
+pub(crate) fn still_here(conn: &Connection, actor: Actor) -> Result<(), CoreError> {
+    let Actor::Crew(id) = actor else {
         return Ok(());
     };
     let sql = "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)";
