@@ -1064,7 +1064,11 @@ fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {
 #[test]
 fn whoever_started_it_in_the_wrong_way_can_only_quit() {
     let folder = Path::new("/a/Library/Application Support/Nonlinear");
-    let of_tests = [wrongly_started(&Wrong::NoFolder), not_for_tests(folder)];
+    let of_tests = [
+        #[cfg(not(feature = "everyday"))]
+        wrongly_started(&Wrong::NoFolder),
+        not_for_tests(folder),
+    ];
     for problem in &of_tests {
         assert_eq!(problem.title, "This copy of Nonlinear is for tests");
         assert_eq!(problem.ways_out, [WayOut::Quit]);
@@ -1078,7 +1082,7 @@ fn whoever_started_it_in_the_wrong_way_can_only_quit() {
         holds(problem);
     }
     says(
-        &of_tests[1],
+        &not_for_tests(folder),
         &["\n/a/Library/Application Support/Nonlinear\n"],
     );
     // Only a Terminal can name a port.

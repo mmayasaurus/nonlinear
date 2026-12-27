@@ -802,6 +802,7 @@ fn of_a_test(words: String) -> Problem {
 /// Nonlinear was started in a way that can't work. No window of ours can change that.
 pub fn wrongly_started(wrong: &Wrong) -> Problem {
     match wrong {
+        #[cfg(not(feature = "everyday"))]
         Wrong::NoFolder => of_a_test(
             "It doesn’t open the issues that you use every day, and nobody told it which others \
              to open."
