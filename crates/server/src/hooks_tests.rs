@@ -81,8 +81,10 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
         let (refusal, are) = hooks.both_wrote(&place, &copies);
         assert_eq!((refusal.status, are), (StatusCode::CONFLICT, are_in));
         assert!(refusal.message.contains(says), "{}", refusal.message);
-        assert!(refusal.message.contains("2 copies: ~/one, ~/two."));
+        let named = "Beside them are 2 copies: ~/one, ~/two.";
+        assert!(refusal.message.contains(named), "{}", refusal.message);
     }
     let (refusal, _) = hooks.both_wrote(&place, &copies[..1]);
-    assert!(refusal.message.contains("there is a copy: ~/one."));
+    let named = "Beside them is a copy: ~/one.";
+    assert!(refusal.message.contains(named), "{}", refusal.message);
 }

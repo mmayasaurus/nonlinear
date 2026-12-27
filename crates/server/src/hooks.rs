@@ -341,12 +341,12 @@ impl Hooks<'_> {
         };
         let copies: Vec<String> = copies.iter().map(|it| as_read(self.places, it)).collect();
         let copies = match copies.as_slice() {
-            [one] => format!("a copy: {one}"),
-            all => format!("{} copies: {}", all.len(), all.join(", ")),
+            [one] => format!("is a copy: {one}"),
+            all => format!("are {} copies: {}", all.len(), all.join(", ")),
         };
         let why = format!(
             "The program wrote into its settings at the same moment, and one of its own changes may \
-             be missing there. Beside them there is {copies}. {now} Compare them, then look at the \
+             be missing there. Beside them {copies}. {now} Compare them, then look at the \
              lines again."
         );
         (Refusal::new(StatusCode::CONFLICT, why), are_in)
