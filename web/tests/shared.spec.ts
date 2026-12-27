@@ -793,6 +793,19 @@ test.describe('a line that goes', () => {
     await expect(files(page)).toBeFocused()
   })
 
+  test('in a window that has just opened, the last line goes: the window has the focus, and Esc closes it', async ({ page }) => {
+    await open(page)
+    await button(page, 'Files in a window').click()
+    const files = page.getByRole('dialog', { name: 'Files on their way' })
+    // Right away: nothing in the window has had the time to look after the focus yet.
+    await files.getByRole('button', { name: 'Stop only.txt' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(files.getByText('No file is on its way.')).toBeVisible()
+    await expect(files).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(files).toBeHidden()
+  })
+
   test('a screen that knows who took a line away says so, and is believed', async ({ page }) => {
     await open(page, { lines: 'never' })
     await button(page, 'Stop board.png').focus()

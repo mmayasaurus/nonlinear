@@ -221,6 +221,7 @@ export function Shared() {
   const isPlain = given.has('plain')
   const [isAllOff, setAllOff] = useState(false)
   const [changed, setChanged] = useState(0)
+  const [inWindow, setInWindow] = useState<readonly string[] | null>(null)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
@@ -420,6 +421,33 @@ export function Shared() {
           })
         }} />
         {named !== null && <Field label={`A new name for ${named}`} inputRef={takesFocus} width={260} />}
+        <Row name="A list in a window">
+          <Button
+            onPress={() => {
+              setInWindow(['only.txt'])
+            }}
+          >
+            Files in a window
+          </Button>
+        </Row>
+        {/* No page is around a list in here: the window itself is the last way out. */}
+        <Dialog
+          title="Files on their way"
+          width={380}
+          isOpen={inWindow !== null}
+          close="Close the files"
+          onClose={() => {
+            setInWindow(null)
+          }}
+        >
+          <FileLines
+            left={inWindow ?? []}
+            how={null}
+            onStop={(name) => {
+              setInWindow((now) => now?.filter((one) => one !== name) ?? null)
+            }}
+          />
+        </Dialog>
         <Row name="Something that closes">
           {isBox ? (
             <Closes

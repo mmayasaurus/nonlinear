@@ -456,7 +456,8 @@ function hadMore(before: readonly ShownLines[], shown: readonly ShownLines[], fr
     the focus is nowhere then, and the next key does nothing or belongs to the page.
 
     The focus goes to the next line, else to the one before, else to the list, and never to a
-    button in a line: Enter twice would press two of them. If the line went because whoever
+    button in a line: Enter twice would press two of them. If the list goes with its last
+    line, it is the page, or the dialog that the list stands in. If the line went because whoever
     sits here pressed something in it, that is all. If it went by itself, the keys rest.
 
     It gives back the `ref` for the list: `<ul ref={useNextLine()}>`. Each line says which one
@@ -472,7 +473,8 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
   // One and the same for as long as the list is there, or it would begin anew with each letter.
   const [watch] = useState(() => (box: HTMLElement | null) => {
     if (!box) return
-    const page = box.closest('main')
+    // The last way out. A list in a dialog has no page around it: there it is the dialog.
+    const page = box.closest<HTMLElement>('main, [role=dialog], [role=alertdialog]')
     /** The line that somebody is in, and those that come after it if it goes. */
     let at: { key: string; next: readonly string[] } | null = null
     const lines = () => [...box.querySelectorAll<HTMLElement>('[data-key]')].filter((one) => one.isConnected)
