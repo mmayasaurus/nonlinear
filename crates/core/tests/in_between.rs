@@ -1323,6 +1323,65 @@ fn a_team_that_went_into_the_trash_since_is_taken_off_an_agent_too() {
     assert_eq!(teams(), ["OTH"]);
 }
 
+/// What an agent may do goes by what the owner decided last. An older change can have been made
+/// while a team of the agent was in the trash. If the owner has taken that team away since, what
+/// shows now looks just like what that change began with, and the team would be there again.
+#[test]
+fn an_older_undo_gives_back_no_team_that_the_owner_has_taken_away_since() {
+    for is_back in [true, false] {
+        let b = two_teams();
+        b.store.add_team(&owner_ctx(), "AAA", "Another").unwrap();
+        let a = agent_in(&b, "agent-a", &["OTH", "TST"]);
+        let limit = |from: Value, to: Value| {
+            change_it(&b, What::Crew(a.id), Field::Teams, from, to).unwrap()[0]
+        };
+        let teams = || {
+            let one = basics(&b).crew.remove(0);
+            (one.teams.join(", "), one.teams_in_trash.join(", "))
+        };
+        trash(&b, TrashKind::Team, "OTH");
+        let older = limit(json!(["TST"]), json!(["AAA", "TST"]));
+        if is_back {
+            put_back(&b, TrashKind::Team, "OTH");
+            limit(json!(["AAA", "OTH", "TST"]), json!(["TST"]));
+        } else {
+            // Whoever may work everywhere has no team that doesn't show either.
+            limit(json!(["AAA", "TST"]), json!([]));
+            limit(json!([]), json!(["TST"]));
+        }
+        assert_eq!(teams(), ("TST".into(), String::new()));
+        b.clock.advance(1);
+
+        let (over, _) = asked(&b, older);
+        let back = if is_back {
+            "OTH, TST"
+        } else {
+            "TST, OTH (in the trash)"
+        };
+        let since = ChangedSince {
+            what: "\"agent-a\"".into(),
+            field: Some(Field::Teams),
+            called: "list of teams".into(),
+            now: Some("TST".into()),
+            back: Some(back.into()),
+            by: Some("owner".into()),
+            at: Some(b.store.now() - 1),
+            also: None,
+        };
+        assert_eq!(over, [since], "{is_back}");
+        // The owner can still want it, and it can be taken back.
+        let undone = undo_anyway(&b, older).unwrap();
+        let there = if is_back {
+            ("OTH, TST", "")
+        } else {
+            ("TST", "OTH")
+        };
+        assert_eq!(teams(), (there.0.into(), there.1.into()));
+        let undone = undo(&b, undone.events[0]).unwrap();
+        assert_eq!(teams(), ("TST".into(), String::new()), "{undone:?}");
+    }
+}
+
 /// A label that comes back takes over what its group allows by now. Once that is taken back,
 /// it has again in the trash what it had there, and so it does whatever it would have done.
 #[test]

@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::board::place_in_words;
 use crate::claims::holder;
+use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
 use crate::edit_rules::{Kind, changed_by};
@@ -257,6 +258,7 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     } = since;
     let back = match field {
         Field::Order => json!(place_in_words(conn, thing.id)?),
+        Field::Teams => json!(teams_in_words(conn, &thing)?),
         _ => now(conn, &thing, field)?,
     };
     let (by, at) = who_changed(conn, [event, at], &thing, field)?;
@@ -332,7 +334,9 @@ pub(crate) fn value_words(
             )?
         }
         Field::Labels => label_names(conn, value)?,
+        // These two are in words already, if somebody is asked about them.
         Field::Order => value.as_str().map(str::to_owned),
+        Field::Teams if value.is_string() => value.as_str().map(str::to_owned),
         // With how many would lose a label, it is an object.
         Field::Group | Field::PickOne if value.is_object() => {
             field_words(conn, field, &value[name_of(field)])?

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
 use crate::board::place_in_words;
-use crate::crew_settings::has_the_same_teams;
+use crate::crew_settings::{has_the_same_teams, teams_in_words};
 use crate::edit_events::name_of;
 use crate::edit_forms::{Side, fits};
 use crate::edit_rules::{Kind, May, Rule, rule_for};
@@ -192,15 +192,14 @@ fn compare(
             return now.map_or(Ok(()), |now| changed(thing, field, now, purpose));
         }
         _ => {
-            let now = now(tx.conn, thing, field)?;
-            let as_it_left_it = match (field, purpose) {
-                (Field::Teams, Purpose::TakeBack { event, .. }) => {
-                    has_the_same_teams(tx.conn, thing, change, event)?
-                }
-                _ => means(tx, field, &now, &change.from)?,
-            };
-            // Or somebody else did the same already.
-            as_it_left_it || means(tx, field, &now, &change.to)?
+            // As it left it, or somebody else did the same already.
+            if let (Field::Teams, Purpose::TakeBack { event, .. }) = (field, purpose) {
+                let same = |teams, side| has_the_same_teams(tx.conn, thing, teams, event, side);
+                same(&change.from, "after")? || same(&change.to, "before")?
+            } else {
+                let now = now(tx.conn, thing, field)?;
+                means(tx, field, &now, &change.from)? || means(tx, field, &now, &change.to)?
+            }
         }
     };
     if as_seen {
@@ -209,6 +208,8 @@ fn compare(
     let now = match (field, purpose) {
         // Its number says nothing to a person, and what is around it can be another later.
         (Field::Order, Purpose::TakeBack { .. }) => json!(place_in_words(tx.conn, thing.id)?),
+        // One in the trash doesn't show, and can be what makes the difference.
+        (Field::Teams, Purpose::TakeBack { .. }) => json!(teams_in_words(tx.conn, thing)?),
         _ => now(tx.conn, thing, field)?,
     };
     changed(thing, field, now, purpose)

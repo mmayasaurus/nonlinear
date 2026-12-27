@@ -10,6 +10,7 @@ use crate::crew::{clean_name, set_name, teams_once};
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_forms::texts;
 use crate::edit_rules::Rule;
+use crate::history_fields::field_words;
 use crate::sizes::{LONG, NAME, PATH, SHORTER, at_most, at_most_if_any};
 use crate::teams::team_id;
 use crate::things::Thing;
@@ -155,19 +156,31 @@ fn set_teams(
     said.save(tx, rule.event)
 }
 
-/// Whether it is limited to the same teams as after this event. One that went into the trash
-/// since then doesn't show, and nobody has changed anything about the crew member.
+/// Whether it is limited to the same teams as on this side of an event, `before` or `after`,
+/// where these are the ones that showed. One that went into the trash since then doesn't show,
+/// and nobody has changed anything about the crew member. One that was in the trash then can
+/// have been taken away since, and nothing that shows says so.
 pub(crate) fn has_the_same_teams(
     conn: &Connection,
     crew: &Thing,
-    change: &Change,
+    shown: &Value,
     event: i64,
+    side: &str,
 ) -> Result<bool, CoreError> {
-    let mut then = texts(&change.from).unwrap_or_default();
-    then.extend(in_the_trash(conn, event, "after")?.unwrap_or_default());
+    let mut then = texts(shown).unwrap_or_default();
+    then.extend(in_the_trash(conn, event, side)?.unwrap_or_default());
     let mut now = teams(conn, crew.id, false)?;
     now.extend(teams(conn, crew.id, true)?);
     Ok(BTreeSet::from_iter(then) == BTreeSet::from_iter(now))
+}
+
+/// All teams that it is limited to, for whoever has to see those in the trash too.
+pub(crate) fn teams_in_words(conn: &Connection, crew: &Thing) -> Result<String, CoreError> {
+    let mut all = teams(conn, crew.id, false)?;
+    let unseen = teams(conn, crew.id, true)?;
+    all.extend(unseen.iter().map(|team| format!("{team} (in the trash)")));
+    let words = field_words(conn, Field::Teams, &json!(all))?;
+    Ok(words.unwrap_or_default())
 }
 
 /// Which teams it was limited to that were in the trash when an event changed that.
