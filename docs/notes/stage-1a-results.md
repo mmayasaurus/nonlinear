@@ -41,7 +41,7 @@ On a Mac that is slower than that, two things happen to some of the agents. None
 - Most of them aren't let in, and are told that Nonlinear isn't running, although it is.
 - A few got in and lost their connection again before there was an answer. They are told that it isn't known whether it was done, and that they should look first. While others wait, the server makes room by ending connections that haven't shown a key yet. It did that also to some who had said everything, only because it was slow itself. That was a fault of Nonlinear, and it is mended. Whether it was the reason each time isn't known, because this can't be seen from outside. The server still ends a connection that says nothing for a tenth of a second, and a very slow Mac can make `non` that slow. That rule stays: without it, a page in a browser could keep all agents out.
 
-The short form of this test has failed twice because agents didn't get an answer, once on a Mac that was slowed down on purpose and once on a busy one. Its message says now which of the two it was for how many.
+On the busy Mac of that morning, slowed down on purpose as well, the short form of this test failed in two of four tries with the code of today: 4 and 40 of the 200 weren't let in, and the last one took 9.9 and 11.6 seconds. Nobody was told there that it isn't known. The test's message says how many met which limit.
 
 ## 2. The server is killed at random moments
 
