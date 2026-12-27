@@ -264,6 +264,25 @@ fn all_of_it_together_ends_when_nobody_waits_any_more() {
     assert!(client.is_out_of_time());
 }
 
+/// A server that isn't there, and one that goes each time, are waited for no longer either.
+#[test]
+fn nobody_waits_for_a_server_after_the_time_is_up() {
+    let nothing = home();
+    let gone = home();
+    let _fake = Fake::on(gone.path(), |_| Answer::HangUp);
+    let nowhere = Client::new(nothing.path().to_owned());
+    for client in [nowhere, client(gone.path())] {
+        let since = Instant::now();
+        let mut client = client.until(since + SHORT);
+        let error = client.call(&place(), view(), 4 * LONG).unwrap_err();
+        assert!(
+            matches!(error, ClientError::NotRunning | ClientError::Lost { .. }),
+            "{error:?}"
+        );
+        assert!(since.elapsed() < 3 * LONG, "{:?}", since.elapsed());
+    }
+}
+
 #[test]
 fn an_answer_that_never_comes_is_waited_for_once() {
     let home = home();

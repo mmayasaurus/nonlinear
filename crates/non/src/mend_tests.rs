@@ -1,4 +1,4 @@
-use super::Mending;
+use super::{LONGEST, Mending};
 
 /// What comes out of pieces.
 fn mended(pieces: &[&[u8]]) -> Vec<u8> {
@@ -71,6 +71,20 @@ fn it_doesnt_matter_where_the_pieces_are_cut() {
     }
     let bytes: Vec<&[u8]> = all.chunks(1).collect();
     assert_eq!(shown(&mended(&bytes)), shown(&whole));
+}
+
+/// However long a line is, no more of it is kept than it takes to decide about its end.
+#[test]
+fn hardly_anything_is_held_back() {
+    let line: Vec<u8> = LINES.iter().flat_map(|(line, _)| line.to_vec()).collect();
+    let line = [line, "word \u{1f600} \\ud83d".repeat(100).into_bytes()].concat();
+    for length in 1..=40 {
+        let (mut mending, mut mended) = (Mending::default(), Vec::new());
+        for piece in line.chunks(length) {
+            mending.feed(piece, &mut mended);
+            assert!(mending.held.len() < LONGEST, "{length}");
+        }
+    }
 }
 
 /// Whoever sends a line waits for the answer, and sends nothing more until then.

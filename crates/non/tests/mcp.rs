@@ -559,7 +559,7 @@ fn a_text_that_was_cut_in_the_middle_of_a_character_gets_an_answer() {
     );
 }
 
-/// More than anybody sends. It isn't kept, and the next call works.
+/// More than anybody sends. The next call works all the same.
 #[test]
 fn a_line_that_is_far_too_long_ends_nothing() {
     let team = Team::new();
