@@ -6,13 +6,13 @@
 //!
 //! Trash and put back have their place in `common/kept.rs`, and in `Worker::works` and
 //! `owner_works` here, once they can be asked for.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::path::{Path, PathBuf};
@@ -116,8 +116,6 @@ struct Passing {
     sent: Mutex<BTreeMap<String, Sent>>,
     /// The change that each of them is asking for just now, by the folder they are in.
     asking: Mutex<BTreeMap<PathBuf, usize>>,
-    /// When the server was found to be gone.
-    stops: Mutex<Vec<i64>>,
     trap: Mutex<Trap>,
     moved: Condvar,
 }
@@ -125,8 +123,6 @@ struct Passing {
 struct Sent {
     /// The change that it is for.
     number: usize,
-    /// When it was sent first.
-    at: i64,
     times: usize,
     /// What came of it the first time.
     first: Way,
@@ -134,8 +130,11 @@ struct Sent {
 
 #[derive(Debug, Clone, PartialEq)]
 enum Way {
-    /// Nothing, because the server was stopped.
+    /// It didn't get to a server.
     Nothing,
+    /// The server was stopped before its answer was out. That was seen at this time, when no
+    /// other one had begun yet.
+    CutOff(i64),
     /// The server had answered this, and nobody ever got it.
     Lost(Value),
     Answered,
@@ -187,7 +186,6 @@ impl Watch for Passing {
         };
         let new = || Sent {
             number,
-            at: now(),
             times: 0,
             first: Way::Nothing,
         };
@@ -213,6 +211,10 @@ impl Watch for Passing {
         drop(trap);
         self.note(asked, Way::Answered);
         true
+    }
+
+    fn cut_off(&self, asked: &Asked) {
+        self.note(asked, Way::CutOff(now()));
     }
 }
 
@@ -372,7 +374,6 @@ impl Work {
     fn stops_hard(&self, server: &mut Running) {
         server.child.kill().unwrap();
         server.child.wait().unwrap();
-        self.passing.stops.lock().unwrap().push(now());
         self.between.stands_alone();
         *self.window.lock().unwrap() = None;
     }
@@ -673,21 +674,11 @@ struct Heard {
 fn window_listens(work: &Work) {
     let mut from = 0;
     while !work.over.load(Ordering::SeqCst) {
-        let Some((port, key)) = work.window.lock().unwrap().clone() else {
+        let there = work.window.lock().unwrap().clone();
+        let Some(stream) = there.and_then(|(port, key)| listens_from(from, port, &key).ok()) else {
             thread::sleep(Duration::from_millis(5));
             continue;
         };
-        let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
-            continue;
-        };
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        let request = format!(
-            "GET /v1/changes?at={from} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
-             Authorization: Bearer {key}\r\n\r\n"
-        );
-        if stream.write_all(request.as_bytes()).is_err() {
-            continue;
-        }
         // Each message is on one line. What stands between them is only for HTTP.
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
             let Some(message) = line.strip_prefix("data: ") else {
@@ -712,6 +703,17 @@ fn window_listens(work: &Work) {
     }
 }
 
+fn listens_from(from: i64, port: u16, key: &str) -> io::Result<TcpStream> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(LONG))?;
+    write!(
+        stream,
+        "GET /v1/changes?at={from} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+         Authorization: Bearer {key}\r\n\r\n"
+    )?;
+    Ok(stream)
+}
+
 // ---- All of it ----
 
 /// Says that it is over, whatever happens, so that nobody waits for ever.
@@ -727,7 +729,7 @@ impl Drop for Over<'_> {
 /// there after that.
 fn run(goal: usize, stops: usize) {
     let seed = number("CHANCE", rand::random);
-    println!("CHANCE={seed} makes the same choices again");
+    println!("CHANCE={seed} gives the same choices again, but never quite the same moments");
     let mut dice = StdRng::seed_from_u64(seed);
     let passing = Arc::new(Passing::default());
     let work = Work {
@@ -882,12 +884,9 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
         );
         count.entry(*kind).or_default()[column] += 1;
         if *kind == Kind::Attach && times == 1 {
-            let file = place_of(&look.data, &content(*number));
-            assert_eq!(
-                fs::read(&file).unwrap(),
-                content(*number),
-                "change {number}"
-            );
+            let content = content(*number);
+            let kept = fs::read(place_of(&look.data, &content)).unwrap();
+            assert!(kept == content, "the file of change {number}");
         }
     }
     for (kind, words) in kept.keys() {
@@ -922,7 +921,6 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
     let rows = statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))));
     let saved: BTreeMap<String, (i64, String)> = rows.unwrap().collect::<Result<_, _>>().unwrap();
     let told: BTreeMap<_, _> = changes.iter().map(|one| (one.number, &one.came)).collect();
-    let stops = passing.stops.lock().unwrap();
     let (mut again, mut lost, mut lost_by_itself) = (0, 0, 0);
     for (id, sent) in &*passing.sent.lock().unwrap() {
         // The first of these got no answer. So if there was one, it was asked for again.
@@ -946,11 +944,9 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
                 );
                 lost += 1;
             }
-            Way::Nothing => {
-                // Saved before that server was gone, or by the next one.
-                let gone = stops.iter().find(|stop| **stop >= sent.at).unwrap();
-                lost_by_itself += usize::from(at <= gone);
-            }
+            // Saved by that server, or only by the next one.
+            Way::CutOff(gone) => lost_by_itself += usize::from(at <= gone),
+            Way::Nothing => {}
         }
         again += 1;
     }

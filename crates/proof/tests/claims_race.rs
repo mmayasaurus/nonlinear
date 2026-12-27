@@ -4,7 +4,7 @@
 //! and the same thing, and each finds the server by itself. The computer can still only start
 //! some of them at a time. So in the second they all run already, and each has asked for the
 //! issue, before the server gets to see the first of these requests.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
 mod common;
 
@@ -206,7 +206,7 @@ impl Race {
 
     /// The history knows of one claim for each issue, by the one who was told so, and there is
     /// no other.
-    fn is_in_the_history(self) {
+    fn ends_in_the_history(self) {
         self.server.stops();
         let look = Look::at(&self.place.data);
         look.is_sound();
@@ -276,7 +276,7 @@ fn rounds(count: usize) {
             "round {round}: all had asked before the first was heard, {most} of them waited for the server at once"
         );
     }
-    race.is_in_the_history();
+    race.ends_in_the_history();
 }
 
 #[test]
