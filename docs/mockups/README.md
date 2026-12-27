@@ -5,6 +5,7 @@ The approved look, and the scripts that draw it.
 - `kit.py`: palettes for every theme (light and dark), all three icon sets, status marks, crew portraits
 - `board.py`, `screens.py`, `more.py`: the screens
 - `daily.py`: the screens that stage 1b adds for every day: flags, New issue, menus, the bar for several issues, `⌘K`, both values.
+- `waited.py`: how long an issue has been in its status, in the list and on the board, with its switch under Display
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
@@ -326,6 +327,48 @@ The owner hasn't said yes to these yet.
 - The choice that keeps the rule is set at first. One press changes it, and no second question comes.
 - `AccountsSuggest` and `AccountsAuto` keep their two choices and have the same part under them now. `RuleSwitch` shows it as one switch, off at first. Both stand for the same choice, at every company where the owner has two accounts: pick one form when it is built.
 - The words of each rule are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
+
+### Working together (stage 9f)
+
+The owner hasn't said yes to these yet. They are for any number of people. No drawing and no sentence counts on two.
+
+| What | Drawings |
+|---|---|
+| A page with several people in it: who is here, where each of them writes, what somebody has selected, and what an agent changed | `PageTogether`, `PageTogetherDark`, `PageTogetherSmall`, `PhonePage` |
+| A canvas with several people in it: pointers, who holds what, who writes in a note, and whose move stands | `CanvasTogether` |
+| The line is gone, and back again | `PageAlone`, `PageBack` |
+| Since you were last here | `PageSince` |
+| The people you share with, and one of them: three easy choices, and the table by kind behind its own line | `People`, `Person`, `PersonMore` |
+| The window as one person gets it | `SeeAsThey` |
+| Who has what in one project, with nine people | `ProjectPeople` |
+| A room with people and agents, adding somebody, and what a person may ask your agents | `RoomPeople`, `RoomAdd`, `RoomRights` |
+| A conversation in a shared project that stays with you | `OnlyMe` |
+
+- **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either.
+- **A person's color** is also the color of their line in the text, of what they have selected, of their pointer and of the frame around what they hold on a canvas (`hue`). It is mixed with the ink of the theme, so the name on it can be read in light and in dark. None of the colors is the color of a status.
+- **Somebody else's agent** has its picture, and the small face of its person on the corner (`theirs`). Its line says "an agent of Nora".
+- **A name covers no words.** It stands above the line, in the space before a paragraph, or beside the thing. Keep the place where somebody writes on the first line of its paragraph, or the name falls onto the line above.
+- **What an agent changed** is one line at the top ("Shetland changed 3 places"), with "Show them" and "Take them back". The places have a quiet ground and no name.
+- **Faces fold up.** Four are shown, then "and 5 more". A list of people can be searched.
+- **The people are in one table**, `GETS` in `together.py`. Every drawing takes what somebody gets from it, so the same person gets the same on every page. Fred is the owner. The other eight are not in `AV` of `kit.py`, which holds the agents, so the check of sample names doesn't know them.
+- **Three easy choices** for one person: "Only what I pick", "Whole projects", "As much as possible". A new person starts at the first. `Person` shows Nora, who has whole projects. The table by kind is behind "More options". The third choice names its edge: "Everything that has no “Only me”."
+- **In a room**, what a person may ask your agents is "No" at first. The sentence about the plan stands beside the choice, not behind a press.
+- `PageTogetherSmall` leaves out the tree of pages and the column at the right. The faces above the text stay.
+- The new tab "People" stands on Preferences (`prefs`) and on a project (`ProjectPeople`). The approved heads don't have it yet.
+
+### How long an issue has waited
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| In the list: the last column says how long | `WaitingLine` |
+| On the board: beside the number of the card, and the switch under Display | `WaitingCard` |
+
+- It counts from when the issue came into its status: "Today", "1 day", "3 days", "2 weeks". A small clock stands before it, and it is never a color.
+- In the list it stands where the day stood, and the first group says once what the column is: "In this status for".
+- Under Display it is one more of "Show on each card": "How long it has waited". The sentence under them says from when it counts.
+- The words are in `WAITED` in `waited.py`, one for each issue, so the list and the board say the same.
 
 ### Stage 8: the canvas
 
