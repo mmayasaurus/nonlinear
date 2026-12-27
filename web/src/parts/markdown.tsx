@@ -30,23 +30,24 @@ export function Markdown({ text: written, outside = false }: MarkdownProps) {
   const known = useKnown(text)
   /** What is read: the text, with the titles of its issues. */
   const asked = `${known}\n${text}`
-  /** What waited, and whose turn it is now. A turn is for reading it once: with another title
-      the text waits again, like any other. */
-  const [turn, setTurn] = useState<string>()
-  const isItsTurn = turn === asked
-  const now = useMemo(() => format(text, isItsTurn, known), [text, isItsTurn, known])
-  const isWaiting = now === LATER
+  /** What waited, and whose turn it is now: the first one or the second. A turn is for reading
+      it once: with another title the text waits again, like any other. */
+  const [turn, setTurn] = useState<{ asked: string; tries: Tries }>()
+  const tries = turn?.asked === asked ? turn.tries : 0
+  const now = useMemo(() => format(text, tries, known), [text, tries, known])
+  const waitsFor = now === LATER ? 1 : now === ONCE_MORE ? 2 : 0
+  const isWaiting = now === LATER || now === ONCE_MORE
   /** What this text was shown as last. It stays like that while it waits to be read again. */
   const [last, setLast] = useState<{ text: string; shown: ReactNode }>()
   if (!isWaiting && (last?.text !== text || last.shown !== now)) setLast({ text, shown: now })
   useEffect(() => {
-    if (!isWaiting) return
+    if (waitsFor === 0) return
     return waitForTurn(() => {
       startTransition(() => {
-        setTurn(asked)
+        setTurn({ asked, tries: waitsFor })
       })
-    })
-  }, [isWaiting, asked])
+    }, waitsFor === 2)
+  }, [waitsFor, asked])
   const formatted = isWaiting ? last?.text === text && last.shown : now
   const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
   if (!outside) return words
@@ -223,10 +224,18 @@ function count(text: string, what: RegExp): number {
 
 /** Nothing is left for it now, but its turn comes. */
 const LATER = Symbol('later')
+/** It had all the time that there is and ran out of it. It gets one more try, with more time. */
+const ONCE_MORE = Symbol('once more')
+/** Whose turn it is: nobody's, or the text's first one or its second. */
+type Tries = 0 | 1 | 2
+/** So long a second try may take, in milliseconds. Only the clock ended the first one, and a
+    slow computer takes that long for a list of a few thousand lines. */
+const SECOND_TRY = 2 * SHARE
 
-/** Texts that had their chance, each with what was known about its issues then. Such a text
-    isn't tried again as long as those stay as they are, and as long as it is remembered. */
-const givenUp = new Map<string, string>()
+/** Texts that had their chance, each with what was known about its issues then, and whether it
+    gets no other. Such a text isn't tried again as long as its issues stay as they are, and as
+    long as it is remembered. */
+const givenUp = new Map<string, { known: string; forGood: boolean }>()
 /** All of them together have no more characters than this. A page can live for weeks, and sees
     very many texts. */
 const MOST_GIVEN_UP = 5_000_000
@@ -234,9 +243,9 @@ let remembered = 0
 
 /** The oldest are forgotten first. One of those is tried once more when it is drawn again. A
     text that is longer than all that may be remembered is refused at a glance each time. */
-function giveUp(text: string, known: string) {
+function giveUp(text: string, known: string, forGood: boolean) {
   forget(text)
-  givenUp.set(text, known)
+  givenUp.set(text, { known, forGood })
   remembered += text.length + known.length
   for (const old of givenUp.keys()) {
     if (remembered <= MOST_GIVEN_UP) break
@@ -245,10 +254,10 @@ function giveUp(text: string, known: string) {
 }
 
 function forget(text: string) {
-  const known = givenUp.get(text)
-  if (known === undefined) return
+  const had = givenUp.get(text)
+  if (had === undefined) return
   givenUp.delete(text)
-  remembered -= text.length + known.length
+  remembered -= text.length + had.known.length
 }
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
@@ -259,10 +268,16 @@ function layout(slow: Slow, pieces: number): number {
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
     often goes back over what it has seen, and there is always one more way to make it do that
-    very often. So it has as long as is left for all texts, and all of it if it is its turn. */
-function format(text: string, isItsTurn: boolean, known: string): ReactNode | typeof LATER {
-  if (givenUp.get(text) === known) return undefined
-  const most = isItsTurn ? SHARE : left()
+    very often. So it has as long as is left for all texts, and all of it if it is its turn.
+    If even that wasn't enough, the computer may only be slow: then it gets a second try with
+    more time, and that one is the last. */
+function format(text: string, tries: Tries, known: string): ReactNode | typeof LATER | typeof ONCE_MORE {
+  const before = givenUp.get(text)
+  const had = before?.known === known ? before : undefined
+  if (had?.forGood) return undefined
+  // Whenever it is drawn again, it waits for that second try. A first one would be lost time.
+  if (had && tries < 2) return ONCE_MORE
+  const most = had ? SECOND_TRY : tries === 1 ? SHARE : left()
   if (most <= 0) return LATER
   const began = performance.now()
   const watch = watchFor(text, began + most)
@@ -272,9 +287,11 @@ function format(text: string, isItsTurn: boolean, known: string): ReactNode | ty
     // that it can't take ends here, and doesn't take the whole screen with it.
     return ReactMarkdown({ ...optionsFor(watch, issuesIn(known)), children: text })
   } catch (error) {
-    if (error instanceof TimeIsUp && most < SHARE) return LATER
-    giveUp(text, known)
-    return undefined
+    const ranOutOfTime = error instanceof TimeIsUp
+    if (ranOutOfTime && most < SHARE) return LATER
+    const mayTryAgain = ranOutOfTime && !had
+    giveUp(text, known, !mayTryAgain)
+    return mayTryAgain ? ONCE_MORE : undefined
   } finally {
     spend(performance.now() - began + layout(watch.slow, watch.pieces))
   }

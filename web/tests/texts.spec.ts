@@ -274,6 +274,48 @@ test('a text for which there was no time gets its format afterwards, without hol
   expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(MOST)
 })
 
+test('a text that only ran out of time is tried once more with twice as much, when nothing else waits', async ({ page }) => {
+  // As on a slow computer: each look at the clock is a little later than the last one. The
+  // parser looks twice for each line of a list, so 2,000 lines take 0.6 seconds by the clock.
+  // That is more than a first try has, and less than the second one. And each time that the
+  // parser looks a thousand times in one go, somebody tries to read a text. React looks at the
+  // clock as often while it draws, so the name of the parser's own function has to be there.
+  await page.addInitScript(() => {
+    const real = performance.now.bind(performance)
+    const seen = window as unknown as { tries: number }
+    seen.tries = 0
+    let later = 0
+    let inOneGo = 0
+    performance.now = () => {
+      if (++inOneGo === 1_000 && new Error().stack?.includes('tokenize')) seen.tries++
+      return real() + (later += 0.15)
+    }
+    const next = () => {
+      inOneGo = 0
+      setTimeout(next)
+    }
+    next()
+  })
+  await openGallery(page, { only: 'texts' })
+  const tries = () => page.evaluate(() => (window as unknown as { tries: number }).tries)
+  await show(page, ['- a word\n'.repeat(2_000)])
+  await expect(written(page)).toHaveCount(1)
+  expect(await tries()).toBe(1)
+  await expect(written(page)).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByRole('listitem')).toHaveCount(2_000)
+  expect(await tries()).toBe(2)
+  // One that takes longer than that too stays as it was written. Then nobody tries again, also
+  // not when it is drawn anew. Nothing shows that but the time that goes by.
+  const endless = '- a word\n'.repeat(3_900)
+  await show(page, [endless])
+  await expect(written(page)).toHaveCount(1)
+  await expect.poll(tries, { timeout: 30_000 }).toBe(4)
+  await show(page, [endless])
+  await page.waitForTimeout(7_000)
+  expect(await tries()).toBe(4)
+  await expect(written(page)).toHaveCount(1)
+})
+
 test('a text is read again when the title of its own issue changes, and not when anything else does', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
   // By our own count one of these takes all the time that there is. So if it were read a second
