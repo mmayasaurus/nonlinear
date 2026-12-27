@@ -325,11 +325,14 @@ impl<'a> Look<'a> {
             false => String::new(),
         };
         let from = seen.from.as_deref();
+        // The main branch can get another name after the merge.
+        let merged = was.as_ref().map(|was| &was.now);
+        let merged = merged.filter(|was| was.state == PullState::Merged);
         let now = Now {
             title: text(&seen.title),
             branch: text(&seen.branch),
             state: seen.state,
-            into_default: seen.base == facts.default_branch,
+            into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
             from_outside: from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name)),
         };
         let pull = Pull {

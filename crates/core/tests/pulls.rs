@@ -398,6 +398,45 @@ fn merged_into_another_branch_isnt_merged() {
     assert_eq!(status(&b, &id), "review", "the first still counts as open");
 }
 
+/// What was merged stays merged into what was the main branch then.
+#[test]
+fn another_name_for_the_main_branch_changes_nothing_that_was_merged() {
+    let b = bench();
+    let id = b.issue("One");
+    let (one, mut two) = (pull(1, &id, 1), pull(2, &id, 1));
+    look(&b, &[one.clone(), two.clone()]);
+    look(&b, &[now(&one, Merged, 2)]);
+    let trunk = RepoFacts {
+        default_branch: "trunk".into(),
+        ..facts(5, REPO)
+    };
+    let trunk = seen_as(REPO, Some(trunk));
+    let since = newest_event(&b);
+    // Somebody writes a comment on the merged one. GitHub leads the open one to the new branch.
+    two.base = "trunk".into();
+    let both = [now(&one, Merged, 3), now(&two, Open, 3)];
+    assert_eq!(b.store.saw_pulls(&trunk, &both).unwrap(), []);
+    assert_eq!(newest_event(&b), since);
+    assert_eq!(status(&b, &id), "review");
+    let moved = b.store.saw_pulls(&trunk, &[now(&two, Merged, 4)]).unwrap();
+    assert_eq!(moved, [followed(&id, 2, "review", "needs_check")]);
+    // And the other way round: what went into another branch isn't finished by a name.
+    let id = b.issue("Two");
+    let mut three = pull(3, &id, 5);
+    three.base = "next".into();
+    look(&b, &[now(&three, Merged, 5)]);
+    let next = RepoFacts {
+        default_branch: "next".into(),
+        ..facts(5, REPO)
+    };
+    let next = seen_as(REPO, Some(next));
+    b.store.saw_pulls(&next, &[now(&three, Merged, 6)]).unwrap();
+    let four = pull(4, &id, 7);
+    b.store.saw_pulls(&next, &[now(&four, Draft, 7)]).unwrap();
+    b.store.saw_pulls(&next, &[now(&four, Closed, 8)]).unwrap();
+    assert_eq!(status(&b, &id), "review");
+}
+
 /// GitHub has `merge_commit_sha` on open ones too. So there is no such field here, and only the
 /// state counts.
 #[test]
