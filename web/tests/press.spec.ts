@@ -122,6 +122,33 @@ test('the same button with other words is noticed while the pointer rests on it'
   await expect(pressed(page)).toHaveText(['open it again'])
 })
 
+test('a button that becomes something else while the mouse button is down takes no press', async ({ page }) => {
+  const said = await openStill(page, { only: 'press' })
+  const same = page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button')
+  for (const gap of [0, 40, 100]) {
+    await pointAt(page, same)
+    await page.mouse.down()
+    await page.clock.runFor(gap)
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
+    await expect(same).toHaveText('Open it again')
+    await page.mouse.up()
+    // React Aria makes a click of its own a moment after a press that had none.
+    await page.clock.runFor(100)
+    await expect(pressed(page), `changed ${String(gap)} ms into the press`).toHaveCount(0)
+    // And the button doesn't go on looking pressed.
+    await expect(same).not.toHaveAttribute('data-pressed')
+    await page.mouse.move(5, 5)
+    await button(page, 'Begin anew').click()
+  }
+  expect(heldIn(said)).toEqual(['came up: Open it again', 'came up: Open it again', 'came up: Open it again'])
+  // One that stays what it was takes the press, however long the button is down.
+  await pointAt(page, same)
+  await page.mouse.down()
+  await page.clock.runFor(300)
+  await page.mouse.up()
+  await expect(pressed(page)).toHaveText(['sign in'])
+})
+
 test('a press somewhere else counts at once, and so does a click by a test', async ({ page }) => {
   const said = await openStill(page, { only: 'press' })
   await button(page, 'Sign in…').first().click()

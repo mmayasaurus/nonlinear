@@ -62,6 +62,8 @@ let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
 /** The press that is held back now, until its click. */
 let isHeld = false
+/** What the press that is on now began on, if it wasn't held back. */
+let began: Under | undefined
 /** The last tap of a finger. Nothing says what comes up under a finger that isn't there. */
 let tapped: { at: number; place: Place; under: Under } | undefined
 let watching: MutationObserver | undefined
@@ -153,6 +155,7 @@ function hold(event: Event, why: HeldPress['why'], on: Under) {
 
 function onDown(event: PointerEvent) {
   isHeld = false
+  began = undefined
   if (event.button !== 0 || !event.isPrimary) return
   const now = whatTakes(event.target)
   const at = { x: event.clientX, y: event.clientY }
@@ -174,6 +177,21 @@ function onDown(event: PointerEvent) {
   if (!now.one) return
   if (isResting(time, at)) hold(event, 'came up', now)
   else if (event.detail > 1 && !now.one.closest('[data-again]') && !now.one.matches(LINES)) hold(event, 'twice', now)
+  else began = now
+}
+
+/** A press takes a tenth of a second, and what is pressed can become something else in it.
+    Then the press was meant for what it was, and does nothing. */
+function onUp(event: PointerEvent) {
+  const on = began
+  began = undefined
+  if (!on?.one) return
+  const now = whatTakes(on.one)
+  if (isSame(now, on)) return
+  hold(event, 'came up', now)
+  // React Aria has begun a press. Without this it would wait for its end, and then make a
+  // click of its own.
+  on.one.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: event.pointerId, pointerType: event.pointerType }))
 }
 
 function isResting(time: number, at: Place): boolean {
@@ -243,6 +261,8 @@ function watch() {
   window.addEventListener('pointermove', onPointer, { ...always, passive: true })
   window.addEventListener('wheel', () => (wheeled = performance.now()), { ...always, passive: true })
   window.addEventListener('pointerdown', onDown, always)
+  // Before the line below, which lets the end of a press through that isn't held back.
+  window.addEventListener('pointerup', onUp, always)
   for (const kind of ['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick']) window.addEventListener(kind, onRest, always)
   // After the line above: a click that is held back is no press.
   window.addEventListener('click', onPressed, { ...always, passive: true })
