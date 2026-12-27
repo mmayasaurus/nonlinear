@@ -37,6 +37,22 @@ pub struct Server {
     dir: TempDir,
 }
 
+fn is_a_backup(window: &Window) -> bool {
+    matches!(window.copy, nonlinear_wire::CopyKind::Backup { .. })
+}
+
+/// Whether a server answers at this port.
+fn answers(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut to) = std::net::TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = to.set_read_timeout(Some(Duration::from_secs(2)));
+    let ask =
+        format!("GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n");
+    to.write_all(ask.as_bytes()).is_ok() && to.read(&mut [0; 1]).is_ok_and(|read| read == 1)
+}
+
 impl Server {
     pub fn start() -> Server {
         Server::on(TempDir::new().unwrap())
@@ -57,6 +73,9 @@ impl Server {
         let runtime = Runtime::new().unwrap();
         let (stop, stopped) = oneshot::channel();
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
+        let port = listener.local_addr().unwrap().port();
+        // A backup that is looked into says in no file where it listens.
+        let is_hidden = matches!(&window, Some(window) if is_a_backup(window));
         let settings = Settings {
             log: Log::new(|_| ()),
             window,
@@ -70,8 +89,13 @@ impl Server {
                 .await
                 .unwrap();
         });
-        while !home.join(SERVER_FILE).exists() {
+        let since = Instant::now();
+        while !(home.join(SERVER_FILE).exists() || is_hidden && answers(port)) {
             assert!(!serving.is_finished(), "it doesn't start");
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "it doesn't come up"
+            );
             std::thread::sleep(Duration::from_millis(2));
         }
         Server {

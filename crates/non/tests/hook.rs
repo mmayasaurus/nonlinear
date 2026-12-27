@@ -993,9 +993,11 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     assert!(said.out.contains("You're stopping"), "{said:?}");
 }
 
-/// Somebody has opened a backup to look into it, and an agent's program finds that one.
+/// Somebody has opened a backup to look into it. No program of an agent's finds that server,
+/// not even one whose data folder it is: it says in no file where it listens, and an agent's
+/// key opens nothing there. So to such a program Nonlinear isn't running.
 #[test]
-fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
+fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     let server = Arc::new(Server::start());
     let (hook, start, events, mark) = {
         let team = Team::on(Arc::clone(&server));
@@ -1020,6 +1022,7 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
     let dir = Arc::into_inner(server).unwrap().stop();
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
     let server = Server::with(dir, Some(window.unwrap()));
+    assert!(!server.home.join("server.json").exists());
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
@@ -1035,13 +1038,16 @@ fn in_a_backup_a_hook_does_nothing_and_a_run_starts_nothing() {
         let got = (said.code, said.out.as_str(), said.err.as_str());
         assert_eq!(got, (Some(0), "", ""), "{event}");
     }
+    // As with no Nonlinear at all: the agent's program isn't held up.
     let said = run(again(&start), None);
-    let only = "This is a backup that was opened to look into";
-    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
-    assert!(said.err.starts_with(only), "{said:?}");
-    assert!(said.err.ends_with("\nNothing was started.\n"), "{said:?}");
-    assert!(!mark.exists());
+    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+                 program starts all the same.\n";
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{said:?}");
+    assert_eq!(said.err, words);
+    assert!(mark.exists());
+    // And nothing in the backup has changed.
     assert_eq!(about(), before);
+    assert!(!server.home.join("server.json").exists());
 }
 
 #[test]
