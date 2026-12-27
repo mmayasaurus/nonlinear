@@ -266,6 +266,10 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
             "after a sign in code in a quote",
             "> See `<!--`.\n\nFixes TST-1",
         ),
+        (
+            "after HTML in a quote",
+            "> <b>a</b>\n\nIt is about `<!--`. Fixes TST-1",
+        ),
         ("after a sign for programs", "<?a b?>\n\nFixes TST-1"),
         ("deep in a list", "- One\n  - Two\n    - Fixes TST-1"),
         ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
@@ -416,6 +420,11 @@ fn a_description_only_counts_where_it_is_in_sight() {
             "in a sign for programs that goes on",
             "<? <b>\n\n> <details>\n\nfixes TST-1 ?>",
         ),
+        (
+            "a comment in HTML in a quote in a quote",
+            ">> <b>`<!--`\n\nfixes TST-1",
+        ),
+        ("another sign that never ends", "<!B\n\nfixes TST-1"),
         ("a comment in HTML in a quote", "> <b>`<!--`\n\nfixes TST-1"),
         (
             "a footnote behind half a tag",
