@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { expect, test as base, type Page } from '@playwright/test'
 import { POLICY } from '../scripts/policy.ts'
 import type { AnswerTo } from '../src/store/calls.ts'
+import { lookPrefs } from '../src/theme/look.ts'
 import type { Op } from '../src/wire/Op.ts'
 
 // Everything that a test of a screen needs: a real server with a test copy of its own, agents
@@ -173,7 +174,11 @@ interface OpenWindow {
   shows?: 'window' | 'dev'
   /** The size of the page: the usual one, or the smallest that a window can have. */
   size?: 'usual' | 'least'
+  /** Light or dark, as the Mac is. */
   colorScheme?: 'light' | 'dark'
+  /** What the owner chose. Each window of this server gets it. */
+  theme?: string
+  font?: string
   /** Where the Mac is, such as `AT`. */
   region?: string
   /** What the browser may complain about, such as a server that is gone. */
@@ -201,7 +206,10 @@ export const test = base.extend<Tools>({
   openWindow: async ({ browser, nonlinear }, use) => {
     const complaints: string[] = []
     const open: Page[] = []
-    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', region, mayComplain = false } = {}) => {
+    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false } = {}) => {
+      for (const [key, value] of [[lookPrefs.theme, theme], [lookPrefs.font, font]] as const) {
+        if (value !== undefined) await nonlinear.call({ window: { set_pref: { key, value } } })
+      }
       const context = await browser.newContext({
         viewport: size === 'usual' ? { width: 1440, height: 900 } : { width: 960, height: 640 },
         colorScheme,
@@ -225,3 +233,5 @@ export const test = base.extend<Tools>({
 })
 
 export { expect }
+export { expectNoBarriers } from './gallery.ts'
+export { expectBigEnough, expectNothingCutOff, expectWellMade, looks } from './well-made.ts'

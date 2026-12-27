@@ -5,15 +5,16 @@ import '../theme/theme.css'
 import { memo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { I18nProvider } from 'react-aria-components/I18nProvider'
-import { TextField, Input } from 'react-aria-components/TextField'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button } from '../parts/button.tsx'
+import { Field } from '../parts/field.tsx'
 import { NotSaved } from '../not-saved.tsx'
 import { Words } from '../parts/long-words.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { StoreProvider, useDrafts, useNotNow, useRow, useRows, useSend, useStanding, useStore, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
 import { Store } from '../store/store.ts'
+import { useChosenLook } from '../theme/chosen-look.ts'
 
 /** How often a row was drawn, for the test that counts. */
 const drawn = { rows: 0 }
@@ -44,9 +45,13 @@ function Title({ id }: { id: string }) {
   }
   return (
     <>
-      <TextField aria-label={`The title of ${id}`} value={text ?? title} onChange={setText} onBlur={save}>
-        <Input onKeyDown={({ key }) => { if (key === 'Enter') save() }} />
-      </TextField>
+      <Field
+        label={`The title of ${id}`}
+        value={text ?? title}
+        onChange={setText}
+        onBlur={save}
+        onKeyDown={({ key }) => { if (key === 'Enter') save() }}
+      />
       <output aria-label={`What isn’t saved of ${id}`}>{left && `${left.state}: ${left.says}`}</output>
     </>
   )
@@ -57,9 +62,7 @@ function NewTeam({ onClose }: { onClose: () => void }) {
   const [prefix, setPrefix] = useState('')
   return (
     <div role="group" aria-label="A new team">
-      <TextField aria-label="Its prefix" value={prefix} onChange={setPrefix}>
-        <Input />
-      </TextField>
+      <Field label="Its prefix" value={prefix} onChange={setPrefix} />
       <p role="alert">{refused}</p>
       <Button isPending={isSaving} onPress={() => { send({ owner: { add_team: { prefix, name: prefix } } }, onClose) }}>
         Add it
@@ -74,19 +77,18 @@ function Comment({ id }: { id: string }) {
   const state = states['comment']
   return (
     <>
-      <TextField
-        aria-label="A comment"
+      <Field
+        label="A comment"
         value={drafts['comment']?.text ?? ''}
         onChange={(text) => { write('comment', { from: '', text }) }}
-      >
-        <Input />
-      </TextField>
+      />
       <output aria-label="The draft">{state && ('says' in state ? state.says : state.state)}</output>
     </>
   )
 }
 
 function Dev() {
+  useChosenLook()
   const rows = useRows()
   const standing = useStanding()
   const unsaved = useUnsaved()
@@ -127,7 +129,6 @@ if (!given.carrier) throw new Error('This page needs the address that the test c
 const store = new Store(given.carrier)
 store.start()
 Object.assign(window, { drawn, store })
-document.documentElement.dataset['theme'] = 'fleece-light'
 createRoot(root).render(
   <I18nProvider locale={given.locale}>
     <StoreProvider store={store} starting={(problem) => <p>{problem ?? 'Starting'}</p>}>

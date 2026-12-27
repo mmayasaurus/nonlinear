@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
 import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 /** A color as the browser gives it back, as `#rrggbb`. */
 const hex = (rgb: string) =>
@@ -156,32 +157,7 @@ test('what can be pressed is at least 24 by 24 pixels', async ({ page }) => {
   await openGallery(page)
   await page.getByRole('button', { name: 'With something to press' }).click()
   await page.getByRole('button', { name: 'One that stays' }).click()
-  const small = await page.evaluate(() => {
-    const found: string[] = []
-    let seen = 0
-    const all = '.gallery-part, .toasts'
-    for (const one of document.querySelectorAll(
-      ['button', 'input', 'textarea', '[role=link]', 'a'].map((what) => `:is(${all}) ${what}`).join(),
-    )) {
-      // Links within a line of text may be as low as the line.
-      if (one.closest('.markdown p, .markdown li')) continue
-      const target = one.closest('label') ?? one
-      if (target.closest('[aria-hidden=true], [hidden]') || !target.checkVisibility()) continue
-      target.scrollIntoView({ block: 'center' })
-      const { x, y, width, height } = target.getBoundingClientRect()
-      seen++
-      // Not what it measures, but what a press half a pixel within 24 by 24 really hits.
-      const [middleX, middleY] = [x + width / 2, y + height / 2]
-      const hits = [[-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]].every(([dx = 0, dy = 0]) => {
-        const hit = document.elementFromPoint(middleX + dx, middleY + dy)
-        return hit && (target.contains(hit) || hit.closest('.field-box')?.contains(target))
-      })
-      if (!hits) found.push(`${String(width)} by ${String(height)}: ${target.outerHTML.slice(0, 160)}`)
-    }
-    return { found, seen }
-  })
-  expect(small.found).toEqual([])
-  expect(small.seen).toBeGreaterThan(60)
+  expect(await expectBigEnough(page, '.gallery-part, .toasts')).toBeGreaterThan(60)
 })
 
 test('a browser gets only the fonts that are used', async ({ page }) => {
@@ -240,10 +216,10 @@ for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
   test(`in the smallest window no words are cut off: ${font}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await openGallery(page, { font })
-    expect(await cutOff(page)).toEqual([])
-    for (const name of ['With buttons', 'Both values, long', 'Both values, short']) {
+    await expectNothingCutOff(page)
+    for (const name of ['With buttons', 'Both values, long', 'Both values, short', 'All that isn’t saved']) {
       await page.getByRole('button', { name, exact: true }).click()
-      expect(await cutOff(page), name).toEqual([])
+      await expectNothingCutOff(page, name)
       const box = await page.locator('.dialog-frame').boundingBox()
       expect(box?.y, name).toBeGreaterThanOrEqual(24)
       expect((box?.y ?? 0) + (box?.height ?? 0), name).toBeLessThanOrEqual(640 - 24)
@@ -253,27 +229,8 @@ for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
   })
 }
 
-/** Words that are wider than what they stand in, where nothing scrolls. */
-function cutOff(page: Page) {
-  return page.evaluate(() => {
-    const found: string[] = []
-    if (document.documentElement.scrollWidth > document.documentElement.clientWidth) found.push('the page')
-    for (const one of document.querySelectorAll('body *')) {
-      if (one.closest('.unseen, svg, select, input, textarea, [aria-hidden=true]')) continue
-      // React Aria puts what only VoiceOver reads into boxes of one pixel.
-      if (one.clientWidth <= 1) continue
-      const { overflowX } = getComputedStyle(one)
-      const wide = one.scrollWidth - one.clientWidth
-      if (one.clientWidth > 0 && wide > 1 && overflowX !== 'auto' && overflowX !== 'scroll') {
-        found.push(`${String(wide)} pixels: ${one.outerHTML.slice(0, 160)}`)
-      }
-    }
-    return found
-  })
-}
-
-test('the gallery is in nothing that ships', () => {
+test('the gallery and the page for development are in nothing that ships', () => {
   const dist = readdirSync(join(import.meta.dirname, '../dist'), { recursive: true, encoding: 'utf8' })
   expect(dist).toContain('index.html')
-  expect(dist.filter((name) => /gallery/i.test(name))).toEqual([])
+  expect(dist.filter((name) => /gallery|dev\.html/i.test(name))).toEqual([])
 })

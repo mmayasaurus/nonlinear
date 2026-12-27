@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { I18nProvider } from 'react-aria-components/I18nProvider'
 import { NotSaved } from './not-saved.tsx'
 import { Toasts } from './parts/toast.tsx'
-import { StoreProvider, usePref, useStore } from './store/hooks.tsx'
+import { StoreProvider, useStore } from './store/hooks.tsx'
 import type { Store } from './store/store.ts'
-import { firstLook, isMode, lookPrefs, usualLook, useLook } from './theme/look.ts'
+import { useChosenLook } from './theme/chosen-look.ts'
+import { firstLook, useLook } from './theme/look.ts'
 
 /** The whole page. `store` is missing if it was opened without a key. */
 export function App({ store, locale }: { store: Store | undefined; locale: string }) {
@@ -44,14 +45,6 @@ function Starting({ problem }: { problem: string | undefined }) {
       {problem !== undefined && <p role="alert">{problem}</p>}
     </main>
   )
-}
-
-/** What the owner chose for the whole window. */
-function useChosenLook() {
-  const [theme] = usePref<string>(lookPrefs.theme, usualLook.theme)
-  const [mode] = usePref<string>(lookPrefs.mode, usualLook.mode)
-  const [font] = usePref<string>(lookPrefs.font, usualLook.font)
-  useLook({ theme, mode: isMode(mode) ? mode : usualLook.mode, font })
 }
 
 /** The menu of the Mac asks for a page. If nobody took that, the address would be loaded anew,

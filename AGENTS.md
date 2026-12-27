@@ -332,8 +332,9 @@ if that takes an hour because the server is away. If the server says no, it brea
   ```
 
 **To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
-test gets a real server with data of its own, and a window opens as in the app. It takes about
-a second. What a window complains about in its console fails the test, unless it `mayComplain`.
+test gets a real server with data of its own, and a window opens as in the app. That takes
+about a third of a second. What a window complains about in its console fails the test, unless it
+`mayComplain`.
 
 ```ts
 import { expect, test } from './nonlinear.ts'
@@ -344,6 +345,24 @@ test('an agent takes an issue', async ({ nonlinear, openWindow }) => {
   await agent.call({ claim: { id: 'TST-14', anyway: false, with: [] } })
   await nonlinear.kill() // or stop(), and startAgain(), also with what copyData() gave: a backup
 })
+```
+
+Each screen is looked at in the three `looks`: a light and a dark one, and Lexend in the smallest
+window. `expectWellMade` finds what keeps somebody out, words that are cut off, and what is too
+small to be pressed. What somebody hears who can't see it goes into `toMatchAriaSnapshot`.
+
+```ts
+for (const { name, ...look } of looks) {
+  test(`the list: ${name}`, async ({ openWindow }) => {
+    const page = await openWindow({ path: '/issues', ...look })
+    await expect(page.getByRole('row').first()).toBeVisible()
+    await expectWellMade(page)
+    await expect(page.getByRole('main')).toMatchAriaSnapshot(`
+      - main:
+        - heading "All issues" [level=1]
+    `)
+  })
+}
 ```
 
 `npm run e2e` builds all of it. After a change, build again what you changed: `npm run build`
