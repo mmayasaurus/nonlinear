@@ -167,17 +167,14 @@ fn a_version_is_a_version_and_nothing_else() {
 #[test]
 fn the_real_places_are_made_from_the_environment() {
     let found = |set: &[(&str, &str)]| {
-        let set: Vec<(String, OsString)> =
-            set.iter().map(|(a, b)| ((*a).into(), b.into())).collect();
+        let set = set.iter().map(|(name, to)| (*name, OsString::from(to)));
+        let set: Vec<(&str, OsString)> = set.collect();
         let variable = |name: &str| {
-            set.iter()
-                .find(|(one, _)| one == name)
-                .map(|(_, to)| to.clone())
+            let found = set.iter().find(|(one, _)| *one == name);
+            found.map(|(_, to)| to.clone())
         };
-        Places::found(
-            variable,
-            Some(Path::new("/Apps/Nonlinear.app/Contents/MacOS/Nonlinear")),
-        )
+        let this = Path::new("/Apps/Nonlinear.app/Contents/MacOS/Nonlinear");
+        Places::found(variable, Some(this), Some(Path::new("/h")))
     };
     // As the Finder starts an app.
     let places = found(&[("HOME", "/h"), ("PATH", "/usr/bin:/bin")]).unwrap();
@@ -208,6 +205,18 @@ fn the_real_places_are_made_from_the_environment() {
     assert_eq!(places.search, search.map(PathBuf::from));
     assert_eq!(places.claude.as_deref(), Some(Path::new("/c")));
     assert_eq!(places.codex, None);
+
+    // A finished app that is tried out with another home folder looks nowhere else.
+    let places = found(&[
+        ("HOME", "/tried"),
+        ("PATH", "/opt/homebrew/bin"),
+        ("CLAUDE_CONFIG_DIR", "/c"),
+    ])
+    .unwrap();
+    assert_eq!(places.search, [PathBuf::from("/tried/.local/bin")]);
+    assert_eq!(places.claude, None);
+    assert_eq!(places.non.as_deref(), Some(Path::new(non)));
+
     assert!(found(&[("PATH", "/bin")]).is_none());
     assert!(found(&[("HOME", "")]).is_none());
 }

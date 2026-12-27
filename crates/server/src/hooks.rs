@@ -20,7 +20,7 @@ use nonlinear_wire::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::programs::{Places, name_of, stays};
+use crate::programs::{Places, is_same, name_of, stays};
 use crate::refusal::Refusal;
 use crate::splice::{self, Changed, Odd};
 
@@ -245,10 +245,6 @@ fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
         }
     }
     all
-}
-
-fn is_same(one: &Path, other: &Path) -> bool {
-    one == other || matches!((one.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn find(places: &Places, store: &Store, id: &str) -> Result<Place, Refusal> {

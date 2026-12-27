@@ -102,7 +102,8 @@ beside them for the hooks. It refuses your real home folder. If you changed some
 
 - Only the finished app looks at them. A server knows the places that `Settings::places`
   gives it, and none by itself. `Places::of_this_mac` is the only code that finds the real
-  ones, and `crates/app/src/running.rs` the only one to call it. Never call it in a test.
+  ones, and `crates/app/src/given.rs` the only one to call it. Never call it in a test. With a
+  `HOME` that isn't the account's own, it looks at nothing outside of that.
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.

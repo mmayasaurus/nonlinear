@@ -7,6 +7,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{self, PathBuf};
 
 use nonlinear_core::{CoreError, Home};
+use nonlinear_server::Places;
 use nonlinear_wire::CopyKind;
 
 /// Where the server listens, unless something else does already.
@@ -128,6 +129,17 @@ impl Data {
     /// outside of its own folder, such as start at login.
     pub fn is_everyday(&self) -> bool {
         self.kind() == CopyKind::Everyday
+    }
+
+    /// Where the owner's AI programs and their settings are, for the one that opens the
+    /// everyday folder. A trial that only calls itself everyday doesn't get them: it would
+    /// start the owner's programs.
+    pub fn places(&self) -> Option<Places> {
+        match self {
+            #[cfg(feature = "everyday")]
+            Data::Everyday => Places::of_this_mac(),
+            Data::Test(_) => None,
+        }
     }
 
     /// The name that the Mac knows this app by. A second start of the same app only shows the

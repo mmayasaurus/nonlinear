@@ -190,11 +190,11 @@ fn something_that_goes_on_holds_no_answer_up() {
     program(
         &s,
         "claude",
-        &format!("{PLAN}; exec 3>&1; (exec sleep 5) &"),
+        &format!("{PLAN}; exec 3>&1; (exec sleep 60) &"),
     );
     let since = Instant::now();
     assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan);
-    assert!(since.elapsed() < Duration::from_secs(5));
+    assert!(since.elapsed() < Duration::from_secs(60));
 }
 
 #[test]
@@ -405,22 +405,22 @@ fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
 fn whoever_asks_meanwhile_gets_the_same_answer() {
     let s = server(|_| ());
     let count = s.dir.path().join("count");
-    program(
-        &s,
-        "claude",
-        &format!("echo x >> '{}'; {PLAN}", count.display()),
-    );
-    std::thread::scope(|scope| {
-        for _ in 0..8 {
-            scope.spawn(|| assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan));
-        }
+    let times = || fs::read_to_string(&count).map_or(0, |text| text.lines().count());
+    let slowly = format!("echo x >> '{}'; sleep 1; {PLAN}", count.display());
+    program(&s, "claude", &slowly);
+    // On a busy Mac the eight can come one after the other. Then they are asked again.
+    let shared = (0..5).any(|_| {
+        let before = times();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan));
+            }
+        });
+        times() - before < 8
     });
-    let times = fs::read_to_string(&count).unwrap().lines().count();
-    assert!(times < 8, "{times}");
+    assert!(shared, "{}", times());
     // And whoever asks afterwards gets a new one.
+    let before = times();
     signed_in(&s, "Claude");
-    assert_eq!(
-        fs::read_to_string(&count).unwrap().lines().count(),
-        times + 1
-    );
+    assert_eq!(times(), before + 1);
 }

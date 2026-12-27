@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock, what_remains};
-use nonlinear_server::{Desk, Log, Places, Settings, Window, listen, serve_until};
-use nonlinear_wire::CopyKind;
+use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
@@ -140,12 +139,7 @@ pub fn begin(
     let is_new = matches!(find(&home.dir), Found::NoDatabase(_));
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
-    // Only the one that the owner uses every day asks their AI programs, or opens the settings
-    // of those. A copy for tests says that it doesn't.
-    let places = match window.copy {
-        CopyKind::Everyday => Places::of_this_mac(),
-        CopyKind::Test | CopyKind::Backup { .. } | CopyKind::Practice { .. } => None,
-    };
+    let places = given.data.places();
     let runtime = Runtime::new().map_err(failed)?;
     let listener = runtime.block_on(find_a_port(given.port))?;
     let port = listener.local_addr().map_err(failed)?.port();

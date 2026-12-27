@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
 use nonlinear_wire::{AiProgram, SignedIn, paid};
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -27,7 +28,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(5);
 /// How long is waited for its last words once it has ended. Something that it has started
 /// and that goes on can hold them open for ever.
-const LAST_WORDS: Duration = Duration::from_millis(300);
+const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How much of an answer is read. A real one has a few hundred bytes.
 const MOST: u64 = 64 * 1024;
 /// How long a version can be.
@@ -75,16 +76,32 @@ impl Places {
     /// The real ones of whoever runs this program. Only the finished app may ask for them.
     pub fn of_this_mac() -> Option<Places> {
         let variable = |name: &str| env::var_os(name);
-        Places::found(variable, env::current_exe().ok().as_deref())
+        let this = env::current_exe().and_then(|this| this.canonicalize());
+        let account = User::from_uid(Uid::current()).ok().flatten();
+        let homes = account.map(|account| account.dir);
+        Places::found(variable, this.ok().as_deref(), homes.as_deref())
     }
 
-    /// What `of_this_mac` finds, by the environment and by where this program is.
-    fn found(variable: impl Fn(&str) -> Option<OsString>, this: Option<&Path>) -> Option<Places> {
+    /// What `of_this_mac` finds, by the environment, by where this program is, and by the
+    /// home folder that the account has whatever `HOME` says.
+    ///
+    /// Whoever tries out a finished app gives it a `HOME` of its own. Then nothing outside of
+    /// that is looked for, or it would start the owner's real programs.
+    fn found(
+        variable: impl Fn(&str) -> Option<OsString>,
+        this: Option<&Path>,
+        account: Option<&Path>,
+    ) -> Option<Places> {
         let folder = |name: &str| {
             let folder = variable(name).map(PathBuf::from);
             folder.filter(|folder| folder.is_absolute())
         };
         let mut places = Places::under(&folder("HOME")?);
+        // It comes with the app, beside the app's own program.
+        places.non = this.and_then(Path::parent).map(|folder| folder.join("non"));
+        if !account.is_some_and(|account| is_same(account, &places.home)) {
+            return Some(places);
+        }
         // An app that was started from the Finder gets a PATH with nothing of the owner's in
         // it. So the folders where the makers' own guides and Homebrew put programs come on
         // top.
@@ -99,8 +116,6 @@ impl Places {
         places.search = search;
         places.claude = folder("CLAUDE_CONFIG_DIR");
         places.codex = folder("CODEX_HOME");
-        // It comes with the app, beside the app's own program.
-        places.non = this.and_then(Path::parent).map(|folder| folder.join("non"));
         Some(places)
     }
 
@@ -477,6 +492,11 @@ impl Heard {
         let text = self.text.lock().unwrap_or_else(PoisonError::into_inner);
         String::from_utf8_lossy(&text).into_owned()
     }
+}
+
+/// Whether two paths lead to the same place.
+pub(crate) fn is_same(one: &Path, other: &Path) -> bool {
+    one == other || matches!((one.canonicalize(), other.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Whether a path can be one word of a command that stays: the Mac runs an app that was
