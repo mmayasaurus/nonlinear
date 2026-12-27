@@ -17,9 +17,7 @@ use crate::store::how_many_aside;
 use crate::teams::open_condition;
 use crate::trash::{Binned, in_events, table};
 use crate::views::shown;
-use crate::{
-    BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashId, TrashItem, TrashKind,
-};
+use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
 
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
@@ -72,9 +70,8 @@ impl Store {
 
     /// What goes along if something goes into the trash, and who stands in the way.
     pub fn before_trash(&self, kind: TrashKind, id: &str) -> Result<BeforeTrash, CoreError> {
-        let id = id.to_owned();
         self.read(|conn| {
-            let one = Binned::find(conn, &TrashId { kind, id })?.outside(conn)?;
+            let one = Binned::find(conn, kind, id)?.outside(conn)?;
             Ok(BeforeTrash {
                 kind,
                 id: shown_id(conn, &one)?,

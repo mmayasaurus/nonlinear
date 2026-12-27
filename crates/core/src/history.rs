@@ -310,6 +310,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "new status" => "It was given another status",
         "another team" => "The issue went to another team",
         "retired" => "The owner retired its agent",
+        "trash" => "The issue went into the trash",
         other => other,
     };
     match said {

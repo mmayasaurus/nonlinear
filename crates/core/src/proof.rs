@@ -7,6 +7,7 @@ use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::access::in_the_team;
 use crate::board::by_hand;
 use crate::brief_parts::who;
@@ -36,7 +37,7 @@ impl Store {
         let fits = handoff_fits(&h);
         self.write(ctx, "handoff", &(id, &h), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             may_leave_a_note(tx, &issue, "claim the check first, or leave a comment")?;
@@ -82,7 +83,7 @@ impl Store {
         };
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
@@ -122,7 +123,7 @@ impl Store {
     /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
         self.write(ctx, "done", &(id, text), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             let says = !text.trim().is_empty();
             if tx.ctx.actor == Actor::System {
@@ -183,7 +184,7 @@ impl Store {
         let fits = at_most(LONG, text, "What a check found", ATTACH);
         self.write(ctx, "check", &(id, pass, text), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if status_kind(tx.conn, issue.id)? != NEEDS_CHECK {
                 return Err(CoreError::Invalid(format!(
                     "{} isn't waiting for a check.",
@@ -220,7 +221,7 @@ impl Store {
     /// Writes down how something was resolved, and changes nothing else.
     pub fn resolve(&self, ctx: &Ctx, id: &str, text: &str) -> Result<(), CoreError> {
         self.write(ctx, "resolve", &(id, text), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             // The owner may add to a finished issue.
             if tx.ctx.actor != Actor::Owner {
                 not_finished(tx.conn, &issue)?;
@@ -303,7 +304,7 @@ impl Store {
 
 /// The issue, if whoever asks may act on it as the one who works on it.
 fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
-    let issue = find_issue(tx.conn, id)?;
+    let issue = find_to_change(tx, id)?;
     not_finished(tx.conn, &issue)?;
     in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;

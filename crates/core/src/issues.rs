@@ -8,7 +8,7 @@ pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::access::may_change;
+use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
 use crate::label_names::{Label, parse_label, parse_labels};
@@ -52,7 +52,7 @@ impl Store {
     /// come in with the GitHub import, which has to mark it as outside.
     pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
         self.write(ctx, "comment", &(id, body), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if body.trim().is_empty() {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
@@ -64,7 +64,7 @@ impl Store {
     /// may on an issue that it may change.
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             may_change(tx, &issue)?;
             let label = parse_label(label)?;
             let mut labels = Labels::on(tx.conn, On::Issue(issue.id), issue.team)?;
@@ -84,7 +84,7 @@ impl Store {
             ));
         }
         self.write(ctx, "set_status", &(id, kind), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
             by_hand(tx, issue.id, &to, Way::default())

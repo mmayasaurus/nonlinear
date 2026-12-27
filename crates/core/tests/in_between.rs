@@ -6,7 +6,7 @@ mod common;
 
 use std::slice;
 
-use common::bin::{attach, empty, put_back, these, trash, trashed};
+use common::bin::{attach, empty, put_back, these, to_trash, trash, trashed};
 use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
     events_after, invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
@@ -88,7 +88,7 @@ fn any_two_things_go_into_the_trash_and_come_back_in_any_order() {
         for other in &all {
             let what = format!("{one:?}, then {other:?}");
             let both = [one.clone(), other.clone()];
-            let there = b.store.trash_all(&owner(), &both).expect(&what);
+            let there = b.store.trash_all(&owner(), &to_trash(&both)).expect(&what);
             let gone = all_there_is(&b);
             assert_ne!(gone, before, "{what}");
             let back = undo(there.last().unwrap());
@@ -113,7 +113,7 @@ fn an_issue_that_is_named_by_its_old_id_and_its_new_one_goes_once() {
     let new = moved.unwrap().issues.remove(0).to;
     let before = all_there_is(&b);
     let both = these(&[(TrashKind::Issue, &old), (TrashKind::Issue, &new)]);
-    let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
+    let events = b.store.trash_all(&owner_ctx(), &to_trash(&both)).unwrap();
     assert_eq!(events.len(), 1);
     b.store.undo(&owner_ctx(), events[0], false).unwrap();
     same(&before, &b, "back");
@@ -943,7 +943,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     trash(&b, TrashKind::Issue, &by_itself);
     let goes_and_comes_back = || {
         let it = these(&[(TrashKind::Project, &project)]);
-        b.store.trash_all(&owner_ctx(), &it).unwrap();
+        b.store.trash_all(&owner_ctx(), &to_trash(&it)).unwrap();
         b.store.put_all_back(&owner_ctx(), &it).unwrap()[0]
     };
     let back = goes_and_comes_back();
@@ -1321,9 +1321,11 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
         ("rename_crew", &|| {
             store.rename_crew(&owner(), a.id, "agent-b").unwrap()
         }),
-        ("trash", &|| store.trash_all(&owner(), &this).unwrap()),
+        ("trash", &|| {
+            store.trash_all(&owner(), &to_trash(&this)).unwrap()
+        }),
         ("put_back", &|| {
-            store.trash_all(&owner(), &this).unwrap();
+            store.trash_all(&owner(), &to_trash(&this)).unwrap();
             store.put_all_back(&owner(), &this).unwrap()
         }),
         ("move_to_team", &|| {

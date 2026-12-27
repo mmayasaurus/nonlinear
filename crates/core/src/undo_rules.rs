@@ -4,6 +4,8 @@
 //! It is a list of what can be. Whatever isn't in it can't, also what comes later and
 //! nobody thought of.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
@@ -234,11 +236,15 @@ impl Verdict {
     pub(crate) fn of(conn: &Connection, step: i64) -> Result<Verdict, CoreError> {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
-            "SELECT id, kind, op, step IS ?1, before = ?2, iif(json_valid(before), before -> 'with' IS NOT NULL, 0)
+            "SELECT id, kind, op, step IS ?1, before = ?2,
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
+        // Where the status of an issue changed, and which issues went into the trash or came
+        // back by themselves.
+        let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew) = (None, false);
         while let Some(row) = rows.next()? {
             if !row.get::<_, bool>(3)? {
@@ -259,12 +265,25 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            ways.push((row.get(0)?, way));
+            let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            match kind.as_str() {
+                "issue.status" => moved.push((id, issue)),
+                "issue.trash" | "issue.put_back" if !along => {
+                    binned.insert(issue);
+                }
+                _ => {}
+            }
+            ways.push((id, way));
         }
-        // What goes into the trash or comes back takes along all that happened with it.
+        // What goes into the trash or comes back takes along all that happened with it. Only an
+        // issue that lost its claim by that has another status since then, and gets it back.
         if is_of_the_trash(&ways) {
-            let others = ways.iter_mut().filter(|(_, way)| !way.is_of_the_trash());
-            others.for_each(|(_, way)| *way = Way::None);
+            moved.retain(|(_, issue)| binned.contains(issue));
+            for (id, way) in &mut ways {
+                if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
+                    *way = Way::None;
+                }
+            }
         }
         let undone = refused.is_none() && is_undone(conn, step)?;
         Ok(Verdict {

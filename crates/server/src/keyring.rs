@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, TrashId, TrashKind, Undone, What,
-    key_hash, new_key, same_hash,
+    Actor, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, ToTrash, TrashId, TrashKind, Undone,
+    What, key_hash, new_key, same_hash,
 };
 use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 
@@ -210,11 +210,12 @@ impl KeyRing {
         &self,
         store: &Store,
         ctx: &Ctx,
-        these: &[TrashId],
+        these: &[ToTrash],
     ) -> Result<Vec<i64>, CoreError> {
         const DONE: &str = "The agent is retired and its key opens nothing any more, but it \
                             couldn't be taken out of keys.json.";
-        self.with_the_crew(store, ctx, these, DONE, || store.trash_all(ctx, these))
+        let kinds = these.iter().map(|one| one.kind);
+        self.with_the_crew(store, ctx, kinds, DONE, || store.trash_all(ctx, these))
     }
 
     /// Puts things back. Whoever comes back to the crew gets a new key.
@@ -226,19 +227,19 @@ impl KeyRing {
     ) -> Result<Vec<i64>, CoreError> {
         const DONE: &str = "The agent is back in the crew, but its new key couldn't be saved in \
                             keys.json.";
-        self.with_the_crew(store, ctx, these, DONE, || store.put_all_back(ctx, these))
+        let kinds = these.iter().map(|one| one.kind);
+        self.with_the_crew(store, ctx, kinds, DONE, || store.put_all_back(ctx, these))
     }
 
     fn with_the_crew<T>(
         &self,
         store: &Store,
         ctx: &Ctx,
-        these: &[TrashId],
+        mut kinds: impl Iterator<Item = TrashKind>,
         done: &str,
         change: impl FnOnce() -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let is_crew = |one: &TrashId| one.kind == TrashKind::Crew;
-        if ctx.actor == Actor::Owner && these.iter().any(is_crew) {
+        if ctx.actor == Actor::Owner && kinds.any(|kind| kind == TrashKind::Crew) {
             self.change(store, done, |_| change())
         } else {
             change()

@@ -6,8 +6,9 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::access::{in_the_team, may_change_one_of};
-use crate::issues::{Found, find_issue, issue_name, touch};
+use crate::issues::{Found, issue_name, touch};
 use crate::store::newest_event;
 use crate::undo_rules::events_of_step;
 use crate::{CoreError, Ctx, Store, Tx};
@@ -73,8 +74,8 @@ impl<'a> Tie<'a> {
                 RELATIONS.join(", ")
             )));
         }
-        let from = find_issue(tx.conn, from)?;
-        let to = find_issue(tx.conn, to)?;
+        let from = find_to_change(tx, from)?;
+        let to = find_to_change(tx, to)?;
         may_change_one_of(tx, &from, &to)?;
         if from.id == to.id {
             return Err(CoreError::Invalid(format!(

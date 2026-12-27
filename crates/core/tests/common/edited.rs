@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use nonlinear_core::testing::{Bench, owner_ctx, shown};
-use nonlinear_core::{Actor, Ctx, Field, NewLabel, TrashId, TrashKind, What};
+use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
 use super::edits::{add, basics, change_it, drag, new_project, set, status};
@@ -586,7 +586,8 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         (TrashKind::Team, "BIN".to_owned()),
     ];
     let these = these.map(|(kind, id)| TrashId { kind, id });
-    store.trash_all(&owner(), &these).unwrap();
+    let to_trash: Vec<ToTrash> = these.iter().cloned().map(Into::into).collect();
+    store.trash_all(&owner(), &to_trash).unwrap();
     let names = format!("File number {file}, Label number {label}, The team BIN");
     says(
         &|| {

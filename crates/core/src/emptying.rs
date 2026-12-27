@@ -36,8 +36,7 @@ use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
-    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashId, TrashKind, Tx,
-    search,
+    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashKind, Tx, search,
 };
 
 /// Where the note is that something has to be finished.
@@ -109,8 +108,7 @@ impl Store {
         let removed = self.write(ctx, "empty_trash", &these, |tx| {
             let (mut chosen, mut came_again) = (Vec::new(), Vec::new());
             for ShownInTrash { kind, id, at } in these {
-                let (kind, id) = (*kind, id.clone());
-                let one = Binned::find(tx.conn, &TrashId { kind, id })?.inside()?;
+                let one = Binned::find(tx.conn, *kind, id)?.inside()?;
                 can_be_removed(tx.conn, &one)?;
                 if one.since != Some(*at) {
                     came_again.push(one.name.clone());

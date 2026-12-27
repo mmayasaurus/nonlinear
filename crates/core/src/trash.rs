@@ -6,11 +6,12 @@
 //! each of its issues is marked too, with the project that it went along with.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::claims::holding;
+use crate::claims::{end_in_the_trash, holding};
 use crate::edit_events::Said;
 use crate::issues::{known_issue, touch};
 use crate::label_names::in_group;
@@ -23,39 +24,49 @@ use crate::undo::Event;
 use crate::undo_ends::came_in_since;
 use crate::undo_rules::events_of_step;
 use crate::{
-    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, TrashId, TrashKind, Tx, brain,
-    given_back, retired,
+    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind, Tx,
+    brain, given_back, retired,
 };
 
 impl Store {
     /// Puts something into the trash. Owner only, as everything here.
     ///
-    /// An issue that somebody works on doesn't go there, and neither does a project or a
-    /// team with one: the refusal names everybody. A crew member is retired: its work ends as
-    /// if it had let go, and its key stops working at once.
+    /// An issue that somebody works on doesn't go there like this, and neither does a project
+    /// or a team with one: the refusal names everybody. A crew member is retired: its work ends
+    /// as if it had let go, and its key stops working at once.
     pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError> {
-        let one = TrashId {
+        let one = ToTrash {
             kind,
             id: id.into(),
+            held_by: None,
         };
         self.trash_all(ctx, &[one]).map(drop)
     }
 
-    /// The same for several things, all of them or none, as one step. Gives back the numbers
-    /// of the events that can be taken back.
-    pub fn trash_all(&self, ctx: &Ctx, these: &[TrashId]) -> Result<Vec<i64>, CoreError> {
+    /// The same for several things, all of them or none, as one step. An issue also goes if
+    /// somebody has it, as long as that is who `held_by` names: the claim ends then. Gives back
+    /// the numbers of the events that can be taken back.
+    pub fn trash_all(&self, ctx: &Ctx, these: &[ToTrash]) -> Result<Vec<i64>, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         self.write(ctx, "trash", &these, |tx| {
             let since = newest_event(tx.conn)?;
-            let mut found = Vec::new();
-            for one in each_once(tx.conn, these)? {
-                found.push(one.outside(tx.conn)?);
+            let (mut found, mut agreed) = (Vec::new(), Vec::new());
+            for one in these {
+                let it = Binned::find(tx.conn, one.kind, &one.id)?;
+                if let (TrashKind::Issue, Some(name)) = (one.kind, &one.held_by) {
+                    agreed.push((it.id, name.as_str()));
+                }
+                found.push(it);
             }
+            let mut found = each_once(found)
+                .into_iter()
+                .map(|one| one.outside(tx.conn))
+                .collect::<Result<Vec<_>, _>>()?;
             // What is on something goes before it, or it couldn't come back before it.
             found.sort_by_key(|one| Reverse(holds(one.kind)));
             // Before anything is written, so that everybody is named.
-            nobody_works_there(tx.conn, &found)?;
+            nobody_works_there(tx.conn, &found, &agreed)?;
             for one in &found {
                 put_in(tx, one, None)?;
             }
@@ -79,7 +90,8 @@ impl Store {
         changed_at_once(these.len())?;
         self.write(ctx, "put_back", &these, |tx| {
             let since = newest_event(tx.conn)?;
-            let mut found = each_once(tx.conn, these)?;
+            let find = |one: &TrashId| Binned::find(tx.conn, one.kind, &one.id);
+            let mut found = each_once(these.iter().map(find).collect::<Result<_, _>>()?);
             found.sort_by_key(|one| holds(one.kind));
             let projects: Vec<i64> = found
                 .iter()
@@ -96,19 +108,11 @@ impl Store {
     }
 }
 
-/// All of these, each only once, whatever it was called.
-fn each_once(conn: &Connection, these: &[TrashId]) -> Result<Vec<Binned>, CoreError> {
-    let mut found: Vec<Binned> = Vec::new();
-    for one in these {
-        let one = Binned::find(conn, one)?;
-        if !found
-            .iter()
-            .any(|it| (it.kind, it.id) == (one.kind, one.id))
-        {
-            found.push(one);
-        }
-    }
-    Ok(found)
+/// Each of these only once, whatever it was called.
+fn each_once(mut these: Vec<Binned>) -> Vec<Binned> {
+    let mut seen = HashSet::new();
+    these.retain(|one| seen.insert((one.kind, one.id)));
+    these
 }
 
 /// A place in an order in which everything comes before what is in it or on it.
@@ -195,28 +199,28 @@ pub(crate) fn word(kind: TrashKind) -> &'static str {
 
 impl Binned {
     /// Finds something, wherever it is.
-    pub(crate) fn find(conn: &Connection, what: &TrashId) -> Result<Binned, CoreError> {
-        let word = word(what.kind);
-        let number = match what.kind {
-            TrashKind::Issue => known_issue(conn, &what.id)?.0.id,
+    pub(crate) fn find(conn: &Connection, kind: TrashKind, id: &str) -> Result<Binned, CoreError> {
+        let word = word(kind);
+        let number = match kind {
+            TrashKind::Issue => known_issue(conn, id)?.0.id,
             TrashKind::Team => {
                 let sql = "SELECT id FROM teams WHERE prefix = ?1";
-                let found = conn.query_row(sql, [&what.id], |r| r.get(0)).optional()?;
+                let found = conn.query_row(sql, [id], |r| r.get(0)).optional()?;
                 found.ok_or_else(|| {
                     CoreError::NotFound(format!(
                         "There is no team with the prefix \"{}\".",
-                        given_back(&what.id)
+                        given_back(id)
                     ))
                 })?
             }
-            _ => what.id.parse().map_err(|_| {
+            _ => id.parse().map_err(|_| {
                 CoreError::Invalid(format!(
                     "\"{}\" isn't the number of a {word}.",
-                    given_back(&what.id)
+                    given_back(id)
                 ))
             })?,
         };
-        Binned::numbered(conn, what.kind, number)
+        Binned::numbered(conn, kind, number)
     }
 
     /// The same by the number of its row.
@@ -385,16 +389,24 @@ impl Binned {
 
 // ---- In ----
 
-/// Refuses all of it if somebody works on any of it.
-fn nobody_works_there(conn: &Connection, these: &[Binned]) -> Result<(), CoreError> {
+/// Refuses all of it if somebody works on any of it. `agreed` has the issues whose claim may
+/// end, by their numbers, each with the name of who has it.
+fn nobody_works_there(
+    conn: &Connection,
+    these: &[Binned],
+    agreed: &[(i64, &str)],
+) -> Result<(), CoreError> {
     let mut held = Vec::new();
     let mut what = Vec::new();
     for one in these {
         // Whoever is retired lets go of what it has.
-        let there = match one.kind {
+        let mut there = match one.kind {
             TrashKind::Crew => Vec::new(),
             _ => holding(conn, one.kind, one.id)?,
         };
+        if one.kind == TrashKind::Issue {
+            there.retain(|held| !agreed.contains(&(one.id, &held.crew)));
+        }
         if !there.is_empty() {
             what.push(one.name.clone());
         }
@@ -429,8 +441,8 @@ fn held_words(what: &[String], held: &[HeldIssue]) -> String {
     )
 }
 
-/// Puts one thing in. That nobody works on it is clear by now. `again` is the event that put
-/// it back, if that is taken back.
+/// Puts one thing in. That nobody works there is clear by now, or that the claim on an issue
+/// may end. `again` is the event that put it back, if that is taken back.
 pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(), CoreError> {
     match one.kind {
         TrashKind::Crew => return retired::retire(tx, one.id),
@@ -452,6 +464,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::File
         | TrashKind::Label
         | TrashKind::Team => {}
+    }
+    if one.kind == TrashKind::Issue {
+        end_in_the_trash(tx, one.id)?;
     }
     one.mark(tx, Some(tx.now))?;
     if let Some(issue) = one.issue {
@@ -589,6 +604,15 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
     Binned::numbered(conn, kind, id.unwrap_or_default())
 }
 
+/// Ends the claim on an issue that an event has put back, before anything of that goes back.
+/// Otherwise another status would end it, and its agent wouldn't hear of the trash.
+pub(crate) fn let_go_first(tx: &Tx, event: &Event) -> Result<(), CoreError> {
+    match event.issue {
+        Some(issue) if event.kind == "issue.put_back" => end_in_the_trash(tx, issue),
+        _ => Ok(()),
+    }
+}
+
 /// Puts back what an event of this step has put into the trash, or into the trash what it has
 /// put back, with the same refusals. Gives back a sentence that says so, and what came about
 /// since then that would go too. Whoever takes it back hasn't seen that.
@@ -616,7 +640,8 @@ pub(crate) fn turn_around(
     if is_crew {
         return retired::retire_again(tx, &name, one.id, event.id, step);
     }
-    nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
+    // Whoever has an issue by now stands in the question, and that claim is over already.
+    nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();

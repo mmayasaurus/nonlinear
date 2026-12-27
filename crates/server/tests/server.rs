@@ -235,7 +235,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1_000_000,
             anyway: false,
         },
-        OwnerOp::Trash(vec![issue(), learned()]),
+        OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
         OwnerOp::EmptyTrash(vec![ShownInTrash {
             kind: TrashKind::Fact,

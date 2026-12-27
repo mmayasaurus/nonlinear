@@ -16,24 +16,33 @@ use std::time::{Duration, Instant, SystemTime};
 
 use common::bin::{
     attach, copy_folder, empty, files, held, issue, not_found, open, put_back, reads_on, these,
-    titles, trash, trashed,
+    titles, to_trash, trash, trashed,
 };
 use common::edits::{
-    agent_in, all_there_is, basics, change_it, difference, invalid, new_project, nothing_changes,
-    row, set, status,
+    agent_in, all_there_is, basics, change_it, difference, edit, invalid, new_project,
+    nothing_changes, row, set, status,
 };
-use common::{DAY, create, new_issue, newest_event, question, seed};
+use common::{DAY, MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, HeldIssue, Holds, Home,
-    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, Store, TrashId, TrashItem,
-    TrashKind, UNKNOWN_KEY, What, restore_into,
+    ListFilter, NewHandoff, NewLabel, Outcome, ProofFile, Rows, StandDownCode, Store, ToTrash,
+    TrashId, TrashItem, TrashKind, UNKNOWN_KEY, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
+
+fn handoff() -> NewHandoff {
+    NewHandoff {
+        tried: "This.".into(),
+        works: String::new(),
+        next: "That.".into(),
+        branch: None,
+    }
+}
 
 // ---- In and out ----
 
@@ -375,7 +384,9 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
             id: id.clone(),
         })
         .collect();
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &all));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.trash_all(ctx, &to_trash(&all))
+    });
     let (words, held_by) = held::<()>(Err(e));
     assert_eq!(
         words,
@@ -393,7 +404,7 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
 
     b.store.end_claim(&owner_ctx(), &ids[0], None).unwrap();
     b.store.unclaim(&c.ctx(), &ids[1], None).unwrap();
-    let events = b.store.trash_all(&owner_ctx(), &all).unwrap();
+    let events = b.store.trash_all(&owner_ctx(), &to_trash(&all)).unwrap();
     assert_eq!((events.len(), trashed(&b).len()), (3, 3));
     // And all of them come back as one.
     let undone = b.store.undo(&owner_ctx(), events[1], false).unwrap();
@@ -402,6 +413,275 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
         "TST-3 is back. TST-2 is back. TST-1 is back."
     );
     assert_eq!(trashed(&b), []);
+}
+
+/// The owner was shown who has which of them, and said yes to exactly that.
+#[test]
+fn issues_that_somebody_has_go_once_the_owner_knows_who() {
+    let b = Bench::quick();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let ids = [b.issue("One"), b.issue("Two"), b.issue("Free")];
+    b.store.claim(&a.ctx(), &ids[0], false, &[]).unwrap();
+    b.store.comment(&a.ctx(), &ids[0], "Half of it.").unwrap();
+    let to_check = || b.store.set_status(&owner_ctx(), &ids[1], "needs_check");
+    to_check().unwrap();
+    b.store.claim(&c.ctx(), &ids[1], false, &[]).unwrap();
+    let with = |names: [Option<&str>; 3]| -> Vec<ToTrash> {
+        let one = |(id, name): (&String, &Option<&str>)| ToTrash {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+            held_by: name.map(Into::into),
+        };
+        ids.iter().zip(&names).map(one).collect()
+    };
+    let refused = |names| {
+        let these = with(names);
+        let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &these));
+        let (words, held) = held::<()>(Err(e));
+        let who: Vec<_> = held
+            .iter()
+            .map(|one| format!("{}: {}", one.issue, one.crew))
+            .collect();
+        (words, who.join(", "))
+    };
+    // One name is missing, or somebody else has it by now.
+    let (words, who) = refused([Some("agent-a"), None, None]);
+    assert_eq!(who, "TST-2: agent-c");
+    assert_eq!(
+        words,
+        "TST-2 can't go to the trash now: agent-c checks TST-2. Wait until the work is done, or \
+         end that claim first. Nothing was changed."
+    );
+    let (_, who) = refused([Some("agent-c"), Some("agent-c"), None]);
+    assert_eq!(who, "TST-1: agent-a");
+    let (_, who) = refused([None, None, Some("agent-a")]);
+    assert_eq!(who, "TST-1: agent-a, TST-2: agent-c");
+
+    let before = all_there_is(&b);
+    // Nobody has the third one any more, and that is fine.
+    let names = [Some("agent-a"), Some("agent-c"), Some("agent-a")];
+    let events = b.store.trash_all(&owner_ctx(), &with(names)).unwrap();
+    assert_eq!(trashed(&b).len(), 3);
+    // They hear of it at the next step, whatever that is.
+    let stands_down = |result: Result<i64, CoreError>, why: &str| match result {
+        Err(CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message,
+            ..
+        }) => {
+            assert_eq!(message, why);
+        }
+        other => panic!("{other:?}"),
+    };
+    let ended = |id: &str| {
+        format!(
+            "Your claim on {id} ended less than a minute ago: the owner put it in the trash. Stop working on it."
+        )
+    };
+    stands_down(
+        b.store.comment(&a.ctx(), &ids[0], "The rest."),
+        &ended("TST-1"),
+    );
+    stands_down(
+        b.store.comment(&c.ctx(), &ids[1], "Looks good."),
+        &ended("TST-2"),
+    );
+    // Somebody who never had it only hears where it is.
+    let other = b.store.comment(&c.ctx(), &ids[0], "Hm.").unwrap_err();
+    assert_eq!(other.to_string(), "TST-1 is in the trash.");
+
+    // The issues come back as they were, and nobody has them.
+    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    assert_eq!(
+        undone.message,
+        "TST-3 is back. TST-1 is back in In progress. Nobody is working on it now: agent-a had \
+         it before. TST-2 is back in Needs a check. Nobody is working on it now: agent-c had it \
+         before."
+    );
+    let had: Vec<_> = undone
+        .had
+        .iter()
+        .map(|had| (&*had.issue, &*had.crew))
+        .collect();
+    assert_eq!(had, [("TST-1", "agent-a"), ("TST-2", "agent-c")]);
+    assert_eq!(difference(&before, &all_there_is(&b)), Vec::<String>::new());
+    let handoffs = b.store.view_issue(&ids[0]).unwrap().handoffs;
+    let handoff = &handoffs[0];
+    assert_eq!((&*handoff.tried, handoff.automatic), ("Half of it.", true));
+    let why = "The owner put it in the trash.";
+    assert_eq!(handoff.reason.as_deref(), Some(why));
+    stands_down(
+        b.store.done(&a.ctx(), &ids[0], "Done.").map(|_| 0),
+        "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. Nobody has it now. If \
+         you're still working on it, claim it again first.",
+    );
+
+    // Taking that back again needs no names. Somebody who has one of them by now stands in
+    // the question.
+    b.store.claim(&c.ctx(), &ids[0], false, &[]).unwrap();
+    let back = undone.events[0];
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, back, false));
+    let also = "agent-c works on TST-1 by now, and that would end.";
+    assert!(e.to_string().contains(also), "{e}");
+    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
+    assert_eq!(undone.had, []);
+    assert_eq!(
+        undone.message,
+        "TST-1 is in the trash again. TST-2 is in the trash again. TST-3 is in the trash again. \
+         The claim of agent-c on TST-1 ended."
+    );
+    assert_eq!(trashed(&b).len(), 3);
+    stands_down(b.store.comment(&c.ctx(), &ids[0], "More."), &ended("TST-1"));
+}
+
+/// Whatever it does next, it hears that the issue isn't its own any more, and why.
+#[test]
+fn an_agent_hears_at_its_next_step_that_its_issue_went_into_the_trash() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
+    let (id, free) = (b.issue("Its own"), b.issue("Another one"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.ask(&a.ctx(), question(&id)).unwrap();
+    let (sha, _) = b.store.save_blob(&a.ctx(), &b"A picture"[..]).unwrap();
+    let to_trash = |name: &str| ToTrash {
+        kind: TrashKind::Issue,
+        id: id.clone(),
+        held_by: Some(name.into()),
+    };
+    // It has another name than the one that the owner was shown.
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-b").unwrap();
+    let old = to_trash("agent-a");
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.trash_all(ctx, std::slice::from_ref(&old))
+    });
+    assert_eq!(held::<()>(Err(e)).1[0].crew, "agent-b");
+    b.store
+        .trash_all(&owner_ctx(), &[to_trash("agent-b")])
+        .unwrap();
+    let lines = b.store.history(None, None, 9).unwrap();
+    let why = Some("The issue went into the trash".to_owned());
+    assert!(lines.iter().any(|line| line.after == why), "{lines:?}");
+
+    b.clock.advance(3 * MINUTE);
+    let ctx = &a.ctx();
+    let title = edit(
+        What::Issue(id.clone()),
+        Field::Title,
+        json!("Its own"),
+        json!("New"),
+    );
+    let refused = [
+        ("comment", b.store.comment(ctx, &id, "Hm.").map(drop)),
+        ("claim", b.store.claim(ctx, &id, false, &[]).map(drop)),
+        ("unclaim", b.store.unclaim(ctx, &id, None)),
+        ("ask", b.store.ask(ctx, question(&id)).map(drop)),
+        (
+            "report_answer",
+            b.store.report_answer(ctx, &id, Some("Yes.")).map(drop),
+        ),
+        (
+            "its number",
+            b.store.report_answer(ctx, "1", Some("Yes.")).map(drop),
+        ),
+        ("resolve", b.store.resolve(ctx, &id, "Done.").map(drop)),
+        ("prove", b.store.prove(ctx, &id, None, "It works.", None)),
+        ("handoff", b.store.handoff(ctx, &id, handoff())),
+        ("stuck", b.store.stuck(ctx, &id, Some("Hm.")).map(drop)),
+        ("done", b.store.done(ctx, &id, "Done.").map(drop)),
+        ("check", b.store.check(ctx, &id, true, "Good.").map(drop)),
+        ("attach", b.store.attach(ctx, &id, "a.png", &sha).map(drop)),
+        ("add_label", b.store.add_label(ctx, &id, "bug")),
+        (
+            "relate",
+            b.store.relate(ctx, &free, "blocks", &id).map(drop),
+        ),
+        ("edit", b.store.edit(ctx, &[title]).map(drop)),
+    ];
+    for (call, refused) in refused {
+        match refused {
+            Err(CoreError::StandDown {
+                code,
+                message,
+                detail,
+            }) => {
+                assert_eq!(code, StandDownCode::ClaimEnded, "{call}");
+                assert_eq!(
+                    message,
+                    "Your claim on TST-1 ended 3 minutes ago: the owner put it in the trash. Stop \
+                     working on it.",
+                    "{call}"
+                );
+                assert_eq!(detail["reason"], "trash", "{call}");
+            }
+            other => panic!("{call}: {other:?}"),
+        }
+    }
+    let e = b.store.comment(&z.ctx(), &id, "Hm.").unwrap_err();
+    assert_eq!(e.to_string(), "TST-1 is in the trash.");
+}
+
+/// Both at once: the issue goes, and so does who had it.
+#[test]
+fn an_issue_goes_together_with_whoever_has_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (id, other) = (b.issue("It goes"), b.issue("It stays"));
+    for id in [&id, &other] {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+    }
+    let both = [
+        ToTrash {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+            held_by: Some("agent-a".into()),
+        },
+        TrashId {
+            kind: TrashKind::Crew,
+            id: a.id.to_string(),
+        }
+        .into(),
+    ];
+    let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
+    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    assert_eq!(
+        undone.message,
+        "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
+         went. TST-1 is back in In progress. Nobody is working on it now: agent-a had it before."
+    );
+    let is = |id: &str| b.store.view_issue(id).unwrap().status;
+    assert_eq!([is(&id), is(&other)], ["In progress", "To do"]);
+}
+
+/// Only an issue goes with a claim on it. Whoever puts away a whole project looks first.
+#[test]
+fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Win"))
+        .unwrap();
+    let mut new = new_issue("In it");
+    new.project = Some(project);
+    let id = create(&b, new);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    for (kind, it) in [
+        (TrashKind::Project, project.to_string()),
+        (TrashKind::Team, "TST".into()),
+    ] {
+        let one = |kind, id: &str| ToTrash {
+            kind,
+            id: id.into(),
+            held_by: Some("agent-a".into()),
+        };
+        for these in [
+            vec![one(kind, &it)],
+            vec![one(kind, &it), one(TrashKind::Issue, &id)],
+        ] {
+            let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &these));
+            assert_eq!(held::<()>(Err(e)).1[0].issue, id);
+        }
+    }
 }
 
 #[test]
@@ -855,12 +1135,6 @@ fn what_an_agent_asked_for_before_it_was_retired_isnt_done_after() {
     let without = Ctx {
         session: None,
         ..a.ctx()
-    };
-    let handoff = || NewHandoff {
-        tried: "This.".into(),
-        works: String::new(),
-        next: "That.".into(),
-        branch: None,
     };
     for ctx in [&a.ctx(), &without] {
         let refused = [
@@ -1402,7 +1676,7 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
     let chosen = fill_with_the_word(&b);
     let before = traces(b.dir.path());
     assert!(before.len() >= 4, "{before:?}");
-    b.store.trash_all(&owner_ctx(), &chosen).unwrap();
+    b.store.trash_all(&owner_ctx(), &to_trash(&chosen)).unwrap();
     let there = b.store.search(WORD, 10).unwrap();
     assert_eq!(there, []);
     let emptied = b
@@ -1857,7 +2131,7 @@ fn numbers_are_never_used_again() {
     for (kind, id) in kinds.iter().zip(numbers) {
         all.extend(these(&[(*kind, &id)]));
     }
-    b.store.trash_all(&owner_ctx(), &all).unwrap();
+    b.store.trash_all(&owner_ctx(), &to_trash(&all)).unwrap();
     b.store
         .empty_trash(&owner_ctx(), &shown(&b.store, &all))
         .unwrap();
@@ -2129,7 +2403,7 @@ fn emptying_that_is_cut_off_is_finished_at_the_next_start() {
     }
     let b = Bench::quick();
     let chosen = fill_with_the_word(&b);
-    b.store.trash_all(&owner_ctx(), &chosen).unwrap();
+    b.store.trash_all(&owner_ctx(), &to_trash(&chosen)).unwrap();
     let there = b.store.trashed().unwrap().items;
     let Bench { store, dir, .. } = b;
     drop(store);

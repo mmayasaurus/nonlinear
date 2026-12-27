@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashSet};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::access::may_change;
+use crate::access::{find_to_change, may_change};
 use crate::board::place_in_words;
 use crate::crew_settings::has_the_same_teams;
 use crate::edit_events::name_of;
@@ -24,7 +24,7 @@ use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx};
+use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx, What};
 use crate::{
     crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
 };
@@ -122,6 +122,9 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
             fits(change.field, &change.from, Side::From)?;
             fits(change.field, &change.to, Side::To)?;
             changes.push((rule, Cow::Borrowed(change)));
+        }
+        if let What::Issue(id) = &edit.what {
+            find_to_change(tx, id)?;
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
         if kind == Kind::Issue {

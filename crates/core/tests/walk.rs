@@ -16,8 +16,8 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HistoryLine, IssueRow, NewLabel, Part, Rows, TrashId,
-    TrashKind, What,
+    ChangedSince, CoreError, Edit, Field, HistoryLine, IssueRow, NewLabel, Part, Rows, ToTrash,
+    TrashId, TrashKind, What,
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -322,7 +322,17 @@ impl Walk {
                 edit_and_say_yes(b, edit(What::Crew(id), Field::Teams, from, to));
             }
             Call::Trash(things) => {
-                let _ = b.store.trash_all(&owner, &these(things, false));
+                // The owner has seen who has which issue. In a project or a team that says nothing.
+                let seen = |one: TrashId| {
+                    let before = b.store.before_trash(one.kind, &one.id);
+                    let held = before.map(|before| before.held).unwrap_or_default();
+                    ToTrash {
+                        held_by: held.first().map(|held| held.crew.clone()),
+                        ..one.into()
+                    }
+                };
+                let these: Vec<_> = these(things, false).into_iter().map(seen).collect();
+                let _ = b.store.trash_all(&owner, &these);
             }
             Call::PutBack(things) => {
                 let _ = b.store.put_all_back(&owner, &these(things, true));

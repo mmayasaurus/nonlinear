@@ -19,7 +19,7 @@ use nonlinear_wire::{
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
     HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
     NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProofFile, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Trash, TrashId,
+    ProofFile, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, ToTrash, Trash, TrashId,
     TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
@@ -1110,29 +1110,33 @@ async fn what_goes_away() {
     assert_eq!((&*held[0].issue, &*held[0].crew), (two, "agent-a"));
 
     // Both or none, and the refusal says the same as the question did.
-    let op = Op::Owner(OwnerOp::Trash(these(&[one, two])));
+    let to_trash = |held_by: Option<&str>| {
+        let mut both: Vec<ToTrash> = these(&[one, two]).into_iter().map(Into::into).collect();
+        both[1].held_by = held_by.map(Into::into);
+        Op::Owner(OwnerOp::Trash(both))
+    };
+    let op = to_trash(None);
     let refused = s.call(&window, serde_json::to_value(op).unwrap()).await;
     assert_eq!(refused.status, 409);
     let said: Vec<HeldIssue> =
         serde_json::from_value(refused.body["detail"]["held"].clone()).unwrap();
     assert_eq!(said, held);
-    let _: Value = ask(
-        &s,
-        &a,
-        Op::Unclaim {
-            id: two.into(),
-            reason: None,
-        },
-    )
-    .await;
 
     let there = async || -> Vec<String> {
         let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
         trash.items.into_iter().map(|item| item.id).collect()
     };
-    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::Trash(these(&[one, two])))).await;
-    assert_eq!(events.len(), 2);
+    // With the name from there the claim ends, and the agent is told at its next step.
+    let events: Vec<i64> = ask(&s, &window, to_trash(Some(&held[0].crew))).await;
+    // The status that the second one lost with its claim can be taken back too.
+    assert_eq!(events.len(), 3);
     assert_eq!(there().await.len(), 2);
+    let next = Op::Unclaim {
+        id: two.into(),
+        reason: None,
+    };
+    let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
+    assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
     let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
     assert_eq!(events.len(), 1);
     assert_eq!(there().await, [two]);

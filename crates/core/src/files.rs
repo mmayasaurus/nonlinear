@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::access::find_to_change;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
@@ -52,7 +53,7 @@ impl Store {
         let checked = self.checked(sha);
         let named = file_name(name);
         let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
-            let issue = find_issue(tx.conn, issue)?;
+            let issue = find_to_change(tx, issue)?;
             let name = named?;
             let saved = saved(self.dir(), sha)?;
             // Versions are never edited, so a wrong size would stay for good.

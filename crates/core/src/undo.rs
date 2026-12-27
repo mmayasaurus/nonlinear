@@ -18,13 +18,13 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
-use crate::issues::issue_name;
+use crate::issues::{is_there, issue_name};
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::trash::turn_around;
+use crate::trash::{let_go_first, turn_around};
 use crate::undo_ends::{Marks, claims_over, is_a_claim};
 use crate::undo_rules::{Way, events_of_step, verdict_on};
 use crate::views::shown;
@@ -98,6 +98,11 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
     let since = RefCell::default();
     let mut said = Told::default();
     let mut went_too = Vec::new();
+    for (id, way) in &verdict.ways {
+        if *way == Way::Trash {
+            let_go_first(tx, &Event::read(tx.conn, *id)?)?;
+        }
+    }
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         let purpose = Purpose::TakeBack {
@@ -116,18 +121,25 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
                 let (so, more) = turn_around(tx, &event, &step, back)?;
-                said.also.push(so);
+                let issue = event.issue.filter(|_| event.kind.starts_with("issue."));
+                let issue = issue.map(|issue| issue_name(tx.conn, issue)).transpose()?;
+                said.also.push((issue, so));
                 went_too.extend(more);
             }
             // Whoever had it doesn't have it again. For who was retired that is said already.
-            Way::None if !verdict.is_of_the_trash() => said.ended(&event),
-            Way::None => {}
+            Way::None => {
+                let issue = event.issue.map(|issue| issue_name(tx.conn, issue));
+                if !verdict.is_of_the_trash() || said.turned(issue.transpose()?.as_deref()) {
+                    said.ended(&event);
+                }
+            }
             Way::Never => {}
         }
         if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
             said.tied(side, *way == Way::Tie);
         }
     }
+    said.ended.reverse();
     let mut over = said.moving_over(tx.conn, at)?;
     over.extend(went_too);
     for one in since.into_inner() {
@@ -334,8 +346,9 @@ pub(crate) fn who_changed(
 struct Told {
     /// What was edited, and which field the event was about.
     edited: Vec<(What, Field)>,
-    /// What is so again, or isn't any more.
-    also: Vec<String>,
+    /// What is so again, or isn't any more. With the ID of an issue that came out of the trash
+    /// or went there.
+    also: Vec<(Option<String>, String)>,
     moved: Vec<Moving>,
     /// Whose claims had ended, by the numbers of the issue and of the crew member.
     ended: Vec<(i64, i64)>,
@@ -357,10 +370,16 @@ impl Told {
             let so = if again { "again" } else { "no longer" };
             let tie = format!("It is {so} so that {tie}.");
             // It stands on both issues.
+            let tie = (None, tie);
             if !self.also.contains(&tie) {
                 self.also.push(tie);
             }
         }
+    }
+
+    /// Whether this issue came out of the trash or went there.
+    fn turned(&self, issue: Option<&str>) -> bool {
+        issue.is_some() && self.also.iter().any(|(it, _)| it.as_deref() == issue)
     }
 
     fn moving(&mut self, moving: Moving) {
@@ -404,11 +423,11 @@ impl Told {
         Ok(over)
     }
 
-    /// Those that nobody has now.
+    /// Those that nobody has now, unless they are in the trash.
     fn had_it(&self, conn: &Connection) -> Result<Vec<HadIt>, CoreError> {
         let mut had = Vec::new();
         for (issue, crew) in &self.ended {
-            if holder(conn, *issue)?.is_none() {
+            if is_there(conn, *issue)? && holder(conn, *issue)?.is_none() {
                 let sql = "SELECT statuses.name FROM issues
                            JOIN statuses ON statuses.id = status_id WHERE issues.id = ?1";
                 had.push(HadIt {
@@ -429,10 +448,12 @@ impl Told {
     ) -> Result<String, CoreError> {
         let mut said = Vec::new();
         let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
-        // One that somebody had is spoken of below.
-        let spoken_of = |what: &What| {
-            let its = |had: &HadIt| *what == What::Issue(had.issue.clone());
-            had.iter().any(its)
+        // One that somebody had is spoken of below, and one that came out of the trash or went
+        // there too.
+        let is_had = |issue: &str| had.iter().any(|had| had.issue == issue);
+        let spoken_of = |what: &What| match what {
+            What::Issue(issue) => is_had(issue) || self.turned(Some(issue)),
+            _ => false,
         };
         let edited: Vec<_> = self
             .edited
@@ -464,7 +485,9 @@ impl Told {
                 });
             }
         }
-        said.extend(self.also.iter().cloned());
+        let also = self.also.iter();
+        let also = also.filter(|(issue, _)| !issue.as_deref().is_some_and(is_had));
+        said.extend(also.map(|(_, so)| so.clone()));
         for moving in &self.moved {
             let MovedIssue { from, to, .. } = &moving.moved;
             said.push(format!("{from} is {to} again."));
@@ -478,6 +501,12 @@ impl Told {
             said.push(format!(
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
+        }
+        // One in the trash isn't anywhere that it could be back in.
+        for one in over.iter().filter(|one| is_a_claim(one)) {
+            if let (true, Some(crew)) = (self.turned(Some(&one.what)), &one.by) {
+                said.push(format!("The claim of {crew} on {} ended.", one.what));
+            }
         }
         // Who had an issue or owned one is said already.
         let written_over = |one: &&ChangedSince| {

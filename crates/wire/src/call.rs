@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, ShownInTrash, Sign, Snapshot, TrashId, WindowOp,
+    ProofFile, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -291,10 +291,11 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
-    /// Puts all of these into the trash, or none. A crew member is retired. Refused if
-    /// somebody works on something there, and `detail` has a list of `HeldIssue` in `held`.
-    /// Answers the numbers of the events that can be taken back.
-    Trash(Vec<TrashId>),
+    /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
+    /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
+    /// something there, and `detail` has a list of `HeldIssue` in `held`. Answers the numbers
+    /// of the events that can be taken back.
+    Trash(Vec<ToTrash>),
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
     /// new key. Answers what `Trash` does.
     PutBack(Vec<TrashId>),

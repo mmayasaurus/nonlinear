@@ -11,10 +11,11 @@ pub(crate) use nonlinear_wire::NEEDS_CHECK;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
-use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
+use crate::issues::{Found, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
@@ -84,6 +85,8 @@ pub(crate) enum Ending {
     AnotherTeam,
     /// The agent isn't in the crew any more.
     Retired,
+    /// The issue went into the trash.
+    Trashed,
 }
 
 impl Ending {
@@ -103,6 +106,7 @@ impl Ending {
             Ending::NewStatus => "new status",
             Ending::AnotherTeam => "another team",
             Ending::Retired => "retired",
+            Ending::Trashed => "trash",
         }
     }
 }
@@ -122,6 +126,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
         Some("retired") => "the owner retired you",
+        Some("trash") => "the owner put it in the trash",
         _ => "it was ended",
     }
 }
@@ -168,7 +173,7 @@ impl Store {
                         .into(),
                 )
             })?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if !may_work_in(tx.conn, crew, issue.team)? {
                 return Err(wrong_team(tx.conn, &issue, "claim")?);
             }
@@ -235,7 +240,7 @@ impl Store {
         let fits = at_most_if_any(LONG, reason, "A reason", SHORTER);
         self.write(ctx, "unclaim", &(id, reason), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             free_or_mine(tx, issue.id)?;
             let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
                 CoreError::Invalid(format!(
@@ -258,7 +263,7 @@ impl Store {
             ));
         }
         self.write(ctx, "end_claim", &(id, move_to), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
                 let claim = claim.ok_or_else(|| {
@@ -747,44 +752,63 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    let ended: Option<(i64, Ms, Option<String>, bool)> = tx
-        .conn
-        .query_row(
-            "SELECT id, ended_at, end_reason, kind = 'check' FROM claims
-             WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id DESC LIMIT 1",
-            [issue, crew],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
-    let Some((claim, at, reason, checking)) = ended else {
+    let Some(ended) = last_ended(tx.conn, issue, crew)? else {
         return Ok(());
     };
     let status = status_kind(tx.conn, issue)?;
     // `done` ends a claim as finished, though the issue may only need a check,
     // or be open again after a check that failed.
-    let happened = match reason.as_deref() {
+    let happened = match ended.reason.as_deref() {
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
         reason => what_happened(reason),
     };
-    let mut message = format!(
-        "Your claim on {} ended {}: {happened}. Nobody has it now.",
-        issue_name(tx.conn, issue)?,
-        ago(tx.now - at, tx.limits.gap),
-    );
+    let mut next = String::from(" Nobody has it now.");
     // By what the issue is now, whatever ended the claim.
     if status == NEEDS_CHECK {
-        message.push_str(" It needs a check.");
-        if checking {
-            message.push_str(" To go on checking it, claim it again first.");
+        next.push_str(" It needs a check.");
+        if ended.checking {
+            next.push_str(" To go on checking it, claim it again first.");
         }
     } else if !finishes(&status) {
-        message.push_str(" If you're still working on it, claim it again first.");
+        next.push_str(" If you're still working on it, claim it again first.");
     }
-    Err(CoreError::StandDown {
-        code: StandDownCode::ClaimEnded,
-        message,
-        detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
-    })
+    Err(ended.told(tx, &issue_name(tx.conn, issue)?, happened, &next))
+}
+
+/// A claim that is over.
+struct Ended {
+    id: i64,
+    at: Ms,
+    reason: Option<String>,
+    checking: bool,
+}
+
+/// The last claim of a crew member on an issue that is over, if there is one.
+fn last_ended(conn: &Connection, issue: i64, crew: i64) -> Result<Option<Ended>, CoreError> {
+    let sql = "SELECT id, ended_at, end_reason, kind = 'check' FROM claims
+               WHERE issue_id = ?1 AND crew_id = ?2 AND ended_at IS NOT NULL
+               ORDER BY id DESC LIMIT 1";
+    let ended = conn.query_row(sql, [issue, crew], |r| {
+        Ok(Ended {
+            id: r.get(0)?,
+            at: r.get(1)?,
+            reason: r.get(2)?,
+            checking: r.get(3)?,
+        })
+    });
+    Ok(ended.optional()?)
+}
+
+impl Ended {
+    /// The refusal for the agent that had it. `next` is what it can do now.
+    fn told(self, tx: &Tx, name: &str, happened: &str, next: &str) -> CoreError {
+        let when = ago(tx.now - self.at, tx.limits.gap);
+        CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message: format!("Your claim on {name} ended {when}: {happened}.{next}"),
+            detail: json!({ "claim": self.id, "reason": self.reason, "ended_at": self.at }),
+        }
+    }
 }
 
 // ---- Starting and ending ----
@@ -1051,6 +1075,35 @@ pub(crate) fn end_in_another_team(
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
+}
+
+/// Ends the claim on an issue that is about to go into the trash, if somebody has it.
+pub(crate) fn end_in_the_trash(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue)? else {
+        return Ok(());
+    };
+    let note = "The owner put it in the trash.";
+    end_with(tx, &claim, Ending::Trashed, None, Some(note))
+}
+
+/// What an agent hears about an issue in the trash that was its own until it went there. For
+/// anybody else there is nothing more to say than where it is.
+pub(crate) fn ended_in_the_trash(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(None);
+    };
+    let reason = Some(Ending::Trashed.reason());
+    let ended = last_ended(tx.conn, issue.id, crew)?;
+    Ok(ended
+        .filter(|ended| ended.reason.as_deref() == reason)
+        .map(|ended| {
+            ended.told(
+                tx,
+                &issue.name,
+                what_happened(reason),
+                " Stop working on it.",
+            )
+        }))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

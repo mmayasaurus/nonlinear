@@ -4,7 +4,7 @@
 use nonlinear_wire::{
     BeforeTrash, Call, CopyKind, Emptied, ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine,
     IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, ShownInTrash, Sign,
-    Trash, TrashId, TrashKind, Undone,
+    ToTrash, Trash, TrashId, TrashKind, Undone,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -304,7 +304,13 @@ fn the_trash_and_an_undo_look_like_this() {
     }]));
     same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
-    assert!(from_value::<TrashId>(unknown).is_err());
+    assert!(from_value::<TrashId>(unknown.clone()).is_err());
+    // Who has it only stands there if the owner was shown that somebody does.
+    same::<ToTrash>(json!([
+        { "kind": "issue", "id": "TST-1" },
+        { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
+    ]));
+    assert!(from_value::<ToTrash>(unknown).is_err());
     same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
     // Whoever doesn't say what they saw removes nothing.
     let unseen = json!({ "kind": "file", "id": "4" });

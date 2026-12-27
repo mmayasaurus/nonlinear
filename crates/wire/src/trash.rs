@@ -38,13 +38,38 @@ impl TrashKind {
     ];
 }
 
-/// One thing that is in the trash, or that is to go there: an issue by its ID, a team by its
+/// One thing that is in the trash, or that could go there: an issue by its ID, a team by its
 /// prefix, anything else by its number.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrashId {
     pub kind: TrashKind,
     pub id: String,
+}
+
+/// One thing that is to go into the trash.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToTrash {
+    pub kind: TrashKind,
+    /// As in `TrashId`.
+    pub id: String,
+    /// For an issue that somebody works on: the name that the owner was shown, from
+    /// `BeforeTrash::held`. The claim ends, if it is still that one's. Without a name, or if
+    /// somebody else has the issue by now, nothing goes into the trash. It counts for nothing
+    /// else: a project or a team goes only when nobody works there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
+}
+
+impl From<TrashId> for ToTrash {
+    fn from(TrashId { kind, id }: TrashId) -> ToTrash {
+        ToTrash {
+            kind,
+            id,
+            held_by: None,
+        }
+    }
 }
 
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
@@ -142,8 +167,10 @@ pub struct BeforeTrash {
     pub title: String,
     /// What goes along, or for a label who has it.
     pub holds: Holds,
-    /// Who works there. For a crew member these are the issues that go back to "To do".
-    /// Anywhere else they stand in the way: it can't go to the trash while there are some.
+    /// Who works there. For a crew member these are the issues that go back to "To do". An
+    /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
+    /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+    /// stand in the way: it can't go to the trash while there are some.
     pub held: Vec<HeldIssue>,
     /// The names of agents that could work nowhere any more, because they are limited to
     /// this team, or to it and others that are in the trash.

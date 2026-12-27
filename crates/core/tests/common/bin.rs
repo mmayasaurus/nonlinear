@@ -6,7 +6,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
-use nonlinear_core::{CoreError, Ctx, HeldIssue, Home, Store, TrashId, TrashItem, TrashKind, What};
+use nonlinear_core::{
+    CoreError, Ctx, HeldIssue, Home, Store, ToTrash, TrashId, TrashItem, TrashKind, What,
+};
 use rusqlite::Connection;
 
 pub fn issue(id: &str) -> What {
@@ -30,6 +32,11 @@ pub fn these(all: &[(TrashKind, &dyn ToString)]) -> Vec<TrashId> {
             id: id.to_string(),
         })
         .collect()
+}
+
+/// For things that nobody works on.
+pub fn to_trash(these: &[TrashId]) -> Vec<ToTrash> {
+    these.iter().cloned().map(Into::into).collect()
 }
 
 pub fn empty(b: &Bench, all: &[(TrashKind, &dyn ToString)]) {
