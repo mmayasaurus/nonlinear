@@ -40,18 +40,68 @@ fn every_command_is_a_tool_or_says_why_not() {
 fn no_tool_takes_a_path() {
     let mut cli = Cli::command();
     cli.build();
-    let takes_a_path = |path: &[String]| {
-        let command = path
+    let mut paths = Vec::new();
+    for tool in all() {
+        let command = tool
+            .path
             .iter()
             .fold(&cli, |command, name| command.find_subcommand(name).unwrap());
-        let mut all = command.get_arguments();
-        all.any(|arg| arg.get_value_parser().type_id() == TypeId::of::<PathBuf>())
-    };
-    for command in ["attach", "save"] {
-        assert!(takes_a_path(&[command.to_owned()]), "{command}");
+        for arg in command.get_arguments() {
+            if arg.get_value_parser().type_id() == TypeId::of::<PathBuf>() {
+                let name = arg.get_id().as_str();
+                assert!(tool.inputs.iter().all(|input| input.name != name), "{name}");
+                paths.push((tool.name.clone(), name.to_owned()));
+            }
+        }
     }
-    for tool in all() {
-        assert!(!takes_a_path(&tool.path), "{}", tool.name);
+    // Or this test would look at nothing.
+    let file = |tool: &str| (tool.to_owned(), "description_file".to_owned());
+    assert_eq!(paths, [file("create"), file("edit")]);
+}
+
+/// Nobody reads of them, but whoever tries one gets to the server, which says who can.
+#[test]
+fn what_the_help_hides_is_taken_and_not_shown() {
+    let edit = tool("edit");
+    let shown = edit.takes()["properties"].clone();
+    for hidden in ["type", "status", "owner", "done_means", "proof"] {
+        assert!(shown.get(hidden).is_none(), "{shown}");
+        let typed = edit.typed(given(json!({ "id": "TST-1", hidden: "x" })), None);
+        assert!(typed.unwrap().line.contains("=x"), "{hidden}");
+    }
+    let Err(why) = edit.typed(given(json!({ "id": "TST-1", "colour": "red" })), None) else {
+        panic!("a colour");
+    };
+    assert!(
+        why.contains("`priority`") && !why.contains("`status`"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_number_can_have_a_point_where_the_command_takes_one() {
+    let edit = tool("edit");
+    let shown = edit.takes()["properties"].clone();
+    assert_eq!(shown["estimate"]["type"], "number");
+    assert_eq!(shown["priority"]["type"], "integer");
+    for size in [json!(2.5), json!(3), json!(0)] {
+        let typed = edit.typed(given(json!({ "id": "TST-1", "estimate": size })), None);
+        match typed.unwrap().command {
+            Command::Edit { edits, .. } => assert_eq!(edits.estimate, size.as_f64()),
+            other => panic!("{other:?}"),
+        }
+    }
+    for (name, value, kind) in [
+        ("estimate", json!("2"), "a number"),
+        ("priority", json!(1.5), "a whole number"),
+    ] {
+        let Err(why) = edit.typed(given(json!({ "id": "TST-1", name: value })), None) else {
+            panic!("{name}");
+        };
+        assert!(
+            why.contains(&format!("`{name}` has to be {kind}.")),
+            "{why}"
+        );
     }
 }
 

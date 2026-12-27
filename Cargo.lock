@@ -2330,13 +2330,16 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
+ "objc2-user-notifications",
  "objc2-web-kit",
  "plist",
  "rfd",
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -2373,6 +2376,18 @@ dependencies = [
 [[package]]
 name = "nonlinear-proof"
 version = "0.1.0"
+dependencies = [
+ "non",
+ "nonlinear-server",
+ "nonlinear-wire",
+ "rand",
+ "rusqlite",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
 
 [[package]]
 name = "nonlinear-server"
@@ -2730,6 +2745,8 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
 dependencies = [
+ "bitflags",
+ "block2",
  "objc2",
  "objc2-foundation",
 ]
