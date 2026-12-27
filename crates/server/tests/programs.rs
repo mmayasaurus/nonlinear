@@ -8,6 +8,7 @@ use std::fs::{self, Permissions};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use common::open::{Open, files_in, holds, open, until};
@@ -45,14 +46,24 @@ fn server(change: impl FnOnce(&mut Places)) -> Open {
 
 /// Puts a small program into the folder where programs are looked for.
 fn program(s: &Open, name: &str, script: &str) -> PathBuf {
+    let version = format!("echo '1.2.3 ({EMAIL})'");
+    program_with(s, name, &version, script)
+}
+
+/// The same with other words for its version.
+fn program_with(s: &Open, name: &str, version: &str, script: &str) -> PathBuf {
     let path = s.dir.path().join("home/.local/bin").join(name);
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in --version) echo '1.2.3 ({EMAIL})'; exit;; esac\n{script}\n"
+        "#!/bin/sh\ncase \"$1\" in first) exit;; --version) {version}; exit;; esac\n{script}\n"
     );
     // Under another name first: a program that is still open for writing can't be started.
     let new = path.with_extension("new");
     fs::write(&new, script).unwrap();
     fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    // The Mac looks at each new program when it starts for the first time, at one after the
+    // other. With many of them that can take longer than anybody here waits for an answer.
+    let first = Command::new(&new).arg("first").status().unwrap();
+    assert!(first.success(), "{first}");
     fs::rename(new, &path).unwrap();
     path
 }
@@ -365,15 +376,8 @@ fn nothing_that_a_program_prints_gets_out() {
     ];
     for (what, scripts, are) in forms {
         for (name, script) in ["claude", "codex", "agy"].into_iter().zip(&scripts) {
-            let path = program(&s, name, script);
             // The version too: only a number is taken out of that.
-            let text = fs::read_to_string(&path).unwrap();
-            let version = format!("echo '1.2.3 ({EMAIL})'");
-            let more = format!("{says}; echo 1.2.3");
-            assert!(text.contains(&version));
-            fs::write(path.with_extension("new"), text.replace(&version, &more)).unwrap();
-            fs::set_permissions(path.with_extension("new"), Permissions::from_mode(0o755)).unwrap();
-            fs::rename(path.with_extension("new"), path).unwrap();
+            program_with(&s, name, &format!("{says}; echo 1.2.3"), script);
         }
         // They were heard to the end each time.
         for (signed_in, is) in is_clean(&s, what).zip(are) {
@@ -538,19 +542,15 @@ fn a_few_are_asked_at_a_time_and_each_program_once_for_its_version() {
         fs::create_dir_all(notes.join(folder)).unwrap();
     }
     // Each is there under its own number while it runs, and says how many there are.
-    let script = format!(
-        "#!/bin/sh\ncd '{}'\nif [ \"$1\" = --version ]; then\n\
-         echo \"$CLAUDE_CONFIG_DIR\" >> versions\n\
-         [ -z \"$CLAUDE_CONFIG_DIR\" ] || mkdir -p \"$CLAUDE_CONFIG_DIR\"\n\
-         echo 1.2.3; else {PLAN}; fi\n\
-         : > now/$$; ls now | wc -l >> counts; sleep 0.3; mv now/$$ over/$$\n",
+    let notes_down = format!(
+        "cd '{}'; : > now/$$; ls now | wc -l >> counts; sleep 0.3; mv now/$$ over/$$",
         notes.display()
     );
-    let path = program(&s, "claude", "");
-    let new = path.with_extension("new");
-    fs::write(&new, script).unwrap();
-    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
-    fs::rename(&new, &path).unwrap();
+    let version = format!(
+        "{notes_down}; echo \"$CLAUDE_CONFIG_DIR\" >> versions; \
+         [ -z \"$CLAUDE_CONFIG_DIR\" ] || mkdir -p \"$CLAUDE_CONFIG_DIR\"; echo 1.2.3"
+    );
+    program_with(&s, "claude", &version, &format!("{notes_down}; {PLAN}"));
     for nth in 0..9 {
         add(&s, &format!("Claude {nth}"), "claude", false);
     }
