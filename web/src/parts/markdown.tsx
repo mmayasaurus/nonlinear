@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
-import { useLinks, webAddress, type LinksAround } from './link.tsx'
+import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
@@ -427,7 +427,7 @@ const InLink = createContext(false)
 /** A link says where it leads, whatever its words say. It has no `href`, so nothing can
     make the window itself go there. */
 function OutLink({ to, title = '', children, words }: { to: string; title?: string; children: ReactNode; words: string }) {
-  const links = useLinks()
+  const openLink = useOpenLink()
   const url = webAddress(to)
   const isInside = use(InLink)
   // Elsewhere it shows when the link is pointed at. Agents read it, so here it stands behind.
@@ -438,7 +438,7 @@ function OutLink({ to, title = '', children, words }: { to: string; title?: stri
     </span>
   )
   if (isInside) return <>{children}{named}</>
-  if (!url || !links) {
+  if (!url || !openLink) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
     const says = words === to || to === '' || isPlaceOf(words, to)
     const address = !says && <> <span className="markdown-host">({shortAddress(to)})</span></>
@@ -449,7 +449,7 @@ function OutLink({ to, title = '', children, words }: { to: string; title?: stri
     <Link
       className="link link-text"
       onPress={() => {
-        links.openLink(url.href)
+        openLink(url.href)
       }}
     >
       <InLink value>{children}</InLink>

@@ -24,6 +24,12 @@ export function useLinks(): LinksAround | undefined {
   return use(Around)
 }
 
+/** Only what opens a page outside, for a part of a text. Such a part asks the window nothing
+    while it is drawn: what a text shows of the window is asked once and counted. */
+export function useOpenLink(): LinksAround['openLink'] | undefined {
+  return use(Around)?.openLink
+}
+
 /** No host has more than 253 letters, and working one out that has takes long. */
 const tooLongHost = /^\s*https?:[/\\]*[^/\\?#]{300}/i
 

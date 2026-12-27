@@ -32,6 +32,13 @@ const bareTitle = {
   message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
 }
 
+// A text shows what it asked the window about: the title of an issue, for one. All of that is
+// asked in one place and counted there, so that no text can show much more than was written.
+const askedWhileDrawn = {
+  selector: 'CallExpression[callee.name=useLinks]:not(FunctionDeclaration[id.name=useKnown] CallExpression)',
+  message: 'A part of a text asks the window nothing while it is drawn. Ask in useKnown, where it is counted, or take useOpenLink.',
+}
+
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -53,6 +60,10 @@ export default defineConfig(
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
     rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
+  },
+  {
+    files: ['src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, askedWhileDrawn] },
   },
   {
     files: ['src/gallery/**'],
