@@ -363,14 +363,26 @@ fn in_its_place(remains: &Remains) -> &'static str {
 fn from_the_second_folder(remains: &Remains) -> Line {
     line_to_try_again(
         format!("{} Then ", out_of_the_second_folder(remains)),
-        ". What was done after that isn’t in it.",
+        format!(
+            ". What was done after that isn’t in it.{}",
+            once_it_runs(remains)
+        ),
     )
+}
+
+/// Nobody can tell from here whether an attached file is missing, if there are any and no backup to
+/// compare them with. They stay where they are: some may be newer than a backup from somewhere else.
+/// Only after Nonlinear has started can somebody see it, so this comes after "try again".
+fn once_it_runs(remains: &Remains) -> &'static str {
+    if remains.files == 0 || by_hand(remains).is_some() {
+        return "";
+    }
+    " If an attached file is missing once Nonlinear runs again, quit it, move the folder “files” out \
+     of its folder, keep it, and copy the one from the second folder into its place."
 }
 
 fn out_of_the_second_folder(remains: &Remains) -> String {
     let mut in_the_way = remains.of_a_database.clone();
-    // Nobody can tell from here whether some are missing, if there are any. They stay then: some may
-    // be newer than the backup.
     let has_none = remains.files == 0;
     if has_none && remains.has_files_folder {
         in_the_way.push(THE_FILES.into());
@@ -380,16 +392,13 @@ fn out_of_the_second_folder(remains: &Remains) -> String {
         moved => format!("First {moved}copy"),
     };
     let files = if has_none {
-        format!(", and {THE_FILES} too, if there is one: your attached files are in it. {COPIED}")
+        format!(", and {THE_FILES} too, if there is one: your attached files are in it")
     } else {
-        format!(
-            ". {COPIED} If an attached file is missing after that, quit Nonlinear, move \
-             {THE_FILES} out of its folder, keep it, and copy the one from there into its place."
-        )
+        String::new()
     };
     format!(
         "Did you ever choose a second folder for backups? {IN_THE_SECOND_FOLDER} {copy} \
-         nonlinear.db from the newest backup in there into Nonlinear’s folder{files}"
+         nonlinear.db from the newest backup in there into Nonlinear’s folder{files}. {COPIED}"
     )
 }
 
@@ -533,7 +542,12 @@ fn damaged(error: &CoreError, at: &Place) -> Problem {
     let words = format!(
         "Nonlinear can’t start, because some of the database can’t be read any more.{did}{newest}"
     );
-    page("The database with your issues is damaged", words, todo, at)
+    let mut problem = page("The database with your issues is damaged", words, todo, at);
+    let later = once_it_runs(at.remains).trim_start();
+    if !later.is_empty() {
+        problem.small.insert(0, line(later));
+    }
+    problem
 }
 
 fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
@@ -679,7 +693,10 @@ fn without_its_database(lacking: Lacking, at: &Place) -> Problem {
     let instead = by_hand_or_elsewhere(at.remains);
     let small = vec![
         if_you_moved_it(at.remains, at),
-        line_to_try_again(format!("Only if it is gone for good, {instead} Then "), "."),
+        line_to_try_again(
+            format!("Only if it is gone for good, {instead} Then "),
+            format!(".{}", once_it_runs(at.remains)),
+        ),
     ];
     database_is_gone(words, small)
 }

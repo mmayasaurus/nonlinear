@@ -500,9 +500,24 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
     };
     let all = page(&without_backups);
     assert!(all.contains(second), "{all}");
-    let later = "If an attached file is missing after that, quit Nonlinear, move the folder \
-                 “files” out of its folder, keep it, and copy the one from there into its place";
-    assert!(all.contains(later), "{all}");
+    // That can only be seen once it runs again. So it comes after "try again".
+    let later = "If an attached file is missing once Nonlinear runs again, quit it, move the \
+                 folder “files” out of its folder, keep it, and copy the one from the second folder \
+                 into its place.";
+    let second_line = all.lines().find(|line| line.contains(second)).unwrap();
+    let (_, after) = second_line.split_once("Then try again").unwrap();
+    assert!(after.contains(later), "{second_line}");
+    let damaged = CantUse::Damaged.because(String::new());
+    let gone = CantUse::NoDatabase(Missing).because(String::new());
+    for reason in [damaged, gone] {
+        let page = why(&reason, &at(folder, &without_backups), When::AtTheStart);
+        assert!(!page.steps.iter().any(|step| step.contains(later)));
+        let all = page.all_words();
+        assert_eq!(all.matches(later).count(), 1, "{all}");
+        let (_, after) = all.rsplit_once("ry again").unwrap();
+        assert!(after.contains(later), "{all}");
+        holds(&page);
+    }
     let empty = Remains {
         files: 0,
         ..without_backups.clone()
