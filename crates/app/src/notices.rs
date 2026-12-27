@@ -27,6 +27,8 @@ use crate::words::{Card, NAME, clean, lines_of};
 
 /// What comes within this time after a notice becomes one with it.
 const TOGETHER: Duration = Duration::from_secs(30);
+/// How often what waits is tried, if the Mac doesn't take it.
+const TRIES: u32 = 10;
 /// How often the Mac is looked at after a no, and how many times: for two minutes.
 const AGAIN: Duration = Duration::from_secs(3);
 const TIMES: u32 = 40;
@@ -111,6 +113,8 @@ pub struct Coming {
     name: String,
     shown: Vec<MacNotice>,
     since: Vec<MacNotice>,
+    /// How often the Mac didn't take the next one.
+    failed: u32,
 }
 
 #[derive(Default)]
@@ -158,6 +162,7 @@ impl Notices {
             name: card.name,
             shown: all,
             since: Vec::new(),
+            failed: 0,
         })
     }
 
@@ -172,15 +177,20 @@ impl Notices {
         if self.page.is_in_front() && self.say_in_the_page(&last.since) {
             return;
         }
-        // Turned off meanwhile. Then nobody would see it.
-        if self.look() != Ok(MacShows::Allowed) {
-            return;
+        match self.look() {
+            Ok(MacShows::Allowed) => {}
+            // Turned off meanwhile. Then nobody would see it.
+            Ok(_) => return,
+            Err(why) => return self.once_more(&mut coming, last, &why),
         }
         let there = self.center.there().unwrap_or_default();
         let is_there = there.contains(&last.name);
-        let mut all = if is_there { last.shown } else { Vec::new() };
+        let mut all = Vec::new();
+        if is_there {
+            all.clone_from(&last.shown);
+        }
         all.retain(|one| last.since.iter().all(|new| new.line != one.line));
-        all.extend(last.since);
+        all.extend(last.since.iter().cloned());
         match self.show(all) {
             Ok(shown) => {
                 // After that, so that there is never none of them.
@@ -189,10 +199,30 @@ impl Notices {
                 }
                 *coming = Some(shown);
             }
-            Err(why) => self
-                .log
-                .line(format!("a notice couldn't be shown on the Mac: {why}")),
+            Err(why) => self.once_more(&mut coming, last, &why),
         }
+    }
+
+    /// The Mac didn't take it. What waits is kept, and tried again after a while.
+    fn once_more(self: &Arc<Self>, coming: &mut Option<Coming>, mut last: Coming, why: &str) {
+        last.failed += 1;
+        if last.failed == TRIES {
+            let many = match last.since.len() {
+                1 => "1 thing stands".into(),
+                many => format!("{many} things stand"),
+            };
+            return self.log.line(format!(
+                "the Mac took no notice {TRIES} times, so {many} only in Nonlinear itself: {why}"
+            ));
+        }
+        if last.failed == 1 {
+            self.log.line(format!(
+                "a notice couldn't be shown on the Mac, and is tried again: {why}"
+            ));
+        }
+        *coming = Some(last);
+        let me = Arc::clone(self);
+        (self.later)(TOGETHER, Box::new(move || me.put_together()));
     }
 
     /// True if the page took it.

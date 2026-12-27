@@ -130,6 +130,8 @@ pub struct Bench {
     pub settings: Arc<Settings>,
     /// What comes later, and after how long.
     later: Arc<Mutex<Vec<(Duration, Work)>>>,
+    /// The lines of the log.
+    said: Arc<Mutex<Vec<String>>>,
     pub notices: Arc<Notices>,
 }
 
@@ -147,6 +149,8 @@ pub fn bench() -> Bench {
     let (windows, settings) = (Arc::<Windows>::default(), Arc::<Settings>::default());
     let later = Arc::<Mutex<Vec<(Duration, Work)>>>::default();
     let queue = Arc::clone(&later);
+    let said = Arc::<Mutex<Vec<String>>>::default();
+    let log = Arc::clone(&said);
     let come_later: Later = Box::new(move |after, work| queue.lock().unwrap().push((after, work)));
     let notices = Arc::new(Notices {
         center: Arc::clone(&mac) as _,
@@ -154,7 +158,7 @@ pub fn bench() -> Bench {
         outside: Arc::clone(&settings) as _,
         later: come_later,
         offered: Offered::in_the_settings(Some(dir.path().join("settings"))),
-        log: Log::standard(),
+        log: Log::new(move |line| log.lock().unwrap().push(line.to_owned())),
         above: None,
         coming: Mutex::default(),
         known: Mutex::new(Known::default()),
@@ -165,6 +169,7 @@ pub fn bench() -> Bench {
         windows,
         settings,
         later,
+        said,
         notices,
     }
 }
@@ -525,4 +530,58 @@ fn what_the_page_doesnt_take_the_mac_shows() {
     assert_eq!(b.tell(2, NoticeKind::Stuck), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
+}
+
+/// It doesn't answer in time, or it refuses the notice.
+#[test]
+fn what_waits_is_kept_when_the_mac_doesnt_answer() {
+    for refuses in [false, true] {
+        let b = bench();
+        let hangs = |hangs: bool| {
+            if refuses {
+                b.mac.refuses.store(hangs, Ordering::SeqCst);
+            } else {
+                let says = if hangs {
+                    Err("it hangs".into())
+                } else {
+                    Ok(MacShows::Allowed)
+                };
+                *b.mac.says.lock().unwrap() = says;
+            }
+        };
+        b.tell(1, NoticeKind::Asked);
+        b.tell(2, NoticeKind::Asked);
+        hangs(true);
+        for _ in 0..3 {
+            assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+        }
+        assert_eq!(b.how_often_shown(), 1);
+        assert_eq!(b.notices.there(), [1, 2]);
+        // Once is enough.
+        assert_eq!(b.said.lock().unwrap().len(), 1);
+        // What comes meanwhile waits with it.
+        hangs(false);
+        assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+        b.time_goes_by();
+        assert_eq!(b.there(), ["3 things need you"]);
+    }
+}
+
+#[test]
+fn it_isnt_tried_for_ever() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(3, NoticeKind::Asked);
+    *b.mac.says.lock().unwrap() = Err("it hangs".into());
+    for _ in 0..10 {
+        b.time_goes_by();
+    }
+    assert!(b.nothing_waits());
+    let said = b.said.lock().unwrap().clone();
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[1].contains("it hangs"), "{said:?}");
+    assert!(said[1].contains("2 things"), "{said:?}");
+    b.mac_says(MacShows::Allowed);
+    assert_eq!(b.tell(4, NoticeKind::Asked), Told::Shown);
 }
