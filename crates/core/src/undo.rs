@@ -22,7 +22,7 @@ use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
-use crate::label_join::{lies_in_the_trash, turned_around, worn_again};
+use crate::label_join::{can_be_parted, lies_in_the_trash, turned_around, worn_again};
 use crate::moved_issues::{Moving, move_back};
 use crate::owner_name::called_again;
 use crate::relations::tie_again;
@@ -108,6 +108,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     for (id, way) in &verdict.ways {
         if *way == Way::Trash {
             let_go_first(tx, &Event::read(tx.conn, *id)?)?;
+        }
+        // Before anything of a join goes back, so that this is what the refusal says.
+        if *way == Way::Joined {
+            can_be_parted(tx.conn, &Event::read(tx.conn, *id)?)?;
         }
     }
     for (id, way) in verdict.ways.iter().rev() {

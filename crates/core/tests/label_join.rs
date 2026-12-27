@@ -695,6 +695,59 @@ fn something_in_the_trash_gets_no_label_of_another_team_on_the_way_back() {
     assert_eq!((worn(&b, &there), newest_event(&b)), before);
 }
 
+/// Two joins in a row go back the last one first. The other way round, an issue that only had
+/// the first label would end up with two of them, and nobody would have been asked.
+#[test]
+fn a_join_isnt_taken_back_while_its_second_label_is_joined_on() {
+    let b = Bench::quick();
+    let (first, second, third) = (label(&b, "A"), label(&b, "B"), label(&b, "C"));
+    let ids = [
+        issue(&b, "Has A", &[first]),
+        issue(&b, "Has B", &[second]),
+        issue(&b, "Has A and B", &[first, second]),
+    ];
+    let all = || ids.clone().map(|id| worn(&b, &id));
+    let before = all();
+    let one = join(&b, first, second).unwrap();
+    let two = join(&b, second, third).unwrap();
+    let joined = (all(), newest_event(&b));
+    assert_eq!(
+        invalid(undo(&b, one[0])),
+        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+    );
+    assert_eq!((all(), newest_event(&b)), joined);
+    // In the right order all is as it was.
+    undo(&b, two[0]).unwrap();
+    undo(&b, one[0]).unwrap();
+    assert_eq!(all(), before);
+}
+
+/// The same while the second label is in the trash for another reason.
+#[test]
+fn a_join_isnt_taken_back_while_its_second_label_is_in_the_trash() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "Old", &[old]);
+    let events = join(&b, old, new).unwrap();
+    trash(&b, TrashKind::Label, new);
+    let there = (worn(&b, &id), newest_event(&b));
+    assert_eq!(
+        invalid(undo(&b, events[0])),
+        "The label \"New\" is in the trash. Put it back first, then take this back."
+    );
+    assert_eq!((worn(&b, &id), newest_event(&b)), there);
+    put_back(&b, TrashKind::Label, new);
+    let apart = undo(&b, events[0]).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[old]));
+    // And they aren't joined again while one of them is in the trash.
+    trash(&b, TrashKind::Label, new);
+    let there = (worn(&b, &id), newest_event(&b));
+    let again = undo(&b, apart.events[0]).unwrap_err();
+    assert!(matches!(again, CoreError::NotFound(_)), "{again:?}");
+    assert_eq!(again.to_string(), "The label \"New\" is in the trash.");
+    assert_eq!((worn(&b, &id), newest_event(&b)), there);
+}
+
 /// A label on a thousand issues is joined in one step, and that step is short.
 #[test]
 fn a_label_on_a_thousand_issues_is_joined_in_one_step() {

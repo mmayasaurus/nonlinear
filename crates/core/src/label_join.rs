@@ -6,7 +6,7 @@
 //! each issue and project by itself: so what somebody changed on one of them since is seen, as
 //! with any other change to labels.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::edit_events::Said;
@@ -395,6 +395,46 @@ pub(crate) fn turned_around(
         at: None,
     };
     Ok((so, Some(since)))
+}
+
+/// Refuses to part two labels while the second one is itself joined into another, or in the
+/// trash for another reason. What got the second label by the join would get the first one
+/// back and keep whatever the second has become since, and nobody would have been asked. So
+/// the later join goes back first. `event` says that the two were joined.
+pub(crate) fn can_be_parted(conn: &Connection, event: &Event) -> Result<(), CoreError> {
+    if event.kind != JOIN {
+        return Ok(());
+    }
+    let into = &event.after["into"];
+    let sql = "SELECT grp, name, trashed_at IS NOT NULL FROM labels WHERE id = ?1";
+    let (group, name, in_the_trash): (Option<String>, String, bool) =
+        conn.query_row(sql, [into.as_i64()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+    if !in_the_trash {
+        return Ok(());
+    }
+    let second = in_group(group.as_deref(), &name);
+    // The last word on whether it is joined into another one.
+    let sql = "SELECT kind, after ->> 'into' FROM events
+               WHERE kind IN (?1, ?2) AND before ->> 'label' = ?3 ORDER BY id DESC LIMIT 1";
+    let last: Option<(String, i64)> = conn
+        .query_row(sql, params![JOIN, APART, into.as_i64()], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?;
+    Err(CoreError::Invalid(match last {
+        Some((kind, third)) if kind == JOIN => {
+            let third = label_names(conn, &json!([third]))?.unwrap_or_default();
+            format!(
+                "The label \"{second}\" was joined into \"{third}\" since then. Take that back \
+                 first, then this."
+            )
+        }
+        _ => format!(
+            "The label \"{second}\" is in the trash. Put it back first, then take this back."
+        ),
+    }))
 }
 
 /// A few of these by name, and how many more there are.
