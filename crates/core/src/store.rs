@@ -60,6 +60,9 @@ pub struct Store {
     /// others from getting in.
     key_reader: Mutex<Connection>,
     writer: Mutex<Connection>,
+    /// Held from the note about a file that was sent until the file has its name. Always
+    /// taken before the writer, never after it.
+    pub(crate) naming: Mutex<()>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
@@ -161,6 +164,7 @@ impl Store {
             readers,
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
+            naming: Mutex::default(),
             may_commit,
             stopping: AtomicBool::new(false),
             running: Running::default(),
