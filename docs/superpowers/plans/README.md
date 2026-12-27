@@ -45,7 +45,7 @@ lane F     2, the phone
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 lane H     API keys, part A, after 12b (6b can use it) ▸ part B, after 3; doesn't wait for 10
 lane I     more AI programs: the table and the form, after 1b's 16 ▸ one program after the other; in chats after 12a and 12b; on a key after H's part A
-lane J     OpenRouter first: sign in, list, chats after 12a ▸ the first company at H's meter ▸ work in projects after 12b ▸ another service
+lane J     OpenRouter first, after H's tasks 3 to 5 (limits, Keychain): sign in, list, chats after 12a ▸ the first company at H's meter ▸ work in projects after 12b ▸ another service
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 

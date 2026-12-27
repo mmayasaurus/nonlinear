@@ -188,7 +188,7 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 
 ## Choices made in this plan
 
-- **`AiProgram` stays a closed list.** Free words from a file would let somebody else decide what is started.
+- **The programs that we know are a closed list in the code.** One that the owner adds is a row of its own beside it, by the owner's press in the Mac's own window. So no file and no agent decides what is started, and the owner isn't held back.
 - **Which program for GLM, DeepSeek and Meta's key.** GLM stays in Claude Code for the accounts that are there. New accounts choose. Codex stands first, because OpenAI supports other companies' models there. Claude Code is the second, with what Anthropic says about it. All three companies document both.
 - **No made-up "signed in".** One could look for the file with the sign-in in Kimi's or Grok's folder. That it is there doesn't say that it is good, and we never look at sign-ins. The line says "Signed in on 3 January, as far as Nonlinear knows" from the day of a run that worked, and "Not known" before that.
 - **Muse over ACP for talking, by `muse exec` for running alone.** `muse acp` may change in any release, and can't take a key. If a new version breaks it, the chat says what the program said.
@@ -292,6 +292,8 @@ It can come before everything else: it concerns any Mac with Grok Build and our 
 pub enum AiProgram { Claude, Codex, Antigravity }                     // Kimi, Grok, Muse, Dsh come with their tasks
 pub enum Company { Anthropic, OpenAi, Google, Moonshot, XAi, Meta, ZAi, DeepSeek, OpenRouter }    // used by the plan for keys too
 pub enum Pays { SignIn, PlanKey, ApiKey }
+pub enum ProgramId { Known(AiProgram), Own(i64) }                    // what an account, a reading and a run name. `Own`: one that the owner added
+pub enum CompanyId { Known(Company), Other(i64) }                    // `Other`: another service. Both are only made in the plan for OpenRouter, Task 6
 pub struct Facts {
     pub word: &'static str, pub name: &'static str, pub command: &'static str, pub company: Company, pub family: &'static str,
     pub who: Option<&'static [&'static str]>,                         // None: no way to ask
@@ -308,7 +310,7 @@ pub const OFFERS: &[Offer];
 ```
 `Account` and `NewAccount` get `company` and `pays` in place of `own_key`. An account without them is read by the old rule. `AccountView` and the page's types follow. The page gets `OFFERS` and the names from the server, so `words.ts` and `account-add.tsx` have no list of their own.
 
-- [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`.
+- [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`; an `Own` is refused by name until its task is built, and is never read from a file or an import.
 - [ ] **Step 2: Run, implement, run.** One pull request that moves and changes nothing. *If the page looks different anywhere, it isn't done.* **Commit:** `git commit -m "wire, server: keep what is known about each AI program in one table"`
 
 ### Task 3: What a company says, the choices, and the form for nine companies
@@ -422,7 +424,7 @@ What is there stays: an account in Claude Code, whose folder has the plan's key,
 - [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. The Harness is tried last, and once more at each new version, with two questions more: its search goes to an address of its own (`DEEPSEEK_SEARCH_BASE_URL`), does it take the meter's; and does it use a sign-in with a DeepSeek account over ACP? If so, that becomes a second way, with "This uses the money that you paid in, and nobody tells Nonlinear how much". **Commit:** `git commit -m "DeepSeek: work on a key, in one of three programs"`
 
 ### Task 9: Prove it, and the owner's yes
-- [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that isn't in the table; change a choice of the owner's, as an agent, by a repository or by a backup; find a page where a choice against a rule stands without that rule. What is found gets a failing test, a repair, and the attack again.
+- [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that is neither in the table nor added by the owner; change a choice of the owner's, as an agent, by a repository or by a backup; find a page where a choice against a rule stands without that rule. What is found gets a failing test, a repair, and the attack again.
 - [ ] **Step 2: All programs beside each other,** with stand-ins: the accounts page answers within 4 seconds when three of them hang.
 - [ ] **Step 3 (owner):** one page: which were tried with a real account and when, which weren't ("Not tried yet" stands beside those), what isn't known of each. Then yes or no to this part of Nonlinear. What wasn't tried stays usable, with its sentence. `docs/linear-parity.md` and the guide get the new names. **Commit:** `git commit -m "docs: record which AI programs were tried and how"`
 

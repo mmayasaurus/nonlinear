@@ -21,7 +21,7 @@
 3. **Its sign-in is made for apps like this one.** No key has to be copied.
 4. **One program serves it that we have already:** Codex, by OpenRouter's own page.
 
-So the order is: the table and the form (Tasks 2 and 3 of More AI programs), **then this plan's Tasks 1 to 4 right after 12a's first chats,** then part A of the plan for keys **with OpenRouter as the first company at the meter,** then this plan's Tasks 5 and 6, then Anthropic with the first real money, then Kimi, Grok, Muse and the others. The programs with a sign-in of their own don't wait for the meter and can be built beside it.
+So the order is: the table and the form (Tasks 2 and 3 of More AI programs), **then the core of the keys (Tasks 3 to 5 of the plan for keys: what is held, limits, the Keychain),** because an account of OpenRouter is a key with limits, then **this plan's Tasks 2 to 4, right after 12a's first chats,** then the meter (its Tasks 6 and 7) **with OpenRouter as the first company at it,** then this plan's Tasks 5 and 6, then Anthropic with the first real money, then Kimi, Grok, Muse and the others. The programs with a sign-in of their own don't wait for the meter and can be built beside it.
 
 ## What you get
 
@@ -89,7 +89,7 @@ It is somebody of the crew like everybody else. The crew gets a model and an eff
 
 What OpenRouter does and what its rules are stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries.
 
-**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it. That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
+**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). ** That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
 
 ### Another service, and another program
 
@@ -152,7 +152,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 2: Sign in, and what is left
 **Files:** Create: `crates/server/src/keys/openrouter.rs`. Modify: the tables of companies and of what they say. Test: `crates/server/tests/openrouter.rs`
-**Needs:** `Secret` and `Safe` (stage 12's Task 5a), Tasks 2 and 3 of More AI programs.
+**Needs:** Tasks 4 and 5 of the plan for keys (rows, limits, `Secret`), with `Safe` from stage 12's Task 5a; Tasks 2 and 3 of More AI programs.
 
 **Interfaces. Produces:** `openrouter::begin(limit: Limit, name: &str) -> Url`; `openrouter::back(query) -> Result<KeyId, SignIn>`; `openrouter::code(typed: &str) -> Result<KeyId, SignIn>`; `enum SignIn { TooLate, Refused, NotOurs, NoInternet }`; `openrouter::left(key) -> Left { today, month, limit, left, free_used, free_of, at }`; `Company::OpenRouter`, `Choice::WhichHosts`.
 
@@ -169,11 +169,11 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 4: Talk, and "Make an agent of it"
 **Files:** Modify: `crates/core/src/crew.rs`, the form for an agent, 12a's picker and its part for models by address. Create: `000N_model.sql`. Test: `crates/core/tests/crew_model.rs`, `web/tests/model-to-agent.spec.ts`
-**Needs:** 12a, its Tasks 3 to 6. A chat that just talks needs no program and no meter: the server asks OpenRouter itself, and `usage.cost` is the number.
+**Needs:** 12a, its Tasks 3 to 6. A chat that just talks needs no program and no meter: the server asks OpenRouter itself. It uses the same `Store::hold` and `settle` as the meter, so the limits and the numbers hold for chats, too, and `usage.cost` is the number.
 
 **Interfaces. Produces:** `crew.model: Option<String>`, `crew.effort: Option<String>`, `crew.key: Option<i64>`; `NewCrew` and `SaveCrew` take them; where a crew member has none, all is as today.
 
-- [ ] **Step 1: Write the failing tests:** a chat with a free and a paid model, streamed; the cost stands beside it, and at a free one "free"; 402 and 429 in words, with what can be done; an agent made at a model of each kind (an account, a key, OpenRouter, one's own) has name, picture, instructions and that model, and is in the crew, the picker and every list; several on one model; the model goes away: the agent says so and offers the list; a crew member from before is as it was; an agent can't change its own model or key.
+- [ ] **Step 1: Write the failing tests:** a chat with a free and a paid model, streamed; the cost stands beside it, and at a free one "free"; a limit that is reached stops a chat as it stops an agent, and "No limit" nothing; two chats and an agent at once are counted together; 402 and 429 in words, with what can be done; an agent made at a model of each kind (an account, a key, OpenRouter, one's own) has name, picture, instructions and that model, and is in the crew, the picker and every list; several on one model; the model goes away: the agent says so and offers the list; a crew member from before is as it was; an agent can't change its own model or key.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, web: make an agent of any model"`
 
 ### Task 5: Work in a project
@@ -187,7 +187,7 @@ docs/notes/programs/openrouter.md       the trial
 **Files:** Modify: stage 12's `engines/address.rs`. Create: `crates/server/src/programs/own.rs`. Test: `crates/server/tests/{another_service,another_program}.rs`
 **Needs:** stage 12's Task 5d for the service, its Task 13 (ACP) for the program.
 
-**Interfaces. Produces:** `OwnerOp::{SaveService { id: Option<i64>, name, address, price: Option<ModelPrice> }, SaveProgram { id: Option<i64>, name, file: PathBuf, words: Vec<String>, account: ByItself | ByNames { address: String, key: String } }}`; `ProgramId { Known(AiProgram), Own(i64) }` in place of `AiProgram` wherever an account names its program; `Company::Other(i64)`.
+**Interfaces. Consumes:** `ProgramId::Own` and `CompanyId::Other` of More AI programs, Task 2. **Produces:** `OwnerOp::{SaveService { id: Option<i64>, name, address, price: Option<ModelPrice> }, SaveProgram { id: Option<i64>, name, file: PathBuf, words: Vec<String>, account: ByItself | ByNames { address: String, key: String } }}`.
 
 - [ ] **Step 1: Write the failing tests for a service:** each of the three forms alone and together; an address with and without `/v1`; no list of models; a wrong key; a key goes to that address and to no other, also after the address was changed (then it asks for the key again); chats, an agent in Codex if it has the Responses form, limits and none; a price that was typed, and none; the sentence that we know nothing about its rules.
 - [ ] **Step 2: Write the failing tests for a program,** with a stand-in that speaks ACP: chosen in the Mac's own window, its words shown before the first start; it asks "May I?" as others do; it has no hooks, and says so; the file was changed or is gone since: it asks again; one that doesn't speak ACP: "This program doesn't answer in the way that Nonlinear knows (ACP)"; no agent, no `non`, no import and no backup can add or change one; a copy of the database that is opened elsewhere starts nothing.
@@ -195,7 +195,7 @@ docs/notes/programs/openrouter.md       the trial
 
 ### Task 7: Prove it, for nothing
 - [ ] **Step 1: The attack,** by a fresh agent on a test copy with stand-ins: get the key during the sign-in, put another account's key in, have a private project go to a host that trains, have a key sent to another address, have a program started that the owner didn't add. What is found gets a failing test, a repair, and the attack again.
-- [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
+- [ ] **Step 2 (owner): about fifteen minutes, with a free model.** Sign in once. One chat. "Make an agent of it". One small issue in Codex. Then look at OpenRouter's page beside ours: are the numbers the same, and is the cost nothing? Does Codex send everything to the meter? Does each of the three forms take the hosts that were chosen, and name its cost? Written down in `docs/notes/programs/openrouter.md`. **This is also the first trial of the meter** (the plan for keys, Task 10).
 - [ ] **Step 3: Commit.** `git commit -m "docs: record what OpenRouter showed"`
 
 ---

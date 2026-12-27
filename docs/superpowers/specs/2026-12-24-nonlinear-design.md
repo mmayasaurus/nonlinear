@@ -39,7 +39,7 @@ These come from how your fleet works today:
 
 - **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
 - **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has chats of its own with every model you have *(added at your wish on 2026-12-26, stage 12)*, one with your orchestrator, and rooms where agents and you leave each other messages.
-- **Something that costs money by itself.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out. The one exception is yours to make: work that you put on an API key, inside a limit that you set *(asked for on 2026-12-27)*.
+- **Something that costs money by itself.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out. The one exception is yours to make: work that you put on an API key, inside a limit that you set, or without one if you say so *(asked for on 2026-12-27)*.
 - **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
 - **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
 - **Something that deletes.** Everything removed goes to a trash that only you can empty.
@@ -155,7 +155,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
 | Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
-| OpenRouter with all its models, "Make an agent of it" at every model, any other service by its address and key, and any other program | First of all the new ones, because trying it costs nothing: chats right after 12a, work in projects after 12b. The plan is `2026-12-27-openrouter-and-other-services.md` |
+| OpenRouter with all its models, "Make an agent of it" at every model, any other service by its address and key, and any other program | First of all the new ones, because trying it costs nothing: chats after 12a and the first tasks of the keys, work in projects after 12b. The plan is `2026-12-27-openrouter-and-other-services.md` |
 | Accounts of more companies: Kimi, Grok, Muse, and DeepSeek inside of Codex. GLM, which works in Claude Code already, may take Codex too | After the accounts of 1b, one program at a time, each after a trial. In chats and projects with stage 12. The plan is `2026-12-27-more-ai-programs.md` |
 | API keys for all these companies, if you want them, and work that runs only on API, or on the plan first and then on API | On this Mac: right after the second part of stage 12. In the company's cloud: stage 10. The plan is `2026-12-27-api-keys-and-cloud-agents.md` |
 | Chats with every model, online or on this Mac, several on the screen, to move and resize, with tabs | Stage 12, first part, right after 1b |
