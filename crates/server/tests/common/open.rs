@@ -187,6 +187,8 @@ impl Open {
         let mut settings = Settings {
             log: lines.log(),
             window: Some(window),
+            // Never the owner's own iCloud Drive. A test that needs one names a folder.
+            cloud: None,
             ..Settings::default()
         };
         change(&mut settings);

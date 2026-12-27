@@ -246,6 +246,11 @@ impl Inside {
         }
     }
 
+    /// Whether a backup is open to look into, or about to be.
+    pub(crate) fn is_open(&self) -> bool {
+        matches!(&*self.now(), Now::Opening | Now::Open(_))
+    }
+
     /// Makes a copy of a backup, starts a server on it and has the Mac open a window for
     /// that. Whatever fails, nothing of it stays.
     ///

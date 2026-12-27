@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
+use nonlinear_core::GoingBack;
 use nonlinear_wire::{Ms, SignInTo};
 use serde::Serialize;
 use tokio::time::sleep;
@@ -76,6 +77,14 @@ pub trait Desk: Send + Sync {
     /// Closes the window on the copy that is shown at this port, if there is one. `closed`
     /// is called as for any other way that the window goes.
     fn close_copy(&self, port: u16);
+    /// Goes back to a backup, for which everything is ready: stops this server, waits until
+    /// its store is closed, calls `nonlinear_core::go_back` with the data folder, and starts
+    /// a server again, whatever came of that. This only begins it and comes back at once,
+    /// because the server that asks is the one that stops.
+    ///
+    /// If it can't even begin, it gives up what was prepared with `GoingBack::give_up`, and
+    /// says why. Nothing was changed then.
+    fn go_back(&self, ready: GoingBack) -> Result<(), String>;
 }
 
 /// A copy of a backup that a window is wanted for.
@@ -189,6 +198,8 @@ pub struct StandIn {
     /// The copies of backups that it was asked to open a window for, and whose window is
     /// still there.
     copies: Mutex<Vec<Opened>>,
+    /// What was ready the last time it was asked to go back to a backup.
+    ready: Mutex<Option<GoingBack>>,
 }
 
 type Hear = dyn Fn(&AskedOfMac) + Send + Sync;
@@ -247,6 +258,11 @@ pub enum AskedOfMac {
     CloseCopy {
         port: u16,
     },
+    /// To the backup from this time. The folder with everything from before gets this name.
+    GoBack {
+        to: Ms,
+        kept_as: String,
+    },
 }
 
 impl StandIn {
@@ -281,6 +297,13 @@ impl StandIn {
         for copy in gone {
             (copy.closed)();
         }
+    }
+
+    /// What was ready when it was last asked to go back to a backup, for a test that does
+    /// what the app does then: stop the server, and call `nonlinear_core::go_back`.
+    pub fn ready_to_go_back(&self) -> Option<GoingBack> {
+        let mut kept = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.take()
     }
 
     fn copies(&self) -> MutexGuard<'_, Vec<Opened>> {
@@ -395,5 +418,18 @@ impl Desk for StandIn {
     fn close_copy(&self, port: u16) {
         self.note(AskedOfMac::CloseCopy { port });
         self.close_window_of(port);
+    }
+
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        let (to, kept_as) = (ready.to, ready.kept_as.clone());
+        if let Some(why) = self.note(AskedOfMac::GoBack { to, kept_as }).fails {
+            ready.give_up();
+            return Err(why);
+        }
+        let mut kept = self.ready.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(earlier) = kept.replace(ready) {
+            earlier.give_up();
+        }
+        Ok(())
     }
 }

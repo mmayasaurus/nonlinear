@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use nonlinear_core::GoingBack;
 use nonlinear_server::{Desk, MacNotice, Opened};
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
@@ -83,6 +84,11 @@ impl Front for Noted {
     }
     fn close_copy(&self, port: u16) {
         self.note(format!("close copy {port}"));
+    }
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        self.note(format!("go back {}", ready.to));
+        ready.give_up();
+        Ok(())
     }
 }
 

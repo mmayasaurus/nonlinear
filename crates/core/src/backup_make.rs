@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use rand::TryRng;
 use rand::rngs::SysRng;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
@@ -215,6 +215,48 @@ impl Checked {
                 })
             })?
             .collect()
+    }
+}
+
+/// One entry in the history, with all that it says.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Event {
+    pub id: i64,
+    at: i64,
+    said: [Option<String>; 6],
+    issue: Option<i64>,
+}
+
+const EVENT: &str = "SELECT id, at, actor, session_id, request_id, kind, before, after, issue_id
+                     FROM events";
+
+fn read_event(row: &rusqlite::Row) -> rusqlite::Result<Event> {
+    Ok(Event {
+        id: row.get(0)?,
+        at: row.get(1)?,
+        said: [
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+            row.get(6)?,
+            row.get(7)?,
+        ],
+        issue: row.get(8)?,
+    })
+}
+
+/// The entry in the history with this number, if there is one.
+pub(crate) fn event(conn: &Connection, id: i64) -> rusqlite::Result<Option<Event>> {
+    let found = conn.query_row(&format!("{EVENT} WHERE id = ?1"), [id], read_event);
+    found.optional()
+}
+
+impl Checked {
+    /// The last entry in the history of this copy, if it has any.
+    pub(crate) fn last_event(&self) -> rusqlite::Result<Option<Event>> {
+        let last = format!("{EVENT} ORDER BY id DESC LIMIT 1");
+        self.conn.query_row(&last, [], read_event).optional()
     }
 }
 

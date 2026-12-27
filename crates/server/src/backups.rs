@@ -1,0 +1,166 @@
+//! What the window asks about the backups, and going back to one. All of it is the owner's:
+//! only the window's key gets here.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use nonlinear_core::{PlaceKind as Kind, Placed, SecondFolder, look_at_place, name_of_place};
+use nonlinear_wire::{
+    BackupsView, BeforeGoingBack, Cloud, Leftover, PlaceKind, PlaceState, SecondPlace, Since,
+};
+
+use crate::desk::Desk;
+use crate::door::App;
+use crate::refusal::Refusal;
+
+/// How long a disk may take to say something about a folder. One that is asleep takes
+/// seconds to wake up, and one that hangs never answers.
+const DISK: Duration = Duration::from_secs(3);
+
+/// Asks a disk something, and gives up if it doesn't answer in time. Whatever was asked goes
+/// on in a thread of its own then, and nobody hears of it.
+fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (say, said) = mpsc::channel();
+    let asked = thread::Builder::new().name("disk".into()).spawn(move || {
+        let _ = say.send(work());
+    });
+    asked.ok()?;
+    said.recv_timeout(DISK).ok()
+}
+
+/// What is known about the backups.
+pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
+    let store = &app.store;
+    let failed = match store.why_the_last_backup_failed() {
+        Some(why) => Some(why),
+        // From before this start.
+        None => store.backup_trouble()?,
+    };
+    let second = store.second_folder()?;
+    let data = store.dir().to_owned();
+    let known = app.settings.cloud.clone();
+    let cloud = known.clone().map_or(Cloud::Unknown, |folder| {
+        let looked = folder.clone();
+        match within(move || looked.is_dir()) {
+            Some(true) => Cloud::On(folder),
+            Some(false) => Cloud::Off,
+            None => Cloud::Unknown,
+        }
+    });
+    let leftover = store.left_by_going_back().into_iter().next();
+    Ok(BackupsView {
+        // If the list can't be read, `failed` says why, and the rest is still known.
+        snapshots: store.snapshots().unwrap_or_default(),
+        bytes: store.backups_take(),
+        failed,
+        second: second.map(|second| second_place(second, data, known)),
+        cloud,
+        leftover: leftover.map(|left| Leftover {
+            bytes: left.bytes,
+            at: left.at,
+        }),
+        is_running: store.is_backing_up(),
+        is_looked_into: app.inside.is_open(),
+    })
+}
+
+/// The folder for second copies, as its disk has it now.
+fn second_place(second: SecondFolder, data: PathBuf, cloud: Option<PathBuf>) -> SecondPlace {
+    let (chosen, own) = (second.chosen.clone(), second.own.clone());
+    let known = cloud.clone();
+    let placed = within(move || look_at_place(&chosen, Some(&own), &data, known.as_deref()));
+    let state = match &placed {
+        // A disk that doesn't answer is as good as none.
+        None => PlaceState::Away,
+        Some(placed) if !placed.is_there => PlaceState::Away,
+        Some(_) if second.trouble.is_some() => PlaceState::Failed,
+        Some(placed) if placed.is_same_disk => PlaceState::SameDisk,
+        Some(_) => PlaceState::Works,
+    };
+    let (kind, name) = match &placed {
+        Some(placed) => (placed.kind, placed.name.clone()),
+        None => name_of_place(&second.chosen, cloud.as_deref()),
+    };
+    SecondPlace {
+        kind: kind_of(kind),
+        name,
+        // What its disk says counts for more than what was noted when it was last there.
+        last_copy: placed.and_then(|placed| placed.newest).or(second.last_copy),
+        folder: second.chosen,
+        state,
+        why: second.trouble,
+    }
+}
+
+/// What a folder would be as the second backup folder.
+pub(crate) fn look_at(app: &App, folder: &Path) -> SecondPlace {
+    let (asked, data) = (folder.to_owned(), app.store.dir().to_owned());
+    let cloud = app.settings.cloud.clone();
+    let known = cloud.clone();
+    let placed = within(move || look_at_place(&asked, None, &data, known.as_deref()));
+    let (kind, name) = name_of_place(folder, cloud.as_deref());
+    let state = match placed {
+        Some(Placed {
+            is_there: true,
+            is_same_disk: true,
+            ..
+        }) => PlaceState::SameDisk,
+        Some(Placed { is_there: true, .. }) => PlaceState::Works,
+        _ => PlaceState::Away,
+    };
+    SecondPlace {
+        kind: kind_of(kind),
+        name,
+        folder: folder.to_owned(),
+        last_copy: None,
+        state,
+        why: None,
+    }
+}
+
+fn kind_of(kind: Kind) -> PlaceKind {
+    match kind {
+        Kind::Cloud => PlaceKind::Cloud,
+        Kind::Disk => PlaceKind::Disk,
+        Kind::Folder => PlaceKind::Folder,
+    }
+}
+
+/// What the owner has to know before Nonlinear goes back to a backup.
+pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingBack, Refusal> {
+    let store = &app.store;
+    // Refuses what is no backup of this folder.
+    let since = match store.not_in_backup(backup)? {
+        Some(counted) => Since::Counted {
+            issues: counted.issues,
+            comments: counted.comments,
+            others: counted.others,
+        },
+        None => Since::Unknown,
+    };
+    let all = store.snapshots()?;
+    let to = all.iter().find(|one| one.dir == backup).map(|one| one.at);
+    Ok(BeforeGoingBack {
+        to: to.unwrap_or_default(),
+        since,
+        kept_as: store.would_be_kept_as(),
+        working: store.agents_at_work()?,
+    })
+}
+
+/// Gets everything ready to go back to a backup, and hands it to the Mac, which stops this
+/// server, puts the copy in the place of the data folder, and starts again. If anything is
+/// refused, nothing was changed.
+///
+/// Never where requests are answered: it makes a backup and copies one.
+pub(crate) fn go_back(app: &Arc<App>, desk: &Arc<dyn Desk>, backup: &Path) -> Result<(), Refusal> {
+    app.in_place()?;
+    let ready = app.store.get_ready_to_go_back(backup)?;
+    // In words of the app's, which may name a folder. So the log doesn't get them.
+    desk.go_back(ready)
+        .map_err(|why| Refusal::new(StatusCode::BAD_GATEWAY, why))
+}

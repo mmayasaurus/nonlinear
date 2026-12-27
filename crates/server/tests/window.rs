@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
 use common::window_ops::{window_ops, window_place};
-use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
+use nonlinear_core::{
+    Found, GoingBack, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into,
+};
 
 use nonlinear_server::{
     Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Window,
@@ -1110,6 +1112,9 @@ impl Desk for Waiting {
     fn close_copy(&self, port: u16) {
         self.desk.close_copy(port);
     }
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        self.desk.go_back(ready)
+    }
 }
 
 fn waiting(dir: TempDir, change: impl FnOnce(&mut Settings)) -> (Open, Sender<()>) {
@@ -1253,6 +1258,10 @@ impl Desk for Held {
         Ok(())
     }
     fn close_copy(&self, _: u16) {}
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        ready.give_up();
+        Ok(())
+    }
 }
 
 #[test]

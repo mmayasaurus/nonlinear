@@ -15,11 +15,12 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, KeptCopies,
-    ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
-    NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows,
-    RowsPage, Saved, Sign, SignInTo, Start, What, WindowOp,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack,
+    Change, Changes, ClaimReply, Cloud, CommentView, CopyKind, Edit, Field, GO_BACK_PAGE,
+    HeldIssue, HistoryLine, Hit, IssueView, KeptCopies, ListFilter, Me, Moved, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    Part, PlaceKind, PlaceState, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved,
+    SecondPlace, Sign, SignInTo, Since, Start, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,9 +80,16 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::AtLogin { .. } => what_the_window_asks_of_the_mac,
-            WindowOp::LookInside { .. } | WindowOp::KeptInCopies | WindowOp::CloseCopy => {
-                a_backup_that_is_looked_into
-            }
+            WindowOp::LookInside { .. }
+            | WindowOp::KeptInCopies
+            | WindowOp::CloseCopy
+            | WindowOp::AskToGoBack => a_backup_that_is_looked_into,
+            WindowOp::Backups
+            | WindowOp::LookAtFolder { .. }
+            | WindowOp::ShowBackups
+            | WindowOp::TakeAwayLeftover
+            | WindowOp::BeforeGoingBack { .. }
+            | WindowOp::GoBack { .. } => the_backups_and_going_back_to_one,
         },
     }
 }
@@ -1359,6 +1367,13 @@ fn a_backup_that_is_looked_into() {
     };
     assert_eq!(kept, expected);
 
+    assert_eq!(asks(&page, WindowOp::AskToGoBack), Value::Null);
+    let address = format!("{GO_BACK_PAGE}{of}");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::NewWindow { address })
+    );
+
     assert_eq!(asks(&page, WindowOp::CloseCopy), Value::Null);
     until("the Mac to be asked", || {
         s.desk.asked().pop() == Some(AskedOfMac::CloseCopy { port })
@@ -1368,4 +1383,91 @@ fn a_backup_that_is_looked_into() {
         fs::read(folder.join("copies/mine.txt")).unwrap(),
         b"the owner's"
     );
+}
+
+/// On a real port, as above, so that both are sent in the same way.
+#[test]
+fn the_backups_and_going_back_to_one() {
+    use common::open::{Sender, open};
+    let s = open();
+    s.issue("one");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    s.issue("two");
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+    let asks = |op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        everyday.call(&op).ok()
+    };
+
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    assert!(view.snapshots.contains(&snapshot), "{view:?}");
+    assert!(view.bytes >= snapshot.bytes);
+    assert_eq!(
+        (&view.failed, &view.second, &view.leftover),
+        (&None, &None, &None)
+    );
+    assert_eq!(view.cloud, Cloud::Unknown);
+    assert!(!view.is_running && !view.is_looked_into);
+
+    let folder = s.store.dir().parent().unwrap().join("second");
+    fs::create_dir(&folder).unwrap();
+    let look = WindowOp::LookAtFolder {
+        folder: folder.clone(),
+    };
+    let place: SecondPlace = serde_json::from_value(asks(look)).unwrap();
+    let expected = SecondPlace {
+        kind: PlaceKind::Folder,
+        name: "second".into(),
+        folder,
+        last_copy: None,
+        state: PlaceState::SameDisk,
+        why: None,
+    };
+    assert_eq!(place, expected);
+
+    assert_eq!(asks(WindowOp::ShowBackups), Value::Null);
+    let path = s.store.dir().join("backups");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path })
+    );
+
+    let backup = snapshot.dir.clone();
+    let before = asks(WindowOp::BeforeGoingBack { backup });
+    let before: BeforeGoingBack = serde_json::from_value(before).unwrap();
+    assert_eq!(before.to, snapshot.at);
+    let since = Since::Counted {
+        issues: 1,
+        comments: 0,
+        others: 0,
+    };
+    assert_eq!((before.since, before.working), (since, 0));
+    assert!(
+        before.kept_as.starts_with("Nonlinear before "),
+        "{before:?}"
+    );
+
+    // What a hard stop leaves when everything was ready.
+    drop(s.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let view: BackupsView = serde_json::from_value(asks(WindowOp::Backups)).unwrap();
+    let left = view.leftover.expect("what was prepared");
+    assert!(
+        left.bytes >= snapshot.bytes && left.at >= snapshot.at,
+        "{left:?}"
+    );
+    assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
+
+    let backup = snapshot.dir.clone();
+    assert_eq!(asks(WindowOp::GoBack { backup }), Value::Null);
+    let (to, kept_as) = (snapshot.at, before.kept_as);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::GoBack { to, kept_as })
+    );
+    s.desk.ready_to_go_back().expect("it is ready").give_up();
 }

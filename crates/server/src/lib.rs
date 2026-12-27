@@ -2,6 +2,7 @@
 //! only, wants a key with everything about anybody, and leaves every rule to the core.
 
 mod auth;
+mod backups;
 mod blobs;
 mod call;
 mod copies;
@@ -53,7 +54,7 @@ pub use window::Window;
 
 use copies::When;
 use door::without_folder;
-use jobs::{save_a_sign_of_life, tell_what_was_found};
+use jobs::{save_a_sign_of_life, say_if_it_went_back, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -122,6 +123,7 @@ pub async fn serve_until(
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
             tell_what_was_found(&app);
+            say_if_it_went_back(&app);
             Ok(app)
         })
         .await?

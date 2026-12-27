@@ -95,3 +95,21 @@ fn only_the_server_that_runs_says_what_waits() {
     life.began(Err(problem("no")));
     assert!(!life.is_served_by(second));
 }
+
+#[test]
+fn only_the_server_that_runs_and_counts_is_taken_out_to_start_again() {
+    let mut life = Life::new();
+    assert!(life.take_to_start_again(0).is_none());
+    let number = life.start(true).unwrap();
+    // Not while it only starts.
+    assert!(life.take_to_start_again(number).is_none());
+    assert!(matches!(life.now, Now::Starting { .. }));
+    life.began(Ok(Running::for_a_test()));
+    // Not for another start than the one that counts.
+    assert!(life.take_to_start_again(number + 1).is_none());
+    assert!(matches!(life.now, Now::Running(_)));
+    assert!(life.take_to_start_again(number).is_some());
+    // And the next start can begin at once.
+    assert!(matches!(life.now, Now::NotYet));
+    assert_eq!(life.start(true), Some(number + 1));
+}

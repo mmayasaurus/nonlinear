@@ -1,0 +1,827 @@
+//! Going back to a backup: what is on the disk after each step, what a start makes of it,
+//! and that nothing is ever lost for it. Some of these stop a real process hard.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_core::testing::{TestClock, owner_ctx};
+use nonlinear_core::{
+    Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
+    SystemClock, go_back, go_back_with, take_away_leftover,
+};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+const WENT_BACK: &str = "Nonlinear went back to a backup.";
+const NOT_GONE_BACK: &str = "Nonlinear was stopped while it got ready to go back to a backup.";
+
+/// A data folder in a folder of its own, so that what is made beside it is easy to see.
+struct Place {
+    store: Store,
+    clock: Arc<TestClock>,
+    data: PathBuf,
+    // Last, so that the store closes first.
+    top: TempDir,
+}
+
+fn open_with(top: &Path, clock: Arc<dyn Clock>) -> Store {
+    let home = Home::open(&top.join("data")).unwrap();
+    let store = Store::open(home, clock).unwrap();
+    store.start_worked().unwrap();
+    store
+}
+
+fn place() -> Place {
+    let top = TempDir::new().unwrap();
+    let clock = Arc::new(TestClock::new());
+    let store = open_with(top.path(), clock.clone());
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    Place {
+        data: store.dir().to_owned(),
+        store,
+        clock,
+        top,
+    }
+}
+
+impl Place {
+    /// Closes the store, as a server that stops does. One on another folder stands in until
+    /// `again`.
+    fn close(&mut self) {
+        let other = open_with(&self.top.path().join("elsewhere"), self.clock.clone());
+        drop(std::mem::replace(&mut self.store, other));
+    }
+
+    /// The same folder opened again, as after a start.
+    fn again(&mut self) {
+        self.store = open_with(self.top.path(), self.clock.clone());
+    }
+}
+
+fn issue(store: &Store, title: &str) -> String {
+    let new = NewIssue {
+        team: Some("TST".into()),
+        title: title.into(),
+        description: String::new(),
+        kind: Some("feature".into()),
+        area: None,
+        priority: 0,
+        project: None,
+        parent: None,
+        labels: Vec::new(),
+        done_means: Vec::new(),
+        touches: Vec::new(),
+        outside: false,
+    };
+    store.create_issue(&owner_ctx(), new, true).unwrap()
+}
+
+/// An agent that is signed on in a folder of its own, as a request of its.
+fn agent(store: &Store, top: &Path, name: &str) -> Ctx {
+    let new = NewCrew {
+        name: name.into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    let (id, _) = store.add_crew(&owner_ctx(), new).unwrap();
+    let folder = top.join(format!("work-{id}"));
+    fs::create_dir_all(&folder).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let mut ctx = Ctx {
+        actor: Actor::Crew(id),
+        session: None,
+        request_id: Some(Uuid::new_v4()),
+    };
+    ctx.session = Some(store.sign_on(&ctx, on).unwrap());
+    ctx
+}
+
+fn again(ctx: &Ctx) -> Ctx {
+    Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..ctx.clone()
+    }
+}
+
+/// Work, a backup, and more work after it: an issue that an agent has, with a file on it, is
+/// in the backup. A second issue and a comment aren't.
+fn worked(store: &Store, top: &Path) -> Snapshot {
+    let id = issue(store, "one");
+    let (sha, _) = store.save_blob(&owner_ctx(), &b"in a file"[..]).unwrap();
+    store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let a = agent(store, top, "agent-a");
+    store.claim(&again(&a), &id, false, &[]).unwrap();
+    let snapshot = store.back_up().unwrap();
+    issue(store, "two");
+    store
+        .comment(&again(&a), &id, "Said after the backup.")
+        .unwrap();
+    snapshot
+}
+
+fn one<T: rusqlite::types::FromSql>(store: &Store, sql: &str) -> T {
+    store
+        .with_reader(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?))
+        .unwrap()
+}
+
+fn titles(store: &Store) -> String {
+    one(
+        store,
+        "SELECT group_concat(title, ', ') FROM (SELECT title FROM issues ORDER BY id)",
+    )
+}
+
+fn open_claims(store: &Store) -> i64 {
+    one(store, "SELECT count(*) FROM claims WHERE ended_at IS NULL")
+}
+
+fn notices(store: &Store) -> Vec<String> {
+    let asks = store.open_asks().unwrap();
+    asks.into_iter().map(|ask| ask.question).collect()
+}
+
+/// Every file below a folder, by its path from there, with what is in it.
+fn all_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut all = BTreeMap::new();
+    let mut left = vec![folder.to_owned()];
+    while let Some(next) = left.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let path = entry.unwrap().path();
+            if fs::symlink_metadata(&path).unwrap().is_dir() {
+                left.push(path);
+            } else {
+                let name = path.strip_prefix(folder).unwrap().to_owned();
+                all.insert(name, fs::read(&path).unwrap());
+            }
+        }
+    }
+    all
+}
+
+/// The names beside the data folder, without the folders that agents work in.
+fn beside(top: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(top)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !["data", "steps", "elsewhere"].contains(&name.as_str()))
+        .filter(|name| !name.starts_with("work-"))
+        .collect();
+    names.sort();
+    names
+}
+
+fn holds_what_was_before(folder: &Path) {
+    let home = Home::open(folder).unwrap().only_what_is_there();
+    let before = Store::open(home, Arc::new(SystemClock)).unwrap();
+    assert_eq!(titles(&before), "one, two");
+    assert_eq!(open_claims(&before), 1);
+    let said: i64 = one(&before, "SELECT count(*) FROM comments");
+    assert_eq!(said, 1);
+    assert_eq!(
+        before.snapshots().unwrap().len(),
+        2,
+        "the backups stay with it"
+    );
+}
+
+fn is_from_the_backup(store: &Store) {
+    assert_eq!(titles(store), "one");
+    assert_eq!(open_claims(store), 0);
+    let why: String = one(store, "SELECT end_reason FROM claims");
+    assert_eq!(why, "went back");
+    let note: String = one(store, "SELECT reason FROM handoffs");
+    assert!(
+        note.starts_with("Nonlinear went back to a backup from "),
+        "{note}"
+    );
+    assert!(note.contains("isn't here any more"), "{note}");
+    let said: i64 = one(store, "SELECT count(*) FROM comments");
+    assert_eq!(said, 0);
+    // The attached file came along.
+    let sha: String = one(store, "SELECT sha FROM attachment_versions");
+    assert_eq!(
+        fs::read(store.blob_path(&sha).unwrap()).unwrap(),
+        b"in a file"
+    );
+}
+
+#[test]
+fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was_there() {
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert_eq!(ready.to, snapshot.at);
+    assert!(
+        ready.kept_as.starts_with("Nonlinear before "),
+        "{}",
+        ready.kept_as
+    );
+    assert_eq!(ready.ended, 1);
+    assert_eq!(ready.missing, [] as [&str; 0]);
+    // A backup of how it is now comes first, and it has what the chosen one lacks.
+    let now = ready.backed_up.clone().expect("a backup of now");
+    assert!(now.at > snapshot.at);
+    assert_eq!(p.store.snapshots().unwrap()[0], now);
+    // Until the change, the data folder is as it was.
+    assert_eq!(titles(&p.store), "one, two");
+    assert_eq!(open_claims(&p.store), 1);
+    let waiting = beside(p.top.path());
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0].starts_with(".restoring-"), "{waiting:?}");
+
+    // The server stops, and closes its store.
+    let kept_as = ready.kept_as.clone();
+    p.close();
+    let whole = all_in(&p.data);
+    let home = Home::open(&p.data).unwrap();
+    let went = go_back(ready, home).unwrap();
+
+    assert_eq!(went.to, snapshot.at);
+    let above = p.data.parent().unwrap().to_owned();
+    assert_eq!(went.kept_as, above.join(&kept_as));
+    // What was there is whole, byte by byte, under its new name.
+    assert_eq!(all_in(&went.kept_as), whole);
+    assert_eq!(beside(p.top.path()), [kept_as.as_str()]);
+
+    // The next start has the backup, says so once, and takes its note away.
+    assert!(p.data.join(".going-back").exists());
+    p.again();
+    assert_eq!(p.store.after_going_back().unwrap(), Some(went.clone()));
+    is_from_the_backup(&p.store);
+    let told = notices(&p.store);
+    let about: Vec<&String> = told
+        .iter()
+        .filter(|text| text.starts_with(WENT_BACK))
+        .collect();
+    assert_eq!(about.len(), 1, "{told:?}");
+    assert!(
+        about[0].contains(&format!("is in the folder \"{kept_as}\"")),
+        "{}",
+        about[0]
+    );
+    assert!(
+        about[0].contains("nothing in it was changed"),
+        "{}",
+        about[0]
+    );
+    assert!(
+        about[0].contains("To undo this, quit Nonlinear"),
+        "{}",
+        about[0]
+    );
+    assert!(!p.data.join(".going-back").exists());
+    assert_eq!(p.store.after_going_back().unwrap(), None);
+    assert_eq!(notices(&p.store), told);
+    assert_eq!(p.store.left_by_going_back(), []);
+    holds_what_was_before(&went.kept_as);
+}
+
+#[test]
+fn what_was_prepared_and_never_used_can_be_taken_away() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    drop(ready);
+    let left = p.store.left_by_going_back();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].to, snapshot.at);
+    assert!(left[0].bytes > snapshot.bytes, "{left:?}");
+    assert_eq!(
+        beside(p.top.path()),
+        [left[0].folder.file_name().unwrap().to_str().unwrap()]
+    );
+
+    // A start says that nothing came of it, once.
+    assert_eq!(p.store.after_going_back().unwrap(), None);
+    assert_eq!(p.store.after_going_back().unwrap(), None);
+    let told = notices(&p.store);
+    let about: Vec<&String> = told
+        .iter()
+        .filter(|text| text.starts_with(NOT_GONE_BACK))
+        .collect();
+    assert_eq!(about.len(), 1, "{told:?}");
+    assert!(about[0].contains("Nothing was changed"), "{}", about[0]);
+
+    assert_eq!(
+        p.store.take_away_what_going_back_left().unwrap(),
+        [] as [PathBuf; 0]
+    );
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+    assert_eq!(p.store.left_by_going_back(), []);
+    assert!(
+        notices(&p.store)
+            .iter()
+            .all(|text| !text.starts_with(NOT_GONE_BACK))
+    );
+    assert_eq!(titles(&p.store), "one, two");
+    assert_eq!(open_claims(&p.store), 1);
+}
+
+/// Stopped in its first moment, it leaves a folder with nothing in it, or with half a note.
+#[test]
+fn what_was_cut_off_in_its_first_moment_goes_at_the_next_start() {
+    let p = place();
+    worked(&p.store, p.top.path());
+    let above = p.data.parent().unwrap();
+    let (empty, half, somebodys) = (
+        above.join(".restoring-11111111"),
+        above.join(".restoring-22222222"),
+        above.join(".restoring-33333333"),
+    );
+    for folder in [&empty, &half, &somebodys] {
+        fs::create_dir(folder).unwrap();
+    }
+    fs::write(half.join(".going-back"), "{\"ending\":\"2222").unwrap();
+    // A folder that only has such a name, with something in it: after the change, the data
+    // folder from before is one for a moment.
+    fs::write(somebodys.join(".going-back"), "{\"ending\":\"3333").unwrap();
+    fs::write(somebodys.join("nonlinear.db"), "somebody's").unwrap();
+
+    assert_eq!(p.store.left_by_going_back(), []);
+    assert_eq!(p.store.after_going_back().unwrap(), None);
+    assert_eq!(beside(p.top.path()), [".restoring-33333333"]);
+    assert_eq!(fs::read_dir(&somebodys).unwrap().count(), 2);
+    assert_eq!(
+        p.store.take_away_what_going_back_left().unwrap(),
+        [] as [PathBuf; 0]
+    );
+    assert_eq!(
+        fs::read(somebodys.join("nonlinear.db")).unwrap(),
+        b"somebody's"
+    );
+    // Nothing of it is worth a notice.
+    assert!(
+        notices(&p.store)
+            .iter()
+            .all(|text| !text.starts_with(NOT_GONE_BACK))
+    );
+}
+
+#[test]
+fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let left = p.store.left_by_going_back().remove(0).folder;
+    let whole = all_in(&p.data);
+    let refuse = |folder: &Path| {
+        let refused = take_away_leftover(folder).unwrap_err().to_string();
+        assert!(
+            refused.contains("isn't one that Nonlinear prepared"),
+            "{refused}"
+        );
+    };
+    // The data folder, a backup, and a folder that is only named so: after the change, the
+    // folder from before has such a name for a moment.
+    refuse(&p.data);
+    refuse(&snapshot.dir);
+    let named = p.top.path().join(".restoring-0123abcd");
+    fs::create_dir(&named).unwrap();
+    fs::write(named.join("nonlinear.db"), "the owner's").unwrap();
+    refuse(&named);
+    // Nor one with the note of another folder in it, as the data folder has after the change.
+    fs::copy(left.join(".going-back"), named.join(".going-back")).unwrap();
+    refuse(&named);
+    assert_eq!(
+        fs::read(named.join("nonlinear.db")).unwrap(),
+        b"the owner's"
+    );
+    assert_eq!(p.store.left_by_going_back().len(), 1);
+    // What the owner put into the one that was prepared stays, with the folder.
+    fs::write(left.join("mine.txt"), "mine").unwrap();
+    assert_eq!(take_away_leftover(&left).unwrap(), false);
+    assert_eq!(fs::read_dir(&left).unwrap().count(), 1);
+    assert_eq!(all_in(&p.data), whole);
+    drop(ready);
+}
+
+/// What only a moment in the middle shows: the folder from before, under the name that a copy
+/// has while it waits.
+#[test]
+fn in_the_moment_after_the_change_the_folder_from_before_is_nobodys_to_take_away() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let waiting = p.store.left_by_going_back().remove(0).folder;
+    let (top, data, clock) = (p.top.path().to_owned(), p.data.clone(), p.clock.clone());
+    let Place {
+        store, top: _keep, ..
+    } = p;
+    drop(store);
+    let whole = all_in(&data);
+    let home = Home::open(&data).unwrap();
+
+    let seen = std::cell::Cell::new(false);
+    let went = go_back_with(ready, home, |step| {
+        if step != Step::InPlace {
+            return;
+        }
+        seen.set(true);
+        // As when it is cut off right here, and started again.
+        assert_eq!(
+            all_in(&waiting),
+            whole,
+            "the folder from before, under the other name"
+        );
+        let refused = take_away_leftover(&waiting).unwrap_err().to_string();
+        assert!(
+            refused.contains("isn't one that Nonlinear prepared"),
+            "{refused}"
+        );
+        let store = open_with(&top, clock.clone());
+        assert_eq!(store.left_by_going_back(), []);
+        assert_eq!(
+            store.take_away_what_going_back_left().unwrap(),
+            [] as [PathBuf; 0]
+        );
+        assert_eq!(all_in(&waiting), whole);
+        // The start gives it its name.
+        let went = store.after_going_back().unwrap().expect("it went back");
+        assert!(!waiting.exists());
+        assert_eq!(all_in(&went.kept_as), whole);
+        is_from_the_backup(&store);
+    })
+    .unwrap();
+    assert!(seen.get());
+    assert_eq!(all_in(&went.kept_as), whole);
+    assert_eq!(beside(&top).len(), 1, "{:?}", beside(&top));
+}
+
+#[test]
+fn the_folder_from_before_never_takes_the_place_of_another() {
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    // The owner has one of that name already, from going back earlier today.
+    let above = p.data.parent().unwrap().to_owned();
+    let taken = above.join(&ready.kept_as);
+    fs::create_dir(&taken).unwrap();
+    fs::write(taken.join("mine.txt"), "from the first time").unwrap();
+    let second = format!("{} (2)", ready.kept_as);
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    assert_eq!(went.kept_as, above.join(&second));
+    assert_eq!(
+        fs::read(taken.join("mine.txt")).unwrap(),
+        b"from the first time"
+    );
+    assert_eq!(fs::read_dir(&taken).unwrap().count(), 1);
+    p.again();
+    // The start says the name that it really has.
+    assert_eq!(p.store.after_going_back().unwrap(), Some(went));
+    let told = notices(&p.store).join("\n");
+    assert!(
+        told.contains(&format!("is in the folder \"{second}\"")),
+        "{told}"
+    );
+    holds_what_was_before(&above.join(&second));
+}
+
+#[test]
+fn what_isnt_as_it_was_prepared_changes_nothing() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let whole_before = titles(&p.store);
+
+    // No backup of this folder.
+    for tried in [&p.data, &snapshot.dir.join("nonlinear.db"), Path::new("")] {
+        let refused = p.store.get_ready_to_go_back(tried).unwrap_err();
+        assert!(matches!(refused, CoreError::NotFound(_)), "{refused:?}");
+        assert!(
+            refused.to_string().contains("nothing was changed"),
+            "{refused}"
+        );
+    }
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+
+    // Another folder is held than the one that it was prepared for.
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let other = Home::open(&p.top.path().join("other")).unwrap();
+    let refused = go_back(ready, other).unwrap_err().to_string();
+    assert!(refused.contains("nothing was changed"), "{refused}");
+    // What was prepared is taken away again, because nobody goes on with it.
+    assert_eq!(beside(p.top.path()), ["other"]);
+    assert_eq!(titles(&p.store), whole_before);
+
+    // The copy is gone by the time of the change.
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let copy = p.store.left_by_going_back().remove(0).folder;
+    fs::rename(&copy, p.top.path().join("moved away")).unwrap();
+    let Place {
+        store, data, top, ..
+    } = p;
+    drop(store);
+    let whole = all_in(&data);
+    let refused = go_back(ready, Home::open(&data).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("nothing was changed"), "{refused}");
+    assert_eq!(all_in(&data), whole);
+    assert_eq!(beside(top.path()), ["moved away", "other"]);
+}
+
+#[test]
+fn a_damaged_database_is_no_reason_not_to_go_back() {
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.close();
+    // One page of the database is blanked: the one that the comments begin on.
+    let file = p.data.join("nonlinear.db");
+    let (page, size): (usize, usize) = {
+        let conn = rusqlite::Connection::open(&file).unwrap();
+        let page = "SELECT rootpage FROM sqlite_schema WHERE name = 'comments'";
+        let page: i64 = conn.query_row(page, [], |row| row.get(0)).unwrap();
+        let size: i64 = conn
+            .query_row("PRAGMA page_size", [], |row| row.get(0))
+            .unwrap();
+        (
+            usize::try_from(page).unwrap(),
+            usize::try_from(size).unwrap(),
+        )
+    };
+    let mut content = fs::read(&file).unwrap();
+    content[(page - 1) * size..page * size].fill(0);
+    fs::write(&file, &content).unwrap();
+    p.again();
+    let refused = p.store.back_up().unwrap_err();
+    assert!(refused.is_damage(), "{refused}");
+
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    // There can be no backup of it. The folder is kept whole instead.
+    assert_eq!(ready.backed_up, None);
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    // The damaged one is kept, as it was.
+    let kept = fs::read(went.kept_as.join("nonlinear.db")).unwrap();
+    assert!(
+        kept[(page - 1) * size..page * size]
+            .iter()
+            .all(|byte| *byte == 0)
+    );
+    p.again();
+    assert_eq!(p.store.after_going_back().unwrap(), Some(went));
+    is_from_the_backup(&p.store);
+}
+
+#[test]
+fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
+    let mut p = place();
+    let first = p.store.back_up().unwrap();
+    let nothing = NotInIt {
+        issues: 0,
+        comments: 0,
+        others: 0,
+    };
+    assert_eq!(p.store.not_in_backup(&first.dir).unwrap(), Some(nothing));
+    // Another backup is nothing that anybody did.
+    p.clock.advance(61_000);
+    p.store.back_up().unwrap();
+    assert_eq!(p.store.not_in_backup(&first.dir).unwrap(), Some(nothing));
+
+    let second = worked(&p.store, p.top.path());
+    let since_first = p.store.not_in_backup(&first.dir).unwrap().unwrap();
+    assert_eq!((since_first.issues, since_first.comments), (2, 1));
+    // The agent, its session, its claim and the file.
+    assert!(since_first.others >= 4, "{since_first:?}");
+    let since_second = NotInIt {
+        issues: 1,
+        comments: 1,
+        others: 0,
+    };
+    assert_eq!(
+        p.store.not_in_backup(&second.dir).unwrap(),
+        Some(since_second)
+    );
+    let refused = p.store.not_in_backup(&p.data).unwrap_err();
+    assert!(matches!(refused, CoreError::NotFound(_)), "{refused:?}");
+
+    // After going back to the first one, the second one has a history that parted from the
+    // one that is here. So what it lacks isn't known, and that isn't "nothing".
+    p.clock.advance(61_000);
+    let ready = p.store.get_ready_to_go_back(&first.dir).unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    issue(&p.store, "three");
+    // The owner copies the newer backup into the new folder by hand.
+    let name = second.dir.file_name().unwrap();
+    let copied = p.data.join("backups").join(name);
+    fs::create_dir_all(&copied).unwrap();
+    fs::copy(
+        went.kept_as.join("backups").join(name).join("nonlinear.db"),
+        copied.join("nonlinear.db"),
+    )
+    .unwrap();
+    assert_eq!(p.store.not_in_backup(&copied).unwrap(), None);
+    // One that can't be read isn't known either.
+    fs::write(copied.join("nonlinear.db"), "not a database").unwrap();
+    assert_eq!(p.store.not_in_backup(&copied).unwrap(), None);
+}
+
+// ---- A real process, stopped hard ----
+
+const STEPS: [Step; 5] = [
+    Step::BackedUp,
+    Step::Copied,
+    Step::Ready,
+    Step::InPlace,
+    Step::Named,
+];
+
+/// What the other process does: it goes back to a backup, and says at each step where it is.
+/// At the step that it is told, it waits to be stopped. It is this test program, started with
+/// the name of this one test. On its own, as a test, it does nothing.
+#[test]
+fn the_one_that_goes_back() {
+    let Some(top) = env::var_os("GO_BACK_TOP").map(PathBuf::from) else {
+        return;
+    };
+    let to = PathBuf::from(env::var_os("GO_BACK_TO").unwrap());
+    let stop = env::var("GO_BACK_STOP").unwrap();
+    let at = |step: Step| {
+        let step = format!("{step:?}");
+        fs::write(top.join("steps").join(&step), "").unwrap();
+        while step == stop {
+            thread::sleep(Duration::from_secs(1));
+        }
+    };
+    let store = open_with(&top, Arc::new(SystemClock));
+    let ready = store.get_ready_to_go_back_with(&to, &at).unwrap();
+    // As the server does it: it stops, and its store is closed.
+    drop(store);
+    let home = Home::open(&top.join("data")).unwrap();
+    go_back_with(ready, home, &at).unwrap();
+    fs::write(top.join("steps/Done"), "").unwrap();
+}
+
+/// A data folder with work in it, and a backup to go back to. Nothing has it open.
+fn a_folder_to_go_back_in() -> (TempDir, Snapshot) {
+    let top = TempDir::new().unwrap();
+    let store = open_with(top.path(), Arc::new(SystemClock));
+    store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let snapshot = worked(&store, top.path());
+    fs::create_dir(top.path().join("steps")).unwrap();
+    (top, snapshot)
+}
+
+fn starts_to_go_back(top: &Path, to: &Snapshot, stop: &str) -> Child {
+    Command::new(env::current_exe().unwrap())
+        .args([
+            "the_one_that_goes_back",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("GO_BACK_TOP", top)
+        .env("GO_BACK_TO", &to.dir)
+        .env("GO_BACK_STOP", stop)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn reached(top: &Path, step: &str) -> bool {
+    top.join("steps").join(step).exists()
+}
+
+/// What a start finds after a hard stop, whenever that was: one whole data folder, the one
+/// from before or the one from the backup, and words that say which. Nothing is lost for it.
+/// Says whether it is the one from the backup.
+fn a_start_finds_one_whole_folder(top: &Path) -> bool {
+    let data = top.join("data");
+    let store = open_with(top, Arc::new(SystemClock));
+    let went = store.after_going_back().unwrap();
+    let told = notices(&store);
+    let says = |what: &str| told.iter().filter(|text| text.starts_with(what)).count();
+    let from_the_backup = titles(&store) == "one";
+    if from_the_backup {
+        is_from_the_backup(&store);
+        let went = went.expect("it says that it went back");
+        assert_eq!((says(WENT_BACK), says(NOT_GONE_BACK)), (1, 0), "{told:?}");
+        assert!(!data.join(".going-back").exists());
+        // The folder from before has its name, whether it had it yet or not.
+        let name = went.kept_as.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("Nonlinear before "), "{name}");
+        assert_eq!(beside(top), [name]);
+        assert!(
+            told.join("\n")
+                .contains(&format!("is in the folder \"{name}\""))
+        );
+        holds_what_was_before(&went.kept_as);
+    } else {
+        // Everything is as it was.
+        assert_eq!(went, None);
+        assert_eq!(titles(&store), "one, two");
+        assert_eq!(open_claims(&store), 1);
+        assert_eq!(says(WENT_BACK), 0, "{told:?}");
+        // What was prepared can be taken away, and the owner is told that it is there.
+        let left = store.left_by_going_back();
+        assert_eq!(says(NOT_GONE_BACK), left.len(), "{told:?}");
+        assert!(left.len() <= 1, "{left:?}");
+        assert_eq!(beside(top).len(), left.len(), "{:?}", beside(top));
+        assert_eq!(
+            store.take_away_what_going_back_left().unwrap(),
+            [] as [PathBuf; 0]
+        );
+        assert_eq!(beside(top), [] as [&str; 0]);
+        assert_eq!(titles(&store), "one, two");
+        // And then it can go back, as if nothing had been.
+        let to = store.snapshots().unwrap().pop().unwrap();
+        let ready = store.get_ready_to_go_back(&to.dir).unwrap();
+        drop(store);
+        go_back(ready, Home::open(&data).unwrap()).unwrap();
+        let store = open_with(top, Arc::new(SystemClock));
+        assert!(store.after_going_back().unwrap().is_some());
+        is_from_the_backup(&store);
+    }
+    from_the_backup
+}
+
+#[test]
+fn stopped_hard_at_any_step_there_is_one_whole_data_folder_and_the_next_start_says_which() {
+    for step in STEPS {
+        let (top, to) = a_folder_to_go_back_in();
+        let name = format!("{step:?}");
+        let mut child = starts_to_go_back(top.path(), &to, &name);
+        let since = Instant::now();
+        while !reached(top.path(), &name) {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "{name}: it ended by itself"
+            );
+            assert!(
+                since.elapsed() < Duration::from_secs(120),
+                "{name}: too long"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        // No orderly end: nothing that it still held in memory is written.
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!reached(top.path(), "Done"));
+
+        let from_the_backup = a_start_finds_one_whole_folder(top.path());
+        let changed = matches!(step, Step::InPlace | Step::Named);
+        assert_eq!(from_the_backup, changed, "{name}");
+    }
+}
+
+/// At moments that no step names. `GO_BACK_STOPS=500` stops it that often.
+#[test]
+fn stopped_hard_at_any_moment_there_is_one_whole_data_folder_and_the_next_start_says_which() {
+    let stops: u32 = env::var("GO_BACK_STOPS")
+        .ok()
+        .and_then(|many| many.parse().ok())
+        .unwrap_or(24);
+    // How long it takes when nobody stops it.
+    let (top, to) = a_folder_to_go_back_in();
+    let since = Instant::now();
+    let mut child = starts_to_go_back(top.path(), &to, "never");
+    assert!(child.wait().unwrap().success());
+    let whole = since.elapsed();
+    assert!(reached(top.path(), "Done"));
+    assert!(a_start_finds_one_whole_folder(top.path()));
+
+    let (mut before, mut after) = (0, 0);
+    for stop in 0..stops {
+        let (top, to) = a_folder_to_go_back_in();
+        let mut child = starts_to_go_back(top.path(), &to, "never");
+        // Spread over the whole of it, and a little beyond.
+        thread::sleep(whole.mul_f64(1.1 * f64::from(stop) / f64::from(stops)));
+        let _ = child.kill();
+        child.wait().unwrap();
+        if a_start_finds_one_whole_folder(top.path()) {
+            after += 1;
+        } else {
+            before += 1;
+        }
+    }
+    // Both happen, or the stops all came at one end and showed nothing.
+    assert!(
+        before > 0 && after > 0,
+        "{before} before the change, {after} after it"
+    );
+}

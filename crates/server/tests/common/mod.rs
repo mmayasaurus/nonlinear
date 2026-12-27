@@ -146,6 +146,8 @@ impl Server {
         let lines = Lines::default();
         let mut settings = Settings {
             log: lines.log(),
+            // Never the owner's own iCloud Drive.
+            cloud: None,
             ..Settings::default()
         };
         change(&mut settings);

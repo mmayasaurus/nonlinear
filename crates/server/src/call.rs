@@ -127,6 +127,14 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
         Op::Window(WindowOp::CloseCopy) => ("close copy", Shows),
+        Op::Window(WindowOp::AskToGoBack) => ("ask to go back", Shows),
+        Op::Window(WindowOp::Backups) => ("backups", Shows),
+        Op::Window(WindowOp::LookAtFolder { .. }) => ("look at folder", Shows),
+        Op::Window(WindowOp::ShowBackups) => ("show backups", Shows),
+        // What it takes away is beside the data folder, and a notice closes with it.
+        Op::Window(WindowOp::TakeAwayLeftover) => ("take away leftover", Sets),
+        Op::Window(WindowOp::BeforeGoingBack { .. }) => ("before going back", Shows),
+        Op::Window(WindowOp::GoBack { .. }) => ("go back", Sets),
     }
 }
 

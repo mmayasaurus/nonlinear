@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old,
 };
+use crate::backup_known::SECOND_COPIED;
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_notices::{
     self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, raise,
@@ -29,6 +30,8 @@ use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 /// can't be reached. A first copy to a slow disk does take hours.
 const LATE: Ms = 3 * 60 * 60_000;
 
+const ALREADY_RUNNING: &str = "A backup is already running. Wait until it's done, then try again.";
+
 /// What the backups of this program are doing.
 #[derive(Default)]
 pub(crate) struct Running {
@@ -41,9 +44,17 @@ pub(crate) struct Running {
     second: Mutex<BTreeMap<PathBuf, Option<Ms>>>,
     /// How many snapshots there have been.
     made: AtomicU64,
+    /// Why the last backup of this run didn't work, in its own words. Nothing if it did, or
+    /// if none was tried yet.
+    failed: Mutex<Option<String>>,
 }
 
 impl Running {
+    /// Whether a backup has the first backup folder now.
+    pub(crate) fn is_busy(&self) -> bool {
+        matches!(self.first.try_lock(), Err(TryLockError::WouldBlock))
+    }
+
     /// The place of the one second copy that may run in this folder at a time.
     /// Nothing if another one has it.
     fn begin(&self, folder: &Path, now: Ms) -> Option<Place<'_>> {
@@ -142,9 +153,20 @@ impl Store {
         self.dir().join(BACKUPS)
     }
 
+    /// Why the last backup since this start didn't work, in its own words, which name the
+    /// real cause. Nothing if it worked, or if none was tried yet.
+    pub fn why_the_last_backup_failed(&self) -> Option<String> {
+        lock(&self.running.failed).clone()
+    }
+
     fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
         let now = self.now();
-        let (made, number) = self.first_step(now, written)?;
+        let first = self.first_step(now, written);
+        // One that was refused because another one runs says nothing about that one.
+        if !matches!(&first, Err(CoreError::Invalid(why)) if why == ALREADY_RUNNING) {
+            *lock(&self.running.failed) = first.as_ref().err().map(ToString::to_string);
+        }
+        let (made, number) = first?;
         self.second_step(&made, number, now, written)?;
         Ok(made.snapshot)
     }
@@ -157,9 +179,7 @@ impl Store {
     /// for this lock, so it can't take for ever.
     fn first_step(&self, now: Ms, written: &dyn Fn(&Path)) -> Result<(Made, u64), CoreError> {
         let Some(_only_one) = hold(&self.running.first) else {
-            return Err(CoreError::Invalid(
-                "A backup is already running. Wait until it's done, then try again.".into(),
-            ));
+            return Err(CoreError::Invalid(ALREADY_RUNNING.into()));
         };
         let made = match self.first_copy(now, written) {
             Ok(made) => made,
@@ -208,6 +228,9 @@ impl Store {
         if matches!(second, Second::Failed(_)) && !self.may_go_on() {
             return Ok(());
         }
+        if let Second::Copied(made) = &second {
+            self.note_second_copy(made.snapshot.at);
+        }
         if let Some(place) = &place {
             // Before it is told, or another backup could say that it's late after
             // this one has said how it went.
@@ -216,6 +239,21 @@ impl Store {
         // And its place only goes back after that, so that no later copy in this
         // folder is told of first.
         self.tell(first, number, now, Some(&choice), second)
+    }
+
+    /// Notes when the newest second copy was made, for when its disk is away and nobody can
+    /// look. It is a reading, like a sign of life: nobody decided it, there is nothing to
+    /// undo, and an entry for each hour would bury the history. If it can't be saved, the
+    /// next copy notes its own time.
+    fn note_second_copy(&self, at: Ms) {
+        let _ = self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![SECOND_COPIED, at.to_string()],
+            )?;
+            Ok(())
+        });
     }
 
     /// Refuses once the data folder isn't the one that was opened any more. What

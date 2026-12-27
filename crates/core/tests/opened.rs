@@ -297,3 +297,36 @@ fn a_copy_that_was_left_is_found_by_the_data_folder_it_is_from() {
     let new = open_in(top.path(), "one");
     assert_eq!(new.opened_backups(), [folder]);
 }
+
+/// While it is made it has another name, and the note is the first thing in it.
+#[test]
+fn a_copy_that_was_cut_off_while_it_was_made_goes_too() {
+    let p = place();
+    let snapshot = backed_up(&p);
+    let opened = p.store.open_backup(&snapshot.dir).unwrap();
+    let above = p.data.parent().unwrap();
+    let cut_off = above.join(".restoring-0123abcd");
+    fs::rename(&opened.folder, &cut_off).unwrap();
+    // Half of what belongs in it.
+    fs::remove_dir_all(cut_off.join("files")).unwrap();
+    let database = fs::read(cut_off.join("nonlinear.db")).unwrap();
+    fs::write(
+        cut_off.join("nonlinear.db"),
+        &database[..database.len() / 2],
+    )
+    .unwrap();
+    assert_eq!(p.store.opened_backups(), [cut_off.clone()]);
+    assert_eq!(close_backup(&cut_off).unwrap(), None);
+    assert!(!cut_off.exists());
+
+    // A folder with such a name and no note is somebody's, such as the data folder from
+    // before in the moment after Nonlinear went back to a backup.
+    fs::create_dir(&cut_off).unwrap();
+    fs::write(cut_off.join("nonlinear.db"), "somebody's").unwrap();
+    assert_eq!(p.store.opened_backups(), [] as [PathBuf; 0]);
+    assert!(close_backup(&cut_off).is_err());
+    assert_eq!(
+        fs::read(cut_off.join("nonlinear.db")).unwrap(),
+        b"somebody's"
+    );
+}

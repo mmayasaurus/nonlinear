@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use axum::http::{StatusCode, Uri};
 use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key};
-use nonlinear_wire::{CopyKind, KeptCopies, WindowOp, is_readable_line};
+use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
 
 use crate::auth::Address;
+use crate::backups;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
@@ -194,6 +195,57 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::AskToGoBack => {
+            only_in_a_copy(&app)?;
+            let CopyKind::Backup { of } = window.copy else {
+                return Err(not_a_copy());
+            };
+            let turn = app.busy.with("ask to go back")?;
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.new_window(&format!("{GO_BACK_PAGE}{of}"))
+                    .map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::Backups => at_the_store(app, |app| value_of(backups::view(app))).await,
+        WindowOp::LookAtFolder { folder } => {
+            at_the_store(app, move |app| value_of(Ok(backups::look_at(app, &folder)))).await
+        }
+        WindowOp::ShowBackups => {
+            let turn = app.busy.with("show backups")?;
+            let folder = |app: &App| Ok(app.store.dir().join("backups"));
+            ask(&app, window, turn, folder, |desk, folder| {
+                desk.show_in_finder(&folder).map(|()| Value::Null)
+            })
+            .await
+        }
+        WindowOp::TakeAwayLeftover => {
+            at_the_store(app, |app| {
+                let stay = app.store.take_away_what_going_back_left()?;
+                app.live.name(Part::Backups);
+                Ok(json!(stay.len()))
+            })
+            .await
+        }
+        WindowOp::BeforeGoingBack { backup } => {
+            at_the_store(app, move |app| {
+                value_of(backups::before_going_back(app, &backup))
+            })
+            .await
+        }
+        WindowOp::GoBack { backup } => {
+            // A large backup takes a while to copy.
+            takes_its_time(link);
+            let turn = app.busy.with("go back")?;
+            let desk = Arc::clone(&window.desk);
+            let gone = task::spawn_blocking(move || {
+                let gone = backups::go_back(&app, &desk, &backup);
+                drop(turn);
+                gone
+            });
+            gone.await.map_err(|_| Refusal::crashed())??;
+            Ok(Value::Null)
+        }
         WindowOp::CloseCopy => {
             only_in_a_copy(&app)?;
             let (desk, port) = (Arc::clone(&window.desk), app.here.port);
@@ -210,10 +262,18 @@ fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
     if app.is_only_looked_at() {
         return Ok(());
     }
-    Err(Refusal::invalid(
+    Err(not_a_copy())
+}
+
+fn not_a_copy() -> Refusal {
+    Refusal::invalid(
         "Only the window of a backup that was opened to look into can do that, and this isn't \
          one. Nothing was done.",
-    ))
+    )
+}
+
+fn value_of<T: serde::Serialize>(result: Result<T, Refusal>) -> Result<Value, Refusal> {
+    Ok(serde_json::to_value(result?).map_err(CoreError::from)?)
 }
 
 /// Does something with the store, as one of the calls that are worked on.

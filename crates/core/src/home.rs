@@ -215,6 +215,15 @@ impl Home {
         (!log).then_some(Moved::Log)
     }
 
+    /// Whether the folder at a path is this one: the lock that is held is the file there.
+    /// Unlike `moved`, this says nothing about a database, so it also holds once that is
+    /// closed.
+    pub(crate) fn is_the_folder_at(&self, dir: &Path) -> bool {
+        let mine = self.lock.metadata().ok().map(|mine| number(&mine));
+        let there = fs::symlink_metadata(dir.join(LOCK)).ok();
+        mine.is_some() && mine == there.map(|there| number(&there))
+    }
+
     /// Whether the database that was opened is still where it was, whatever has
     /// become of the log.
     pub(crate) fn has_its_database(&self) -> bool {

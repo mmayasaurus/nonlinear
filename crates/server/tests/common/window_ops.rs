@@ -54,6 +54,19 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::KeptInCopies,
         WindowOp::CloseCopy,
+        WindowOp::AskToGoBack,
+        WindowOp::Backups,
+        WindowOp::LookAtFolder {
+            folder: format!("/{word}").into(),
+        },
+        WindowOp::ShowBackups,
+        WindowOp::TakeAwayLeftover,
+        WindowOp::BeforeGoingBack {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::GoBack {
+            backup: format!("/{word}").into(),
+        },
     ]
 }
 
@@ -83,5 +96,12 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::LookInside { .. } => 15,
         WindowOp::KeptInCopies => 16,
         WindowOp::CloseCopy => 17,
+        WindowOp::AskToGoBack => 18,
+        WindowOp::Backups => 19,
+        WindowOp::LookAtFolder { .. } => 20,
+        WindowOp::ShowBackups => 21,
+        WindowOp::TakeAwayLeftover => 22,
+        WindowOp::BeforeGoingBack { .. } => 23,
+        WindowOp::GoBack { .. } => 24,
     }
 }

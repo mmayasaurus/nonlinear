@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{Clock, CoreError, Remains, SystemClock, what_remains};
+use nonlinear_core::{Clock, CoreError, GoingBack, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
@@ -669,6 +669,62 @@ impl Nonlinear {
         self.copy_is_gone(&label);
     }
 
+    /// Goes back to a backup, for which everything is ready: stops the server of this start,
+    /// puts the copy in the place of the data folder, and starts again, whatever came of
+    /// that. Never on the main thread.
+    fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack) {
+        let running = self.life().take_to_start_again(number);
+        let Some(running) = running else {
+            // Another start counts by now, and this one's folder isn't ours to change.
+            ready.give_up();
+            return;
+        };
+        let stopped = running.stop();
+        let went = self.change_places(ready, stopped);
+        // The windows of the server that has stopped show what is no longer so.
+        self.on_main(move |me| me.close_the_windows_of(number));
+        self.start(true, false);
+        if let Err(why) = went {
+            self.log
+                .line("didn't go back to the backup, and started again as it was");
+            self.say("Nonlinear didn’t go back to the backup", why);
+        }
+    }
+
+    /// Puts the copy that is ready in the place of the data folder, once nothing of the
+    /// server holds that any more. In words for the owner, if nothing came of it.
+    fn change_places(&self, ready: GoingBack, stopped: bool) -> Result<(), String> {
+        const UNCHANGED: &str = "Nothing was changed, and Nonlinear has started again as it was.";
+        let held = stopped.then(|| self.hold.take(TO_LET_GO)).flatten();
+        let (Some(held), Ok(given)) = (held, &self.given) else {
+            ready.give_up();
+            return Err(format!(
+                "Nonlinear didn’t stop in time, so it couldn’t go back to the backup. \
+                 {UNCHANGED} Try again."
+            ));
+        };
+        let went = match given.data.open() {
+            Ok(home) => nonlinear_core::go_back(ready, home).map_err(|why| why.to_string()),
+            Err(why) => {
+                ready.give_up();
+                Err(format!("{why}\n\n{UNCHANGED}"))
+            }
+        };
+        // Only now may the next start have the folder.
+        drop(held);
+        went.map(drop)
+    }
+
+    /// Closes the windows that show the page of a server that has stopped for good.
+    fn close_the_windows_of(&self, number: u64) {
+        let first = format!("{PAGE}{number}");
+        for (label, window) in self.app.webview_windows() {
+            if label == first || label.starts_with(MORE) {
+                let _ = window.destroy();
+            }
+        }
+    }
+
     /// The window with this label is gone. If it was one on a copy, that copy goes too.
     fn copy_is_gone(&self, label: &str) {
         let gone = self.copies().remove(label);
@@ -1009,6 +1065,21 @@ impl Front for Windows {
 
     fn close_copy(&self, port: u16) {
         Nonlinear::of(&self.app).on_main(move |me| me.close_the_copy(port));
+    }
+
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        let (me, number) = (Nonlinear::of(&self.app), self.number);
+        // The disk may take long, and the server that asked is the one that stops.
+        let begun = thread::Builder::new()
+            .name("go-back".into())
+            .spawn(move || me.go_back_to(number, ready));
+        // Whatever was prepared went with the thread that never began, and the next start
+        // says that it is there.
+        begun.map(drop).map_err(|error| {
+            format!(
+                "Nonlinear couldn't begin to go back, and nothing was changed. Details: {error}"
+            )
+        })
     }
 }
 

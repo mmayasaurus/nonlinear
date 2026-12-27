@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
 use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::{self, Path};
+use std::path::{self, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -40,8 +40,8 @@ pub fn restore_into(snapshot: &Path, new_home: &Path) -> Result<Restored, CoreEr
     restore(snapshot, new_home, &real_data_folder()?, &|_| (), None)
 }
 
-/// One more file for the new folder, which says what it was made for. It is in there before
-/// the folder has its name, so no folder with that name is ever without it.
+/// One more file for the new folder, which says what it was made for. It is the first thing
+/// in there, so no folder that this fills is ever without it, whenever it is cut off.
 pub(crate) struct Extra<'a> {
     pub name: &'a str,
     pub bytes: &'a [u8],
@@ -98,12 +98,18 @@ pub(crate) fn restore(
         .create(above)
         .map_err(failed)?;
     // Without the target's name, which may be as long as a name can be.
-    let build = above.join(format!(".restoring-{}", random_ending()?));
+    let build = above.join(format!("{BUILD}{}", random_ending()?));
     DirBuilder::new()
         .mode(0o700)
         .create(&build)
         .map_err(failed)?;
     let fill = || {
+        // First, so that a folder that is cut off here says what it was for.
+        if let Some(extra) = extra {
+            let mut file = new_file(&build.join(extra.name)).map_err(failed)?;
+            file.write_all(extra.bytes).map_err(failed)?;
+            file.sync_all().map_err(failed)?;
+        }
         let new = build.join(DATABASE);
         new_file(&new).map_err(failed)?;
         copy_file(&db, &new, above)?;
@@ -116,11 +122,6 @@ pub(crate) fn restore(
             )));
         }
         let missing = copy_files(&files, top, &build)?;
-        if let Some(extra) = extra {
-            let mut file = new_file(&build.join(extra.name)).map_err(failed)?;
-            file.write_all(extra.bytes).map_err(failed)?;
-            file.sync_all().map_err(failed)?;
-        }
         sync_folder(&build).map_err(failed)?;
         // Takes the place of an empty folder, and fails if it isn't empty.
         fs::rename(&build, &target).map_err(failed)?;
@@ -138,6 +139,65 @@ pub(crate) fn restore(
         let _ = sync_folder(above);
     }
     restored
+}
+
+/// How the name of a folder begins that a backup is being copied into. It is beside the
+/// place that the copy is for, and the Finder doesn't show it.
+pub(crate) const BUILD: &str = ".restoring-";
+
+/// Makes all of a data folder out of a snapshot, in a new folder beside the data folder that
+/// it is for, and leaves it there under the name that such a folder has until it counts.
+/// Gives back where it is. `first` is in it before anything else, so that no such folder is
+/// ever without it. Either all of it is made, or nothing.
+pub(crate) fn build_beside(
+    snapshot: &Path,
+    data: &Path,
+    ending: &str,
+    first: &Extra,
+) -> Result<(PathBuf, Restored), CoreError> {
+    let (Some(top), Some(above)) = (snapshot.parent(), data.parent()) else {
+        return Err(CoreError::Invalid(
+            "The whole disk can't be a backup or Nonlinear's data folder. Nothing was changed."
+                .into(),
+        ));
+    };
+    let db = snapshot.join(DATABASE);
+    let copy = checked(&db, snapshot)?;
+    let files = copy.files().map_err(|_| damaged(snapshot))?;
+    let failed = |error| write_failed(above, error);
+    let build = above.join(format!("{BUILD}{ending}"));
+    // Fails if something has that name.
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&build)
+        .map_err(failed)?;
+    let fill = || {
+        let mut file = new_file(&build.join(first.name)).map_err(failed)?;
+        file.write_all(first.bytes).map_err(failed)?;
+        file.sync_all().map_err(failed)?;
+        let new = build.join(DATABASE);
+        new_file(&new).map_err(failed)?;
+        copy_file(&db, &new, above)?;
+        if Checked::open(&new).is_none_or(|new| new.version != copy.version) {
+            return Err(CoreError::Internal(about_path(
+                "The copy of the backup didn't pass its check, so nothing was changed. The backup \
+                 itself is fine. Check that the disk with the folder below works, then try again.",
+                above,
+            )));
+        }
+        let missing = copy_files(&files, top, &build)?;
+        sync_folder(&build).map_err(failed)?;
+        sync_folder(above).map_err(failed)?;
+        Ok(Restored { missing })
+    };
+    match fill() {
+        Ok(restored) => Ok((build, restored)),
+        Err(why) => {
+            let _ = fs::remove_file(build.join(first.name));
+            take_apart(&build, &files);
+            Err(why)
+        }
+    }
 }
 
 /// Refuses a place that has anything in it, one among the backups, and one that

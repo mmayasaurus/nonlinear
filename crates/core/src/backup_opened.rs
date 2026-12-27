@@ -17,7 +17,7 @@ use crate::error::about_path;
 use crate::files::remove_unfinished;
 use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same, real_data_folder};
 use crate::remains::FOR_OTHERS;
-use crate::restore::{Extra, restore};
+use crate::restore::{BUILD, Extra, restore};
 use crate::{CoreError, Ms, Store};
 
 /// How the name of such a folder begins. Eight letters and digits follow.
@@ -123,7 +123,11 @@ impl Store {
 /// folder with such a name, and with the note in it. No link is followed.
 fn note_in(folder: &Path) -> Option<Note> {
     let name = folder.file_name()?.to_str()?;
-    let ending = name.strip_prefix(OPENED)?;
+    // Or the name that it had while it was made, if that was cut off. Only such a copy has
+    // this note in it: a data folder never does.
+    let ending = name
+        .strip_prefix(OPENED)
+        .or_else(|| name.strip_prefix(BUILD))?;
     let is_ours = ending.len() == 8 && ending.bytes().all(|b| b.is_ascii_hexdigit());
     if !is_ours || !is_real_folder(folder) {
         return None;
@@ -138,11 +142,11 @@ fn note_in(folder: &Path) -> Option<Note> {
     serde_json::from_slice(&text).ok()
 }
 
-fn is_real_folder(path: &Path) -> bool {
+pub(crate) fn is_real_folder(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
 }
 
-fn is_plain_file(path: &Path) -> bool {
+pub(crate) fn is_plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|found| found.is_file())
 }
 
@@ -207,7 +211,7 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
 
 /// Takes away the attached files of a copy: only files that are named as Nonlinear names
 /// them, in folders that are named so, and then only folders that are empty.
-fn take_kept_files(folder: &Path) {
+pub(crate) fn take_kept_files(folder: &Path) {
     let files = folder.join("files");
     if !is_real_folder(&files) {
         return;
@@ -242,7 +246,7 @@ fn take_kept_files(folder: &Path) {
 }
 
 /// Takes a folder away if nothing is in it but what the Mac itself puts into folders.
-fn take_if_only_the_macs(folder: &Path) {
+pub(crate) fn take_if_only_the_macs(folder: &Path) {
     if !is_real_folder(folder) {
         return;
     }
@@ -265,7 +269,7 @@ fn take_if_only_the_macs(folder: &Path) {
 
 /// Takes one plain file away. A link, a folder or anything else with that name stays, and
 /// so does what can't be removed: nothing can be done about that but to leave it.
-fn take_file(path: &Path) {
+pub(crate) fn take_file(path: &Path) {
     if is_plain_file(path) {
         let _ = fs::remove_file(path);
     }

@@ -1,0 +1,449 @@
+//! What the window is told about the backups, and going back to one: only the owner's window
+//! can, nothing is changed until all is ready, and the next start has the backup and says so.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use common::open::{Open, Sender, open, until};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Home, Snapshot, go_back};
+use nonlinear_server::{Answers, AskedOfMac, StandIn};
+use nonlinear_wire::CopyKind;
+use serde_json::{Value, json};
+
+const WENT_BACK: &str = "Nonlinear went back to a backup.";
+
+/// An issue that an agent has, a backup of that, and more work after it.
+fn worked(s: &Open) -> Snapshot {
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"in a file");
+    let claimed = s.call(&s.crew_key(), &json!({ "claim": { "id": id } }));
+    assert_eq!(claimed.status, 200, "{}", claimed.all());
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    s.issue("two");
+    s.store
+        .comment(&owner_ctx(), &id, "Said after it.")
+        .unwrap();
+    s.clock.advance(61_000);
+    snapshot
+}
+
+fn backups(s: &Open) -> Value {
+    s.asks(&json!("backups")).ok()
+}
+
+/// The names beside the data folder.
+fn beside(s: &Open) -> Vec<String> {
+    let above = s.store.dir().parent().unwrap();
+    let mut names: Vec<String> = fs::read_dir(above)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != "data")
+        .collect();
+    names.sort();
+    names
+}
+
+fn titles(s: &Open) -> Vec<String> {
+    let rows = s.asks(&json!({ "rows": { "these": ["TST-1", "TST-2"] } }));
+    let rows = rows.ok();
+    let rows = rows["rows"].as_array().unwrap();
+    rows.iter()
+        .map(|row| row["title"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_window_is_told_what_is_known_about_the_backups() {
+    let s = open();
+    let snapshot = worked(&s);
+    let known = backups(&s);
+    let all = known["snapshots"].as_array().unwrap();
+    assert!(all.len() >= 2, "{known}");
+    // The newest first.
+    let times: Vec<i64> = all.iter().map(|one| one["at"].as_i64().unwrap()).collect();
+    assert!(times.windows(2).all(|two| two[0] >= two[1]), "{times:?}");
+    assert!(all.iter().any(|one| one["dir"] == json!(snapshot.dir)));
+    // With the attached file, which no single backup counts.
+    let databases: u64 = all.iter().map(|one| one["bytes"].as_u64().unwrap()).sum();
+    assert_eq!(known["bytes"].as_u64().unwrap(), databases + 9);
+    assert_eq!(known["failed"], Value::Null);
+    assert_eq!(known["second"], Value::Null);
+    assert_eq!(known["cloud"], json!("unknown"));
+    assert_eq!(known["leftover"], Value::Null);
+    assert_eq!(known["is_running"], json!(false));
+    assert_eq!(known["is_looked_into"], json!(false));
+
+    let look = json!({ "look_inside": { "backup": snapshot.dir } });
+    assert_eq!(s.asks(&look).ok(), Value::Null);
+    assert_eq!(backups(&s)["is_looked_into"], json!(true));
+    // In the Finder, the folder with all of them.
+    assert_eq!(s.asks(&json!("show_backups")).ok(), Value::Null);
+    let path = s.store.dir().join("backups");
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path })
+    );
+}
+
+#[test]
+fn a_backup_that_failed_names_the_real_cause() {
+    let s = open();
+    worked(&s);
+    // The folder for the backups is no folder any more.
+    let folder = s.store.dir().join("backups");
+    fs::rename(&folder, s.store.dir().join("aside")).unwrap();
+    fs::write(&folder, "in the way").unwrap();
+    s.clock.advance(61_000);
+    // As the backup of every hour finds it.
+    s.store.back_up().unwrap_err();
+    let known = backups(&s);
+    let why = known["failed"].as_str().expect("words");
+    assert!(why.contains("\"backups\""), "{why}");
+    assert!(why.contains("isn't a folder"), "{why}");
+    assert_eq!(known["snapshots"], json!([]));
+
+    // Once one works, nothing is said any more.
+    fs::remove_file(&folder).unwrap();
+    fs::rename(s.store.dir().join("aside"), &folder).unwrap();
+    s.clock.advance(61_000);
+    let made = s.window(&json!({ "owner": "back_up_now" }));
+    assert_eq!(made.status, 200, "{}", made.all());
+    assert_eq!(backups(&s)["failed"], Value::Null);
+}
+
+#[test]
+fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let top = dir.path().canonicalize().unwrap();
+    let cloud = top.join("Library/Mobile Documents/com~apple~CloudDocs");
+    let desk = Arc::new(StandIn::default());
+    let known = cloud.clone();
+    let s = Open::at(
+        dir,
+        "data",
+        CopyKind::Test,
+        desk.clone(),
+        desk,
+        move |settings| {
+            settings.cloud = Some(known);
+        },
+    );
+    assert_eq!(backups(&s)["cloud"], json!("off"));
+    fs::create_dir_all(cloud.join("Nonlinear")).unwrap();
+    assert_eq!(backups(&s)["cloud"], json!({ "on": cloud }));
+
+    // Before it is chosen: what kind of place it is, and whether it is on the same disk.
+    let look_at = |folder: &Path| {
+        s.asks(&json!({ "look_at_folder": { "folder": folder } }))
+            .ok()
+    };
+    let second = top.join("second");
+    fs::create_dir(&second).unwrap();
+    let looked = look_at(&second);
+    assert_eq!(looked["kind"], json!("folder"));
+    assert_eq!(looked["name"], json!("second"));
+    assert_eq!(looked["state"], json!("same_disk"));
+    assert_eq!(looked["last_copy"], Value::Null);
+    let in_the_cloud = look_at(&cloud.join("Nonlinear"));
+    assert_eq!(in_the_cloud["kind"], json!("cloud"));
+    assert_eq!(in_the_cloud["name"], json!("iCloud Drive"));
+    assert_eq!(look_at(&top.join("nothing there"))["state"], json!("away"));
+    let disk = look_at(Path::new("/Volumes/A disk that isn't there/backups"));
+    assert_eq!(disk["kind"], json!("disk"));
+    assert_eq!(disk["name"], json!("A disk that isn't there"));
+    assert_eq!(disk["state"], json!("away"));
+
+    // Chosen: nothing is copied there yet.
+    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+    assert_eq!(s.window(&choose).status, 200);
+    let chosen = backups(&s)["second"].clone();
+    assert_eq!(chosen["folder"], json!(second));
+    assert_eq!(chosen["state"], json!("same_disk"));
+    assert_eq!(chosen["last_copy"], Value::Null);
+    assert_eq!(chosen["why"], Value::Null);
+    s.clock.advance(61_000);
+    let made = s.store.back_up().unwrap();
+    assert_eq!(backups(&s)["second"]["last_copy"], json!(made.at));
+
+    // Its disk is taken out. When the newest copy there was made is still known.
+    fs::rename(&second, top.join("taken out")).unwrap();
+    let away = backups(&s)["second"].clone();
+    assert_eq!(away["state"], json!("away"));
+    assert_eq!(away["last_copy"], json!(made.at));
+    assert_eq!(away["name"], json!("second"));
+    // The next backup finds that out, and the words of that come along.
+    s.clock.advance(61_000);
+    s.store.back_up().unwrap();
+    let away = backups(&s)["second"].clone();
+    assert_eq!(away["state"], json!("away"));
+    assert_eq!(away["last_copy"], json!(made.at));
+    let why = away["why"].as_str().expect("words");
+    assert!(
+        why.starts_with("The second backup folder can't be reached."),
+        "{why}"
+    );
+    // And back.
+    fs::rename(top.join("taken out"), &second).unwrap();
+    assert_eq!(backups(&s)["second"]["state"], json!("failed"));
+    s.clock.advance(61_000);
+    let made = s.store.back_up().unwrap();
+    let back = backups(&s)["second"].clone();
+    assert_eq!(back["state"], json!("same_disk"));
+    assert_eq!(back["last_copy"], json!(made.at));
+    assert_eq!(back["why"], Value::Null);
+}
+
+#[test]
+fn before_going_back_the_window_is_told_what_the_backup_doesnt_have() {
+    let s = open();
+    let snapshot = worked(&s);
+    let before = json!({ "before_going_back": { "backup": snapshot.dir } });
+    let told = s.asks(&before).ok();
+    assert_eq!(told["to"], json!(snapshot.at));
+    let counted = json!({ "counted": { "issues": 1, "comments": 1, "others": 0 } });
+    assert_eq!(told["since"], counted);
+    assert_eq!(told["working"], json!(1));
+    let kept_as = told["kept_as"].as_str().unwrap();
+    assert!(kept_as.starts_with("Nonlinear before "), "{kept_as}");
+    // Asking changes nothing.
+    assert_eq!(beside(&s), [] as [&str; 0]);
+
+    // A backup whose history can't be read: not known, which isn't nothing.
+    let newest = s.store.back_up().unwrap();
+    fs::write(newest.dir.join("nonlinear.db"), "not a database").unwrap();
+    let unknown = json!({ "before_going_back": { "backup": newest.dir } });
+    assert_eq!(s.asks(&unknown).ok()["since"], json!("unknown"));
+    // And what is no backup of this folder at all.
+    let nothing = json!({ "before_going_back": { "backup": s.store.dir() } });
+    s.asks(&nothing).refused(404);
+}
+
+#[test]
+fn going_back_stops_the_server_and_the_next_start_has_the_backup_and_says_so() {
+    let mut s = open();
+    let snapshot = worked(&s);
+    assert_eq!(titles(&s), ["one", "two"]);
+    let old_key = s.crew_key();
+
+    let gone = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
+    assert_eq!(gone.ok(), Value::Null);
+    let asked = s.desk.asked().pop().unwrap();
+    let AskedOfMac::GoBack { to, kept_as } = asked else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(to, snapshot.at);
+    // Until the Mac does it, everything is as it was, and what is ready waits beside it.
+    assert_eq!(titles(&s), ["one", "two"]);
+    let waiting = beside(&s);
+    assert_eq!(waiting.len(), 1);
+    assert!(waiting[0].starts_with(".restoring-"), "{waiting:?}");
+    assert_eq!(
+        s.store.snapshots().unwrap().len(),
+        3,
+        "one more, of how it is now"
+    );
+
+    // What the app does then: it stops the server, changes the folders, and starts again.
+    let ready = s.desk.ready_to_go_back().expect("it is ready");
+    s.stop();
+    let dir = s.leave();
+    let data = dir.path().join("data");
+    let went = go_back(ready, Home::open(&data).unwrap()).unwrap();
+    assert_eq!(
+        went.kept_as.file_name().unwrap().to_str(),
+        Some(kept_as.as_str())
+    );
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ());
+
+    assert_eq!(titles(&s), ["one"]);
+    assert_eq!(beside(&s), [kept_as.as_str()]);
+    assert!(!data.join(".going-back").exists());
+    let told = s.store.open_asks().unwrap();
+    let told: Vec<&str> = told.iter().map(|ask| ask.question.as_str()).collect();
+    let about: Vec<&&str> = told
+        .iter()
+        .filter(|text| text.starts_with(WENT_BACK))
+        .collect();
+    assert_eq!(about.len(), 1, "{told:?}");
+    assert!(
+        about[0].contains(&format!("is in the folder \"{kept_as}\"")),
+        "{}",
+        about[0]
+    );
+    let lines = s.lines.all().join("\n");
+    assert!(
+        lines.contains("Nonlinear went back to a backup before this start"),
+        "{lines}"
+    );
+    assert!(
+        !lines.contains(&kept_as),
+        "no name of a folder in the log: {lines}"
+    );
+    // The claim of the agent that had the issue is ended, and it is told why. Its key is the
+    // one from the backup's time, and works.
+    let claims = "SELECT count(*) FROM claims WHERE ended_at IS NULL";
+    assert_eq!(common::one::<i64>(&s.store, claims), 0);
+    let why = "SELECT reason FROM handoffs";
+    let why = common::one::<String>(&s.store, why);
+    assert!(
+        why.starts_with("Nonlinear went back to a backup from "),
+        "{why}"
+    );
+    // A folder that comes from a backup has no keys in it, so every agent has a new one.
+    // `non` reads it from keys.json at each call.
+    let mine = s.call(&s.crew_key(), &json!("mine"));
+    assert_eq!(mine.status, 200, "{}", mine.all());
+    assert_eq!(mine.ok(), json!([]));
+    assert_eq!(s.call(&old_key, &json!("mine")).status, 401);
+    // The folder from before has everything that was there, the backups too.
+    assert!(went.kept_as.join("nonlinear.db").exists());
+    assert!(
+        went.kept_as
+            .join("backups")
+            .join(snapshot.dir.file_name().unwrap())
+            .exists()
+    );
+}
+
+#[test]
+fn going_back_that_is_refused_changes_nothing() {
+    let s = open();
+    let snapshot = worked(&s);
+    // No backup of this folder.
+    for backup in [
+        s.store.dir(),
+        Path::new("/"),
+        &snapshot.dir.join("nonlinear.db"),
+    ] {
+        let why = s
+            .asks(&json!({ "go_back": { "backup": backup } }))
+            .refused(404);
+        assert!(why.contains("nothing was changed"), "{why}");
+    }
+    assert_eq!(s.desk.asked(), []);
+    // The Mac can't.
+    s.desk.prepare(Answers {
+        fails: Some("The app is quitting.".into()),
+        ..Answers::default()
+    });
+    let why = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
+    assert_eq!(why.refused(502), "The app is quitting.");
+    // What was prepared is taken away again.
+    assert_eq!(beside(&s), [] as [&str; 0]);
+    assert_eq!(titles(&s), ["one", "two"]);
+    assert_eq!(backups(&s)["leftover"], Value::Null);
+}
+
+#[test]
+fn what_going_back_left_when_it_was_cut_off_is_shown_and_can_be_taken_away() {
+    let s = open();
+    let snapshot = worked(&s);
+    // As a hard stop leaves it, after everything was ready and before the change.
+    let ready = s.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    drop(ready);
+    let left = backups(&s)["leftover"].clone();
+    assert!(left["bytes"].as_u64().unwrap() > snapshot.bytes, "{left}");
+    assert!(left["at"].as_i64().unwrap() > snapshot.at, "{left}");
+    assert_eq!(beside(&s).len(), 1);
+
+    assert_eq!(s.asks(&json!("take_away_leftover")).ok(), json!(0));
+    assert_eq!(beside(&s), [] as [&str; 0]);
+    assert_eq!(backups(&s)["leftover"], Value::Null);
+    assert_eq!(titles(&s), ["one", "two"]);
+
+    // A start after such a stop says that nothing came of it.
+    let ready = s.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    drop(ready);
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(
+        s.leave(),
+        "data",
+        CopyKind::Test,
+        desk.clone(),
+        desk,
+        |_| (),
+    );
+    let told = s.store.open_asks().unwrap();
+    let stopped = "Nonlinear was stopped while it got ready to go back to a backup.";
+    assert_eq!(
+        told.iter()
+            .filter(|ask| ask.question.starts_with(stopped))
+            .count(),
+        1
+    );
+    assert_eq!(titles(&s), ["one", "two"]);
+    assert!(backups(&s)["leftover"].is_object());
+}
+
+#[test]
+fn the_window_of_a_backup_asks_the_nonlinear_of_every_day_to_go_back() {
+    let s = open();
+    let snapshot = worked(&s);
+    let look = json!({ "look_inside": { "backup": snapshot.dir } });
+    assert_eq!(s.asks(&look).ok(), Value::Null);
+    let copy = s.desk.windows_of_copies().pop().unwrap();
+    let page = Sender::page_of(&copy);
+
+    assert_eq!(page.asks(&json!("ask_to_go_back")).ok(), Value::Null);
+    let address = format!("/preferences/backups?go_back={}", snapshot.at);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::NewWindow { address })
+    );
+    // It can't go back itself, and it can take nothing away.
+    for op in [
+        json!({ "go_back": { "backup": snapshot.dir } }),
+        json!("take_away_leftover"),
+    ] {
+        let why = page.asks(&op).refused(403);
+        assert!(
+            why.starts_with("This is a backup that was opened to look into"),
+            "{why}"
+        );
+    }
+    assert_eq!(beside(&s).len(), 1, "only the copy that is looked into");
+    // And only the window of a backup asks like that.
+    s.asks(&json!("ask_to_go_back")).refused(400);
+    until("nothing", || true);
+}
+
+#[test]
+fn no_agent_and_no_other_key_looks_into_a_backup_or_goes_back() {
+    let s = open();
+    let snapshot = worked(&s);
+    let ops = [
+        json!({ "look_inside": { "backup": snapshot.dir } }),
+        json!("backups"),
+        json!({ "look_at_folder": { "folder": "/" } }),
+        json!("show_backups"),
+        json!("take_away_leftover"),
+        json!({ "before_going_back": { "backup": snapshot.dir } }),
+        json!({ "go_back": { "backup": snapshot.dir } }),
+        json!({ "pick_folder": { "why": "Where the second copy goes" } }),
+    ];
+    for key in [s.crew_key(), s.owner_key(), s.reader_key()] {
+        for op in &ops {
+            let why = s.call(&key, &json!({ "window": op })).refused(403);
+            assert!(
+                why.starts_with("Only Nonlinear's own window can do that."),
+                "{op}: {why}"
+            );
+        }
+    }
+    // Choosing the folder is the owner's too.
+    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": "/tmp" } } });
+    for key in [s.crew_key(), s.reader_key()] {
+        s.call(&key, &choose).refused(403);
+    }
+    assert_eq!(s.desk.asked(), []);
+    assert_eq!(beside(&s), [] as [&str; 0]);
+    assert_eq!(titles(&s), ["one", "two"]);
+    let _: PathBuf = snapshot.dir;
+}

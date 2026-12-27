@@ -251,6 +251,29 @@ pub(crate) fn tell_what_was_found(app: &App) {
     forget_what_was_told(app);
 }
 
+/// For a start that comes after Nonlinear went back to a backup, or after it was stopped while
+/// it got ready to: gives the folder with everything from before its name, if it doesn't
+/// have it yet, and tells the owner which of the two it was. The claims in a backup that
+/// Nonlinear went back to were ended before it came here. Whatever goes wrong, the server
+/// goes on, and the next start tries again.
+pub(crate) fn say_if_it_went_back(app: &App) {
+    // A backup that is looked into is a copy of its own, and nobody goes back in there.
+    if app.is_only_looked_at() {
+        return;
+    }
+    let log = &app.settings.log;
+    let name = "saying whether Nonlinear went back to a backup";
+    attempt(app, name, true, |store| {
+        if store.after_going_back()?.is_some() {
+            log.line(
+                "Nonlinear went back to a backup before this start. The folder with everything \
+                 from before is beside the data folder, and the owner is told its name",
+            );
+        }
+        Ok(())
+    });
+}
+
 /// Takes away the note about what the owner has been told, or tries to. Each round tries it
 /// again. Only the first failure is a line in the log, whether that is at the start or in a
 /// round: at the start there is nothing to forget yet if the owner couldn't be told.

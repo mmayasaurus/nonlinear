@@ -8,6 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use nonlinear_core::GoingBack;
 use nonlinear_server::{Desk, MacNotice, Opened};
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
@@ -28,6 +29,9 @@ pub trait Front: Send + Sync {
     fn look_inside(&self, copy: Opened) -> Result<(), String>;
     /// Closes the window on the copy at this port.
     fn close_copy(&self, port: u16);
+    /// Stops the server, puts the copy of a backup that is ready in the place of the data
+    /// folder, and starts again. Only begins that, and comes back at once.
+    fn go_back(&self, ready: GoingBack) -> Result<(), String>;
 }
 
 pub struct Mac {
@@ -179,6 +183,10 @@ impl Desk for Mac {
 
     fn close_copy(&self, port: u16) {
         self.front.close_copy(port);
+    }
+
+    fn go_back(&self, ready: GoingBack) -> Result<(), String> {
+        self.front.go_back(ready)
     }
 }
 

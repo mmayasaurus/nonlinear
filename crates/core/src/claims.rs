@@ -118,6 +118,8 @@ endings! {
     NewStatus: "new status", Lost,
     /// The issue went to another team, and the agent doesn't work there.
     AnotherTeam: "another team", Lost,
+    /// Nonlinear went back to a backup in which the claim was still open.
+    WentBack: "went back", Lost,
 }
 
 impl Ending {
@@ -144,6 +146,7 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("checked") => "the check got its verdict",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
+        Some("went back") => "Nonlinear went back to a backup",
         _ => "it was ended",
     }
 }
@@ -1201,6 +1204,18 @@ pub(crate) fn end_in_another_team(
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
+}
+
+/// Ends every claim there is, because this is a backup that Nonlinear is going back to. What
+/// was done since it was made isn't in here, and whoever had a claim then may have finished
+/// long ago, or work on something else. The handoff of each says so. Gives back how many
+/// there were.
+pub(crate) fn end_all_after_going_back(tx: &Tx, note: &str) -> Result<usize, CoreError> {
+    let all = live_where(tx.conn, "?1", true)?;
+    for claim in &all {
+        end_with(tx, claim, Ending::WentBack, None, Some(note))?;
+    }
+    Ok(all.len())
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

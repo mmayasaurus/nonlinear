@@ -5,6 +5,7 @@ mod asks;
 mod backup;
 mod backup_files;
 mod backup_keep;
+mod backup_known;
 mod backup_make;
 mod backup_notices;
 mod backup_opened;
@@ -32,6 +33,7 @@ mod edit_rules;
 mod error;
 mod events;
 mod files;
+mod go_back;
 mod history;
 mod history_fields;
 mod home;
@@ -73,6 +75,9 @@ mod troubles;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
+pub use backup_known::{
+    PlaceKind, Placed, SecondFolder, cloud_folder, look_at_place, name_of_place,
+};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
@@ -80,6 +85,9 @@ pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
 pub use error::{CoreError, StandDownCode, given_back, without_path};
 pub use events::{Actor, Ctx};
+#[cfg(feature = "testing")]
+pub use go_back::go_back_with;
+pub use go_back::{GoingBack, Leftover, NotInIt, Step, WentBack, go_back, take_away_leftover};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can

@@ -312,6 +312,11 @@ impl Store {
         self.clock.now()
     }
 
+    /// The store's clock, for another store that has to tell the same time.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     /// For looking only: changes go through `write`. Everything `f` asks sees
     /// the data as it was at one moment, whatever is saved meanwhile. A few can
     /// look at the same time, so nothing may count on being the only one.
