@@ -648,6 +648,37 @@ fn a_description_comes_from_a_file_or_standard_input_as_it_is() {
     }
 }
 
+/// The server compares paths by what they mean, so that has to be so here too.
+#[test]
+fn a_path_is_the_same_however_it_is_written() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "touches": ["src/old", "src/b.rs"] }));
+    a.does(&["claim", &id]);
+    let there = || a.ok(&["view", &id])["touches"].clone();
+    for same in ["src/old/", "./src/old", "src/x/../old"] {
+        a.does(&["edit", &id, "--no-touches", same]);
+        assert_eq!(there(), json!(["src/b.rs"]), "{same}");
+        a.does(&["edit", &id, "--touches", "src/old"]);
+    }
+    a.does(&["edit", &id, "--no-touches", "src/old"]);
+    let said = a.fails(1, &["edit", &id, "--touches", "x", "--no-touches", "./x/"]);
+    assert!(
+        said.starts_with("--touches and --no-touches can't both be so."),
+        "{said}"
+    );
+    // Capitals count in a path, so one can be put right.
+    a.does(&[
+        "edit",
+        &id,
+        "--touches",
+        "src/B.rs",
+        "--no-touches",
+        "src/b.rs",
+    ]);
+    assert_eq!(there(), json!(["src/B.rs"]));
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {

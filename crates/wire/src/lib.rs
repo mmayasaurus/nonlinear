@@ -4,6 +4,7 @@
 mod asked;
 mod call;
 mod edit;
+mod path;
 mod quote;
 mod rows;
 mod server_file;
@@ -22,6 +23,7 @@ pub use call::{
     names_its_run,
 };
 pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
+pub use path::plain;
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,

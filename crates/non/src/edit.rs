@@ -4,7 +4,9 @@
 //! the agent has read, by its number, and never only what is there now: otherwise it would
 //! write over words that it doesn't know of.
 
-use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, quoted, quoted_from};
+use std::path::Path;
+
+use nonlinear_wire::{Change, Field, IssueView, Op, Reply, name_key, plain, quoted, quoted_from};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -144,18 +146,31 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
             return Err(twice(&format!("--{name}"), &format!("--clear {name}"), ""));
         }
     }
-    for (name, on, off) in [
-        ("label", labels, no_labels),
-        ("blocked-by", blocked_by, no_blocked_by),
-        ("touches", touches, no_touches),
-    ] {
-        let is_off = |one: &&String| off.iter().any(|other| name_key(other) == name_key(one));
+    let pairs: [(_, _, _, Same); 3] = [
+        ("label", labels, no_labels, same_name),
+        ("blocked-by", blocked_by, no_blocked_by, same_name),
+        ("touches", touches, no_touches, same_path),
+    ];
+    for (name, on, off, same) in pairs {
+        let is_off = |one: &&String| off.iter().any(|other| same(other, one));
         if let Some(both) = on.iter().find(is_off) {
             let below = format!(" with this:\n{}", quoted("", both));
             return Err(twice(&format!("--{name}"), &format!("--no-{name}"), &below));
         }
     }
     Ok(())
+}
+
+/// Whether two texts mean the same thing.
+type Same = fn(&str, &str) -> bool;
+
+fn same_name(one: &str, other: &str) -> bool {
+    name_key(one) == name_key(other)
+}
+
+/// As the server compares them: `./src/` is `src`, and capitals count.
+fn same_path(one: &str, other: &str) -> bool {
+    plain(Path::new(one.trim())) == plain(Path::new(other.trim()))
 }
 
 fn twice(one: &str, other: &str, below: &str) -> Failed {
@@ -282,7 +297,8 @@ fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
         json!(issue.touches),
         some(&edits.touches, &edits.no_touches).then(|| {
             let there = issue.touches.iter().chain(&edits.touches);
-            let stays: Vec<&String> = there.filter(|p| !edits.no_touches.contains(p)).collect();
+            let goes = |path: &&String| edits.no_touches.iter().any(|no| same_path(no, path));
+            let stays: Vec<&String> = there.filter(|path| !goes(path)).collect();
             json!(stays)
         }),
     );

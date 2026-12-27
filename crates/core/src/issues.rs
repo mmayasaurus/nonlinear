@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Hidden, hidden_in, name_key};
+use nonlinear_wire::{Hidden, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -14,7 +14,6 @@ use crate::duplicates::refuse_copy;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
-use crate::overlaps::plain;
 use crate::projects::in_this_team;
 use crate::relations::set_blockers;
 use crate::search;
