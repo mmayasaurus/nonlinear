@@ -17,10 +17,10 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProjectLine, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign,
-    SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    HistoryLine, Hit, IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    Part, ProjectLine, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash,
+    Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -84,7 +84,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ShowInFinder { .. }
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
-            | WindowOp::AtLogin { .. } => what_the_window_asks_of_the_mac,
+            | WindowOp::AtLogin { .. }
+            | WindowOp::MacShows
+            | WindowOp::AskForNotices
+            | WindowOp::OpenNoticeSettings => what_the_window_asks_of_the_mac,
         },
     }
 }
@@ -1437,7 +1440,7 @@ async fn what_the_window_asks_of_the_mac() {
         desk.prepare(Answers {
             folder: Some(folder.into()),
             at_login: true,
-            fails: None,
+            ..Answers::default()
         });
     };
     let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
@@ -1501,4 +1504,24 @@ async fn what_the_window_asks_of_the_mac() {
         let expected = (json!(now), AskedOfMac::AtLogin { on });
         assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
     }
+    for says in [
+        MacShows::Allowed,
+        MacShows::Unasked,
+        MacShows::Off,
+        MacShows::Unable,
+    ] {
+        desk.prepare(Answers {
+            mac_shows: says,
+            ..Answers::default()
+        });
+        for (op, asked) in [
+            (WindowOp::MacShows, AskedOfMac::MacShows),
+            (WindowOp::AskForNotices, AskedOfMac::AskForNotices),
+        ] {
+            let ok = ask::<MacShows>(&s, &window, Op::Window(op)).await;
+            assert_eq!((ok, desk.asked().pop().unwrap()), (says, asked));
+        }
+    }
+    let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
+    assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
 }
