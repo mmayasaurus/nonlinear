@@ -34,17 +34,45 @@ const bareTitle = {
 
 // Everything goes to the server and comes from it through one object, which is also the only
 // one that has the key. The phone gets another one later, and every screen stays as it is.
-const network = ['fetch', 'EventSource', 'XMLHttpRequest', 'WebSocket', 'WebTransport']
+const network = ['fetch', 'EventSource', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'Worker', 'SharedWorker']
+/** Other ways to the same things: another window of the page, and all that a window is called. */
+const windows = ['window', 'globalThis', 'self', 'parent', 'top', 'frames', 'opener']
 const throughTheCarrier = 'Ask through the store: useStore() from src/store/hooks.tsx. See AGENTS.md.'
+// Nothing of the owner's is kept in the browser: it is another one on the phone, and WebKit
+// clears it when it likes.
+const storage = ['localStorage', 'sessionStorage', 'indexedDB', 'caches', 'cookieStore']
+const inTheDatabase = 'Nothing is kept in the browser. A choice goes into usePref and a text into useDrafts, from src/store/hooks.tsx. See AGENTS.md.'
+const noStorage = {
+  globals: storage.map((name) => ({ name, message: inTheDatabase })),
+  properties: [
+    ...storage.flatMap((property) => windows.map((object) => ({ object, property, message: inTheDatabase }))),
+    { object: 'document', property: 'cookie', message: inTheDatabase },
+  ],
+}
+/** @type {import('eslint').Linter.RulesRecord} */
+const onlyNoStorage = {
+  'no-restricted-globals': ['error', ...noStorage.globals],
+  'no-restricted-properties': ['error', ...noStorage.properties],
+}
 /** @type {import('eslint').Linter.RulesRecord} */
 const noNetwork = {
-  'no-restricted-globals': ['error', ...network.map((name) => ({ name, message: throughTheCarrier }))],
+  'no-restricted-globals': [
+    'error',
+    ...network.map((name) => ({ name, message: throughTheCarrier })),
+    // The window above this one, which has the same things.
+    ...['parent', 'top', 'frames', 'opener'].map((name) => ({ name, message: throughTheCarrier })),
+    ...noStorage.globals,
+  ],
   'no-restricted-properties': [
     'error',
-    ...network.flatMap((property) =>
+    ...network.flatMap((property) => windows.map((object) => ({ object, property, message: throughTheCarrier }))),
+    ...['parent', 'top', 'frames', 'opener'].flatMap((property) =>
       ['window', 'globalThis', 'self'].map((object) => ({ object, property, message: throughTheCarrier })),
     ),
+    { object: 'document', property: 'defaultView', message: throughTheCarrier },
+    { object: 'navigator', property: 'serviceWorker', message: throughTheCarrier },
     { property: 'sendBeacon', message: throughTheCarrier },
+    ...noStorage.properties,
   ],
 }
 
@@ -88,6 +116,10 @@ export default defineConfig(
     files: ['src/**'],
     ignores: ['src/store/carrier.ts', 'src/**/*.test.{ts,tsx}'],
     rules: noNetwork,
+  },
+  {
+    files: ['src/store/carrier.ts'],
+    rules: onlyNoStorage,
   },
   {
     files: ['src/parts/**', 'src/icons/**'],
