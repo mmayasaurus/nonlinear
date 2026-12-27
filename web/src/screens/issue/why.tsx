@@ -57,7 +57,7 @@ export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: Wh
       </>
     )
   }
-  const reasons: Reason[] = others.map((flag) => reasonOf(flag, issue, onNotStuck))
+  const reasons: Reason[] = others.map((flag) => reasonOf(flag, issue, history, onNotStuck))
   if (isOver && issue.due_on) {
     const over = <Overdue on={issue.due_on} />
     reasons.push({ kind: 'overdue', name: over, because: <>It was due on <Day on={issue.due_on} form="plain" />.</> })
@@ -88,7 +88,7 @@ export function Why({ issue, flags, history, writing, onNotStuck, onUnflag }: Wh
   )
 }
 
-function reasonOf(flag: FlagOfRow, issue: IssueView, onNotStuck: () => void): Reason {
+function reasonOf(flag: FlagOfRow, issue: IssueView, history: readonly HistoryLine[], onNotStuck: () => void): Reason {
   if (typeof flag === 'object') {
     if ('blocked' in flag) {
       const by = flag.blocked.by
@@ -99,7 +99,9 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, onNotStuck: () => void): Re
   }
   if (flag === 'stuck') {
     const { stuck, stuck_at: at, stuck_by: by, claim } = issue
-    const answered = issue.asks.some((ask) => ask.reported_by === null && (ask.answered_at ?? 0) > (at ?? 0))
+    const answeredAt = Math.max(0, ...issue.asks.map((ask) => (ask.reported_by === null ? (ask.answered_at ?? 0) : 0)))
+    // Until the agent has heard it. The history says when that was.
+    const isOnItsWay = answeredAt > (at ?? 0) && !history.some((line) => line.what === 'ask.told' && line.at >= answeredAt)
     return {
       kind: 'stuck',
       because: (
@@ -111,7 +113,7 @@ function reasonOf(flag: FlagOfRow, issue: IssueView, onNotStuck: () => void): Re
               : <Words>{quotedText(stuck)}</Words>
             </>
           )}
-          {answered && claim && (
+          {isOnItsWay && claim && (
             <>
               <br />
               You answered. {claim.crew} hears it at its next step.

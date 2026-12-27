@@ -94,7 +94,8 @@ interface LineProps extends MeansProps {
 function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   const { id, text, met_at: metAt } = line
   const place = placeOf('line', id)
-  const box = useRef<HTMLLIElement>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const [isTicking, setTicking] = useState(false)
   /** Its new words wait for an answer: does what was shown still count? */
   const [asks, setAsks] = useState(false)
   const { back, field, ...it } = useInPlace(place, text, writing, (draft) => {
@@ -112,15 +113,15 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
   const isEmpty = it.shown.trim() === ''
   const words = <Words>{it.shown}</Words>
   return (
-    <li className="issue-line" ref={box}>
+    <li className="issue-line">
       {metAt === null ? (
-        <Show line={line} at={at} writing={writing} onMeans={onMeans} />
+        <Show line={line} at={at} writing={writing} onMeans={onMeans} onOpenChange={setTicking} />
       ) : (
         <span className="issue-ring">
           <StatusMark kind="done" name="Shown to work" size={20} />
         </span>
       )}
-      <div className="issue-line-words">
+      <div className="issue-line-words" ref={box}>
         {it.isWriting ? (
           <div
             className="issue-line-field"
@@ -149,6 +150,7 @@ function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
           {issue.outside && <FromOutside />}
         </small>
         <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} />
+        <SavingNote place={placeOf('tick', id)} writing={writing} isWriting={isTicking} />
       </div>
       <Menu
         label={`Line ${String(at + 1)}`}
@@ -270,7 +272,13 @@ function Shown({ line: { met_at: at, by, proof, attachment }, to }: { line: Done
 
 /** The ring of a line that nobody showed yet. You can do that yourself: with words, with a
     file, or without either. */
-function Show({ line: { id, text }, at, writing, onMeans }: { line: DoneMeans; at: number; writing: Writing; onMeans: (change: MeansChange) => void }) {
+function Show({
+  line: { id, text },
+  at,
+  writing,
+  onMeans,
+  onOpenChange,
+}: Pick<LineProps, 'line' | 'at' | 'writing' | 'onMeans'> & { onOpenChange: (isOpen: boolean) => void }) {
   const place = placeOf('tick', id)
   const [file, setFile] = useState<File | null>(null)
   const draft = writing.drafts[place]?.text ?? ''
@@ -279,6 +287,7 @@ function Show({ line: { id, text }, at, writing, onMeans }: { line: DoneMeans; a
       label="What shows that it works?"
       side="bottom start"
       width={520}
+      onOpenChange={onOpenChange}
       button={
         <MayBeOff className="issue-ring" aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}>
           <StatusMark kind="todo" size={20} silent />

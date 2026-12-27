@@ -164,9 +164,9 @@ interface TextProps {
   none?: string
   /** What stands in its foot while somebody writes. */
   foot?: ReactNode
-  /** A comment has a menu instead of the usual button. `null`: it is somebody else's, and
-      can't be changed. */
-  comment?: { onTrash: () => void } | null
+  /** A comment has a menu instead of the usual button. Only whoever wrote it changes its
+      words, but you can put each one in the trash. `whose`: "your", "agent-a’s". */
+  comment?: { isMine: boolean; whose: string; onTrash: () => void }
 }
 
 export function TextInPlace({ place, label, text, outside, writing, onSave, none, foot, comment }: TextProps) {
@@ -237,11 +237,13 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           <Menu
             label={label}
             width={190}
-            button={<IconButton ref={back} onFocus={onFocus} icon="more" label="More about your comment" size={28} iconSize={17} />}
+            button={<IconButton ref={back} onFocus={onFocus} icon="more" label={`More about ${comment.whose} comment`} size={28} iconSize={17} />}
           >
-            <MenuItem icon="write" onAction={begin}>
-              Edit it
-            </MenuItem>
+            {comment.isMine && (
+              <MenuItem icon="write" onAction={begin}>
+                Edit it
+              </MenuItem>
+            )}
             <MenuItem icon="trash" onAction={comment.onTrash}>
               Put it in the trash
             </MenuItem>

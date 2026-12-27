@@ -20,7 +20,7 @@ import { Attach, Face, Part, quotedText, type People } from './pieces.tsx'
 import { newest, type IssuePageProps, type To, type TwoTexts, type Writing } from './props.ts'
 import { Question } from './question.tsx'
 import { SavingNote } from './saving.tsx'
-import { BelongsTo, Ties } from './ties.tsx'
+import { BelongsTo, FirstTies, Ties } from './ties.tsx'
 import { OnlyYou, Verdict } from './verdict.tsx'
 import { Why } from './why.tsx'
 import './issue.css'
@@ -39,6 +39,9 @@ export function IssuePage(props: IssuePageProps) {
   const flag = (isOn: boolean) => {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn })
   }
+
+  const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
+  const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
   const attach = (files: File[]) => {
     if (off === undefined) props.onAttach(files)
@@ -136,18 +139,9 @@ export function IssuePage(props: IssuePageProps) {
               />
               {waitsForYou && <LastWords issue={issue} />}
               <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
-              <Ties
-                issue={issue}
-                statuses={choices.statuses}
-                to={to}
-                writing={writing}
-                found={props.found}
-                onSearch={props.onSearch}
-                onTie={props.onTie}
-                onUntie={props.onUntie}
-                onAddSubIssue={props.onAddSubIssue}
-              />
+              <Ties {...ties} />
               <Files files={issue.attachments} to={to} writing={writing} onAttach={attach} />
+              <FirstTies {...ties} />
               <Activity
                 days={days}
                 isMore={props.isMoreHistory ?? false}

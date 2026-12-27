@@ -184,22 +184,20 @@ function Comment({ comment, to, writing, onEditComment, onTrashComment }: Commen
     <>
       <TextInPlace
         place={place}
-        label="Your comment"
+        label={isMine ? 'Your comment' : `Comment by ${called(author)}`}
         text={body}
         outside={outside}
         writing={writing}
         onSave={(from, now) => {
           onEditComment(id, from, now)
         }}
-        comment={
-          isMine
-            ? {
-                onTrash: () => {
-                  onTrashComment(id)
-                },
-              }
-            : null
-        }
+        comment={{
+          isMine,
+          whose: isMine ? 'your' : `${called(author)}’s`,
+          onTrash: () => {
+            onTrashComment(id)
+          },
+        }}
       />
       {attachment && <OneFile file={attachment} href={to.file(attachment.id, attachment.version)} />}
     </>

@@ -76,38 +76,49 @@ function Untie({ link, onUntie }: { link: Link; onUntie: (link: Link) => void })
   )
 }
 
-/** The sub-issues and the other issues it is tied to. Without any, only the ways to add some. */
-export function Ties(props: TiesProps) {
-  const { issue, writing, onAddSubIssue } = props
-  const subs = issue.links.filter(({ kind }) => kind === 'child')
-  const others = issue.links.filter(({ kind }) => kind !== 'child' && kind !== 'parent')
-  const note = <SavingNote place="ties" writing={writing} />
-  const addSub = (
+const subsOf = ({ links }: IssueView) => links.filter(({ kind }) => kind === 'child')
+const othersOf = ({ links }: IssueView) => links.filter(({ kind }) => kind !== 'child' && kind !== 'parent')
+
+function AddSub({ onAddSubIssue }: Pick<TiesProps, 'onAddSubIssue'>) {
+  return (
     <Button look="quiet" size="small" icon="plus" onPress={onAddSubIssue}>
       Add a sub-issue
     </Button>
   )
+}
+
+/** The sub-issues, and the other issues it is tied to. */
+export function Ties(props: TiesProps) {
+  const { issue, writing } = props
+  const [subs, others] = [subsOf(issue), othersOf(issue)]
   return (
     <>
       {subs.length > 0 && (
-        <Part name="Sub-issues" count={`${String(subs.filter(({ open }) => !open).length)} of ${String(subs.length)} done`} add={addSub}>
+        <Part name="Sub-issues" count={`${String(subs.filter(({ open }) => !open).length)} of ${String(subs.length)} done`} add={<AddSub {...props} />}>
           <Rows {...props} links={subs} />
         </Part>
       )}
       {others.length > 0 && (
         <Part name="Other issues" add={<Tie {...props}>Add another</Tie>}>
           <Rows {...props} links={others} named />
-          {note}
+          <SavingNote place="ties" writing={writing} />
         </Part>
       )}
-      {(subs.length === 0 || others.length === 0) && (
-        <div className="issue-more-ways">
-          {subs.length === 0 && addSub}
-          {others.length === 0 && <Tie {...props}>Tie it to another issue</Tie>}
-          {others.length === 0 && note}
-        </div>
-      )}
     </>
+  )
+}
+
+/** The ways to add the first one. They need no part of their own. */
+export function FirstTies(props: TiesProps) {
+  const { issue, writing } = props
+  const [subs, others] = [subsOf(issue), othersOf(issue)]
+  if (subs.length > 0 && others.length > 0) return null
+  return (
+    <div className="issue-more-ways">
+      {subs.length === 0 && <AddSub {...props} />}
+      {others.length === 0 && <Tie {...props}>Tie it to another issue</Tie>}
+      {others.length === 0 && <SavingNote place="ties" writing={writing} />}
+    </div>
   )
 }
 

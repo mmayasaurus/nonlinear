@@ -246,6 +246,12 @@ test.describe('Done means', () => {
 
     await open(page)
     await ring.click()
+    // What was written there isn't lost if the small window closes, and says that it isn't saved.
+    await page.keyboard.type('Half a sentence')
+    await page.keyboard.press('Escape')
+    await expect(line(page, 'Done means', 2).getByRole('status')).toContainText('Not saved yet')
+    await ring.click()
+    await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Tick it without proof').click()
     await expect(line(page, 'Done means', 2)).toContainText('Ticked by you, under 1 min ago, without proof')
   })
@@ -259,6 +265,9 @@ test.describe('what it needs from you', () => {
     await expectCalls(page, ['answer', 2, 'Keep trying'])
     await expect(part(page, 'agent-c is asking')).toHaveCount(0)
     await expect(part(page, 'Why it needs a look')).toContainText('You answered. agent-c hears it at its next step.')
+    // The agent hears it, and it is still stuck until the agent or you say otherwise.
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-hears')))
+    await expect(part(page, 'Why it needs a look')).not.toContainText('You answered')
     await expect(button(page, 'It isn’t stuck any more')).toBeVisible()
   })
 
@@ -395,9 +404,11 @@ test.describe('comments', () => {
     await expect(part(page, 'Activity')).toContainText('Looks good')
   })
 
-  test('your own is changed or put in the trash, and nobody else’s', async ({ page }) => {
+  test('only your own is changed, and each one can go into the trash', async ({ page }) => {
     await open(page)
-    await expect(button(page, 'More about your comment')).toHaveCount(1)
+    await button(page, 'More about agent-a’s comment').click()
+    await expect(page.getByRole('menuitem')).toHaveText(['Put it in the trash'])
+    await page.keyboard.press('Escape')
     await button(page, 'More about your comment').click()
     await page.getByRole('menuitem', { name: 'Edit it' }).click()
     await expect(field(page, 'Your comment')).toBeFocused()

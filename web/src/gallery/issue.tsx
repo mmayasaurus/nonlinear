@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { IssuePage } from '../screens/issue/issue-page.tsx'
 import { placeOf, type Draft, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Change } from '../wire/Change.ts'
+import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { choices, crew, found, samples } from './issue-samples.ts'
 import './issue.css'
@@ -38,6 +39,17 @@ type Rest = Partial<Record<Place, never>>
 function One({ sample: { issue: first, flags: firstFlags, history, spent } }: { sample: NonNullable<typeof sample> }) {
   const [issue, setIssue] = useState(first)
   const [flags, setFlags] = useState(firstFlags)
+  /** When the agent heard the answer: the event `gallery-agent-hears`. */
+  const [heard, setHeard] = useState<HistoryLine[]>([])
+  useEffect(() => {
+    const onHears = () => {
+      setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: first.id, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false }])
+    }
+    window.addEventListener('gallery-agent-hears', onHears)
+    return () => {
+      window.removeEventListener('gallery-agent-hears', onHears)
+    }
+  }, [first.id])
   const [drafts, setDrafts] = useState<Partial<Record<Place, Draft>>>({})
   const [saving, setSaving] = useState<Partial<Record<Place, Saving>>>({})
   const [calls, setCalls] = useState<unknown[]>([])
@@ -63,7 +75,7 @@ function One({ sample: { issue: first, flags: firstFlags, history, spent } }: { 
   const props: IssuePageProps = {
     issue,
     flags,
-    history,
+    history: [...heard, ...history],
     choices,
     crew,
     owner: 'Owner',
@@ -99,7 +111,7 @@ function One({ sample: { issue: first, flags: firstFlags, history, spent } }: { 
     },
     onMeans: (change) => {
       note('means', change)
-      const place: Place = change.do === 'add' ? 'new line' : change.do === 'reword' ? placeOf('line', change.id) : 'done_means'
+      const place: Place = change.do === 'add' ? 'new line' : change.do === 'reword' ? placeOf('line', change.id) : change.do === 'show' ? placeOf('tick', change.id) : 'done_means'
       does(place, (now) => ({ done_means: withLines(now, change) }))
     },
     onAnswer: (id, answer) => {

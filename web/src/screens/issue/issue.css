@@ -155,6 +155,7 @@
     align-items: center;
     gap: 7px;
     min-height: 20px;
+    margin-block: -2px;
     color: var(--mut);
     font-size: 13px;
 
@@ -240,7 +241,7 @@
   }
   .issue-text-field {
     width: calc(100% + 30px);
-    max-width: 750px;
+    max-width: 720px;
     margin: -2px -15px 0;
     border: 1px solid var(--acc);
     border-radius: 9px;
@@ -271,7 +272,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: -12px;
+    margin: -15px 0 -4px;
   }
   .issue-only-you {
     display: flex;
@@ -415,7 +416,8 @@
     }
   }
   /* As with the text: found by the keys and the pointer, and quiet otherwise. */
-  :is(.issue-line, .issue-other, .issue-parent):not(:hover) > .icon-button:not(:focus-visible, [aria-expanded='true']) {
+  :is(.issue-line, .issue-other, .issue-parent):not(:hover) > .icon-button:not(:focus-visible, [aria-expanded='true']),
+  .issue-said:not(:hover) .issue-text-tools > .icon-button:not(:focus-visible, [aria-expanded='true'], [aria-label*='your comment']) {
     opacity: 0;
   }
   .issue-other-link {
@@ -696,6 +698,9 @@
       padding: 0 13px;
       font-size: 14px;
     }
+    input:placeholder-shown {
+      text-overflow: ellipsis;
+    }
   }
 
   /* ---- At the right ---- */
@@ -793,6 +798,14 @@
       padding: 0 8px;
     }
   }
+  /* A value has to be read, also while it can't be changed. */
+  .issue-value .button[data-off] {
+    opacity: 1;
+
+    > .mark {
+      opacity: 0.42;
+    }
+  }
   .issue-value-words {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -821,8 +834,7 @@
     .issue-title {
       font-size: 22px;
     }
-    .issue-page > .issue-text,
-    .issue-flagged {
+    .issue-page > .issue-text {
       margin-top: -10px;
     }
     .issue-then {
