@@ -51,7 +51,7 @@ impl Store {
     ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "unrelate", &(from, kind, to), |tx| {
             let since = newest_event(tx.conn)?;
-            remove_relation(tx, &Tie::find_to_untie(tx, from, kind, to)?)?;
+            remove_relation(tx, &Tie::find_known(tx, from, kind, to)?)?;
             events_of_step(tx.conn, since)
         })
     }
@@ -87,7 +87,10 @@ impl<'a> Tie<'a> {
         Tie::between(from, kind, to)
     }
 
-    fn find_to_untie(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
+    /// The same if one of the two is in the trash. A tie to that one can be there anyway, and
+    /// it counts again once that issue is back. Such a one gives no say, and nobody would see
+    /// anything of a tie between two of them.
+    fn find_known(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
         is_a_relation(kind)?;
         let (one, one_shows) = known_issue(tx.conn, from)?;
         let (other, other_shows) = known_issue(tx.conn, to)?;
@@ -143,10 +146,10 @@ impl<'a> Tie<'a> {
 }
 
 /// Ties two issues as one side of an event says, or takes that tie away. If it is so
-/// already, nothing changes.
+/// already, nothing changes. One of the two can be in the trash by now.
 pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<(), CoreError> {
     let part = |name: &str| side[name].as_str().unwrap_or_default();
-    let tie = Tie::find(tx, part("from"), part("kind"), part("to"))?;
+    let tie = Tie::find_known(tx, part("from"), part("kind"), part("to"))?;
     if is_so {
         insert_relation(tx, &tie)
     } else {

@@ -208,6 +208,63 @@ fn a_tie_to_an_issue_in_the_trash_can_be_taken_away() {
     );
 }
 
+/// Nobody has to put an issue back first, to take back what was said of another one.
+#[test]
+fn a_tie_goes_back_also_if_the_other_issue_is_in_the_trash() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let trash = |id: &str, at: &str| {
+        let number = id.trim_start_matches("TST-");
+        let sql = format!("UPDATE issues SET trashed_at = {at} WHERE number = {number}");
+        seed(&b, "trash", &sql);
+    };
+    let undo = |event: i64| b.store.undo(&owner_ctx(), event, None);
+    for kind in ["blocks", "related", "duplicate"] {
+        for gone in [&one, &two] {
+            let put = b.store.relate(&owner_ctx(), &one, kind, &two).unwrap();
+            trash(gone, "1");
+            let undone = undo(put[0]).unwrap();
+            assert_eq!(row_count(&b), 0, "{kind}, {gone}");
+            // And there again, which is the other direction.
+            undo(undone.events[0]).unwrap();
+            assert_eq!(row_count(&b), 1, "{kind}, {gone}");
+            trash(gone, "NULL");
+
+            let off = b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
+            trash(gone, "1");
+            undo(off[0]).unwrap();
+            trash(gone, "NULL");
+            let links = view(&b, &one).links;
+            assert_eq!(links.len(), 1, "{kind}, {gone}");
+            assert_eq!(links[0].issue, two);
+            assert_eq!(view(&b, &two).links[0].issue, one);
+
+            // Nobody would see anything of it.
+            let off = b.store.unrelate(&owner_ctx(), &one, kind, &two).unwrap();
+            for id in [&one, &two] {
+                trash(id, "1");
+            }
+            let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, off[0], None));
+            assert_eq!(error.to_string(), "TST-1 is in the trash.");
+            for id in [&one, &two] {
+                trash(id, "NULL");
+            }
+        }
+    }
+    // It holds up the other one again once it is back, so a circle is refused as always.
+    let off = b.store.relate(&owner_ctx(), &one, "blocks", &two).unwrap();
+    let undone = undo(off[0]).unwrap();
+    b.store.relate(&owner_ctx(), &two, "blocks", &one).unwrap();
+    trash(&two, "1");
+    let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.undo(ctx, undone.events[0], None)
+    });
+    assert!(
+        error.to_string().starts_with("That would make a circle: "),
+        "{error}"
+    );
+}
+
 fn row_count(b: &Bench) -> i64 {
     let sql = "SELECT count(*) FROM relations";
     b.store
