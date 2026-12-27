@@ -53,7 +53,7 @@ You can mix them. You can go through an example page by page, and also through w
 2. No page of settings begins with more than five things in sight. What costs money or gives a right away is in sight while it is on. Every first setting says why it is like that, and the owner can change every one of them.
 3. A Mac that has never seen Nonlinear opens the downloaded app with one question and no warning. It also does so without the internet.
 4. An update from the version before keeps every issue, every setting, the command `non` and what the Mac had allowed. Stopped at any moment, there is one whole app, the old one or the new one.
-5. "Set it up for me" adds no key, changes no limit of money and gives no right away without a press of the owner's for that one thing, whatever the text says and whatever the model answers.
+5. "Set it up for me" adds no key, turns on nothing that costs money, changes no limit of it, makes no choice that a company has a rule about, and gives no right away, without a press of the owner's for that one thing, whatever the text says and whatever the model answers.
 6. The setup can be done from start to end with the keyboard alone, with VoiceOver, without the internet and without any account.
 7. Somebody who has never seen it gets from the download to their first issue while nobody helps them.
 
@@ -127,7 +127,7 @@ Read on 2026-12-27. The addresses are at the end.
 |---|---|---|---|
 | How much a page of settings shows | Short: most people need five of them | Everything in sight | |
 | Whether "Set it up for me" asks | It shows everything first, because it can misread a sentence | It sets things at once and shows them afterwards | "Something may be set that you didn’t mean. One press takes all of it back." |
-| What it may set | What can't do harm | Everything but the three things below | "It could start Nonlinear at login, or let agents change accounts." |
+| What it may set | What can't do harm | Everything but the four things below | "It could start Nonlinear at login, or read files of other programs." |
 | What agents may set, for all, a project or one agent | Nothing. They tell you | They offer it as a button · they set it and tell you | "An agent that reads a stranger’s text could change a setting because of it." |
 | Words in somebody else's setup file | You tick each one, because agents follow them as yours | All are ticked beforehand | "A sentence in there can lead your agents." |
 | What goes along in your own setup file | Settings only | Also names, folders, repositories, commands, your own texts, each with a tick | "Whoever gets the file can read it." |
@@ -142,7 +142,7 @@ Read on 2026-12-27. The addresses are at the end.
 | Who gets a report, and what is in it | You copy it for this project's page. Fixed fields only | Another address · also titles, error texts, the last lines of the log, each with a tick | "Everybody can read what stands on that page." |
 | What stays when you take Nonlinear off | Issues, files, backups, account folders | Each with a tick, into the Mac's trash | "It is gone when you empty the Mac’s trash." |
 
-**Three things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in, changing a limit of money, and giving one of these rights away. Otherwise an agent that has one right could give itself all the others.
+**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that a company has a rule about; and giving one of these rights away. Money and a company's rule are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
 
 **What stays without a choice, and why:**
 
@@ -159,7 +159,7 @@ Read on 2026-12-27. The addresses are at the end.
 | Way | Who could do what | What stops it | What stays possible |
 |---|---|---|---|
 | **The text "How do you like to work?"** | Somebody pastes a text from the internet with orders in it | The model has no tools (12a). Its answer is a list of names and values and nothing else. Code holds each one against the table. At first nothing is set before "Use these" | A strange proposal. It stands on the page, before the press or after it, and one press takes it back |
-| **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, limits of money and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
+| **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, money, choices about a company's rule and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
 | **An example from somebody else** | The file carries instructions that reach all agents | What it has in words (rules, instructions) is shown in full, each with its own tick, and nothing is ticked at first. A command is shown whole and confirmed in the pane that the app draws. A key can't be in it | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
 | **An example that is broken or huge** | Holds up the window | One form with a version number. Above 500 KB it says how big it is before it reads it, and reading can be stopped. What isn't known is named, and nothing is read by halves | Nothing known |
 | **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, and a release that can't be changed afterwards. GitHub's note of the commit covers only the unsigned build, and the owner's Mac checks it before it signs | A program on the owner's Mac that swaps the app while it is signed. Whoever has the owner's GitHub account *and* the certificate |
@@ -308,8 +308,8 @@ pub enum WhyFirst { Suits(&'static str),                               // "Most 
   Careful { why: &'static str, can_happen: &'static str },             // can_happen always stands beside the choice
   CompanysRule(SaysId) }                                               // its entry in SAYS stands beside it
 pub enum Most { NoneOfOurs, Fact { most: u64, why: &'static str } }    // "The Mac lets a program open 256 files"
-pub enum Why { KeyOrSignIn, MoneyLimit, GivesRights,                   // one press of the owner's each, always. Merging and ways in give rights
-  MovesAccounts, CompanysText, AtLogin, Personal }                     // the owner can let the setup or an agent set these, too. Personal: names and folders
+pub enum Why { KeyOrSignIn, CostsMoney, CompanysRule, GivesRights,     // one press of the owner's each, always. CostsMoney: also a limit of it. GivesRights: also merging and ways in
+  AtLogin, Personal }                                                  // the owner can let the setup or an agent set these, too. Personal: names, folders, reading other programs' files
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.": each with one sentence why it isn't a setting
 
@@ -319,7 +319,7 @@ pub struct At { pub id: String, pub of: Of }                          // one set
 pub struct SetChange { pub at: At, pub from: Value, pub to: Value }   // `from`: what the asker saw there, as in `Change`
 pub struct Now { pub at: At, pub value: Value, pub set_at: Option<Of> }       // what counts for `at`. `set_at`: where it was set, None: it is as at first
 
-Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none. Who may what is one function, `may_set(by, row, given)`
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
 Store::settings(&self, of: &[Of]) -> Result<Vec<Now>, CoreError>;     // what isn't as at first, for these things. A list and no map: one `id` can stand in it for each team
 ```
@@ -354,9 +354,8 @@ a_setting_that_is_as_at_first_isnt_named_as_changed()       // also after it was
 every_first_setting_says_why()                     // no row without a WhyFirst, and the words aren't the name again
 the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or against a company's rule is set with one call, without a second question, and what can happen was on the page
 no_highest_number_is_ours()                        // each Most::Fact names what it is a fact about
-the_setup_sets_what_it_was_given()                 // at first only SetupToo rows. With "what it may set" on the other choice also MovesAccounts, CompanysText, AtLogin, Personal
-an_agent_sets_what_it_was_given()                  // at first nothing. For all, a project, or one agent, the nearest counts; the history says who it was
-three_things_always_need_the_owner()               // KeyOrSignIn, MoneyLimit, GivesRights by Setup or an Agent, with everything given away: refused. And what gives rights away is GivesRights itself
+until_the_setup_is_there_only_the_owner_sets()     // SetBy::Setup sets SetupToo rows only, SetBy::Agent nothing. Task 9 brings the rows that give this away
+every_row_that_costs_money_has_its_class()         // and each with WhyFirst::CompanysRule is Owner(CompanysRule): moving accounts, several as one, a company's own text
 what_the_mac_keeps_is_set_last()                   // the database first, in one step. If the Mac says no to the rest, that is said
 what_costs_or_gives_rights_is_in_sight_once_it_is_on()     // and folded again once it is as at first
 no_page_begins_with_more_than_five_and_none_folds_only_one()       // with every row as at first. With "everything in sight" nothing is folded
@@ -372,7 +371,7 @@ nothing_personal_goes_into_a_file_unticked()       // Personal and everything th
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 24 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 23 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
@@ -450,7 +449,7 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 2. The owner runs `scripts/release/sign.sh v0.2.0`. It fetches that build and asks GitHub whether it really came from that commit of this repository (`gh attestation verify`).
 3. It signs `non` first and then the app, each with the hardened runtime and Apple's time. It sends the app to Apple's check, waits, and attaches the answer.
 4. It makes the disk image from that app, signs it, sends it too, and attaches the answer there as well. Tauri's own bundler signs the image but sends only the app, so this is our step.
-5. It makes the file for updates, signs it with the second key, and writes `latest.json` and the list of checksums.
+5. It makes the file for updates, signs it with the second key and its version along with it (`--app-version`; the command line that we pin, 2.13.1, has that), and writes `latest.json` and the list of checksums.
 6. It puts all of it into a **draft** on GitHub. The owner publishes it on GitHub's page, or calls the script with `--publish`. The first one that is published has Task 5 in it. An app without that can't look for the next one.
 
 - [ ] **Step 1 (owner, once, if you like):** switch on "immutable releases" for the repository. I recommend it. GitHub's page on them says what they do and points to another page for how. Read that first. Then nobody can swap a file after it was published. That is why everything has to be in the draft before.
@@ -471,6 +470,7 @@ the_intel_file_says_not_tried_yet       # on the page, in latest.json's text and
 a_version_is_never_used_twice
 without_the_second_key_nothing_begins   # asked for before the build is fetched, and never printed; its password neither
 the_file_for_updates_fits_the_public_half   # the one in tauri.conf.json; with another key it stops, and there is no draft
+the_version_is_signed_along             # reads the signature: without a version, or with another one than the tag, there is no draft
 the_workflow_has_no_secret              # reads release.yml: only contents: read, id-token: write, attestations: write
 ```
 
@@ -488,17 +488,17 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 | Row | At first | Else | Who |
 |---|---|---|---|
-| `version.look` | Never. Careful: GitHub sees the internet address | Each day · every so many hours | The setup asks. In sight |
-| `version.put_in` | I press. Careful: agents may be at work | When I quit · when nobody is at work | Folded |
+| `version.look` | Never. Careful: GitHub sees the internet address | Each day · every so many hours | `Owner(Personal)`: the setup asks. In sight |
+| `version.put_in` | I press. Careful: agents may be at work | When I quit · when nobody is at work | `SetupToo`. Folded |
 | `version.from` | This project's page, with its key | An address and a key of somebody's choice | `Owner(GivesRights)`. Folded, in sight once it is changed |
-| `version.backup_first` | Yes. Careful: it is the only way back | No | Folded |
+| `version.backup_first` | Yes. Careful: it is the only way back | No | `SetupToo`. Folded |
 
 - [ ] **Step 0: Look at the release that gets pinned, before anything else.** This plan read `tauri-plugin-updater` at the newest state of its branch. Pick the release, and read these two in *its* source, as cargo keeps it: that the version is signed along and checked (`requireSignedVersion`), and that the app is put in by one step where the disk can, else by two renames with a way back. Write into this plan which release it is and what was found. **If one of them isn't in it, no test is written yet:** take a newer release that has it. If there is none, Nonlinear does it itself (compares the version in the signed file with its own before anything is put in; puts the app in by one rename and keeps the old one until the new one has started), and that comes to the owner first. The tests `an_older_version_is_never_put_in` and `a_stop_at_any_moment_leaves_one_whole_app` run against the pinned release and never against a stand-in.
 - [ ] **Step 1: Write the failing tests:**
 
 ```rust
 nothing_is_asked_before_somebody_wants_it()        // no request to anybody, with the setting off, for a day of the test clock
-once_a_day_and_never_twice_after_waking()
+it_looks_as_often_as_was_chosen()                  // each day or every so many hours, and once and not twice after waking
 only_the_address_that_is_set_is_ever_asked()       // and what it forwards to. Another one needs its own key: with the old key its file is refused
 no_page_can_start_it()                             // rules.rs: the plugin is there, and no window has a right to it
 an_older_version_is_never_put_in()                 // by itself: also if latest.json calls it newer, because the version is signed along
@@ -596,7 +596,7 @@ an_agent_and_an_app_can_do_none_of_it()                 // but for what `agents.
 the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b's four windows isn't asked again
 ```
 
-- [ ] **Step 2: What the owner can give away.** Four rows, each `Owner(GivesRights)`: `setup.asks_first`, `setup.may_set`, `setup.file_words`, and `agents.may_set` for all, a project or one agent (nothing · offer it as a button · set it and tell me). With them `Op::Set` and `non set ID VALUE [--team, --project]`. An agent that may not hears who can, and exits 1. What an agent set has one line in the Inbox with "Undo". Tests: each row at each choice; an agent with a right for one project tries another; an agent tries to change `agents.may_set`; with "set it at once" the page shows afterwards the same as it would before, with "Take all of it back" on top.
+- [ ] **Step 2: What the owner can give away.** Four rows, each `Owner(GivesRights)`: `setup.asks_first`, `setup.may_set`, `setup.file_words`, and `agents.may_set` for all, a project or one agent (nothing · offer it as a button · set it and tell me). With them `Op::Set` and `non set ID VALUE [--team, --project]`. An agent that may not hears who can, and exits 1. What an agent set has one line in the Inbox with "Undo". Tests: at first only `SetupToo` rows for the setup and nothing for an agent; with everything given away also `AtLogin` and `Personal`; the four things that take the owner's press are refused to both all the same, each tried alone, and so is every row that gives something away; each row at each choice; the nearest counts for an agent, and the history says who it was; an agent with a right for one project tries another; an agent tries to change `agents.may_set`; with "set it at once" the page shows afterwards the same as it would before, with "Take all of it back" on top.
 - [ ] **Step 3: Run, implement, run.** Expected: 13 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
 
 ### Task 10: Examples, and a setup as a file
@@ -616,7 +616,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 **For whom, in a file.** A file names no team, project or agent. A row of theirs is written as "each team", and who saves a setup with several teams picks the one that it is taken from. Who opens it sees one line for each team that they have, and can leave any out. A team that is made later in the same setup gets them too.
 
-- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `a_teams_settings_come_from_the_team_that_was_picked_and_go_to_those_that_are_ticked`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only what the owner ticked is in it, each kind with its own tick, all off at first and shown whole before it is saved; the words of a key never, also not in a text or a command); `what_takes_your_press_is_never_set_by_one` (each row of the three things in a file goes to `only_you`, with its switch there); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand, unless `setup.file_words` says so; "Tick all" is there; a command is confirmed in the pane; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `a_huge_one_says_its_size_first_and_can_be_stopped`; `deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, a sentence for whom, no name; what takes the owner's press is only offered).
+- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `a_teams_settings_come_from_the_team_that_was_picked_and_go_to_those_that_are_ticked`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only what the owner ticked is in it, each kind with its own tick, all off at first and shown whole before it is saved; the words of a key never, also not in a text or a command); `what_takes_your_press_is_never_set_by_one` (each row of the four things in a file goes to `only_you`, with its switch there); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand, unless `setup.file_words` says so; "Tick all" is there; a command is confirmed in the pane; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `a_huge_one_says_its_size_first_and_can_be_stopped`; `deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, a sentence for whom, no name; what takes the owner's press is only offered).
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. A file ends in `.nonlinear-setup`. A double click opens the same page as the setup does: what it would set, and nothing is set yet. **Commit:** `git commit -m "core: add six examples, and a setup as a file"`
 
 ### Task 11: The practice project
@@ -665,7 +665,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 "Save my setup as an example shows what goes along and what stays here, and asks for each own text"    // from the end and from Preferences
 ```
 
-- [ ] **Step 2: Run, implement as drawn, run.** The four windows of 1b go when this is in, and not before. Their texts and rules come along: nothing has to be there, not even the name. Without one, agents say "the owner". (1b asks for the name before it goes on. That ends here.) **Pictures** are drawn from the real parts with made-up rows, so they wear the theme and never get old. **Step 3:** Measure how long "The basics" and "The basics and what is useful" take, with the testers of Task 15. Only then write a time on the page. **Commit:** `git commit -m "web: add the setup"`
+- [ ] **Step 2: Run, implement as drawn, run.** The four windows of 1b go when this is in, and not before. Their texts and rules come along: nothing has to be there, not even the name. Without one, agents say "the owner". (They say that today already, in briefs and in `non view`. The first start and Preferences of 1b refuse an empty name. That ends here.) **Pictures** are drawn from the real parts with made-up rows, so they wear the theme and never get old. **Step 3:** Measure how long "The basics" and "The basics and what is useful" take, with the testers of Task 15. Only then write a time on the page. **Commit:** `git commit -m "web: add the setup"`
 
 ### Task 13: "Set it up for me"
 
@@ -673,7 +673,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 **How it goes.** Accounts first, one after the other, each by its company's own sign-in, or none. Then the text, with three examples to press: "I’m new to coding, so explain everything", "Never merge without me", "As fast as possible, I trust the checks". One sentence says to which company the text goes, or that it stays on this Mac. Our code reads what it knows by itself. The rest goes to the main agent's account, or to any other account or model of one's own that the owner picks there. Without one our code takes the example that fits the known words best, and says so. If no answer comes in 30 seconds, it says that and offers to wait, to ask another one, or to take that example.
 
-- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it doesn't turn on by itself at first,** each tried alone, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on", with its reason, what can happen, and its own switch right there, which is off. So nobody has to go looking for it. With `setup.may_set` given away, moving accounts, a company's text and the start at login are among what it sets. The three things that take the owner's press stay where they are. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; at first no account's name or address, no project, no issue. "Tell it the names of my teams and projects, too" is a tick beside the text. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. "Ask once more" is there, and it is said how much each time used. At first nothing is set before "Use these", and with `setup.asks_first` off the same page comes afterwards. Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
+- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it doesn't turn on by itself at first,** each tried alone, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on", with its reason, what can happen, and its own switch right there, which is off. So nobody has to go looking for it. With `setup.may_set` given away, the start at login and what is personal are among what it sets. The four things that take the owner's press stay where they are. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; at first no account's name or address, no project, no issue. "Tell it the names of my teams and projects, too" is a tick beside the text. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. "Ask once more" is there, and it is said how much each time used. At first nothing is set before "Use these", and with `setup.asks_first` off the same page comes afterwards. Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
 - [ ] **Step 2: Run, implement as drawn, run.** The page that shows it all goes by chapters. What stays as it is already is one line: "38 things stay as they are." **Step 3: Try it** with two real accounts of the owner's **(owner starts it)**, ten texts each. Write down how many lines were what a person would expect. **Commit:** `git commit -m "server, web: propose a setup from the owner's own words"`
 
 ### Task 14: For everybody
@@ -732,15 +732,15 @@ This plan changes none of them itself.
 |---|---|---|---|
 | The design | 1.5, 1.8, 2.13 | A row and a part "13. For everybody"; rows for easy first, the setup, the examples | With the yes to this plan |
 | | 2.10 | A backup is also made before an update | Task 5 |
-| | 2.9, "changing settings … are owner only. No `non` command offers them" | At first. The owner can let agents offer or set them (`agents.may_set`, `non set`), but for the three things | Task 9 |
+| | 2.9, "changing settings … are owner only. No `non` command offers them" | At first. The owner can let agents offer or set them (`agents.may_set`, `non set`), but for the four things | Task 9 |
 | | 2.11 | Five in sight at first, "More options", the little "i", and that every first setting says why | Task 1 |
 | | 2.15, "Not found or not checked" | "What it takes to give strangers a ready-to-open Mac download" is answered: a Developer ID and Apple's check | With the yes |
 | | 2.17 or 1.7 | The answers to the four questions | When they are there |
 | The plans' `README.md` | Table and lanes | A row for this plan. Lane A: "13's Task 1 after 1b's 9 to 18b, before 19". Part two beside the lanes after 1b's 20. Part three last | With the yes |
 | | Rules | "Whoever makes a setting brings its row" | Task 1 |
-| 1b | Task 17 | The four windows of the first start stay until Task 12 here. General gets "More options". Its settings come from the table | Task 1 |
+| 1b | Task 17 | The four windows of the first start stay until Task 12 here. Then the name can stay empty, there and in Preferences. General gets "More options". Its settings come from the table | Task 1 |
 | | Task 16 | The form of an agent folds two fields | Task 1 |
-| | Task 18b | "Count tokens" is a row, `Owner(GivesRights)` | Task 1 |
+| | Task 18b | "Count tokens" is a row, `Owner(Personal)`: it reads files of other programs | Task 1 |
 | | Tasks 3, 5 | Single settings can be undone: `set_pref` stands among what can't be (`undo_rules.rs`) | Task 1 |
 | | Task 19 | Its proof also looks for a folded setting with `⌘K` | Task 1 |
 | | "What this plan leaves for later" | Opening on other Macs "needs a paid Apple account and so another way": the owner has a membership, so this is the way | With the yes |
