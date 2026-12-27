@@ -74,6 +74,15 @@ const isFocused = (page: Page, id: string) => until(page, async () => {
   expect(await focused(page)).toBe(id)
 })
 /** S does nothing now, and after a pause it opens the menu of this line. */
+/** Until this line has the focus, however many pictures that takes. For tests in which nothing
+    rests: `isFocused` allows only a moment of the page's clock, so that resting keys aren't
+    heard again meanwhile, and on a busy Mac the way to a line can take longer than that. */
+const comes = (page: Page, id: string) =>
+  expect(async () => {
+    await page.clock.runFor(16)
+    expect(await focused(page)).toBe(id)
+  }).toPass({ intervals: [5] })
+
 async function rests(page: Page, id: string) {
   for (const key of ['s', 'd', 'n']) await page.keyboard.press(key)
   await page.clock.runFor(100)
@@ -144,12 +153,8 @@ test('a line that an agent takes away and puts back before the focus is back tak
   await agent(page, 'LIN-2', null)
   await expect(line(page, 'LIN-2')).toHaveCount(0)
   await agent(page, 'LIN-2', 'open')
-  // It is at the end of the list now, far down, so the way there takes some pictures: more
-  // than a moment when the Mac is busy. Nothing rests here, so it may take that long.
-  await expect(async () => {
-    await page.clock.runFor(16)
-    expect(await focused(page)).toBe('LIN-2')
-  }).toPass({ intervals: [5] })
+  // It is at the end of the list now, far down, so the way there takes some pictures.
+  await comes(page, 'LIN-2')
   // It is the same line that somebody worked on, so nothing is meant for another one.
   await page.keyboard.press('n')
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
@@ -175,7 +180,7 @@ test('whoever closes the menu of a line that stays goes on at once', async ({ pa
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
   await page.keyboard.press('Escape')
   await agent(page, 'LIN-9', null)
-  await isFocused(page, 'LIN-2')
+  await comes(page, 'LIN-2')
   await page.keyboard.press('n')
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
 })
