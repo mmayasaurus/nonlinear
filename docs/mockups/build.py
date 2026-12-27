@@ -50,11 +50,12 @@ put("Icons", "Icon sets and crew portraits", c(0), row(4), h=760, page="looks", 
 put("AppIcon", "The app’s icon: three proposals", c(0), row(4) + 760 + R, importlib.import_module("icon").W, importlib.import_module("icon").H, page="looks", app=False, inter=False)
 y = 0
 for group in NEW:
+    if group is PHONE: y = 844 + R
     for r in group:
         x = 0
         for n, t, _, small in r:
             w, h = small if isinstance(small, tuple) else (960, 640) if small else (W, H)
-            put(n, t, x, y, w, h, page="new", inter=not n.endswith("Dark"))
+            put(n, t, x, y, w, h, page="phone" if group is PHONE else "new", app=h not in (844, 568), inter=not n.endswith("Dark"))
             x += w + G
         y += H + R
     y += R  # a wider gap between two groups
