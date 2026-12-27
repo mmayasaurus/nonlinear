@@ -84,11 +84,14 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
         name: 'Undo that',
         icon: 'undo',
         onPress: () => {
-          for (const one of texts) {
-            // Something may have been written under the same name since: a question that is
-            // open again has the name it had. Both stay, the older words first.
-            const since = now.current[one.name]?.text ?? ''
-            write(one.name, since.trim() === '' ? one.text : `${one.text}\n\n${since}`)
+          // A name comes back: a question that is open again has the name it had. So several
+          // of these texts can have one name, and something may stand under it by now. All of
+          // it stays, the oldest words first, and each name is written once: a second
+          // writing wouldn't see the first one.
+          for (const name of new Set(texts.map((one) => one.name))) {
+            const thrown = texts.filter((one) => one.name === name).map(({ text }) => text)
+            const since = now.current[name]?.text ?? ''
+            write(name, [...thrown, ...(since.trim() === '' ? [] : [since])].join('\n\n'))
           }
         },
       },

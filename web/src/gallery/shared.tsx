@@ -184,7 +184,7 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
 
     The tests say what an agent does with events: `gallery-ask-over`, `gallery-ask-next`
     (another question takes its place), `gallery-ask-again` (the same one is open again),
-    `gallery-check-over`, `gallery-check-anew`, `gallery-check-other` (the check is about
+    `gallery-written` (something is written under the name of a draft), `gallery-check-over`, `gallery-check-anew`, `gallery-check-other` (the check is about
     another issue), `gallery-file-goes` with the name of a file, `gallery-file-named` (a
     line goes, and a field for its new name comes in the same moment), and `gallery-box-goes`. */
 export function Shared() {
@@ -259,8 +259,10 @@ export function Shared() {
     on('gallery-check-other', () => {
       setChecked('TST-15')
     })
-    on('gallery-written', (name) => {
-      keep(name, (now) => ({ from: now?.from ?? '', text: 'New words in the same place' }))
+    // "answer 7", or "answer 7: Other words" for words of the test's own.
+    on('gallery-written', (said) => {
+      const [name = '', text = 'New words in the same place'] = said.split(': ')
+      keep(name, (now) => ({ from: now?.from ?? '', text }))
     })
     on('gallery-check-over', () => {
       setFinishedAt(null)

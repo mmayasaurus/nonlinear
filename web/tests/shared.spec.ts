@@ -568,6 +568,35 @@ test.describe('words whose place has gone', () => {
     expect(await words('Only for an hour,')).toBe('Only for an hour,\nand then for a day.')
   })
 
+  test('thrown away twice at the same place: one Undo brings both texts back, the older one first', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await throwAway(page, 'Only for an hour,')
+    await agent(page, 'written', 'answer 7: Second words')
+    await throwAway(page, 'Second words')
+    await expect(messages(page)).toHaveText([/^2 texts were thrown away/])
+    await button(page, 'Undo that').click()
+    await expect(lines(page)).toHaveCount(2)
+    expect(await lines(page).last().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.\n\nSecond words')
+  })
+
+  test('thrown away three times at the same place, and written there once more: all four are back in their order', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await throwAway(page, 'Only for an hour,')
+    await agent(page, 'written', 'answer 7: Second words')
+    await throwAway(page, 'Second words')
+    await agent(page, 'written', 'answer 7: Third words')
+    await throwAway(page, 'Third words')
+    await expect(messages(page)).toHaveText([/^3 texts were thrown away/])
+    // Another one in between, so that the names are not all the same.
+    await throwAway(page, 'The undo works on both')
+    await agent(page, 'written', 'answer 7: Fourth words, not thrown away')
+    await button(page, 'Undo that').click()
+    await expect(lines(page)).toHaveCount(2)
+    const words = (of: string) => lines(page).filter({ hasText: of }).locator('.were-writing-words').innerText()
+    expect(await words('Second words')).toBe('Only for an hour,\nand then for a day.\n\nSecond words\n\nThird words\n\nFourth words, not thrown away')
+    expect(await words('The undo works on both')).toBe('The undo works on both')
+  })
+
   test('the Undo goes with the page: from somewhere else nobody sees what it would write over', async ({ page }) => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')
