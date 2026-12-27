@@ -233,7 +233,7 @@ test.describe('Done means', () => {
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(line(page, 'Done means', 1)).toContainText('twice')
-    await expect(line(page, 'Done means', 1).getByRole('status')).toContainText('Not saved yet')
+    await expect(line(page, 'Done means', 1).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
     await expectCalls(page)
   })
 
@@ -252,7 +252,7 @@ test.describe('Done means', () => {
     // What was written there isn't lost if the small window closes, and says that it isn't saved.
     await page.keyboard.type('Half a sentence')
     await page.keyboard.press('Escape')
-    await expect(line(page, 'Done means', 2).getByRole('status')).toContainText('Not saved yet')
+    await expect(line(page, 'Done means', 2).getByRole('status').filter({ hasText: 'Not saved yet' })).toBeVisible()
     await ring.click()
     await expect(field(page, 'What you saw')).toHaveValue('Half a sentence')
     await button(page, 'Tick it without proof').click()
