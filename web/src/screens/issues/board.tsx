@@ -18,7 +18,7 @@ const NARROW = 1000
     until somebody presses it. Each column scrolls by itself and draws only what is in sight. */
 export function IssueBoard(props: RowsProps) {
   const { groups, chosen } = props
-  const { around, list } = useRows(props)
+  const { around, list } = useRows(props, true)
   const board = useRef<HTMLDivElement>(null)
   const isNarrow = useNarrow(board)
   const keep = useFocusKept(board, groups)

@@ -26,7 +26,7 @@ const rowOf = (target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProps) {
+export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProps, isBoard = false) {
   /** Where Shift begins: the last one that was pressed or chosen. */
   const from = useRef<string | null>(null)
   const everything = () => groups.flatMap(({ rows }) => rows.map(({ id }) => id))
@@ -36,12 +36,15 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProp
     from.current = id
     onChoose(now)
   }
-  /** All from there to here. On a board only within a column. */
+  /** All from there to here. On a board that is only within a column: from another one it is
+      this card alone. */
   const upTo = (id: string) => {
     const all = groups.map(({ rows }) => rows.map((row) => row.id))
-    const line = all.find((one) => one.includes(id) && from.current !== null && one.includes(from.current)) ?? all.flat()
-    const [a, b] = [line.indexOf(from.current ?? id), line.indexOf(id)]
-    onChoose(new Set([...chosen, ...line.slice(Math.min(a < 0 ? b : a, b), Math.max(a, b) + 1)]))
+    const line = isBoard ? (all.find((column) => column.includes(id)) ?? []) : all.flat()
+    const to = line.indexOf(id)
+    const began = from.current === null ? -1 : line.indexOf(from.current)
+    const start = began < 0 ? to : began
+    onChoose(new Set([...chosen, ...line.slice(Math.min(start, to), Math.max(start, to) + 1)]))
     from.current = id
   }
   /** Shift and ⌘ choose, also as long as nothing is chosen. React Aria would open it then. */

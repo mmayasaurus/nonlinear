@@ -129,6 +129,16 @@ test('several are chosen with X, Shift and ⌘, and one Esc lets go of them', as
   await expect(page.locator('.toasts')).toContainText('This would open TST-17')
 })
 
+test('Shift on a board goes over one column', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await row(page, 'TST-14').click({ modifiers: ['Meta'] })
+  await row(page, 'TST-34').click({ modifiers: ['Shift'] })
+  await expect(page.getByRole('toolbar')).toHaveAccessibleName('3 issues selected')
+  // From another column it is only that card, and not all that is between.
+  await row(page, 'TST-6').click({ modifiers: ['Shift'] })
+  await expect(page.getByRole('toolbar')).toHaveAccessibleName('4 issues selected')
+})
+
 test('⌘A on a board means every column', async ({ page }) => {
   await open(page, { layout: 'board' })
   await row(page, 'TST-14').focus()
