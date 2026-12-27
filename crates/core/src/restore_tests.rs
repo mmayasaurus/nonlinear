@@ -53,7 +53,7 @@ fn the_real_data_folder_is_refused() {
             "link",
         ] {
             let tried = place.path().join(tried);
-            let e = restore(&made, &tried, &real, &|_| ())
+            let e = restore(&made, &tried, &real, &|_| (), None)
                 .unwrap_err()
                 .to_string();
             assert!(e.contains("real data folder"), "{}: {e}", tried.display());
@@ -78,7 +78,7 @@ fn a_restore_that_fails_leaves_everything_as_it_was() {
             assert_eq!(build.parent(), fs::canonicalize(&place).ok().as_deref());
             fs::write(build.join("nonlinear.db"), "damaged").unwrap();
         };
-        let e = restore(&made, &target, &real, &spoil)
+        let e = restore(&made, &target, &real, &spoil, None)
             .unwrap_err()
             .to_string();
         assert!(e.contains("didn't pass its check"), "{e}");
@@ -89,7 +89,7 @@ fn a_restore_that_fails_leaves_everything_as_it_was() {
     // Something arrives in the target meanwhile. It stays, and nothing else does.
     let target = place.path().join("home");
     let arrives = |_: &Path| fs::write(target.join("mine.txt"), "mine").unwrap();
-    restore(&made, &target, &real, &arrives).unwrap_err();
+    restore(&made, &target, &real, &arrives, None).unwrap_err();
     assert_eq!(names(place.path()), ["home"]);
     assert_eq!(names(&target), ["mine.txt"]);
 }
@@ -113,7 +113,7 @@ fn clearing_up_after_a_failure_reaches_nothing_but_what_was_made() {
         fs::write(build.join("nonlinear.db"), "damaged").unwrap();
         fs::write(build.join("arrived.txt"), "mine too").unwrap();
     };
-    restore(&made, &top.join("home"), &top.join("real"), &kept).unwrap_err();
+    restore(&made, &top.join("home"), &top.join("real"), &kept, None).unwrap_err();
     assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
     // What arrived in the folder that was being filled isn't taken either.
     let left = names(top);

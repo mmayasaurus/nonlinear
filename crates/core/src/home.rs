@@ -21,7 +21,7 @@ use crate::{CantUse, CoreError, Lacking, Odd};
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
-const LOCK: &str = "nonlinear.lock";
+pub(crate) const LOCK: &str = "nonlinear.lock";
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
 const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];

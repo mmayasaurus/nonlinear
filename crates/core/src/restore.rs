@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder};
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{self, Path};
 
@@ -36,16 +37,24 @@ pub struct Restored {
 /// Attachments that can't be brought back don't stop it: the issues matter more
 /// than one picture.
 pub fn restore_into(snapshot: &Path, new_home: &Path) -> Result<Restored, CoreError> {
-    restore(snapshot, new_home, &real_data_folder()?, &|_| ())
+    restore(snapshot, new_home, &real_data_folder()?, &|_| (), None)
+}
+
+/// One more file for the new folder, which says what it was made for. It is in there before
+/// the folder has its name, so no folder with that name is ever without it.
+pub(crate) struct Extra<'a> {
+    pub name: &'a str,
+    pub bytes: &'a [u8],
 }
 
 /// `copied` is given the folder that is being filled once the database is in it,
 /// before that copy is checked.
-fn restore(
+pub(crate) fn restore(
     snapshot: &Path,
     new_home: &Path,
     real: &Path,
     copied: &dyn Fn(&Path),
+    extra: Option<&Extra>,
 ) -> Result<Restored, CoreError> {
     let target = outside(new_home, real, DATA_FOLDER, "Choose a different folder.")?;
     let instead = "Give the folder of one backup.";
@@ -107,6 +116,11 @@ fn restore(
             )));
         }
         let missing = copy_files(&files, top, &build)?;
+        if let Some(extra) = extra {
+            let mut file = new_file(&build.join(extra.name)).map_err(failed)?;
+            file.write_all(extra.bytes).map_err(failed)?;
+            file.sync_all().map_err(failed)?;
+        }
         sync_folder(&build).map_err(failed)?;
         // Takes the place of an empty folder, and fails if it isn't empty.
         fs::rename(&build, &target).map_err(failed)?;
@@ -114,6 +128,9 @@ fn restore(
     };
     let restored = fill();
     if restored.is_err() {
+        if let Some(extra) = extra {
+            let _ = fs::remove_file(build.join(extra.name));
+        }
         take_apart(&build, &files);
     } else {
         // All of it is there. Without this a power cut in the next moments could

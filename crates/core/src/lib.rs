@@ -7,6 +7,7 @@ mod backup_files;
 mod backup_keep;
 mod backup_make;
 mod backup_notices;
+mod backup_opened;
 mod backup_second;
 mod before_start;
 mod board;
@@ -72,6 +73,7 @@ mod troubles;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
+pub use backup_opened::{KeptCopies, OpenedBackup, close_backup, kept_in_copies};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
