@@ -9,8 +9,9 @@ import { Words } from '../../parts/long-words.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { AgentMenu } from './agent-menu.tsx'
 import { CrewScreen } from './head.tsx'
+import { HeardAt } from './heard.tsx'
 import type { Account, CrewLinks, CrewMember, RetiredMember } from './types.ts'
-import { doingNow, inARow, inWords } from './words.ts'
+import { doingNow, inARow } from './words.ts'
 
 export interface CrewPageProps {
   /** In the order in which they stand. */
@@ -45,6 +46,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
+          <div className="crew-inside">
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="Nobody is in the crew yet">
@@ -94,6 +96,7 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
               </ul>
             </section>
           )}
+          </div>
         </section>
         {beside && <div className="crew-beside">{beside}</div>}
       </div>
@@ -155,7 +158,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
           )}
         </span>
         <span className="crew-heard">
-          {last_heard === null ? 'Not yet' : on_shift ? <Ago at={last_heard} short /> : <When at={last_heard} />}
+          {last_heard === null ? 'Not yet' : on_shift ? <HeardAt at={last_heard} begins /> : <When at={last_heard} />}
         </span>
       </Leads>
       <span className="crew-more">{menu}</span>
@@ -174,7 +177,7 @@ function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { on
       <span>
         <strong><Words>{crew.name}</Words></strong>
         <small>
-          Retired {isNew ? 'just now' : <Ago at={retired_at} />}. It finished {inWords(finished)}{' '}
+          Retired {isNew ? 'just now' : <Ago at={retired_at} />}. It finished {finished}{' '}
           {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
         </small>
       </span>

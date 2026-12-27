@@ -1,0 +1,154 @@
+import { useEffect, useState } from 'react'
+import { LinksProvider } from '../parts/link.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { AgentForm } from '../screens/crew/agent-form.tsx'
+import { AgentRetire } from '../screens/crew/agent-retire.tsx'
+import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
+import { CrewPage } from '../screens/crew/crew-page.tsx'
+import type { Account, CrewLinks, CrewMember } from '../screens/crew/types.ts'
+import { WorkStrip } from '../screens/crew/work-strip.tsx'
+import { usualLook, useLook } from '../theme/look.ts'
+import type { CrewView } from '../wire/CrewView.ts'
+import type { NewCrew } from '../wire/NewCrew.ts'
+import { accounts as allAccounts, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
+import './crew.css'
+
+const links: CrewLinks = {
+  issue: (id) => `#issue/${id}`,
+  agent: (id) => `#crew/${String(id)}`,
+  questions: ({ name }) => `#waiting/${name}`,
+  crew: '#crew',
+  accounts: '#accounts',
+  hooks: '#hooks',
+}
+const asked = new URLSearchParams(window.location.search)
+const say = (text: string) => { toast({ text }) }
+
+/** "Crew and accounts" with made-up agents: `gallery.html?only=crew#crew/1`, `#accounts`,
+    `#hooks`, and `#strips` for the strip alone. More of what can be so: `&paid=1`,
+    `&off=1`, `&empty=1`. And `&theme=sheep&mode=dark`, as in the gallery. */
+export function CrewScreens() {
+  const [place, setPlace] = useState(() => window.location.hash.slice(1))
+  const mode = asked.get('mode')
+  useLook({
+    theme: asked.get('theme') ?? usualLook.theme,
+    mode: mode === 'light' || mode === 'dark' ? mode : 'mac',
+    font: asked.get('font') ?? usualLook.font,
+  })
+  useEffect(() => {
+    const onGo = () => { setPlace(window.location.hash.slice(1)) }
+    window.addEventListener('hashchange', onGo)
+    return () => { window.removeEventListener('hashchange', onGo) }
+  }, [])
+  return (
+    <LinksProvider openLink={(address) => { say(`This would open ${address}`) }} issue={() => undefined}>
+      {place === 'strips' ? <Strips /> : <Window place={place} />}
+      <Toasts />
+    </LinksProvider>
+  )
+}
+
+/** The strip by itself, as it also stands beside a chat. */
+function Strips() {
+  return (
+    <main className="crew-strips" tabIndex={-1}>
+      {['agent-a', 'agent-b', 'agent-c', 'agent-h'].map((name) => {
+        const member = allMembers.find(({ crew }) => crew.name === name)
+        return member && (
+          <div key={name}>
+            <WorkStrip member={member} links={links} pulls={pullsOf} onClose={() => { say('Closed') }} />
+          </div>
+        )
+      })}
+    </main>
+  )
+}
+
+type Open = { what: 'form'; crew?: CrewView } | { what: 'sign-on'; crew: CrewView; isNew?: boolean } | { what: 'retire'; crew: CrewView }
+
+/** Somebody who hasn't done anything yet. */
+const fresh = (crew: CrewView): CrewMember => ({
+  crew, on_shift: false, last_heard: null, work: { has: [], checks: [], owns: [], lately: [], waiting_on_you: 0 },
+})
+
+function Window({ place }: { place: string }) {
+  const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+  const [crew, setCrew] = useState({
+    members: asked.has('empty') ? [] : allMembers,
+    retired: asked.has('retired') ? allRetired : [],
+  })
+  const [accounts] = useState<Account[]>(() =>
+    allAccounts.map((one) => (asked.has('paid') && one.program === 'codex' ? { ...one, signed_in: 'paid_key' } : one)))
+  const [open, setOpen] = useState<Open | null>(null)
+  const close = () => { setOpen(null) }
+  const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
+  const [page, id] = place.split('/')
+  const chosen = page === 'crew' ? crew.members.find((one) => String(one.crew.id) === id) : undefined
+  const back = (gone: CrewView) => {
+    setCrew(({ members, retired }) => ({
+      members: [...members, fresh(gone)],
+      retired: retired.filter((one) => one.crew.id !== gone.id),
+    }))
+  }
+  const save = (id: number | undefined, { account_label: account, ...agent }: NewCrew) => {
+    const saved = { ...agent, account, id: id ?? 100 + crew.members.length }
+    setCrew(({ members, retired }) => ({
+      members: id === undefined ? [...members, fresh(saved)] : members.map((one) => (one.crew.id === id ? { ...one, crew: saved } : one)),
+      retired,
+    }))
+    setOpen(id === undefined ? { what: 'sign-on', crew: saved, isNew: true } : null)
+  }
+  const retire = (gone: CrewView) => {
+    setCrew(({ members, retired }) => ({
+      members: members.filter((one) => one.crew.id !== gone.id),
+      retired: [{ crew: gone, retired_at: Date.now(), finished: 2 }, ...retired],
+    }))
+    close()
+  }
+  return (
+    <div className="crew-window">
+      <main tabIndex={-1}>
+        <CrewPage
+          {...crew}
+          accounts={accounts}
+          links={links}
+          off={off}
+          chosen={chosen?.crew.id ?? null}
+          beside={chosen && (
+            <WorkStrip member={chosen} links={links} pulls={pullsOf} onClose={() => { window.location.hash = 'crew' }} />
+          )}
+          onAdd={() => { setOpen({ what: 'form' }) }}
+          onChange={(one) => { setOpen({ what: 'form', crew: one }) }}
+          onShowSignOn={(one) => { setOpen({ what: 'sign-on', crew: one }) }}
+          onRetire={(one) => { setOpen({ what: 'retire', crew: one }) }}
+          onBringBack={back}
+        />
+        {open?.what === 'form' && (
+          <AgentForm
+            {...(open.crew && { was: open.crew })}
+            crew={crew.members.map((one) => one.crew)}
+            retired={crew.retired.map((one) => one.crew)}
+            accounts={accounts}
+            teams={[{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }]}
+            accountsHref={links.accounts}
+            off={off}
+            onSave={(agent) => { save(open.crew?.id, agent) }}
+            onClose={close}
+          />
+        )}
+        {open?.what === 'sign-on' && (
+          <AgentSignOn crew={open.crew} accounts={accounts} isNew={open.isNew ?? false} onClose={close} />
+        )}
+        {open?.what === 'retire' && (
+          <AgentRetire
+            crew={open.crew}
+            work={of(open.crew)?.work ?? fresh(open.crew).work}
+            off={off}
+            onRetire={() => { retire(open.crew) }}
+            onClose={close}
+          />
+        )}
+      </main>
+    </div>
+  )
+}

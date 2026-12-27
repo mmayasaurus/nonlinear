@@ -16,7 +16,7 @@
     align-items: center;
     gap: 18px;
     min-height: 56px;
-    padding: 11px 18px;
+    padding: 12px 18px;
     border-bottom: 1px solid var(--line);
 
     h1 {
@@ -84,10 +84,12 @@
   .crew-list {
     flex: 1;
     min-width: 0;
-    padding: 20px 14px;
     overflow: auto;
     outline: none;
     container-type: inline-size;
+  }
+  .crew-inside {
+    padding: 20px 14px;
   }
 
   .crew-columns {
@@ -112,11 +114,12 @@
     position: relative;
     border-radius: 9px;
 
-    &:has(.crew-line[data-hovered], [aria-expanded='true']) {
+    &:has(.crew-line[data-hovered]) {
       background: var(--well);
       --ko: var(--well);
     }
-    &[data-chosen] {
+    &[data-chosen],
+    &:has([aria-expanded='true']) {
       background: var(--sel);
       --ko: var(--sel);
     }
@@ -189,9 +192,12 @@
     top: 14px;
     right: 12px;
     border-radius: 7px;
-    background: var(--card);
-    --ko: var(--card);
 
+    .icon-button {
+      background: var(--card);
+      color: var(--ink);
+      --ko: var(--card);
+    }
     .crew-row:not(:hover, :focus-within, :has([aria-expanded='true'])) > & {
       opacity: 0;
     }
@@ -238,6 +244,9 @@
   /* No room for five columns, such as beside the strip in the smallest window: who it is,
      what it does, and when it was heard from. */
   @container (max-width: 740px) {
+    .crew-inside {
+      padding: 12px 10px;
+    }
     .crew-titles {
       display: none;
     }

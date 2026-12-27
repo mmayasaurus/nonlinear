@@ -3,7 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Flag, flagKind, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { Ago, daysOver, Lasting, Overdue, useClock, When, when } from '../../parts/ago.tsx'
+import { daysOver, Lasting, Overdue, useClock, When, when } from '../../parts/ago.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Leads } from '../../parts/link.tsx'
@@ -12,6 +12,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import type { Color } from '../../theme/palettes.ts'
 import type { Flag as FlagOfRow } from '../../wire/Flag.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { HeardAt } from './heard.tsx'
 import type { CrewLinks, CrewMember, Lately, PullMark } from './types.ts'
 import { doingNow } from './words.ts'
 import './work-strip.css'
@@ -92,9 +93,9 @@ function Heard({ word, color, isOnShift, at }: { word: string; color: Color; isO
   return (
     <>
       <span className={isPlain ? undefined : 'work-loud'} style={isPlain ? undefined : { color: `var(--${color})` }}>
-        {word}
+        {word}{at !== null && ','}
       </span>
-      {at !== null && <>, heard from <Ago at={at} short /></>}
+      {at !== null && <> heard from <HeardAt at={at} /></>}
     </>
   )
 }
