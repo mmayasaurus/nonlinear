@@ -207,6 +207,53 @@ fn what_became_of_an_issue_is_told_for_a_day() {
     assert_eq!(lately(&work(&b, &two)), []);
 }
 
+/// What it did with an issue lately says more than that it owns it too, and nobody has to read
+/// about one issue twice.
+#[test]
+fn each_issue_is_said_once_also_if_the_agent_owns_it() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let [waits, let_go, back, checked] =
+        ["waits", "let go", "back", "checked"].map(|title| b.issue(title));
+    for id in [&waits, &let_go, &back] {
+        owns(&b, &one, id);
+        claim(&b, &one, id);
+    }
+    b.store.unclaim(&one.ctx(), &let_go, None).unwrap();
+    b.pass(MINUTE);
+    b.store.done(&one.ctx(), &waits, "It works.").unwrap();
+    b.store.done(&one.ctx(), &back, "It works.").unwrap();
+    // Of what was sent back nothing is said under what it did, so it is there as its own.
+    claim(&b, &two, &back);
+    b.store.check(&two.ctx(), &back, false, "No.").unwrap();
+    status(&b, &checked, "needs_check");
+    owns(&b, &two, &checked);
+    claim(&b, &two, &checked);
+    b.store.check(&two.ctx(), &checked, false, "No.").unwrap();
+
+    for work in [
+        work(&b, &one),
+        b.store.crew_at_work().unwrap().remove(0).work,
+    ] {
+        let expected = [
+            (waits.as_str(), Became::Done),
+            (let_go.as_str(), Became::LetGo),
+        ];
+        assert_eq!(lately(&work), expected);
+        assert_eq!(ids(&work.owns), [&back]);
+        assert_eq!(work.all, 3);
+    }
+    let of_two = work(&b, &two);
+    assert_eq!(
+        (of_two.owns.len(), of_two.lately.len(), of_two.all),
+        (0, 2, 2)
+    );
+    // After a day it is only one of those that it owns again.
+    b.sleep(DAY + MINUTE);
+    let later = work(&b, &one);
+    assert_eq!((later.owns.len(), later.lately.len(), later.all), (3, 0, 3));
+}
+
 /// The owner's verdict ends the check that an agent has, in the same words as its own.
 #[test]
 fn the_owners_verdict_isnt_the_agents() {
