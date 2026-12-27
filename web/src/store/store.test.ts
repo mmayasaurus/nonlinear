@@ -277,7 +277,7 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
     // Whoever looks at it can still save it, for what is there now.
     const mine = store.unsaved().find(({ op }) => typeof op === 'object' && 'edit' in op)
-    expect(mine).toMatchObject({ state: 'only_here', says: words.otherData })
+    expect(mine).toMatchObject({ state: 'only_here', says: words.otherData, needsYou: true })
     mine?.again()
     await until('it to be saved', () => server.rows.get('TST-1')?.title === `Mine ${String(at)}`)
     // Typing on saves it in the usual way.
@@ -406,15 +406,90 @@ test('a window in which nobody does anything notices too that Nonlinear was star
 
 test('what was heard of just before a break is asked for after it', async () => {
   const server = one()
+  const [store, other] = [await open(server), await open(server)]
+  const breaks = async (name: string, change: () => void) => {
+    server.byHand.add(name)
+    change()
+    await until(`${name} to be asked for`, () => server.held.length === 2)
+    server.goAway()
+    await until('the windows to notice', () => store.standing().is === 'away' && other.standing().is === 'away')
+    server.byHand.clear()
+    server.comeBack()
+    await until('all to be here', () => store.standing().is === 'here' && other.standing().is === 'here')
+  }
+  await breaks('rows', () => { server.change('TST-1', { title: 'By an agent' }) })
+  expect(store.row('TST-1')?.title).toBe('By an agent')
+  const [team] = server.basics.teams
+  await breaks('basics', () => { server.changePart('teams', { teams: team ? [{ ...team, name: 'Another name' }] : [] }) })
+  expect(store.basics()?.teams[0]?.name).toBe('Another name')
+  await breaks('drafts', () => { other.write('TST-1', 'comment', { from: '', text: 'Hm' }) })
+  expect(store.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'Hm' } })
+})
+
+test('a backup that ends just before what this window has heard of is other data', async () => {
+  const server = one()
   const store = await open(server)
-  server.byHand.add('rows')
-  server.change('TST-1', { title: 'By an agent' })
-  await until('the row to be asked for', () => server.held.length === 1)
+  // It hears of an event, and is cut off before it has read the line of the history about it.
+  server.byHand.add('history')
+  server.change('TST-2', { priority: 1 })
+  await until('the history to be asked for', () => server.held.length === 1)
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
   server.byHand.clear()
-  server.comeBack()
-  await until('the row', () => store.row('TST-1')?.title === 'By an agent')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1 })
+  // Up to there the backup is the same.
+  server.when -= 100_000
+  expect(await saved).toEqual(new Lost(words.otherData))
+})
+
+test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
+  await until('the next try', () => server.held.length === 1)
+  expect(store.unsaved()).toMatchObject([{ state: 'saving', needsYou: false }])
+  held(server).answer()
+  expect(await saved).toBe('kept')
+})
+
+test('what was refused just before a break doesn’t stay on the screen', async () => {
+  const server = one()
+  server.byHand.add('edit').add('rows')
+  const opened = open(server)
+  await until('the rows to be asked for', () => server.held.length === 1)
+  held(server).answer()
+  const store = await opened
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  held(server).refuse(400, 'No.')
+  expect(await saved).toBeInstanceOf(Refused)
+  expect(store.row('TST-1')?.title).toBe('Mine')
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('drafts of the last time are there from the start', async () => {
+  const server = one()
+  server.drafts.set('draft.TST-1.comment', { key: 'draft.TST-1.comment', value: { from: '', text: 'Hm' }, at: 5 })
+  const store = await open(server)
+  expect(store.drafts('TST-1')).toEqual({ drafts: { comment: { from: '', text: 'Hm' } }, states: { comment: { state: 'saved' } } })
+  expect(store.allDrafts()).toEqual([{ about: 'TST-1', name: 'comment', from: '', text: 'Hm', at: 5 }])
+})
+
+test('an answer that is a no says why, and only what isn’t there is gone', async () => {
+  const server = one()
+  server.byHand.add('view')
+  const store = await open(server)
+  for (const [id, status, isGone] of [['TST-1', 400, false], ['TST-9', 404, true]] as const) {
+    const op = { view: { id } }
+    store.watch(op, { issues: [id] })
+    held(server).refuse(status, 'The reason.')
+    await until('the reason', () => store.answered(op).problem !== undefined)
+    expect(store.answered(op)).toEqual({ answer: undefined, problem: 'The reason.', isGone })
+  }
 })
 
 test('nothing is asked of the Mac while the server is away, and it says so', async () => {

@@ -209,7 +209,8 @@ export class Line {
   /** Gives what a change expected to find to those that were made on top of it. Gives back
       whether they change all that it wanted to change. */
   #passOn(one: Waiting): boolean {
-    const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other) && !other.unsure)
+    // None of them has been sent: they wait for this one.
+    const later = this.#all.filter((other) => other.key > one.key && isOnItsWay(other))
     const changes = changesOf(one.op)
     let isPassed = changes.length > 0
     for (const { what, change } of changes) {
