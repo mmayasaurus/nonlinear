@@ -124,3 +124,7 @@ pub(crate) fn needed(conn: &Connection, now: Ms) -> Result<BTreeSet<String>, Cor
     }
     Ok(needed)
 }
+
+#[cfg(test)]
+#[path = "sent_tests.rs"]
+mod tests;
