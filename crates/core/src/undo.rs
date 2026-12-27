@@ -318,17 +318,20 @@ pub(crate) fn who_changed(
     thing: &Thing,
     field: Field,
 ) -> Result<WhoAndWhen, CoreError> {
-    // A move to another team changes these too, and a proof changes a line.
-    let also = match field {
-        Field::Status | Field::Order | Field::Project | Field::Labels => "issue.team",
-        Field::DoneMeans => "proof.add",
-        _ => "",
+    // A move to another team changes these too, and a proof changes a line. So does a check that
+    // passes.
+    let also: &[&str] = match field {
+        Field::Status | Field::Order | Field::Project | Field::Labels => &["issue.team"],
+        Field::DoneMeans => &["proof.add", "check.pass"],
+        _ => &[],
     };
     let (name, _) = thing.kind.in_events();
     let sql = "SELECT actor, at FROM events
-               WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL OR kind = ?3)
+               WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL
+                       OR kind IN (SELECT value FROM json_each(?3)))
                  AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
                ORDER BY id DESC LIMIT 1";
+    let also = json!(also).to_string();
     let values = params![event, name_of(field), also, name, thing.id, last];
     let found: Option<(String, Ms)> = conn
         .query_row(sql, values, |r| Ok((r.get(0)?, r.get(1)?)))

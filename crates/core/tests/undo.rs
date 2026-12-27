@@ -533,6 +533,31 @@ fn a_line_that_was_taken_away_since_comes_back_with_its_words() {
     assert_eq!(back[0].proof.as_deref(), Some("Look."));
 }
 
+/// A check that passes writes its words under each line that nobody has proven.
+#[test]
+fn whoever_checked_an_issue_since_changed_its_lines() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("An issue");
+    new.done_means = vec!["It works.".into()];
+    let id = create(&b, new);
+    let line = b.store.view_issue(&id).unwrap().done_means[0].id;
+    let changed = event_of(&b, || {
+        let to = json!([{ "id": line, "text": "It is quick." }]);
+        set(&b, &id, Field::DoneMeans, json!([{ "id": line }]), to).unwrap()
+    });
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    b.clock.advance(1000);
+    b.store.check(&owner_ctx(), &id, true, "Looked.").unwrap();
+    let asked = since(undo(&b, changed)).remove(0);
+    assert_eq!(asked.field, Some(Field::DoneMeans));
+    assert_eq!(
+        (asked.by.as_deref(), asked.at),
+        (Some("owner"), Some(b.store.now()))
+    );
+}
+
 // ---- What an agent went on from ----
 
 /// Although some of these changed fields that can be put back.
