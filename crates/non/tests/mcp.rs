@@ -256,6 +256,42 @@ fn claiming_a_taken_issue_says_to_stand_down() {
     assert_eq!(who_has(&team, &free), "agent-a");
 }
 
+/// Whoever asks, and also if nobody knows who that is. In a test copy the key is in a file
+/// beside the others.
+#[test]
+fn a_tool_never_uses_the_owners_key() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let unknown = team.nobody().with("NONLINEAR_AGENT", "nobody-here");
+    for agent in [&a, &team.nobody(), &unknown] {
+        let (home, fake) = with_fake(agent, |_| Says::ok(json!([])));
+        let key = "the-key-of-the-owner";
+        fs::write(home.join("owner.key"), key).unwrap();
+        let mut command = agent.command(&["mcp"]);
+        command.env("NONLINEAR_HOME", home);
+        let mut mcp = Mcp::of(&team, command);
+        mcp.begin("2025-11-25");
+        for (tool, given) in [
+            ("view", json!({ "id": id })),
+            ("list", json!({})),
+            ("claim", json!({ "ids": [id] })),
+            ("comment", json!({ "id": id, "text": "Hello" })),
+        ] {
+            let mut given = given;
+            given["folder"] = here(agent);
+            // What came isn't what a server says, and doesn't matter here.
+            mcp.uses(tool, given);
+        }
+        let asked = fake.asked();
+        assert!(!asked.is_empty());
+        for asked in asked {
+            let sent = asked.header("authorization").unwrap();
+            assert!(!sent.contains(key), "{}", asked.line);
+        }
+    }
+}
+
 #[test]
 fn what_only_the_owner_does_isnt_offered() {
     let team = Team::new();

@@ -310,6 +310,9 @@ fn work(
     came
 }
 
+/// The folder and the name are believed as they are for a typed command, because every agent on
+/// this Mac runs as the owner and can go anywhere and give any name: names keep agents from
+/// getting into each other's way by accident, and are no wall against one that wants to.
 fn asked(
     all: &[tools::Tool],
     agent: Option<&str>,
