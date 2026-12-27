@@ -2004,11 +2004,7 @@ fn a_disk_that_takes_long_holds_nobody_up() {
     assert!(!has_problem());
     let problem = app.window("problem-");
     app.loaded(&problem);
-    let shown = app.js(
-        &problem,
-        "const button = document.querySelectorAll('button')[1]; button.click(); button.textContent",
-    );
-    assert_eq!(shown, "Show the folder in the Finder");
+    app.click(&problem, "Show the folder in the Finder");
     // The page answers while the disk doesn't.
     thread::sleep(A_MOMENT);
     assert_eq!(app.js(&problem, "1 + 1"), 2);
