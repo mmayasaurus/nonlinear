@@ -66,7 +66,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         } => {
             let shown = program.show();
             let done = Done {
-                ok: json!({ "file": shown.file, "settings": shown.settings }),
+                ok: json!({ "file": shown.file, "settings": shown.settings, "mcp": shown.mcp }),
                 text: shown.text,
                 notice: None,
                 more: None,
@@ -176,6 +176,8 @@ pub(crate) struct Answer {
     /// The exit code that the command would have.
     pub code: u8,
     pub notice: Option<Notice>,
+    /// Another run has the name, so this one was kept out.
+    pub kept_out: bool,
 }
 
 /// What came of several claims.
@@ -183,6 +185,7 @@ struct Claims {
     results: Vec<Value>,
     code: u8,
     notice: Option<Notice>,
+    kept_out: bool,
 }
 
 /// Everything that a command needs to ask for something.
@@ -275,6 +278,7 @@ impl Ready {
                 text: texts.join("\n"),
                 code: claims.code,
                 notice: claims.notice,
+                kept_out: claims.kept_out,
             };
         }
         match self.carry_out(command) {
@@ -282,10 +286,12 @@ impl Ready {
                 text: done.text,
                 code: WORKED,
                 notice: done.notice,
+                kept_out: false,
             },
             Err(failed) => Answer {
                 text: failed.text(),
                 code: failed.code(),
+                kept_out: failed.is_kept_out(),
                 notice: failed.notice.map(|notice| *notice),
             },
         }
@@ -851,7 +857,7 @@ impl Ready {
             anyway,
         };
         let (mut results, mut notice) = (Vec::new(), None);
-        let (mut stand_down, mut failures) = (false, false);
+        let (mut stand_down, mut failures, mut kept_out) = (false, false, false);
         let mut taken: Vec<&str> = Vec::new();
         // Those that it went out for, and nobody can tell what came of it.
         let mut unsure: Vec<&str> = Vec::new();
@@ -893,6 +899,7 @@ impl Ready {
                     say(To::Errors, &failed.text());
                     results.push(json!({ "id": id, "error": failed.json() }));
                     stand_down |= failed.stand_down.is_some();
+                    kept_out |= failed.is_kept_out();
                     failures = true;
                     notice = failed.notice.take().map(|notice| *notice).or(notice);
                 }
@@ -918,6 +925,7 @@ impl Ready {
             results,
             code,
             notice,
+            kept_out,
         }
     }
 }

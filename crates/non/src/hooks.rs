@@ -10,6 +10,8 @@ use nonlinear_wire::is_readable_line;
 use serde_json::{Value, json};
 
 use crate::hook;
+use crate::place::{CLAUDE_RUN, PROGRAM, RUN};
+use crate::word::HOOK;
 use crate::words::for_a_shell;
 
 /// An agent program that runs hooks.
@@ -21,11 +23,26 @@ pub(crate) enum Program {
     Codex,
 }
 
+/// What the owner calls `non mcp` in the settings. The hook that speaks to it goes by it.
+const SERVER: &str = "nonlinear";
+
+/// What Codex hands on to `non mcp`, which gets hardly anything of its surroundings by itself.
+const HANDED_ON: [&str; 6] = [
+    "NONLINEAR_HOME",
+    "NONLINEAR_AGENT",
+    "FLEET_AGENT",
+    RUN,
+    PROGRAM,
+    CLAUDE_RUN,
+];
+
 /// What the owner needs to know to put it in.
 pub(crate) struct Shown {
     /// Where it goes. A folder of the owner's own is only named by its variable.
     pub file: String,
     pub settings: Value,
+    /// What makes the program start `non mcp`: a command to type, or lines for a file.
+    pub mcp: String,
     /// All of it in words.
     pub text: String,
 }
@@ -38,6 +55,12 @@ impl Program {
         }
     }
 
+    /// The one that is called this.
+    pub(crate) fn called(name: &str) -> Option<Program> {
+        let both = [Program::Claude, Program::Codex];
+        both.into_iter().find(|program| program.name() == name)
+    }
+
     /// The one that comes after `--program`, without a word if it isn't one of these.
     pub(crate) fn given(words: &[OsString]) -> Option<Program> {
         let words: Vec<&str> = words.iter().filter_map(|word| word.to_str()).collect();
@@ -48,9 +71,7 @@ impl Program {
                 rest => rest.strip_prefix('='),
             }
         })?;
-        [Program::Claude, Program::Codex]
-            .into_iter()
-            .find(|program| program.name() == name)
+        Program::called(name)
     }
 
     /// The command that the program runs. If `non` isn't there any more, or is
@@ -79,10 +100,30 @@ impl Program {
         let mut before_a_command = run(5);
         before_a_command[0]["matcher"] = json!("Bash");
         before_a_command[0]["hooks"][0]["async"] = json!(true);
+        // `non mcp` was started once, and can't know which conversation uses a tool of it now,
+        // or from where. The program tells it before each, in the same connection. The tool
+        // that takes it is the only one with a capital, so it isn't run before itself.
+        let mut before_each_tool = json!({
+            "type": "mcp_tool",
+            "server": SERVER,
+            "tool": HOOK,
+            "input": {
+                "program": self.name(),
+                "session": "${session_id}",
+                "folder": "${cwd}",
+                "tool": "${tool_name}",
+                "call": "${tool_use_id}",
+            },
+        });
+        before_each_tool["timeout"] = json!(5);
+        let before_a_tool = json!([before_a_command[0], {
+            "matcher": format!("mcp__{SERVER}__[a-z].*"),
+            "hooks": [before_each_tool],
+        }]);
         let mut hooks = json!({
             "SessionStart": run(5),
             "UserPromptSubmit": run(5),
-            "PreToolUse": before_a_command,
+            "PreToolUse": before_a_tool,
             "PostToolUse": run(5),
             "Stop": run(5),
             "SessionEnd": run(3),
@@ -94,11 +135,27 @@ impl Program {
         json!({ "hooks": hooks })
     }
 
+    /// What makes it start `non mcp`, in the form that its documentation gives.
+    fn mcp(self, non: &str) -> String {
+        match self {
+            Program::Claude => format!(
+                "claude mcp add --scope user --transport stdio {SERVER} -- {} mcp",
+                for_a_shell(non)
+            ),
+            // A path in JSON is one in TOML too.
+            Program::Codex => format!(
+                "[mcp_servers.{SERVER}]\ncommand = {}\nargs = [\"mcp\"]\nenv_vars = {}",
+                json!(non),
+                json!(HANDED_ON)
+            ),
+        }
+    }
+
     /// The file that it belongs in, and the variable that moves it, if that is set.
-    fn file(self, is_set: impl Fn(&str) -> bool) -> String {
-        let (variable, usual, file) = match self {
-            Program::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude", "settings.json"),
-            Program::Codex => ("CODEX_HOME", "~/.codex", "hooks.json"),
+    fn file(self, file: &str, is_set: impl Fn(&str) -> bool) -> String {
+        let (variable, usual) = match self {
+            Program::Claude => ("CLAUDE_CONFIG_DIR", "~/.claude"),
+            Program::Codex => ("CODEX_HOME", "~/.codex"),
         };
         if is_set(variable) {
             format!("${variable}/{file}")
@@ -113,7 +170,22 @@ impl Program {
     }
 
     fn shown(self, non: &str, is_set: impl Fn(&str) -> bool) -> Shown {
-        let (file, settings) = (self.file(is_set), self.settings(non));
+        let of_the_hooks = match self {
+            Program::Claude => "settings.json",
+            Program::Codex => "hooks.json",
+        };
+        let (file, settings) = (self.file(of_the_hooks, &is_set), self.settings(non));
+        let mcp = self.mcp(non);
+        let the_tools = match self {
+            Program::Claude => format!(
+                "To give an agent the commands as tools too (MCP), type this once, for each \
+                 settings folder:\n{mcp}"
+            ),
+            Program::Codex => format!(
+                "To give an agent the commands as tools too (MCP), put this into {}:\n{mcp}",
+                self.file("config.toml", &is_set)
+            ),
+        };
         let where_to = match self {
             Program::Claude => format!(
                 "The file it belongs in:\n{file}\nIf you start Claude Code with another settings \
@@ -132,10 +204,12 @@ impl Program {
             "With this in its settings, {} tells Nonlinear by itself when an agent is at work. \
              Nothing was changed: put it in yourself.\n\n{where_to}\n\nIf there are \"hooks\" in \
              it already, add these to them, and replace none. The one at PreToolUse runs beside \
-             the agent's commands, so none of them waits for it. They run the `non` that shows \
+             the agent's commands, so none of them waits for it. The one with \"mcp_tool\" tells \
+             the tools below which conversation and which folder a call comes from. It goes by \
+             the name \"{SERVER}\", so keep that. They run the `non` that shows \
              this, where it is now. If you put it somewhere else, show this again. The program \
              needs the variable NONLINEAR_HOME. Where nobody has said which agent works in a folder, the \
-             hooks do nothing.\n\n{settings:#}",
+             hooks do nothing.\n\n{the_tools}\n\nAnd this is what the hooks need:\n{settings:#}",
             match self {
                 Program::Claude => "Claude Code",
                 Program::Codex => "Codex",
@@ -144,6 +218,7 @@ impl Program {
         Shown {
             file,
             settings,
+            mcp,
             text,
         }
     }

@@ -38,6 +38,11 @@ impl Failed {
         }
     }
 
+    /// Whether another run of the same agent is where this one wants to be.
+    pub(crate) fn is_kept_out(&self) -> bool {
+        self.stand_down.as_deref() == Some("name_in_use")
+    }
+
     pub(crate) fn code(&self) -> u8 {
         if self.stand_down.is_some() {
             STAND_DOWN

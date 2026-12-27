@@ -7,7 +7,8 @@ mod common;
 use std::fs;
 use std::sync::Arc;
 
-use common::mcp::Mcp;
+use common::events::{Session, claude, codex};
+use common::mcp::{Answer, Mcp};
 use common::{Agent, NOT_RUNNING, Server, Team};
 use serde_json::{Value, json};
 
@@ -64,7 +65,9 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     names.sort_unstable();
-    assert_eq!(names, TOOLS);
+    // And one that the program calls by itself.
+    assert_eq!(names[0], "Hook");
+    assert_eq!(names[1..], TOOLS);
     for tool in tools {
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert!(!tool["description"].as_str().unwrap().is_empty(), "{tool}");
@@ -79,7 +82,7 @@ fn it_offers_exactly_these_tools() {
         .collect();
     let expected = [
         "whoami", "next", "list", "areas", "mine", "view", "comments", "search", "brief",
-        "ask_list",
+        "ask_list", "Hook",
     ];
     assert_eq!(looks, expected);
 }
@@ -353,4 +356,197 @@ fn it_speaks_the_protocol_in_which_each_conversation_has_its_own_program() {
     assert!(answer["error"].is_object(), "{answer}");
     assert_eq!(mcp.begin("2026-07-28")["protocolVersion"], "2025-11-25");
     assert!(mcp.ask("tools/list", json!({}))["result"]["tools"].is_array());
+}
+
+/// An agent whose program runs the hooks that `non hooks show` prints.
+fn with_hooks<'a>(team: &'a Team, name: &str, session: Session) -> Agent<'a> {
+    let agent = team.agent(name).with("NON_TEST_LONGEST", "60");
+    let temporary = team.server.folder(&team.real(&format!("temporary {name}")));
+    let agent = agent.with("TMPDIR", temporary.to_str().unwrap());
+    match session.program {
+        // Claude Code gives `non mcp` the name that it starts with, and nothing later.
+        "claude" => {
+            let project = agent.folder.to_str().unwrap().to_owned();
+            let agent = agent.with("CLAUDE_PROJECT_DIR", &project);
+            agent.with("CLAUDE_CODE_SESSION_ID", session.name)
+        }
+        _ => agent,
+    }
+}
+
+fn hook(agent: &Agent, session: Session, event: &Value) {
+    let words = ["hook", "--program", session.program];
+    let said = agent.non_with(&words, Some(event.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{event}");
+}
+
+/// What the program does before it uses a tool, by the settings that `non hooks show`
+/// prints and by what its documentation says of them.
+fn says_first(mcp: &mut Mcp, agent: &Agent, session: Session, call: &str, tool: &str) {
+    let show = ["hooks", "show", "--program", session.program];
+    let settings = agent.ok(&show)["settings"].clone();
+    let group = &settings["hooks"]["PreToolUse"][1];
+    // A pattern that no name with a capital fits.
+    assert_eq!(group["matcher"], "mcp__nonlinear__[a-z].*");
+    let hook = &group["hooks"][0];
+    assert_eq!(
+        (&hook["type"], &hook["server"]),
+        (&json!("mcp_tool"), &json!("nonlinear"))
+    );
+    let event = json!({
+        "session_id": session.name,
+        "cwd": agent.folder,
+        "hook_event_name": "PreToolUse",
+        "tool_name": format!("mcp__nonlinear__{tool}"),
+        "tool_input": {},
+        "tool_use_id": call,
+    });
+    let mut given = hook["input"].clone();
+    for value in given.as_object_mut().unwrap().values_mut() {
+        let text = value.as_str().unwrap();
+        if let Some(name) = text
+            .strip_prefix("${")
+            .and_then(|text| text.strip_suffix('}'))
+        {
+            *value = event[name].clone();
+        }
+    }
+    assert_eq!(mcp.does(hook["tool"].as_str().unwrap(), given), "{}");
+}
+
+#[test]
+fn a_cleared_conversation_goes_on_with_its_issue_through_the_tools() {
+    for (first, second) in [
+        (claude("run-1"), claude("run-2")),
+        (codex("run-1"), codex("run-2")),
+    ] {
+        let team = Team::new();
+        let id = team.issue("One");
+        let a = with_hooks(&team, "agent-a", first);
+        hook(&a, first, &first.starts(&a.folder, "startup"));
+        let mut mcp = Mcp::start(&a);
+        says_first(&mut mcp, &a, first, "c1", "claim");
+        mcp.does("claim", json!({ "ids": [id] }));
+        // The name that the program gave it at its start stays the old one.
+        hook(&a, first, &first.ends(&a.folder, "clear"));
+        hook(&a, second, &second.starts(&a.folder, "clear"));
+        says_first(&mut mcp, &a, second, "c2", "comment");
+        mcp.does("comment", json!({ "id": id, "text": "Still here" }));
+        // It is the same run as the agent's own commands and hooks are, so nobody is
+        // kept out.
+        let commands = a.with("CLAUDE_CODE_SESSION_ID", second.name);
+        if second.program == "claude" {
+            commands.does(&["comment", &id, "And here"]);
+        }
+        assert_eq!(who_has(&team, &id), "agent-a");
+    }
+}
+
+#[test]
+fn a_second_window_never_works_for_the_first_one() {
+    for (first, second) in [
+        (claude("run-1"), claude("run-2")),
+        (codex("run-1"), codex("run-2")),
+    ] {
+        let team = Team::new();
+        let id = team.issue("One");
+        let a = with_hooks(&team, "agent-a", first);
+        hook(&a, first, &first.starts(&a.folder, "startup"));
+        let (mut one, mut two) = (Mcp::start(&a), Mcp::start(&a));
+        says_first(&mut one, &a, first, "c1", "claim");
+        one.does("claim", json!({ "ids": [id] }));
+        says_first(&mut two, &a, second, "d1", "unclaim");
+        let said = two.fails("unclaim", json!({ "id": id }));
+        assert!(said.starts_with("STAND DOWN\n"), "{said}");
+        assert_eq!(who_has(&team, &id), "agent-a");
+    }
+}
+
+#[test]
+fn a_word_counts_for_one_call() {
+    let team = Team::new();
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let run = claude("run-1");
+    let a = with_hooks(&team, "agent-a", run);
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [first] }));
+    let said = mcp.fails("claim", json!({ "ids": [second] }));
+    assert!(said.contains("which conversation"), "{said}");
+    assert_eq!(who_has(&team, &second), json!(null));
+}
+
+#[test]
+fn helpers_in_two_folders_at_once_each_get_their_own_or_nothing() {
+    let team = Team::new();
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let run = claude("run-1");
+    let (a, b) = (with_hooks(&team, "agent-a", run), team.agent("agent-b"));
+    // Each folder says who works there, as worktrees do.
+    for agent in [&a, &b] {
+        let name = team.real(agent.name.as_deref().unwrap());
+        fs::write(agent.folder.join(".fleet-agent"), name).unwrap();
+    }
+    let a = Agent { name: None, ..a };
+    let there = a.at(&b.folder);
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "claim");
+    says_first(&mut mcp, &there, run, "c2", "claim");
+    let said = mcp.fails("claim", json!({ "ids": [second] }));
+    assert!(said.contains("one after the other"), "{said}");
+    assert_eq!(who_has(&team, &second), json!(null));
+    // Again, now each for itself.
+    says_first(&mut mcp, &there, run, "c3", "claim");
+    mcp.does("claim", json!({ "ids": [second] }));
+    assert_eq!(who_has(&team, &second), "agent-b");
+    // If the program names each call, nothing has to be done again.
+    let third = team.issue("Three");
+    says_first(&mut mcp, &a, run, "c4", "claim");
+    says_first(&mut mcp, &there, run, "c5", "claim");
+    for (id, call, who) in [(&third, "c5", "agent-b"), (&first, "c4", "agent-a")] {
+        let answer = mcp.ask(
+            "tools/call",
+            json!({ "name": "claim", "arguments": { "ids": [id] }, "_meta": { "a/name": call } }),
+        );
+        let answer = Answer::of(&answer);
+        assert!(!answer.error, "{answer:?}");
+        assert_eq!(who_has(&team, id), who);
+    }
+}
+
+#[test]
+fn what_the_agent_says_about_its_folder_goes_first() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let a = with_hooks(&team, "agent-a", run);
+    let elsewhere = a.at(&team.server.folder(&team.real("elsewhere agent-a")));
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [id], "folder": here(&elsewhere) }));
+    let said = elsewhere
+        .with("CLAUDE_CODE_SESSION_ID", "run-1")
+        .does(&["whoami"]);
+    assert!(said.contains("elsewhere agent-a"), "{said}");
+}
+
+#[test]
+fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let (first, second) = (claude("run-1"), claude("run-2"));
+    let a = with_hooks(&team, "agent-a", first)
+        .with("NONLINEAR_SESSION", "wrapper-1")
+        .with("NONLINEAR_PROGRAM", "claude");
+    let mut mcp = Mcp::start(&a);
+    // `non run` has named the run, so a call is known to be from there.
+    mcp.does("claim", json!({ "ids": [id], "folder": here(&a) }));
+    hook(&a, first, &first.starts(&a.folder, "startup"));
+    hook(&a, first, &first.ends(&a.folder, "clear"));
+    hook(&a, second, &second.starts(&a.folder, "clear"));
+    let given = json!({ "id": id, "text": "Hello", "folder": here(&a) });
+    let said = mcp.fails("comment", given);
+    assert!(said.contains("which conversation"), "{said}");
+    assert!(!said.contains("take-over"), "{said}");
+    assert_eq!(who_has(&team, &id), "agent-a");
 }

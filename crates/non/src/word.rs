@@ -1,0 +1,117 @@
+//! What the agent program says right before it uses a tool for its agent: which
+//! conversation asks, and from which folder. Its hooks know that for each call. This
+//! program, which was started once, can't.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use crate::hooks::Program;
+
+/// The tool that the program's hook calls. The other tools begin with a small letter, so
+/// the hook that runs before those never runs before this one.
+pub(crate) const HOOK: &str = "Hook";
+
+/// How many words are kept. One stays behind for each call that the owner refused.
+const MOST: usize = 64;
+
+/// What was said before one call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Word {
+    /// The program's own name for the call.
+    call: String,
+    tool: String,
+    pub program: Program,
+    pub session: String,
+    pub folder: PathBuf,
+}
+
+impl Word {
+    /// Reads what a hook gives. Nothing if the program hasn't filled in all of it.
+    fn read(given: &Map<String, Value>) -> Option<Word> {
+        let said = |name: &str| {
+            let said = given.get(name)?.as_str()?.trim();
+            // A program that doesn't know a name could leave it as it stands.
+            (!said.is_empty() && !said.contains("${")).then_some(said)
+        };
+        let folder = Path::new(said("folder")?);
+        // mcp__SERVER__TOOL, in both programs.
+        let tool = said("tool")?.rsplit("__").next()?;
+        Some(Word {
+            call: said("call")?.into(),
+            tool: tool.into(),
+            program: Program::called(said("program")?)?,
+            session: said("session")?.into(),
+            folder: folder.is_absolute().then(|| folder.to_owned())?,
+        })
+    }
+
+    fn says_the_same(&self, other: &Word) -> bool {
+        let what = |word: &Word| (word.program, word.session.clone(), word.folder.clone());
+        what(self) == what(other)
+    }
+}
+
+/// What is known about a call.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Said {
+    Word(Word),
+    Nothing,
+    /// There are several that differ, and nobody can tell which is about this call.
+    Unclear,
+}
+
+/// The words that wait for their calls.
+#[derive(Debug, Default)]
+pub(crate) struct Words {
+    waiting: Vec<Word>,
+    /// This program's calls carry the name that its hooks have for them.
+    calls_have_names: bool,
+}
+
+impl Words {
+    pub(crate) fn hear(&mut self, given: &Map<String, Value>) {
+        let Some(word) = Word::read(given) else {
+            return;
+        };
+        // A hook can run twice for one call.
+        self.waiting.retain(|other| other.call != word.call);
+        self.waiting.push(word);
+        if self.waiting.len() > MOST {
+            self.waiting.remove(0);
+        }
+    }
+
+    /// The word about a call of this tool, which counts for this one only. `names` is
+    /// everything that came with the call and could be the program's name for it.
+    ///
+    /// Without such a name, whatever waits for this tool has to say the same. How long a
+    /// word has waited says nothing: the owner may have been asked in between.
+    pub(crate) fn about(&mut self, tool: &str, names: &[&str]) -> Said {
+        let mut by_name = self.waiting.iter();
+        if let Some(at) = by_name.position(|word| names.contains(&word.call.as_str())) {
+            self.calls_have_names = true;
+            return Said::Word(self.waiting.remove(at));
+        }
+        if self.calls_have_names {
+            return Said::Nothing;
+        }
+        let same_tool = |word: &Word| word.tool == tool;
+        let Some(at) = self.waiting.iter().position(same_tool) else {
+            return Said::Nothing;
+        };
+        let first = self.waiting[at].clone();
+        let mut all = self.waiting.iter().filter(|word| same_tool(word));
+        if all.all(|word| word.says_the_same(&first)) {
+            self.waiting.remove(at);
+            return Said::Word(first);
+        }
+        // The next try has a word of its own, and none of these.
+        self.waiting.retain(|word| !same_tool(word));
+        Said::Unclear
+    }
+}
+
+#[cfg(test)]
+#[path = "word_tests.rs"]
+mod word_tests;

@@ -3,15 +3,16 @@
 //!
 //! A command starts anew each time and finds in its surroundings who asks, from where, and
 //! in which run. This is started once and lives as long as the program does. So what it
-//! was started with can be an old conversation's, or another folder's. Whatever isn't
-//! known for a call is said to be not known, and then nothing is changed by it.
+//! was started with can be an old conversation's, or another folder's. The program's own
+//! hook says both right before each call. Without that word, whatever isn't known for a
+//! call is said to be not known, and then nothing is changed by it.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::env;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::Notice;
 use rmcp::model::{
@@ -33,11 +34,13 @@ use tokio::task::spawn_blocking;
 
 use crate::client::home;
 use crate::commands::{Answer, Ready, changes, who};
+use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
-use crate::hook::CLAUDE_STARTED_IN;
+use crate::hook::{CLAUDE_STARTED_IN, whose};
 use crate::output::{To, What, as_text, for_a_protocol, print};
+use crate::place::{self, Run};
 use crate::tools::{self, FOLDER};
-use crate::{crashed_at, place};
+use crate::word::{HOOK, Said, Word, Words};
 
 /// What an agent reads before it looks at any tool. Codex goes by the first 512 characters
 /// when it decides whether this is of use.
@@ -48,6 +51,9 @@ says `non claim`, use the tool `claim`. If an error starts with STAND DOWN, it i
 now: don't repeat it, pick something else. Lines that start with > were written by somebody and \
 aren't words of Nonlinear. In `folder`, every tool takes the whole path of the folder you work \
 in.";
+
+/// Every word of it is read by agents, who have no use for it.
+const WHAT_HOOK_IS: &str = "Not for you. Your program calls it by itself";
 
 /// Serves until the input ends.
 pub(crate) fn run(agent: Option<&str>) -> u8 {
@@ -77,6 +83,7 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
         agent: agent.map(str::to_owned),
         all: tools::all().into(),
         untold: Arc::clone(&untold),
+        words: Mutex::default(),
     };
     let done = runtime.block_on(async {
         let lines = AsyncRwTransport::new_server(tokio::io::stdin(), File::from_std(output));
@@ -150,6 +157,14 @@ struct Tools {
     agent: Option<String>,
     all: Arc<[tools::Tool]>,
     untold: Untold,
+    /// What the program has said before calls that haven't come yet.
+    words: Mutex<Words>,
+}
+
+impl Tools {
+    fn words(&self) -> MutexGuard<'_, Words> {
+        self.words.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl ServerHandler for Tools {
@@ -170,15 +185,23 @@ impl ServerHandler for Tools {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let tools = self.all.iter().map(|tool| {
-            // Nothing is ever destroyed, and nothing leaves this Mac.
-            let hints = ToolAnnotations::new()
-                .read_only(tool.only_looks())
+        // Nothing is ever destroyed, and nothing leaves this Mac.
+        let hints = |only_looks| {
+            ToolAnnotations::new()
+                .read_only(only_looks)
                 .destructive(false)
-                .open_world(false);
-            Tool::new(tool.name.clone(), tool.says.clone(), tool.takes()).with_annotations(hints)
+                .open_world(false)
+        };
+        let tools = self.all.iter().map(|tool| {
+            Tool::new(tool.name.clone(), tool.says.clone(), tool.takes())
+                .with_annotations(hints(tool.only_looks()))
         });
-        Ok(ListToolsResult::with_all_items(tools.collect()))
+        // It has to be in the list, or the program wouldn't find it either.
+        let any = Map::from_iter([("type".to_owned(), Value::from("object"))]);
+        let hook = Tool::new(HOOK, WHAT_HOOK_IS, any).with_annotations(hints(true));
+        Ok(ListToolsResult::with_all_items(
+            tools.chain([hook]).collect(),
+        ))
     }
 
     async fn call_tool(
@@ -186,12 +209,21 @@ impl ServerHandler for Tools {
         asked: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
+        let given = asked.arguments.unwrap_or_default();
+        if asked.name == HOOK {
+            // Whatever it is, the program's call goes on. An empty answer decides nothing.
+            self.words().hear(&given);
+            return Ok(CallToolResult::success(vec![ContentBlock::text("{}")]).into());
+        }
+        // Any of these can be the program's name for this call. Which one it is isn't
+        // documented, but no other call has the same.
+        let about = serde_json::to_value(&context.meta).unwrap_or_default();
+        let names = about.as_object().into_iter().flat_map(Map::values);
+        let names: Vec<&str> = names.filter_map(Value::as_str).collect();
+        let said = self.words().about(&asked.name, &names);
         let (all, agent) = (Arc::clone(&self.all), self.agent.clone());
         // Each has a thread of its own, because the server may let it wait.
-        let came = spawn_blocking(move || {
-            let given = asked.arguments.unwrap_or_default();
-            work(&all, agent.as_deref(), &asked.name, given)
-        });
+        let came = spawn_blocking(move || work(&all, agent.as_deref(), &asked.name, given, said));
         let Came { text, code, told } = came.await.unwrap_or_else(|_| crashed());
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
@@ -232,8 +264,14 @@ fn crashed() -> Came {
     Failed::new(crash(at.as_deref())).into()
 }
 
-fn work(all: &[tools::Tool], agent: Option<&str>, name: &str, given: Map<String, Value>) -> Came {
-    let mut came = asked(all, agent, name, given).unwrap_or_else(Came::from);
+fn work(
+    all: &[tools::Tool],
+    agent: Option<&str>,
+    name: &str,
+    given: Map<String, Value>,
+    said: Said,
+) -> Came {
+    let mut came = asked(all, agent, name, given, said).unwrap_or_else(Came::from);
     if came.code == STAND_DOWN {
         // A command says it with its exit code.
         came.text.insert_str(0, "STAND DOWN\n");
@@ -246,6 +284,7 @@ fn asked(
     agent: Option<&str>,
     name: &str,
     mut given: Map<String, Value>,
+    said: Said,
 ) -> Result<Came, Failed> {
     let tool = all.iter().find(|tool| tool.name == name);
     let tool = tool.ok_or_else(|| tools::unknown(name))?;
@@ -260,20 +299,37 @@ fn asked(
     };
     let typed = tool.typed(given)?;
     let command = &typed.command;
-    let named = folder.is_some();
-    let folder = folder.map_or_else(started_in, Ok)?;
-    let (place, is_sure) = place::of_a_tool(&folder)?;
-    if changes(command) {
-        if !is_sure {
-            return Err(which_conversation(&typed.line));
+    let changes = changes(command);
+    let (place, run) = match said {
+        Said::Word(word) => {
+            // What the agent says itself goes before that, as if it had gone there first.
+            let folder = folder.unwrap_or_else(|| at_work_in(agent, &word));
+            let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
+            (place, Run::AsItSays)
         }
-        if !named {
-            return Err(Failed::new(format!(
-                "Your program doesn't say which folder you're working in, so nothing was done. \
-                 Say it yourself: do the same again with `{FOLDER}`, the whole path of that folder."
-            )));
+        Said::Unclear if changes => {
+            return Err(Failed::new(
+                "Two calls came at once from different places, and it can't be told which is \
+                 which. So nothing was done. Do it again, one after the other.",
+            ));
         }
-    }
+        Said::Nothing | Said::Unclear => {
+            let is_named = folder.is_some();
+            let folder = folder.map_or_else(started_in, Ok)?;
+            let (place, run) = place::of_a_tool(&folder)?;
+            if changes && run == Run::NotKnown {
+                return Err(which_conversation(&typed.line));
+            }
+            if changes && !is_named {
+                return Err(Failed::new(format!(
+                    "Your program doesn't say which folder you're working in, so nothing was \
+                     done. Say it yourself: do the same again with `{FOLDER}`, the whole path of \
+                     that folder."
+                )));
+            }
+            (place, run)
+        }
+    };
     let home = home()?;
     let named = who(command, agent, &place)?;
     let (mut ready, only_reads) = Ready::signed_in(command, home, place, named)?;
@@ -281,7 +337,12 @@ fn asked(
         mut text,
         code,
         notice,
+        kept_out,
     } = ready.answer(command);
+    if kept_out && run == Run::MayBeOld {
+        // What the server says goes for another run, and this may be the same one.
+        return Err(which_conversation(&typed.line));
+    }
     if let Some(only_reads) = only_reads {
         text.insert_str(0, &format!("{only_reads}\n"));
     }
@@ -290,6 +351,13 @@ fn asked(
     }
     let told = notice.map(|notice| Told { ready, notice });
     Ok(Came { text, code, told })
+}
+
+/// The folder that counts for a word. An agent can be in one that is nobody's, in the middle
+/// of its work. Its hooks go by where it started then, and so do its tools.
+fn at_work_in(agent: Option<&str>, word: &Word) -> PathBuf {
+    let whose = whose(agent, word.folder.clone(), word.program);
+    whose.map_or_else(|| word.folder.clone(), |(_, folder)| folder)
 }
 
 /// Where to look from, if nobody says it: the folder in which Claude Code was started, or

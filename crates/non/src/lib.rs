@@ -21,6 +21,7 @@ mod save;
 mod show;
 mod time;
 mod tools;
+mod word;
 mod words;
 
 use std::cell::Cell;

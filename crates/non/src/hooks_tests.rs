@@ -38,17 +38,22 @@ fn commands(settings: &Value) -> Vec<(String, String, u64)> {
     let mut found = Vec::new();
     for (event, groups) in settings["hooks"].as_object().unwrap() {
         for group in groups.as_array().unwrap() {
-            // Before a tool only if that starts a command, which both call this. No
-            // command waits for it. Without a name it runs for every tool and every kind
-            // of start.
-            let (only, waits) = match event.as_str() {
-                "PreToolUse" => (json!("Bash"), json!(true)),
-                _ => (Value::Null, Value::Null),
-            };
-            assert_eq!(group["matcher"], only, "{event}");
-            assert_eq!(group["hooks"][0]["async"], waits, "{event}");
+            if group["hooks"][0]["type"] == "mcp_tool" {
+                // What it is to do is tried in `tests/mcp.rs`.
+                assert_eq!(event, "PreToolUse");
+                continue;
+            }
             for hook in group["hooks"].as_array().unwrap() {
                 assert_eq!(hook["type"], "command");
+                // Before a tool only if that starts a command, which both call this. No
+                // command waits for it. Without a name it runs for every tool and every
+                // kind of start.
+                let (only, waits) = match event.as_str() {
+                    "PreToolUse" => (json!("Bash"), json!(true)),
+                    _ => (Value::Null, Value::Null),
+                };
+                assert_eq!(group["matcher"], only, "{event}");
+                assert_eq!(hook["async"], waits, "{event}");
                 let command = hook["command"].as_str().unwrap().to_owned();
                 found.push((event.clone(), command, hook["timeout"].as_u64().unwrap()));
             }
@@ -127,6 +132,36 @@ fn folders_are_named_and_never_spelled_out() {
         let line = format!("\n{moved}\n");
         assert!(shown.text.contains(&line), "{}", shown.text);
         assert!(shown.text.contains("Nothing was changed"), "{}", shown.text);
+    }
+}
+
+/// Somebody who is new finds both in one place, and the name of the server fits.
+#[test]
+fn what_starts_the_tools_is_shown_beside_the_hooks() {
+    let claude = Program::Claude.shown(NON, |_| false);
+    assert_eq!(
+        claude.mcp,
+        "claude mcp add --scope user --transport stdio nonlinear -- '/a folder/non' mcp"
+    );
+    let codex = Program::Codex.shown(NON, |name| name == "CODEX_HOME");
+    // Codex hands on nothing that isn't named here, not even where the data is.
+    assert_eq!(
+        codex.mcp,
+        "[mcp_servers.nonlinear]\ncommand = \"/a folder/non\"\nargs = [\"mcp\"]\nenv_vars = \
+         [\"NONLINEAR_HOME\",\"NONLINEAR_AGENT\",\"FLEET_AGENT\",\"NONLINEAR_SESSION\",\
+         \"NONLINEAR_PROGRAM\",\"CLAUDE_CODE_SESSION_ID\"]"
+    );
+    assert!(
+        codex.text.contains("$CODEX_HOME/config.toml"),
+        "{}",
+        codex.text
+    );
+    for shown in [claude, codex] {
+        assert!(shown.text.contains(&shown.mcp), "{}", shown.text);
+        assert_eq!(
+            shown.settings["hooks"]["PreToolUse"][1]["hooks"][0]["server"],
+            "nonlinear"
+        );
     }
 }
 

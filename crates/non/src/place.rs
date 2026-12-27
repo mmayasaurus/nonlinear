@@ -56,18 +56,30 @@ fn hook_in(
     place_in(folder, variable, true)
 }
 
+/// What a place says about the run, if `non mcp` has made it up from its own surroundings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Run {
+    /// As much as a command of that program would say, which can be nothing.
+    AsItSays,
+    /// It is the run that `non run` named. But the program's own name in it can be one
+    /// from before its conversation was cleared.
+    MayBeOld,
+    /// The program's commands name their run, and this can't.
+    NotKnown,
+}
+
 /// The same for a tool of `non mcp`, and whether it is known which run asks. That program
 /// is started once, and Claude Code says nothing to it when another conversation begins. So
 /// the name that it was started with is only good for telling two programs apart in a run
 /// that has a name already. By itself it isn't said.
-pub(crate) fn of_a_tool(folder: &Path) -> Result<(Place, bool), String> {
+pub(crate) fn of_a_tool(folder: &Path) -> Result<(Place, Run), String> {
     tool_in(folder, |name| env::var_os(name))
 }
 
 fn tool_in(
     folder: &Path,
     variable: impl Fn(&str) -> Option<OsString>,
-) -> Result<(Place, bool), String> {
+) -> Result<(Place, Run), String> {
     let is_set = |name: &str| variable(name).is_some_and(|value| !value.is_empty());
     let has_name = is_set(RUN);
     let in_claude = is_set(CLAUDE_RUN) || is_set(CLAUDE_STARTED_IN);
@@ -75,7 +87,12 @@ fn tool_in(
         CLAUDE_RUN if !has_name => None,
         name => variable(name),
     };
-    Ok((place_in(folder, said, false)?, has_name || !in_claude))
+    let run = match (in_claude, has_name) {
+        (false, _) => Run::AsItSays,
+        (true, true) => Run::MayBeOld,
+        (true, false) => Run::NotKnown,
+    };
+    Ok((place_in(folder, said, false)?, run))
 }
 
 pub(crate) fn gone() -> String {
