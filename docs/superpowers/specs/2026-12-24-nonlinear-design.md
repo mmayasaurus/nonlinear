@@ -323,11 +323,11 @@ A claim is an agent's temporary hold on an issue. Owners are a separate, lasting
 2. A file changing in the worktree where it made the claim. This works for every model.
 3. Its program still running, if it was started with `non run -- <command>`, a wrapper that also signs it on and off.
 
-An agent must never lose an issue just because it is busy. If Nonlinear has none of these to go by (no hooks, no worktree, no wrapper), the limit is 2 hours, not 30 minutes. If a wrapped program is running but nothing else has moved for 2 hours, the card says "Running, but quiet". The claim doesn't end by itself. *(My call.)*
+An agent must never lose an issue just because it is busy. An agent with neither hooks nor a wrapper shows only by its commands that it is there, so each command gives it 2 hours, not 30 minutes. A file that changes in its worktree gives it at least 30 minutes from then, and never takes away what a command gave. If a wrapped program is running but nothing else has moved for 2 hours, the card says "Running, but quiet". The claim doesn't end by itself. *(My call.)*
 
 **Time that doesn't count:**
 
-- While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets a fresh 30 minutes.
+- While the Mac sleeps, or Nonlinear isn't running, no clock runs. On return, every live claim gets its whole limit again: 30 minutes, or 2 hours for an agent with neither hooks nor a wrapper.
 - If an account is known to have hit its usage limit, its agents show as "Resting" and their claims hold until 30 minutes after the reset. If the reset time isn't known, the normal rule applies. This arrives in stage 5 and goes by the usage readings that stage 1b brings.
 
 **Asking a question doesn't hold a claim.** The issue shows "Waiting on you", and the agent chooses:

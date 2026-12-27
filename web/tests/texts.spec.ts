@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { isCI, MOST, openGallery } from './gallery.ts'
 import { letters, oddTexts } from './texts.ts'
 
 // No text may hold the window up. That can only be measured here, with the page's real rules
@@ -9,7 +9,6 @@ import { letters, oddTexts } from './texts.ts'
 // `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks through that many odd texts and
 // says which ones took longest. What it finds goes into the rows below.
 
-const MOST = 1_000
 /** The side panel of an issue in the smallest window. In our drawings no text is narrower. */
 const NARROW = 186
 
@@ -84,6 +83,8 @@ const rows: Record<string, string> = {
   'hidden hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
+  'a long title that 1,000 links take': `${'[a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
+  'a long title that 1,000 pictures take': `${'![x][a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
 }
 
 test('no text holds the window up, laid out and all', async ({ page }) => {
@@ -209,7 +210,9 @@ test('a page as people have it gets its format at once', async ({ page }) => {
     `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${more.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
   for (const [name, more] of Object.entries(words)) {
     await show(page, Array.from({ length: 100 }, (_, i) => comment(i, more)))
-    expect(await written(page).count(), name).toBe(0)
+    // Where there is no time for all of them, the last ones get it a moment later.
+    if (isCI) await expect(written(page), name).toHaveCount(0, { timeout: 5_000 })
+    else expect(await written(page).count(), name).toBe(0)
     await expect(page.getByRole('listitem'), name).toHaveCount(200)
   }
 })

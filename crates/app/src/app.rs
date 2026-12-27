@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::CoreError;
+use nonlinear_core::{Clock, CoreError, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
@@ -18,17 +18,21 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::desk::{Front, Mac};
-use crate::given::Given;
+use crate::given::{Given, Wrong};
 use crate::life::{Life, Now};
 use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
+use crate::note::Note;
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
-use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO, TO_THE_END};
+use crate::reasons::{self, Place, When};
+use crate::region::Region;
+use crate::running::{self, Begun, Hold, Running, TO_LET_GO, TO_THE_END};
+use crate::start::{self, Start};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
 
@@ -64,7 +68,9 @@ fn place() -> StateFlags {
 /// Everything about the app that runs.
 pub struct Nonlinear {
     app: AppHandle,
-    given: Result<Given, CoreError>,
+    given: Result<Given, Wrong>,
+    /// Asked for once, so that all windows of one run say the same.
+    region: Option<Region>,
     outside: Arc<dyn Outside>,
     log: Log,
     /// Until a second start finds this one.
@@ -73,9 +79,11 @@ pub struct Nonlinear {
     hold: Hold,
     /// The list of what a page may load is made, or it can't be. Windows wait for that.
     list: (Mutex<bool>, Condvar),
-    /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
-    /// may begin in its place.
+    /// This app has seen a database in its folder. If there is none later, it is gone, and nothing
+    /// new may begin in its place.
     has_had_data: AtomicBool,
+    /// The same, for every later start of the app.
+    note: Note,
     /// For the labels of windows.
     count: AtomicU64,
     bar: OnceLock<Bar>,
@@ -144,14 +152,19 @@ pub fn run() -> ExitCode {
             #[cfg(feature = "trial")]
             let outside = Arc::new(crate::trial::Told::default());
             let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log, turn)?;
-            me.start(!at_login);
+            me.start(!at_login, false);
             #[cfg(feature = "trial")]
             crate::trial::listen(
                 app,
                 outside,
                 {
-                    let windows = Windows(app.clone());
-                    move |many| windows.waiting(many)
+                    let app = app.clone();
+                    move |many, number| {
+                        // Of the server that runs now, or of another one.
+                        let number = number.unwrap_or_else(|| Nonlinear::of(&app).life().number);
+                        let app = app.clone();
+                        Windows { app, number }.waiting(many);
+                    }
                 },
                 move || me.store(),
             );
@@ -178,14 +191,18 @@ impl Nonlinear {
 
     fn set_up(
         app: &AppHandle,
-        given: Result<Given, CoreError>,
+        given: Result<Given, Wrong>,
         outside: Arc<dyn Outside>,
         log: Log,
         turn: Option<Turn>,
     ) -> tauri::Result<Arc<Nonlinear>> {
+        if let Err(wrong) = given {
+            log.line(wrong);
+        }
         let me = Arc::new(Nonlinear {
             app: app.clone(),
             given,
+            region: mac::region(),
             outside,
             log,
             turn: Mutex::new(turn),
@@ -193,6 +210,7 @@ impl Nonlinear {
             hold: Hold::default(),
             list: Default::default(),
             has_had_data: AtomicBool::new(false),
+            note: Note::in_the_settings(app.path().app_config_dir().ok()),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
@@ -277,8 +295,9 @@ impl Nonlinear {
     // ---- Starting and ending ----
 
     /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
-    /// in any case. If it isn't `in_sight`, it is as after a click on the red button.
-    fn start(self: &Arc<Self>, in_sight: bool) {
+    /// in any case. If it isn't `in_sight`, it is as after a click on the red button. `anew` says
+    /// that the owner has been asked, and wants an empty database although there was another.
+    fn start(self: &Arc<Self>, in_sight: bool, anew: bool) {
         let Some(number) = self.life().start(in_sight) else {
             return;
         };
@@ -286,12 +305,13 @@ impl Nonlinear {
         // The disk may take long, and the main thread never waits for one.
         thread::spawn(move || {
             me.wait_for_the_list();
-            let begun = me.begin(number);
+            let begun = me.begin(number, anew);
             let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
             let begun = begun
                 .map(|begun| begun.running)
                 .map_err(|problem| me.named(problem));
             let in_sight = me.life().began(begun);
+            me.nothing_waits_once_it_has_stopped();
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
             me.show_at("/", in_sight || is_new);
@@ -308,55 +328,102 @@ impl Nonlinear {
         drop(turn.take());
     }
 
-    fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, Problem> {
-        let given = self.given.as_ref().map_err(Problem::at_the_start)?;
+    fn begin(self: &Arc<Self>, number: u64, anew: bool) -> Result<Begun, Problem> {
+        let given = self.given.as_ref().map_err(reasons::wrongly_started)?;
         // Else this one would find the folder held, and say that another copy has it. It comes
         // before anything that asks the disk, because the disk may be what is waited for.
         let Some(held) = self.hold.take(TO_LET_GO) else {
-            return Err(Problem::still_finishing());
+            return Err(reasons::still_finishing());
         };
         if !self.life().got_the_folder() {
             // The app ends meanwhile, and nobody reads this.
-            return Err(Problem::still_finishing());
+            return Err(reasons::still_finishing());
         }
-        if let Some(folder) = given.data.folder() {
-            #[cfg(feature = "trial")]
-            crate::trial::wait_for_the_disk();
-            match running::look(&folder) {
-                Data::There => self.has_had_data.store(true, Ordering::Relaxed),
-                found @ (Data::NoDatabase | Data::NoFolder)
-                    if self.has_had_data.load(Ordering::Relaxed) =>
-                {
-                    let gone = Problem::gone(&folder, found == Data::NoDatabase);
-                    return Err(self.with_folder(gone));
-                }
-                _ => {}
+        let folder = given.data.folder().unwrap_or_default();
+        #[cfg(feature = "trial")]
+        crate::trial::wait_for_the_disk();
+        if !given.data.is_allowed() {
+            return Err(reasons::not_for_tests(&folder));
+        }
+        // Before anything is opened, because opening makes what isn't there.
+        let had_one = self.has_had_one();
+        let start = start::look(&folder, had_one, anew);
+        match &start {
+            Start::Go => self.there_is_one(&folder),
+            Start::Gone(gone) => {
+                return Err(self.explain(|at| reasons::gone(gone, at, When::AtTheStart)));
             }
+            Start::New | Start::LetTheCoreSay => {}
         }
+        let may_begin = start.may_begin(&folder, had_one);
         let desk = |data: &Path| -> Arc<dyn Desk> {
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),
-                front: Arc::new(Windows(self.app.clone())),
+                front: Arc::new(Windows {
+                    app: self.app.clone(),
+                    number,
+                }),
                 everyday: given.data.is_everyday(),
                 data: data.to_owned(),
                 programs: Mutex::default(),
             })
         };
         let me = Arc::clone(self);
-        let begun = running::begin(given, held, desk, self.log.clone(), move |why| {
+        let log = self.log.clone();
+        let begun = running::begin(given, held, may_begin, desk, log, move |why| {
             me.ended(number, why);
         });
-        let begun = begun.map_err(|why| self.with_folder(Problem::at_the_start(&why)))?;
-        self.has_had_data.store(true, Ordering::Relaxed);
+        let begun = begun.map_err(|why| {
+            self.explain(|at| reasons::after_a_refusal(&why, at, self.has_had_one(), anew))
+        })?;
+        self.there_is_one(&folder);
         Ok(begun)
+    }
+
+    /// Whether there was a database in the data folder, as far as anybody knows.
+    fn has_had_one(&self) -> bool {
+        self.has_had_data.load(Ordering::Relaxed) || self.note.says_so()
+    }
+
+    /// From here on nothing new begins there by itself, in no later start either.
+    fn there_is_one(&self, folder: &Path) {
+        self.has_had_data.store(true, Ordering::Relaxed);
+        if let Err(error) = self.note.keep(folder) {
+            // Without the error's own words, which may have a path in them.
+            self.log.line(format!(
+                "couldn't note that there is a database, so if it is ever gone, the next start \
+                 can't tell that ({})",
+                error.kind()
+            ));
+        }
     }
 
     /// The server ended by itself.
     fn ended(&self, number: u64, why: CoreError) {
-        let problem = self.named(self.with_folder(Problem::while_it_ran(&why)));
+        let problem = self.explain(|at| reasons::after_it_ran(&why, at));
+        let problem = self.named(problem);
         if self.life().ended(number, problem) {
+            self.nothing_waits_once_it_has_stopped();
             self.show();
         }
+    }
+
+    /// The number on the icon is what the server said last, and nobody answers any of it now.
+    fn nothing_waits_once_it_has_stopped(&self) {
+        Nonlinear::of(&self.app).on_main(|me| {
+            let has_stopped = matches!(me.life().now, Now::Stopped(_));
+            if has_stopped {
+                me.show_waiting(0);
+            }
+        });
+    }
+
+    /// So many things wait for the owner. Only on the main thread.
+    fn show_waiting(&self, waiting: u32) {
+        if let Some(bar) = self.bar.get() {
+            let _ = bar.show_waiting(waiting);
+        }
+        mac::show_on_the_icon(waiting);
     }
 
     /// The last thing that the app does. Nothing that was said yes to is lost after this.
@@ -490,14 +557,14 @@ impl Nonlinear {
                 }
                 Now::Running(running) => {
                     let label = format!("{PAGE}{number}");
-                    (label, page(running, address))
+                    (label, self.page(running, address))
                 }
                 Now::Stopped(problem) => {
                     let label = format!("{PROBLEM}{number}");
                     let me = Arc::clone(self);
                     let shows = Shows::Problem {
                         problem: problem.clone(),
-                        pressed: Box::new(move |way| me.pressed(way)),
+                        pressed: Box::new(move |way| me.pressed(number, way)),
                     };
                     (label, Some(shows))
                 }
@@ -518,6 +585,16 @@ impl Nonlinear {
         Ok(())
     }
 
+    /// Our page at this address, if it is one of ours.
+    fn page(&self, running: &Running, address: &str) -> Option<Shows> {
+        Some(Shows::Page {
+            ours: running.ours,
+            key: running.key.clone(),
+            region: self.region.clone(),
+            url: running.ours.page(address)?,
+        })
+    }
+
     /// A window about a problem that is over goes. One with our page stays until the owner
     /// closes it, because something may be written in it that isn't saved.
     fn close_old_problems(&self, but: &str) {
@@ -531,7 +608,7 @@ impl Nonlinear {
     /// Another window of our page.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
         let shows = match &self.life().now {
-            Now::Running(running) => page(running, address),
+            Now::Running(running) => self.page(running, address),
             _ => None,
         };
         let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
@@ -669,16 +746,49 @@ impl Nonlinear {
         }
     }
 
-    /// A button on the page about a problem.
-    fn pressed(self: &Arc<Self>, way: WayOut) {
+    /// Whether the page about this start's problem is the one that counts, and has such a button.
+    fn is_offered(&self, number: u64, way: WayOut) -> bool {
+        let life = self.life();
+        life.number == number && matches!(&life.now, Now::Stopped(problem) if problem.offers(way))
+    }
+
+    /// A button on the page about the problem of this start.
+    fn pressed(self: &Arc<Self>, number: u64, way: WayOut) {
+        if !self.is_offered(number, way) {
+            return;
+        }
         match way {
-            WayOut::TryAgain => self.start(true),
+            WayOut::TryAgain => self.start(true, false),
+            WayOut::BeginAnew => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    let question = reasons::before_beginning_anew(me.is_everyday());
+                    // If it can't be asked, the answer isn't yes. And it is only about the page
+                    // that it was asked for.
+                    if me.ask(question) == Some(Answer::Second)
+                        && me.is_offered(number, WayOut::BeginAnew)
+                    {
+                        me.start(true, true);
+                    }
+                });
+            }
             WayOut::Quit => mac::quit(),
             WayOut::ShowFolder => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
                     if let Some(folder) = me.folder() {
                         let _ = me.outside.show_in_finder(&folder);
+                    }
+                });
+            }
+            // If this can't be done, the page says how to get there by hand.
+            WayOut::ShowPlace => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    let given = me.given.as_ref().ok();
+                    let folder = given.and_then(|given| given.data.folder());
+                    if let Some(place) = folder.as_deref().and_then(start::where_it_was) {
+                        let _ = me.outside.show_inside(&place);
                     }
                 });
             }
@@ -712,12 +822,25 @@ impl Nonlinear {
         }
     }
 
-    /// With a button for the data folder, if it is there. This asks the disk.
-    fn with_folder(&self, problem: Problem) -> Problem {
-        match self.folder() {
-            Some(_) => problem.with_its_folder(),
-            None => problem,
-        }
+    /// Puts what is known about the data folder into words. This asks the disk.
+    fn explain(&self, words: impl FnOnce(&Place) -> Problem) -> Problem {
+        let there = self.folder();
+        let given = self.given.as_ref().ok();
+        let folder = given.and_then(|given| given.data.folder());
+        let where_it_was = match &there {
+            Some(_) => None,
+            None => folder.as_deref().and_then(start::where_it_was),
+        };
+        let remains = there.as_deref().map_or(Remains::default(), what_remains);
+        words(&Place {
+            folder: &folder.unwrap_or_default(),
+            is_there: there.is_some(),
+            where_it_was: where_it_was.as_deref(),
+            remains: &remains,
+            is_everyday: self.is_everyday(),
+            now: SystemClock.now(),
+            clock_time: mac::clock_time,
+        })
     }
 
     /// Says which Nonlinear it is about.
@@ -781,14 +904,17 @@ impl Nonlinear {
     }
 }
 
-/// Our own windows, for whoever is asked by the server.
-struct Windows(AppHandle);
+/// Our own windows, for whoever is asked by the server of this start.
+struct Windows {
+    app: AppHandle,
+    number: u64,
+}
 
 impl Front for Windows {
     fn new_window(&self, address: &str) -> Result<(), String> {
         let (say, said) = mpsc::channel();
         let address = address.to_owned();
-        Nonlinear::of(&self.0).on_main(move |me| {
+        Nonlinear::of(&self.app).on_main(move |me| {
             let _ = say.send(me.another(&address));
         });
         said.recv_timeout(A_WINDOW)
@@ -796,13 +922,12 @@ impl Front for Windows {
     }
 
     fn waiting(&self, waiting: u32) {
-        Nonlinear::of(&self.0).on_main(move |me| {
-            if let Some(bar) = me.bar.get() {
-                let _ = bar.show_waiting(waiting);
-            }
-            // The icon is the app's, whichever window it is said to.
-            if let Some(window) = me.app.webview_windows().values().next() {
-                let _ = window.set_badge_count((waiting > 0).then_some(waiting.into()));
+        let number = self.number;
+        Nonlinear::of(&self.app).on_main(move |me| {
+            // One that has stopped may still say something, also when the next one runs.
+            let counts = me.life().is_served_by(number);
+            if counts {
+                me.show_waiting(waiting);
             }
         });
     }
@@ -810,14 +935,6 @@ impl Front for Windows {
     fn quit(&self) {
         mac::quit();
     }
-}
-
-fn page(running: &Running, address: &str) -> Option<Shows> {
-    Some(Shows::Page {
-        ours: running.ours,
-        key: running.key.clone(),
-        url: running.ours.page(address)?,
-    })
 }
 
 /// `non` inside this app.

@@ -1,9 +1,12 @@
 import { diffSentences } from 'diff'
-import { useMemo, type ReactElement, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { Dialog } from './dialog.tsx'
+import { endOfPart } from './in-parts.ts'
+import { Words } from './long-words.tsx'
 import './both-values.css'
 
 interface Value {
@@ -79,16 +82,16 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
             <header>
               {face}
               <h3>
-                {name}
-                <small>{note}</small>
+                <AnyWords>{name}</AnyWords>
+                <small><AnyWords>{note}</AnyWords></small>
               </h3>
             </header>
-            {/* A long text is scrolled, and the keys have to get there too. */}
-            <div className="both-words" role="group" aria-label={`${name}, the text`} tabIndex={0}>
-              {pieces?.[side as 0 | 1].map((piece, i) =>
-                piece.differs ? <mark key={i}>{piece.text}</mark> : piece.text,
-              ) ?? text}
-            </div>
+            <InParts
+              key={text}
+              label={`${name}, the text`}
+              text={text}
+              pieces={pieces?.[side as 0 | 1] ?? [{ text, differs: false }]}
+            />
             <Button onPress={onPress}>{press}</Button>
           </section>
         ))}
@@ -102,6 +105,60 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
       )}
     </Dialog>
   )
+}
+
+/** So much of each text is shown at first, and so much more each time. The window has to come up
+    at once for every text, and nobody writes a description that is longer. */
+const FIRST = { characters: 50_000, milliseconds: 50 }
+const MORE = { characters: 1_000_000, milliseconds: 500 }
+
+/** A long text is scrolled, and the keys have to get there too. All of it can be reached,
+    because somebody picks between the two. */
+function InParts({ label, text, pieces }: { label: string; text: string; pieces: readonly Piece[] }) {
+  const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
+  const box = useRef<HTMLDivElement>(null)
+  const shown = ends.at(-1) ?? 0
+  const rest = text.length - shown
+  const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
+  const say = (much: number) => much.toLocaleString('en-US')
+  return (
+    <div ref={box} className="both-words" role="group" aria-label={label} tabIndex={0}>
+      {ends.map((end, i) => (
+        <div key={end}>
+          {between(pieces, ends[i - 1] ?? 0, end).map((piece, at) => {
+            const words = <Words key={at}>{piece.text}</Words>
+            return piece.differs ? <mark key={at}>{words}</mark> : words
+          })}
+        </div>
+      ))}
+      {rest > 0 && (
+        <p className="both-more">
+          This is only the beginning.
+          {between(pieces, shown, text.length).some(({ differs }) => differs) && ' More of it differs further down.'}{' '}
+          <Button
+            look="text"
+            onPress={() => {
+              setEnds([...ends, shown + next])
+              // This button goes with the last part, and the keys stay at the text.
+              if (next === rest) box.current?.focus({ preventScroll: true })
+            }}
+          >
+            {next === rest ? `Show the other ${say(rest)} characters` : `Show ${say(next)} of the other ${say(rest)} characters`}
+          </Button>
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** What of these pieces stands between two places in the text. */
+function between(pieces: readonly Piece[], from: number, to: number): Piece[] {
+  let at = 0
+  return pieces.flatMap(({ text, differs }) => {
+    const part = text.slice(Math.max(from - at, 0), Math.max(to - at, 0))
+    at += text.length
+    return part === '' ? [] : [{ text: part, differs }]
+  })
 }
 
 /** Once for the same two texts, because it takes a while if they are long. */

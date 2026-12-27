@@ -25,6 +25,7 @@ import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Separator } from 'react-aria-components/Separator'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
 import { focusAfter, reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
@@ -148,7 +149,7 @@ function List({ label, children, head, startsAtFirst = false, onClose, ...search
   }, [])
   return (
     <>
-      {head && <div className="pop-head">{head}</div>}
+      {head && <div className="pop-head"><AnyWords inRow>{head}</AnyWords></div>}
       <Searched {...searching}>
         <Lines
           aria-label={label}
@@ -184,13 +185,13 @@ export function Searched({
       ) : (
         children
       )}
-      {foot && <div className="pop-foot">{foot}</div>}
+      {foot && <div className="pop-foot"><AnyWords>{foot}</AnyWords></div>}
     </>
   )
 }
 
 export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="pop-nothing">{children ?? 'Nothing has this name.'}</p>
+  return <p className="pop-nothing"><AnyWords>{children ?? 'Nothing has this name.'}</AnyWords></p>
 }
 
 /** The line to search with, at the top of a menu or a picker. */
@@ -206,7 +207,7 @@ function SearchLine({ words, note }: { words: string; note: ReactNode }) {
           if (event.key === 'Backspace') event.stopPropagation()
         }}
       />
-      {note}
+      <AnyWords inRow>{note}</AnyWords>
     </SearchField>
   )
 }
@@ -248,10 +249,10 @@ export function MenuItem({ children, text, icon, note, right, off, href, onActio
           {selectionMode === 'multiple' && <TickBox on={isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
-            {children}
-            {below && <span className="pop-note">{below}</span>}
+            <AnyWords>{children}</AnyWords>
+            {below && <span className="pop-note"><AnyWords>{below}</AnyWords></span>}
           </span>
-          {right !== undefined && <span className="pop-right">{right}</span>}
+          {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}
           {selectionMode === 'single' && isSelected && <Chosen />}
           {hasSubmenu && (
             <span className="pop-right">

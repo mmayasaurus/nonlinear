@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
+import { AnyWords } from './any-words.tsx'
 import { Button, IconButton, Lead } from './button.tsx'
 import { focusAfter } from './hanging.ts'
 import './toast.css'
@@ -150,8 +151,8 @@ function Toast({ id, isHeld, text, note, wrong = false, icon, action, stays = fa
     >
       <Lead icon={icon ?? <StatusMark kind={wrong ? 'stuck' : 'done'} silent />} size={18} />
       <span className="toast-words" data-wrong={wrong || undefined}>
-        <span className={note ? 'toast-text toast-first' : 'toast-text'}>{text}</span>
-        {note && <span className="toast-note">{note}</span>}
+        <span className={note ? 'toast-text toast-first' : 'toast-text'}><AnyWords>{text}</AnyWords></span>
+        {note && <span className="toast-note"><AnyWords>{note}</AnyWords></span>}
       </span>
       {action && (
         <Button

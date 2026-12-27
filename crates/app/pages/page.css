@@ -37,7 +37,8 @@ body {
 main {
   min-height: calc(100vh - 16px);
   margin: 8px;
-  padding: min(150px, 16vh) 40px 40px;
+  /* As in the drawings: 64 in the smallest window, and 150 in the usual one. */
+  padding: clamp(64px, 33vh - 137px, 150px) 40px 24px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
@@ -67,6 +68,45 @@ h1 {
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+#steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 20px 0 0;
+  padding: 0;
+  font-size: 15px;
+  line-height: 22px;
+  /* The numbers are drawn below. WebKit takes a list without its own for no list at all, so the
+     page says that it is one. */
+  list-style: none;
+  counter-reset: step;
+}
+#steps li {
+  display: flex;
+  gap: 11px;
+  counter-increment: step;
+}
+#steps li::before {
+  content: counter(step);
+  flex: none;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+#steps span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#steps:empty {
+  display: none;
 }
 #buttons {
   display: flex;
@@ -84,7 +124,7 @@ button {
   font: inherit;
   font-weight: 600;
 }
-button:first-child {
+#buttons button:first-child {
   border-color: var(--acc);
   background: var(--acc);
   color: var(--onacc);
@@ -100,6 +140,20 @@ button:focus-visible {
   color: var(--mut);
   font-size: 13px;
   line-height: 1.5;
+}
+#small p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#small p + p {
+  margin-top: 6px;
+}
+#small button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
 }
 #small:empty {
   display: none;

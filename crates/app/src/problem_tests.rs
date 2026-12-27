@@ -1,9 +1,6 @@
-use std::path::Path;
-
-use nonlinear_core::CoreError;
 use tauri::Url;
 
-use super::{Problem, WayOut};
+use super::{Part, Problem, WayOut};
 
 #[test]
 fn a_button_has_an_address_that_only_stands_for_it() {
@@ -20,6 +17,7 @@ fn a_button_has_an_address_that_only_stands_for_it() {
         "do://quit",
         "do:/quit",
         "do:quit-now",
+        "do:begin",
         "http://quit/",
         "tauri://localhost/do:quit",
     ] {
@@ -31,7 +29,16 @@ fn a_button_has_an_address_that_only_stands_for_it() {
 #[test]
 fn the_words_get_to_the_page_as_text() {
     let odd = "</script><script>alert(1)</script> \u{2028} \" \\ `${1}`";
-    let problem = Problem::at_the_start(&CoreError::Invalid(odd.into()));
+    let problem = Problem {
+        title: "Title",
+        words: odd.into(),
+        steps: vec![odd.into(), "two".into()],
+        ways_out: vec![WayOut::TryAgain, WayOut::Quit],
+        small: vec![vec![
+            Part::Words(odd.into()),
+            Part::Way(WayOut::ShowFolder, "look"),
+        ]],
+    };
     let script = problem.script();
     let json = script
         .split_once("value: ")
@@ -39,27 +46,30 @@ fn the_words_get_to_the_page_as_text() {
         .map(|(json, _)| json)
         .unwrap();
     let read: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(read["words"], odd);
+    let button = |label, address| serde_json::json!({ "label": label, "address": address });
+    assert_eq!(
+        read,
+        serde_json::json!({
+            "title": "Title", "words": odd, "steps": [odd, "two"],
+            "buttons": [button("Try again", "do:try-again"), button("Quit", "do:quit")],
+            "small": [[odd, button("look", "do:show-folder")]],
+        })
+    );
     let page = include_str!("../pages/problem.js");
     assert!(!page.contains("innerHTML") && !page.contains("insertAdjacent"));
 }
 
+/// The app does only what the page that it shows has a button for.
 #[test]
-fn a_problem_says_what_happened_and_has_a_way_out() {
-    let why = CoreError::Internal("The folder was moved. So it stopped. Put it back.".into());
-    let stopped = Problem::while_it_ran(&why);
-    assert_eq!(stopped.title, "Nonlinear has stopped");
-    assert_eq!(stopped.words, why.to_string());
-    let start = Problem::at_the_start(&why);
-    assert_eq!(start.title, "Nonlinear can’t start");
-    let gone = Problem::gone(Path::new("/where/it/was"), false);
-    assert!(gone.words.contains("/where/it/was"), "{}", gone.words);
-    let no_database = Problem::gone(Path::new("/where/it/was"), true);
-    let finishing = Problem::still_finishing();
-    assert!(!finishing.words.contains("already open"));
-    for problem in [stopped, start, gone, no_database, finishing] {
-        assert_eq!(problem.ways_out[0], WayOut::TryAgain);
-        assert!(problem.ways_out.contains(&WayOut::Quit));
-        assert!(problem.small.contains("agents"));
-    }
+fn a_problem_offers_what_it_has_buttons_for() {
+    let problem = Problem {
+        title: "",
+        words: String::new(),
+        steps: Vec::new(),
+        ways_out: vec![WayOut::Quit],
+        small: vec![Vec::new(), vec![Part::Way(WayOut::TryAgain, "try again")]],
+    };
+    let offers = WayOut::ALL.map(|way| problem.offers(way));
+    let all = WayOut::ALL.map(|way| [WayOut::Quit, WayOut::TryAgain].contains(&way));
+    assert_eq!(offers, all);
 }

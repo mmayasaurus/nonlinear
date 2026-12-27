@@ -79,6 +79,9 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
         }
         Command::SignOn { .. }
         | Command::SignOff
+        | Command::Run { .. }
+        | Command::Hooks { .. }
+        | Command::Hook { .. }
         | Command::Whoami
         | Command::Next { .. }
         | Command::List { .. }

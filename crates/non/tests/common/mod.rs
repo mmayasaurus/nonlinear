@@ -1,6 +1,7 @@
 //! A real server on a free port, and `non` as an agent runs it.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod events;
 pub mod fake;
 
 use std::fs;
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
@@ -85,6 +86,14 @@ impl Server {
 
     pub fn stop(mut self) -> TempDir {
         self.halt();
+        // A round that waits for the disk can still be at work, and until it ends no other
+        // server can have the folder.
+        let since = Instant::now();
+        while Arc::strong_count(&self.store) > 1 {
+            let waited = since.elapsed();
+            assert!(waited < Duration::from_secs(60), "somebody holds the store");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         // It has nothing in it by now but what the test needs.
         std::mem::replace(&mut self.dir, TempDir::new().unwrap())
     }
@@ -415,4 +424,61 @@ impl Agent<'_> {
 /// The last line of a text.
 pub fn last(text: &str) -> &str {
     text.lines().last().unwrap_or_default()
+}
+
+/// The same command once more.
+pub fn again(command: &Command) -> Command {
+    let mut again = Command::new(command.get_program());
+    again.env_clear().args(command.get_args());
+    for (name, value) in command.get_envs() {
+        if let Some(value) = value {
+            again.env(name, value);
+        }
+    }
+    again
+        .current_dir(command.get_current_dir().unwrap())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    again
+}
+
+/// How long it takes to start `non` at all, which on a busy computer can be a while.
+pub fn to_start() -> Duration {
+    let nowhere = Path::new("/");
+    let mut command = non(nowhere, nowhere);
+    command.arg("--version");
+    let since = Instant::now();
+    run(command, None);
+    since.elapsed()
+}
+
+/// Holds that something takes no longer than this, beside starting `non`. A busy computer can hold up any program
+/// for a while, so it is tried again then. One that waits by itself does so each time.
+pub fn in_time(most: Duration, what: &str, mut once: impl FnMut()) {
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let most = most + 2 * to_start();
+        let since = Instant::now();
+        once();
+        let took = since.elapsed();
+        if took < most {
+            return;
+        }
+        tried.push((took, most));
+    }
+    panic!("{what} took longer than it may: {tried:?}");
+}
+
+/// Looks again for as long as a look still tells what was told already. That a notice was
+/// read is said once and briefly, and whatever comes of that, the notice only comes again.
+/// On a busy computer it does. One that is never marked as read is told for ever, and that
+/// is found out here after a minute.
+pub fn until_read(mut tells_it_again: impl FnMut() -> bool) {
+    let since = Instant::now();
+    while tells_it_again() {
+        let waited = since.elapsed();
+        assert!(waited < Duration::from_secs(60), "it is never read");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

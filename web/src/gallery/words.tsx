@@ -157,7 +157,7 @@ export function Words() {
             {
               title: 'Yours',
               note: 'Not saved yet',
-              face: <Portrait name="Sam" owner size={32} silent />,
+              face: <Portrait name="The owner" owner size={32} silent />,
               text: `${same}Also tell the second one what else is free, so that it doesn’t stand still.`,
               press: 'Use mine',
               onPress: close,
