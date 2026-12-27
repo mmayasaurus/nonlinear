@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 
 use common::kept::{files_are_whole, fits_together};
 use common::running::{DATABASE, Place, Running, copy_folder};
+use common::timed::Timed;
 use common::{Agent, Look};
 
 const TEXT: &str = include_str!("../../core/src/before_start_read_me.txt");
@@ -276,6 +277,7 @@ fn newest_backup(data: &Path) -> PathBuf {
 
 #[test]
 fn a_backup_that_is_put_into_a_new_folder_has_everything() {
+    let _timed = Timed::new("restore");
     let old = Place::new();
     let mut server = Running::start(&old.top);
     server.is_quiet();

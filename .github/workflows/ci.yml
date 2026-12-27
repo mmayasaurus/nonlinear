@@ -21,6 +21,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # How long the proofs with the real programs took on this Mac, also if one failed. If the
+      # last of the race needs more than 7 seconds here, fewer should run at once: see the top of
+      # crates/proof/tests/claims_race.rs.
+      - if: ${{ !cancelled() }}
+        run: cat target/tmp/proof-times.txt || echo "No proof has run."
       # check-private.sh does not run here: its word list stays off GitHub.
       # .githooks/pre-push runs it before a push, where that hook is turned on.
       - run: scripts/check-names.sh

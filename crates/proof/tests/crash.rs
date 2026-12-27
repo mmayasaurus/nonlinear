@@ -40,6 +40,7 @@ use uuid::Uuid;
 use common::between::{Answer, Asked, Between, Watch};
 use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, the_last_word_counts};
 use common::running::{LONG, Place, Running, in_short, send};
+use common::timed::Timed;
 use common::{Agent, Look, SERVER, number};
 
 const AGENTS: usize = 8;
@@ -918,7 +919,8 @@ impl Drop for EndsAll<'_> {
 
 /// Makes so many changes while the server is stopped hard so many times, and looks at what is
 /// there after that.
-fn run(goal: usize, stops: usize, longest: Duration) {
+fn run(name: &'static str, goal: usize, stops: usize, longest: Duration) {
+    let mut timed = Timed::new(name);
     let seed = number("CHANCE", rand::random);
     println!("CHANCE={seed} gives the same choices again, but never quite the same moments");
     let mut dice = StdRng::seed_from_u64(seed);
@@ -1038,6 +1040,7 @@ fn run(goal: usize, stops: usize, longest: Duration) {
         server.stops();
     });
     let took = since.elapsed();
+    timed.note(format_args!("the changes took {:.1} s", took.as_secs_f64()));
 
     let look = Look::at(&work.place.data);
     fits_together(&look);
@@ -1250,11 +1253,11 @@ fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
 
 #[test]
 fn what_was_answered_is_there_once_after_3_hard_stops() {
-    run(100, 3, Duration::from_mins(15));
+    run("crash", 100, 3, Duration::from_mins(15));
 }
 
 #[test]
 #[ignore = "takes a minute, see AGENTS.md"]
 fn what_was_answered_is_there_once_after_20_hard_stops() {
-    run(1000, 20, Duration::from_hours(2));
+    run("the long crash", 1000, 20, Duration::from_hours(2));
 }
