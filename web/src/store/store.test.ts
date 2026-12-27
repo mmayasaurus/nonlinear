@@ -547,14 +547,20 @@ test('once its stream has ended, a window sends nothing more on its word, also w
   server.byHand.add('rows')
   server.change('TST-2', { priority: 1 })
   await until('the rows to be asked for', () => server.held.length === 1)
-  server.cut()
-  // One turn of the clock: all that the end of the stream sets going has happened by then.
-  await new Promise((resolve) => setTimeout(resolve, 1))
+  const first = held(server)
   const sent = () => server.names().filter((name) => name === 'edit').length
+  server.cut()
+  // One turn of the clock: the window has heard of the end of its stream by then.
+  await new Promise((resolve) => setTimeout(resolve, 1))
+  // Who answers at that address from now on is not known: it could be a server with other
+  // data. So what is typed now is not sent.
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  // Who answers at that address by now is not known: it could be a server with other data.
   expect(sent()).toBe(0)
-  // The rows come at last. It finds its stream again, and with the same data it sends.
+  // It gives up what it had asked, finds the server again, and asks for the rows anew. They
+  // still don't come, and it still sends nothing.
+  await until('the rows to be asked for again', () => server.streams === 1 && server.held.length === 1 && server.held[0] !== first)
+  expect(sent()).toBe(0)
+  // The rows come at last, and with the same data it sends.
   server.byHand.clear()
   held(server).answer()
   expect(await saved).toBe('kept')
