@@ -124,6 +124,29 @@ test('a key that comes while the focus is on its way is lost, so the keys rest: 
   await rests(page, 'LIN-2')
 })
 
+test('somebody closes the menu of a line just as an agent takes that line away: the keys rest on the next one', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  await agent(page, 'LIN-2', null)
+  await isFocused(page, 'LIN-3')
+  await rests(page, 'LIN-3')
+})
+
+test('whoever closes the menu of a line that stays goes on at once', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  await agent(page, 'LIN-9', null)
+  await isFocused(page, 'LIN-2')
+  await page.keyboard.press('n')
+  await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
+})
+
 const chosen = (page: Page) => page.getByRole('status').filter({ hasText: 'chosen' })
 
 test('when an agent takes away the last chosen line, the keys rest: they were for that one', async ({ page }) => {

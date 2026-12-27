@@ -384,6 +384,28 @@ test('without a key on the way, the card that an agent moved takes the next key 
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
 })
 
+// Somebody closes the menu of a card, and an agent finishes that card in the same moment.
+// The focus is still on its way back then, and it comes to the next card.
+for (const how of ['Esc', 'a choice']) {
+  for (const wait of [0, 5, 10, 30]) {
+    test(`a menu closed with ${how}, and ${String(wait)} ms later an agent finishes its card: the next card isn’t changed`, async ({ page }) => {
+      await still(page, { layout: 'board' })
+      await row(page, 'TST-17').focus()
+      await page.keyboard.press('p')
+      await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+      if (how === 'Esc') await page.keyboard.press('Escape')
+      else await page.getByRole('menuitemradio', { name: 'Low' }).click()
+      if (wait > 0) await page.clock.runFor(wait)
+      await others(page, 'TST-17', 'status', 7)
+      await isFocused(page, 'TST-23')
+      await typesOn(page)
+      await pause(page)
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+    })
+  }
+}
+
 // While something is chosen, S, P, L and A are for that, and the bar says so. When the last
 // chosen one goes by itself, they would be for the issue with the focus: another one.
 for (const layout of ['board', 'list']) {

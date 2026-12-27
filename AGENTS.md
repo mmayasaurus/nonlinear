@@ -274,7 +274,10 @@ When you build a screen:
   down in a long list. `useLines` remembers which line has the focus and gives it back, and
   its `returnTo` is for what hangs on a line. A menu that is open on it closes. Never ask
   whether an element is still on the page: a list that draws only what is in sight uses it
-  again for another line. Go by the key of the line.
+  again for another line. Go by the key of the line. And don't count on being asked where
+  the focus goes: a list of React Aria takes the focus that comes back from a menu for
+  the line that had it last, and if an agent took that line away in the same moment, it
+  hands the focus to the next one by itself. `useLines` sees that too, and rests the keys.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
