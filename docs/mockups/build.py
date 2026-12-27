@@ -11,7 +11,7 @@ if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
 def rows(*files):  # the rows of drawings of these files, one after the other
     return [r for file, name in files for r in getattr(importlib.import_module(file), name)]
 # One entry for each group, and each is a list of rows.
-FIRST = [rows(("daily", "A")), rows(("needs_you", "B")), rows(("setup", "C"), ("accounts", "C"), ("accounts_more", "C"), ("teams", "C")), rows(("usage", "U")), rows(("rest", "D")),
+FIRST = [rows(("daily", "A")), rows(("needs_you", "B")), rows(("setup", "C"), ("accounts", "C"), ("accounts_more", "C"), ("teams", "C")), rows(("usage", "U")), rows(("rest", "D"), ("easy", "V")),
     rows(("issue", "E"), ("issue_states", "E"), ("day", "E"), ("waiting", "E"), ("files", "E"), ("small_ones", "E")), rows(("chats", "F"), ("chat_states", "F"))]  # stage 1b, and the chats
 LATER = [rows(("github", "G"), ("github_issues", "G"), ("moving", "G")), rows(("yours", "Y")), rows(("rooms", "G"), ("routing", "R"), ("tools", "T"), ("company", "K")), rows(("canvas", "G"), ("canvas_states", "G")), rows(("workbench", "G"), ("workbench_more", "G"))]  # stages 3, 4, 5 and 6, 8, 11
 PHONE = [rows(("phone", "P"))]  # stage 2, and what the later stages add to the phone

@@ -12,6 +12,7 @@ The approved look, and the scripts that draw it.
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
+- `easy.py`: easy first on the page Preferences: what most people set is in sight, each section folds the rest under its own line, and the command menu finds what is folded
 - `issue.py`: the page of an issue: reading it, changing it where it stands, its menu, who has it, an issue that nobody has
 - `issue_states.py`: the page of an issue that is stuck, and of one that needs your check; ticking a line of "Done means"; tying an issue to another one
 - `day.py`: a day to pick, at "Due" of an issue and at "From, to" of a project
@@ -291,6 +292,21 @@ The owner hasn't said yes to these yet.
 - How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it.
 - A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
 - The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
+
+### Easy first, on Preferences (stage 13, and from now on for every page of settings)
+
+The owner hasn't said yes to these yet. They change the approved `Preferences`, which stays as it is until then.
+
+| What | Drawings |
+|---|---|
+| Preferences with five settings in sight and seven folded; the same with both lines open; with "2 changed" | `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged`, `PreferencesEasyDark`, `PreferencesEasySmall` |
+| The command menu finds a folded setting | `CommandSetting` |
+
+- In sight: your name, start by itself, and the three notices that most people want. Folded: the other six notices, and where the command `non` is.
+- Each section has its own line, directly under what it belongs to. So there are two: one under "This Mac" with the command `non`, one under "Tell me on the Mac" with six notices. "Start by itself" and the command `non` are one section now, "This Mac".
+- A setting that is on never hides: the line of the notices names it ("On: Nonlinear itself has trouble"). What isn't as it was at first is counted at the right ("2 changed").
+- The little i stands at the notices, which have no sentence of their own, as in `PreferencesInfo`.
+- Whoever types a word of a folded setting into the command menu finds it. Enter opens its page, with the line open.
 
 ### A company's rule (for every stage that has a choice with one)
 
