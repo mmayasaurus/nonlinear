@@ -2,15 +2,14 @@
 calendar, table with own fields, timeline, map, a saved view with favorites, tabs, the menu bar's list,
 and adding an issue from anywhere on the Mac."""
 import re
-import kit
 from kit import *
-from accounts import LINK, QUIET, footer, title
+from accounts import LINK, QUIET
 from board import ISS, chip, issue_link, who
-from daily import CARET, DOWN, SAYS, boardbody, boardmain, dark, listbody, pick, seg, switch
+from daily import CARET, DOWN, boardbody, boardmain, dark, listbody, pick, seg, switch
 from more import half
 from needs_you import desktop
 from rest import saved
-from screens import H2, MUT
+from screens import MUT
 from teams import GRIP, dot
 
 # ------------------------------------------------ Two more themes, and one that somebody made
