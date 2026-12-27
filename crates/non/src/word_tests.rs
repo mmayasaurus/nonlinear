@@ -83,6 +83,25 @@ fn a_call_with_a_name_gets_its_own_word_and_no_other() {
     assert_eq!(about(&mut words, "claim", &["c1"]), said("run-1", "/a"));
 }
 
+/// An agent can call the hook's tool too, and it can know other names that come with a call,
+/// such as the session's.
+#[test]
+fn a_word_with_the_right_name_for_another_tool_isnt_about_this_call() {
+    let mut words = Words::default();
+    says(&mut words, "a-session", "whatever", "run-1", "/a");
+    says(&mut words, "c2", "claim", "run-2", "/b");
+    let names = ["a-session", "c2"];
+    assert_eq!(about(&mut words, "claim", &names), said("run-2", "/b"));
+    // Nor does it show that calls have names.
+    let mut words = Words::default();
+    says(&mut words, "a-session", "whatever", "run-1", "/a");
+    says(&mut words, "c1", "claim", "run-2", "/b");
+    assert_eq!(
+        about(&mut words, "claim", &["a-session"]),
+        said("run-2", "/b")
+    );
+}
+
 #[test]
 fn what_isnt_filled_in_is_no_word() {
     for (name, value) in [

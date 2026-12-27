@@ -87,16 +87,22 @@ impl Words {
     ///
     /// Without such a name, whatever waits for this tool has to say the same. How long a
     /// word has waited says nothing: the owner may have been asked in between.
+    ///
+    /// This relies on calls that carry their name, or else on a hook that runs before each:
+    /// without both, a word that a refused call left behind counts for the next call of that
+    /// tool, even if that one comes from another folder.
     pub(crate) fn about(&mut self, tool: &str, names: &[&str]) -> Said {
-        let mut by_name = self.waiting.iter();
-        if let Some(at) = by_name.position(|word| names.contains(&word.call.as_str())) {
+        let same_tool = |word: &Word| word.tool == tool;
+        // The tool has to fit too: other names come with a call that an agent can know, and it
+        // can make up a word for one of those.
+        let its_own = |word: &Word| same_tool(word) && names.contains(&word.call.as_str());
+        if let Some(at) = self.waiting.iter().position(its_own) {
             self.calls_have_names = true;
             return Said::Word(self.waiting.remove(at));
         }
         if self.calls_have_names {
             return Said::Nothing;
         }
-        let same_tool = |word: &Word| word.tool == tool;
         let Some(at) = self.waiting.iter().position(same_tool) else {
             return Said::Nothing;
         };
