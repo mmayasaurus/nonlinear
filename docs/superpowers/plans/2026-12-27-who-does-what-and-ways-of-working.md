@@ -8,7 +8,7 @@
 
 **Tech Stack:** That of stage 6. **No new library.**
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.5 to 2.9 and 2.13, and what the owner asked for on 2026-12-27. It builds on stage 6 (driver, yes, runs, three tries), [12](2026-12-26-stage-12-chats.md) (12a's list of models, 12b's pane and runner), 1b (accounts, how full a plan is) and the plan for API keys (`2026-12-27-api-keys-and-cloud-agents.md`, on its way into main). The look: the pages "Who does what", "Ways of working" and "Instructions", drawn at the same time as this plan.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.5 to 2.9 and 2.13, and what the owner asked for on 2026-12-27. It builds on stage 6 (driver, yes, runs, three tries), [12](2026-12-26-stage-12-chats.md) (12a's list of models, 12b's pane and runner), 1b (accounts, how full a plan is) and the plan for API keys (`2026-12-27-api-keys-and-cloud-agents.md`, on its way into main). The look: the drawings under "Stages 6c and 6d" in `docs/mockups/README.md`, approved on 2026-12-27. Where a drawing and this plan differ in how something looks, the drawing counts.
 
 ## In plain words, for the owner
 
@@ -26,7 +26,7 @@ This part is about both files.
 
 **One box for everything: "What should be different?"** If you don't know where something belongs, write it there. "Three reviews before every pull request" becomes a step. "Explain things as if I were new to this" becomes an instruction for everybody. A card shows what would be set and where. Nothing happens before you press "Do it".
 
-**Easy things first.** Each of these pages shows only the few things that most people want to set. Everything else waits behind one line, "More options". You never need it. What costs money or gives rights is always in sight.
+**Easy things first.** Each of these pages shows only the few things that most people want to set. The rest waits behind a folded line right under what it belongs to. You never need it. What costs money or gives rights is always in sight.
 
 ### How a prompt finds its way
 
@@ -51,7 +51,8 @@ The issue is TST-12, "Let people change their email address". It goes the way Ca
 5. **Round 2.** agent-d is somebody new. It looks on its own first. Then it is shown the two from round 1 and says: both mended. But it finds something important that is new: pressing twice changes the address twice. Back to agent-b.
 6. **Round 3, the last one.** Nobody is left who is new. So agent-c looks again, in a new conversation, and the page says so. The double press is mended on the Mac, but not on the phone. That is still open, and there is no round left.
 7. **Now you are asked.** "Waiting on you" shows in one sentence what is open and what was tried, with four buttons: "Mend it and look once more", "Somebody else builds it", "Go on, and write it into the pull request", "I'll look myself". You press the first. agent-b mends it, and agent-c looks at this one thing only: mended.
-8. **The pull request.** Only now does Nonlinear open it. Then it waits for the comments there, somebody else tries whether it works, and it is merged in the way you chose.
+8. **A second opinion.** agent-d, whose model is of another family than agent-b's, is asked one question: is anything wrong here? It has to show something that can be checked. It finds nothing.
+9. **The pull request.** Only now does Nonlinear open it. Then it waits for the comments there, somebody else tries whether it works, and it is merged in the way you chose.
 
 You can watch all of this on the issue: "Adversarial review, round 2 of 3: 1 important finding, being mended".
 
@@ -74,7 +75,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 
 No extra money, unless you turn on an API key for a project. But more of your plans.
 
-- Each round of review is one more agent at work. Careful takes about four more runs for each issue: one for the plan and three for the rounds. The page says that before you choose it. Later it says what your own issues really used.
+- Each round of review is one more agent at work. Careful takes about four more runs for each issue: three for the rounds and one for the second opinion. One more, if somebody else than the builder writes the plan. The page says that before you choose it. Later it says what your own issues really used.
 - Instructions are sent along with every message. So the page says how long they are. Long ones are also followed worse.
 
 More rounds aren't always better. In one study each further round found a little more and raised many more false alarms. So a finding only counts as important if it comes with something that can be checked, and the rounds stop as soon as one finds nothing important.
@@ -207,17 +208,22 @@ The last two always carry the warning in plain sight: "This can change how the a
 
 ### Easy first: what is in sight
 
-For the pages of both files. At most five things on a page are in sight. A list counts as one. "What should be different?" comes last, with Task 54b, which puts it onto both pages.
+For the pages of both files, as the approved drawings have it. At most about five things on a page are in sight. **Each section has its own folded line, right under what it belongs to.** There is no page and no tab for everything that is advanced.
 
-| Page | In sight | Behind "More options" |
+| Section | In sight | Under its own folded line |
 |---|---|---|
-| **Who does what** | Your main agent; the switch; the jobs with who does them | A second choice for the main agent; what a job needs; "Now and then give small work to somebody else"; what each model is made for |
-| **Instructions** | "What should be different?"; the text for everybody; the texts that are there; what an agent really gets | A text for a company, account, model, job, team or agent; "Revise it" and "Use mine" |
-| **Ways of working** | "What should be different?"; which way all issues go; the ways | Different ways by type, label, team or project; versions; a way as a file |
-| **One way** | Its steps, each with who and how many rounds; what it costs | At most so many lines, draft or ready, minutes, whose comments, what a round looks for |
-| **Rules** | A rule in your own words, with "Nonlinear decides"; the rules that are there; what no rule can turn off | The list with blanks; "Different here"; how often a rule was said and broken |
+| **Who does what:** your main agent | Who it is, on what, and what happens if that rests | |
+| Who picks | The switch, with one sentence | "Now and then give small work to somebody else" |
+| The jobs | Those that somebody is named for. At the beginning Build, Adversarial review and Check | The other jobs, in one line with who does them |
+| One job | Who does it, and how firmly | What it needs, and what each model is made for |
+| **Instructions:** the texts | "What should be different?"; the text for everybody; each text that is there; Nonlinear's own part; what an agent really gets | For another company, account, model, kind of work, team, project or agent |
+| Writing one | For whom, the text, how long it is | "And the text that the company wrote?": Revise it, Use mine |
+| **Ways of working:** the ways | "What should be different?"; each way with its steps, which issues go that way, and what it costs | Earlier versions; a way as a file |
+| One step of a way | Who does it, and its most important number, such as the rounds | Its other settings, such as "Stop early", "Another family of models" and what counts |
+| The rules | Those that are on | What no rule can turn off |
+| A new rule | Your own words, "Nonlinear decides", for whom, and four from the list | All rules, in 7 groups; "Different here" |
 
-**Never folded:** which accounts may get work and for private projects; "Runs on" with keys and dollars; reviews that begin by themselves; the warning at "Revise it" and "Use mine" once one is on; whatever can't be done right now. If something behind the line isn't as it was at first, the line says so: "2 changed".
+**Never folded:** which accounts may get work, also for private projects; "Runs on" with keys and dollars; reviews that begin by themselves; the warning at "Revise it" and "Use mine" once one is on; whatever can't be done right now. If something behind a line isn't as it was at first, the line says so: "2 changed". "What should be different?" comes last, with Task 54b, which puts it onto both pages.
 
 ### The model beside the text box
 
@@ -274,7 +280,7 @@ For both files. Those of stage 6, 9c and 12, and:
 - **No number of the rules is in a prompt only.** 10 rounds, 5 times back, 80 %, four at once, three tries: the core holds them.
 - **Never block an agent.** Hooks say words, need under 2 seconds, and exit 0. `non next step` exits 0 whatever is missing.
 - **No order of agents reaches a page.** Lists of people stand in the order of the crew page.
-- **Easy first, and one table for all settings.** Each page of settings here has the few easy things in sight and the rest behind one folded line, "More options". Each setting has its row in the one table of settings: name, sentence, chapter, in sight or folded, first setting, limits, and who may set it. Both rules, and the little "i" at an option, are in the plan of stage 13, "For everybody", which is written at the same time. They count from 1b's first page of settings on. The task that makes a setting brings its row; what is in sight stands in "Easy first" above.
+- **Easy first, and one table for all settings.** Each section of a page of settings here has its few easy things in sight, and what belongs to them behind a folded line of its own right under them. There is never one page, tab or list called "Advanced". Each setting has its row in the one table of settings: name, sentence, chapter, section, in sight or folded, first setting, limits, and who may set it. Both rules, and the little "i" at an option, are in the plan of stage 13, "For everybody", which is written at the same time. They count from 1b's first page of settings on. The task that makes a setting brings its row; what is in sight stands in "Easy first" above.
 - **No names.** Without a name of the owner's choosing it is "your main agent", and in a project that has its own it stays "your orchestrator". Names of models are data in the list of prices, never in code. Tests use `agent-a`, `agent-b`, `model-a`, `TST`.
 - **Words that never stand on a page:** routing, orchestrate, pipeline, gate, harness, config.
 - **Files of the core lie flat in `crates/core/src/`,** as the plan of stage 12 says, because its tests read the kinds of events there. Where stage 6 and 9c name folders (`goals/`, `review/`), these plans use their names as they are written there. Whoever builds them first decides it once for all.
@@ -294,12 +300,12 @@ crates/wire/src/          who.rs (jobs, ticks, picks) told.rs (instructions) pai
 crates/core/src/          who_does.rs (jobs, choices, ticks, the switch) made_for.rs suits.rs (the ranking) picks.rs job_counts.rs main_agent.rs paid_by.rs
                           instructions.rs told.rs (put together) own_part.txt (Nonlinear's own part) their_text.rs (changes to a company's text)
                           migrations/ NNNN_who_does.sql NNNN_picks.sql NNNN_instructions.sql
-crates/server/src/        talk/judge.rs hand_on.rs helper.rs telling.rs (how each program gets it) their_texts.rs (reading a company's text);   goals/ driver.rs thinks.rs limits.rs grow
-crates/non/src/           helper.rs instructions.rs;   hook.rs, mcp_sets.rs grow
+crates/server/src/        talk/judge.rs hand_on.rs telling.rs (how each program gets it) their_texts.rs (reading a company's text);   goals/ driver.rs thinks.rs limits.rs grow
+crates/non/src/           instructions.rs;   hook.rs, mcp_sets.rs grow
 web/src/parts/            Why.tsx
 web/src/screens/who/      Jobs.tsx JobWho.tsx MainAgent.tsx TurnOn.tsx;   screens/instructions/ Instructions.tsx Edit.tsx Revise.tsx Gets.tsx;   web/pane/ Instead.tsx
 crates/core/tests/        who_does.rs suits.rs picks.rs job_counts.rs main_agent.rs paid_by.rs instructions.rs their_text.rs
-crates/server/tests/      automatic.rs hand_on.rs helper.rs telling.rs their_texts.rs
+crates/server/tests/      automatic.rs hand_on.rs telling.rs their_texts.rs, and helper.rs grows
 docs/notes/               who-does-what-trial.md their-texts-trial.md who-does-what-threats.md who-and-ways-results.md
 ```
 
@@ -327,7 +333,7 @@ The numbers go on from stage 6, so "Task 18" is always that of stage 6. They beg
 
 ## Right after 12a: "Automatic" in chats
 
-### Task 25: Read, try, and wait for the drawings
+### Task 25: Read and try
 
 **Files:** Create: `docs/notes/who-does-what-trial.md`. Modify: this plan
 
@@ -342,7 +348,7 @@ The numbers go on from stage 6, so "Task 18" is always that of stage 6. They beg
 | Does it answer with one word from a list of ten? | 19 of 20. *If not:* the first word that is on the list counts, else "usual" |
 | 20 real first messages of the owner's choosing: would you have picked another model? | At most 4. *If more:* "Automatic" says so in the results, and the owner decides whether it is offered |
 
-- [ ] **Step 3 (owner):** the drawings of the pages. Nothing is built before that yes. **Step 4: Commit.** `git commit -m "docs: record what the trial of picking a model showed"`
+- [ ] **Step 3: Commit.** `git commit -m "docs: record what the trial of picking a model showed"`
 
 ### Task 26: Core: jobs, choices, and who may get work
 
@@ -603,7 +609,7 @@ after_a_backup_they_wait_and_the_owners_words_are_there()
 
 **Files:** Create: `web/src/screens/instructions/{Instructions,Edit,Revise,Gets}.tsx`, `web/pane/Instead.tsx`. Modify: the tabs of "Crew and accounts", an agent's page, `JobWho.tsx`, the project's page. Test: `web/tests/instructions.spec.ts`, `web/tests/pane-instructions.spec.ts`
 
-**Waits for:** Tasks 30 and 33, and the owner's yes to the drawings.
+**Waits for:** Tasks 30 and 33.
 
 - [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; one sentence what the page is for; the list from the widest to the nearest, each with its first line and length, "Nothing yet" in gray; writing one: for whom, the text, the three choices, where one can't be chosen the reason, how long it is with "sent with every message"; the warning is in plain sight at the last two, with the sentence that rights don't change; saving those opens the pane, which shows what is taken out once more; revising: struck through, marked, gray pieces, "Start over with theirs"; after an update what still fits, and old, new and mine beside each other; for Antigravity and Muse Code why it can't be revised; **"What agent-b really gets"** for each agent and job: every piece with where it comes from and a way there, the length, a warning from 2,000 words or 10 rules on, Nonlinear's own part to read, and one line "The program also reads files of the repository by itself, such as AGENTS.md"; the company's text only if it was read, else "Not shown: its maker doesn't publish it"; what a running conversation began with; "Look for contradictions" asks the main agent on a press, in a chat without tools, and changes nothing; an unpublished text is never part of what it is asked; going back is one press; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: A short attack** by a fresh agent, with the window's key, then as an agent: instructions for all without a trace; revising without the pane; our own part gone; an unpublished text in an export, a log or another company's program; a key saved in a text; words that give a run more than its fence. What is found is mended, with a test, and attacked once more.
@@ -729,16 +735,16 @@ nobody_but_the_owner_sets_it()                        // no agent, no template t
 
 ### Task 40: Server: prompts that find their way
 
-**Files:** Create: `crates/server/src/{hand_on,helper}.rs`, `crates/non/src/helper.rs`. Modify: `mcp_sets.rs`, `call.rs`, `crates/wire/src/{call,chats}.rs`. Test: `crates/server/tests/{hand_on,helper}.rs`
+**Files:** Create: `crates/server/src/hand_on.rs`. Modify: `mcp_sets.rs`, `call.rs`, `crates/wire/src/{call,chats}.rs`, and of stage 12's Task 15b `talk/helper.rs`, `helper_asks.rs`, `HelperAsked.tsx`. Test: `crates/server/tests/{hand_on,helper}.rs`
 
-**Waits for:** Tasks 37 and 38.
+**Waits for:** Tasks 37 and 38. Its second half also for Task 15b of stage 12.
 
 **Interfaces. Produces:**
 ```rust
 Op::HandOn { said: i64, job: i64, issues: Vec<String>, instead: Option<Instead>, why: String }   // for the main agent's chat. `said`: a message of the owner's in this chat, as in stage 6's `Op::Wish`
 Op::OfferWork { issue: String, job: i64, instead: Option<Instead>, why: String } -> i64          // makes a goal with a plan of one piece, which waits for the yes
-Op::AskHelper { task: String, files: Vec<String> } -> HelperAnswer                               // `non helper "…" --file a.txt`, and a tool of `non mcp`
-pub struct HelperAnswer { pub answer: Option<String>, pub by: Option<ModelPick> }                 // `answer` None: nobody was free
+HelperNot::NobodyFree { until: Option<Ms> }                                                       // one more reason; the call itself is Task 15b's
+Store::{may_ask_accounts(crew: i64) -> bool, set_may_ask_accounts(crew: i64, on: bool)}          // beside its `may_ask_helper`. Only the owner sets it. Off for everybody at first
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
 `OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
@@ -756,14 +762,27 @@ one_piece_can_run_beside_a_goal()                     // it doesn't count for "o
 half_a_question_and_half_work_gives_both()            // "Why does this fail, and mend it": an answer now, and a button
 a_new_wish_under_a_running_goal_is_asked_about()      // it isn't in the yes; what is in the plan starts without a press and only says so
 ```
-- [ ] **Step 2: Write the failing tests for a small task inside of work:** `off_until_the_owner_turned_it_on_for_that_agent`; `rank_is_asked_for_an_answer` (the job Small); `ten_for_each_run_and_one_at_a_time`; `at_most_200_kb_in_and_20_kb_out_and_no_hidden_file` (11a's list); `the_answer_names_who_gave_it_and_is_information`; `after_two_minutes_nobody_was_free` ("Do it yourself."); `a_helper_cant_ask_a_helper`; `the_history_says_which_part_came_from_whom`; `whoever_helped_had_a_part_in_it` (and is no reviewer of it). *This is the same call as the helper on this Mac in the plan of stage 12. Whichever is built first makes it, and the other adds its models.*
+**A small task inside of work is one call for both plans. It is defined in [stage 12](2026-12-26-stage-12-chats.md), Task 15b,** which is on its way into main: `Op::AskHelper` with `HelperFile { name, words }`, because `non` reads the files and the server opens none; `Op::HelperAnswer { number }` to ask again by, because a company's program may cut a long call off; its answers, its limits (10 for each run, one at a time, 200 KB in, 20 KB out, two minutes) and its table. There a model of this Mac answers. **This plan adds:** models on other accounts, a switch of their own for them at each agent, `rank` as the one that says who answers, and the tick for private projects. If 15b isn't built by then, this task builds its call first, as it is written there.
+
+- [ ] **Step 2: Write the failing tests for what is added:**
+```rust
+accounts_answer_only_where_the_owner_turned_that_on_too()    // Task 15b's switch alone reaches this Mac and nothing else, so its `no_paid_key_and_no_account_can_answer_in_its_place` stays true
+rank_is_asked_for_an_answer()                         // the job Small; the models of this Mac are in the same list
+a_private_project_goes_only_where_it_is_ticked()      // a marker word in the task and in a file; the input of every stand-in is searched
+a_paid_key_never_answers()                            // whatever `PaidBy` says
+asked_again_by_its_number_starts_nothing_new()        // cut off after 20 s: the same number, one program, one answer
+nobody_is_free_and_it_says_until_when()               // "Do it yourself."
+its_limits_are_the_same_with_an_account()             // each of 15b's once more
+the_history_says_which_account_helped()
+whoever_helped_had_a_part_in_it()                     // and is no reviewer, no checker and no second opinion of it
+```
 - [ ] **Step 3: Run, implement, run.** Expected: 11 for handing on, 9 for the helper. `for_run(Works, ..)` gets this one entry, and stage 6's sentence "nothing that starts" gets "but a helper that can only answer". **Step 4: Commit.** `git commit -m "server, non: hand questions on, and offer work with a button"`
 
 ### Task 41: Web: the page "Who does what"
 
 **Files:** Create: `web/src/screens/who/{Jobs,JobWho,MainAgent}.tsx`. Modify: `TurnOn.tsx`, the tabs of "Crew and accounts", `Said.tsx`, `Offer.tsx`, the issue's page, `Why.tsx`. Test: `web/tests/who.spec.ts`
 
-**Waits for:** Tasks 37 to 40, and the owner's yes to the drawings.
+**Waits for:** Tasks 37 to 40.
 
 - [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and those that can't be it are in the list, gray, with the reason; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Never whoever built it, and another family of models if there is one"; a job's window shows its instructions with a link; an account that isn't ticked shows its two ticks right there; the question when the switch leaves "I choose" for the first time, and its button says what it does; how much room each account has, with the age of the reading; "Runs on" at a project and an issue with its three choices, the limit and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else" says whether it needs the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: choose who does what, and see why"`
