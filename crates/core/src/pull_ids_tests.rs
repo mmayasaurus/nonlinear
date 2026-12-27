@@ -233,6 +233,40 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
             "<details>\na ` b\n</details>\n\nFixes TST-1",
         ),
         ("in HTML, between signs", "<p>`a Fixes TST-1 b`</p>"),
+        (
+            "after a fence in long HTML",
+            "<pre>\n\n```\n</pre>\n\nFixes TST-1",
+        ),
+        ("after a fence in HTML", "<div>\n```\n</div>\n\nFixes TST-1"),
+        ("far in a list", "- a\n\n    Fixes TST-1"),
+        ("right behind a line break", "Hello<br>Fixes TST-1"),
+        (
+            "after something folded in a quote",
+            "> <details>\n\nFixes TST-1",
+        ),
+        (
+            "after an end in a line",
+            "<details>\n\nlog</details>\n\nFixes TST-1",
+        ),
+        (
+            "after the end of a tag in code",
+            "<kbd>K</kbd> is `</b>`. Fixes TST-1",
+        ),
+        (
+            "after a comment in HTML",
+            "<div>\n<!--\na\n-->\n</div>\n\nFixes TST-1",
+        ),
+        ("after an odd tag", "<p><a b\"c> Fixes TST-1</p>"),
+        ("after no definition", "[a [b]: Fixes TST-1"),
+        (
+            "after a tag on some lines of a list",
+            "- a\n  <img\n  src=\"b\">\n  Fixes TST-1",
+        ),
+        (
+            "after a sign in code in a quote",
+            "> See `<!--`.\n\nFixes TST-1",
+        ),
+        ("after a sign for programs", "<?a b?>\n\nFixes TST-1"),
         ("deep in a list", "- One\n  - Two\n    - Fixes TST-1"),
         ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
         ("less than", "2 < 3, and a <b. Fixes TST-1"),
@@ -288,6 +322,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("one on three lines", "[a]:\n/b\n\"fixes TST-1\""),
         ("a title on two", "[a]: /b \"one\nfixes TST-1\""),
         ("a sign in the name", "[a\\]b]: /b \"fixes TST-1\""),
+        (
+            "a title with others in it",
+            "[a]: /b 'c \"d\"\nfixes TST-1'",
+        ),
         ("a name on two", "[a\nb]: /b \"fixes TST-1\""),
         ("one in a list", "- [a]: /b\n  'fixes TST-1'"),
         ("a footnote", "[^1]: fixes TST-1"),
@@ -344,6 +382,45 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ),
         ("behind half of code", "a ` b <details>\n\nfixes TST-1"),
         ("behind half a sign in code", "- <pre> `<?`\n  fixes TST-1"),
+        (
+            "behind a stroke and in no code",
+            "\\`<details>`\n\nfixes TST-1",
+        ),
+        (
+            "behind half of code in no code",
+            "a ` b\n`<details>` c\n\nfixes TST-1",
+        ),
+        ("in the words of a tag", "<a title=\"> fixes TST-1\">a</a>"),
+        ("in half a tag", "<div>\n<a title=\"\n\nfixes TST-1\">"),
+        (
+            "behind half a tag that is none",
+            "<a \"<details>\n\nfixes TST-1",
+        ),
+        (
+            "the end with more in it",
+            "<details>\n\na </details b>\n\nfixes TST-1",
+        ),
+        (
+            "the end in a tag from a list",
+            "- <blockquote><a title=\"\n\"></blockquote>\nfixes TST-1",
+        ),
+        (
+            "the end in a tag from one of a list to the next",
+            "- <b>\n- `<a title=\"\n  - > b\">fixes TST-1",
+        ),
+        (
+            "a quote behind a comment with another end",
+            "<!--\n--!>\n</div>\n<!--->\n- > fixes TST-1",
+        ),
+        (
+            "in a sign for programs that goes on",
+            "<? <b>\n\n> <details>\n\nfixes TST-1 ?>",
+        ),
+        ("a comment in HTML in a quote", "> <b>`<!--`\n\nfixes TST-1"),
+        (
+            "a footnote behind half a tag",
+            "a <a title=\"\n[^1]: b\">fixes TST-1",
+        ),
         ("behind a stroke", "\\` a ` <details> ` b `\n\nfixes TST-1"),
         ("behind a quote", "> a\n<details>\n\nfixes TST-1"),
         ("behind a comment", "<!-- a --> <details>\n\nfixes TST-1"),
@@ -393,6 +470,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ),
         ("with a far comment", "> a\n    <!-- b -->\nfixes TST-1"),
         ("with no definition", "> a\n[b]: /c\nfixes TST-1"),
+        (
+            "with half a tag in HTML",
+            "> <!-- a --><a title=\"\nb\">\n<pre>fixes TST-1",
+        ),
         (
             "with half a tag",
             "> <a title=\"\n<pre title=\"b\">fixes TST-1",

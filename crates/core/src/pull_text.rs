@@ -32,6 +32,7 @@ pub(crate) fn in_sight(body: &str) -> String {
         long: false,
         in_html: false,
         lost: Lost::No,
+        quoted_html: false,
         ticks: false,
         far: false,
         code: false,
@@ -72,6 +73,8 @@ struct Reader<'a> {
     /// The last comment at the beginning of a line stands in HTML that was there before.
     in_html: bool,
     lost: Lost,
+    /// A line of the quote begins with a tag, so there can be HTML in it.
+    quoted_html: bool,
     /// A sign of code has no other half on its line. So from there up to the next empty line
     /// nobody can tell what is code.
     ticks: bool,
@@ -99,6 +102,7 @@ impl<'a> Reader<'a> {
         if is_blank(line) {
             self.at = (self.at + line.len() + 1).min(self.text.len());
             (self.lost, self.ticks, self.after_blank) = (Lost::No, false, true);
+            self.quoted_html = false;
             if !self.long {
                 self.html = Html::No;
             }
@@ -153,6 +157,7 @@ impl<'a> Reader<'a> {
             // A sign there is just a sign.
         } else if words.starts_with('>') {
             self.lost = Lost::Quote;
+            self.quoted_html |= behind_all(words).starts_with('<');
         } else if is_definition(self.rest()) {
             if self.lost != Lost::Quote {
                 self.lost = Lost::Definition(self.at);
@@ -257,9 +262,9 @@ impl<'a> Reader<'a> {
             true => self.say(GAP),
             false => self.say(code),
         }
-        match self.html {
-            Html::No => Some(()),
-            _ => self.opens(code),
+        match self.html == Html::No && !self.quoted_html {
+            true => Some(()),
+            false => self.opens(code),
         }
     }
 
@@ -279,6 +284,10 @@ impl<'a> Reader<'a> {
         }
         // A comment too, to a browser, and it ends with the first of these.
         let end = first_line(rest).find('>')?;
+        if rest.starts_with("<?") && !rest[..end].ends_with('?') {
+            // For Markdown it goes on.
+            return None;
+        }
         self.at += end + 1;
         self.opens(&rest[1..end])
     }
@@ -300,6 +309,10 @@ impl<'a> Reader<'a> {
         let mut more = rest[..=end].lines().skip(1);
         let is_none = match self.lost {
             Lost::Quote => more.next().is_some(),
+            // It began in a list, and there the list is over.
+            _ if self.list && self.html == Html::Maybe => {
+                more.any(|line| !line.starts_with(SPACES) || begins_anew(line))
+            }
             _ => self.html != Html::Surely && more.any(begins_anew),
         };
         if is_none {
@@ -343,7 +356,7 @@ impl<'a> Reader<'a> {
     /// `behind` is what stands behind the beginning of a comment.
     fn comment(&mut self, behind: &str) -> Goes {
         let before = &self.text[..self.at];
-        let is_sure = (before.is_empty() || before.ends_with('\n')) && !self.ticks;
+        let is_sure = before.is_empty() || before.ends_with('\n');
         self.at += COMMENT.len();
         // A browser ends these at once.
         for short in [">", "->"] {
@@ -352,10 +365,13 @@ impl<'a> Reader<'a> {
                 return Some(());
             }
         }
-        let ends = ["-->", "--!>"].map(|end| behind.find(end).map(|at| at + end.len()));
-        let end = ends.into_iter().flatten().min()?;
+        let end = behind.find("-->")? + "-->".len();
         self.at += end;
         let comment = &behind[..end];
+        // That is another end to a browser, and none for Markdown.
+        if comment.contains("--!>") {
+            return None;
+        }
         if is_sure {
             // In other HTML it ends with that for Markdown, and never for a browser.
             let has_gap = comment.split('\n').skip(1).any(is_blank);
@@ -428,10 +444,10 @@ fn behind_markers(line: &str) -> &str {
     }
 }
 
-/// A quote or a part of a list begins with this line, whatever stands above it.
+/// A quote, a footnote or a part of a list begins with this line, whatever stands above it.
 fn begins_anew(line: &str) -> bool {
     let words = line.trim_start_matches(SPACES);
-    words.starts_with('>') || behind_markers(words).len() < words.len()
+    words.starts_with('>') || words.starts_with("[^") || behind_markers(words).len() < words.len()
 }
 
 /// Whether HTML that goes on over empty lines ends in it.
@@ -439,6 +455,15 @@ fn has_an_end(text: &str) -> bool {
     text.split("</")
         .skip(1)
         .any(|behind| is_in(name_at(behind), &LONG))
+}
+
+/// The same, and without the signs of a quote.
+fn behind_all(line: &str) -> &str {
+    let mut words = behind_markers(line);
+    while let Some(behind) = words.strip_prefix('>') {
+        words = behind_markers(behind);
+    }
+    words
 }
 
 fn is_fence(words: &str) -> bool {
@@ -520,7 +545,10 @@ fn other_half(text: &str, long: usize) -> Option<&str> {
 
 /// A definition of a link or a footnote begins here: a name in brackets, and a colon.
 fn is_definition(text: &str) -> bool {
-    let Some(name) = up_to_an_empty_line(text).strip_prefix('[') else {
+    // It has fewer than 1000 characters.
+    let end = text.char_indices().nth(1002).map(|(at, _)| at);
+    let near = &text[..end.unwrap_or(text.len())];
+    let Some(name) = up_to_an_empty_line(near).strip_prefix('[') else {
         return false;
     };
     let mut is_escaped = false;
