@@ -174,8 +174,9 @@ fn the_window_copies_an_issue_as_non_view_prints_it() {
         "That",
     ]);
     // The server writes its times in the zone of this Mac, so `non` has to be there too.
+    // Where no zone can be found, jiff takes one without a name that counts as UTC.
     let zone = TimeZone::system();
-    let zone = zone.iana_name().expect("this Mac's time zone has a name");
+    let zone = zone.iana_name().unwrap_or("UTC");
     let owner = team.nobody().with("TZ", zone);
     // Twice, in case midnight is between the two: then a time gets its day.
     let same = (0..2).any(|_| {
