@@ -350,6 +350,91 @@ fn what_was_copied_from_another_session_counts_there() {
     assert_eq!(per_run.unwrap(), [(RUN.into(), 20), (OTHER.into(), 100)]);
 }
 
+/// A part of an answer, as it stands in the `iterations` of its line.
+fn part(kind: &str, model: Option<&str>, used: [i64; 4]) -> Value {
+    let mut part = json!({
+        "type": kind, "input_tokens": used[0], "output_tokens": used[1],
+        "cache_read_input_tokens": used[2], "cache_creation_input_tokens": used[3]
+    });
+    if let Some(model) = model {
+        part["model"] = json!(model);
+    }
+    part
+}
+
+/// What each model read, wrote and read again.
+fn by_model(w: &World) -> Vec<(String, [i64; 3])> {
+    let models = w.tokens().models.into_iter();
+    let mut models: Vec<_> = models
+        .map(|one| {
+            let Counts {
+                read,
+                written,
+                read_again,
+                ..
+            } = one.counts;
+            (one.name.unwrap_or_default(), [read, written, read_again])
+        })
+        .collect();
+    models.sort();
+    models
+}
+
+#[test]
+fn an_adviser_and_a_summary_count_beside_the_answer_that_asked_for_them() {
+    let w = World::new();
+    let adviser = Some("claude-fable-5-2");
+    let mut line = w.answer(RUN, "msg_1", [3, 30, 300, 40]);
+    // The numbers of the answer are those of its own parts, and of nothing else.
+    line["message"]["usage"]["iterations"] = json!([
+        part("message", None, [1, 10, 100, 40]),
+        part("advisor_message", adviser, [5000, 600, 70, 8]),
+        part("compaction", None, [20_000, 900, 0, 0]),
+        part("message", None, [2, 20, 200, 0]),
+        part("advisor_message", adviser, [100, 1, 0, 0]),
+    ]);
+    // It stands there once for each part of what was said.
+    write(&w.claude("one.jsonl"), &[line.clone(), line.clone()]);
+    w.look();
+    let opus = || ("claude-opus-5-6".to_owned(), [20_043, 930, 300]);
+    let fable = || ("claude-fable-5-2".to_owned(), [5108, 601, 70]);
+    assert_eq!(by_model(&w), [fable(), opus()]);
+    assert_eq!(w.not_understood(0), 0);
+
+    // The program copies the last answer into the session that goes on after a summary: its own
+    // numbers are 0 there, and those of its parts are not. Nothing of that is new.
+    let mut copy = line.clone();
+    copy["message"]["id"] = json!("msg_2");
+    for name in [
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ] {
+        copy["message"]["usage"][name] = json!(0);
+    }
+    write(&w.claude("one.jsonl"), &[copy]);
+    // A part that nobody knows is said, and so is one that can't be a number. The rest counts.
+    let mut strange = w.answer(RUN, "msg_3", [1, 1, 0, 0]);
+    strange["message"]["usage"]["iterations"] = json!([
+        part("message", None, [1, 1, 0, 0]),
+        part("guess", None, [7, 7, 7, 7]),
+    ]);
+    let mut broken = w.answer(RUN, "msg_4", [1, 1, 0, 0]);
+    broken["message"]["usage"]["iterations"] = json!([
+        part("advisor_message", adviser, [-7, 7, 7, 7]),
+        part("advisor_message", adviser, [10, 1, 0, 0]),
+    ]);
+    let mut nothing = w.answer(RUN, "msg_5", [1, 1, 0, 0]);
+    nothing["message"]["usage"]["iterations"] = json!(null);
+    write(&w.claude("one.jsonl"), &[strange, broken, nothing]);
+    w.look();
+    let opus = ("claude-opus-5-6".to_owned(), [20_046, 933, 300]);
+    let fable = ("claude-fable-5-2".to_owned(), [5118, 602, 70]);
+    assert_eq!(by_model(&w), [fable, opus]);
+    assert_eq!(w.not_understood(0), 2);
+}
+
 #[test]
 fn a_line_in_another_form_is_never_a_number() {
     let w = World::new();

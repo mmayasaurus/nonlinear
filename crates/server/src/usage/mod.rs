@@ -10,14 +10,33 @@ use sha2::{Digest, Sha256};
 
 use nonlinear_core::Answer;
 
-/// What a line of a session file says.
-enum Said {
-    /// Nothing that is counted.
-    Nothing,
-    Answer(Answer),
-    /// It looks like something that is counted, and has a form that isn't known. What it says
-    /// is never passed on: there can be words of a conversation in it.
-    Odd,
+/// What a line of a session file says. Mostly nothing that is counted.
+#[derive(Default)]
+struct Said {
+    answers: Vec<Answer>,
+    /// It looks like something that is counted, and it or a part of it has a form that isn't
+    /// known. What it says is never passed on: there can be words of a conversation in it.
+    is_odd: bool,
+}
+
+impl Said {
+    fn nothing() -> Said {
+        Said::default()
+    }
+
+    fn odd() -> Said {
+        Said {
+            is_odd: true,
+            ..Said::default()
+        }
+    }
+
+    fn answer(answer: Answer) -> Said {
+        Said {
+            answers: vec![answer],
+            is_odd: false,
+        }
+    }
 }
 
 /// Reads the lines of one file, one after the other.

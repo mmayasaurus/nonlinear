@@ -59,11 +59,11 @@ impl Codex {
 impl Lines for Codex {
     fn read(&mut self, line: &[u8]) -> Said {
         let Ok(line) = std::str::from_utf8(line) else {
-            return Said::Odd;
+            return Said::odd();
         };
         let ours = ["\"session_meta\"", "\"turn_context\"", "\"token_count\""];
         if !names(line, &ours) {
-            return Said::Nothing;
+            return Said::nothing();
         }
         // An error of these would have words of the line in it, so none is kept.
         let read = match serde_json::from_str::<Kind>(line).map(|line| line.kind) {
@@ -71,11 +71,11 @@ impl Lines for Codex {
                 "session_meta" => serde_json::from_str(line).map(|line| self.begins(line)),
                 "turn_context" => serde_json::from_str(line).map(|line| self.next_turn(line)),
                 "event_msg" => serde_json::from_str(line).map(|line| self.event(line)),
-                _ => return Said::Nothing,
+                _ => return Said::nothing(),
             },
-            _ => return Said::Odd,
+            _ => return Said::odd(),
         };
-        read.unwrap_or(Said::Odd)
+        read.unwrap_or(Said::odd())
     }
 
     fn state(&self) -> String {
@@ -152,10 +152,10 @@ impl Usage {
 impl Codex {
     fn begins(&mut self, Line { payload: meta, .. }: Line<Meta>) -> Said {
         if self.run.is_some() {
-            return Said::Nothing;
+            return Said::nothing();
         }
         if !is_a_runs_name(&meta.id) {
-            return Said::Odd;
+            return Said::odd();
         }
         let by_another = meta
             .source
@@ -163,7 +163,7 @@ impl Codex {
         self.is_copied = by_another || meta.forked_from_id.is_some();
         self.is_unclear = self.is_copied && !is_made_from_the_time(&meta.id);
         self.run = Some(meta.id);
-        Said::Nothing
+        Said::nothing()
     }
 
     fn next_turn(&mut self, Line { payload: turn, .. }: Line<Turn>) -> Said {
@@ -178,37 +178,37 @@ impl Codex {
                 _ => self.is_unclear = true,
             }
         }
-        Said::Nothing
+        Said::nothing()
     }
 
     fn event(&mut self, line: Line<Event>) -> Said {
         let Event { kind, info } = line.payload;
         let (Some("token_count"), Some(info)) = (kind.as_deref(), info) else {
-            return Said::Nothing;
+            return Said::nothing();
         };
         let sums = [info.total_token_usage, info.last_token_usage].map(|usage| usage?.sum());
         let [Some(all), Some(last)] = sums else {
-            return Said::Odd;
+            return Said::odd();
         };
         // It says the same again, or only what another session had used until then.
         if self.sums.contains(&all) || last == Sum::default() {
             self.remember(all);
-            return Said::Nothing;
+            return Said::nothing();
         }
         let before = [all[0] - last[0], all[1] - last[1], all[2] - last[2]];
         let is_borne_out = before == Sum::default() || self.sums.contains(&before);
         self.remember(all);
         if self.is_copied && !self.is_unclear {
-            return Said::Nothing;
+            return Said::nothing();
         }
         let counts = !self.is_copied && is_borne_out && last.iter().all(|one| *one <= MOST_IN_ONE);
         let at = line.timestamp.and_then(|at| at.parse::<Timestamp>().ok());
         let (true, Some(run), Some(at)) = (counts, &self.run, at) else {
-            return Said::Odd;
+            return Said::odd();
         };
         let [read, kept, written] = last;
         let sum = all.map(|one| one.to_string());
-        Said::Answer(Answer {
+        Said::answer(Answer {
             id: number(&["codex", run, &sum[0], &sum[1], &sum[2]]),
             run: run.clone(),
             at: at.as_millisecond(),

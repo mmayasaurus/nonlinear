@@ -23,6 +23,7 @@
 use jiff::Timestamp;
 use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_models_name, is_a_runs_name};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::{Lines, Said, names, number};
 
@@ -34,22 +35,22 @@ pub(super) struct Claude;
 impl Lines for Claude {
     fn read(&mut self, line: &[u8]) -> Said {
         let Ok(line) = std::str::from_utf8(line) else {
-            return Said::Odd;
+            return Said::odd();
         };
         if !names(line, &["\"assistant\"", "\"output_tokens\""]) {
-            return Said::Nothing;
+            return Said::nothing();
         }
         // An error of these would have words of the line in it, so none is kept.
         match serde_json::from_str::<Kind>(line).map(|line| line.kind) {
             Ok(Some(kind)) if kind == "assistant" => match serde_json::from_str::<Line>(line) {
                 Ok(line) => line.said(),
-                Err(_) => Said::Odd,
+                Err(_) => Said::odd(),
             },
             // What came back from a helper, and how it is getting on. Its answers are in a file
             // of their own.
-            Ok(Some(kind)) if kind == "user" || kind == "progress" => Said::Nothing,
-            Ok(_) if !names(line, &["\"output_tokens\""]) => Said::Nothing,
-            _ => Said::Odd,
+            Ok(Some(kind)) if kind == "user" || kind == "progress" => Said::nothing(),
+            Ok(_) if !names(line, &["\"output_tokens\""]) => Said::nothing(),
+            _ => Said::odd(),
         }
     }
 
@@ -89,6 +90,20 @@ struct Usage {
     cache_creation_input_tokens: Option<i64>,
     /// The same as the last one, by how long it is kept.
     cache_creation: Option<CacheCreation>,
+    /// The parts of the answer one by one, and what else was asked for it. Only numbers and
+    /// names of models.
+    #[serde(default)]
+    iterations: Value,
+}
+
+/// One of the `iterations`.
+#[derive(Deserialize)]
+struct Part {
+    #[serde(rename = "type")]
+    kind: String,
+    model: Option<String>,
+    #[serde(flatten)]
+    usage: Usage,
 }
 
 #[derive(Deserialize)]
@@ -101,37 +116,79 @@ impl Line {
     fn said(self) -> Said {
         let Message { id, model, usage } = self.message;
         if model.as_deref() == Some(OF_ITSELF) {
-            return Said::Nothing;
+            return Said::nothing();
         }
-        let (Some(id), Some(usage)) = (id.filter(|id| !id.is_empty()), usage) else {
-            return Said::Odd;
+        let (Some(id), Some(mut usage)) = (id.filter(|id| !id.is_empty()), usage) else {
+            return Said::odd();
         };
-        let used = Used {
-            input: usage.input_tokens,
-            output: usage.output_tokens,
-            cache_read: usage.cache_read_input_tokens.unwrap_or(0),
-            cache_write: usage.kept(),
-        };
-        let all = [used.input, used.output, used.cache_read, used.cache_write];
-        let counts = all.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
         let at = self.timestamp.parse::<Timestamp>().ok();
-        let (Some(at), true) = (at, counts && is_a_runs_name(&self.run)) else {
-            return Said::Odd;
+        let (Some(at), Some(used), true) = (at, usage.used(), is_a_runs_name(&self.run)) else {
+            return Said::odd();
         };
-        if used == Used::default() {
-            return Said::Nothing;
-        }
-        Said::Answer(Answer {
-            id: number(&["claude", &id]),
-            run: self.run,
+        let answer = |names: &[&str], model: Option<String>, used| Answer {
+            id: number(names),
+            run: self.run.clone(),
             at: at.as_millisecond(),
             model: model.filter(|model| is_a_models_name(model)),
             used,
-        })
+        };
+        let mut said = Said::nothing();
+        let parts = match usage.iterations.take() {
+            Value::Null => Vec::new(),
+            Value::Array(parts) => parts,
+            _ => {
+                said.is_odd = true;
+                Vec::new()
+            }
+        };
+        let is_empty = used == Used::default();
+        for (nr, part) in parts.into_iter().enumerate() {
+            let read = serde_json::from_value(part).ok();
+            let read = read.and_then(|part: Part| Some((part.usage.used()?, part)));
+            let Some((used, part)) = read else {
+                said.is_odd = true;
+                continue;
+            };
+            let model = match &*part.kind {
+                // It is in the numbers of the whole answer. If those are 0, this is the copy
+                // of an answer that came before a summary.
+                "message" if is_empty && used != Used::default() => return Said::nothing(),
+                "message" => continue,
+                // Another model that this one asked.
+                "advisor_message" => part.model,
+                // The same model wrote a summary of what came before.
+                "compaction" => model.clone(),
+                _ => {
+                    said.is_odd = true;
+                    continue;
+                }
+            };
+            if used != Used::default() {
+                let names = ["claude", &id, &part.kind, &nr.to_string()];
+                said.answers.push(answer(&names, model, used));
+            }
+        }
+        if !is_empty {
+            said.answers.push(answer(&["claude", &id], model, used));
+        }
+        said
     }
 }
 
 impl Usage {
+    /// Nothing if one of the numbers can't be one.
+    fn used(&self) -> Option<Used> {
+        let used = Used {
+            input: self.input_tokens,
+            output: self.output_tokens,
+            cache_read: self.cache_read_input_tokens.unwrap_or(0),
+            cache_write: self.kept(),
+        };
+        let all = [used.input, used.output, used.cache_read, used.cache_write];
+        let counts = all.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
+        counts.then_some(used)
+    }
+
     fn kept(&self) -> i64 {
         let parts = || {
             let parts = self.cache_creation.as_ref()?;

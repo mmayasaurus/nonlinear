@@ -268,14 +268,10 @@ impl<'a> Look<'a> {
             let part = &mut self.parts[last];
             match next {
                 Ok(Next::Line(long)) => {
-                    match lines.read(&line) {
-                        Said::Nothing => {}
-                        Said::Answer(answer) => {
-                            part.answers.push(answer);
-                            self.answers += 1;
-                        }
-                        Said::Odd => part.mark.not_understood += 1,
-                    }
+                    let Said { answers, is_odd } = lines.read(&line);
+                    self.answers += answers.len();
+                    part.answers.extend(answers);
+                    part.mark.not_understood += u32::from(is_odd);
                     self.goes_on(long);
                 }
                 Ok(Next::TooLong(long)) => {
