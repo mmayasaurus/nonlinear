@@ -451,9 +451,9 @@ A choice with several names keeps their order. `Because` is the line in which th
 | the same, and the project is public | a, b, c | |
 | a review; a built it; c is of a's family | b | a: `HadAPart`, c: `OtherFamilyCan` |
 | the same, and b rests | c | c: `OnlyOne` |
+| the same, and only another family is allowed | nobody | c: `OnlyOtherFamily` |
 | a review; a built it; your choice: c, of a's family. Usually | c, b | `YourChoice(1)`; the page says "The same family as whoever built it" |
 | a review; a built it; you turned "Somebody else reviews" off | b, c, a | a comes last, and the page says that it built it |
-| the same, and only another family is allowed | nobody | c: `OnlyOtherFamily` |
 | a review with somebody new each time; b reviewed at 1 PM, c at 2 PM; a built it | b, c | `LooksForTheFirstTime` |
 | your choice: c, then a. Always | c, a | `YourChoice(1)`; b: `YouSaidAlways` |
 | the same, and c and a rest | nobody | it waits |
