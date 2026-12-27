@@ -682,27 +682,6 @@ fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
     assert!(b.said.lock().unwrap().is_empty());
 }
 
-/// The name of a notice says only the first line, the last one and how many. If the Mac refuses the
-/// new one, an old one with that name stands for something else.
-#[test]
-fn what_the_mac_refused_isnt_there_because_of_an_old_one_with_that_name() {
-    let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(4, NoticeKind::Asked);
-    b.time_goes_by();
-    b.notices.over(&[2]);
-    b.tell(3, NoticeKind::Asked);
-    b.tell(4, NoticeKind::Asked);
-    b.mac.refuses.store(true, Ordering::SeqCst);
-    b.time_goes_by();
-    assert_eq!(b.notices.there(), [1, 2, 3, 4]);
-    b.mac.refuses.store(false, Ordering::SeqCst);
-    b.time_goes_by();
-    assert_eq!(b.notices.there(), [1, 3, 4]);
-    assert_eq!(b.there(), ["3 things need you"]);
-}
-
 #[test]
 fn it_isnt_tried_for_ever() {
     let b = bench();
@@ -880,15 +859,21 @@ fn the_old_one_goes_when_the_new_one_is_there() {
     b.notices.over(&[1]);
     b.tell(3, NoticeKind::Asked);
     b.time_goes_by();
+    let name = |lines: &[i64]| {
+        let all = lines.iter().map(|&line| notice(line, NoticeKind::Asked));
+        Card::of(&all.collect::<Vec<_>>(), "one", None).name
+    };
+    let (first, both, last) = (name(&[1]), name(&[1, 2]), name(&[2, 3]));
+    assert!(b.notices.is_ours(&both), "{both}");
     let did = b.mac.did.lock().unwrap().clone();
     assert_eq!(
         did,
         [
-            "show one-1-1-1",
-            "show one-1-2-2",
-            "take one-1-1-1",
-            "show one-2-3-2",
-            "take one-1-2-2",
+            format!("show {first}"),
+            format!("show {both}"),
+            format!("take {first}"),
+            format!("show {last}"),
+            format!("take {both}"),
         ]
     );
 }

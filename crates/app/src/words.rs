@@ -4,6 +4,7 @@
 
 use nonlinear_server::{MacNotice, NoticeKind};
 use nonlinear_wire::{Hidden, as_seen, hidden_in, is_hidden, is_readable_line};
+use sha2::{Digest, Sha256};
 
 /// How long a title can be, in characters. The Mac cuts it sooner, and shows more of it to
 /// whoever opens the notice.
@@ -42,7 +43,7 @@ impl Card {
             _ => (how_many(all), the_others(all)),
         };
         Card {
-            name: format!("{sign}-{first}-{last}-{}", lines.len()),
+            name: format!("{sign}-{first}-{last}-{}", number_of(&lines)),
             lines,
             title,
             above,
@@ -50,6 +51,18 @@ impl Card {
             address: where_to(all),
         }
     }
+}
+
+/// The number of these lines. It has to be the same in a later version of the app, so it is one
+/// of SHA-256. That two different lists of lines share it is as likely as 1 in 4 billion.
+fn number_of(lines: &[i64]) -> u32 {
+    let mut hash = Sha256::new();
+    for line in lines {
+        hash.update(line.to_le_bytes());
+    }
+    let mut number = [0; 4];
+    number.copy_from_slice(&hash.finalize()[..4]);
+    u32::from_be_bytes(number)
 }
 
 fn happened(one: &MacNotice) -> String {

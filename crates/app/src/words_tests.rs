@@ -32,7 +32,10 @@ fn a_notice_says_what_happened_and_the_issue() {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.address, "/issues/TST-4");
-        assert_eq!((&*card.name, &*card.lines), ("one-4-4-1", &[4][..]));
+        assert_eq!(
+            (&*card.name, &*card.lines),
+            ("one-4-4-4037027726", &[4][..])
+        );
         card.title
     });
     assert_eq!(
@@ -112,6 +115,19 @@ fn several_are_a_number_and_no_titles() {
     let mut same = [notice(4, Asked), notice(5, Stuck)];
     same[1].issue = same[0].issue.clone();
     assert_eq!(Card::of(&same, "one", None).address, "/issues/TST-4");
+}
+
+/// Else the second would take the place of the first, and the Mac couldn't tell them apart.
+#[test]
+fn two_that_stand_for_other_lines_have_other_names() {
+    let name = |lines: [i64; 3]| {
+        let all = lines.map(|line| notice(line, NoticeKind::Asked));
+        Card::of(&all, "one", None).name
+    };
+    // Written out, so that it can't change unnoticed: a later start of the app has to make it again.
+    assert_eq!(name([1, 2, 4]), "one-1-4-469374214");
+    assert_eq!(name([1, 2, 4]), name([1, 2, 4]));
+    assert_ne!(name([1, 3, 4]), name([1, 2, 4]));
 }
 
 /// The address goes into the notice, and comes back with a click.
@@ -208,7 +224,7 @@ fn the_name_of_a_notice_doesnt_grow() {
         .map(|line| notice(line, NoticeKind::Asked))
         .collect();
     let card = Card::of(&all, "one", None);
-    assert_eq!(card.name, "one-1000-2999-2000");
+    assert_eq!(card.name, "one-1000-2999-3904027875");
     assert_eq!(card.lines.len(), 2_000);
 }
 
