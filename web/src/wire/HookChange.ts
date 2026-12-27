@@ -9,10 +9,16 @@ export type HookChange = {
  */
 file: string, 
 /**
- * The exact lines that go in, or out. None if there is nothing to do. The rest of the
- * file never comes along: it holds other things of the owner's.
+ * The exact lines that go in, or out, and only our own. None if there is nothing to do.
+ * The rest of the file never comes along: it holds other things of the owner's.
  */
 lines: Array<string>, 
+/**
+ * How many hooks of somebody else stand behind these and move up when they go. Codex
+ * doesn't run one that has moved until the owner has approved it again, with `/hooks`.
+ * Adding never moves any.
+ */
+moves: number, 
 /**
  * Marks the file as it was when it was looked at. `WindowOp::ChangeHooks` takes it, and
  * refuses if the file is another one by then.

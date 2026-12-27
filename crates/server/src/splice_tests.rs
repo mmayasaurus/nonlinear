@@ -39,15 +39,16 @@ const FILES: [&str; 20] = [
 fn taking_away_gives_back_the_same_bytes() {
     let groups = groups();
     for before in FILES {
-        let added = add(Some(before), &groups).unwrap();
+        let added = add(Some(before), CLAUDE, &groups).unwrap();
         let all = There {
             some: true,
-            missing: 0,
-            outdated: 0,
+            fits: true,
+            ..There::default()
         };
         assert_eq!(look(&added.text, CLAUDE, &groups), Ok(all), "{before}");
         let none = There {
             missing: groups.len(),
+            fits: true,
             ..There::default()
         };
         assert_eq!(look(before, CLAUDE, &groups), Ok(none));
@@ -66,8 +67,9 @@ fn taking_away_gives_back_the_same_bytes() {
             now.as_object_mut().unwrap().remove("hooks");
         }
         assert_eq!(now, was, "{before}");
+        assert_eq!(added.moves, 0, "{before}");
         // And adding them again changes nothing.
-        let again = add(Some(&added.text), &groups).unwrap();
+        let again = add(Some(&added.text), CLAUDE, &groups).unwrap();
         assert_eq!((again.text.as_str(), again.lines.len()), (&*added.text, 0));
 
         let taken = take_away(&added.text, CLAUDE).unwrap();
@@ -84,7 +86,7 @@ fn taking_away_gives_back_the_same_bytes() {
 fn the_lines_are_the_ones_that_go_in() {
     let groups = groups();
     let before = "{\n  \"model\": \"x\"\n}\n";
-    let added = add(Some(before), &groups).unwrap();
+    let added = add(Some(before), CLAUDE, &groups).unwrap();
     assert_eq!(added.lines.len(), groups.len() + 2);
     let mut left: Vec<&str> = added.text.lines().collect();
     left.retain(|line| !added.lines.iter().any(|one| one == line));
@@ -95,7 +97,7 @@ fn the_lines_are_the_ones_that_go_in() {
     );
 
     // Without a file it is all of the new one.
-    let new = add(None, &groups).unwrap();
+    let new = add(None, CLAUDE, &groups).unwrap();
     assert_eq!(new.lines.join("\n") + "\n", new.text);
     let value: Value = serde_json::from_str(&new.text).unwrap();
     assert_eq!(value["hooks"].as_object().unwrap().len(), groups.len());
@@ -110,7 +112,7 @@ fn hooks_are_found_however_the_file_is_written_by_then() {
     let groups = groups();
     let mine =
         r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say hi"}]}]}}"#;
-    let added = add(Some(mine), &groups).unwrap();
+    let added = add(Some(mine), CLAUDE, &groups).unwrap();
     let value: Value = serde_json::from_str(&added.text).unwrap();
     for text in [value.to_string(), format!("{value:#}")] {
         let taken = take_away(&text, CLAUDE).unwrap();
@@ -145,7 +147,7 @@ fn what_somebody_put_into_the_same_group_stays() {
 #[test]
 fn hooks_of_another_nonlinear_are_seen_as_such() {
     let old = hook_groups(CLAUDE, "/old/non", Some("/some data"));
-    let text = add(Some("{}"), &old).unwrap().text;
+    let text = add(Some("{}"), CLAUDE, &old).unwrap().text;
     assert!(
         text.contains("NONLINEAR_HOME='/some data' /old/non hook --program claude"),
         "{text}"
@@ -154,10 +156,72 @@ fn hooks_of_another_nonlinear_are_seen_as_such() {
     assert_eq!((there.some, there.outdated), (false, old.len()));
     assert_eq!(take_away(&text, CLAUDE).unwrap().text, "{}");
     // Those of the other program are none of these.
-    assert_eq!(
-        look(&text, AiProgram::Codex, &[]).unwrap(),
-        There::default()
-    );
+    let other = look(&text, AiProgram::Codex, &[]).unwrap();
+    assert_eq!((other.some, other.outdated), (false, 0));
+}
+
+/// Each new one takes the place of one old one. If that doesn't come out even, the old ones
+/// have to be taken away first.
+#[test]
+fn old_ones_are_written_over_where_they_are() {
+    let (groups, old) = (groups(), hook_groups(CLAUDE, "/old/non", None));
+    for before in FILES {
+        let text = add(Some(before), CLAUDE, &old).unwrap().text;
+        let there = look(&text, CLAUDE, &groups).unwrap();
+        assert!(there.fits && there.outdated == old.len(), "{there:?}");
+        let new = add(Some(&text), CLAUDE, &groups).unwrap();
+        assert_eq!((new.moves, new.lines.len()), (0, groups.len()), "{before}");
+        let there = look(&new.text, CLAUDE, &groups).unwrap();
+        assert_eq!((there.missing, there.outdated), (0, 0), "{before}");
+        assert_eq!(take_away(&new.text, CLAUDE).unwrap().text, before);
+    }
+    let text = add(Some("{}"), CLAUDE, &old).unwrap().text;
+    let value: Value = serde_json::from_str(&text).unwrap();
+    // One that is there twice, one in a group with somebody else's, and one at an event where
+    // none belongs any more.
+    let odd: [fn(&mut Value); 3] = [
+        |hooks| {
+            let one = hooks["Stop"][0].clone();
+            hooks["Stop"].as_array_mut().unwrap().push(one);
+        },
+        |hooks| {
+            let theirs = serde_json::json!({ "command": "say hi" });
+            hooks["Stop"][0]["hooks"]
+                .as_array_mut()
+                .unwrap()
+                .push(theirs);
+        },
+        |hooks| hooks["Gone"] = hooks["Stop"].clone(),
+    ];
+    for change in odd {
+        let mut value = value.clone();
+        change(&mut value["hooks"]);
+        let there = look(&value.to_string(), CLAUDE, &groups).unwrap();
+        assert!(!there.fits, "{value}");
+    }
+}
+
+/// Codex counts the groups of an event, and the hooks in each group.
+#[test]
+fn it_is_said_how_many_hooks_of_others_move() {
+    let ours = "non hook --program claude 2>/dev/null || true";
+    let group = |commands: &[&str]| {
+        let hooks: Vec<_> = commands
+            .iter()
+            .map(|one| serde_json::json!({ "command": one }))
+            .collect();
+        serde_json::json!({ "hooks": hooks })
+    };
+    for (list, moves) in [
+        (vec![group(&["a"]), group(&[ours])], 0),
+        (vec![group(&[ours]), group(&["a", "b"]), group(&["c"])], 3),
+        (vec![group(&["a", ours, "b"]), group(&["c"])], 1),
+        (vec![group(&[ours]), group(&[ours]), group(&["a"])], 1),
+        (vec![group(&[ours]), group(&[])], 0),
+    ] {
+        let text = serde_json::json!({ "hooks": { "Stop": list } }).to_string();
+        assert_eq!(take_away(&text, CLAUDE).unwrap().moves, moves, "{text}");
+    }
 }
 
 #[test]
@@ -174,7 +238,7 @@ fn what_cant_be_understood_is_left_alone_and_never_quoted() {
         ("{\"hooks\": {\"Stop\": [], \"Stop\": []}}", "twice"),
         ("\u{feff}{}", "isn't valid JSON"),
     ] {
-        let why = add(Some(text), &groups()).unwrap_err().0;
+        let why = add(Some(text), CLAUDE, &groups()).unwrap_err().0;
         assert!(why.contains(says), "{text}: {why}");
         assert!(!why.contains("secret") && !why.contains("oops"), "{why}");
     }
@@ -184,14 +248,14 @@ fn what_cant_be_understood_is_left_alone_and_never_quoted() {
 #[test]
 fn only_what_is_missing_goes_in() {
     let groups = groups();
-    let whole = add(Some("{}"), &groups).unwrap().text;
+    let whole = add(Some("{}"), CLAUDE, &groups).unwrap().text;
     let mut value: Value = serde_json::from_str(&whole).unwrap();
     let twice = value["hooks"]["Stop"][0].clone();
     value["hooks"]["Stop"].as_array_mut().unwrap().push(twice);
     value["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     let text = format!("{value:#}");
     assert_eq!(look(&text, CLAUDE, &groups).unwrap().missing, 1);
-    let added = add(Some(&text), &groups).unwrap();
+    let added = add(Some(&text), CLAUDE, &groups).unwrap();
     assert_eq!(added.lines.len(), 1);
     assert!(added.lines[0].contains("SessionEnd"));
     // All of them go, also the one that was there twice.

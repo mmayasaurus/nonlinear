@@ -8,9 +8,16 @@
 //! Taking away is the exact reverse of adding. So that it knows what adding has made, there
 //! is one rule: what begins right behind its bracket, with no space or line break, went into
 //! brackets that were there and empty.
+//!
+//! Codex remembers what the owner has approved by the place that a hook has in its list
+//! (`hook_key` in `codex-rs/hooks/src/lib.rs`), and one that has moved doesn't run any more,
+//! without a word. So ours go in behind all others, and old ones of ours are written over
+//! where they are.
+
+use std::ops::Range;
 
 use nonlinear_wire::{AiProgram, is_hook_command};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Where something is in the text, and what is in it.
 struct Node {
@@ -37,6 +44,8 @@ struct Member {
 pub(crate) struct Changed {
     pub text: String,
     pub lines: Vec<String>,
+    /// How many hooks of somebody else have another place in their list then.
+    pub moves: u32,
 }
 
 /// Why a file is left alone, in words that say nothing of what is in it.
@@ -56,6 +65,8 @@ pub(crate) struct There {
     pub missing: usize,
     /// Other groups or commands with hooks of a Nonlinear in them.
     pub outdated: usize,
+    /// Whether adding can write the new ones over all of those, each where it is.
+    pub fits: bool,
 }
 
 type Groups = [(&'static str, Value)];
@@ -63,28 +74,39 @@ type Groups = [(&'static str, Value)];
 /// Looks which hooks of a Nonlinear are in a file.
 pub(crate) fn look(text: &str, program: AiProgram, groups: &Groups) -> Result<There, Odd> {
     let root = read(text)?;
-    let mut outdated = 0;
+    let (mut outdated, mut fits) = (0, true);
     let mut found = vec![false; groups.len()];
     for event in events(&root)? {
+        let mut ours = 0;
         for group in list(event)? {
-            let which = which(text, group, &event.name, groups);
-            if let Some(nth) = which {
+            if let Some(nth) = which(text, group, &event.name, groups) {
                 found[nth] = true;
-            } else if !commands(text, group, program).is_empty() {
+                ours += 1;
+                continue;
+            }
+            let old = commands(text, group, program).len();
+            if old > 0 {
                 outdated += 1;
+                ours += 1;
+                // One new group takes the place of one old one, and of nothing else in it.
+                fits &= old == handlers(group)?.len();
             }
         }
+        let new = groups.iter().filter(|(name, _)| *name == event.name);
+        fits &= ours == 0 || ours == new.count();
     }
     let there = There {
         some: found.contains(&true),
         missing: found.iter().filter(|found| !**found).count(),
         outdated,
+        fits,
     };
     Ok(there)
 }
 
-/// Adds what isn't there yet. Without a text there is no file.
-pub(crate) fn add(text: Option<&str>, groups: &Groups) -> Result<Changed, Odd> {
+/// Adds what isn't there yet, and writes over what is there of another Nonlinear: see
+/// `There::fits`. Without a text there is no file.
+pub(crate) fn add(text: Option<&str>, program: AiProgram, groups: &Groups) -> Result<Changed, Odd> {
     let member = |(event, group): &(&str, Value)| format!("\"{event}\": [ {group} ]");
     let block = |groups: &[&(&'static str, Value)]| {
         let members: Vec<String> = groups.iter().map(|one| member(one)).collect();
@@ -94,10 +116,11 @@ pub(crate) fn add(text: Option<&str>, groups: &Groups) -> Result<Changed, Odd> {
     let Some(text) = text else {
         let text = format!("{{\n  {}\n}}\n", block(&all));
         let lines = text.lines().map(str::to_owned).collect();
-        return Ok(Changed { text, lines });
+        let moves = 0;
+        return Ok(Changed { text, lines, moves });
     };
     let root = read(text)?;
-    let mut goes_in: Vec<(usize, String)> = Vec::new();
+    let mut goes_in: Vec<(Range<usize>, String)> = Vec::new();
     let hooks = member_of(&root, "hooks")?;
     if let Some(hooks) = hooks {
         let events = members(&hooks.value)?;
@@ -114,40 +137,103 @@ pub(crate) fn add(text: Option<&str>, groups: &Groups) -> Result<Changed, Odd> {
             {
                 continue;
             }
-            let words = match list.is_empty() {
-                true => group.to_string(),
-                false => format!("\n      {group},"),
-            };
-            goes_in.push((there.value.start + 1, words));
+            let is_old = |one: &&Node| !commands(text, one, program).is_empty();
+            goes_in.push(match (list.iter().find(is_old), list.last()) {
+                (Some(old), _) => (old.start..old.end, group.to_string()),
+                (None, Some(last)) => (last.end..last.end, format!(",\n      {group}")),
+                (None, None) => at(there.value.start + 1, group.to_string()),
+            });
         }
         if !new.is_empty() {
             let words = match events.is_empty() {
                 true => new.join(",\n    "),
                 false => new.iter().map(|one| format!("\n    {one},")).collect(),
             };
-            goes_in.push((hooks.value.start + 1, words));
+            goes_in.push(at(hooks.value.start + 1, words));
         }
     } else {
         let words = match members(&root)?.is_empty() {
             true => block(&all),
             false => format!("\n  {},", block(&all)),
         };
-        goes_in.push((root.start + 1, words));
+        goes_in.push(at(root.start + 1, words));
     }
-    goes_in.sort_by_key(|(at, _)| *at);
+    goes_in.sort_by_key(|(place, _)| place.start);
     let mut changed = String::with_capacity(text.len());
     let mut from = 0;
-    for (at, words) in &goes_in {
-        changed.push_str(&text[from..*at]);
+    for (place, words) in &goes_in {
+        changed.push_str(&text[from..place.start]);
         changed.push_str(words);
-        from = *at;
+        from = place.end;
     }
     changed.push_str(&text[from..]);
     let lines = goes_in.iter().flat_map(|(_, words)| lines_of(words));
     Ok(Changed {
         lines: lines.collect(),
+        moves: moves(text, &changed, program)?,
         text: changed,
     })
+}
+
+/// Something that goes in without taking anything out.
+fn at(place: usize, words: String) -> (Range<usize>, String) {
+    (place..place, words)
+}
+
+/// How many hooks of somebody else have another place in their list than before. If they
+/// aren't even the same ones, that is a mistake here, and nothing may be written.
+fn moves(before: &str, after: &str, program: AiProgram) -> Result<u32, Odd> {
+    let rest = |text: &str| {
+        let mut all: Value = serde_json::from_str(text).unwrap_or_default();
+        all.as_object_mut().and_then(|all| all.remove("hooks"));
+        all
+    };
+    let same_rest = rest(before) == rest(after);
+    let (before, after) = (others(before, program)?, others(after, program)?);
+    let same = |(a, b): (&Other, &Other)| a.event == b.event && a.what == b.what;
+    if !same_rest || before.len() != after.len() || !before.iter().zip(&after).all(same) {
+        return odd("Nonlinear couldn't work out how to change it and leave the rest as it is.");
+    }
+    let moved = before.iter().zip(&after);
+    let moved = moved.filter(|(a, b)| a.is_hook && a.place != b.place);
+    Ok(u32::try_from(moved.count()).unwrap_or(u32::MAX))
+}
+
+/// Something of somebody else's in the list of an event.
+struct Other {
+    event: String,
+    /// With the group that it is in, but for our own in there.
+    what: Value,
+    /// Which group, and which one in it.
+    place: (usize, usize),
+    /// Or else a group without any.
+    is_hook: bool,
+}
+
+fn others(text: &str, program: AiProgram) -> Result<Vec<Other>, Odd> {
+    let root = read(text)?;
+    let mut others = Vec::new();
+    for event in events(&root)? {
+        for (nth, group) in list(event)?.iter().enumerate() {
+            let ours = commands(text, group, program);
+            let mut around: Value = part(text, group);
+            let hooks = match around.get_mut("hooks").map(Value::take) {
+                Some(Value::Array(hooks)) if !hooks.is_empty() => hooks,
+                hooks => vec![json!({ "no hooks": hooks })],
+            };
+            for (at, hook) in hooks.into_iter().enumerate() {
+                if !ours.contains(&at) {
+                    others.push(Other {
+                        event: event.name.clone(),
+                        is_hook: hook.get("no hooks").is_none(),
+                        what: json!([around, hook]),
+                        place: (nth, at),
+                    });
+                }
+            }
+        }
+    }
+    Ok(others)
 }
 
 /// Takes out every hook of a Nonlinear, whichever it is.
@@ -168,11 +254,18 @@ pub(crate) fn take_away(text: &str, program: AiProgram) -> Result<Changed, Odd> 
         }
         at = next + 1;
     }
-    Ok(Changed { text: left, lines })
+    let moves = moves(text, &left, program)?;
+    Ok(Changed {
+        text: left,
+        lines,
+        moves,
+    })
 }
 
-/// The lines of a piece of text. One that only ends what was there isn't one.
+/// The lines of a piece of text. The comma behind what was there, and the end of its line,
+/// are none of ours.
 fn lines_of(piece: &str) -> impl Iterator<Item = String> {
+    let piece = piece.strip_prefix(',').unwrap_or(piece);
     let lines = piece.lines().filter(|line| !line.trim().is_empty());
     lines.map(str::to_owned)
 }
@@ -180,7 +273,7 @@ fn lines_of(piece: &str) -> impl Iterator<Item = String> {
 // ---- Finding ours ----
 
 /// The next piece to take out, or nothing if none is left.
-fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<std::ops::Range<usize>>, Odd> {
+fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<Range<usize>>, Odd> {
     let root = read(text)?;
     let Some(hooks) = member_of(&root, "hooks")? else {
         return Ok(None);
@@ -195,8 +288,7 @@ fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<std::ops::Range<
             let Some(first) = ours.first() else {
                 continue;
             };
-            let handlers = member_of(group, "hooks")?;
-            let handlers = handlers.map_or(Ok(&[][..]), list)?;
+            let handlers = handlers(group)?;
             if ours.len() < handlers.len() {
                 // Somebody has put one of theirs into the same group.
                 let one = member_of(group, "hooks")?.map(|hooks| &hooks.value);
@@ -214,6 +306,10 @@ fn next_to_cut(text: &str, program: AiProgram) -> Result<Option<std::ops::Range<
         }
     }
     Ok(None)
+}
+
+fn handlers(group: &Node) -> Result<&[Node], Odd> {
+    member_of(group, "hooks")?.map_or(Ok(&[]), list)
 }
 
 /// Which handlers of a group run a hook of a Nonlinear.
@@ -236,12 +332,7 @@ fn which(text: &str, group: &Node, event: &str, groups: &Groups) -> Option<usize
 }
 
 /// Where one thing in brackets is, with the comma that goes with it.
-fn cut(
-    text: &str,
-    brackets: &Node,
-    things: &[(usize, usize)],
-    nth: usize,
-) -> std::ops::Range<usize> {
+fn cut(text: &str, brackets: &Node, things: &[(usize, usize)], nth: usize) -> Range<usize> {
     let comma = |at: usize| at + text[at..].find(',').unwrap_or_default();
     let (_, end) = things[nth];
     if nth + 1 < things.len() {

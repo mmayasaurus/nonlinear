@@ -157,7 +157,8 @@ pub struct HookPlace {
     /// All of this Nonlinear's hooks are in it.
     pub added: bool,
     /// There are hooks of another Nonlinear in it, or of this one from before it was moved.
-    /// They have to be taken away before new ones are added.
+    /// Adding writes over them where they are. If that can't be done, it says so, and they
+    /// have to be taken away first.
     pub outdated: bool,
     /// When a hook of an agent there last said something, since they were added. `null` also
     /// if nobody can tell from which of two places it came.
@@ -188,9 +189,13 @@ pub enum HookDoes {
 pub struct HookChange {
     /// As in `HookPlace`.
     pub file: String,
-    /// The exact lines that go in, or out. None if there is nothing to do. The rest of the
-    /// file never comes along: it holds other things of the owner's.
+    /// The exact lines that go in, or out, and only our own. None if there is nothing to do.
+    /// The rest of the file never comes along: it holds other things of the owner's.
     pub lines: Vec<String>,
+    /// How many hooks of somebody else stand behind these and move up when they go. Codex
+    /// doesn't run one that has moved until the owner has approved it again, with `/hooks`.
+    /// Adding never moves any.
+    pub moves: u32,
     /// Marks the file as it was when it was looked at. `WindowOp::ChangeHooks` takes it, and
     /// refuses if the file is another one by then.
     pub seen: String,

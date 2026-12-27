@@ -28,7 +28,8 @@ file: string,
 added: boolean, 
 /**
  * There are hooks of another Nonlinear in it, or of this one from before it was moved.
- * They have to be taken away before new ones are added.
+ * Adding writes over them where they are. If that can't be done, it says so, and they
+ * have to be taken away first.
  */
 outdated: boolean, 
 /**

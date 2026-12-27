@@ -124,6 +124,7 @@ pub(crate) fn show(
     Ok(HookChange {
         file: as_read(places, &place.file),
         lines: changed.lines,
+        moves: changed.moves,
         seen: mark(read.text.as_deref()),
     })
 }
@@ -331,52 +332,63 @@ impl Hooks<'_> {
                 let groups = self.groups(place.program).map_err(no)?;
                 let there = text.map(|text| splice::look(text, place.program, &groups));
                 let there = there.transpose().map_err(no)?.unwrap_or_default();
-                if there.outdated > 0 {
+                if there.outdated > 0 && !there.fits {
                     return Err(no(Odd(
                         "There are hooks of another Nonlinear in it, or of this one from before it \
-                         was moved. Take those away first, then add these."
+                         was moved, and these can't take their places one by one. Take those away \
+                         first, then add these."
                             .into(),
                     )));
                 }
-                let changed = splice::add(text, &groups).map_err(no)?;
-                self.is_sure(place, text.filter(|_| !there.some), &changed, &groups)?;
+                let changed = splice::add(text, place.program, &groups).map_err(no)?;
+                // What has to come back when they are taken away again. If some of ours are
+                // there already, that depends on how they are written, and nobody can say.
+                let before = match text {
+                    Some(text) if there.missing == groups.len() && there.outdated == 0 => {
+                        Some(text.to_owned())
+                    }
+                    Some(text) if there.missing == there.outdated => {
+                        Some(splice::take_away(text, place.program).map_err(no)?.text)
+                    }
+                    _ => None,
+                };
+                is_sure(place.program, before.as_deref(), &changed, &groups)?;
                 changed
             }
         };
         Ok((read, changed))
     }
+}
 
-    /// Before anything is written: every hook is in it, and taking them away again gives back
-    /// what is there now, if none of them is in `before`. If not, that is a mistake here, and the file stays as it is.
-    fn is_sure(
-        &self,
-        place: &Place,
-        before: Option<&str>,
-        changed: &Changed,
-        groups: &[(&'static str, Value)],
-    ) -> Result<(), Refusal> {
-        let there = splice::look(&changed.text, place.program, groups);
-        let all = there.is_ok_and(|there| there.missing == 0 && there.outdated == 0);
-        let back = match before {
-            Some(before) => splice::take_away(&changed.text, place.program)
-                .is_ok_and(|back| back.text == before),
-            None => true,
-        };
-        if all && back {
-            return Ok(());
-        }
-        Err(Refusal::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Nonlinear couldn't work out safely how to change that file, so it left it alone. You \
-             can put the hooks in yourself: `non hooks show` prints them.",
-        ))
+/// Before hooks go in: every one is there then, none of somebody else has moved, and taking
+/// ours away again gives back `before`. If not, that is a mistake here, and the file stays as
+/// it is.
+fn is_sure(
+    program: AiProgram,
+    before: Option<&str>,
+    changed: &Changed,
+    groups: &[(&'static str, Value)],
+) -> Result<(), Refusal> {
+    let there = splice::look(&changed.text, program, groups);
+    let all = there.is_ok_and(|there| there.missing == 0 && there.outdated == 0);
+    let back = before.is_none_or(|before| {
+        splice::take_away(&changed.text, program).is_ok_and(|back| back.text == before)
+    });
+    if all && back && changed.moves == 0 {
+        return Ok(());
     }
+    Err(Refusal::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Nonlinear couldn't work out safely how to change that file, so it left it alone. You \
+         can put the hooks in yourself: `non hooks show` prints them.",
+    ))
 }
 
 fn nothing(text: &str) -> Changed {
     Changed {
         text: text.into(),
         lines: Vec::new(),
+        moves: 0,
     }
 }
 

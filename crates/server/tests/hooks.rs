@@ -96,9 +96,9 @@ fn hooks_go_in_beside_others_and_out_again_to_the_same_bytes() {
     let value: Value = serde_json::from_str(&now).unwrap();
     let stop = value["hooks"]["Stop"].as_array().unwrap();
     assert_eq!(stop.len(), 2);
-    assert_eq!(stop[1]["hooks"][0]["command"], "say hi");
+    assert_eq!(stop[0]["hooks"][0]["command"], "say hi");
     // The whole path of `non`, and the data folder, because this isn't the usual one.
-    let command = stop[0]["hooks"][0]["command"].as_str().unwrap();
+    let command = stop[1]["hooks"][0]["command"].as_str().unwrap();
     let data = b.s.store.dir().display().to_string();
     assert!(
         command.starts_with(&format!(
@@ -134,6 +134,69 @@ fn hooks_go_in_beside_others_and_out_again_to_the_same_bytes() {
     let what = "SELECT group_concat(kind, ' ') FROM events WHERE kind LIKE 'hooks.%'";
     let told: String = common::one(&b.s.store, what);
     assert_eq!(told, "hooks.add hooks.take_away");
+}
+
+/// Every hook of somebody else, by the event and the two numbers that Codex remembers an
+/// approval by.
+fn approved(file: &Path) -> Vec<(String, usize, usize, String)> {
+    let text = fs::read_to_string(file).unwrap();
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let mut all = Vec::new();
+    for (event, groups) in value["hooks"].as_object().into_iter().flatten() {
+        for (nth, group) in groups.as_array().unwrap().iter().enumerate() {
+            for (at, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                let command = hook["command"].as_str().unwrap();
+                if !command.contains(" hook --program ") {
+                    all.push((event.clone(), nth, at, command.to_owned()));
+                }
+            }
+        }
+    }
+    all
+}
+
+/// Codex quietly stops running a hook that has moved, and the owner may count on theirs.
+#[test]
+fn the_hooks_of_others_keep_their_places() {
+    let b = bench(CopyKind::Test, |places| {
+        fs::create_dir(places.home.join(".codex")).unwrap();
+    });
+    let file = b.home.join(".codex/hooks.json");
+    let theirs = |command: &str| json!({ "hooks": [{ "type": "command", "command": command }] });
+    let two = json!([theirs("./check.sh"), theirs("say hi")]);
+    let before = format!("{:#}\n", json!({ "hooks": { "PreToolUse": two } }));
+    fs::write(&file, &before).unwrap();
+    let was = approved(&file);
+    assert_eq!(was.len(), 2);
+
+    assert_eq!(b.does("codex", "add").moves, 0);
+    assert_eq!(approved(&file), was);
+    // Hooks of a Nonlinear that was somewhere else are written over where they are, also if
+    // somebody has put one of theirs behind them since.
+    let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let list = value["hooks"]["PreToolUse"].as_array_mut().unwrap();
+    list.push(theirs("say bye"));
+    let text = format!("{value:#}\n").replace("/bin/non ", "/old/non ");
+    fs::write(&file, &text).unwrap();
+    let was = approved(&file);
+    assert_eq!(was.len(), 3);
+    let place = b.place("codex");
+    assert!(place.outdated && !place.added, "{place:?}");
+    assert_eq!(b.does("codex", "add").moves, 0);
+    let place = b.place("codex");
+    assert!(place.added && !place.outdated, "{place:?}");
+    assert_eq!(approved(&file), was);
+
+    // Taking ours away moves only the one behind them, and says so before.
+    let out = b.look("codex", "take_away");
+    assert_eq!(out.moves, 1);
+    for line in &out.lines {
+        assert!(!line.contains("say") && line.trim() != ",", "{line}");
+    }
+    b.yes("codex", "take_away", &out.seen).ok();
+    let now = approved(&file);
+    assert_eq!(now[..2], was[..2]);
+    assert_eq!((now[2].1, was[2].1), (2, 3));
 }
 
 #[test]
@@ -257,8 +320,23 @@ fn the_everyday_one_names_no_data_folder() {
     fs::write(b.settings(), change.lines.join("\n")).unwrap();
     let place = b.place("claude");
     assert!(place.outdated && !place.added, "{place:?}");
+    b.does("claude", "add");
+    assert!(b.place("claude").added);
+    assert!(
+        !fs::read_to_string(b.settings())
+            .unwrap()
+            .contains("NONLINEAR_HOME")
+    );
+    // One of them is there twice, and then nobody can say which one the new one is for.
+    let text = change.lines.join("\n");
+    let stop = text.lines().find(|line| line.contains("\"Stop\"")).unwrap();
+    let group = &stop[stop.find('[').unwrap() + 1..stop.rfind(']').unwrap()];
+    let twice = text.replace(stop, &stop.replace(group, &format!("{group},{group}")));
+    fs::write(b.settings(), &twice).unwrap();
     let op = json!({ "hook_change": { "place": "claude", "does": "add" } });
-    assert!(b.s.asks(&op).refused(409).contains("Take those away first"));
+    let why = b.s.asks(&op).refused(409);
+    assert!(why.contains("Take those away first"), "{why}");
+    assert_eq!(fs::read_to_string(b.settings()).unwrap(), twice);
     b.does("claude", "take_away");
     b.does("claude", "add");
     assert!(b.place("claude").added);
