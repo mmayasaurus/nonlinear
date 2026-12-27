@@ -255,6 +255,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 | An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
 
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
+- Every account can be the main agent (`MainAgent`). What to know about one stands at it, as a fact, and the owner chooses. Only one's own models are gray there, with the reason.
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
 - The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, and those of the tools and skills are added to it in `tools.py`, each at most 240 characters. Warnings and money never hide in it.

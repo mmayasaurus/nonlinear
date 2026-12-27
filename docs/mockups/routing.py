@@ -287,25 +287,27 @@ def JobWho():
     return page("Who does one job", p, jobspage(p) + veil(d, 94))
 
 # ------------------------------------------------ The main agent
-CANT = [(GEMINI, "Its program can’t be limited to Nonlinear’s own tools."), (GLM, "Nobody can see how much of it is left."), ("The models of this Mac", "They never work alone. Somebody has to look after them.")]
+# What to know about an account before it is chosen. It is said, and the owner chooses.
+KNOW = {GEMINI: "Its program can’t be kept to Nonlinear’s own tools. It could also run commands by itself.", GLM: "Nobody can see how much of it is left."}
+CANT = [("Your own models", "They never work alone. Somebody has to look after them.")]  # the owner's own rule
 def roomy(p, a):
     """How much of an account is used, in words, with the numbers of these drawings."""
     if ROOM[a] is None: return f'<span style="display: flex; align-items: center; gap: 5px; {WARN}">{p.ic("key", 15)}Runs on a paid key. Each request costs money</span>'
     what, u, when = ROOM[a]
     return f"{u}% of {what} used, full again {when}"
 def MainAgent():
-    """Whoever can't be it stays in the list, with the reason."""
+    """Every account can be chosen, and what to know about one stands at it. What can't be it stays in the list, with the reason."""
     p = Page()
     model_, effort_ = MODEL[LEAD]
     def can(a, first):
         on = a == TWO
-        return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{roomy(p, a)}</span></span>{gauge(ROOM[a][1]) if ROOM[a] else ""}</div>'
+        return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span>{"" if a == GLM else f"<span style=\"display: block; {SMALL}; {MUT}\">{roomy(p, a)}</span>"}{f"<span style=\"display: block; {SMALL}; text-wrap: pretty\">{KNOW[a]}</span>" if a in KNOW else ""}</span>{gauge(ROOM[a][1]) if ROOM[a] else ""}</div>'
     cant = lambda a, why: f'<div role="radio" aria-checked="false" aria-disabled="true" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px; border-top: 1px solid var(--line); {MUT}"><span style="opacity: .45; display: flex">{chats.ring(False)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 500">{a}</span><span style="display: block; {SMALL}">Can’t be it yet. {why}</span></span></div>'
-    list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY)))}{"".join(cant(*c) for c in CANT)}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY, GEMINI, GLM)))}{"".join(cant(*c) for c in CANT)}</div>'
     pick_ = lambda t, v: f'<div style="flex: 1; min-width: 0"><span style="{SMALL}; {B}">{named(t)}</span>{picked(p, v).replace("<button ", f"<button aria-label={chr(34)}{t}: {v}. Change{chr(34)} ", 1)}</div>'
     body = f'<div style="padding: 15px 20px 20px; display: flex; flex-direction: column; gap: 15px">{list_}<div style="display: flex; gap: 12px">{pick_("Model", model_)}{pick_("Effort", effort_)}{pick_("If this account rests", "They wait")}</div></div>'
     d = dialog(f"What does {LEAD} run on?", 600, title(f"What does {LEAD} run on?", f"{LEAD} is your main agent. You talk with them, and they hand on the work.") + body + footer("Counts from your next message on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
-    return page("Choosing the main agent", p, jobspage(p) + veil(d, 96))
+    return page("Choosing the main agent", p, jobspage(p) + veil(d, 58))
 
 # ------------------------------------------------ The question before the main agent picks for the first time
 # account, where what you write goes, may get work, private projects too
