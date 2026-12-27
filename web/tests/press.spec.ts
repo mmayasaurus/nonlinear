@@ -1,49 +1,16 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
-import { heldIn, openStill } from './gallery.ts'
+import { expect, test, type Page } from '@playwright/test'
+import { heldIn, middle, openStill, pointAt, press, twice } from './gallery.ts'
 
 // A press on what has just come up under a pointer that hasn't moved, and the second half of
 // a double press. The clock of the page only goes on when a test says so, so the times here
 // are those of the page, however busy the Mac is.
 
-/** A Mac counts two presses as a double one if they come this close together. */
-const DOUBLE = 500
 const gaps = [30, 100, 200, 300, 500, 700, 1000]
 /** How long the made-up server takes until the screen changes. */
 const servers = [0, 50, 300]
 
 const pressed = (page: Page) => page.getByRole('list', { name: 'What was pressed' }).getByRole('listitem')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-
-async function middle(one: Locator) {
-  await one.scrollIntoViewIfNeeded()
-  const box = await one.boundingBox()
-  if (!box) throw new Error('It is not on the page.')
-  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
-}
-
-/** The pointer goes there, as a hand moves it. */
-async function pointAt(page: Page, one: Locator) {
-  const { x, y } = await middle(one)
-  await page.mouse.move(x, y)
-  return { x, y }
-}
-
-/** The pointer has been where it is for a while: it rests. One that has just got somewhere is
-    on its way to what it presses next, and what comes up under it then is seen with it. */
-const rest = (page: Page) => page.clock.runFor(350)
-
-/** A press where the pointer is, without moving it. `count`: what the Mac counts it as. */
-async function press(page: Page, count = 1) {
-  await page.mouse.down({ clickCount: count })
-  await page.mouse.up({ clickCount: count })
-}
-
-/** Two presses this far apart, as a hand does them: the pointer stays where it is. */
-async function twice(page: Page, gap: number) {
-  await press(page)
-  await page.clock.runFor(gap)
-  await press(page, gap <= DOUBLE ? 2 : 1)
-}
 
 /** WebKit says by itself that something else lies under the pointer, a fifth of a second
     later at the latest, in the time of the Mac and not of the page. */
@@ -105,7 +72,6 @@ test('what an agent puts under the pointer takes no press until the pointer has 
   await openStill(page, { only: 'press' })
   for (const gap of gaps) {
     await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
-    await rest(page)
     await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
     await expect(button(page, 'That’s not what I said')).toBeVisible()
     await page.clock.runFor(gap)
@@ -115,7 +81,6 @@ test('what an agent puts under the pointer takes no press until the pointer has 
   }
   // A hand that only trembles hasn't moved.
   const at = await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
-  await rest(page)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
   await expect(button(page, 'That’s not what I said')).toBeVisible()
   await page.mouse.move(at.x + 3, at.y + 2)
@@ -132,7 +97,6 @@ test('what an agent puts under the pointer takes no press until the pointer has 
 test('after a second and a half it takes the press, also if the pointer never moved', async ({ page }) => {
   const said = await openStill(page, { only: 'press' })
   await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
-  await rest(page)
   const told = untilWebKitSays(page)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
   await told
@@ -148,7 +112,6 @@ test('after a second and a half it takes the press, also if the pointer never mo
 test('the same button with other words is noticed while the pointer rests on it', async ({ page }) => {
   await openStill(page, { only: 'press' })
   await pointAt(page, page.locator('.gallery-row', { hasText: 'The same element with other words' }).getByRole('button'))
-  await rest(page)
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-words')))
   await expect(button(page, 'Open it again')).toHaveCount(1)
   await press(page)
@@ -218,6 +181,16 @@ test('the second half of a double press does nothing, but where pressing again i
   expect(heldIn(said)).toEqual(['twice: Only once', 'twice: A box to tick'])
 })
 
+test('what is pressed again and again stays the same thing, whatever it says after each press', async ({ page }) => {
+  const said = await openStill(page, { only: 'press' })
+  await pointAt(page, button(page, 'Show more'))
+  for (let i = 0; i < 3; i++) await press(page)
+  await press(page, 2)
+  await expect(pressed(page)).toHaveText(['shown: 1', 'shown: 2', 'shown: 3', 'shown: 4'])
+  await expect(button(page, 'Show more')).toHaveText('Show 16 more')
+  expect(heldIn(said)).toEqual([])
+})
+
 test('a press that is held back takes nothing away from where the keys are', async ({ page }) => {
   await openStill(page, { only: 'press' })
   const field = page.getByRole('textbox', { name: 'Words', exact: true })
@@ -283,20 +256,18 @@ test.describe('with a finger', () => {
   })
 })
 
-test('a pointer that has just got somewhere is not resting: what it meets there takes its press', async ({ page }) => {
+test('what comes up right as the pointer gets there is held back too', async ({ page }) => {
   const said = await openStill(page, { only: 'press' })
-  // As a test does it, and a quick hand: the pointer goes there and presses at once, while
-  // the page is still settling under it.
+  // The pointer goes to an answer, and in the same moment an agent puts others there.
   await pointAt(page, button(page, 'Remove them right away The folder is empty at once.'))
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-answers')))
   await expect(button(page, 'That’s not what I said')).toBeVisible()
-  await press(page)
-  await expect(pressed(page)).toHaveText(['that is not what I said'])
-  expect(heldIn(said)).toEqual([])
-  // But what that press brings up is held back, as after any press.
-  await press(page)
-  await expect(pressed(page)).toHaveCount(1)
-  expect(heldIn(said)).toHaveLength(1)
+  for (const later of [30, 70, 200, 400, 700]) {
+    await page.clock.runFor(later)
+    await press(page)
+  }
+  await expect(pressed(page)).toHaveCount(0)
+  expect(heldIn(said)).toHaveLength(5)
 })
 
 test('a press that is held back by the mouse doesn’t hold back the keys', async ({ page }) => {

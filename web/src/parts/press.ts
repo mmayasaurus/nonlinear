@@ -5,9 +5,8 @@
 // the button that took the place of the one just pressed, the next step. Two rules, for
 // everything that takes a press, and no screen has to do anything for them:
 //
-// 1. What came to lie under a pointer that rests takes no press until the pointer has moved by
-//    10 pixels, or 1.5 seconds have gone by. A pointer rests once it has pressed something
-//    where it is, or has been there for 0.3 seconds.
+// 1. What came to lie under a pointer that hasn't moved takes no press until the pointer has
+//    moved by 10 pixels, or 1.5 seconds have gone by.
 // 2. The second half of a double press does nothing.
 //
 // Only a press that begins with a real pointer is ever held back. The keyboard, VoiceOver
@@ -25,10 +24,6 @@ const MOVED = 10
 const SEEN = 1500
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
 const WHEELED = 300
-/** In milliseconds. A pointer that got somewhere less than this ago, and has pressed nothing
-    there yet, isn't resting: it is on its way to what it presses next. WebKit can take 0.2
-    seconds to say what lies under it there. */
-const ARRIVED = 300
 
 /** Whatever does something when it is pressed. A line of a list does: it opens. */
 const TAKES =
@@ -65,9 +60,6 @@ let under: Under = { one: null, line: null, words: '' }
     place it counts everywhere. */
 let came: { at: number; place: Place | undefined } | undefined
 let wheeled = -Infinity
-/** Where the pointer came to last from further away than a hand trembles, when, and whether
-    something was pressed there since. */
-let arrived: { at: number; place: Place; hasPressed: boolean } | undefined
 /** The press that is held back now, until its click. */
 let isHeld = false
 /** The last tap of a finger. Nothing says what comes up under a finger that isn't there. */
@@ -121,14 +113,8 @@ function see(now: Under) {
 
 function comeUp(now: Under, place = last) {
   see(now)
-  const time = performance.now()
-  const isOnItsWay = arrived !== undefined && !arrived.hasPressed && time - arrived.at < ARRIVED
   // Nothing that takes a press: then there is nothing to hold back either.
-  if (now.one && !isOnItsWay) came = { at: time, place }
-}
-
-function arrive(at: Place) {
-  if (!arrived || apart(arrived.place, at) > MOVED) arrived = { at: performance.now(), place: at, hasPressed: false }
+  if (now.one) came = { at: performance.now(), place }
 }
 
 /** The pointer says where it is, and over what. */
@@ -139,7 +125,6 @@ function onPointer(event: PointerEvent) {
   const before = last
   const hasMoved = before !== undefined && (before.x !== at.x || before.y !== at.y)
   last = at
-  arrive(at)
   if (came?.place && apart(came.place, at) > MOVED) came = undefined
   if (isSame(now, under)) return
   if (before === undefined) {
@@ -180,14 +165,12 @@ function onDown(event: PointerEvent) {
     if (now.one && ((isNear && !isSame(before.under, now)) || isResting(time, at))) hold(event, 'came up', now)
     return
   }
-  arrive(at)
   // Nothing has said so yet: it is found out only now.
   if (!isSame(now, under)) {
     if (last && apart(last, at) <= MOVED) comeUp(now, at)
     else see(now)
   }
   last = at
-  if (arrived) arrived.hasPressed = true
   if (!now.one) return
   if (isResting(time, at)) hold(event, 'came up', now)
   else if (event.detail > 1 && !now.one.closest('[data-again]') && !now.one.matches(LINES)) hold(event, 'twice', now)

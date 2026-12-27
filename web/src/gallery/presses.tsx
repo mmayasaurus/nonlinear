@@ -235,6 +235,16 @@ export function Presses() {
             One more
           </Button>
           <Button
+            again
+            label="Show more"
+            onPress={() => {
+              setCount(count + 1)
+              say(`shown: ${String(count + 1)}`)
+            }}
+          >
+            {`Show ${String(20 - count)} more`}
+          </Button>
+          <Button
             onPress={() => {
               say('once')
             }}

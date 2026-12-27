@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
 
 /** The Macs of GitHub have three cores, and share them with others. */
@@ -149,4 +149,34 @@ export async function expectNoBarriers(page: Page, inside?: string) {
     if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
   }
   expect(unsure).toEqual([])
+}
+
+/** A Mac counts two presses as a double one if they come this close together. */
+const DOUBLE = 500
+
+export async function middle(one: Locator) {
+  await one.scrollIntoViewIfNeeded()
+  const box = await one.boundingBox()
+  if (!box) throw new Error('It is not on the page.')
+  return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) }
+}
+
+/** The pointer goes there, as a hand moves it. */
+export async function pointAt(page: Page, one: Locator) {
+  const { x, y } = await middle(one)
+  await page.mouse.move(x, y)
+  return { x, y }
+}
+
+/** A press where the pointer is, without moving it. `count`: what the Mac counts it as. */
+export async function press(page: Page, count = 1) {
+  await page.mouse.down({ clickCount: count })
+  await page.mouse.up({ clickCount: count })
+}
+
+/** Two presses this far apart, as a hand does them: the pointer stays where it is. */
+export async function twice(page: Page, gap: number) {
+  await press(page)
+  await page.clock.runFor(gap)
+  await press(page, gap <= DOUBLE ? 2 : 1)
 }
