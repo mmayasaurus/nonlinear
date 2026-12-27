@@ -1040,6 +1040,62 @@ fn a_file_that_was_written_anew_is_read_from_the_beginning() {
 }
 
 #[test]
+fn another_file_in_the_same_place_is_noticed_wherever_its_lines_end() {
+    let w = World::new();
+    let answers = |ids: std::ops::Range<i32>| -> Vec<Value> {
+        ids.map(|id| w.answer(RUN, &format!("msg_{id}"), [1, 0, 0, 0]))
+            .collect()
+    };
+    let one = w.claude("one.jsonl");
+    write(&one, &answers(10..13));
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 3);
+    // Each of its lines is as long as those before.
+    fs::remove_file(&one).unwrap();
+    write(&one, &answers(20..25));
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 8);
+    // Only its last lines are new. That is the usual case.
+    write(&one, &answers(30..31));
+    let look = w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 9);
+    assert_eq!(look.bytes, answers(30..31)[0].to_string().len() as u64 + 1);
+}
+
+#[test]
+fn a_line_that_nobody_understands_is_said_once_wherever_it_stands() {
+    let w = World::new();
+    let odd = |id: &str| {
+        let mut odd = w.answer(RUN, id, [1, 0, 0, 0]);
+        odd["message"]["usage"]["input_tokens"] = json!("one");
+        odd
+    };
+    let one = w.claude("one.jsonl");
+    write(&one, &[odd("msg_1"), odd("msg_2")]);
+    w.look();
+    assert_eq!(w.not_understood(0), 2);
+    // Under another name, as the program does it when another file takes its place.
+    fs::rename(&one, w.claude("one.jsonl.superseded-1")).unwrap();
+    write(&one, &[odd("msg_2"), odd("msg_3")]);
+    w.look();
+    w.look();
+    assert_eq!(w.not_understood(0), 3);
+    // The file goes, and what is missing stays missing.
+    fs::remove_file(&one).unwrap();
+    w.look();
+    assert_eq!(w.not_understood(0), 3);
+
+    // The same for one that is far too long.
+    let mut long = odd("msg_4");
+    long["message"]["content"] = json!("a".repeat(65 << 20));
+    write(&one, &[long]);
+    w.look();
+    fs::rename(&one, w.claude("two.jsonl")).unwrap();
+    w.look();
+    assert_eq!(w.not_understood(0), 4);
+}
+
+#[test]
 fn cut_off_anywhere_it_comes_to_the_same() {
     let fill = |w: &World| {
         for file in 0..4 {

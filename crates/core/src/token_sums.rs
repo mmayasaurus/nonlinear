@@ -205,11 +205,10 @@ fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTok
 fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, CoreError> {
     let one = |program: AiProgram| {
         let sql = "SELECT
-                 (SELECT coalesce(sum(not_understood), 0) FROM token_folders WHERE program = ?1)
-                     + coalesce(sum(token_files.not_understood), 0),
-                 coalesce(sum(not_read), 0)
-             FROM token_files JOIN token_folders ON token_folders.id = folder_id
-             WHERE program = ?1";
+                 (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
+                  WHERE program = ?1),
+                 (SELECT coalesce(sum(not_read), 0) FROM token_files
+                  JOIN token_folders ON token_folders.id = folder_id WHERE program = ?1)";
         let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
         let (not_understood, not_read) = conn.query_row(sql, [program.word()], missing)?;
         Ok(ProgramTokens {

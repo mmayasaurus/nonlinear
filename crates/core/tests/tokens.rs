@@ -69,6 +69,7 @@ fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<usize,
         file: file.into(),
         mark: mark.clone(),
         answers: answers.to_vec(),
+        odd: Vec::new(),
     };
     let too_old = b.store.save_tokens(CLAUDE, FOLDER, &[part], &zone())?;
     Ok(too_old.len())
@@ -626,24 +627,35 @@ fn every_kind_of_token_stands_where_it_belongs() {
 #[test]
 fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
     let b = counting();
-    let mark = |not_understood| Mark {
+    let mark = |changed_at| Mark {
         read_to: 5_000_000_000,
-        changed_at: 7,
+        tail: -9,
+        changed_at,
         state: "state".into(),
-        not_understood,
         not_read: false,
     };
-    let save = |file: &str, mark: &Mark| {
-        let answers = [answer(1, "run", b.clock.now())];
-        let saved = keep(&b, file, mark, &answers);
-        saved.unwrap();
+    let save = |file: &str, mark: &Mark, odd: &[i64]| {
+        let part = FilePart {
+            file: file.into(),
+            mark: mark.clone(),
+            answers: vec![answer(1, "run", b.clock.now())],
+            odd: odd.to_vec(),
+        };
+        (b.store)
+            .save_tokens(CLAUDE, FOLDER, &[part], &zone())
+            .unwrap();
     };
-    save("one", &mark(2));
-    save("one", &mark(3));
-    save("two", &mark(1));
+    save("one", &mark(2), &[21, 22]);
+    save("one", &mark(3), &[23]);
+    // The same line in another file is the same.
+    save("two", &mark(1), &[23, 24]);
     assert_eq!(b.store.token_marks(FOLDER).unwrap()["one"], mark(3));
     assert_eq!(b.store.token_marks("other").unwrap().len(), 0);
-    assert_eq!(tokens(&b).programs[0].not_understood, 4);
+    let programs = tokens(&b).programs;
+    assert_eq!(
+        (programs[0].not_understood, programs[1].not_understood),
+        (4, 0)
+    );
     read_all(&b, &["two"]);
     let marks = b.store.token_marks(FOLDER).unwrap();
     assert_eq!(marks.keys().collect::<Vec<_>>(), ["two"]);

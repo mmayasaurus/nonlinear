@@ -194,13 +194,14 @@ END;
 CREATE TABLE token_folders(id INTEGER PRIMARY KEY, program TEXT NOT NULL, key TEXT NOT NULL UNIQUE,
   read_at INTEGER,                                            -- when all of it was read the last time. None: not once yet
   sure_from TEXT,                                             -- from this day on a day without a number had nothing
-  settled INTEGER,                                            -- every answer from before then is counted already
-  not_understood INTEGER NOT NULL DEFAULT 0) STRICT;          -- lines in files that are gone
+  settled INTEGER) STRICT;                                    -- every answer from before then is counted already
 -- How far each file was read, and what the lines after that go by. file: a hash of its place in there.
 CREATE TABLE token_files(folder_id INTEGER NOT NULL REFERENCES token_folders, file TEXT NOT NULL,
-  read_to INTEGER NOT NULL, changed_at INTEGER NOT NULL, state TEXT NOT NULL,
-  not_understood INTEGER NOT NULL DEFAULT 0, not_read INTEGER NOT NULL DEFAULT 0,
+  read_to INTEGER NOT NULL, tail INTEGER NOT NULL,            -- tail: a hash of the last bytes before that
+  changed_at INTEGER NOT NULL, state TEXT NOT NULL, not_read INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(folder_id, file)) STRICT, WITHOUT ROWID;
+-- Lines that nobody understood. id: a hash of the line. So one counts once, whatever file it is found in.
+CREATE TABLE token_odd(id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES token_folders) STRICT;
 -- What a run read and wrote on a day, by the owner's calendar. model: empty if it isn't known. crew_id and issue_id: who
 -- it was and what they had claimed then, or 0.
 CREATE TABLE token_days(id INTEGER PRIMARY KEY, program TEXT NOT NULL, run TEXT NOT NULL, day TEXT NOT NULL,

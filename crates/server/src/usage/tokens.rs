@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 use super::claude::Claude;
 use super::codex::Codex;
-use super::{Lines, Said};
+use super::{Lines, Said, number_of};
 
 /// How much is read before it is saved. Everybody else can save something in between.
 const ANSWERS: usize = 1000;
@@ -31,6 +32,9 @@ const LINE: u64 = 64 << 20;
 
 /// How much is taken from the disk at once.
 const AT_ONCE: usize = 1 << 20;
+
+/// So much of a file before the place where it was read to shows that it is still the same.
+const TAIL: u64 = 1024;
 
 /// How deep folders are looked into. The programs' own go down four.
 const DEEP: usize = 8;
@@ -233,6 +237,7 @@ impl<'a> Look<'a> {
             file: file.to_owned(),
             mark,
             answers: Vec::new(),
+            odd: Vec::new(),
         });
         let last = self.parts.len() - 1;
         &mut self.parts[last]
@@ -284,20 +289,22 @@ impl<'a> Look<'a> {
                     let Said { answers, is_odd } = lines.read(&line);
                     self.answers += answers.len();
                     part.answers.extend(answers);
-                    part.mark.not_understood += u32::from(is_odd);
+                    if is_odd {
+                        part.odd.push(number_of(&line));
+                    }
                     self.goes_on(long);
                 }
-                Ok(Next::TooLong(long)) => {
-                    part.mark.not_understood += 1;
+                Ok(Next::TooLong(long, stands_for)) => {
+                    part.odd.push(stands_for);
                     self.goes_on(long);
                 }
                 Ok(Next::End) => {
-                    part.mark.state = lines.state();
+                    read_so_far(&mut part.mark, &*lines, &from);
                     part.mark.changed_at = changed_at;
                     return Ok(true);
                 }
                 Err(_) => {
-                    part.mark.state = lines.state();
+                    read_so_far(&mut part.mark, &*lines, &from);
                     part.mark.not_read = true;
                     self.settles = false;
                     return Ok(true);
@@ -307,7 +314,7 @@ impl<'a> Look<'a> {
             if is_much || (self.stop)() {
                 let mark = {
                     let part = &mut self.parts[last];
-                    part.mark.state = lines.state();
+                    read_so_far(&mut part.mark, &*lines, &from);
                     part.mark.clone()
                 };
                 if !self.save()? {
@@ -342,9 +349,10 @@ impl<'a> Look<'a> {
         };
         let read_to = u64::try_from(known.read_to).unwrap_or(0);
         if read_to > 0
-            && is_the_end_of_a_line(&mut from, read_to)?
+            && tail(&from, read_to).is_ok_and(|tail| tail == known.tail)
             && let Some(lines) = lines(&known.state)
         {
+            from.seek(SeekFrom::Start(read_to))?;
             let mark = Mark {
                 changed_at: 0,
                 not_read: false,
@@ -365,18 +373,28 @@ impl<'a> Look<'a> {
     }
 }
 
-/// Whether a line ended right before this place, where the file stands afterwards.
-fn is_the_end_of_a_line(file: &mut File, at: u64) -> io::Result<bool> {
-    file.seek(SeekFrom::Start(at - 1))?;
-    let mut last = [0];
-    Ok(file.read(&mut last)? == 1 && last[0] == b'\n')
+/// Notes what whoever reads on from here goes by.
+fn read_so_far(mark: &mut Mark, lines: &dyn Lines, from: &BufReader<File>) {
+    mark.state = lines.state();
+    let read_to = u64::try_from(mark.read_to).unwrap_or(0);
+    // If these bytes can't be read any more, the next look begins anew.
+    mark.tail = tail(from.get_ref(), read_to).unwrap_or(0);
+}
+
+/// Stands for the last bytes of a file before this place. It doesn't change where the file is
+/// read from.
+fn tail(file: &File, to: u64) -> io::Result<i64> {
+    let long = to.min(TAIL);
+    let mut bytes = vec![0; usize::try_from(long).unwrap_or(0)];
+    file.read_exact_at(&mut bytes, to - long)?;
+    Ok(number_of(&bytes))
 }
 
 enum Next {
     /// A whole line, and how many bytes it has with its end.
     Line(u64),
-    /// One that is longer than any that is looked at.
-    TooLong(u64),
+    /// One that is longer than any that is looked at, and what stands for it.
+    TooLong(u64, i64),
     /// Nothing more, or only the beginning of a line that somebody is still writing.
     End,
 }
@@ -391,6 +409,7 @@ fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
     if long < LINE {
         return Ok(Next::End);
     }
+    let stands_for = number_of(line);
     line.clear();
     loop {
         let more = from.fill_buf()?;
@@ -402,7 +421,7 @@ fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
         from.consume(used);
         long += u64::try_from(used).unwrap_or(0);
         if end.is_some() {
-            return Ok(Next::TooLong(long));
+            return Ok(Next::TooLong(long, stands_for));
         }
     }
 }

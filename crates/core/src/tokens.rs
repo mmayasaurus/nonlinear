@@ -69,13 +69,13 @@ pub struct Used {
 pub struct Mark {
     /// In bytes, behind the end of a line.
     pub read_to: i64,
+    /// Stands for the last bytes before that. If they are others, it is another file.
+    pub tail: i64,
     /// When the file was changed the last time, as it was then.
     pub changed_at: i64,
     /// What the lines after that go by. Whoever reads the files writes it, and only names of
     /// runs and models, and numbers, may be in it.
     pub state: String,
-    /// So many lines had a form that isn't known.
-    pub not_understood: u32,
     /// It, or the rest of it, couldn't be read.
     pub not_read: bool,
 }
@@ -88,6 +88,9 @@ pub struct FilePart {
     /// How far that goes.
     pub mark: Mark,
     pub answers: Vec<Answer>,
+    /// The lines that have a form that isn't known. A hash stands for each, so that it is said
+    /// once, in whatever file it is found.
+    pub odd: Vec<i64>,
 }
 
 impl Used {
@@ -152,7 +155,7 @@ impl Store {
     pub fn token_marks(&self, folder: &str) -> Result<HashMap<String, Mark>, CoreError> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT file, read_to, changed_at, state, token_files.not_understood, not_read
+                "SELECT file, read_to, tail, changed_at, state, not_read
                  FROM token_files JOIN token_folders ON token_folders.id = folder_id
                  WHERE key = ?1",
             )?;
@@ -160,9 +163,9 @@ impl Store {
                 .query_map([folder], |r| {
                     let mark = Mark {
                         read_to: r.get(1)?,
-                        changed_at: r.get(2)?,
-                        state: r.get(3)?,
-                        not_understood: r.get(4)?,
+                        tail: r.get(2)?,
+                        changed_at: r.get(3)?,
+                        state: r.get(4)?,
                         not_read: r.get(5)?,
                     };
                     Ok((r.get(0)?, mark))
@@ -198,22 +201,28 @@ impl Store {
                     too_old.insert(answer.id);
                 }
             }
+            let mut odd = tx.conn.prepare(
+                "INSERT INTO token_odd(id, folder_id) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
+            )?;
+            for line in parts.iter().flat_map(|part| &part.odd) {
+                odd.execute([*line, folder])?;
+            }
             let mut save = tx.conn.prepare(
-                "INSERT INTO token_files(folder_id, file, read_to, changed_at, state,
-                     not_understood, not_read)
+                "INSERT INTO token_files(folder_id, file, read_to, tail, changed_at, state,
+                     not_read)
                  VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT DO UPDATE SET read_to = excluded.read_to,
+                 ON CONFLICT DO UPDATE SET read_to = excluded.read_to, tail = excluded.tail,
                      changed_at = excluded.changed_at, state = excluded.state,
-                     not_understood = excluded.not_understood, not_read = excluded.not_read",
+                     not_read = excluded.not_read",
             )?;
             for FilePart { file, mark, .. } in parts {
                 save.execute(params![
                     folder,
                     file,
                     mark.read_to,
+                    mark.tail,
                     mark.changed_at,
                     mark.state,
-                    mark.not_understood,
                     mark.not_read
                 ])?;
             }
@@ -239,14 +248,6 @@ impl Store {
         self.without_history(|tx| {
             wanted(tx.conn)?;
             let (folder, settled) = folder_of(tx, program, folder)?;
-            // What wasn't understood stays missing in the sums.
-            tx.conn.execute(
-                "UPDATE token_folders SET not_understood = not_understood + (
-                     SELECT coalesce(sum(not_understood), 0) FROM token_files
-                     WHERE folder_id = ?1 AND file NOT IN (SELECT value FROM json_each(?2)))
-                 WHERE id = ?1",
-                params![folder, files],
-            )?;
             tx.conn.execute(
                 "DELETE FROM token_files
                  WHERE folder_id = ?1 AND file NOT IN (SELECT value FROM json_each(?2))",

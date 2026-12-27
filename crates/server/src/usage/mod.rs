@@ -49,7 +49,12 @@ trait Lines {
 
 /// The number that stands for an answer, made from the names that lead to it.
 fn number(of: &[&str]) -> i64 {
-    let hash = Sha256::digest(of.join("\n"));
+    number_of(of.join("\n").as_bytes())
+}
+
+/// The number that stands for these bytes.
+fn number_of(bytes: &[u8]) -> i64 {
+    let hash = Sha256::digest(bytes);
     let mut first = [0; 8];
     first.copy_from_slice(&hash[..8]);
     i64::from_be_bytes(first)
