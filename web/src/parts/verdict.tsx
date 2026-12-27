@@ -131,7 +131,8 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
     <p className="verdict-said" role="status">
       {sending.refused !== undefined && (
         <>
-          <strong>Not sent.</strong> <Words>{sending.refused}</Words> What you wrote is still here.
+          <strong>Not sent.</strong> <Words>{sending.refused}</Words>
+          {(isBack ? lacks : seen).trim() !== '' && ' What you wrote is still here.'}
         </>
       )}
     </p>

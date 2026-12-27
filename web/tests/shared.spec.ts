@@ -340,6 +340,15 @@ test.describe('a check', () => {
     await expect(button(page, 'Accept')).toBeVisible()
   })
 
+  test('a refusal says that what was written is still there only if something was written', async ({ page }) => {
+    await open(page, { refuse: '1' })
+    await button(page, 'Accept').click()
+    await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering.')
+    await page.mouse.move(5, 5)
+    await button(page, 'Send back…').click()
+    await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering.')
+  })
+
   test('a refusal keeps both texts and says so', async ({ page }) => {
     await open(page, { refuse: '1' })
     await saw(page).fill('The undo works on both')
