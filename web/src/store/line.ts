@@ -35,11 +35,11 @@ export interface Unsaved {
   /** Lets it go. Not one that has been sent and may be done: wait for its answer. Gives back
       what takes that back, for an "Undo". */
   drop: () => () => void
-  /** Ends `changed`. A text that loses becomes a draft. `both` is for two texts only: what is
-      there now, and mine below it, to be tidied up by hand. `shown` is what the question showed
-      as being there: the answer is for that value and for no other. If it is another one by
-      now, "mine" and "both" are refused and asked again. Without it, it is what the refusal
-      said. */
+  /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
+      is there: the window says so, with an Undo. `both` is for two texts only: what is there
+      now, and mine below it, to be tidied up by hand. `shown` is what the question showed as
+      being there: the answer is for that value and for no other. If it is another one by now,
+      "mine" and "both" are refused and asked again. Without it, it is what the refusal said. */
   answer: (which: Winner, shown?: JsonValue) => void
 }
 
@@ -98,6 +98,9 @@ export interface Around {
   /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
   listNow: (what: What, field: Field) => Promise<JsonValue> | undefined
   keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
+  /** Somebody answered the question about two texts of a field. `asked` is the owner's text
+      that it was about, `shown` what it showed as being there. `kept`: that one stays. */
+  isAnswered: (what: What, field: Field, texts: { asked: string; shown: string }, kept: boolean) => void
   /** The server has this change of a field. */
   saved: (what: What, change: Change) => void
   /** Puts the draft away if it still says this. */
@@ -386,11 +389,13 @@ export class Line {
       isTyped(field) && typeof now === 'string' && typeof mine?.change.to === 'string' ? { now, mine: mine.change.to } : undefined
     // Two that aren't texts can't be put into one. Then nothing is decided.
     if (which === 'both' && !texts) return
+    if (mine && texts) this.#around.isAnswered(mine.what, field, { asked: texts.mine, shown: texts.now }, which === 'theirs')
     if (which === 'theirs') {
-      // Of a list, the lines that somebody wrote. Of what was only picked, nothing.
-      const written = mine ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
-      const draft = texts ? { from: texts.now, text: texts.mine } : { from: '', text: written.map(({ text }) => text).join('\n') }
-      if (mine && draft.text !== '') this.#around.keepDraft(draftAbout(mine.what), field, draft)
+      // Of a list, the lines that somebody wrote: no field shows those, so they are kept as a
+      // draft. Of what was only picked, nothing.
+      const written = mine && !texts ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
+      const lines = written.map(({ text }) => text).join('\n')
+      if (mine && lines !== '') this.#around.keepDraft(draftAbout(mine.what), field, { from: '', text: lines })
       this.#drop(one)
       return
     }

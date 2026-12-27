@@ -33,15 +33,18 @@ const Row = memo(function Row({ id }: { id: string }) {
 
 function Title({ id }: { id: string }) {
   const [left] = useUnsavedHere({ issue: id })
-  const { value, onChange, save } = useField({ issue: id }, 'title', useRow(id)?.title ?? '')
+  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', useRow(id)?.title ?? '')
   return (
     <>
       <Field
         label={`The title of ${id}`}
         value={value}
         onChange={onChange}
-        onBlur={save}
-        onKeyDown={({ key }) => { if (key === 'Enter') save() }}
+        onBlur={saveTyped}
+        onKeyDown={({ key }) => {
+          if (key === 'Enter') saveShown()
+          if (key === 'Escape') reset()
+        }}
       />
       <output aria-label={`What isn’t saved of ${id}`}>{left && `${left.state}: ${left.says}`}</output>
     </>

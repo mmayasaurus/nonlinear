@@ -91,6 +91,8 @@ interface Win {
   isOpen: boolean
   /** A screen only asks once the window is there: <StoreProvider> draws nothing before. */
   watches: boolean
+  /** Each text that it said it put away, because its owner chose to keep what was there. */
+  putAway: string[]
   /** What it said of each text that wasn't saved when it closed: `saving`, or that it needs somebody. */
   shownAtClose: Map<string, string>
   /** Whether Nonlinear answered when it closed, and when that was. */
@@ -138,7 +140,9 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     const net = world.net(name)
     const store = new Store(net)
     store.start()
-    const win: Win = { name, net, store, isOpen: true, watches: false, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
+    const putAway: string[] = []
+    store.onPutAway(({ text }) => putAway.push(text))
+    const win: Win = { name, net, store, isOpen: true, watches: false, putAway, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
     wins.push(win)
     say(`${name} opens`)
     return win
@@ -191,8 +195,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const one = typed.get(token)
       // What the window lost after this was typed, and what the data that it goes to still lacks.
       const lost = win && one ? win.lost.slice(one.losses).filter((loss) => loss.start <= life && !world.has(loss)) : []
-      // Whoever answered "theirs" to a question has decided too: their text is kept as a draft of
-      // what the window showed by then.
+      // Whoever answered "theirs" to a question has decided too: their text is put away, and the
+      // window says so.
       const hasDecided = one?.again === true || one?.anew === true || one?.letGo?.startsWith('theirs') === true
       if (win && one && one.win === win.name && lost.length > 0 && !hasDecided) {
         const where = win.isOpen ? `the window is open and ${win.store.standing().is}` : 'at the last moment of a window that closed'
@@ -518,14 +522,16 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       }
       check()
       noteHeld()
-      // Whoever answered "theirs" for a text has it as a draft.
+      // Whoever answered "theirs" for a text was told that it was put away, with the way back.
+      // Or it is still in the field, as a part of what they wrote there since.
       for (const one of typed.values()) {
         if (one.letGo !== 'theirs' || one.how === 'comment') continue
         const win = wins.find(({ name }) => name === one.win)
-        if (win?.isOpen === true && !hasDraft(win, one.token) && !heldBy(world, one.token)) {
-          breaks('lost', `${one.token} lost to what was there, and is in no draft (${one.win}, step ${String(one.step)})`)
+        const wasSaid = win?.putAway.some((text) => text.includes(one.token)) === true
+        if (win?.isOpen === true && !wasSaid && !hasDraft(win, one.token) && !heldBy(world, one.token)) {
+          breaks('lost', `${one.token} lost to what was there, and the window didn't say that it was put away (${one.win}, step ${String(one.step)})`)
         }
-        one.letGo = 'theirs, and was a draft'
+        one.letGo = 'theirs, and it was said'
       }
     }
 

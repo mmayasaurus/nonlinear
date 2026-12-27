@@ -133,7 +133,7 @@ test('two texts: both are shown with who it was, and either can win, or both', a
   await expect(mine).toContainText('By me.')
   // It names its issue, and says what becomes of the two.
   await expect(both).toContainText(`TST-3, ${(await issue(nonlinear)).title}`)
-  await expect(both).toContainText('Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.')
+  await expect(both).toContainText('Pick the one that stays. What was there is kept in the history. Yours is put away if you keep the other one.')
   // Each side says whose it is, by its note and by its face.
   await expect(there.locator('h3 small')).toContainText('agent-a')
   await expect(there.locator('h3 small')).not.toContainText('Not saved yet')
@@ -147,13 +147,20 @@ test('two texts: both are shown with who it was, and either can win, or both', a
   await both.getByRole('button', { name: /Put both in/ }).click()
   await expect(both).toHaveCount(0)
   await expect.poll(async () => (await issue(nonlinear)).description).toBe('By the agent.\n\nBy me.')
-  // Another time theirs wins, and mine is a draft.
+  // Another time theirs wins. Mine is put away, and the window says so until somebody has read it.
   await edit(page, change('description', description, 'By me again.'))
   await page.getByRole('alertdialog').getByRole('button', { name: 'Keep what’s there' }).click()
+  const said = page.locator('.toast[data-stays]')
+  await expect(said).toContainText('Your text was put away.')
+  await expect(said).toContainText('The description of TST-3.')
+  await expect(bar(page)).toHaveCount(0)
+  expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+  // Whoever wants it after all gets it back, written over what is there now.
+  await said.getByRole('button', { name: 'Undo' }).click()
   await expect
     .poll(() => nonlinear.call({ window: 'drafts' }))
-    .toMatchObject([{ key: 'draft.TST-3.description', value: { text: 'By me again.' } }])
-  await expect(bar(page)).toHaveCount(0)
+    .toMatchObject([{ key: 'draft.TST-3.description', value: { from: 'By the agent.\n\nBy me.', text: 'By me again.' } }])
+  await expect(said).toHaveCount(0)
 })
 
 test('two short values are two buttons, and one press decides', async ({ nonlinear, openWindow }) => {
@@ -203,14 +210,107 @@ for (const field of ['description', 'title'] as const) {
     await expect(then.getByRole('region', { name: 'Yours' }).locator('.portrait')).toHaveText('Y')
     await expect(then.getByRole('region', { name: 'There now' }).locator('.portrait')).not.toHaveText('Y')
     await expect(then.getByRole('region', { name: 'There now' }).locator('h3 small')).toContainText('You, in another window')
-    // The answer is for what was shown, and for nothing else.
+    // The answer is for what was shown, and for nothing else. It stays, and mine is put away.
     await then.getByRole('button', { name: 'Keep what’s there' }).click()
+    const said = page.locator('.toast[data-stays]')
+    await expect(said).toContainText('Your text was put away.')
+    expect((await issue(nonlinear))[field]).toBe('Written elsewhere.')
+    expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+    // Taken back, it is written over what is there by then.
+    await nonlinear.call({ edit: change(field, 'Written elsewhere.', 'Written last.') })
+    await expect(page.getByRole('row', { name: free })).toContainText(field === 'title' ? 'Written last.' : '')
+    await said.getByRole('button', { name: 'Undo' }).click()
     await expect
       .poll(() => nonlinear.call({ window: 'drafts' }))
-      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written elsewhere.', text: 'Mine.' } }])
-    expect((await issue(nonlinear))[field]).toBe('Written elsewhere.')
+      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written last.', text: 'Mine.' } }])
+    expect((await issue(nonlinear))[field]).toBe('Written last.')
   })
 }
+
+/** The first issue's title, in the field of the page for development. */
+const titleField = (page: Page) => page.getByRole('textbox', { name: 'The title of TST-1', exact: true })
+const savedTitle = async (asks: Asks) => (await asks.call({ view: { id: 'TST-1' } })).title
+const hasUnsaved = (page: Page) => page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())
+
+/** The owner types a title, and somebody changes it meanwhile. Then the owner saves, by Enter
+    or by going on to the next field, and the window asks. */
+async function asksAboutTheTitle(page: Page, nonlinear: Asks, saves: 'Enter' | 'leaving') {
+  const field = titleField(page)
+  const before = await field.inputValue()
+  await field.fill('What the owner types')
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: before, to: 'Written meanwhile' }] }] })
+  await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('Written meanwhile')
+  if (saves === 'Enter') await field.press('Enter')
+  else await page.getByRole('textbox', { name: 'A comment' }).focus()
+  // The screen with the field shows it by itself.
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
+  return field
+}
+
+/** That screen goes, the window asks, and the owner keeps what is there. Then back to the field. */
+async function keepsWhatIsThere(page: Page) {
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Keep what’s there' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+}
+
+for (const saves of ['Enter', 'leaving'] as const) {
+  for (const emptied of [false, true]) {
+    test(`after “Keep what’s there” the field shows what is there, and leaving it asks nothing and changes nothing (saved by ${saves}${emptied ? ', the field emptied with Esc before the answer' : ''})`, async ({ nonlinear, openWindow }) => {
+      const page = await openWindow({ shows: 'dev', mayComplain: true })
+      await here(page)
+      const field = await asksAboutTheTitle(page, nonlinear, saves)
+      if (emptied) {
+        await field.press('Escape')
+        await expect(field).toHaveValue('Written meanwhile')
+      }
+      await keepsWhatIsThere(page)
+      // The answer is seen: the field has what somebody chose to keep.
+      await expect(field).toHaveValue('Written meanwhile')
+      const said = page.locator('.toast[data-stays]')
+      await expect(said).toContainText('Your text was put away.')
+      await expect(said).toContainText('The title of TST-1.')
+      await expect.poll(() => hasUnsaved(page)).toBe(false)
+      // The owner clicks into the field and goes on, as on the way to something else. Whatever
+      // that sent would be in the line of changes at once.
+      await field.focus()
+      await page.getByRole('textbox', { name: 'A comment' }).focus()
+      expect(await hasUnsaved(page)).toBe(false)
+      await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
+      await expect(page.getByRole('alertdialog')).toHaveCount(0)
+      expect(await savedTitle(nonlinear)).toBe('Written meanwhile')
+      // Enter in the field sends nothing either: nothing is written in it.
+      await field.press('Enter')
+      expect(await hasUnsaved(page)).toBe(false)
+      expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+      // The message is still there, and takes the text back into the field. Then Enter saves it,
+      // and nobody is asked a second time.
+      await said.getByRole('button', { name: 'Undo' }).click()
+      await expect(field).toHaveValue('What the owner types')
+      await field.press('Enter')
+      await expect.poll(() => savedTitle(nonlinear)).toBe('What the owner types')
+      await expect(page.getByLabel('What isn’t saved of TST-1')).toHaveText('')
+    })
+  }
+}
+
+test('a draft of another day isn’t saved because somebody clicks through its field, and Enter saves it', async ({ nonlinear, openWindow }) => {
+  const before = await savedTitle(nonlinear)
+  await nonlinear.call({ window: { set_pref: { key: 'draft.TST-1.title', value: { from: before, text: 'Begun yesterday' } } } })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const field = titleField(page)
+  await expect(field).toHaveValue('Begun yesterday')
+  await field.focus()
+  await page.getByRole('textbox', { name: 'A comment' }).focus()
+  // Whatever that sent would be in the line of changes at once.
+  expect(await hasUnsaved(page)).toBe(false)
+  expect(await savedTitle(nonlinear)).toBe(before)
+  await expect(field).toHaveValue('Begun yesterday')
+  await field.press('Enter')
+  await expect.poll(() => savedTitle(nonlinear)).toBe('Begun yesterday')
+})
 
 test('both in one is made of the text that was shown, also if the question was opened late', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })

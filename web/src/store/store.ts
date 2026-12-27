@@ -77,6 +77,16 @@ export interface Draft {
   from: string
   text: string
 }
+/** A text of the owner's that the window put away, because they chose to keep what somebody
+    else wrote into the field. */
+export interface PutAway {
+  what: What
+  field: Field
+  text: string
+  /** Puts it back into the field, written over what is there by then. If something else was
+      written there meanwhile, it comes below that. */
+  undo: () => void
+}
 export type DraftState = { state: 'saved' | 'saving' } | { state: 'only_here' | 'refused'; says: string }
 /** One of all drafts, for a list of them. */
 export interface DraftLine extends Draft {
@@ -180,6 +190,13 @@ export class Store {
   #asks = 0
   /** Drafts that are being typed right now. */
   readonly #typing = new Map<string, { value: JsonValue; timer: ReturnType<typeof setTimeout> }>()
+  /** The names of the drafts into which somebody has typed in this window since their field was
+      last sent, or a question about it answered. Only those are sent when the field is left: a
+      draft of yesterday isn't saved because somebody clicked through its field. */
+  readonly #typedHere = new Set<string>()
+  /** Who hears of a text that was put away, and those that nobody has heard of yet. */
+  readonly #hearers = new Set<(one: PutAway) => void>()
+  #unheard: PutAway[] = []
 
   /** What has to be asked for anew. Of the drafts all, or those with these names: a draft
       can be as long as a description, and somebody may have many. */
@@ -227,6 +244,7 @@ export class Store {
         valueNow: this.#valueNow,
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
+        isAnswered: this.#isAnswered,
         saved: this.#fieldSaved,
         putAway: this.putAway,
         draw: () => {
@@ -842,6 +860,64 @@ export class Store {
     else if (!there.text.includes(draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
   }
 
+  /** Somebody answered the question about two texts of a field. The text that was asked about
+      is decided: if they keep what is there, it is put away, and the field shows what is there.
+      What they have written into the field since was never asked about, so it stays. It counts
+      as written over what the question showed. */
+  readonly #isAnswered = (what: What, field: Field, { asked, shown }: { asked: string; shown: string }, kept: boolean) => {
+    const about = draftAbout(what)
+    const key = `${DRAFT}${this.#calledNow(about)}.${field}`
+    // Whatever is in the field was typed before this answer.
+    this.#typedHere.delete(key)
+    const there = this.#draftNow(key)
+    const hasNewer = there !== undefined && there.text !== asked && there.text.trim() !== ''
+    if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
+    if (!kept) return
+    if (there && !hasNewer) this.#putAway(key)
+    // Still in the field, as a part of what was written since.
+    if (hasNewer && there.text.includes(asked)) return
+    const undo = () => {
+      this.#thereNow(what, field, shown).then(
+        (now) => {
+          this.#keepDraft(about, field, { from: now, text: asked })
+        },
+        () => undefined,
+      )
+    }
+    this.#tellPutAway({ what, field, text: asked, undo })
+  }
+
+  #tellPutAway(one: PutAway) {
+    if (this.#hearers.size === 0) this.#unheard.push(one)
+    for (const tell of [...this.#hearers]) tell(one)
+  }
+
+  /** Tells of each text of the owner's that the window puts away, so that something says it
+      and offers the way back: `<NotSaved />` does. What was put away before anybody listened
+      comes at once. Gives back what ends it. */
+  readonly onPutAway = (tell: (one: PutAway) => void): (() => void) => {
+    this.#hearers.add(tell)
+    for (const one of this.#unheard.splice(0)) tell(one)
+    return () => {
+      this.#hearers.delete(tell)
+    }
+  }
+
+  /** What a field says on the server at this moment, as far as the window can find out: by its
+      row, or else by the page of its issue. If neither has it, `or`. */
+  async #thereNow(what: What, field: Field, or: string): Promise<string> {
+    const ofRow = this.#valueNow(what, field)
+    if (typeof ofRow === 'string') return ofRow
+    if (!('issue' in what)) return or
+    try {
+      const { ok } = await this.#look({ view: { id: what.issue } })
+      const value = typeof ok === 'object' && ok !== null && !Array.isArray(ok) ? ok[field] : undefined
+      return typeof value === 'string' ? value : or
+    } catch {
+      return or
+    }
+  }
+
   /** The server has an edit. If the draft of that field says the same, it has done its work. If
       somebody has gone on writing, they write on top of what was saved from now on. */
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
@@ -913,6 +989,12 @@ export class Store {
       const now = this.#calledNow(about)
       return now === about ? undefined : { about: now, name }
     }
+    for (const key of [...this.#typedHere]) {
+      const place = places(key)
+      if (!place) continue
+      this.#typedHere.delete(key)
+      this.#typedHere.add(`${DRAFT}${place.about}.${place.name}`)
+    }
     for (const [key, { value, timer }] of [...this.#typing]) {
       const [place, draft] = [places(key), asDraft(value ?? undefined)]
       if (!place || !draft) continue
@@ -952,6 +1034,8 @@ export class Store {
       `null` throws the draft away, whatever it says. After a send, use `putAway`. */
   readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    if (text === null) this.#typedHere.delete(key)
+    else this.#typedHere.add(key)
     this.#setDraft(key, text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text })
   }
 
@@ -969,11 +1053,16 @@ export class Store {
   }
 
   /** Sends what somebody wrote into a field as an edit that expects what the field showed at
-      the first letter. Nothing if nothing was written, or if this text is in the line already,
-      on its way or refused. An older text of the field that was refused goes: the field says
-      something newer. The draft goes when the server has the text. */
-  readonly saveField = (what: What, field: Field): Promise<number[]> | undefined => {
+      the first letter. `typed` is for a field that is left: it sends only what was typed in this
+      window since the field was last sent, or a question about it answered. `shown` is for
+      Enter or a button: it sends what the field shows, also a draft from another day. Nothing
+      if nothing was written, or if this text is in the line already, on its way or refused. An
+      older text of the field that was refused goes: the field says something newer. The draft
+      goes when the server has the text. */
+  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown'): Promise<number[]> | undefined => {
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
+    if (which === 'typed' && !this.#typedHere.has(key)) return undefined
+    this.#typedHere.delete(key)
     const draft = this.#draftNow(key)
     if (!draft) return undefined
     if (draft.text === draft.from) {

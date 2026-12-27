@@ -307,13 +307,15 @@ if that takes an hour because the server is away. If the server says no, it brea
 else wrote meanwhile may be written over without a question.
 
 - `useField`: a field of something that is there, such as a title or a description. Give it what
-  the server says is there, at every draw. It gives the field its `value`, `onChange` and
-  `save`. The store notes what the field showed at the first letter, and the edit expects to
-  find that. So a screen never names `from` for words. What is written is a draft until the
-  server has it: it is still there after a new start. `reset` is for Esc.
+  the server says is there, at every draw. The store notes what the field showed at the first
+  letter, and the edit expects to find that. So a screen never names `from` for words. What is
+  written is a draft until the server has it: it is still there after a new start. **Leaving
+  the field saves only what was typed in this window** (`saveTyped`), so a draft of yesterday
+  isn't saved by a click through its field. Enter or a button saves what the field shows.
   ```tsx
-  const { value, onChange, save, reset } = useField({ issue: id }, 'title', row.title)
-  <Field label="Title" value={value} onChange={onChange} onBlur={save} />
+  const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', row.title)
+  const onKeyDown = ({ key }: React.KeyboardEvent) => (key === 'Enter' ? saveShown() : key === 'Escape' && reset())
+  <Field label="Title" value={value} onChange={onChange} onBlur={saveTyped} onKeyDown={onKeyDown} />
   ```
 - `useDrafts`: texts for something that isn't there yet, such as a comment, by a name for each
   place. Give `write` each letter. It is saved half a second after the last one, and at once when
@@ -353,9 +355,8 @@ else wrote meanwhile may be written over without a question.
   value. **`both.now` is from the moment of the refusal and can be old. Show what is there now,**
   from `useIssue` or `useRow`, **and hand it to the answer:** `answer('mine', shown)`,
   `answer('theirs', shown)`, or for two texts `answer('both', shown)`: what is there, and mine
-  below it. The edit expects to find what was shown. A text that loses becomes the draft of that
-  field, below what is written there already: of an issue under its ID, of anything else under
-  `project-7`.
+  below it. The edit expects to find what was shown. With `theirs` the owner's text is put away
+  and the field shows what is there. `<NotSaved />` says so, with an Undo.
 - `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
   goes on showing them.
 - Sentences that the window says by itself about all this are in `web/src/store/words.ts`. Put
