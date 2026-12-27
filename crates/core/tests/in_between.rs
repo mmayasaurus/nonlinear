@@ -409,6 +409,36 @@ fn a_label_that_cant_be_put_on_because_it_is_in_the_trash_is_named() {
     assert_eq!(invalid(set(&b, &id, Field::Labels, json!(null), on)), words);
 }
 
+/// Two labels can have the same name, if one of them is in the trash. Nobody sees that one, so
+/// nobody means it.
+#[test]
+fn a_name_means_only_the_label_that_shows() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let off = |name: &str| set(&b, &id, Field::Labels, json!(null), remove(json!([name])));
+    let labels = || row(&b, &id).labels;
+    b.store.add_label(&owner_ctx(), &id, "Blue").unwrap();
+    let old = labels()[0];
+    trash(&b, TrashKind::Label, old);
+    // With that name there is nothing that anybody could take off.
+    let e = nothing_changes(&b, &owner_ctx(), |_| off("Blue"));
+    assert_eq!(e.to_string(), "This team has no label \"Blue\".");
+    b.store.add_label(&owner_ctx(), &id, "Blue").unwrap();
+    let new = labels()[0];
+    assert_ne!(new, old);
+
+    let before = all_there_is(&b);
+    let events = off("Blue").unwrap();
+    assert_eq!(labels(), [0; 0]);
+    b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    same(&before, &b, "back");
+    // The old one is still on it, whatever became of the new one.
+    off("Blue").unwrap();
+    trash(&b, TrashKind::Label, new);
+    put_back(&b, TrashKind::Label, old);
+    assert_eq!(labels(), [old]);
+}
+
 // ---- What somebody has begun since ----
 
 /// What is asked before something is taken back.

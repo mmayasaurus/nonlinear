@@ -498,8 +498,6 @@ impl World {
 
 /// How many different edits there are below.
 pub const EDITS: usize = 15;
-/// The one that takes a label off by its name. It can be in the trash.
-pub const TAKES_A_LABEL_OFF: usize = 10;
 
 /// An edit that the owner could make: of an issue, or of what issues go by. It finds what
 /// is there. Nothing if the issue is in the trash.
@@ -552,7 +550,7 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
             json!(level),
         ),
         9 => (issue, Field::Flagged, json!(flagged), json!(!flagged)),
-        TAKES_A_LABEL_OFF => (
+        10 => (
             issue,
             Field::Labels,
             json!(null),

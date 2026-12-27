@@ -13,9 +13,7 @@ use common::asked::{Asked, all, ask, asked, lines_after, undo};
 use common::edits::{
     add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
 };
-use common::{
-    LABELS, Step, TAKES_A_LABEL_OFF, World, create, new_issue, newest_event, parts, step,
-};
+use common::{LABELS, Step, World, create, new_issue, newest_event, parts, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     ChangedSince, CoreError, Edit, Field, HistoryLine, IssueRow, NewLabel, Part, Rows, TrashId,
@@ -530,18 +528,11 @@ fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
     Ok(undone.events)
 }
 
-/// What can be in the way of a call that is to be taken back or done again, and is meant.
-fn is_in_the_way(call: &Call, why: &str) -> bool {
-    // A label that was made on the way stays. It can have the name by now that another one had
-    // before, and then that one can't have it again.
-    let has_the_name = why.starts_with("The label \"") && why.ends_with("\" is there already.")
-        || why.starts_with("There is another label \"");
-    // Somebody took a label off by its name while it was in the trash. It can't be put on again
-    // before it is back itself.
-    let takes_one_off = |(_, what, _): &(usize, usize, usize)| *what == TAKES_A_LABEL_OFF;
-    let took_one_off =
-        matches!(call, Call::Asked(Asked::Edits(edits)) if edits.iter().any(takes_one_off));
-    has_the_name || took_one_off && why.ends_with("\" is in the trash. Put it back first.")
+/// A label that was made on the way stays. It can have the name by now that another one had
+/// before, and then that one can't have it again.
+fn has_the_name(why: &str) -> bool {
+    why.starts_with("The label \"") && why.ends_with("\" is there already.")
+        || why.starts_with("There is another label \"")
 }
 
 // ---- With something else in between ----
@@ -699,32 +690,32 @@ proptest! {
             if can.is_empty() {
                 prop_assert_eq!(another(&there, &values(b), false), [""; 0], "{:?}", lines);
             } else {
-                done.push(((call, which), which.get(&can).event, there, values(b)));
+                done.push((which, which.get(&can).event, there, values(b)));
             }
         }
         let b = &walk.world.b;
         let mut undone = Vec::new();
-        for ((call, which), event, there, _) in done.iter().rev() {
+        for (which, event, there, _) in done.iter().rev() {
             let events = match goes_back(&walk, *event) {
                 Ok(events) => events,
-                Err(why) if is_in_the_way(call, &why) => return Ok(()),
+                Err(why) if has_the_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
             undone.push(*which.get(&events));
         }
         let mut again = Vec::new();
-        for (((call, which), .., after), event) in done.iter().zip(undone.iter().rev()) {
+        for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
             let events = match goes_back(&walk, *event) {
                 Ok(events) => events,
-                Err(why) if is_in_the_way(call, &why) => return Ok(()),
+                Err(why) if has_the_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
             again.push(*which.get(&events));
         }
         // By the first line again, or by the newest one.
-        for (((_, which), first, there, _), newest) in done.iter().zip(&again).rev() {
+        for ((which, first, there, _), newest) in done.iter().zip(&again).rev() {
             let event = if which.index(2) == 0 { first } else { newest };
             goes_back(&walk, *event).unwrap();
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);

@@ -289,16 +289,19 @@ impl Labels {
     }
 
     /// Which of the labels that are on are meant. One that isn't on is as good as taken
-    /// off, but not one that nobody has heard of: that is a slip. A number can also be of
-    /// one that is in the trash or another team's by now, so that a change can still be taken
-    /// back.
+    /// off, but not one that nobody has heard of: that is a slip. A name is only ever of one
+    /// that shows. A number can also be of one that is in the trash or another team's by now,
+    /// so that a change can still be taken back.
     fn ones_meant(&self, label: &Value) -> Result<Vec<i64>, CoreError> {
         let Some(words) = label.as_str() else {
             let id = label.as_i64().filter(|id| *id <= self.newest);
             return Ok(vec![id.ok_or_else(|| no_such_number(label))?]);
         };
         let key = parse_label(words)?.key;
-        let on = self.worn.iter().filter(|worn| worn.key == key);
+        let on = self
+            .worn
+            .iter()
+            .filter(|worn| worn.shows && worn.key == key);
         let on: Vec<i64> = on.map(|worn| worn.id).collect();
         if on.is_empty() && !self.known.contains_key(&key) {
             return Err(CoreError::Invalid(format!(
