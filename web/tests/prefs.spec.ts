@@ -17,8 +17,12 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
 const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'LookInside', 'BarTest', 'BarPractice',
+  'History', 'HistoryAll', 'Trash', 'TrashNothing',
 ]
-const dialogs = ['TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed']
+const dialogs = [
+  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed',
+  'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'TrashEmpty',
+]
 
 for (const mode of ['light', 'dark'] as const) {
   test(`${mode}: every screen can be read, also in the smallest window`, async ({ page }) => {
@@ -31,7 +35,7 @@ for (const mode of ['light', 'dark'] as const) {
           await expectNoBarriers(page, dialogs.includes(show) ? '.dialog-frame' : undefined)
           // Nothing stands out at the right, where nobody would find it.
           const wide = await page.evaluate(() =>
-            [...document.querySelectorAll('main, .prefs-scroll, .dialog-body')].filter(
+            [...document.querySelectorAll('main, .prefs-scroll, .past-scroll, .thrown-scroll, .empty-scroll, .dialog-body')].filter(
               (one) => one.scrollWidth > one.clientWidth,
             ).length,
           )
@@ -124,4 +128,68 @@ test('all backups can be seen, and the button for that keeps the focus', async (
   await page.keyboard.press('Enter')
   await expect(hours.getByRole('listitem')).toHaveCount(3 + hidden)
   await expect(hours.getByRole('button', { name: 'Show fewer' })).toBeFocused()
+})
+
+test('the history has an Undo only for what can be taken back, and says why not for the rest', async ({ page }) => {
+  await open(page, 'History')
+  const lines = page.getByRole('listitem')
+  const line = (words: string) => lines.filter({ hasText: words })
+  await expect(line('agent-a claimed it').getByRole('button')).toHaveCount(0)
+  await expect(line('agent-a claimed it')).toContainText('Can’t be undone')
+  await expect(line('agent-a added a label')).toContainText('Taken back')
+  await expect(page.getByText('can’t be undone, because an agent went on from there.')).toBeVisible()
+  await expect(page.getByText('What is new can’t be undone. Put it in the trash instead.')).toBeVisible()
+
+  await line('You changed the priority').first().getByRole('button', { name: 'Undo: You changed the priority' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(line('You changed the priority').first()).toContainText('Taken back')
+})
+
+test('the history of everything names the issue of each line, and shows whose lines are asked for', async ({ page }) => {
+  await open(page, 'HistoryAll')
+  const lines = page.locator('.past-line')
+  await expect(lines).toHaveCount(12)
+  await expect(lines.getByRole('link', { name: /^TST-\d+ / })).toHaveCount(12)
+  await page.getByRole('radio', { name: 'You' }).click()
+  await expect(lines).toHaveCount(3)
+  await page.getByRole('radio', { name: 'Agents' }).click()
+  await expect(lines).toHaveCount(8)
+})
+
+test('what has changed since is shown beside the old value, and Esc keeps what is there', async ({ page }) => {
+  await open(page, 'HistoryChanged')
+  const ask = page.getByRole('alertdialog', { name: 'The priority has changed since then' })
+  await expect(ask.getByRole('button', { name: /^Keep Medium/ })).toBeVisible()
+  await expect(ask.getByRole('button', { name: /^Put back Urgent/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expect(page.getByText('It would be taken back anyway.')).toHaveCount(0)
+})
+
+test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {
+  await open(page, 'Trash')
+  await page.getByRole('button', { name: 'Empty the trash' }).click()
+  const ask = page.getByRole('dialog', { name: 'Remove these for good?' })
+  await expect(ask.getByRole('checkbox')).toHaveCount(6)
+  await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(ask).toContainText('This can’t be undone.')
+  const word = ask.getByRole('textbox', { name: 'Type remove to go on' })
+  await word.fill('remove')
+  await expect(ask.getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+
+  await ask.getByRole('checkbox', { name: /^TST-16/ }).press('Space')
+  await ask.getByRole('checkbox', { name: /^Maybe later/ }).press('Space')
+  const go = ask.getByRole('button', { name: 'Remove 2 things for good' })
+  await expect(go).toBeEnabled()
+  await word.fill('remov')
+  await expect(go).toBeDisabled()
+  await word.press('Enter')
+  await word.fill('remove')
+  await go.click()
+  await expect(page.getByText('These would go: issue TST-16, label 4', { exact: true })).toBeVisible()
+
+  // Opened again it starts anew.
+  await page.getByRole('button', { name: 'Empty the trash' }).click()
+  await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(word).toHaveValue('')
 })

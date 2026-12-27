@@ -6,7 +6,7 @@ import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { counted, listed } from './groups.ts'
+import { counted, listed } from '../said/said.ts'
 import './backups.css'
 
 /** What happened after a backup was made, so it isn't in it. */

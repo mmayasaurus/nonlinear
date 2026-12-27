@@ -4,11 +4,16 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
 import { CopyBar } from '../screens/backups/copy-bar.tsx'
 import { GoBack, type GoBackProps } from '../screens/backups/go-back.tsx'
+import { History } from '../screens/history/history.tsx'
+import type { PastLine } from '../screens/history/past.ts'
+import { UndoChanged, type ChangedSince } from '../screens/history/undo-changed.tsx'
 import { Preferences, type MacNotices } from '../screens/preferences/general.tsx'
 import type { PreferencesPages } from '../screens/preferences/head.tsx'
 import { PreferencesLook, type RowHeight } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
+import type { Holds, Trash as InTrash, TrashItem } from '../screens/trash/thrown.ts'
+import { Trash, TrashEmpty } from '../screens/trash/trash.tsx'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
@@ -46,6 +51,54 @@ const snapshots: Snapshot[] = [
 ].map((at) => ({ at, dir: `backups/${String(at)}`, bytes: 24_000_000 }))
 /** The one that is looked into. */
 const looked = now - 80 * MINUTE
+
+const past = (
+  minutesAgo: number, by: string, what: string, before: string | null, after: string | null, can_undo: boolean,
+  more: Partial<PastLine> = {},
+): PastLine => ({
+  event: 100_000 - minutesAgo, at: minusMinutes(minutesAgo), by, issue: 'TST-14', what, before, after, can_undo,
+  outside: false, ...more,
+})
+const wrote = 'Two agents can take the same issue at the same moment. Make it one step: the first agent gets the issue and the second is told who has it.'
+const history: PastLine[] = [
+  past(5, 'owner', 'issue.priority', 'High', 'Medium', true),
+  past(9, 'agent-a', 'issue.priority', 'Urgent', 'High', true),
+  past(14, 'agent-a', 'issue.description', wrote, `${wrote} The database decides who was first, so it also holds when the app closes halfway.`, true),
+  past(17, 'agent-a', 'proof.add', null, 'A claim is saved even if the app closes mid-way', false),
+  past(19, 'agent-a', 'issue.labels', null, 'Database', false, { undone: true }),
+  past(20, 'agent-a', 'claim.start', null, null, false),
+  past(24, 'system', 'issue.status', 'In progress', 'To do', false),
+  past(68, 'owner', 'issue.priority', 'High', 'Urgent', true),
+  past(110, 'agent-b', 'claim.end', null, 'It needs somebody who knows the database', false),
+  past(127, 'agent-b', 'claim.start', null, null, false),
+  past(24 * 60 + 5, 'agent-b', 'comment.add', null, 'The same as in the old tracker, see there.', false, { outside: true }),
+  past(24 * 60 + 20, 'owner', 'issue.create', null, null, false),
+]
+const everything = history.map((line, i) => (i % 3 === 1 ? { ...line, issue: 'TST-21' } : line))
+const issues: Record<string, { title: string; href: string }> = {
+  'TST-14': { title: 'Two agents can’t claim the same issue', href: '#TST-14' },
+  'TST-21': { title: 'Bring issues over from another tracker, with their comments and their files', href: '#TST-21' },
+}
+
+const holds: Holds = {
+  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0,
+}
+const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, more: Partial<TrashItem>): TrashItem => ({
+  kind, id, title, by: 'owner', at, holds, on: null, author: null, fact: null, project: null, outside: false, ...more,
+})
+const inTrash: InTrash = {
+  items: [
+    thrown('issue', 'TST-16', 'Try a second layout for the board', minusMinutes(78), { holds: { ...holds, files: 2, comments: 14 } }),
+    thrown('file', '3', 'old-claim-test.csv', minusMinutes(208), { on: 'TST-14', holds: { ...holds, versions: 3 } }),
+    thrown('comment', '9', 'Never mind, I found it.', now - DAY, { on: 'TST-21', author: 'agent-a', outside: true }),
+    thrown('label', '4', 'Maybe later', now - 4 * DAY, { holds: { ...holds, open_issues: 6 } }),
+    thrown('project', '2', 'Browser version', now - 7 * DAY, { holds: { ...holds, open_issues: 4 } }),
+    thrown('fact', '8', 'The build needs last year’s tools', now - 9 * DAY, { fact: 'learned', author: 'agent-b' }),
+  ],
+  in_backups_until: now + 365 * DAY,
+  other_copies: 0,
+  unfinished: false,
+}
 
 const screens: Record<string, () => ReactElement> = {
   Preferences: () => <General mac="allowed" />,
@@ -95,6 +148,36 @@ const screens: Record<string, () => ReactElement> = {
       state={{ failed: 'There is no room on the disk for another backup. Free up some space, then try again.' }}
     />
   ),
+  History: () => <Past />,
+  HistoryAll: () => <Past all />,
+  HistoryChanged: () => (
+    <Changed
+      since={[{
+        what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner',
+        at: minusMinutes(5), also: null,
+      }]}
+    />
+  ),
+  HistoryChangedText: () => (
+    <Changed
+      since={[{
+        what: 'TST-14', field: 'description', called: 'description', now: `${wrote} It has to hold after a crash.`,
+        back: wrote, by: 'agent-a', at: minusMinutes(5), also: null,
+      }]}
+    />
+  ),
+  HistoryChangedMany: () => (
+    <Changed
+      since={[
+        { what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner', at: now, also: null },
+        { what: 'TST-21', field: 'due_on', called: 'due date', now: null, back: '2026-12-31', by: 'agent-b', at: now, also: null },
+        { what: 'TST-23', field: null, called: 'claim', now: null, back: null, by: null, at: null, also: 'agent-a would lose the issue that it works on.' },
+      ]}
+    />
+  ),
+  Trash: () => <Bin />,
+  TrashNothing: () => <Bin nothing />,
+  TrashEmpty: () => <Bin emptying />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
@@ -174,6 +257,91 @@ function Kept(props: Partial<BackupsProps>) {
         {...props}
       />
     </Around>
+  )
+}
+
+const nobodysFace = (name: string) => (name === 'agent-a' ? 'sheep-white' : null)
+
+function Past({ all = false }: { all?: boolean }) {
+  const [lines, setLines] = useState(all ? everything : history)
+  return (
+    <Around>
+      <History
+        above={
+          all
+            ? [{ name: 'All issues', href: '#all' }]
+            : [{ name: 'Look and feel', href: '#project' }, { name: 'TST-14', href: '#TST-14' }]
+        }
+        lines={lines}
+        {...(all && { issueOf: (id: string) => issues[id] })}
+        ownerName="Sam"
+        faceOf={nobodysFace}
+        statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
+        onUndo={(line) => {
+          setLines(lines.map((one) => (one === line ? { ...one, can_undo: false, undone: true } : one)))
+          toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
+        }}
+        undoing={null}
+        hasMore={all}
+        onMore={say('Earlier ones would come.')}
+        off={off}
+      />
+    </Around>
+  )
+}
+
+function Changed({ since }: { since: ChangedSince[] }) {
+  return (
+    <Over page={<h1 className="around-title">History</h1>}>
+      {(isOpen, close) => (
+        <UndoChanged
+          isOpen={isOpen}
+          since={since}
+          ownerName="Sam"
+          faceOf={nobodysFace}
+          onKeep={close}
+          onPutBack={() => {
+            close()
+            say('It would be taken back anyway.')()
+          }}
+        />
+      )}
+    </Over>
+  )
+}
+
+function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptying?: boolean }) {
+  const [items, setItems] = useState(nothing ? [] : inTrash.items)
+  const [isOpen, setIsOpen] = useState(emptying)
+  return (
+    <>
+      <Around>
+        <Trash
+          trash={{ ...inTrash, items, unfinished: nothing }}
+          onPutBack={(item) => {
+            setItems(items.filter((one) => one !== item))
+          }}
+          puttingBack={null}
+          onEmpty={() => {
+            setIsOpen(true)
+          }}
+          off={off}
+        />
+      </Around>
+      <TrashEmpty
+        isOpen={isOpen}
+        trash={{ ...inTrash, items }}
+        onClose={() => {
+          setIsOpen(false)
+        }}
+        onRemove={(these) => {
+          setIsOpen(false)
+          toast({ text: `These would go: ${these.map(({ kind, id }) => `${kind} ${id}`).join(', ')}` })
+        }}
+        isRemoving={false}
+        off={off}
+      />
+    </>
   )
 }
 

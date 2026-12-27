@@ -6,7 +6,8 @@ import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { Snapshot } from '../../wire/Snapshot.ts'
 import { PreferencesColumn, PreferencesHead, type PreferencesPages } from '../preferences/head.tsx'
-import { counted, inGroups, listed, sizeInWords, type BackupGroup, type Often } from './groups.ts'
+import { counted, listed, sizeInWords } from '../said/said.ts'
+import { inGroups, type BackupGroup, type Often } from './groups.ts'
 import './backups.css'
 
 /** The folder that every backup is copied to as well. */
