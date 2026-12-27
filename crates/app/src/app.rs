@@ -93,6 +93,8 @@ pub struct Nonlinear {
     note: Note,
     /// For the labels of windows.
     count: AtomicU64,
+    /// How many clicks on notices there were.
+    clicks: AtomicU64,
     bar: OnceLock<Bar>,
     /// The labels of windows that leave the full screen and hide after that.
     about_to_hide: Mutex<BTreeSet<String>>,
@@ -222,10 +224,14 @@ fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Clone + Send + 'static 
         let app = app.clone();
         mac::later(move || {
             let (me, address) = (Nonlinear::of(&app), address.clone());
+            let click = me.clicks.fetch_add(1, Ordering::SeqCst) + 1;
             // The disk may take long.
             thread::spawn(move || {
                 let address = me.still_there(address.as_deref().unwrap_or(WAITING_ON_YOU));
-                me.go(&address);
+                // Of several clicks the last one counts, however long the disk took for each.
+                if me.clicks.load(Ordering::SeqCst) == click {
+                    me.go(&address);
+                }
             });
         });
     }
@@ -282,6 +288,7 @@ impl Nonlinear {
             has_had_data: AtomicBool::new(false),
             note: Note::in_the_settings(settings),
             count: AtomicU64::new(0),
+            clicks: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
         });

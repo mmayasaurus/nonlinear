@@ -3101,6 +3101,23 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     });
 }
 
+/// Each click asks the disk first, and one of an issue takes longer than the others or shorter.
+#[test]
+fn of_two_clicks_the_last_one_counts() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    let both = ["/issues/TST-1", "/waiting"];
+    for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(5) {
+        app.tell(&json!({ "click_notice": first }));
+        app.send(json!({ "click_notice": last }));
+        hears(&app, &page, &json!(["go", last]));
+        // Whatever comes too late would be there after that.
+        thread::sleep(Duration::from_millis(100));
+        hears(&app, &page, &json!(["go", last]));
+    }
+}
+
 /// The Mac starts the app for a click, and says so before the server runs.
 #[test]
 fn a_click_that_starts_the_app_opens_that_place_too() {
