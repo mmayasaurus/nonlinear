@@ -1,6 +1,6 @@
 //! One of each call that only the window makes.
 
-use nonlinear_wire::{AiProgram, Rows, SignInTo, TrashId, TrashKind, WindowOp};
+use nonlinear_wire::{AiProgram, HistoryBy, Rows, SignInTo, TrashId, TrashKind, WindowOp};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
@@ -14,6 +14,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             issue: None,
             before: None,
             limit: 10,
+            by: HistoryBy::Agents,
         },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {

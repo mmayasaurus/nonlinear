@@ -224,13 +224,14 @@ fn rows_and_what_they_come_with_look_like_this() {
         "priority": 1, "type": "bug", "area": null, "project": 2, "parent": "TST-7",
         "labels": [3, 5], "owners": ["owner", "agent-a"],
         "claim": { "crew": "agent-a", "kind": "work", "since": 1, "last_heard": 2,
-                   "running_quiet": false },
+                   "running_quiet": false, "ends_at": 3 },
         "flags": [ "stuck", "waiting_on_you", "needs_your_check", "needs_owner", "running_quiet",
                    { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
                    "flagged" ],
         "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
         "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
+        "created_by": "agent-a",
     });
     let read: IssueRow = from_value(row.clone()).unwrap();
     // In the order in which they are shown.
@@ -252,6 +253,7 @@ fn rows_and_what_they_come_with_look_like_this() {
     let line = json!({
         "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
         "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
+        "why_not": "This was taken back already, so nothing changed.",
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);

@@ -13,7 +13,7 @@ use nonlinear_wire::name_key;
 use rusqlite::types::FromSql;
 use rusqlite::{Connection, Params, Row, named_params};
 
-use crate::claims::{NEEDS_CHECK, quiet_before};
+use crate::claims::{NEEDS_CHECK, ON_SHIFT, awake_until, quiet_before};
 use crate::issues::{find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::prefs::all_prefs;
@@ -103,7 +103,7 @@ impl Store {
                 teams: teams(conn)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
-                crew: crew(conn)?,
+                crew: crew(conn, awake_until(conn, now, self.limits())?)?,
                 retired: retired(conn, now - MONTH)?,
                 prefs: all_prefs(conn)?,
                 copy,
@@ -114,6 +114,11 @@ impl Store {
 }
 
 // ---- Rows ----
+
+/// The number of the crew member who filed the issue `i`. Nothing if the owner did. An author
+/// is stored as a comment's is: `owner`, or `crew:` and the number.
+const FILER: &str =
+    "iif(i.created_by LIKE 'crew:%', CAST(substr(i.created_by, 6) AS INTEGER), NULL)";
 
 /// A row on its way, with what only its flags need.
 struct Made {
@@ -151,12 +156,14 @@ fn rows_where(
              (SELECT count(*) {child} AND NOT ({open_child})),
              (SELECT count(*) {child}),
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
-             (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL)
+             (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
+             coalesce(filer.name, i.created_by)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
+         LEFT JOIN crew filer ON filer.id = {FILER}
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
     ))?;
@@ -217,6 +224,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,
+        created_by: r.get(29)?,
         created_at: r.get(14)?,
         updated_at: r.get(15)?,
         finished_at: r.get(16)?,
@@ -316,7 +324,7 @@ fn blockers_of(conn: &Connection, these: &str) -> Result<Hangs<String>, CoreErro
 fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, ClaimView>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT claims.issue_id, crew.name, claims.kind, claims.started_at, claims.last_heard,
-             claims.last_moved < ?1
+             claims.last_moved < ?1, claims.expires_at
          FROM claims JOIN crew ON crew.id = claims.crew_id
          WHERE claims.ended_at IS NULL",
     )?;
@@ -328,6 +336,7 @@ fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, Claim
                 since: r.get(3)?,
                 last_heard: r.get(4)?,
                 running_quiet: r.get(5)?,
+                ends_at: r.get(6)?,
             };
             Ok((r.get(0)?, claim))
         })?
@@ -449,7 +458,8 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
     Ok(labels)
 }
 
-fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
+/// `now` is the time as far as it counts, see `awake_until`. Who is on shift goes by it.
+fn crew(conn: &Connection, now: Ms) -> Result<Vec<CrewView>, CoreError> {
     let teams = |in_the_trash: &str| -> Result<Hangs<String>, CoreError> {
         let sql = format!(
             "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
@@ -458,12 +468,14 @@ fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
         gather(conn, &sql, [])
     };
     let (mut shown, mut in_trash) = (teams("NULL")?, teams("NOT NULL")?);
-    let mut statement = conn.prepare(
-        "SELECT id, name, family, portrait, strengths, account_label FROM crew
-         WHERE trashed_at IS NULL ORDER BY name_key",
-    )?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT id, name, family, portrait, strengths, account_label,
+             EXISTS(SELECT 1 FROM sessions WHERE sessions.crew_id = crew.id AND {ON_SHIFT})
+         FROM crew
+         WHERE trashed_at IS NULL ORDER BY name_key"
+    ))?;
     let crew = statement
-        .query_map([], |r| {
+        .query_map(named_params! { ":now": now }, |r| {
             let id = r.get(0)?;
             Ok(CrewView {
                 id,
@@ -474,6 +486,7 @@ fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
                 account: r.get(5)?,
                 teams: shown.remove(&id).unwrap_or_default(),
                 teams_in_trash: in_trash.remove(&id).unwrap_or_default(),
+                on_shift: r.get(6)?,
             })
         })?
         .collect::<Result<_, _>>()?;

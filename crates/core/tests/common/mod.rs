@@ -119,7 +119,12 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
+            Part::Crew => {
+                // A session runs out by the clock, and no event tells that.
+                let mut crew = basics.crew.clone();
+                crew.iter_mut().for_each(|one| one.on_shift = false);
+                format!("{crew:?} {:?}", basics.retired)
+            }
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.

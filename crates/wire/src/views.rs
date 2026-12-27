@@ -93,6 +93,11 @@ pub struct ClaimView {
     pub last_heard: Ms,
     /// Its program may be running, but nothing else has moved for a long time.
     pub running_quiet: bool,
+    /// When the claim ends by itself, if no sign of its agent comes before. Each sign moves
+    /// it on: by 30 minutes for an agent that is heard from wherever it works, by 2 hours for
+    /// one that only its commands show. So `ends_at` less `last_heard` is how long it lasts
+    /// without a sign. Like `last_heard`, this changes without an event.
+    pub ends_at: Ms,
 }
 
 /// What Nonlinear makes of something that was said about a run.

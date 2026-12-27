@@ -184,6 +184,64 @@ fn every_kind_and_every_call_is_thought_of() {
     assert_eq!(invalid(undo(&b, unknown)), "This can't be taken back.");
 }
 
+/// The history shows the sentence beside a line, so nobody has to try it to read it.
+#[test]
+fn a_line_says_why_it_cant_be_taken_back_in_the_words_of_the_refusal() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let at = newest_event(&b);
+    // By every call, by a kind that can't go back, and by nobody's call.
+    for call in all_calls() {
+        b.store
+            .write(&owner_ctx(), &call, &(), |tx| {
+                tx.event("issue.title", None, json!({}), json!({}))
+            })
+            .unwrap();
+    }
+    b.store
+        .write(&owner_ctx(), "edit", &(), |tx| {
+            tx.event("claim.start", None, json!({}), json!({}))
+        })
+        .unwrap();
+    // What the housekeeping does by itself: somebody wasn't heard from for too long.
+    let (c, quiet) = (b.agent("agent-c", "one"), b.issue("Another"));
+    b.store.claim(&c.ctx(), &quiet, false, &[]).unwrap();
+    b.pass(31 * 60_000);
+    // One that only came along, and one that was taken back.
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    let event = set(&b, &id, Field::Priority, json!(0), json!(2)).unwrap()[0];
+    undo(&b, event).unwrap();
+
+    let lines = lines_after(&b, at);
+    let mut sentences = BTreeSet::new();
+    for line in &lines {
+        assert_eq!(line.can_undo, line.why_not.is_none(), "{line:?}");
+        let Some(why) = &line.why_not else {
+            continue;
+        };
+        assert_eq!(&invalid(undo(&b, line.event)), why, "{line:?}");
+        sentences.insert(why.clone());
+    }
+    for said in [
+        "This can't be taken back.",
+        "This can't be taken back, because it wasn't a change to anything of yours.",
+        "This was taken back already, so nothing changed.",
+        "This only came with another change. Take that one back, and this goes with it.",
+        "Something new can't be taken back. Put it in the trash instead.",
+    ] {
+        assert!(sentences.contains(said), "{said}: {sentences:?}");
+    }
+    assert!(lines.iter().any(|line| line.can_undo));
+    let by_itself: Vec<&HistoryLine> = lines.iter().filter(|line| line.step.is_none()).collect();
+    assert_ne!(by_itself, [&lines[0]; 0]);
+    for line in by_itself {
+        let own = "This can't be taken back, because it wasn't a change to anything of yours.";
+        assert_eq!(line.why_not.as_deref(), Some(own), "{line:?}");
+    }
+}
+
 fn event_by(b: &Bench, call: &str) -> i64 {
     b.store
         .write(&owner_ctx(), call, &(), |tx| {

@@ -53,6 +53,8 @@ pub struct IssueRow {
     pub order: f64,
     /// Somebody outside wrote it.
     pub outside: bool,
+    /// Who filed it: `owner`, or a crew member's name of today, as in `IssueView`.
+    pub created_by: String,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
@@ -288,6 +290,13 @@ pub struct CrewView {
     pub teams: Vec<String>,
     /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
     pub teams_in_trash: Vec<String>,
+    /// It could take an issue right now: a session of its own is open and was heard from
+    /// lately. Only then can the owner give it one. When a session starts or ends, or one
+    /// that started by itself gets or loses its last issue, that is told as a change to the
+    /// part `crew`. A session that isn't heard from any more runs out by the clock alone, as
+    /// `ClaimView::last_heard` goes on without an event. So ask again before somebody is
+    /// offered an issue.
+    pub on_shift: bool,
 }
 
 /// One event, as a person reads it.
@@ -317,4 +326,7 @@ pub struct HistoryLine {
     pub undone: bool,
     /// Some of what is in `before` or `after` may be from somebody outside.
     pub outside: bool,
+    /// Why it can't be taken back, in the sentence that taking it back is refused with.
+    /// `null` if it can.
+    pub why_not: Option<String>,
 }

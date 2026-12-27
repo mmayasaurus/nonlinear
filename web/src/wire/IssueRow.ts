@@ -66,4 +66,8 @@ order: number,
 /**
  * Somebody outside wrote it.
  */
-outside: boolean, created_at: number, updated_at: number, finished_at: number | null, };
+outside: boolean, 
+/**
+ * Who filed it: `owner`, or a crew member's name of today, as in `IssueView`.
+ */
+created_by: string, created_at: number, updated_at: number, finished_at: number | null, };

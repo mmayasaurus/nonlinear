@@ -321,6 +321,15 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
     Ok(conn.query_row(sql, [event], |r| r.get(0)).optional()?)
 }
 
+/// Why an event can't be taken back, going by what is known of its step. Nothing if it can.
+/// An event without a step is one that nobody asked for.
+pub(crate) fn why_not(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
+    match verdict {
+        Some(verdict) => verdict.why_not(event),
+        None => Some(OWN),
+    }
+}
+
 /// What can be done about an event, or why nothing can.
 pub(crate) fn verdict_on(
     conn: &Connection,
@@ -329,13 +338,10 @@ pub(crate) fn verdict_on(
     let step = step_of(conn, event)?.ok_or_else(|| {
         CoreError::NotFound(format!("There is no line number {event} in the history."))
     })?;
-    let Some(step) = step else {
-        return Ok(Err(OWN));
-    };
-    let verdict = Verdict::of(conn, step)?;
-    Ok(match verdict.why_not(event) {
-        Some(why) => Err(why),
-        None => Ok(verdict),
+    let verdict = step.map(|step| Verdict::of(conn, step)).transpose()?;
+    Ok(match (why_not(verdict.as_ref(), event), verdict) {
+        (None, Some(verdict)) => Ok(verdict),
+        (why, _) => Err(why.unwrap_or(OWN)),
     })
 }
 

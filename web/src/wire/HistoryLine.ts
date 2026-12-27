@@ -42,4 +42,9 @@ undone: boolean,
 /**
  * Some of what is in `before` or `after` may be from somebody outside.
  */
-outside: boolean, };
+outside: boolean, 
+/**
+ * Why it can't be taken back, in the sentence that taking it back is refused with.
+ * `null` if it can.
+ */
+why_not: string | null, };

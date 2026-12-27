@@ -5,6 +5,7 @@ mod asked;
 mod call;
 mod edit;
 mod quote;
+mod reads;
 mod rows;
 mod server_file;
 mod text;
@@ -25,6 +26,7 @@ pub use call::{
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
+pub use reads::HistoryBy;
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
     Rows, RowsPage, StatusView, TeamView,

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::reads::HistoryBy;
 use crate::{Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
@@ -23,11 +24,14 @@ pub enum WindowOp {
     /// Answers `Basics`.
     Basics,
     /// Answers a list of `HistoryLine`, the newest first: of one issue, or of everything.
-    /// `before` is the number of an event. 1,000 at most.
+    /// `before` is the number of an event. 1,000 at most. `by` says whose lines are wanted,
+    /// and `limit` counts those only. Without it they are everybody's.
     History {
         issue: Option<String>,
         before: Option<i64>,
         limit: u32,
+        #[serde(default)]
+        by: HistoryBy,
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },

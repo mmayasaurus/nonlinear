@@ -101,7 +101,8 @@ enum Others {
     /// somebody works on, where it may stand among the ones with the same files. And its
     /// parent, because a move that is taken back can finish it or open it.
     Naming,
-    /// Those with the name of a crew member in them, by the crew member's number.
+    /// Those with the name of a crew member in them, by the crew member's number: what they
+    /// have, own or filed.
     Named,
     /// Those of a team that wait to be checked, by the team's number.
     ToCheck,
@@ -206,6 +207,16 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
+/// What an event of this kind changes besides, for what the screens read beside the rows.
+/// It stands apart from the list above, which several branches change at the same time.
+fn also_changed_by(kind: &str) -> &'static [Part] {
+    match kind {
+        // Whoever came on shift by itself counts as being there only while it has something.
+        "claim.end" | "claim.start" => &[Part::Crew],
+        _ => &[],
+    }
+}
+
 /// Each kind of event since one, with its issue and the numbers that `Others` go by. Last
 /// the ID that an issue had until it went to another team.
 const SINCE: &str = "
@@ -231,7 +242,8 @@ impl Store {
     /// may look different now, so sometimes one that doesn't.
     ///
     /// What changes by the clock alone isn't in here: when an agent was last heard
-    /// from, that its program only runs, and that an issue was finished long ago.
+    /// from, when its claim would end, that its program only runs, that the session of
+    /// somebody on shift ran out, and that an issue was finished long ago.
     pub fn changes_since(&self, at: i64) -> Result<Changes, CoreError> {
         self.read(|conn| {
             let newest = newest_event(conn)?;
@@ -259,6 +271,7 @@ impl Store {
                     Some(known) => known,
                 };
                 parts.extend(changed);
+                parts.extend(also_changed_by(&kind));
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
                 by.extend(row.get::<_, Option<i64>>(2)?);
@@ -329,7 +342,10 @@ impl Others {
                  CROSS JOIN claims ON claims.session_id = sessions.id AND claims.ended_at IS NULL
                  UNION
                  SELECT issue_id FROM issue_owners
-                 WHERE crew_id IN (SELECT value FROM json_each(?1))"
+                 WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT id FROM issues
+                 WHERE created_by IN (SELECT 'crew:' || value FROM json_each(?1))"
             }
             Others::AtWork => {
                 "SELECT issue_id FROM claims

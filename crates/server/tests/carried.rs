@@ -17,10 +17,10 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    HistoryBy, HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
+    Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1360,9 +1360,31 @@ async fn what_the_window_shows() {
             issue,
             before,
             limit,
+            by: HistoryBy::Everyone,
         };
         ask(&s, &window, Op::Window(history)).await
     };
+    // Whose lines are wanted goes along, and so does why a line can't be taken back.
+    let by = async |by: HistoryBy| -> Vec<HistoryLine> {
+        let history = WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 100,
+            by,
+        };
+        ask(&s, &window, Op::Window(history)).await
+    };
+    assert_eq!(by(HistoryBy::Agents).await, []);
+    let mine = by(HistoryBy::Owner).await;
+    assert!(!mine.is_empty() && mine.iter().all(|line| line.by == "owner"));
+    let new = mine
+        .iter()
+        .find(|line| line.what == "issue.create")
+        .unwrap();
+    assert_eq!(
+        new.why_not.as_deref(),
+        Some("Something new can't be taken back. Put it in the trash instead.")
+    );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
     assert_eq!(history(None, None, 2).await, all[..2]);

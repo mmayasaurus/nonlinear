@@ -71,9 +71,10 @@ pub(crate) async fn answer(
             issue,
             before,
             limit,
+            by,
         } => {
             at_the_store(app, move |app| {
-                value(app.store.history(issue.as_deref(), before, limit))
+                value(app.store.history_by(issue.as_deref(), before, limit, by))
             })
             .await
         }

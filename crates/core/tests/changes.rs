@@ -292,9 +292,12 @@ fn changes_name_each_issue_once() {
         only(&[&one, &two])
     );
     // A claim that ends by itself.
+    // Whoever came on shift by itself is there only while it has something, so the crew is
+    // named with it.
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew]);
     let claimed = after(&b, || claim(&b, &a, &one));
-    assert_eq!(claimed, only(&[&one]));
-    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), only(&[&one]));
+    assert_eq!(claimed, with_the_crew(&[&one]));
+    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
 
     // The row of a parent counts its children, and which of them are finished.
     let mut below = new_issue("Below the first");
@@ -314,13 +317,13 @@ fn changes_name_each_issue_once() {
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
-    assert_eq!(after(&b, || claim(&b, &a, &mine)), only(&[&mine]));
+    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_the_crew(&[&mine]));
     assert_eq!(
         after(&b, || claim(&b, &z, &theirs)),
-        only(&[&mine, &theirs])
+        with_the_crew(&[&mine, &theirs])
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
-    assert_eq!(let_go, only(&[&mine, &theirs]));
+    assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
     assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
@@ -1546,6 +1549,7 @@ fn held(rows: Vec<IssueRow>) -> Held {
     let still = rows.into_iter().map(|mut row| {
         if let Some(claim) = &mut row.claim {
             claim.last_heard = 0;
+            claim.ends_at = 0;
         }
         (row.id.clone(), row)
     });
