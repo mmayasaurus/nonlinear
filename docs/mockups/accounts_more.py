@@ -176,7 +176,8 @@ def plans(p, small=False, late=False):
     return swap(html, old, l("This week, all models", LATE, tues, warn=True) + l("This week, Opus", 74, tues) + l("5 hours", 58, "today at 4:10 PM") + offer)
 def UsageFull():
     p = Page()
-    return usage.screen(p, "plans", plans(p, late=True) + usage.spent(p, False, accounts=""), False, "Usage and stats: a Claude account is nearly used up")
+    html = usage.screen(p, "plans", plans(p, late=True) + usage.spent(p, False, accounts=""), False, "Usage and stats: a Claude account is nearly used up")
+    return swap(html, "</main>", "</main>" + thumb(72, 740))
 def AccountMove():
     """Behind "Look at it…"."""
     p = Page()
