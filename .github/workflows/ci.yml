@@ -131,6 +131,29 @@ jobs:
         with:
           command: check licenses
 
+  holes:
+    # Known holes in packages, and packages from elsewhere. Apart from everything else, because
+    # one can become known on any day, whatever is being worked on. deny.toml and
+    # web/known-holes.json say how one is let through until it is mended. It needs no key: the
+    # lists are public.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories sources
+      # Goes by the lock file, so nothing has to be installed.
+      - if: ${{ !cancelled() }}
+        run: npm run holes
+        working-directory: web
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 15

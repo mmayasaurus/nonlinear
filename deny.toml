@@ -1,7 +1,24 @@
-# License check, run by cargo-deny in CI. Anything not listed here fails.
+# What cargo-deny checks in CI: the licenses, known holes, and where packages come from.
 
 [graph]
 all-features = true
+
+# Known holes, by the list of https://rustsec.org. Take a version without the hole. If there is
+# none yet and it can't hurt us, let it through here by its number, with the reason and the day
+# after which it counts again:
+#
+#   { id = "RUSTSEC-2027-0001", reason = "We never open such a file.", expiry = "2027-02-28" },
+#
+# For the packages of the window that list is web/known-holes.json.
+[advisories]
+ignore = []
+
+# Only from crates.io. By itself cargo-deny would only warn.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+# Any license that isn't listed here fails.
 
 [licenses]
 include-dev = true

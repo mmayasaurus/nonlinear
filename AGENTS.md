@@ -188,6 +188,11 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
+- A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
+  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
+  none yet and it can't hurt us, let it through by its number, with the reason and a day after
+  which it counts again: in `web/known-holes.json` as
+  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
