@@ -8,6 +8,7 @@ The approved look, and the scripts that draw it.
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
+- `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
@@ -109,6 +110,9 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | The first start, four steps | `StartYou`, `StartTeam`, `StartBackup`, `StartAgent`, `StartBackupDark`, `StartBackupSmall` |
 | The team switcher | `TeamSwitch`, `TeamSwitchSmall` |
 | AI accounts; while signing in; adding one | `Accounts`, `AccountsAsking`, `AccountAdd`, `AccountsDark`, `AccountsSmall` |
+| The menu of an account; renaming it; removing it, and where its agents go; small: while somebody is still at work on it | `AccountMenu`, `AccountRename`, `AccountRemove`, `AccountRemoveSmall` |
+| Which account an agent gets, with how much of each is used; moving several agents to another one | `AgentAccount`, `CrewMove`, `CrewMoveSmall` |
+| What happens when a Claude account is nearly used up: Nonlinear suggests who could move, as it is at first; they move by themselves | `AccountsSuggest`, `AccountsAuto`, `AccountsAutoDark`, `AccountsAutoSmall` |
 | Hooks, and adding them | `Hooks`, `HooksAdd`, `HooksSmall`, `HooksAddSmall` |
 | Adding an agent; how it signs on, also on an account with a folder of its own; its account has a paid key; small: the name is taken | `AgentAdd`, `AgentSignOn`, `AgentSignOnRun`, `AgentAddPaid`, `AgentAddDark`, `AgentAddSmall` |
 | Retiring an agent, and bringing it back | `AgentMenu`, `AgentRetire`, `AgentRetired`, `AgentRetireSmall` |
@@ -117,6 +121,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | GitHub: linked, choosing, not signed in, its program missing | `TeamGitHub`, `GitHubAdd`, `GitHubSignIn`, `GitHubMissing` |
 | **Usage and stats** | |
 | AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| A Claude account is nearly used up, and who could move; the question before they do; what a move by itself leaves in the Inbox; tokens by account | `UsageFull`, `AccountMove`, `AccountMoved`, `UsageAccounts`, `UsageFullDark` |
 | Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
 | **The rest** | |
 | Preferences | `Preferences`, `PreferencesLook`, `PreferencesLookDark`, `PreferencesSmall` |

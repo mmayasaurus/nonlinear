@@ -63,8 +63,9 @@ def boardbody(p, small=False, opened=False, skip=()):
 def boardmain(p, small=False, menu=("", ""), opened=False):
     return sidebar(p, "board", small) + main(projhead(p, "issues", small) + viewbar(p, "board", menu) + boardbody(p, small, opened))
 
-def page(title, p, body, small=False):
-    return wrap(title, body, p, *((SW, SH) if small else (W, 900)), WINDOW)
+def page(title, p, body, small=False, **more):
+    """`more`: whatever else `wrap` takes."""
+    return wrap(title, body, p, *((SW, SH) if small else (W, 900)), WINDOW, **more)
 
 def FlagsBoard(small=False):
     p = Page()

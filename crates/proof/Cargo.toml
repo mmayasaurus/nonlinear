@@ -7,3 +7,33 @@ license.workspace = true
 
 [lints]
 workspace = true
+
+# The finished programs. Cargo tells a test only where the programs of its own package are, and
+# builds only those for it. So they are built here once more, from the same files, and a test never
+# starts one that is older than the code. They need names of their own, or the two would lie in one
+# place.
+[[bin]]
+name = "proof-non"
+path = "../non/src/main.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "proof-server"
+path = "../server/src/main.rs"
+test = false
+doc = false
+
+[dependencies]
+non = { path = "../non" }
+nonlinear-server = { path = "../server" }
+
+[dev-dependencies]
+nonlinear-wire = { path = "../wire" }
+rand = { workspace = true }
+rusqlite = { workspace = true }
+rustix = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
