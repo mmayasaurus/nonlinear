@@ -23,6 +23,7 @@ use crate::backup_keep::{OF_THE_MAC, PARTIAL, holds_only, take_away_copy};
 use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
 use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::before_start::{COPIES, is_unfinished, unfinished_folder};
+use crate::brief::shown_safely;
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
 use crate::{CoreError, Store};
@@ -94,6 +95,99 @@ impl fmt::Display for Doubt {
             ),
             Doubt::CantLook => f.write_str("a folder couldn't be looked into"),
             Doubt::Moved => f.write_str("a folder isn't the one that it was"),
+        }
+    }
+}
+
+/// Where something is that stands in the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Among {
+    /// In the backup folder that is looked at.
+    Backups,
+    /// Among the copies from before a start.
+    Copies,
+    /// In the data folder itself.
+    Data,
+}
+
+/// A doubt, with what the owner needs to do something about it: the name of the thing, as
+/// it is called in its folder, and where that is. Never a path. The name can be the owner's
+/// own words, so it is for the owner and not for the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InTheWay {
+    pub doubt: Doubt,
+    pub name: Option<String>,
+    pub among: Among,
+}
+
+impl From<Doubt> for InTheWay {
+    fn from(doubt: Doubt) -> InTheWay {
+        InTheWay {
+            doubt,
+            name: None,
+            among: Among::Backups,
+        }
+    }
+}
+
+impl InTheWay {
+    pub(crate) fn named(doubt: Doubt, name: &std::ffi::OsStr, among: Among) -> InTheWay {
+        let name = Some(shown_safely(&name.to_string_lossy()));
+        InTheWay { doubt, name, among }
+    }
+
+    /// Why files may stay longer than the trash says, and what to do about it. It goes after
+    /// "Files may stay longer:".
+    pub(crate) fn for_the_owner(&self, folder: BackupFolder) -> String {
+        const TRIES_AGAIN: &str = "Nonlinear tries again with the next backup.";
+        const TAKE_OUT: &str = "Take it out if you don't need it, and they go.";
+        let place = match (self.among, folder) {
+            (Among::Backups, BackupFolder::First) => "the backup folder",
+            (Among::Backups, BackupFolder::Second) => "the second backup folder",
+            (Among::Copies, _) => "the folder before-start of the data folder",
+            (Among::Data, _) => "the data folder",
+        };
+        let Some(name) = &self.name else {
+            return match self.doubt {
+                Doubt::Moved => "a folder isn't the one that it was when Nonlinear started. \
+                                 Start Nonlinear again, and they go."
+                    .into(),
+                Doubt::CantRead(CopyOf::TheDatabase) => {
+                    format!("the database couldn't be read for it. {TRIES_AGAIN}")
+                }
+                _ => format!("{}. {TRIES_AGAIN}", self.doubt),
+            };
+        };
+        match self.doubt {
+            Doubt::NotABackup => format!(
+                "there is something in {place} that Nonlinear didn't put there: {name}. Take it \
+                 out, and they go."
+            ),
+            Doubt::BeingMade => format!(
+                "a backup in {place} was left unfinished, or is being made: {name}. If no backup \
+                 is running, take it out, and they go."
+            ),
+            Doubt::CantLook | Doubt::Moved => format!(
+                "Nonlinear can't look into something in {place}: {name}. Check that you're \
+                 allowed to open it, or take it out, and they go."
+            ),
+            Doubt::CantRead(CopyOf::Backup) => format!(
+                "a backup in {place} can't be read: {name}. {TAKE_OUT} Else they stay until that \
+                 backup goes by itself."
+            ),
+            Doubt::CantRead(CopyOf::BeforeAStart) => format!(
+                "a copy of the database from before a start can't be read: the folder {name} in \
+                 {place}. {TAKE_OUT}"
+            ),
+            Doubt::CantRead(copy) => format!("{copy} can't be read: {name} in {place}. {TAKE_OUT}"),
+            Doubt::Newer(copy) => format!(
+                "{copy} is from a newer version of Nonlinear: {name} in {place}. Update \
+                 Nonlinear, and they go."
+            ),
+            Doubt::OnlyByName(_) => format!(
+                "{name} in {place} is on this Mac only by its name, and what is in it is \
+                 somewhere else, as in iCloud Drive. Let the Mac download it, and they go."
+            ),
         }
     }
 }
@@ -341,36 +435,37 @@ impl Reader<'_> {
 /// The database of every backup in a backup folder. Everything in the folder has to be
 /// something that is known: one thing that isn't is a doubt, because it may be a backup that
 /// somebody kept under another name, or one that is on its way there.
-pub(crate) fn backups_in(top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, Doubt> {
+pub(crate) fn backups_in(top: &Path, meddle: &Meddle) -> Result<Vec<PathBuf>, InTheWay> {
     let mut found = Vec::new();
     for entry in fs::read_dir(top).map_err(|_| Doubt::CantLook)? {
         let entry = entry.map_err(|_| Doubt::CantLook)?;
         let name = entry.file_name();
         let path = entry.path();
+        let is = |doubt| InTheWay::named(doubt, &name, Among::Backups);
         // Says what the entry itself is, so a link is never taken for what it leads to.
-        let kind = entry.file_type().map_err(|_| Doubt::CantLook)?;
+        let kind = entry.file_type().map_err(|_| is(Doubt::CantLook))?;
         if kind.is_file() && is_the_macs(&name.to_string_lossy()) {
             continue;
         }
         if !kind.is_dir() {
-            return Err(Doubt::NotABackup);
+            return Err(is(Doubt::NotABackup));
         }
         if name == "files" || name == ASIDE {
             continue;
         }
         if name.to_string_lossy().ends_with(PARTIAL) {
-            return Err(Doubt::BeingMade);
+            return Err(is(Doubt::BeingMade));
         }
-        let folder = fs::symlink_metadata(&path).map_err(|_| Doubt::CantLook)?;
+        let folder = fs::symlink_metadata(&path).map_err(|_| is(Doubt::CantLook))?;
         if meddle.is_only_by_name(&path, &folder) {
-            return Err(Doubt::OnlyByName(CopyOf::Backup));
+            return Err(is(Doubt::OnlyByName(CopyOf::Backup)));
         }
         // What a crash left of a backup that was let go.
-        if holds_only(&path, &[]).map_err(|_| Doubt::CantLook)? {
+        if holds_only(&path, &[]).map_err(|_| is(Doubt::CantLook))? {
             continue;
         }
-        if !holds_only(&path, &[DATABASE]).map_err(|_| Doubt::CantLook)? {
-            return Err(Doubt::NotABackup);
+        if !holds_only(&path, &[DATABASE]).map_err(|_| is(Doubt::CantLook))? {
+            return Err(is(Doubt::NotABackup));
         }
         found.push(path.join(DATABASE));
     }
@@ -385,15 +480,16 @@ fn is_the_macs(name: &str) -> bool {
 
 /// The database of every copy from before a start in a data folder. One that is being taken
 /// away has no database any more.
-fn before_a_start(dir: &Path) -> Result<Vec<PathBuf>, Doubt> {
+fn before_a_start(dir: &Path) -> Result<Vec<PathBuf>, InTheWay> {
     let copies = dir.join(COPIES);
     let entries = match fs::read_dir(&copies) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(_) => return Err(Doubt::CantLook),
+        Err(_) => return Err(Doubt::CantLook.into()),
     };
     if !fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
-        return Err(Doubt::NotABackup);
+        let name = std::ffi::OsStr::new(COPIES);
+        return Err(InTheWay::named(Doubt::NotABackup, name, Among::Data));
     }
     let mut found = Vec::new();
     for entry in entries {
@@ -404,7 +500,8 @@ fn before_a_start(dir: &Path) -> Result<Vec<PathBuf>, Doubt> {
             continue;
         }
         if !kind.is_dir() {
-            return Err(Doubt::NotABackup);
+            let name = entry.file_name();
+            return Err(InTheWay::named(Doubt::NotABackup, &name, Among::Copies));
         }
         // What a start or a look left unfinished there, or is just writing: `through_a_copy`
         // makes such a folder, and another look can meet it half made. It is never a copy,
@@ -416,7 +513,7 @@ fn before_a_start(dir: &Path) -> Result<Vec<PathBuf>, Doubt> {
         match fs::symlink_metadata(&db) {
             Ok(_) => found.push(db),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err(Doubt::CantLook),
+            Err(_) => return Err(Doubt::CantLook.into()),
         }
     }
     Ok(found)
@@ -447,7 +544,7 @@ impl Store {
         top: &Path,
         known: &Known,
         meddle: &Meddle,
-    ) -> Result<BTreeSet<Hash>, Doubt> {
+    ) -> Result<BTreeSet<Hash>, InTheWay> {
         let dir = self.dir();
         let reader = Reader {
             known,
@@ -464,7 +561,17 @@ impl Store {
         ];
         for (copies, copy) in kinds {
             for db in copies {
-                needed.extend(reader.needs(&db, copy)?.iter());
+                let needs = reader.needs(&db, copy).map_err(|doubt| {
+                    // A backup and a copy from before a start are called as their folders.
+                    let (name, among) = match copy {
+                        CopyOf::BeforeAnUpgrade => (db.file_name(), Among::Data),
+                        CopyOf::BeforeAStart => (parent_name(&db), Among::Copies),
+                        _ => (parent_name(&db), Among::Backups),
+                    };
+                    let name = name.unwrap_or_default();
+                    InTheWay::named(doubt, name, among)
+                })?;
+                needed.extend(needs.iter());
                 there.insert(db);
             }
         }
@@ -481,6 +588,10 @@ impl Store {
         let named = self.read(|conn| Ok::<_, CoreError>(named_in(conn)?));
         named.map_err(|_| doubt)?.ok_or(doubt)
     }
+}
+
+fn parent_name(db: &Path) -> Option<&std::ffi::OsStr> {
+    db.parent().and_then(Path::file_name)
 }
 
 impl Known {

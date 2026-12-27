@@ -1543,7 +1543,7 @@ fn what_is_said_of_it_names_no_folder_and_no_file() {
     assert_eq!(
         said,
         "files of the backups on this Mac: nothing was let go, because there is something in \
-         the backup folder that Nonlinear didn't put there"
+         the backup folder that Nonlinear didn't put there. The list of the trash says what to do"
     );
     let folder = b.dir.path().to_string_lossy().into_owned();
     for doubt in [
@@ -1561,6 +1561,91 @@ fn what_is_said_of_it_names_no_folder_and_no_file() {
         let said = doubt.to_string();
         assert!(!said.contains(&folder) && !said.contains(&sha) && !said.contains('/'));
         assert!(!said.is_empty());
+    }
+}
+
+/// The trash names a day until which the backups have what is removed for good. While
+/// something stands in the way of the look, files stay past that day. Then the trash says so,
+/// with the name of the thing and what to do about it, and never with a path.
+#[test]
+fn the_trash_says_when_files_may_stay_longer_and_what_to_do() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
+    let (sha, first) = only_the_first_backup_needs(&b, b"stays while something is in the way");
+    assert_eq!(may_stay(&b), Vec::<String>::new());
+    let note = backups(&b).join("notes of mine.txt");
+    fs::write(&note, b"the owner's").unwrap();
+    let unfinished = second.join("2020-01-01T00-00-00Z.partial");
+    fs::create_dir(&unfinished).unwrap();
+    fs::write(unfinished.join("somebody's"), b"so it isn't cleared").unwrap();
+
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(doubt(&all, BackupFolder::First), Some(Doubt::NotABackup));
+    assert_eq!(
+        may_stay(&b),
+        [
+            "there is something in the backup folder that Nonlinear didn't put there: notes of \
+             mine.txt. Take it out, and they go.",
+            "a backup in the second backup folder was left unfinished, or is being made: \
+             2020-01-01T00-00-00Z.partial. If no backup is running, take it out, and they go.",
+        ]
+    );
+    let folder = b.dir.path().to_string_lossy().into_owned();
+    for said in may_stay(&b) {
+        assert!(!said.contains(&folder) && !said.contains('/'), "{said}");
+    }
+    // The log has it once, and without the name: that can be the owner's words.
+    let first_time = went(&all, BackupFolder::First);
+    assert!(first_time.says_something());
+    assert!(!first_time.to_string().contains("notes"), "{first_time}");
+    b.clock.advance(HOUR);
+    let again = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!(again.nothing_because, Some(Doubt::NotABackup));
+    assert!(!again.says_something(), "the same line each hour");
+    assert_eq!(may_stay(&b).len(), 2);
+
+    // With both out of the way it is over.
+    fs::remove_file(&note).unwrap();
+    fs::remove_file(unfinished.join("somebody's")).unwrap();
+    fs::remove_dir(&unfinished).unwrap();
+    b.clock.advance(HOUR);
+    let all = back_up_and_look(&b);
+    assert!(went(&all, BackupFolder::First).says_something());
+    assert_eq!(may_stay(&b), Vec::<String>::new());
+    assert_eq!(place(&backups(&b), &sha), "aside");
+}
+
+/// Each thing that can stand in the way has a sentence that says what to do.
+#[test]
+fn each_copy_that_stands_in_the_way_is_named_with_what_to_do() {
+    let cases: [(&str, &str, &str); 3] = [
+        (
+            "backups/2020-01-01T00-00-00Z/nonlinear.db",
+            "",
+            "a backup in the backup folder can't be read: 2020-01-01T00-00-00Z. Take it out if \
+             you don't need it, and they go. Else they stay until that backup goes by itself.",
+        ),
+        (
+            "before-upgrade-1.db",
+            "",
+            "a copy of the database from before an upgrade can't be read: before-upgrade-1.db \
+             in the data folder. Take it out if you don't need it, and they go.",
+        ),
+        (
+            "before-start/4/nonlinear.db",
+            "",
+            "a copy of the database from before a start can't be read: the folder 4 in the \
+             folder before-start of the data folder. Take it out if you don't need it, and \
+             they go.",
+        ),
+    ];
+    for (file, _, says) in cases {
+        let b = Bench::new();
+        let (_, first) = only_the_first_backup_needs(&b, b"something is in the way");
+        let _stays = garbage(b.dir.path().join(file));
+        the_first_backup_goes(&b, &first);
+        assert_eq!(b.store.trashed().unwrap().files_may_stay_longer, [says]);
     }
 }
 

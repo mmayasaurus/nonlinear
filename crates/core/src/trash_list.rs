@@ -51,6 +51,7 @@ impl Store {
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
+                files_may_stay_longer: self.files_may_stay_longer(),
             })
         })
     }

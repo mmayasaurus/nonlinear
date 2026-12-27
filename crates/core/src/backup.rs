@@ -50,6 +50,8 @@ pub(crate) struct Running {
     known: Known,
     /// What came of the looks at the files of the backups, until somebody asks.
     let_go: Mutex<Vec<LetGo>>,
+    /// What came of the last look at each backup folder, for the list of the trash.
+    last_look: Mutex<BTreeMap<BackupFolder, LetGo>>,
 }
 
 impl Running {
@@ -136,6 +138,16 @@ impl Store {
         std::mem::take(&mut *lock(&self.running.let_go))
     }
 
+    /// Why files may stay in the backups longer than the day that the trash names, by the
+    /// last look at each backup folder since this start: what stands in the way, by its name
+    /// in its folder, and what to do about it. Empty if nothing does, or if no backup has
+    /// looked yet.
+    pub fn files_may_stay_longer(&self) -> Vec<String> {
+        let last = lock(&self.running.last_look);
+        let said = last.values().filter_map(|went| went.for_the_owner.clone());
+        said.collect()
+    }
+
     /// `back_up`, for tests that need to meddle with what it lets go.
     #[cfg(feature = "testing")]
     pub fn back_up_meddled(&self, meddle: &Meddle) -> Result<Snapshot, CoreError> {
@@ -202,7 +214,11 @@ impl Store {
 
     /// Keeps what came of a look at the files until somebody asks. If nobody ever does, only
     /// the newest ones stay.
-    fn note_let_go(&self, went: LetGo) {
+    fn note_let_go(&self, mut went: LetGo) {
+        let mut last = lock(&self.running.last_look);
+        went.after(last.get(&went.folder));
+        last.insert(went.folder, went.clone());
+        drop(last);
         let mut all = lock(&self.running.let_go);
         if all.len() >= KEPT_TO_TELL {
             all.remove(0);

@@ -27,7 +27,7 @@ use rustix::fs::{CWD, OFlags, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
 
-use crate::backup_needs::{CopyOf, Doubt, Hash, Known, hash_named};
+use crate::backup_needs::{Among, CopyOf, Doubt, Hash, InTheWay, Known, hash_named};
 use crate::files::{kept_at, make_folder};
 use crate::store::sync_folder;
 use crate::{Ms, Store};
@@ -71,6 +71,11 @@ pub struct LetGo {
     pub failed: usize,
     /// Why nothing more was done, if something stood in the way.
     pub nothing_because: Option<Doubt>,
+    /// The same for the owner, with the name of the thing and what to do about it. The name
+    /// can be the owner's own words, so this isn't for the log.
+    pub for_the_owner: Option<String>,
+    /// The look before this one stopped for the same reason, and nothing has moved since.
+    pub again: bool,
 }
 
 impl LetGo {
@@ -84,13 +89,30 @@ impl LetGo {
             left_alone: 0,
             failed: 0,
             nothing_because: None,
+            for_the_owner: None,
+            again: false,
         }
     }
 
-    /// Whether there is anything to say about it.
+    fn stopped_by(&mut self, why: InTheWay) {
+        self.for_the_owner = Some(why.for_the_owner(self.folder));
+        self.nothing_because = Some(why.doubt);
+    }
+
+    /// Whether there is anything to say about it in the log. The same reason isn't said
+    /// again each hour: the list of the trash has it for as long as it lasts.
     pub fn says_something(&self) -> bool {
-        let moved = self.set_aside + self.brought_back + self.gone + self.failed;
-        moved > 0 || self.nothing_because.is_some()
+        self.moved() > 0 || (self.nothing_because.is_some() && !self.again)
+    }
+
+    fn moved(&self) -> usize {
+        self.set_aside + self.brought_back + self.gone + self.failed
+    }
+
+    /// Notes whether this says the same as the look before it.
+    pub(crate) fn after(&mut self, before: Option<&LetGo>) {
+        let same = before.is_some_and(|before| before.nothing_because == self.nothing_because);
+        self.again = same && self.nothing_because.is_some() && self.moved() == 0;
     }
 }
 
@@ -103,7 +125,10 @@ impl fmt::Display for LetGo {
         })?;
         let moved = self.set_aside + self.brought_back + self.gone;
         if let (Some(why), 0) = (&self.nothing_because, moved) {
-            return write!(f, "nothing was let go, because {why}");
+            return write!(
+                f,
+                "nothing was let go, because {why}. The list of the trash says what to do"
+            );
         }
         write!(
             f,
@@ -194,7 +219,7 @@ struct Listed {
 
 /// Lists the files in a place, which is a backup folder or what is set aside in one. Nothing
 /// is read. A folder that isn't there has nothing in it.
-fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, Doubt> {
+fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
     let mut all = Listed {
         named: Vec::new(),
         others: 0,
@@ -205,8 +230,11 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, Doubt> {
             Ok(found) if found.is_dir() && !meddle.is_only_by_name(folder, &found) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(all),
             // A link, or a folder that is there only by name.
-            Ok(_) => return Err(Doubt::NotABackup),
-            Err(_) => return Err(Doubt::CantLook),
+            Ok(_) => {
+                let name = folder.file_name().unwrap_or_default();
+                return Err(InTheWay::named(Doubt::NotABackup, name, Among::Backups));
+            }
+            Err(_) => return Err(Doubt::CantLook.into()),
         }
     }
     for part in fs::read_dir(&files).map_err(|_| Doubt::CantLook)? {
@@ -637,19 +665,19 @@ impl Store {
                 && still.is_ok_and(|now| now.is_dir() && number(&now) == number(&this))
         };
         if !in_place() {
-            out.nothing_because = Some(Doubt::Moved);
+            out.stopped_by(Doubt::Moved.into());
             return out;
         }
         if meddle.is_only_by_name(top, &this) {
-            out.nothing_because = Some(Doubt::OnlyByName(CopyOf::Backup));
+            out.stopped_by(Doubt::OnlyByName(CopyOf::Backup).into());
             return out;
         }
         let aside = top.join(ASIDE);
         let all = listed(top, meddle).and_then(|here| Ok((here, listed(&aside, meddle)?)));
         let (here, there) = match all {
             Ok(all) => all,
-            Err(doubt) => {
-                out.nothing_because = Some(doubt);
+            Err(why) => {
+                out.stopped_by(why);
                 return out;
             }
         };
@@ -659,8 +687,8 @@ impl Store {
         }
         let needed = match self.needed_in(folder, top, known, meddle) {
             Ok(needed) => needed,
-            Err(doubt) => {
-                out.nothing_because = Some(doubt);
+            Err(why) => {
+                out.stopped_by(why);
                 return out;
             }
         };
@@ -679,7 +707,9 @@ impl Store {
         let done = round
             .look_at_what_is_aside(&there.named)
             .and_then(|()| round.set_aside_what_nobody_needs(&here.named));
-        round.out.nothing_because = done.err();
+        if let Err(doubt) = done {
+            round.out.stopped_by(doubt.into());
+        }
         round.finish()
     }
 }
