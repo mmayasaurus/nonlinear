@@ -17,7 +17,7 @@ const HIDING: [&str; 2] = ["details", "blockquote"];
 const BLOCKS: [&str; 5] = ["details", "summary", "blockquote", "div", "p"];
 /// And those that go on until their own end.
 const LONG: [&str; 4] = ["pre", "script", "style", "textarea"];
-/// Stands for what was taken out, so that the words around it are no sentence.
+/// Stands for code that was taken out, so that the words around it are no sentence.
 const GAP: &str = "\u{fffd}";
 const COMMENT: &str = "<!--";
 
@@ -134,10 +134,11 @@ impl<'a> Reader<'a> {
         if let Some(name) = tag_name(words) {
             let is_long = is_in(name, &LONG) && !words.starts_with("</");
             // In other HTML it is one more tag, and ends with that.
+            let was_long = self.long;
             self.long |= is_long && self.html != Html::Surely;
             if is_long || is_in(name, &BLOCKS) {
                 self.ends_what_is_above();
-                if before == 0 && !(is_long && self.html == Html::Maybe) {
+                if before == 0 && !was_long && !(is_long && self.html == Html::Maybe) {
                     self.html = Html::Surely;
                 }
             }
@@ -222,18 +223,15 @@ impl<'a> Reader<'a> {
         let surely = is_one && before == 0 && self.html == Html::No;
         let rest = self.rest();
         let mut end = line.len() + 1;
-        let is_over = loop {
-            let Some(next) = rest.get(end..).filter(|rest| !rest.is_empty()) else {
-                break false;
-            };
+        while let Some(next) = rest.get(end..).filter(|rest| !rest.is_empty()) {
             let next = first_line(next);
             end += next.len() + 1;
             if ends(next, fence) {
-                break true;
+                break;
             }
-        };
+        }
         let end = end.min(rest.len());
-        if !is_over || (!surely && has_signs(&rest[..end])) {
+        if !surely && has_signs(&rest[..end]) {
             return None;
         }
         self.at += end;
@@ -282,7 +280,6 @@ impl<'a> Reader<'a> {
         // A comment too, to a browser, and it ends with the first of these.
         let end = first_line(rest).find('>')?;
         self.at += end + 1;
-        self.say(GAP);
         self.opens(&rest[1..end])
     }
 
@@ -347,7 +344,6 @@ impl<'a> Reader<'a> {
     fn comment(&mut self, behind: &str) -> Goes {
         let before = &self.text[..self.at];
         let is_sure = (before.is_empty() || before.ends_with('\n')) && !self.ticks;
-        self.say(GAP);
         self.at += COMMENT.len();
         // A browser ends these at once.
         for short in [">", "->"] {

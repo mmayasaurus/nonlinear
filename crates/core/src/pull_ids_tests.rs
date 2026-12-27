@@ -93,6 +93,7 @@ fn a_description_has_to_say_that_it_fixes_it() {
         "prefixes TST-12",
         "FixesTST-12",
         "Fixes-TST-12",
+        "Fixes_TST-12",
         "Fixes. TST-12",
         "Fixes\nTST-12",
         "Fixing TST-12",
@@ -221,6 +222,17 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
         ),
         ("after one with a title", "[a]: /b \"c\"\nFixes TST-1"),
         ("after a footnote", "[^1]: See there.\n\nFixes TST-1"),
+        (
+            "behind half of code",
+            "a ` b\n\nIt is about `<!--`. Fixes TST-1",
+        ),
+        ("far in a paragraph", "It says\n    hello. Fixes TST-1"),
+        ("in HTML behind a quote", "> a\n<div>Fixes TST-1</div>"),
+        (
+            "after the end behind half of code",
+            "<details>\na ` b\n</details>\n\nFixes TST-1",
+        ),
+        ("in HTML, between signs", "<p>`a Fixes TST-1 b`</p>"),
         ("deep in a list", "- One\n  - Two\n    - Fixes TST-1"),
         ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
         ("less than", "2 < 3, and a <b. Fixes TST-1"),
@@ -275,6 +287,7 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("a definition", "[//]: # (fixes TST-1)"),
         ("one on three lines", "[a]:\n/b\n\"fixes TST-1\""),
         ("a title on two", "[a]: /b \"one\nfixes TST-1\""),
+        ("a sign in the name", "[a\\]b]: /b \"fixes TST-1\""),
         ("a name on two", "[a\nb]: /b \"fixes TST-1\""),
         ("one in a list", "- [a]: /b\n  'fixes TST-1'"),
         ("a footnote", "[^1]: fixes TST-1"),
@@ -390,6 +403,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         (
             "the end in a cell",
             "<details>\n\na | </details>\n\nfixes TST-1",
+        ),
+        (
+            "the end in a cell behind HTML in a list",
+            "- <pre>\n<details>\n\na | </details>\n\nfixes TST-1",
         ),
         (
             "the end far in a list",
