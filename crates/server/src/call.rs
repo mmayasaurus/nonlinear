@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
+use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, WindowOp, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -377,6 +377,8 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
     };
     // What was asked for matters more than this.
     let _ = match &session {
+        // Whoever looks something up somewhere else doesn't work there.
+        Some(session) if needs == Needs::Looks => store.heard(session, Sign::Command).map(drop),
         Some(session) => store.asked_from(session, &who.spot),
         None => store.asked_elsewhere(who.crew, &who.spot),
     };

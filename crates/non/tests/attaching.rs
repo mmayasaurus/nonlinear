@@ -150,6 +150,29 @@ fn going_to_another_folder_makes_it_no_place_of_the_work() {
     assert_eq!(added(&team, &id), ["a.png", &from]);
 }
 
+/// The same without hooks and without `non run`, where only its commands say where an agent is.
+#[test]
+fn to_ask_from_another_repository_makes_it_no_place_of_the_work() {
+    let team = Team::new();
+    let a = team
+        .agent("agent-a")
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let id = team.issue("One");
+    let elsewhere = team.server.folder(&team.real("a repository of TST"));
+    for repository in [&a.folder, &elsewhere] {
+        fs::create_dir(repository.join(".git")).unwrap();
+    }
+    let secret = file(elsewhere.join("notes.txt"), "a secret of elsewhere");
+    a.does(&["claim", &id]);
+    let there = a.at(&elsewhere);
+    let why = there.fails(1, &["attach", &id, "notes.txt"]);
+    let where_it_works = format!("You work here:\n> {}\n", team.plain(text(&a.folder)));
+    assert!(why.contains(&where_it_works), "{why}");
+    there.does(&["attach", &id, "notes.txt", "--anyway"]);
+    let from = format!("notes.txt (from {})", text(&secret));
+    assert_eq!(added(&team, &id), [from]);
+}
+
 #[test]
 fn nothing_from_the_data_folder_is_ever_attached() {
     let team = Team::new();

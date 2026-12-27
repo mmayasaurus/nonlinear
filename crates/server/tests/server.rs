@@ -1649,6 +1649,43 @@ async fn an_agent_that_changes_its_folder_is_not_refused_against_itself() {
     assert_eq!(s.sessions(), 2);
 }
 
+/// Whoever looks something up in another repository doesn't work there.
+#[tokio::test]
+async fn only_a_change_moves_a_shift_to_another_worktree() {
+    let s = Server::new();
+    let id = s.issue("one").await;
+    let in_tree = |agent: &Agent, tree: &str| Agent {
+        folder: s.folder(tree),
+        worktree: Some(s.folder(tree)),
+        ..agent.clone()
+    };
+    let a = s.agent("agent-a").await.run("run-1");
+    let (here, there) = (in_tree(&a, "tree-1"), in_tree(&a, "tree-2"));
+    s.call(&here, json!({ "claim": { "id": id } })).await.ok();
+    let works_in = "SELECT worktree FROM sessions";
+    let heard = "SELECT last_heard FROM claims";
+    let text = |agent: &Agent| {
+        agent
+            .worktree
+            .as_ref()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    for look in [json!("whoami"), json!({ "view": { "id": id } })] {
+        s.clock.advance(MINUTE);
+        let before: Ms = s.one(heard);
+        s.call(&there, look).await.ok();
+        // It is a sign of life all the same.
+        assert_eq!(s.one::<Ms>(heard), before + MINUTE);
+        assert_eq!(s.one::<String>(works_in), text(&here));
+    }
+    let comment = json!({ "comment": { "id": id, "body": "From over there." } });
+    s.call(&there, comment).await.ok();
+    assert_eq!(s.one::<String>(works_in), text(&there));
+}
+
 #[tokio::test]
 async fn another_run_never_counts_as_the_first() {
     let s = Server::new();
