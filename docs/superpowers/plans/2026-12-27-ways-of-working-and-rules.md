@@ -286,7 +286,7 @@ pub enum WayProblem { WrongOrder { step: u32, belongs: String }, Twice(u32), Not
 pub fn way_problems(steps: &[WayStep]) -> Vec<WayProblem>;                          // pure
 pub fn stricter(a: &Way, than: &Way) -> bool;                                       // pure: every step of `than` is in `a`, and no number or choice of it is looser
 pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) -> Option<i64>;     // pure. None: as today
-OwnerOp::{SaveWays { from: u32, body: NewWays }, SetWay { issue: String, way: Option<i64> }};     Inside::use_new_ways(pieces: Vec<i64>)
+OwnerOp::{SaveWays { from: u32, body: NewWays }, SetWay { issue: String, way: Option<i64> }};     Inside::use_new_ways(pieces: Vec<i64>)     // the setting `ways.on`: as long as it is off, `way_of` isn't asked and all goes on as in stage 6
 Op::TakeWay { piece: i64, way: i64, why: String }                                   // for the main agent: a stricter one. With the tick for ways: any
 ```
 **Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Every other step may stand as often as they like, also after the merge.
@@ -303,9 +303,10 @@ use_the_new_one_is_a_press_and_looser_needs_the_pane() // done rounds stay done;
 the_main_agent_goes_stricter()                         // 100 pairs of ways: allowed exactly where `stricter` says so; with the tick for ways all 100
 two_windows_change_it_at_once()                        // `from` is old: refused, with what is new; nothing is lost
 taking_a_way_away_names_where_it_is_used()             // and an older version can be put back as a new one
+ways_are_turned_on_only_by_the_pane()                  // `ways.on`: every other call is refused; on, off, on again; off after a backup was put back; what is on its way when it is turned off goes on by its version
 only_the_owner_saves()                                 // `non`, agents, templates, imports. The one exception is Task 47: our own code adds a way to a rule with `Decides::Nonlinear`
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 12 passed. **Step 3: Commit.** `git commit -m "core: keep ways of working, each with its version"`
+- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Step 3: Commit.** `git commit -m "core: keep ways of working, each with its version"`
 
 ### Task 45: Core: rules, and what protects the owner
 
@@ -334,8 +335,7 @@ pub struct Protections { pub others_review: bool, pub no_force: bool, pub mine_t
                          pub rests_at: u8, pub quiet_minutes: Option<u32>, pub command_minutes: Option<u32>, pub circles_hours: Option<u32>,     // None: never by itself
                          pub stronger_after: u32, pub stronger_days: Option<u32>, pub letters_at_once: u32 }
 impl Default for Protections                                                                      // what stands in the two tables of "What protects you", and 10 reviews a day
-pub enum ProtectionsFor { All, Team(String), Project(i64) }                                        // the nearest that is set counts
-Store::protections(team: &str, project: Option<i64>) -> Protections;   OwnerOp::Stricter(NewProtections);   Inside::freer(NewProtections)    // NewProtections { is_for: ProtectionsFor, to: Protections }
+Store::protections(team: &str, project: Option<i64>) -> Protections                                // each field from the nearest place where it is set. Each is a setting of its own, written with a `SetChange`: one that is set for a project leaves the others to the team
 ```
 Stage 6's numbers are read from here, and its functions take `&Protections`. Stage 6 is built first, so it makes this type with its own fields. 6c's tasks bring those that they read, and this task the rest. `NeedsDoneMeans` is 9b's `Need::DoneMeans` before a start, if that is there: one setting, kept once.
 Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. A finding's `rule_id` points at a `HouseRule`. 9c's file `REVIEW.md` stays as planned there. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
@@ -656,7 +656,7 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 - [ ] **Step 2: Rounds with a known answer.** 20 merged pull requests of this repository, each with a mistake put back that was found then, and 10 without one. Careful's rounds with real agents. Written down for each round: found, missed, false alarms, what it used. *If the third round finds nothing that the first two didn't, and raises alarms:* the owner is told, and Careful begins with two.
 - [ ] **Step 3: Rules with a known answer.** Five rules, each told in three ways, 10 small tasks each, once with each program that is there. How often was each followed? And were the ways that Nonlinear decided on by itself as good as the best of the three? *If a way does no better than none:* Nonlinear no longer takes it by itself.
 - [ ] **Step 4: A long day with stand-ins:** 30 pieces on three ways, versions that change, 100 hard stops, 5 sleeps, every account at its limit. No step is done twice or left out.
-- [ ] **Step 5 (owner):** one page. **Only your yes, in the pane, sets `ways.on`.** **Step 6: Commit.** `git commit -m "docs: record what ways of working proved"`
+- [ ] **Step 5 (owner):** one page. **Only your yes, in the pane, sets `ways.on`** (Task 44). **Step 6: Commit.** `git commit -m "docs: record what ways of working proved"`
 
 ### Task 56: First use: how Nonlinear itself is built
 
@@ -723,7 +723,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | More AI programs, `2026-12-27-more-ai-programs.md` | its one table of programs; `SAYS` | One more column: how it is told something (`CanTell`). One more entry and one more `Choice`, `ChangeTheirText`: what Anthropic says about changing Claude Code's text. `Choice` also needs "Also at night" | 27, 30, 31 |
 | Tools and skills | Task 13b | "If this account gets signed out, may your agents sign in for you?" is made there. Until it is signed in again, the account is out of the list | 27 |
 | Stage 3 | Tasks 2, 4, 5 | `Why::Steps`; merged too early waits for a check; one line in the text of `non pr` | 52 |
-| Stages 2 and 11 | Their tests that go through all lists | None of the new calls is on the phone at first; what each phone may do is stage 2's setting. `save_freer`, `own_part`, `go_on_with`, `command_save` and `reviews_begin` are for the pane only | 29, 38, 50, 52 |
+| Stages 2 and 11 | Their tests that go through all lists | None of the new calls is on the phone at first; what each phone may do is stage 2's setting. `freer`, `save_freer`, `own_part`, `go_on_with`, `command_save` and `reviews_begin` are for the pane only | 29, 38, 50, 52 |
 | 11a | Task 3 | `find_lines` is used for changes to a text too, so it may come earlier, in a pull request of its own | 33 |
 | 1b | `InboxKind` | `RuleGotStronger` | 47 |
 | 1b | the project's field "How to work here"; the pages of settings; the page "Hooks" | It is the project's instructions; a row for each new setting; one more hook, which waits | 29, 47 |

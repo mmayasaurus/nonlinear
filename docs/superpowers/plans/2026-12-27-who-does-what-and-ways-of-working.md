@@ -280,6 +280,8 @@ For both files. Those of stage 6, 9c and 12, and:
 - **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. Not into a backup, an export or a question to another company either. That stops nobody: the owner can read it on the page and copy it.
 - **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong. **Every number in these two plans is a row in the one table of settings,** with this number at first and no highest one of ours. The core holds it, never a prompt alone, and the pure functions get it as an argument. **Every length of time also has an end in words** ("Never by itself", "No end", "For good"): an `Option` whose `None` means that, never 0 and never a very big number. A count is a `u32` wherever it stands, also in a row that is kept; only percent are a `u8`, because 100 is all there is. What the Mac, a program or a company can't do stands beside it, as a fact. Numbers are folded in the section they belong to. What costs money or gives a right is in sight, on or off. "Stop" is a button and has no setting.
 - **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Four things always take one press of the owner's each, whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. The switches of "What protects you" are such rights. No file, no import and no text from outside changes anything without the owner's press; for a repository's own way that press can count for later changes, too. The history says who did it, and when.
+- **Whoever saves says what they saw** (`from`), as `SaveWays` and the edits of the core do (`crates/wire/src/edit.rs`). If something else stands there by now, nothing is saved, and the page shows both.
+- **A setting that is one value** (`routing`, `rules.grow`, `wait_for_plan`, each number, each switch) is a row of stage 13's table and is written by its `Store::set` with a `SetChange`, which has the `from` and whose setting it is. What is freer is written by the pane alone, with `Inside::freer(Vec<SetChange>)`. So are `routing.on` and `ways.on`, which are off at first, and off again after a backup was put back.
 - **A test that says "only the owner" says how it is at first.** Each has a second half: with the tick the agent can do exactly that, in that place, and nothing else.
 - **Never block an agent,** unless the owner turned "Also for agents that I open myself" on (6d, Task 52). Hooks need under 2 seconds and exit 0. Only a "Not yet" takes another exit code, where its program asks for one. `non next step` exits 0 whatever is missing.
 - **After a change to claims, to how something is saved, or to how `non` and the server talk,** the long proofs run too, as `AGENTS.md` says. Here that is above all Tasks 30, 40, 47 and 52.
@@ -370,7 +372,7 @@ pub enum Needs { Quick, Usual, Strong }        pub enum Firmly { Always, Usually
 pub enum Named { Crew(i64), Account(ModelPick) }
 pub struct WorkJob { pub id: i64, pub kind: JobKind, pub name: String, pub about: String, pub needs: Needs, pub who: Vec<Named>, pub firmly: Firmly, pub hidden: bool }     // `who` empty: open
 pub struct MayWork { pub place: ChatPlace, pub jobs: Option<Vec<i64>>, pub private: bool, pub first_of_company: bool }                                              // `jobs` None: every job
-OwnerOp::{SaveJob(WorkJob) /* id 0: a new one */, SetRouting(Routing), SetMayWork(Vec<MayWork>), LetFinish { place: ChatPlace, yes: bool }}
+OwnerOp::{SaveJob { from: Option<WorkJob> /* None: a new one */, to: WorkJob }, SetMayWork { from: Vec<MayWork>, to: Vec<MayWork> }, LetFinish { place: ChatPlace, yes: bool }}     // `routing` is written as every setting
 Store::{jobs() -> Vec<WorkJob>, may_work() -> Vec<MayWork>, routing() -> Routing}
 ```
 At the start: ten jobs, all open, needing: Lead strong, Plan strong, Build usual, Adversarial strong, Check usual, Opinion strong, LookUp quick, Docs usual, Design usual, Small quick. `kind` is what the code goes by; `name` is the owner's. An account by name does work in a project only through somebody of the crew who is on it, because claims, keys and proof belong to a crew member. If nobody is, the page says "Nobody of your crew uses this account yet".
@@ -387,8 +389,9 @@ the_first_ticked_account_of_a_company_is_marked_and_the_owner_can_change_which()
 unticking_names_what_still_runs_there()               // `LetFinish { yes: false }`: they rest with a note; nothing new goes there in either case
 only_the_owner_changes_any_of_it()                    // every call, by an agent, by the main agent, by `non`; a backup that is put back has the ticks but `routing.on` is off
 all_of_it_has_history_and_undo()
+two_windows_change_different_things_and_both_stay()   // a job and its neighbour, two ticks, `routing`; the same one: refused, with what is new. Task 29 does the same with its texts, 6d's Task 45 with its numbers
 ```
-- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement. Step 4: Run.** Expected: 10 passed. **Step 5: Commit.** `git commit -m "core: keep who does which job, and which accounts may get work"`
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement. Step 4: Run.** Expected: 11 passed. **Step 5: Commit.** `git commit -m "core: keep who does which job, and which accounts may get work"`
 
 ### Task 27: Core: who can, and who suits best
 
@@ -522,14 +525,14 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 ```rust
 pub enum ForWhomTold { Everybody, Company(AiProgram), Account(ChatPlace), Model(String), Job(i64), Team(String), Project(i64), Crew(i64) }      // in this order. Project: the field `Agreement` that 1b has, no second text
 pub enum HowTold { AddTo, Revise { program: AiProgram, changes: Vec<TextChange> }, InPlace }
-pub struct Instruction { pub id: i64, pub is_for: ForWhomTold, pub text: String, pub how: HowTold, pub on: bool }
+pub struct Instruction { pub id: i64, pub is_for: ForWhomTold, pub text: String, pub how: HowTold, pub on: bool }          pub struct SaveText { pub from: Option<Instruction>, pub to: Instruction }
 pub enum Base { Theirs { version: String }, Revised { version: String, fits: u32, of: u32 }, Mine, NotThere }                                      // NotThere: a chat that just talks
 pub struct WhoGets { pub crew: Option<i64>, pub place: ChatPlace, pub model: String, pub job: Option<i64>, pub team: Option<String>, pub project: Option<i64>, pub just_talks: bool, pub own_part: bool }          // `own_part`: false where the owner left it out
 pub enum ToldFrom { Owner(ForWhomTold), Rules, Nonlinear }
 pub struct ToldPiece { pub from: ToldFrom, pub heading: String, pub text: String, pub words: u32 }
 pub struct Told { pub base: Base, pub pieces: Vec<ToldPiece>, pub words: u32, pub always: u32 }                                                    // `always`: rules that are always in mind (6d)
 pub fn put_together(who: &WhoGets, all: &[Instruction], always: &[ToldPiece]) -> Told;                                                           // pure
-OwnerOp::{SaveInstruction(Instruction), LeaveInstruction { id }};   Inside::{save_freer(Instruction) /* Revise, InPlace */, own_part { crew: i64, on: bool }};   Store::told_to(who: &WhoGets) -> Told
+OwnerOp::{SaveInstruction(SaveText), LeaveInstruction { id }};   Inside::{save_freer(SaveText) /* Revise, InPlace */, own_part { crew: i64, on: bool }};   Store::told_to(who: &WhoGets) -> Told
 ```
 The words of a company's text are never in `told`: only its version, and how many changes fit.
 
