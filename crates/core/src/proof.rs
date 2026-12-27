@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::access::find_to_change;
@@ -24,7 +25,7 @@ use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, Had, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -122,7 +123,40 @@ impl Store {
     /// An agent says that its work is done, or the owner that an issue is. An
     /// agent's work that needs a check then waits until somebody else has done it.
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
-        self.write(ctx, "done", &(id, text), |tx| {
+        self.finish(ctx, &(id, text), id, text, None)
+    }
+
+    /// The owner says that an issue is done, from where they see who has it. `had` is who
+    /// that was, or nobody. This ends the claim on it. So if somebody else has it by now,
+    /// nothing happens, and the refusal says who. Owner only.
+    pub fn mark_done(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        text: &str,
+        had: Option<&Had>,
+    ) -> Result<Outcome, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner marks an issue as done. When your own work is done, say so \
+                 with done."
+                    .into(),
+            ));
+        }
+        self.finish(ctx, &(id, text, had), id, text, Some(had))
+    }
+
+    /// What `done` does. `shown` is who had the issue when the owner saw it, if they say.
+    fn finish(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        id: &str,
+        text: &str,
+        shown: Option<Option<&Had>>,
+    ) -> Result<Outcome, CoreError> {
+        self.write(ctx, "done", asked, |tx| {
             let issue = find_to_change(tx, id)?;
             not_finished(tx.conn, &issue)?;
             let says = !text.trim().is_empty();
@@ -138,6 +172,9 @@ impl Store {
                     add_comment(tx, issue.id, "resolution", text, None)?;
                 }
                 let done = first_status(tx.conn, issue.team, "done")?;
+                if let Some(had) = shown {
+                    claims::as_it_was_shown(tx.conn, issue.id, &done, had)?;
+                }
                 by_hand(tx, issue.id, &done, Way::default())?;
                 return Ok(Outcome::Done);
             }

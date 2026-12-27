@@ -669,6 +669,10 @@ impl Ready {
                 done_means: done_means.clone(),
                 touches: touches.clone(),
                 outside: false,
+                status: None,
+                owners: Vec::new(),
+                due_on: None,
+                files: Vec::new(),
             },
             anyway: *anyway,
         };

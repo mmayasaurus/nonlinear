@@ -16,8 +16,8 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, Had, HeldIssue,
+    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewFile, NewHandoff,
     NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
     ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
     ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
@@ -53,9 +53,10 @@ fn seen_by(op: &Op) -> fn() {
         Op::Edit(_) => what_is_changed,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
-            OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
-                who_works_here
-            }
+            OwnerOp::AddTeam { .. }
+            | OwnerOp::AddCrew(_)
+            | OwnerOp::RenameCrew { .. }
+            | OwnerOp::CallOwner { .. } => who_works_here,
             OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
                 what_is_added_to_a_team
             }
@@ -158,6 +159,10 @@ fn plain(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -289,10 +294,45 @@ async fn a_new_issue() {
         done_means: vec!["First this".into(), "Then that".into()],
         touches: vec!["src/a.rs".into()],
         outside: false,
+        status: Some(s.one(&format!(
+            "SELECT id FROM statuses WHERE team_id = {other} AND kind = 'review'"
+        ))),
+        owners: vec!["owner".into(), "agent-o".into()],
+        due_on: Some("2027-01-31".into()),
+        files: vec![NewFile {
+            name: "plan.md".into(),
+            sha: send_file(&s, &s.owner(), "A plan.").await.sha,
+        }],
     };
-    let id = create(&s, whole).await;
+    s.agent("agent-o").await;
+    let id = create(&s, whole.clone()).await;
     let issue = view(&s, &id).await;
     assert_eq!(issue.id, id);
+    assert_eq!(issue.status_kind, "review");
+    assert_eq!(issue.owners, ["owner", "agent-o"]);
+    assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+    let [file] = &issue.attachments[..] else {
+        panic!("{:?}", issue.attachments)
+    };
+    assert_eq!((file.name.as_str(), file.versions.len()), ("plan.md", 1));
+    // A status and owners are the owner's to say, and an agent hears that.
+    for (status, owners) in [(whole.status, Vec::new()), (None, whole.owners.clone())] {
+        let mine = NewIssue {
+            title: "An agent's own".into(),
+            status,
+            owners,
+            files: Vec::new(),
+            ..whole.clone()
+        };
+        let op = Op::Create {
+            issue: mine,
+            anyway: true,
+        };
+        let who = s.agent("agent-p").await;
+        let why = s.call(&who, serde_json::to_value(&op).unwrap()).await;
+        assert!(why.refused(403).starts_with("Only the owner "));
+    }
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
     assert_eq!(issue.team, "OTH");
     assert_eq!(issue.title, "The title");
     assert_eq!(issue.description, "The description");
@@ -826,15 +866,26 @@ async fn the_end_of_the_work() {
     }
 
     let id = create(&s, plain("Two")).await;
-    let mark = OwnerOp::MarkDone {
+    let mark = |had: Option<Had>| OwnerOp::MarkDone {
         id: id.clone(),
         text: "Seen it myself".into(),
+        had,
     };
-    let outcome: Outcome = owner(&s, mark).await;
+    // Somebody has taken it since the owner looked. That claim doesn't end without a word.
+    let taker = s.agent("agent-t").await;
+    let _: ClaimReply = ask(&s, &taker, claim(&id)).await;
+    let op = serde_json::to_value(Op::Owner(mark(None))).unwrap();
+    let answer = s.call(&s.owner(), op).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    let has: Had = serde_json::from_value(answer.body["detail"]["now"]["had"].clone()).unwrap();
+    assert_eq!(has.crew, "agent-t");
+    assert_eq!(view(&s, &id).await.claim.unwrap().since, has.since);
+    let outcome: Outcome = owner(&s, mark(Some(has))).await;
     assert_eq!(outcome, Outcome::Done);
     let issue = view(&s, &id).await;
-    assert_eq!(issue.status_kind, "done");
-    assert_eq!(issue.comments[0].body, "Seen it myself");
+    assert_eq!((issue.status_kind.as_str(), issue.claim), ("done", None));
+    let said: Vec<_> = issue.comments.iter().map(|c| c.body.as_str()).collect();
+    assert_eq!(said, ["Seen it myself"]);
 }
 
 #[tokio::test]
@@ -1063,11 +1114,43 @@ async fn a_card_that_is_dragged() {
         from: 3,
         status: 3,
         after: after.cloned(),
+        had: None,
     };
     let events: Vec<i64> = owner(&s, place(Some(&one))).await;
     assert_eq!((events.len(), column()), (1, "One,Two".into()));
     let _: Vec<i64> = owner(&s, place(None)).await;
     assert_eq!(column(), "Two,One");
+
+    // A card that somebody took while it was in the air stays where it is, and the
+    // answer says who has it. Said again with that, it goes and the claim ends.
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(&two)).await;
+    let status =
+        |kind: &str| -> i64 { s.one(&format!("SELECT id FROM statuses WHERE kind = '{kind}'")) };
+    let to_done = |had: Option<Had>| OwnerOp::Place {
+        id: two.clone(),
+        from: status("progress"),
+        status: status("done"),
+        after: None,
+        had,
+    };
+    let op = serde_json::to_value(Op::Owner(to_done(None))).unwrap();
+    let answer = s.call(&s.owner(), op).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(
+        answer.body["message"],
+        "agent-a has TST-2 by now, and this would end that claim. So nothing was saved. Look at \
+         who has it now, then decide."
+    );
+    let now = &answer.body["detail"]["now"];
+    assert_eq!(now["status"], json!(status("progress")));
+    let has: Had = serde_json::from_value(now["had"].clone()).unwrap();
+    assert_eq!(has.crew, "agent-a");
+    assert!(view(&s, &two).await.claim.is_some());
+    let events: Vec<i64> = owner(&s, to_done(Some(has))).await;
+    assert_eq!(events.len(), 1);
+    let issue = view(&s, &two).await;
+    assert_eq!((issue.status_kind.as_str(), issue.claim), ("done", None));
 }
 
 #[tokio::test]
@@ -1146,6 +1229,33 @@ async fn who_works_here() {
     let _: Vec<i64> = ask(&s, &s.owner(), edit).await;
     assert_eq!(s.key_of("agent-d"), key);
     assert_eq!(s.keys().len(), 2);
+
+    // What the agents call the owner stands in the owner's own line there.
+    let call = |name: Option<&str>| OwnerOp::CallOwner {
+        name: name.map(str::to_owned),
+    };
+    let events: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    assert_eq!(events.len(), 1);
+    let me: Me = ask(&s, &agent(s.key_of("agent-d")), Op::Whoami).await;
+    assert_eq!(me.owner_name.as_deref(), Some("Skipper"));
+    let (other, window, _) = with_a_window(CopyKind::Test);
+    let _: Vec<i64> = ask(&other, &window, Op::Owner(call(Some("Skipper")))).await;
+    let basics: Basics = ask(&other, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(basics.owner_name.as_deref(), Some("Skipper"));
+    take_back(&s, &events).await;
+    let me: Me = ask(&s, &s.owner(), Op::Whoami).await;
+    assert_eq!(me.owner_name, None);
+    let _: Vec<i64> = owner(&s, call(Some("Skipper"))).await;
+    let _: Vec<i64> = owner(&s, call(None)).await;
+    let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
+    assert_eq!(me.owner_name, None);
+    // Nobody of the crew can be called what the owner is, nor the other way round.
+    let taken = serde_json::to_value(Op::Owner(call(Some("Agent-B")))).unwrap();
+    let why = s.call(&s.owner(), taken).await.refused(400);
+    assert!(
+        why.starts_with("The name \"Agent-B\" is already used by \"agent-b\"."),
+        "{why}"
+    );
 }
 
 #[tokio::test]

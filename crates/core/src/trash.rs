@@ -645,8 +645,13 @@ pub(crate) fn turn_around(
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();
+    // One that was only filed hasn't been there before.
+    let again = match event.kind.as_str() {
+        "issue.create" => "",
+        _ => " again",
+    };
     Ok((
-        format!("{name} is in the trash again.{went}"),
+        format!("{name} is in the trash{again}.{went}"),
         Vec::from_iter(more),
     ))
 }

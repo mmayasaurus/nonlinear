@@ -91,6 +91,10 @@ fn issue_of(b: &Bench, kind: &str, done_means: &[&str]) -> String {
         done_means: done_means.iter().map(|line| (*line).into()).collect(),
         touches: vec!["src".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }

@@ -19,7 +19,7 @@ use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::is_attached;
 use crate::store::sync_folder;
-use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
+use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx};
 
 /// In bytes, which is what disks count in.
 const NAME_LIMIT: usize = 255;
@@ -55,20 +55,28 @@ impl Store {
         let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_to_change(tx, issue)?;
             let name = named?;
-            let saved = saved(self.dir(), sha)?;
-            // Versions are never edited, so a wrong size would stay for good.
-            if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {
-                return Err(CoreError::Invalid(
-                    "The stored file with that hash is damaged: what is in it no longer \
-                     matches the hash. Save the file again, then attach it."
-                        .into(),
-                ));
-            }
+            let saved = whole(tx.conn, self.dir(), sha, checked)?;
             add_version(tx, issue.id, &name, &saved)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again.
         self.without_history(|tx| is_attached(tx, sha))?;
         Ok(attached)
+    }
+
+    /// Looks at the files that a new issue is to get, before the change that makes everyone
+    /// else wait. Whatever is wrong with one of them is said in that change.
+    pub(crate) fn brought(&self, ctx: &Ctx, files: &[NewFile]) -> Vec<Brought> {
+        let may = || match files {
+            [] => Ok(()),
+            _ => may_attach(ctx),
+        };
+        let one = |file: &NewFile| Brought {
+            name: may().and_then(|()| file_name(&file.name)),
+            sha: file.sha.clone(),
+            checked: self.checked(&file.sha),
+            dir: self.dir().to_owned(),
+        };
+        files.iter().map(one).collect()
     }
 
     /// Unless what was written down before already bears out a stored file's
@@ -166,6 +174,44 @@ impl Store {
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
     }
+}
+
+/// A file that a new issue is to get, as far as it can be looked at before the change.
+pub(crate) struct Brought {
+    name: Result<String, CoreError>,
+    sha: String,
+    /// Its size, if it was read and is whole.
+    checked: Result<Option<u64>, CoreError>,
+    dir: PathBuf,
+}
+
+impl Brought {
+    /// Puts it on the issue, as `attach` does.
+    pub(crate) fn attach(self, tx: &Tx, issue: i64) -> Result<(), CoreError> {
+        let name = self.name?;
+        let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
+        add_version(tx, issue, &name, &saved).map(drop)
+    }
+}
+
+/// The stored file with this hash, refused if what is in it isn't what the hash says.
+/// `checked` is its size, if it was read for that just now.
+fn whole(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+    checked: Result<Option<u64>, CoreError>,
+) -> Result<Saved, CoreError> {
+    let saved = saved(dir, sha)?;
+    // Versions are never edited, so a wrong size would stay for good.
+    if !recorded(conn, &saved)? && checked? != Some(saved.size) {
+        return Err(CoreError::Invalid(
+            "The stored file with that hash is damaged: what is in it no longer matches the \
+             hash. Save the file again, then attach it."
+                .into(),
+        ));
+    }
+    Ok(saved)
 }
 
 /// Refuses whoever may not put files in, whether by saving or attaching.

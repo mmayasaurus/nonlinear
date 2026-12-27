@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
@@ -24,8 +25,8 @@ use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
-    Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
-    TrashKind, Tx,
+    Actor, ClaimReply, CoreError, Ctx, Field, Had, HeldIssue, Limits, Ms, Sign, Spot,
+    StandDownCode, Store, TrashKind, Tx,
 };
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
@@ -1260,17 +1261,7 @@ fn quote_of(body: String) -> String {
 /// the status, so one also ends if the issue comes to need a check, or needs none any
 /// more.
 pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), CoreError> {
-    let Some(claim) = holder(tx.conn, issue)? else {
-        return Ok(());
-    };
-    let from = status_kind(tx.conn, issue)?;
-    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
-        Ending::Overruled
-    } else if finishes(&to.kind) {
-        Ending::Finished
-    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
-        Ending::NewStatus
-    } else {
+    let Some((claim, ending)) = ended_by_a_move(tx.conn, issue, to)? else {
         return Ok(());
     };
     let who = match tx.ctx.actor {
@@ -1279,6 +1270,64 @@ pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), Core
     };
     let note = format!("{who} moved it to \"{}\".", to.name);
     end_with(tx, &claim, ending, None, Some(&note))
+}
+
+/// The claim that a move to this status would end, and how. Nothing if nobody has the issue,
+/// or if whoever has it keeps it there.
+fn ended_by_a_move(
+    conn: &Connection,
+    issue: i64,
+    to: &Status,
+) -> Result<Option<(Held, Ending)>, CoreError> {
+    let Some(claim) = holder(conn, issue)? else {
+        return Ok(None);
+    };
+    let from = status_kind(conn, issue)?;
+    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
+        Ending::Overruled
+    } else if finishes(&to.kind) {
+        Ending::Finished
+    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
+        Ending::NewStatus
+    } else {
+        return Ok(None);
+    };
+    Ok(Some((claim, ending)))
+}
+
+/// Refuses a move by hand that would end a claim which whoever asks hasn't seen. `had` is
+/// who had the issue when it was shown to them. A claim that began since then is another
+/// one, also if it is the same agent's.
+///
+/// Nothing asks here. Whoever is refused asks the owner, and says it again with who has it.
+pub(crate) fn as_it_was_shown(
+    conn: &Connection,
+    issue: i64,
+    to: &Status,
+    had: Option<&Had>,
+) -> Result<(), CoreError> {
+    let sql = "SELECT status_id FROM issues WHERE id = ?1";
+    let status: i64 = conn.query_row(sql, [issue], |r| r.get(0))?;
+    // It is there already, so nothing moves and nothing ends.
+    if status == to.id {
+        return Ok(());
+    }
+    let Some((claim, _)) = ended_by_a_move(conn, issue, to)? else {
+        return Ok(());
+    };
+    let shown =
+        |had: &Had| name_key(&had.crew) == name_key(&claim.name) && had.since == claim.since;
+    if had.is_some_and(shown) {
+        return Ok(());
+    }
+    Err(CoreError::Changed {
+        what: issue_name(conn, issue)?,
+        field: Field::Status,
+        now: json!({
+            "status": status,
+            "had": Had { crew: claim.name, since: claim.since },
+        }),
+    })
 }
 
 /// Ends the claim on an issue that is about to go to another team, unless its agent may

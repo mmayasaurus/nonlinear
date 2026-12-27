@@ -1509,7 +1509,9 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
     let calls: [(&str, &dyn Fn() -> Vec<i64>); 9] = [
         ("edit", &|| store.edit(&owner(), &title).unwrap()),
         ("place", &|| {
-            store.place(&owner(), &one, todo, review, None).unwrap()
+            store
+                .place(&owner(), &one, todo, review, None, None)
+                .unwrap()
         }),
         ("relate", &|| {
             store.relate(&owner(), &one, "blocks", &two).unwrap()

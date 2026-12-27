@@ -47,6 +47,7 @@ mod moved_issues;
 mod next;
 mod notices;
 mod overlaps;
+mod owner_name;
 mod people;
 mod prefs;
 mod projects;
@@ -104,6 +105,8 @@ pub use nonlinear_wire::{
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens asked for.
+pub use nonlinear_wire::{Had, NewFile};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

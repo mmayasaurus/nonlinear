@@ -201,6 +201,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 

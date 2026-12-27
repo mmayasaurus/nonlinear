@@ -49,6 +49,10 @@ pub fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -119,7 +123,10 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Teams => format!("{:?}", basics.teams),
             Part::Projects => format!("{:?}", basics.projects),
             Part::Labels => format!("{:?}", basics.labels),
-            Part::Crew => format!("{:?} {:?}", basics.crew, basics.retired),
+            Part::Crew => format!(
+                "{:?} {:?} {:?}",
+                basics.crew, basics.retired, basics.owner_name
+            ),
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.

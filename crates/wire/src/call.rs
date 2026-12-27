@@ -12,7 +12,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
+    Edit, Had, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
     ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
@@ -191,7 +191,8 @@ pub enum Op {
         #[serde(deserialize_with = "Option::deserialize")]
         why: Option<String>,
     },
-    /// Answers the issue's ID.
+    /// Answers the issue's ID. All of it is there then, or nothing: its status, its owners,
+    /// its day and its files too. An agent that says a status or owners hears who can.
     Create {
         issue: NewIssue,
         #[serde(default)]
@@ -270,14 +271,18 @@ pub enum OwnerOp {
     AddLabelToTeam(NewLabel),
     /// Puts an issue into the column of a status, right below the issue `after`, or at
     /// the top if that is `null`. `from` is the status in which the window showed it. In
-    /// another one it stays where it is, and the refusal says where. Answers what
-    /// `Op::Edit` does.
+    /// another one it stays where it is, and the refusal says where. `had` is who had it
+    /// on its card, and `null` or nothing is nobody: if the move would end the claim of
+    /// somebody else, it stays where it is too, and the refusal says who has it. Answers
+    /// what `Op::Edit` does.
     Place {
         id: String,
         from: i64,
         status: i64,
         #[serde(deserialize_with = "Option::deserialize")]
         after: Option<String>,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
     /// old ID still finds it. Answers `MovedToTeam`.
@@ -306,10 +311,13 @@ pub enum OwnerOp {
         #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
     },
-    /// Answers an `Outcome`.
+    /// Answers an `Outcome`. `had` is as in `Place`: this ends the claim of whoever has
+    /// the issue.
     MarkDone {
         id: String,
         text: String,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Takes back all that was changed in one call, by the number of any of its events.
     /// Answers `Undone`. If something was changed again since then, it is refused with a
@@ -337,6 +345,12 @@ pub enum OwnerOp {
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
     EmptyTrash(Vec<ShownInTrash>),
+    /// Says what the agents call the owner, by the rules for a crew member's name. With
+    /// `null` they have no name for them. Answers what `Op::Edit` does.
+    CallOwner {
+        #[serde(deserialize_with = "Option::deserialize")]
+        name: Option<String>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]

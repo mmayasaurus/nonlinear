@@ -27,6 +27,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -283,6 +287,10 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         done_means: vec![" second ".into(), "first".into()],
         touches: vec![" b.rs ".into(), "a.rs".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let now = b.clock.now();
     let id = create(&b, new);

@@ -111,6 +111,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
+        Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
@@ -605,14 +606,17 @@ impl Asked<'_> {
                 from,
                 status,
                 after,
-            } => value(store.place(ctx, &id, from, status, after.as_deref())),
+                had,
+            } => value(store.place(ctx, &id, from, status, after.as_deref(), had.as_ref())),
             OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
-            OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::MarkDone { id, text, had } => {
+                value(store.mark_done(ctx, &id, &text, had.as_ref()))
+            }
             OwnerOp::Undo { event, anyway } => {
                 value(keys.undo(store, ctx, event, anyway.as_deref()))
             }
@@ -632,6 +636,7 @@ impl Asked<'_> {
                 }
                 value(Ok(emptied))
             }
+            OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

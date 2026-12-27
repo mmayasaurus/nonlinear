@@ -19,6 +19,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::owner_name::{not_the_owners, owner_name};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
@@ -314,11 +315,21 @@ impl Store {
             teams: Vec::new(),
             teams_in_trash: Vec::new(),
             session: None,
+            owner_name: None,
+        };
+        // Everybody hears what the owner is called.
+        let nobody = |role| {
+            self.read(|conn| {
+                Ok(Me {
+                    owner_name: owner_name(conn)?,
+                    ..nobody(role)
+                })
+            })
         };
         let id = match ctx.actor {
             Actor::Crew(id) => id,
-            Actor::Owner | Actor::System => return Ok(nobody(Role::Owner)),
-            Actor::ReadOnly => return Ok(nobody(Role::ReadOnly)),
+            Actor::Owner | Actor::System => return nobody(Role::Owner),
+            Actor::ReadOnly => return nobody(Role::ReadOnly),
         };
         self.read(|conn| {
             let (name, family) =
@@ -349,6 +360,7 @@ impl Store {
                 teams: teams(conn, id, false)?,
                 teams_in_trash: teams(conn, id, true)?,
                 session,
+                owner_name: owner_name(conn)?,
             })
         })
     }
@@ -670,6 +682,7 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
 /// The form names are compared in, refused if someone else has it. Those who are
 /// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
+    not_the_owners(conn, name)?;
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
         .query_row(

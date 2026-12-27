@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, NewCrew, QUIET, QUIET_UNSEEN, Report,
-    Sign, SignOn, Spot, Start, What,
+    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Had, NewCrew, QUIET, QUIET_UNSEEN,
+    Report, Sign, SignOn, Spot, Start, What,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -260,6 +260,15 @@ fn a_worktree_with_two_agents_in_it_is_not_watched() {
     );
 }
 
+/// Who has an issue, as its card says it.
+fn had(b: &Bench, id: &str) -> Option<Had> {
+    let claim = b.store.view_issue(id).unwrap().claim?;
+    Some(Had {
+        crew: claim.crew,
+        since: claim.since,
+    })
+}
+
 /// The files of an agent say nothing about an issue that it doesn't have any more, however
 /// the owner took it away.
 #[test]
@@ -270,10 +279,15 @@ fn work_that_an_edit_ended_is_not_watched() {
     };
     let ways: [fn(&Bench, i64, i64, &str); 3] = [
         |b, from, done, id| {
-            b.store.place(&owner_ctx(), id, from, done, None).unwrap();
+            let had = had(b, id);
+            let placed = b
+                .store
+                .place(&owner_ctx(), id, from, done, None, had.as_ref());
+            placed.unwrap();
         },
         |b, from, _, id| {
             let todo: i64 = one(b, "SELECT min(id) FROM statuses WHERE kind = 'todo'", []);
+            let from = json!({ "status": from, "had": had(b, id) });
             let change = change(What::Issue(id.into()), Field::Status, from, todo);
             b.store.edit(&owner_ctx(), &[change]).unwrap();
         },

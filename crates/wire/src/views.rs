@@ -413,6 +413,10 @@ pub struct Me {
     pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
+    /// What the agents call the owner, if the owner has said so. For everybody who asks,
+    /// because the owner is the same for all of them.
+    #[serde(default)]
+    pub owner_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

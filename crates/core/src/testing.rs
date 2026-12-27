@@ -119,6 +119,10 @@ impl Bench {
             done_means: Vec::new(),
             touches: Vec::new(),
             outside: false,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
         };
         self.store
             .create_issue(&owner_ctx(), new, true)

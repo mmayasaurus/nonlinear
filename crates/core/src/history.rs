@@ -272,6 +272,7 @@ fn words(
             _ => format!("{replies} replies older than 7 days"),
         }),
         "pref.set" => text("pref"),
+        "owner.name" => text("name"),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
             let at_work = "in the name of a folder where an agent is still at work";

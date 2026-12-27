@@ -45,6 +45,9 @@ pub use views::{
     NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
+// What the screens asked for.
+pub use asked::NewFile;
+pub use edit::Had;
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 
 /// UTC milliseconds.

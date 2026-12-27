@@ -23,6 +23,7 @@ use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
 use crate::moved_issues::{Moving, move_back};
+use crate::owner_name::called_again;
 use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
@@ -119,6 +120,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 let back = way_back(tx.conn, *kind, &event)?;
                 said.edited(&back, &event);
                 edit_in(tx, &[back], purpose)?;
+            }
+            Way::Called => {
+                let (so, more) = called_again(tx, &event, at)?;
+                said.also.push((None, so));
+                went_too.extend(more);
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,

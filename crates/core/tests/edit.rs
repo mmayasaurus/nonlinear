@@ -998,7 +998,7 @@ fn a_card_goes_where_it_is_put() {
 
     // Somebody took the card away that it should stand below.
     let error = nothing_changes(&b, &owner_ctx(), |ctx| {
-        b.store.place(ctx, "TST-3", todo, todo, Some("TST-2"))
+        b.store.place(ctx, "TST-3", todo, todo, Some("TST-2"), None)
     });
     assert_eq!(
         changed::<()>(Err(error)),
@@ -1021,7 +1021,7 @@ fn a_card_goes_where_it_is_put() {
         "The status \"Triage\" is hidden, so an issue can't be moved to it. Show it again first."
     );
     let a = b.agent("agent-a", "one");
-    let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None);
+    let refused = b.store.place(&a.ctx(), "TST-3", todo, todo, None, None);
     let refused = refused.unwrap_err();
     assert!(matches!(refused, CoreError::Forbidden(_)), "{refused:?}");
 }
@@ -1040,7 +1040,7 @@ fn a_card_that_moved_on_stays_where_it_is() {
     b.store.done(&a.ctx(), &id, "Did it.").unwrap();
     let late = |from: i64, to: i64| {
         let error = nothing_changes(&b, &owner_ctx(), |ctx| {
-            b.store.place(ctx, &id, from, to, None)
+            b.store.place(ctx, &id, from, to, None, None)
         });
         changed::<()>(Err(error))
     };
@@ -1050,7 +1050,7 @@ fn a_card_that_moved_on_stays_where_it_is() {
     assert_eq!(late(progress, check), there);
 
     // Two windows, and both show it in the same column.
-    let place = |from, to| b.store.place(&owner_ctx(), &id, from, to, None);
+    let place = |from, to| b.store.place(&owner_ctx(), &id, from, to, None, None);
     place(check, todo).unwrap();
     assert_eq!(changed(place(check, backlog)).2, json!(todo));
 }
@@ -1069,7 +1069,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         let last = wanted.pop().unwrap();
         let done = b
             .store
-            .place(&owner_ctx(), &last, todo, todo, Some(&first))
+            .place(&owner_ctx(), &last, todo, todo, Some(&first), None)
             .unwrap();
         assert_eq!(done.len(), 1, "only the drag itself can be taken back");
         wanted.insert(1, last);

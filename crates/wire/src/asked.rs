@@ -53,6 +53,29 @@ pub struct NewIssue {
     /// trash. The area is stored as the oldest such issue spells it.
     #[serde(default)]
     pub outside: bool,
+    /// The number of a `StatusView` of its team. Without one it is the team's first "to
+    /// do". Only the owner says this, as with `owners`.
+    #[serde(default)]
+    pub status: Option<i64>,
+    /// Who owns it from the start: crew members' names, or `owner`.
+    #[serde(default)]
+    pub owners: Vec<String>,
+    /// A day such as `2026-12-31`.
+    #[serde(default)]
+    pub due_on: Option<String>,
+    /// Files that were sent before. Each is put on the issue as `Op::Attach` does. If one of
+    /// them can't be, there is no issue either.
+    #[serde(default)]
+    pub files: Vec<NewFile>,
+}
+
+/// A file for a new issue: what it is called there, and what saving it gave back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NewFile {
+    pub name: String,
+    pub sha: String,
 }
 
 /// A question to ask.

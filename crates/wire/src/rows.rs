@@ -178,6 +178,9 @@ pub struct Basics {
     /// Those who aren't in the crew any more, whoever retired last first.
     pub retired: Vec<RetiredView>,
     pub prefs: BTreeMap<String, Value>,
+    /// What the agents call the owner, if the owner has said so. It stands in the owner's
+    /// own line of the crew. `owner` still means the owner wherever somebody is named.
+    pub owner_name: Option<String>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,

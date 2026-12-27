@@ -85,6 +85,9 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
         ),
         (teams, _) => format!("You can work in: {}.", teams.join(", ")),
     });
+    if let Some(owner) = me.owner_name {
+        lines.push(format!("The owner is called:\n{}", quoted("", &owner)));
+    }
     lines.push(match me.session {
         None => "You aren't on shift. To start: non sign-on".into(),
         Some(shift) => {

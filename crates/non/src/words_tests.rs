@@ -83,6 +83,7 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
             teams: teams.iter().map(ToString::to_string).collect(),
             teams_in_trash: gone.iter().map(ToString::to_string).collect(),
             session: None,
+            owner_name: None,
         };
         let all = whoami(&Show::new(None), me);
         all.lines().nth(1).unwrap().to_owned()

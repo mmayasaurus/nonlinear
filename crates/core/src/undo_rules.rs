@@ -26,6 +26,8 @@ pub(crate) enum Way {
     PutBack,
     /// Or goes there again.
     Trash,
+    /// The owner is called again what they were called before.
+    Called,
     /// Nothing has to be done: it only came with what is taken back.
     None,
     /// There is none.
@@ -41,6 +43,9 @@ impl Way {
 /// The calls whose changes can be taken back, and for all others why they can't.
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
+    ("call_owner", Ok(())),
+    // A new issue goes into the trash, with all that it was filed with.
+    ("create_issue", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("place", Ok(())),
@@ -135,7 +140,6 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team", Err(NEW)),
     ("attach", Err(NEW)),
     ("comment", Err(NEW)),
-    ("create_issue", Err(NEW)),
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
     // ---- What is gone ----
@@ -190,6 +194,10 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
+        "owner.name" => Way::Called,
+        // Taking back that an issue was filed puts it into the trash. Nothing else is new in a
+        // way that the trash can take.
+        "issue.create" => Way::Trash,
         "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
         | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "attachment.put_back"
@@ -201,8 +209,11 @@ fn way(kind: &str) -> Way {
         | "project.put_back"
         | "team.put_back" => Way::Trash,
         // The claim that a drag ended, and what its session did then. A label that was made
-        // on the way stays, and a column that was numbered anew has the same order.
-        "board.renumber" | "claim.end" | "label.create" | "session.end" => Way::None,
+        // on the way stays, and a column that was numbered anew has the same order. A file
+        // that a new issue was filed with goes where the issue goes.
+        "attachment.add" | "board.renumber" | "claim.end" | "label.create" | "session.end" => {
+            Way::None
+        }
         _ => Way::Never,
     }
 }

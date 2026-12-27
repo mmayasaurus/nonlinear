@@ -260,6 +260,10 @@ fn issue_touching(b: &Bench, team: &str, touches: &[&str]) -> String {
         done_means: Vec::new(),
         touches: touches.iter().map(|path| (*path).into()).collect(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     b.store.create_issue(&owner_ctx(), new, true).unwrap()
 }

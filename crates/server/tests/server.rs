@@ -195,6 +195,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::MarkDone {
             id: id(),
             text: "Done.".into(),
+            had: None,
         },
         OwnerOp::SetSecondBackupFolder { folder: None },
         OwnerOp::BackUpNow,
@@ -226,6 +227,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             from: 7,
             status: 2,
             after: None,
+            had: None,
         },
         OwnerOp::MoveToTeam {
             ids: vec![id()],
@@ -242,6 +244,9 @@ fn owner_ops() -> Vec<OwnerOp> {
             id: "1".into(),
             at: 1,
         }]),
+        OwnerOp::CallOwner {
+            name: Some("Skipper".into()),
+        },
     ]
 }
 
@@ -267,6 +272,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::Trash(_) => 15,
         OwnerOp::PutBack(_) => 16,
         OwnerOp::EmptyTrash(_) => 17,
+        OwnerOp::CallOwner { .. } => 18,
     }
 }
 
@@ -319,6 +325,10 @@ fn agent_ops() -> Vec<(Op, bool)> {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let handoff = NewHandoff {
         tried: text(),

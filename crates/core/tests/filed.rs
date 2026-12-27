@@ -1,0 +1,431 @@
+//! Filing an issue with its status, its owners, its day and its files, in one step: all of
+//! it is there, or nothing.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::asked::{lines_after, undo};
+use common::bin::{held, trashed};
+use common::edits::{basics, events_after, invalid, kinds, row, status};
+use common::{new_issue, newest_event, seed};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{CoreError, Ctx, IssueView, NewFile, NewIssue, TrashKind};
+
+fn view(b: &Bench, id: &str) -> IssueView {
+    b.store.view_issue(id).unwrap()
+}
+
+/// Sends a file, as whoever files an issue with it does first.
+fn sent(b: &Bench, ctx: &Ctx, name: &str, content: &[u8]) -> NewFile {
+    let (sha, _) = b.store.save_blob(ctx, content).unwrap();
+    NewFile {
+        name: name.into(),
+        sha,
+    }
+}
+
+/// How many of each there are: issues, files on them, events, and the number that the next
+/// issue of the team gets.
+fn counts(b: &Bench) -> [i64; 4] {
+    let count = |sql: &str| {
+        let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+        read.unwrap()
+    };
+    [
+        count("SELECT count(*) FROM issues"),
+        count("SELECT count(*) FROM attachments"),
+        count("SELECT count(*) FROM events"),
+        count("SELECT next_number FROM teams WHERE prefix = 'TST'"),
+    ]
+}
+
+/// The files that were sent and that nothing has yet, by their hashes.
+fn waiting(b: &Bench) -> Vec<String> {
+    let sql = "SELECT sha FROM sent_files ORDER BY sha";
+    let read = b.store.read(|c| {
+        let mut statement = c.prepare(sql)?;
+        let all = statement.query_map([], |r| r.get(0))?;
+        Ok(all.collect::<Result<Vec<String>, _>>()?)
+    });
+    read.unwrap()
+}
+
+/// An issue with everything that the window lets somebody choose for a new one.
+fn with_everything(b: &Bench, a: &Agent) -> NewIssue {
+    let _ = a;
+    NewIssue {
+        status: Some(status(b, "TST", "review")),
+        owners: vec!["agent-a".into(), "owner".into()],
+        due_on: Some("2027-01-31".into()),
+        files: vec![
+            sent(b, &owner_ctx(), "plan.md", b"A plan."),
+            sent(b, &owner_ctx(), "sketch.png", b"A sketch."),
+        ],
+        ..new_issue("All at once")
+    }
+}
+
+#[test]
+fn a_new_issue_has_its_status_its_owners_its_day_and_its_files_at_once() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let new = with_everything(&b, &a);
+    let hashes: Vec<String> = new.files.iter().map(|file| file.sha.clone()).collect();
+    assert_eq!(waiting(&b).len(), 2);
+    let at = newest_event(&b);
+    let id = b.store.create_issue(&owner_ctx(), new, false).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(
+        (issue.status.as_str(), issue.status_kind.as_str()),
+        ("In review", "review")
+    );
+    assert_eq!(issue.owners, ["owner", "agent-a"]);
+    assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+    let names: Vec<_> = issue
+        .attachments
+        .iter()
+        .map(|file| file.name.as_str())
+        .collect();
+    assert_eq!(names, ["plan.md", "sketch.png"]);
+    for (file, sha) in issue.attachments.iter().zip(&hashes) {
+        let [version] = &file.versions[..] else {
+            panic!("{file:?}")
+        };
+        assert_eq!((&version.sha, version.author.as_str()), (sha, "owner"));
+    }
+    // They belong to the issue now, so nothing waits to be taken away.
+    assert_eq!(waiting(&b), [""; 0]);
+    // One step, and the history says each part of it in words.
+    let lines = lines_after(&b, at);
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            (
+                line.what.as_str(),
+                line.after.as_deref().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("issue.create", "All at once"),
+            ("issue.status", "In review"),
+            ("issue.due_on", "2027-01-31"),
+            ("issue.owners", "agent-a, owner"),
+            ("attachment.add", "plan.md"),
+            ("attachment.add", "sketch.png"),
+        ]
+    );
+    let step = lines[0].step;
+    assert!(step.is_some() && lines.iter().all(|line| line.step == step));
+    assert!(lines.iter().all(|line| line.issue.as_deref() == Some(&*id)));
+    // Whoever shows issues is told of this one.
+    let changes = b.store.changes_since(at).unwrap();
+    assert_eq!(changes.issues, std::slice::from_ref(&id));
+    assert_eq!(row(&b, &id).files, 2);
+}
+
+/// Whatever the status is, the issue is in it as if somebody had put it there by hand.
+#[test]
+fn a_new_issue_can_begin_in_any_status_that_shows() {
+    let b = Bench::quick();
+    let statuses = basics(&b).teams[0].statuses.clone();
+    assert!(statuses.len() >= 9, "{statuses:?}");
+    for one in &statuses {
+        let new = NewIssue {
+            status: Some(one.id),
+            ..new_issue(&format!("Into {}", one.name))
+        };
+        let before = counts(&b);
+        let filed = b.store.create_issue(&owner_ctx(), new, true);
+        if one.hidden {
+            assert_eq!(
+                invalid(filed),
+                format!(
+                    "The status \"{}\" is hidden, so an issue can't be moved to it. Show it \
+                     again first.",
+                    one.name
+                )
+            );
+            assert_eq!(counts(&b), before, "{}", one.name);
+            continue;
+        }
+        let issue = view(&b, &filed.unwrap());
+        assert_eq!(issue.status_kind, one.kind);
+        let finished = ["done", "canceled", "duplicate"].contains(&&*one.kind);
+        assert_eq!(issue.finished_at.is_some(), finished, "{}", one.name);
+        // At the top of its column, as every issue that comes into one.
+        let column = common::edits::column(&b, one.id);
+        assert_eq!(column.first(), Some(&issue.id), "{}", one.name);
+    }
+    // A hidden one that is shown again can be chosen.
+    seed(&b, "seed", "UPDATE statuses SET hidden = 0");
+    for one in statuses.iter().filter(|one| one.hidden) {
+        let new = NewIssue {
+            status: Some(one.id),
+            ..new_issue(&format!("Into {} after all", one.name))
+        };
+        let id = b.store.create_issue(&owner_ctx(), new, true).unwrap();
+        assert_eq!(view(&b, &id).status_kind, one.kind);
+    }
+}
+
+#[test]
+fn an_agent_that_says_a_status_or_owners_hears_who_can() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let before = counts(&b);
+    for (new, who_can) in [
+        (
+            NewIssue {
+                status: Some(status(&b, "TST", "progress")),
+                ..new_issue("Mine")
+            },
+            "Only the owner sets a status by hand. It changes by itself when you claim an issue, \
+             let it go, say that it is done or check it.",
+        ),
+        (
+            NewIssue {
+                owners: vec!["agent-a".into()],
+                ..new_issue("Mine")
+            },
+            "Only the owner decides who owns an issue. Leave a comment if it should be somebody \
+             else.",
+        ),
+    ] {
+        let refused = b.store.create_issue(&a.ctx(), new, false);
+        let Err(CoreError::Forbidden(why)) = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(why, who_can);
+        assert_eq!(counts(&b), before);
+    }
+    // A day and files are for everybody who may file an issue.
+    let new = NewIssue {
+        due_on: Some("2027-01-31".into()),
+        files: vec![sent(&b, &a.ctx(), "notes.txt", b"Notes.")],
+        ..new_issue("Mine")
+    };
+    let id = b.store.create_issue(&a.ctx(), new, false).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(
+        (issue.id.as_str(), issue.status_kind.as_str()),
+        ("TST-1", "todo")
+    );
+    assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+    assert_eq!(issue.attachments[0].versions[0].author, "agent-a");
+}
+
+/// Each of these is refused at another moment of the one step. None leaves anything.
+#[test]
+fn a_break_in_the_middle_leaves_nothing() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = seed_team(&b);
+    let never_sent = NewFile {
+        name: "gone.txt".into(),
+        sha: "ab".repeat(32),
+    };
+    type Breaks = fn(&mut NewIssue, &NewFile, i64);
+    let breaks: [(&str, Breaks); 8] = [
+        ("the last file was never sent", |new, never_sent, _| {
+            new.files.push(never_sent.clone());
+        }),
+        ("the last file has no name", |new, _, _| {
+            new.files[1].name = "..".into();
+        }),
+        ("a hash that is none", |new, _, _| {
+            new.files[1].sha = "nothing".into();
+        }),
+        ("an owner that nobody knows", |new, _, _| {
+            new.owners.push("agent-z".into());
+        }),
+        ("a status that no team has", |new, _, _| {
+            new.status = Some(9_999);
+        }),
+        ("a status of another team", |new, _, other| {
+            new.status = Some(other);
+        }),
+        ("a day that is none", |new, _, _| {
+            new.due_on = Some("2027-02-31".into());
+        }),
+        ("a label that can't be", |new, _, _| {
+            new.labels = vec!["a › b › c".into()];
+        }),
+    ];
+    for (what, broken) in breaks {
+        let mut new = with_everything(&b, &a);
+        let good: Vec<String> = new.files.iter().map(|file| file.sha.clone()).collect();
+        broken(&mut new, &never_sent, other);
+        let before = counts(&b);
+        let refused = b.store.create_issue(&owner_ctx(), new, false);
+        assert!(refused.is_err(), "{what}: {refused:?}");
+        // No issue, no file on anything, no line in the history, and no number used up.
+        assert_eq!(counts(&b), before, "{what}");
+        assert_eq!(b.store.attached_names().unwrap(), [], "{what}");
+        // The files that were sent are still there, and still noted as sent: so the day
+        // comes when they are taken away, if nobody files the issue after all.
+        let mut still = waiting(&b);
+        still.retain(|sha| good.contains(sha));
+        assert_eq!(still.len(), 2, "{what}");
+        for sha in &good {
+            assert!(b.store.blob_path(sha).unwrap().is_file(), "{what}");
+        }
+    }
+    // Filed once more without the mistake, it gets the number that nobody used.
+    let id = b
+        .store
+        .create_issue(&owner_ctx(), with_everything(&b, &a), false);
+    assert_eq!(id.unwrap(), "TST-1");
+    assert_eq!(waiting(&b), [""; 0]);
+}
+
+/// A second team, and the number of one of its statuses.
+fn seed_team(b: &Bench) -> i64 {
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    status(b, "OTH", "todo")
+}
+
+/// A file of which the disk has something else than was sent.
+#[test]
+fn a_file_that_is_damaged_leaves_nothing_either() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = with_everything(&b, &a);
+    let damaged = sent(&b, &owner_ctx(), "last.txt", b"As it was sent.");
+    let path = b.store.blob_path(&damaged.sha).unwrap();
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    std::fs::write(&path, b"Something else.").unwrap();
+    new.files.push(damaged);
+    let before = counts(&b);
+    let refused = b.store.create_issue(&owner_ctx(), new, false);
+    assert_eq!(
+        invalid(refused),
+        "The stored file with that hash is damaged: what is in it no longer matches the hash. \
+         Save the file again, then attach it."
+    );
+    assert_eq!(counts(&b), before);
+}
+
+#[test]
+fn sent_twice_with_the_same_request_it_is_there_once() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let new = with_everything(&b, &a);
+    let ctx = owner_ctx();
+    let first = b.store.create_issue(&ctx, new.clone(), false).unwrap();
+    let after = counts(&b);
+    let again = b.store.create_issue(&ctx, new.clone(), false).unwrap();
+    assert_eq!((again.as_str(), counts(&b)), (first.as_str(), after));
+    assert_eq!(view(&b, &first).attachments.len(), 2);
+    // Another request with the same words is another issue, which is why it looks like a copy.
+    let copy = b.store.create_issue(&owner_ctx(), new, false).unwrap_err();
+    assert!(matches!(copy, CoreError::StandDown { .. }), "{copy:?}");
+    assert_eq!(counts(&b), after);
+}
+
+#[test]
+fn one_undo_takes_all_of_it_back_and_one_more_brings_all_of_it_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let at = newest_event(&b);
+    let id = b
+        .store
+        .create_issue(&owner_ctx(), with_everything(&b, &a), false)
+        .unwrap();
+    let lines = lines_after(&b, at);
+    // The line that says that it was filed is the one to take back. The others came with it.
+    let can: Vec<_> = lines.iter().map(|line| line.can_undo).collect();
+    assert_eq!(can, [true, false, false, false, false, false]);
+    let with_it = undo(&b, lines[1].event).unwrap_err().to_string();
+    assert_eq!(
+        with_it,
+        "This only came with another change. Take that one back, and this goes with it."
+    );
+    let before = common::asked::all(&b);
+    let undone = undo(&b, lines[0].event).unwrap();
+    assert_eq!(undone.message, "TST-1 is in the trash.");
+    // It shows nowhere, and the trash has it with all that is on it.
+    assert!(b.store.view_issue(&id).is_err());
+    let [binned] = &trashed(&b)[..] else {
+        panic!("{:?}", trashed(&b))
+    };
+    assert_eq!(
+        (binned.kind, binned.id.as_str()),
+        (TrashKind::Issue, "TST-1")
+    );
+    assert_eq!(binned.holds.files, 2);
+    // Taking that back brings it again as it was filed.
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(common::asked::all(&b), before);
+    let issue = view(&b, &id);
+    assert_eq!(issue.status_kind, "review");
+    assert_eq!((issue.owners.len(), issue.attachments.len()), (2, 2));
+    assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+}
+
+/// The trash doesn't take what somebody works on, whichever way it is asked.
+#[test]
+fn an_issue_that_somebody_has_taken_since_isnt_taken_back() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let at = newest_event(&b);
+    let id = b
+        .store
+        .create_issue(&owner_ctx(), new_issue("Soon taken"), false)
+        .unwrap();
+    let filed = events_after(&b, at);
+    assert_eq!(kinds(&filed), ["issue.create"]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let (words, by) = held(undo(&b, filed[0].id));
+    assert!(
+        words.starts_with("TST-1 can't go to the trash now: agent-a has TST-1."),
+        "{words}"
+    );
+    assert_eq!(by[0].crew, "agent-a");
+    assert_eq!(view(&b, &id).claim.unwrap().crew, "agent-a");
+}
+
+/// What an agent filed can be taken back by the owner in the same way.
+#[test]
+fn what_an_agent_filed_goes_into_the_trash_by_an_undo_too() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let at = newest_event(&b);
+    let new = NewIssue {
+        files: vec![sent(&b, &a.ctx(), "notes.txt", b"Notes.")],
+        ..new_issue("By an agent")
+    };
+    let id = b.store.create_issue(&a.ctx(), new, false).unwrap();
+    let filed = events_after(&b, at);
+    let refused = b.store.undo(&a.ctx(), filed[0].id, None);
+    assert!(
+        matches!(refused, Err(CoreError::Forbidden(_))),
+        "{refused:?}"
+    );
+    undo(&b, filed[0].id).unwrap();
+    assert!(b.store.view_issue(&id).is_err());
+    assert_eq!(trashed(&b).len(), 1);
+}
+
+/// The same name twice is the same file in two versions, as when files are attached later.
+#[test]
+fn two_files_with_one_name_are_two_versions() {
+    let b = Bench::quick();
+    let new = NewIssue {
+        files: vec![
+            sent(&b, &owner_ctx(), "plan.md", b"First."),
+            sent(&b, &owner_ctx(), "Plan.md", b"Second."),
+        ],
+        ..new_issue("Twice")
+    };
+    let id = b.store.create_issue(&owner_ctx(), new, false).unwrap();
+    let [file] = &view(&b, &id).attachments[..] else {
+        panic!("{:?}", view(&b, &id).attachments)
+    };
+    assert_eq!((file.name.as_str(), file.versions.len()), ("plan.md", 2));
+}
