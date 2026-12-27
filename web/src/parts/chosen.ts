@@ -36,12 +36,7 @@ export function useChosen({ shown, isOwn }: ChosenProps) {
   }, [gone])
   return {
     chosen,
-    /** Somebody chose these, or let go of some. Only what can be seen counts. The set stays
-        the one that came if nothing is left out: a list of React Aria remembers in it where
-        Shift began. */
-    choose: (keys: ReadonlySet<string>) => {
-      const kept = [...keys].filter((key) => seen.has(key))
-      setChosen(kept.length === keys.size ? keys : new Set(kept))
-    },
+    /** Somebody chose these, or let go of some. What can't be seen is let go right away. */
+    choose: setChosen,
   }
 }

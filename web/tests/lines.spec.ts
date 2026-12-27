@@ -135,6 +135,21 @@ test('somebody closes the menu of a line just as an agent takes that line away: 
   await rests(page, 'LIN-3')
 })
 
+test('a line that an agent takes away and puts back before the focus is back takes the next key at once', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  await agent(page, 'LIN-2', null)
+  await expect(line(page, 'LIN-2')).toHaveCount(0)
+  await agent(page, 'LIN-2', 'open')
+  await isFocused(page, 'LIN-2')
+  // It is the same line that somebody worked on, so nothing is meant for another one.
+  await page.keyboard.press('n')
+  await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
+})
+
 test('whoever closes the menu of a line that stays goes on at once', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()
