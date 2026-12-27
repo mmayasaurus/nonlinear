@@ -38,6 +38,9 @@ export const words = {
 
   isNotSaved: (what: string) => `${what} isn’t saved.`,
   wasLetGo: (what: string) => `${what} was let go.`,
+  /** Somebody chose to keep what is there. `what` says which text of theirs it was. */
+  putAway: 'Your text was put away.',
+  itWas: (what: string) => `${what}.`,
   undo: 'Undo',
   windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
   /** The two values of a field that somebody else changed first. `name` is the field's. */

@@ -71,6 +71,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. }
+            | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
             | WindowOp::DraftsNamed { .. } => what_the_window_shows,
             WindowOp::PickFolder { .. }
@@ -1233,8 +1234,9 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
 
-    let write = WindowOp::SetPref {
+    let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
+        there: None,
         value: json!({ "from": "", "text": "Hm" }),
     };
     let _: Value = ask(&s, &window, Op::Window(write)).await;

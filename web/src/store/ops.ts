@@ -13,10 +13,11 @@ function placeOf(op: Op) {
     : undefined
 }
 
+/** What a call keeps for the owner, and under which name: a choice, or a draft. */
 export function prefOf(op: Op) {
-  return typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'set_pref' in op.window
-    ? op.window.set_pref
-    : undefined
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
+  if ('set_pref' in op.window) return op.window.set_pref
+  return 'set_draft' in op.window ? op.window.set_draft : undefined
 }
 
 /** What the name of a draft begins with. The server keeps those apart from the choices. */
@@ -30,6 +31,17 @@ export function draftAbout(what: What): string {
 }
 
 export const prefThing = (key: string) => `pref ${key}`
+
+/** The text of a draft as it is kept. `null` if it is none: nothing is there. */
+export function textOf(value: JsonValue | undefined): string | null {
+  const text = typeof value === 'object' && value !== null && !Array.isArray(value) ? value['text'] : undefined
+  return typeof text === 'string' ? text : null
+}
+
+/** The call that keeps something for the owner. A draft says with it which text its window
+    believes is there, so that it never writes over what another window wrote. */
+export const keeps = (key: string, value: JsonValue, there: string | null): Op =>
+  isDraftKey(key) ? { window: { set_draft: { key, there, value } } } : { window: { set_pref: { key, value } } }
 
 /** What it changes. Of two that change the same thing, one goes after the other. */
 export function thingsOf(op: Op): string[] {

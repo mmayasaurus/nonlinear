@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{
-    DAY, MINUTE, World, any_step, create, listen_to_reading, new_issue, newest_event, plan,
+    DAY, MINUTE, World, any_step, create, keep, listen_to_reading, new_issue, newest_event, plan,
     question, row_id, seed,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
@@ -903,7 +903,7 @@ fn what_the_owner_chose_is_kept_and_said_once() {
 #[test]
 fn drafts_have_a_list_of_their_own() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    let set = |key: &str, value| keep(&b, key, value).unwrap();
     let text = |text: &str| json!({ "from": "", "text": text });
     set("view.TST", json!("board"));
     // What only looks like one.
@@ -958,12 +958,116 @@ fn drafts_have_a_list_of_their_own() {
     assert_eq!(rows.unwrap(), 1);
 }
 
+/// Two windows can show the same draft. Each says what it believes is kept, and one that is
+/// wrong writes over nothing: it is told what is there.
+#[test]
+fn a_draft_is_saved_only_over_the_text_that_its_window_believes_is_there() {
+    let b = Bench::quick();
+    let key = "draft.TST-1.comment";
+    let text = |text: &str| json!({ "from": "", "text": text });
+    let set = |there: Option<&str>, value| b.store.set_draft(&owner_ctx(), key, there, value);
+    let other = |result: Result<(), CoreError>| match result {
+        Err(CoreError::OtherDraft { key: named, now }) => {
+            assert_eq!(named, key);
+            now
+        }
+        other => panic!("expected OtherDraft, got {other:?}"),
+    };
+    let kept = || b.store.pref(key).unwrap();
+    // Nothing is there, and both windows believe so. The first one's text is kept.
+    set(None, text("Begun in the first window")).unwrap();
+    let events = newest_event(&b);
+    let refused = set(None, text("Begun in the second window"));
+    assert_eq!(
+        refused.as_ref().unwrap_err().to_string(),
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    );
+    assert_eq!(other(refused), text("Begun in the first window"));
+    assert_eq!(kept(), Some(text("Begun in the first window")));
+    // A no changes nothing, so nobody is told of anything.
+    assert_eq!(newest_event(&b), events);
+    // Whoever knows what is there writes over it.
+    let both = "Begun in the first window\n\nBegun in the second window";
+    set(Some("Begun in the first window"), text(both)).unwrap();
+    assert_eq!(kept(), Some(text(both)));
+
+    // Putting a draft away says which text is meant. A no means that it stays.
+    let refused = set(Some("Begun in the first window"), json!(null));
+    assert_eq!(other(refused), text(both));
+    assert_eq!(kept(), Some(text(both)));
+    set(Some(both), json!(null)).unwrap();
+    assert_eq!(kept(), None);
+    // Somebody writes on in a draft that another window has put away meanwhile.
+    let refused = set(Some(both), text("And more"));
+    assert_eq!(other(refused), json!(null));
+    assert_eq!(kept(), None);
+
+    // What is there already is no change, whatever anybody believes: nothing can be lost.
+    set(None, text("Once")).unwrap();
+    let events = newest_event(&b);
+    set(Some("Something else"), text("Once")).unwrap();
+    set(None, text("Once")).unwrap();
+    set(Some("Once"), json!(null)).unwrap();
+    set(Some("Something else"), json!(null)).unwrap();
+    assert_eq!(newest_event(&b), events + 1);
+
+    // What stood in the field before isn't part of it: only the text that somebody wrote.
+    set(None, json!({ "from": "As it was", "text": "Mine" })).unwrap();
+    set(
+        Some("Mine"),
+        json!({ "from": "Other", "text": "Mine, longer" }),
+    )
+    .unwrap();
+
+    // A draft is never kept without saying so, and nothing else is kept that way.
+    assert_eq!(
+        invalid(b.store.set_pref(&owner_ctx(), key, text("Unasked"))),
+        "A draft is kept with `set_draft`, which says what its window believes is there."
+    );
+    assert_eq!(
+        invalid(
+            b.store
+                .set_draft(&owner_ctx(), "list.height", None, json!("tall"))
+        ),
+        "The name of a draft begins with `draft.`. Anything else is kept with `set_pref`."
+    );
+    let agent = b.agent("agent-a", "one");
+    let refused = b.store.set_draft(&agent.ctx(), key, None, text("Not mine"));
+    assert!(
+        matches!(refused, Err(CoreError::Forbidden(_))),
+        "{refused:?}"
+    );
+}
+
+/// A draft that can't be read as one is shown as its text. That text is what a window
+/// believes is there.
+#[test]
+fn a_draft_that_is_no_json_is_written_over_by_who_has_seen_its_text() {
+    let b = Bench::quick();
+    let by_hand = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let odd =
+        "INSERT INTO prefs(key, value, updated_at) VALUES('draft.TST-1.comment', 'only words', 0)";
+    by_hand.execute(odd, []).unwrap();
+    let set = |there: Option<&str>| {
+        let value = json!({ "from": "", "text": "only words, and more" });
+        b.store
+            .set_draft(&owner_ctx(), "draft.TST-1.comment", there, value)
+    };
+    let refused = set(None);
+    let Err(CoreError::OtherDraft { now, .. }) = refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(now, json!({ "from": "", "text": "only words" }));
+    set(Some("only words")).unwrap();
+}
+
 /// Somebody who edits a long description goes on writing in a draft of it, with what stood
 /// there before beside it.
 #[test]
 fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let set = |key: &str, value| keep(&b, key, value);
     // Two bytes each, and as many as a description can have: characters count, not bytes.
     let long = "é".repeat(2_000_000);
     let draft = json!({ "from": long, "text": long });
@@ -995,7 +1099,7 @@ fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
 #[test]
 fn what_cant_be_read_of_what_is_kept_is_left_out_and_named() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    let set = |key: &str, value| keep(&b, key, value).unwrap();
     set("list", json!({ "by": "priority" }));
     set("theme", json!("dark"));
     set(
@@ -1046,7 +1150,7 @@ fn what_cant_be_read_of_what_is_kept_is_left_out_and_named() {
 #[test]
 fn the_name_that_something_is_kept_under_shows_all_that_it_is() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let set = |key: &str, value| keep(&b, key, value);
     for key in [
         "list\nheight",
         "list\u{0}",
@@ -1074,7 +1178,7 @@ fn the_name_that_something_is_kept_under_shows_all_that_it_is() {
 #[test]
 fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let set = |key: &str, value| keep(&b, key, value);
     for other in [
         json!("Only a text"),
         json!(1),
@@ -1102,7 +1206,7 @@ fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
 #[test]
 fn there_can_be_two_thousand_drafts_and_no_more() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let set = |key: &str, value| keep(&b, key, value);
     let text = || json!({ "from": "", "text": "Begun" });
     let by_hand = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
     let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
@@ -1130,7 +1234,7 @@ fn there_can_be_two_thousand_drafts_and_no_more() {
 #[test]
 fn what_the_owner_chose_has_a_limit() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let set = |key: &str, value| keep(&b, key, value);
     // Two bytes each.
     let (key, long) = ("é".repeat(100), "é".repeat(101));
     // With the two quotes around it.

@@ -97,6 +97,34 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
     .toEqual([{ key: 'draft.TST-1.comment', value: { from: '', text: 'Half a sentence' } }])
 })
 
+test('two windows begin a comment in the same field while Nonlinear is away: both texts are in the draft afterwards', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const [one, other] = [await openWindow({ shows: 'dev', mayComplain: true }), await openWindow({ shows: 'dev', mayComplain: true })]
+  const status = (page: Page) => page.getByRole('status').first()
+  const field = (page: Page) => page.getByRole('textbox', { name: 'A comment' })
+  await expect(status(one)).toHaveText('here')
+  await expect(status(other)).toHaveText('here')
+  await nonlinear.kill()
+  await expect(status(one)).toHaveText('away')
+  await expect(status(other)).toHaveText('away')
+  await field(one).fill('What I began in the first window')
+  await field(other).fill('What I began in the second window')
+  await nonlinear.startAgain()
+  await expect(status(one)).toHaveText('here')
+  await expect(status(other)).toHaveText('here')
+  // Whichever got there first: the other one comes below it, and both windows show that. The
+  // field of this page has one line, so the lines between them don't show in it.
+  await expect(field(one)).toHaveValue(/^What I began in the (first|second) windowWhat I began in the (first|second) window$/)
+  await expect(field(other)).toHaveValue(await field(one).inputValue())
+  for (const page of [one, other]) {
+    await expect(page.getByLabel('The draft')).toHaveText('saved')
+    await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+  }
+  const [draft] = await nonlinear.call({ window: 'drafts' })
+  const text = (draft?.value as { text?: string } | undefined)?.text ?? ''
+  expect(text.split('\n\n').sort()).toEqual(['What I began in the first window', 'What I began in the second window'])
+})
+
 test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {
   // WebKit calls a request failed that the page itself has ended. That the connection ends is
   // in src/store/carrier.test.ts.

@@ -19,7 +19,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
+import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same } from './shown.ts'
 import { words } from './words.ts'
@@ -76,6 +76,16 @@ const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined,
 export interface Draft {
   from: string
   text: string
+}
+/** A text of the owner's that the window put away, because they chose to keep what somebody
+    else wrote into the field. */
+export interface PutAway {
+  what: What
+  field: Field
+  text: string
+  /** Puts it back into the field, written over what is there by then. If something else was
+      written there meanwhile, it comes below that. */
+  undo: () => void
 }
 export type DraftState = { state: 'saved' | 'saving' } | { state: 'only_here' | 'refused'; says: string }
 /** One of all drafts, for a list of them. */
@@ -166,6 +176,8 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
+  /** IDs that an issue had, of which the window still has to hear what the issue is called now. */
+  readonly #unnamed = new Set<string>()
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
   #showsWhatIsGone = false
   #lastHeard = Date.now()
@@ -180,6 +192,19 @@ export class Store {
   #asks = 0
   /** Drafts that are being typed right now. */
   readonly #typing = new Map<string, { value: JsonValue; timer: ReturnType<typeof setTimeout> }>()
+  /** The names of the drafts into which somebody has typed in this window since their field was
+      last sent, or a question about it answered. Only those are sent when the field is left: a
+      draft of yesterday isn't saved because somebody clicked through its field. */
+  readonly #typedHere = new Set<string>()
+  /** The text that this window believes the server keeps as a draft, for each draft that it
+      is writing itself: what its own text was written over, moved on with each of its own
+      saves. A draft says that when it is saved, so that it never goes over what another window
+      wrote meanwhile. Without an entry it is what the server said last. Not the newest text
+      that the window has heard of: it may show its own on top of that. */
+  readonly #over = new Map<string, string | null>()
+  /** Who hears of a text that was put away, and those that nobody has heard of yet. */
+  readonly #hearers = new Set<(one: PutAway) => void>()
+  #unheard: PutAway[] = []
 
   /** What has to be asked for anew. Of the drafts all, or those with these names: a draft
       can be as long as a description, and somebody may have many. */
@@ -227,8 +252,14 @@ export class Store {
         valueNow: this.#valueNow,
         listNow: this.#listNow,
         keepDraft: this.#keepDraft,
+        isAnswered: this.#isAnswered,
         saved: this.#fieldSaved,
         putAway: this.putAway,
+        believed: this.#believed,
+        draftKept: (key, value) => {
+          this.#over.set(key, textOf(value))
+        },
+        isOtherDraft: this.#isOtherDraft,
         draw: () => {
           this.#draw()
         },
@@ -486,6 +517,7 @@ export class Store {
       this.#isSure = true
       this.#set({ is: 'here' })
       this.#line.send()
+      for (const old of [...this.#unnamed]) this.#askWhatItIsCalled(old)
     }
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
@@ -562,6 +594,7 @@ export class Store {
       this.#showsWhatIsGone = true
       // The same ID can be another issue there.
       this.#renamed.clear()
+      this.#unnamed.clear()
     }
     this.#life = life
     this.#at = at
@@ -668,6 +701,10 @@ export class Store {
       return false
     }
     this.#line.loaded(number)
+    // Where this window writes nothing of its own any more, what the server says counts again.
+    for (const key of [...this.#over.keys()]) {
+      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
+    }
     this.#draw()
     return true
   }
@@ -842,11 +879,70 @@ export class Store {
     else if (!there.text.includes(draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
   }
 
+  /** Somebody answered the question about two texts of a field. The text that was asked about
+      is decided: if they keep what is there, it is put away, and the field shows what is there.
+      What they have written into the field since was never asked about, so it stays. It counts
+      as written over what the question showed. */
+  readonly #isAnswered = (what: What, field: Field, { asked, shown }: { asked: string; shown: string }, kept: boolean) => {
+    const about = draftAbout(what)
+    const key = `${DRAFT}${this.#calledNow(about)}.${field}`
+    // Whatever is in the field was typed before this answer.
+    this.#typedHere.delete(key)
+    const there = this.#draftNow(key)
+    const hasNewer = there !== undefined && there.text !== asked && there.text.trim() !== ''
+    if (hasNewer && there.from !== shown) this.#setDraft(key, { from: shown, text: there.text })
+    if (!kept) return
+    if (there && !hasNewer) this.#putAway(key)
+    // Still in the field, as a part of what was written since.
+    if (hasNewer && there.text.includes(asked)) return
+    const undo = () => {
+      this.#thereNow(what, field, shown).then(
+        (now) => {
+          this.#keepDraft(about, field, { from: now, text: asked })
+        },
+        () => undefined,
+      )
+    }
+    this.#tellPutAway({ what, field, text: asked, undo })
+  }
+
+  #tellPutAway(one: PutAway) {
+    if (this.#hearers.size === 0) this.#unheard.push(one)
+    for (const tell of [...this.#hearers]) tell(one)
+  }
+
+  /** Tells of each text of the owner's that the window puts away, so that something says it
+      and offers the way back: `<NotSaved />` does. What was put away before anybody listened
+      comes at once. Gives back what ends it. */
+  readonly onPutAway = (tell: (one: PutAway) => void): (() => void) => {
+    this.#hearers.add(tell)
+    for (const one of this.#unheard.splice(0)) tell(one)
+    return () => {
+      this.#hearers.delete(tell)
+    }
+  }
+
+  /** What a field says on the server at this moment, as far as the window can find out: by its
+      row, or else by the page of its issue. If neither has it, `or`. */
+  async #thereNow(what: What, field: Field, or: string): Promise<string> {
+    const ofRow = this.#valueNow(what, field)
+    if (typeof ofRow === 'string') return ofRow
+    if (!('issue' in what)) return or
+    try {
+      const { ok } = await this.#look({ view: { id: what.issue } })
+      const value = typeof ok === 'object' && ok !== null && !Array.isArray(ok) ? ok[field] : undefined
+      return typeof value === 'string' ? value : or
+    } catch {
+      return or
+    }
+  }
+
   /** The server has an edit. If the draft of that field says the same, it has done its work. If
       somebody has gone on writing, they write on top of what was saved from now on. */
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
     if (typeof to !== 'string') return
-    const key = `${DRAFT}${draftAbout(what)}.${field}`
+    // Under the ID that the issue has now: that is where `write` keeps it.
+    const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     // Not one that is held back, such as for other data: to change it would send it.
@@ -894,11 +990,30 @@ export class Store {
   /** Something happened to these issues, and it may be that one of them has another ID again:
       a move can be taken back. What the window knew of their IDs counts no more, until the
       page of an issue says it anew. Else it would go on taking drafts along to an ID that
-      the issue no longer has. */
+      the issue no longer has. So the window asks at once: a screen that still has the old ID
+      goes by that one only, and no word of the stream would bring its page anew. */
   #mayBeCalledAnew(issues: readonly string[]) {
     for (const [old, now] of [...this.#renamed]) {
-      if (issues.includes(old) || issues.includes(now)) this.#renamed.delete(old)
+      if (!issues.includes(old) && !issues.includes(now)) continue
+      this.#renamed.delete(old)
+      this.#askWhatItIsCalled(old)
     }
+  }
+
+  /** Asks for the page of an issue by an ID that it had, to hear which one it has now. If
+      Nonlinear doesn't answer, that is asked again when it is back. */
+  #askWhatItIsCalled(old: string) {
+    this.#unnamed.add(old)
+    this.#look({ view: { id: old } }).then(
+      () => {
+        this.#unnamed.delete(old)
+        this.#draw()
+      },
+      (why: unknown) => {
+        // There is no such issue any more. Nothing is left to ask.
+        if (why instanceof Refused && why.status !== 503) this.#unnamed.delete(old)
+      },
+    )
   }
 
   /** What the window has under an ID that an issue had before goes to the one that it has now:
@@ -912,6 +1027,12 @@ export class Store {
       const [about, name] = [key.slice(DRAFT.length, end), key.slice(end + 1)]
       const now = this.#calledNow(about)
       return now === about ? undefined : { about: now, name }
+    }
+    for (const key of [...this.#typedHere]) {
+      const place = places(key)
+      if (!place) continue
+      this.#typedHere.delete(key)
+      this.#typedHere.add(`${DRAFT}${place.about}.${place.name}`)
     }
     for (const [key, { value, timer }] of [...this.#typing]) {
       const [place, draft] = [places(key), asDraft(value ?? undefined)]
@@ -939,9 +1060,46 @@ export class Store {
   // ---- Choices and drafts ----
 
   readonly setPref = (key: string, value: JsonValue) => {
-    this.#line.add({ window: { set_pref: { key, value } } }).answer.catch(() => {
+    this.#line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
+  }
+
+  readonly #saidDraft = (key: string): JsonValue | undefined => this.#draftsSaid.find((one) => one.key === key)?.value
+
+  readonly #believed = (key: string): string | null => {
+    const over = this.#over.get(key)
+    return over === undefined ? textOf(this.#saidDraft(key)) : over
+  }
+
+  /** Another window wrote something else into a draft before this one's text got there, so
+      this one wasn't saved. Nothing is written over and nobody is asked: theirs stays, and
+      what this window has by now comes below it, as one draft. If this window wanted to put
+      the draft away, it stays as the other window left it. */
+  readonly #isOtherDraft = (key: string, mine: JsonValue, now: JsonValue) => {
+    // What the server says is there is newer than anything that was loaded.
+    const at = this.#draftsSaid.find((one) => one.key === key)?.at ?? Date.now()
+    const others = this.#draftsSaid.filter((one) => one.key !== key)
+    this.#draftsSaid = now === null ? others : [{ key, value: now, at }, ...others]
+    this.#over.set(key, textOf(now))
+    this.#old.named.add(key)
+    this.#reloadSoon()
+    // What this window has by now: the last letter, or a newer text that waits to be sent.
+    const typing = this.#typing.get(key)
+    const [here, theirs] = [asDraft(typing ? typing.value : mine), asDraft(now)]
+    const both = (): Draft | undefined => {
+      if (!here || !theirs || theirs.text.trim() === '') return here
+      if (theirs.text.includes(here.text)) return undefined
+      if (here.text.includes(theirs.text)) return here
+      return { from: theirs.from, text: bothTexts(theirs.text, here.text, key.slice(key.lastIndexOf('.') + 1)) }
+    }
+    const kept = both()
+    clearTimeout(typing?.timer)
+    this.#typing.delete(key)
+    this.#line.passed(key)
+    if (!kept) return
+    this.#setDraft(key, kept)
+    this.#saveDraft(key)
   }
 
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
@@ -952,6 +1110,8 @@ export class Store {
       `null` throws the draft away, whatever it says. After a send, use `putAway`. */
   readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
+    if (text === null) this.#typedHere.delete(key)
+    else this.#typedHere.add(key)
     this.#setDraft(key, text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text })
   }
 
@@ -969,11 +1129,16 @@ export class Store {
   }
 
   /** Sends what somebody wrote into a field as an edit that expects what the field showed at
-      the first letter. Nothing if nothing was written, or if this text is in the line already,
-      on its way or refused. An older text of the field that was refused goes: the field says
-      something newer. The draft goes when the server has the text. */
-  readonly saveField = (what: What, field: Field): Promise<number[]> | undefined => {
+      the first letter. `typed` is for a field that is left: it sends only what was typed in this
+      window since the field was last sent, or a question about it answered. `shown` is for
+      Enter or a button: it sends what the field shows, also a draft from another day. Nothing
+      if nothing was written, or if this text is in the line already, on its way or refused. An
+      older text of the field that was refused goes: the field says something newer. The draft
+      goes when the server has the text. */
+  readonly saveField = (what: What, field: Field, which: 'typed' | 'shown'): Promise<number[]> | undefined => {
     const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
+    if (which === 'typed' && !this.#typedHere.has(key)) return undefined
+    this.#typedHere.delete(key)
     const draft = this.#draftNow(key)
     if (!draft) return undefined
     if (draft.text === draft.from) {
@@ -996,6 +1161,8 @@ export class Store {
     const save = () => {
       this.#saveDraft(key)
     }
+    // What this text is written over, as far as this window knows.
+    if (!this.#over.has(key)) this.#over.set(key, textOf(this.#saidDraft(key)))
     // Not the object itself: the next letter would change what a screen holds.
     this.#typing.set(key, { value: value && { from: value.from, text: value.text }, timer: setTimeout(save, this.#patience.typing) })
     this.#draw()

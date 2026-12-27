@@ -75,6 +75,23 @@ export function NotSaved() {
     return store.subscribe(onChange)
   }, [store])
 
+  // A text of the owner's that lost against what is there is put away. That is said until
+  // somebody has read it, with the way back: nothing else in the window shows that text.
+  useEffect(
+    () =>
+      store.onPutAway(({ what, field, text, undo }) => {
+        const about = store.basics()
+        const op = { edit: [{ what, changes: [{ field, from: null, to: text }] }] }
+        toast({
+          text: words.putAway,
+          ...(about && { note: words.itWas(nameOfChange(op, about)) }),
+          stays: true,
+          action: { name: words.undo, icon: 'undo', onPress: undo },
+        })
+      }),
+    [store],
+  )
+
   // What the owner chose and nobody can read any more is left out by the server. That is said
   // once for each, and stays until somebody has read it.
   const { unread } = basics

@@ -9,6 +9,7 @@
 import { callName, kindOf } from '../../src/store/calls.ts'
 import { Lost, Refused, type Carrier } from '../../src/store/carrier.ts'
 import { fewBasics, row as newRow } from '../../src/store/listed.ts'
+import { textOf } from '../../src/store/ops.ts'
 import type { Call } from '../../src/wire/Call.ts'
 import type { Changes } from '../../src/wire/Changes.ts'
 import type { Edit } from '../../src/wire/Edit.ts'
@@ -376,19 +377,30 @@ export class World {
     }
     if ('window' in op && typeof op.window === 'object' && 'set_pref' in op.window) {
       const { key, value } = op.window.set_pref
-      const isDraft = key.startsWith('draft.')
-      // A draft can be as long as a description. No course writes one that long.
-      if (!isDraft && JSON.stringify(value).length > 200 * 1024) {
+      if (key.startsWith('draft.')) throw this.#no(400, 'A draft is kept with `set_draft`, which says what its window believes is there.')
+      if (JSON.stringify(value).length > 200 * 1024) {
         throw this.#no(400, 'What is kept under one name can be 200 KB at most. Make it shorter.')
       }
-      const there: JsonValue = (isDraft ? this.data.drafts.get(key)?.value : this.data.prefs[key]) ?? null
+      const there: JsonValue = this.data.prefs[key] ?? null
       if (JSON.stringify(there) === JSON.stringify(value)) return null
-      if (isDraft && value === null) this.data.drafts.delete(key)
-      else if (isDraft) this.data.drafts.set(key, { key, value, at: clock.now() })
-      else if (value === null) this.data.prefs = Object.fromEntries(Object.entries(this.data.prefs).filter(([other]) => other !== key))
+      if (value === null) this.data.prefs = Object.fromEntries(Object.entries(this.data.prefs).filter(([other]) => other !== key))
       else this.data.prefs = { ...this.data.prefs, [key]: value }
+      this.#event('pref.set', null, 'prefs')
+      return null
+    }
+    if ('window' in op && typeof op.window === 'object' && 'set_draft' in op.window) {
+      // A draft can be as long as a description. No course writes one that long.
+      const { key, there, value } = op.window.set_draft
+      const now: JsonValue = this.data.drafts.get(key)?.value ?? null
+      if (JSON.stringify(now) === JSON.stringify(value)) return null
+      // Another window was first. Nothing is written over.
+      if (textOf(now) !== there) {
+        throw this.#no(409, 'That draft says something else by now, so nothing was saved.', { draft: key, now })
+      }
+      if (value === null) this.data.drafts.delete(key)
+      else this.data.drafts.set(key, { key, value, at: clock.now() })
       if (typeof value === 'object' && value !== null && 'text' in value) this.#has(value['text'] ?? null)
-      this.#event(isDraft ? 'draft.set' : 'pref.set', null, isDraft ? 'drafts' : 'prefs', isDraft ? key : undefined)
+      this.#event('draft.set', null, 'drafts', key)
       return null
     }
     return null

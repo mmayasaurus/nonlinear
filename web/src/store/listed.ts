@@ -13,7 +13,7 @@ import type { Rows } from '../wire/Rows.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
-import { isDraftKey } from './ops.ts'
+import { isDraftKey, textOf } from './ops.ts'
 
 // For tests only: a carrier that answers by a list, and does what goes wrong on purpose. It
 // is no server. What the real one does is tried with the real one, in web/tests/.
@@ -277,17 +277,32 @@ export class Listed implements Carrier {
       }
       if ('set_pref' in op.window) {
         const { key, value } = op.window.set_pref
-        if (!isDraftKey(key)) {
-          const others = Object.entries(this.basics.prefs).filter(([other]) => other !== key)
-          const prefs = Object.fromEntries(value === null ? others : [...others, [key, value]])
-          this.basics = { ...this.basics, prefs }
-        } else if (value === null) this.drafts.delete(key)
+        if (isDraftKey(key)) throw this.#no(400, 'A draft is kept with `set_draft`, which says what its window believes is there.')
+        const others = Object.entries(this.basics.prefs).filter(([other]) => other !== key)
+        const prefs = Object.fromEntries(value === null ? others : [...others, [key, value]])
+        this.basics = { ...this.basics, prefs }
+        this.#event({ issues: [], parts: ['prefs'] })
+        return this.#remember(call, null)
+      }
+      if ('set_draft' in op.window) {
+        const { key, there, value } = op.window.set_draft
+        const now = this.drafts.get(key)?.value ?? null
+        // What is there already is no change, whatever anybody believes.
+        if (JSON.stringify(now) === JSON.stringify(value)) return this.#remember(call, null)
+        if (textOf(now) !== there) {
+          throw this.#no(409, 'That draft says something else by now, so nothing was saved. Look at what is there now, then decide.', { draft: key, now })
+        }
+        if (value === null) this.drafts.delete(key)
         else this.drafts.set(key, { key, value, at: this.when + this.at })
-        this.#event({ issues: [], parts: [isDraftKey(key) ? 'drafts' : 'prefs'], ...(isDraftKey(key) && { draft: key }) })
+        this.#event({ issues: [], parts: ['drafts'], draft: key })
         return this.#remember(call, null)
       }
     }
     return this.#remember(call, null)
+  }
+
+  #no(status: number, message: string, detail: JsonValue = null): Refused {
+    return new Refused(status, { message, detail, life: this.life })
   }
 
   #rowsOf(which: Rows): JsonValue {

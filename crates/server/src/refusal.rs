@@ -93,6 +93,13 @@ impl From<CoreError> for Refusal {
                 message,
                 detail,
             },
+            // Another window was first. Whoever asked puts both texts together.
+            CoreError::OtherDraft { key, now } => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message: words,
+                detail: json!({ "draft": key, "now": now }),
+            },
             // Nobody has to stand down. Whoever asked looks at what is there, and decides.
             CoreError::Changed { what, field, now } => Refusal {
                 status: StatusCode::CONFLICT,

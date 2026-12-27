@@ -83,6 +83,16 @@ pub(crate) async fn answer(
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
+        WindowOp::SetDraft {
+            key,
+            there,
+            value: to,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.set_draft(&ctx, &key, there.as_deref(), to))
+            })
+            .await
+        }
         WindowOp::Drafts => at_the_store(app, |app| value(app.store.drafts())).await,
         WindowOp::DraftsNamed { keys } => {
             at_the_store(app, move |app| value(app.store.drafts_named(&keys))).await

@@ -123,8 +123,11 @@ export interface Writing {
   value: string
   /** Give it each letter. */
   onChange: (text: string) => void
-  /** Sends it, when somebody presses Enter or leaves the field. */
-  save: () => void
+  /** For a field that is left, such as `onBlur`: sends what was typed in this window since the
+      field was last sent, or a question about it answered. A draft from another day stays one. */
+  saveTyped: () => void
+  /** For Enter, ⌘ Enter or a button: sends what the field shows, whenever it was written. */
+  saveShown: () => void
   /** Throws away what was written, and shows what is there: for Esc. */
   reset: () => void
   /** Somebody has written something here that the server doesn't have as the field's value. */
@@ -143,25 +146,26 @@ export function useField(what: What, field: Field, shown: string): Writing {
   const { drafts, states } = useSeen((from) => from.drafts(about))
   const named = JSON.stringify(what)
   const [draft, state] = [drafts[field], states[field]]
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const save = (which: 'typed' | 'shown') => () => {
+      store.saveField(JSON.parse(named) as What, field, which)?.catch(() => {
+        // The window says that it isn't saved, and why. The text is still in the field.
+      })
+    }
+    return {
       value: draft?.text ?? shown,
       isWritten: draft !== undefined,
       state,
       onChange: (text) => {
         store.write(about, field, text, shown)
       },
-      save: () => {
-        store.saveField(JSON.parse(named) as What, field)?.catch(() => {
-          // The window says that it isn't saved, and why. The text is still in the field.
-        })
-      },
+      saveTyped: save('typed'),
+      saveShown: save('shown'),
       reset: () => {
         store.write(about, field, null)
       },
-    }),
-    [store, about, named, field, shown, draft, state],
-  )
+    }
+  }, [store, about, named, field, shown, draft, state])
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */
