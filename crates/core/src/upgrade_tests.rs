@@ -256,6 +256,70 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
     assert_eq!(tables(&database), (newest() + 1, 1));
 }
 
+/// A backup that an earlier version made is put back, and upgraded at its first start. What
+/// puts it back asks the backup's own database which files it needs, before anything upgrades
+/// it, so that question has to do without the tables that came later.
+///
+/// Whoever adds a table that names files, as `chat_files` does, has to look here: this fails
+/// until `files_in_use` asks whether that table is there.
+#[test]
+fn a_backup_of_each_earlier_version_is_put_back() {
+    for before in 1..MIGRATIONS.len() {
+        let dir = TempDir::new().unwrap();
+        let old = open(&dir, &MIGRATIONS[..before]);
+        old.start_worked().unwrap();
+        old.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let new = NewIssue {
+            team: Some("TST".into()),
+            title: "From before".into(),
+            description: String::new(),
+            kind: None,
+            area: None,
+            priority: 0,
+            project: None,
+            parent: None,
+            labels: Vec::new(),
+            done_means: Vec::new(),
+            touches: Vec::new(),
+            outside: false,
+        };
+        let issue = old.create_issue(&owner_ctx(), new, true).unwrap();
+        let (sha, _) = old.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
+        // The rows as that version wrote them. Attaching it with this code would ask the
+        // tables that came later.
+        old.without_history(|tx| {
+            tx.conn.execute_batch(&format!(
+                "INSERT INTO attachments(issue_id, name) SELECT min(id), 'kept.txt' FROM issues;
+                 INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+                 VALUES (last_insert_rowid(), 1, '{sha}', 4, 'owner', 0);"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+        let snapshot = old.back_up().unwrap();
+        drop(old);
+        assert_eq!(
+            tables(&snapshot.dir.join("nonlinear.db")).0,
+            i64::try_from(before).unwrap()
+        );
+
+        let elsewhere = TempDir::new().unwrap();
+        let home = elsewhere.path().join("restored");
+        let restored = crate::restore_into(&snapshot.dir, &home).unwrap();
+        assert_eq!(restored.missing, [""; 0], "{before}");
+        let home = Home::open(&home).unwrap();
+        let new = Store::open_with(home, Arc::new(SystemClock), Limits::default(), MIGRATIONS);
+        let new = new.unwrap();
+        new.start_worked().unwrap();
+        let view = new.view_issue(&issue).unwrap();
+        assert_eq!(view.title, "From before");
+        assert_eq!(view.attachments[0].name, "kept.txt");
+        assert_eq!(fs::read(new.blob_path(&sha).unwrap()).unwrap(), b"kept");
+        // And the next backup, of the newest version, has the file too.
+        new.back_up().unwrap();
+    }
+}
+
 /// A database of each earlier version, with work in it, becomes the newest one. Nothing of the
 /// work is lost, what came later can be used at once, and the copy from before is there.
 #[test]

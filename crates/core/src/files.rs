@@ -604,6 +604,9 @@ pub(crate) struct StoredFile {
 
 /// Every version of every attachment and every file of a chat, in the trash or not. A backup
 /// needs exactly these. For what may go there is `sent::needed`.
+///
+/// The database can be one of an earlier version: a backup is read before anything upgrades
+/// it. So a table that came later is asked for before it is read.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
     // No file has a size below nothing, so this fits none.
     let size = |size: i64| u64::try_from(size).unwrap_or(u64::MAX);
@@ -622,6 +625,15 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
             })
         })?
         .collect::<Result<_, _>>()?;
+    // A backup that an earlier version made has no chats, and this reads it as it is.
+    let has_chats: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = 'chat_files')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_chats {
+        return Ok(files);
+    }
     // What was removed for good has no rows here any more.
     let mut of_chats = conn.prepare(
         "SELECT s.chat_id, f.sha, f.size FROM chat_files f JOIN chat_said s ON s.id = f.said_id
