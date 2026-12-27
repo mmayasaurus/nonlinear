@@ -58,13 +58,15 @@ fn again(s: Open, trash: bool) -> Open {
 
 /// A `claude` that is signed in wherever there is a file `signed-in`. It writes down each time
 /// that it is to sign out, where, where it would look for other sign-ins, and how many things
-/// are in the folder. `logout` is what it does then.
+/// are in the folder. `logout` is what it does then. With a file `odd` it answers in a way that
+/// nobody knows.
 fn signs_out(s: &Open, logout: &str) {
     let notes = s.dir.path().join("logouts");
     let script = format!(
         r#"own="$CLAUDE_CONFIG_DIR"
 case "$*" in
 "auth status")
+  if [ -e "$own/odd" ]; then echo '{EMAIL}'; exit 0; fi
   if [ -e "$own/signed-in" ]; then {PLAN}; else echo '{{"loggedIn": false}}'; exit 1; fi;;
 "auth logout")
   echo "$own $ANTHROPIC_CONFIG_DIR" $(ls "$own" | wc -l) >> '{}'
@@ -232,6 +234,10 @@ fn a_usual_sign_in_only_goes_out_of_the_list() {
 fn what_cant_be_signed_out_stays_until_the_next_start() {
     for (logout, why) in [
         ("exit 1", "says that it is still signed in"),
+        (
+            r#"echo > "$own/odd""#,
+            "doesn't say whether it is signed out",
+        ),
         (
             "echo 'somebody@example.com' >&2; exec sleep 600",
             "didn't answer in time",
