@@ -15,7 +15,8 @@
     "build": "vite build",
     "licenses": "vite build && node scripts/check-licenses.ts",
     "gallery": "vite --host 127.0.0.1 --open /gallery.html",
-    "e2e": "vite build && vite build --mode gallery && playwright test"
+    "test-copy": "cargo build --package nonlinear-server --features pages --example test_copy",
+    "e2e": "vite build && vite build --mode gallery && vite build --mode dev && npm run test-copy && playwright test"
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",

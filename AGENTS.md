@@ -78,8 +78,8 @@ npm run licenses
 npm run e2e
 ```
 
-`check` looks at types and style, `licenses` at what we may ship, and `e2e` opens
-the built page in WebKit. `npx playwright install webkit` gets the WebKit it needs.
+`check` looks at types and style, `licenses` at what we may ship, and `e2e` builds
+the page and a server for tests, and opens the page in WebKit. `npx playwright install webkit` gets the WebKit it needs.
 Run that again after Playwright gets a new version. WebKit can't start inside a
 command sandbox on a Mac, so run `npm run e2e` outside it. Inside, it says nothing
 for three minutes and then fails.
@@ -301,6 +301,25 @@ if that takes an hour because the server is away. If the server says no, it brea
   const standing = useStanding()
   if (standing.is === 'away') return <Bar since={standing.asOf} />
   ```
+
+**To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
+test gets a real server with data of its own, and a window opens as in the app. It takes about
+a second. What a window complains about in its console fails the test, unless it `mayComplain`.
+
+```ts
+import { expect, test } from './nonlinear.ts'
+test.use({ issues: 40 }) // from the core's bench. Without it: the team TST, agent-a, agent-b
+test('an agent takes an issue', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/issues', size: 'least', colorScheme: 'dark' })
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: 'TST-14', anyway: false, with: [] } })
+  await nonlinear.kill() // or stop(), and startAgain()
+})
+```
+
+`npm run e2e` builds all of it. After a change, build again what you changed: `npm run build`
+for the page and then `npm run test-copy`, because the page is inside the server. For the store
+alone, without a browser, `web/src/store/listed.ts` answers by a list and does what goes wrong.
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.

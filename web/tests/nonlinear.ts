@@ -1,0 +1,213 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { expect, test as base, type Page } from '@playwright/test'
+import { POLICY } from '../scripts/policy.ts'
+import type { AnswerTo } from '../src/store/calls.ts'
+import type { Op } from '../src/wire/Op.ts'
+
+// Everything that a test of a screen needs: a real server with a test copy of its own, agents
+// that work in it, and windows on it.
+
+const web = join(import.meta.dirname, '..')
+const target = process.env['CARGO_TARGET_DIR'] ?? join(web, '../target')
+const program = join(target, 'debug/examples/test_copy')
+
+interface There {
+  folder: string
+  port: number
+  key: string
+}
+
+/** The one who asks: an agent, or the owner through a window. */
+export interface Asks {
+  call: <O extends Op>(op: O) => Promise<AnswerTo<O>>
+}
+
+export class Nonlinear implements Asks {
+  readonly #there: There
+  #process: ChildProcess
+
+  private constructor(there: There, process: ChildProcess) {
+    this.#there = there
+    this.#process = process
+  }
+
+  /** `issues`: how many the bench makes. Without any there are only the team `TST`,
+      `agent-a` and `agent-b`. */
+  static async start(scratch: string, issues = 0): Promise<Nonlinear> {
+    const { process, there } = await run(scratch, ['new', String(issues)])
+    return new Nonlinear(there, process)
+  }
+
+  /** As the app does it: whatever is asked is still answered. */
+  async stop() {
+    await this.#end('SIGTERM')
+  }
+
+  /** As a power cut does it. */
+  async kill() {
+    await this.#end('SIGKILL')
+  }
+
+  /** At the same address and with the same key, so that a page that is open finds it. The app
+      makes a new key at each start: for that, give `another`. */
+  async startAgain({ key = this.#there.key }: { key?: string } = {}) {
+    const { folder, port } = this.#there
+    const { process } = await run(join(folder, '..'), ['again', folder, String(port), key])
+    this.#process = process
+  }
+
+  get address(): string {
+    return `http://127.0.0.1:${String(this.#there.port)}`
+  }
+
+  /** The address of a page with the window's key behind it, for a browser. */
+  withKey(path = '/'): string {
+    return `${this.address}${path}#key=${this.#there.key}`
+  }
+
+  /** What the app runs before anything of a page does, see `key_script` in
+      crates/app/src/windows.rs: each can be read once after a load. */
+  script(region?: string): string {
+    const { key } = this.#there
+    return `for (const [name, what] of ${JSON.stringify([['givenKey', key], ...(region ? [['givenRegion', region]] : [])])}) {
+      Object.defineProperty(window, name, { configurable: true, get() { delete window[name]; return what } })
+    }`
+  }
+
+  get folder(): string {
+    return this.#there.folder
+  }
+
+  /** The owner, as the window asks. */
+  call = <O extends Op>(op: O): Promise<AnswerTo<O>> => this.#ask(this.#there.key, '/', op)
+
+  /** An agent of the crew, in the folder where it is on shift. */
+  async asAgent(name: string): Promise<Asks> {
+    const keys = JSON.parse(readFileSync(join(this.folder, 'keys.json'), 'utf8')) as Record<string, string>
+    const key = keys[name.toUpperCase()]
+    const { crew } = await this.call({ window: 'basics' })
+    const id = crew.find((one) => one.name === name)?.id
+    if (key === undefined || id === undefined) throw new Error(`there is no ${name} in the crew`)
+    return { call: (op) => this.#ask(key, join(this.folder, `crew-${String(id)}`), op) }
+  }
+
+  async #ask<O extends Op>(key: string, folder: string, op: O): Promise<AnswerTo<O>> {
+    const response = await fetch(`${this.address}/v1/call`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_id: randomUUID(), place: { program: 'test', folder, worktree: null, session: null }, op }),
+    })
+    const said = (await response.json()) as { ok: AnswerTo<O>; message?: string }
+    if (!response.ok) throw new Error(said.message)
+    return said.ok
+  }
+
+  async #end(signal: 'SIGTERM' | 'SIGKILL') {
+    const { exitCode, signalCode } = this.#process
+    if (exitCode !== null || signalCode !== null) return
+    const gone = new Promise((resolve) => this.#process.once('exit', resolve))
+    this.#process.kill(signal)
+    await gone
+  }
+}
+
+async function run(scratch: string, words: string[]): Promise<{ process: ChildProcess; there: There }> {
+  if (!existsSync(program)) {
+    throw new Error('The server for these tests isn’t built. Run `npm run test-copy` in web/ first.')
+  }
+  // What it says for its log is only shown when it fails.
+  const process = spawn(program, words, { env: { ...globalThis.process.env, TMPDIR: scratch }, stdio: ['pipe', 'pipe', 'pipe'] })
+  let log = ''
+  process.stderr.on('data', (piece: Buffer) => (log = (log + piece.toString()).slice(-4_000)))
+  const line = await new Promise<string>((resolve, reject) => {
+    createInterface(process.stdout).once('line', resolve)
+    process.once('exit', (code) => {
+      reject(new Error(`the test copy ended with ${String(code)}: ${log}`))
+    })
+  })
+  return { process, there: JSON.parse(line) as There }
+}
+
+const kinds: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.ttf': 'font/ttf', '.woff2': 'font/woff2' }
+
+/** The page for development comes from its own folder, but at the server's address and under
+    the server's rules. */
+async function takeDevPage(page: Page, address: string) {
+  const folder = join(web, 'node_modules/.dev')
+  await page.route(
+    (url) => url.origin === address && !url.pathname.startsWith('/v1/'),
+    async (route) => {
+      const { pathname } = new URL(route.request().url())
+      const file = pathname.startsWith('/assets/') ? pathname.slice(1) : 'dev.html'
+      const ending = /\.\w+$/.exec(file)?.[0] ?? ''
+      await route.fulfill({
+        body: readFileSync(join(folder, file)),
+        headers: { 'Content-Type': kinds[ending] ?? 'application/octet-stream', 'Content-Security-Policy': POLICY },
+      })
+    },
+  )
+}
+
+interface OpenWindow {
+  path?: string
+  /** `dev`: the page that tries out the store. Else it is the one that ships. */
+  shows?: 'window' | 'dev'
+  /** The size of the page: the usual one, or the smallest that a window can have. */
+  size?: 'usual' | 'least'
+  colorScheme?: 'light' | 'dark'
+  /** Where the Mac is, such as `AT`. */
+  region?: string
+  /** What the browser may complain about, such as a server that is gone. */
+  mayComplain?: boolean
+}
+
+interface Tools {
+  nonlinear: Nonlinear
+  /** How many issues `nonlinear` has: `test.use({ issues: 40 })`. */
+  issues: number
+  /** Opens a window as the app does it, each with a store of its own. Two in one would share
+      their six connections, and the seventh wouldn't load. */
+  openWindow: (how?: OpenWindow) => Promise<Page>
+}
+
+export const test = base.extend<Tools>({
+  issues: [0, { option: true }],
+  nonlinear: async ({ issues }, use) => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'nonlinear-window-')))
+    const nonlinear = await Nonlinear.start(scratch, issues)
+    await use(nonlinear)
+    await nonlinear.stop()
+    rmSync(scratch, { recursive: true, force: true })
+  },
+  openWindow: async ({ browser, nonlinear }, use) => {
+    const complaints: string[] = []
+    const open: Page[] = []
+    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', region, mayComplain = false } = {}) => {
+      const context = await browser.newContext({
+        viewport: size === 'usual' ? { width: 1440, height: 900 } : { width: 960, height: 640 },
+        colorScheme,
+      })
+      await context.addInitScript({ content: nonlinear.script(region) })
+      const page = await context.newPage()
+      if (!mayComplain) {
+        page.on('console', (message) => complaints.push(`${message.type()}: ${message.text()}`))
+        page.on('requestfailed', (request) => complaints.push(`failed: ${new URL(request.url()).pathname}`))
+      }
+      page.on('pageerror', (error) => complaints.push(`error: ${error.message}`))
+      if (shows === 'dev') await takeDevPage(page, nonlinear.address)
+      await page.goto(nonlinear.address + path)
+      open.push(page)
+      return page
+    })
+    // Before the windows close, because that breaks what is on its way.
+    expect(complaints, 'what the windows complained about').toEqual([])
+    for (const page of open) await page.context().close()
+  },
+})
+
+export { expect }

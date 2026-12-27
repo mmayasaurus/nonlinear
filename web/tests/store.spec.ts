@@ -1,0 +1,95 @@
+import { expect, test, type Asks } from './nonlinear.ts'
+
+const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
+
+async function twoIssues(call: Asks['call']) {
+  for (const name of ['The first', 'The second']) {
+    await call({
+      create: {
+        issue: {
+          team: 'TST', title: name, description: '', kind: 'feature', area: null, priority: 0, project: null,
+          parent: null, labels: [], done_means: [], touches: [], outside: false,
+        },
+        anyway: true,
+      },
+    })
+  }
+}
+
+test('the page takes its key as the app gives it, and keeps it nowhere', async ({ openWindow }) => {
+  const page = await openWindow({ region: 'AT' })
+  await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+  await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
+  const found = await page.evaluate(() => {
+    // WebKit complains about whoever reads this one.
+    const names = Object.getOwnPropertyNames(window).filter((name) => name !== 'styleMedia')
+    const all = names.map((name) => {
+      try {
+        return `${name}: ${String((window as unknown as Record<string, unknown>)[name])}`
+      } catch {
+        return name
+      }
+    })
+    const kept = [localStorage, sessionStorage, history.state, performance.getEntries()].map((one) => JSON.stringify(one))
+    kept.push(document.cookie, document.documentElement.outerHTML, document.URL)
+    return [...all, ...kept].filter((text) => text.includes('nlw_'))
+  })
+  expect(found).toEqual([])
+  // Whoever comes later finds that nothing is there.
+  expect(await page.evaluate(() => 'givenKey' in window || 'givenRegion' in window)).toBe(false)
+  expect(await page.evaluate(() => window.isSecureContext && typeof crypto.randomUUID)).toBe('function')
+})
+
+// Only for tests: a browser keeps the address that it opened in `performance`, and no page can
+// change that. In the app the key is in no address at all.
+test('in a browser the key goes out of the address at once, and the page works', async ({ nonlinear, browser }) => {
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.goto(nonlinear.withKey('/issues?x=1'))
+  await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
+  await expect(page.getByText('Open the app')).toHaveCount(0)
+  expect(page.url()).toBe(`${nonlinear.address}/issues?x=1`)
+  await page.reload()
+  await expect(page.getByText('Open the app, and you see your issues there.')).toBeVisible()
+  await context.close()
+})
+
+test('two windows and an agent: each sees what the others do', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const [one, other] = [await openWindow({ shows: 'dev' }), await openWindow({ shows: 'dev' })]
+  await expect(one.getByRole('row', { name: 'TST-2' })).toContainText('The second')
+  const field = one.getByRole('textbox', title('TST-1'))
+  await field.fill('By the owner')
+  await field.press('Enter')
+  await expect(other.getByRole('row', { name: 'TST-1' })).toContainText('By the owner')
+  const agent = await nonlinear.asAgent('agent-a')
+  await agent.call({ claim: { id: 'TST-2', anyway: false, with: [] } })
+  await agent.call({ edit: [{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: 'The second', to: 'By an agent' }] }] })
+  for (const page of [one, other]) {
+    await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('By an agent')
+    await expect(page.getByRole('list', { name: 'Not saved' }).getByRole('listitem')).toHaveCount(0)
+  }
+})
+
+test('the server is stopped hard and comes back: what was typed meanwhile is saved, once', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  await nonlinear.kill()
+  await expect(page.getByRole('status').first()).toHaveText('away')
+  await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('The second')
+  await page.getByRole('textbox', { name: 'A comment' }).fill('Half a sentence')
+  await expect(page.getByLabel('The draft')).toHaveText('Kept only in this window until Nonlinear answers.')
+  const field = page.getByRole('textbox', title('TST-1'))
+  await field.fill('Typed while it was gone')
+  await field.press('Enter')
+  await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('Typed while it was gone')
+  await nonlinear.startAgain()
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
+  await expect(page.getByRole('list', { name: 'Not saved' }).getByRole('listitem')).toHaveCount(0)
+  const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
+  expect(history.filter(({ what }) => what === 'issue.title').map(({ after }) => after)).toEqual(['Typed while it was gone'])
+  const { prefs } = await nonlinear.call({ window: 'basics' })
+  expect(prefs).toEqual({ 'draft.TST-1.comment': { from: '', text: 'Half a sentence' } })
+})
