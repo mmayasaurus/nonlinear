@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::ErrorKind;
 
 use axum::http::StatusCode;
 use nonlinear_wire::{AiProgram, HookedPart, hook_groups};
@@ -6,6 +7,7 @@ use tempfile::TempDir;
 
 use super::{Hooks, Place, is_sure};
 use crate::programs::Places;
+use crate::settings_file::{Kept, NoCopy};
 use crate::splice::{self, Changed};
 
 /// Whatever goes wrong while the new text is worked out, it isn't written.
@@ -69,7 +71,16 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
     let mut some: serde_json::Value = serde_json::from_str(&all).unwrap();
     some["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     let some = some.to_string();
-    let copies = ["one", "two"].map(|name| dir.path().join(name));
+    let kept = |copies: &[&str], no_copy: &[&str]| Kept {
+        copies: copies.iter().map(|name| dir.path().join(name)).collect(),
+        no_copy: no_copy
+            .iter()
+            .map(|at| NoCopy {
+                at: at.parse().unwrap(),
+                why: ErrorKind::StorageFull,
+            })
+            .collect(),
+    };
     for (text, says, are_in) in [
         (all.as_str(), "have Nonlinear's hooks in them", Some(true)),
         ("{}", "have none of Nonlinear's hooks", Some(false)),
@@ -78,13 +89,25 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
         ("{", "can't be read right now", None),
     ] {
         fs::write(&place.file, text).unwrap();
-        let (refusal, are) = hooks.both_wrote(&place, &copies);
+        let (refusal, are) = hooks.both_wrote(&place, &kept(&["one", "two"], &[]));
         assert_eq!((refusal.status, are), (StatusCode::CONFLICT, are_in));
         assert!(refusal.message.contains(says), "{}", refusal.message);
         let named = "Beside them are 2 copies: ~/one, ~/two.";
         assert!(refusal.message.contains(named), "{}", refusal.message);
     }
-    let (refusal, _) = hooks.both_wrote(&place, &copies[..1]);
+    let (refusal, _) = hooks.both_wrote(&place, &kept(&["one"], &[]));
     let named = "Beside them is a copy: ~/one.";
     assert!(refusal.message.contains(named), "{}", refusal.message);
+    // Whatever has no copy is named by its time.
+    let first = "2026-01-02T10:31:05.123Z";
+    let (refusal, _) = hooks.both_wrote(&place, &kept(&["one"], &[first]));
+    let named = "Beside them is a copy: ~/one. There is no copy of what it wrote at 10:31:05.123 UTC \
+                 (no storage space).";
+    assert!(refusal.message.contains(named), "{}", refusal.message);
+    let both = [first, "2026-01-02T10:31:05.200Z"];
+    let (refusal, _) = hooks.both_wrote(&place, &kept(&[], &both));
+    let named = "There is no copy of what it wrote at 10:31:05.123 UTC (no storage space) and at \
+                 10:31:05.200 UTC (no storage space).";
+    assert!(refusal.message.contains(named), "{}", refusal.message);
+    assert!(!refusal.message.contains("Beside them"));
 }

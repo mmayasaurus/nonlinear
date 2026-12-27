@@ -112,10 +112,14 @@ fn a_file_that_has_changed_since_stays_and_leaves_no_copy() {
 
 /// The copies that the answer names, by what is in them.
 fn copies(done: Result<(), NotWritten>) -> Vec<String> {
-    let Err(NotWritten::KeptBeside(copies)) = done else {
+    let Err(NotWritten::BothWrote(kept)) = done else {
         panic!("{done:?}");
     };
-    let read = copies.iter().map(|copy| fs::read_to_string(copy).unwrap());
+    assert!(kept.no_copy.is_empty(), "{kept:?}");
+    let read = kept
+        .copies
+        .iter()
+        .map(|copy| fs::read_to_string(copy).unwrap());
     read.collect()
 }
 
@@ -205,6 +209,49 @@ fn what_cant_go_back_stays_beside_it() {
     };
     assert_eq!(copies(seen.replace_with("new", &once)), ["theirs"]);
     assert_eq!(b.others(), ["theirs"]);
+}
+
+/// No room for a copy, say. What came out goes back all the same, and nobody hears that nothing
+/// happened. What can still be kept without room is kept.
+#[test]
+fn what_no_copy_can_be_made_of_goes_back_and_is_named() {
+    // How often its program writes, and what is kept: of the last text but one there is a file.
+    for (texts, there, copies) in [
+        (&["one"][..], "one", &[][..]),
+        (&["one", "two"], "two", &["one"]),
+        (&["one", "two", "three"], "three", &["two"]),
+    ] {
+        let b = bench("old");
+        // Copies lie beside the link, and nothing can be put there from the first change on.
+        let link = b.dir.path().join("elsewhere/link.json");
+        let folder = link.parent().unwrap();
+        fs::create_dir(folder).unwrap();
+        symlink(&b.file, &link).unwrap();
+        let mode = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+        let seen = read(&link).unwrap();
+        let writes_all = after(texts);
+        let and_closed = |new: &Path, file: &Path| {
+            mode(0o555);
+            writes_all(new, file)
+        };
+        let done = seen.replace_with("new", &and_closed);
+        mode(0o755);
+        let Err(NotWritten::BothWrote(kept)) = done else {
+            panic!("{texts:?}: {done:?}");
+        };
+        assert_eq!(b.text(), there);
+        let read = kept.copies.iter().map(|it| fs::read_to_string(it).unwrap());
+        assert_eq!(read.collect::<Vec<_>>(), copies);
+        assert_eq!(kept.no_copy.len(), texts.len() - copies.len(), "{kept:?}");
+        for none in &kept.no_copy {
+            assert_eq!(none.why, io::ErrorKind::PermissionDenied);
+        }
+        assert!(kept.no_copy.is_sorted_by_key(|none| none.at));
+        // There is nothing else beside it, and no half copy.
+        let files = fs::read_dir(b.dir.path()).unwrap().count();
+        assert_eq!(files, 2 + copies.len());
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::programs::{GONE, Places, is_same, name_of, stays};
 use crate::refusal::Refusal;
-use crate::settings_file::{self, NotWritten, Seen, Unread};
+use crate::settings_file::{self, Kept, NotWritten, Seen, Unread};
 use crate::splice::{self, Changed, Odd};
 
 /// What stands for a file that isn't there, where otherwise its mark is.
@@ -150,9 +150,9 @@ pub(crate) fn change(
     }
     read.replace(&changed.text).map_err(|why| match why {
         NotWritten::Changed => changed_meanwhile(),
-        NotWritten::KeptBeside(copies) => {
+        NotWritten::BothWrote(kept) => {
             let hooks = Hooks { places, data };
-            let (refusal, are_in) = hooks.both_wrote(&place, &copies);
+            let (refusal, are_in) = hooks.both_wrote(&place, &kept);
             // Its program can have taken our lines over into its own text. Then they are there
             // from now on, whatever becomes of this answer.
             if are_in == Some(added) {
@@ -321,9 +321,9 @@ impl Hooks<'_> {
         }
     }
 
-    /// What there is to say if its program wrote at the same moment: where the copies are, and
-    /// what is in the settings now. Also whether all of ours are in there, or none.
-    fn both_wrote(&self, place: &Place, copies: &[PathBuf]) -> (Refusal, Option<bool>) {
+    /// What there is to say if its program wrote at the same moment: where the copies are,
+    /// what has none, and what is in the settings now. Also whether all of ours are in there, or none.
+    fn both_wrote(&self, place: &Place, kept: &Kept) -> (Refusal, Option<bool>) {
         let (now, are_in) = match self.look(place) {
             Ok(there) if there.missing == 0 && there.outdated == 0 => (
                 "The settings have Nonlinear's hooks in them now.",
@@ -339,15 +339,30 @@ impl Hooks<'_> {
             ),
             Err(_) => ("The settings can't be read right now.", None),
         };
-        let copies: Vec<String> = copies.iter().map(|it| as_read(self.places, it)).collect();
-        let copies = match copies.as_slice() {
-            [one] => format!("is a copy: {one}"),
-            all => format!("are {} copies: {}", all.len(), all.join(", ")),
+        let copies = kept.copies.iter().map(|it| as_read(self.places, it));
+        let copies = match copies.collect::<Vec<_>>().as_slice() {
+            [] => String::new(),
+            [one] => format!(" Beside them is a copy: {one}."),
+            all => format!(" Beside them are {} copies: {}.", all.len(), all.join(", ")),
+        };
+        let no_copy = kept.no_copy.iter().map(|none| {
+            let at = none.at.strftime("%H:%M:%S%.3f");
+            format!("at {at} UTC ({})", none.why)
+        });
+        let no_copy = match no_copy.collect::<Vec<_>>().join(" and ") {
+            none if none.is_empty() => none,
+            all => format!(
+                " There is no copy of what it wrote {all}. That went back into the settings, but it \
+                 can have been written over since."
+            ),
+        };
+        let compare = match copies.is_empty() {
+            true => "Look through them",
+            false => "Compare them",
         };
         let why = format!(
             "The program wrote into its settings at the same moment, and one of its own changes may \
-             be missing there. Beside them {copies}. {now} Compare them, then look at the \
-             lines again."
+             be missing there.{copies}{no_copy} {now} {compare}, then look at the lines again."
         );
         (Refusal::new(StatusCode::CONFLICT, why), are_in)
     }
