@@ -233,7 +233,7 @@ crates/core/src/          own_ways.rs (steps, versions, which way) house_rules.r
 crates/server/src/        goals/ way_turn.rs rounds.rs commands.rs, and driver.rs, thinks.rs grow;   telling.rs grows
 crates/non/src/           next_step.rs rule.rs;   hook.rs, pull.rs, mcp_sets.rs grow
 web/src/screens/ways/     Ways.tsx Way.tsx WayStep.tsx Rules.tsx RuleOwn.tsx;   parts/ Steps.tsx WishBox.tsx;   web/pane/ Commands.tsx
-crates/core/tests/        ways.rs (of own_ways.rs) house_rules.rs protections.rs how_to_tell.rs way_next.rs way_file.rs find_place.rs
+crates/core/tests/        own_ways.rs house_rules.rs protections.rs how_to_tell.rs way_next.rs way_file.rs find_place.rs
 crates/server/tests/      way_turn.rs rounds.rs commands.rs rules_told.rs wishes.rs
 docs/notes/               ways-threats.md, and who-and-ways-results.md grows
 ```
@@ -264,7 +264,7 @@ One builder for the core (44 to 46, 48, 53, 57), one for the server (47, 49 to 5
 
 ### Task 44: Core: ways, versions, and which issue goes which way
 
-**Files:** Create: `crates/wire/src/ways.rs`, `crates/core/src/own_ways.rs`, `NNNN_ways.sql`. Modify: `issues.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/ways.rs`
+**Files:** Create: `crates/wire/src/ways.rs`, `crates/core/src/own_ways.rs`, `NNNN_ways.sql`. Modify: `issues.rs`, `history.rs`, `undo_rules.rs`. Test: `crates/core/tests/own_ways.rs`
 
 **Waits for:** Task 43, 9c's Task 2 (`Risk`), stage 4's Task 5.
 
@@ -577,7 +577,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 ### Task 53: What it costs, and what can't be done
 
-**Files:** Create: `crates/core/src/way_costs.rs`. Test: `crates/core/tests/ways.rs`
+**Files:** Create: `crates/core/src/way_costs.rs`. Test: `crates/core/tests/own_ways.rs`
 
 **Waits for:** Task 51.
 
@@ -708,7 +708,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | Task 3 | `ReviewOf` in place of `pull`; its `Way` (quick, thorough) gets the name `Read`; `shows` at a finding; `review_rules` falls away | 45, 49 |
 | | Tasks 6b, 8 | Its page of rules is "Ways of working"; Task 8 is Task 52 here | 52, 54 |
 | The core, before the last task of 1b | "What agents may change"; the team's two switches about who checks; the level "Nobody"; joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
-| | Its files `src/ways.rs` and `tests/own_ways.rs` for the switches | Nothing. Task 44's are `src/own_ways.rs` and `tests/ways.rs` | 44 |
+| | Its files `src/ways.rs` and `tests/ways.rs` for the switches | Nothing. Task 44's are `src/own_ways.rs` and `tests/own_ways.rs` | 44 |
 | 9b | Task 3; Task 10 | "Don't start without 'Done means'" is its setting. "Put agents in order" is made there, and "Why?" goes by it | 28, 45 |
 | | "How each measure is counted", Task 9 | Three lines; `By::{Job, Model, Effort}`; `job_counts.rs` moves to `measures.rs` | 9b's Task 9 |
 | **12a** | Tasks 6 and 8, `Write.tsx`, `Tune.tsx`; the drawings `Chat` and `ChatTune` | **One button beside the text box with model and effort ("model-b, High"). It opens the small window with the model on top, "Automatic" first, and the effort under it. At the top of a chat only who it is.** In a chat with somebody of the crew it changes that chat. The same in 12b, 6a and 11c. "Make it the usual for agent-b": a new field of a crew member, with 12b | 12a's Task 6 |
