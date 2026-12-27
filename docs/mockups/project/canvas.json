@@ -2697,8 +2697,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "RoomAllDark.dc.html": {
+  "RoomMakes.dc.html": {
    "x": 7600,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "What a message can become",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomAllDark.dc.html": {
+   "x": 9120,
    "y": 63760,
    "w": 1440,
    "h": 900,
@@ -2707,7 +2717,7 @@
    "expand": "fill"
   },
   "RoomIssueSmall.dc.html": {
-   "x": 9120,
+   "x": 10640,
    "y": 63760,
    "w": 960,
    "h": 640,
@@ -2816,8 +2826,28 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "GoalRunDark.dc.html": {
+  "GoalRests.dc.html": {
    "x": 4560,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "The orchestrator\u2019s plan is used up",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalDone.dc.html": {
+   "x": 6080,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "All is proven: is the goal reached?",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalRunDark.dc.html": {
+   "x": 7600,
    "y": 67150,
    "w": 1440,
    "h": 900,
@@ -2826,7 +2856,7 @@
    "expand": "fill"
   },
   "GoalPlanSmall.dc.html": {
-   "x": 6080,
+   "x": 9120,
    "y": 67150,
    "w": 960,
    "h": 640,
@@ -3109,6 +3139,7 @@
   "RoomIssue.dc.html",
   "RoomTurn.dc.html",
   "RoomMake.dc.html",
+  "RoomMakes.dc.html",
   "RoomAllDark.dc.html",
   "RoomIssueSmall.dc.html",
   "Shift.dc.html",
@@ -3121,6 +3152,8 @@
   "GoalPlan.dc.html",
   "GoalRun.dc.html",
   "GoalFailed.dc.html",
+  "GoalRests.dc.html",
+  "GoalDone.dc.html",
   "GoalRunDark.dc.html",
   "GoalPlanSmall.dc.html"
  ],
