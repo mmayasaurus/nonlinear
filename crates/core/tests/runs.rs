@@ -2202,6 +2202,12 @@ fn inside_a_named_run_only_the_program_at_work_is_its_agent() {
     assert!(wrapper.program("program-1").known(START));
     assert_eq!(whose("program-1").as_deref(), Some("agent-a"));
     assert_eq!(whose("program-2"), None);
+    // The program has said its end. What `non run` started is still there, and keeps the
+    // program's name for the next one, but nobody is at work in it.
+    assert!(wrapper.program("program-1").known(Report::Ended));
+    let kept: String = row(&b, "program_run", &wrapper.session_to_look());
+    assert_eq!(kept, "program-1");
+    assert_eq!(whose("program-1"), None);
 }
 
 /// A stop can be the first hook of a run that a command made known. With nothing to ask,

@@ -514,6 +514,18 @@ fn owners_and_labels_are_sets() {
     );
     // To take one off that isn't on is as good as done, whoever it belongs to.
     label(json!(null), remove(json!([theirs]))).unwrap();
+    // One that was removed for good has no name any more, and is no label of anybody.
+    let gone = nonlinear_core::TrashId {
+        kind: nonlinear_core::TrashKind::Label,
+        id: theirs.to_string(),
+    };
+    b.store.trash(&owner_ctx(), gone.kind, &gone.id).unwrap();
+    let seen = nonlinear_core::testing::shown(&b.store, &[gone]);
+    assert!(b.store.empty_trash(&owner_ctx(), &seen).unwrap().finished);
+    assert_eq!(
+        invalid(label(json!(null), add(json!([theirs])))),
+        format!("The labels name number {theirs}, and this team has no such label.")
+    );
 }
 
 /// A label that is off already is as good as taken off, whatever became of it since. So a

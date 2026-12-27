@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, CoreError, Ctx, Hit, IssueView, NewAsk, NewHandoff, NewIssue, NextItem, NextKind,
-    ProofFile, StandDownCode,
+    ProofFile, StandDownCode, TrashKind,
 };
 use serde_json::Value;
 
@@ -2775,4 +2775,21 @@ fn nothing_of_a_paused_project_is_offered() {
         state(7, other);
         assert_eq!(ids(&b, &a), all, "{other}");
     }
+    // A project in the trash takes its issues along, and they come back with it. Then it
+    // is paused as before.
+    state(7, "paused");
+    b.store
+        .trash(&owner_ctx(), TrashKind::Project, "7")
+        .unwrap();
+    assert_eq!(ids(&b, &a), [now.clone(), free.clone()]);
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Project, "7")
+        .unwrap();
+    assert_eq!(ids(&b, &a), [now.clone(), free.clone()]);
+    // Nothing leaves an issue behind when its project goes to the trash. If a row ever
+    // says so, that project holds nothing back: nobody could let it go on.
+    seed(&b, "UPDATE projects SET trashed_at = 1 WHERE id = 7");
+    assert_eq!(ids(&b, &a), all);
+    let claimed = b.store.claim(&a.ctx(), &later, false, &[]).unwrap();
+    assert_eq!(claimed.paused_project, None);
 }

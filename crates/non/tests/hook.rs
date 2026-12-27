@@ -198,6 +198,45 @@ fn a_folder_with_no_identity_prints_nothing() {
     }
 }
 
+/// The server says whose run it is, and the hook needs that agent's key to say anything
+/// as it. Without one, as when the agent was retired a moment ago, the hook asks nothing
+/// else and says nothing. The key that only looks would be refused.
+#[test]
+fn a_run_of_somebody_whose_key_isnt_there_gets_no_word() {
+    let dir = TempDir::new().unwrap();
+    let home = dir.path().join("home");
+    let folder = dir.path().join("work");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(home.join("keys.json"), "{}").unwrap();
+    fs::write(home.join("read.key"), "key").unwrap();
+    let fake = Fake::on(&home, |_| Answer::ok(json!("agent-x")));
+    let session = claude("run-1");
+    let events = [
+        session.starts(&folder, "startup"),
+        session.used_a_tool(&folder),
+        session.stops(&folder, false),
+        session.ends(&folder, "other"),
+    ];
+    for event in &events {
+        let mut command = non(&home, &folder);
+        command
+            .env("NON_TEST_LONGEST", "60")
+            .env("TMPDIR", dir.path())
+            .env("NONLINEAR_AGENT", "");
+        command.args(["hook", "--program", "claude"]);
+        let said = run(command, Some(event.to_string().as_bytes()));
+        assert_eq!((said.code, said.out.as_str()), (Some(0), ""), "{event}");
+    }
+    let asked = fake.asked();
+    assert_eq!(asked.len(), events.len());
+    for seen in asked {
+        let call = seen.json();
+        assert_eq!(call["op"], "whose_run", "{call}");
+        assert_eq!(seen.header("authorization"), Some("Bearer key"));
+    }
+}
+
 /// The owner pastes a text that says the agent's name, and nothing in the folder or around
 /// the program does. The agent signs on with `--agent`, from inside its program. From then
 /// on its hooks count for it, by the run that its shift belongs to.

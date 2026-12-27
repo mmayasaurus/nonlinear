@@ -616,6 +616,13 @@ async fn a_refusal_says_when_no_earlier_try_was_done() {
     let refused = s.call(&s.owner(), again).await;
     assert!(refused.status >= 400, "{}", refused.body);
     assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
+    // Nor about a shift. What a hook says about one doesn't wait its turn, so an earlier
+    // try of it can still be on its way.
+    s.call(&a, json!({ "sign_on": {} })).await.ok();
+    let elsewhere = a.at(&s.folder("elsewhere"));
+    let refused = s.call(&elsewhere, json!({ "sign_on": {} })).await;
+    assert!(refused.status >= 400, "{}", refused.body);
+    assert_eq!(refused.body.get("nothing_done"), None, "{}", refused.body);
 }
 
 #[tokio::test]

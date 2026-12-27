@@ -709,6 +709,23 @@ async fn whose_run_it_is() {
     assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
     assert_eq!(whose(&reader.at(&a.folder)).await, None);
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+    // In a run that `non run` named, the program's own name is asked about too. Another
+    // program in that run is nobody.
+    let b = s.agent("agent-b").await.run("wrapper-1");
+    let inside = async |who: &Agent, own: &str, op: Op| -> Value {
+        let mut place = who.place();
+        place["program_run"] = json!(own);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        let answer = s.post(&who.key, serde_json::to_vec(&call).unwrap()).await;
+        answer.ok()
+    };
+    let start = Op::Run(Report::Started(Start::New));
+    inside(&b, "program-1", start).await;
+    let wrapper = reader.run("wrapper-1");
+    let whose = inside(&wrapper, "program-1", Op::WhoseRun).await;
+    assert_eq!(whose, json!("agent-b"));
+    let whose = inside(&wrapper, "program-2", Op::WhoseRun).await;
+    assert_eq!(whose, Value::Null);
 }
 
 /// The key that only looks is enough to ask: whoever was retired has no other.
