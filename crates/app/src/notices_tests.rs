@@ -683,6 +683,23 @@ fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
 }
 
 #[test]
+fn what_the_page_took_doesnt_come_again() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.in_front(true);
+    assert_eq!(b.tell(2, NoticeKind::Asked), Told::InThePage);
+    b.time_goes_by();
+    let heard = b.heard();
+    assert_eq!(
+        heard.iter().filter(|(name, _)| name == TOLD).count(),
+        1,
+        "{heard:?}"
+    );
+    assert_eq!(b.how_often_shown(), 1);
+}
+
+#[test]
 fn it_isnt_tried_for_ever() {
     let b = bench();
     b.tell(1, NoticeKind::Asked);

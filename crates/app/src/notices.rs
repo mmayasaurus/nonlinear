@@ -168,6 +168,10 @@ impl Notices {
     /// Tells the owner, on the Mac or in the page.
     pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
         if self.somebody_sees_us() && self.say_in_the_page(std::slice::from_ref(notice)) {
+            // It is told now, so it waits for no notice any more.
+            if let Some(coming) = self.coming().as_mut() {
+                coming.since.retain(|one| one.line != notice.line);
+            }
             self.somebody_looks();
             return Ok(Told::InThePage);
         }
