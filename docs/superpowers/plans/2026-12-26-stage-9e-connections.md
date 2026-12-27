@@ -140,7 +140,7 @@ GET   /api/1/openapi.json               the description, made from the same type
 | 4. How do you get the browser button? | A bookmark, and an extension that you load by hand. Both cost nothing. The Chrome Web Store asks a one-time fee, so nothing is put there | Bookmark and by hand |
 | 5. May AI apps that run only on the web read your board? | No. It would need a readable copy online | No |
 | 6. Do the extensions go into a public store, under this name? | Not before somebody has checked the name (part 2.1, point 11 of the design) | They stay in the repository |
-| 7. May a new package lock the copies that you send (`age`)? What we have already can't do it with words that one says on the phone | Yes. The format is made for exactly this, and other programs open it, too. Task 10c tries it first against another program of the same format | "Send a copy" is built up to the finished text, and saves it only as files that anybody can read, with that said before |
+| 7. May a new package lock the copies that you send (`age`)? What we have already can't do it with words that one says on the phone | Yes. The format is made for exactly this, and other programs open it, too. Task 10c tries it first against another program of the same format | "Send a copy" isn't offered. The look-through is built all the same |
 
 # The build plan
 

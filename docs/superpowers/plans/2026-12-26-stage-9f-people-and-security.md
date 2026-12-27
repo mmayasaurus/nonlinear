@@ -66,6 +66,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Any person | **Give the owner's agents orders.** Agents run with the owner's rights on the owner's Mac, so a comment "please run this" could reach further than any role | What anybody but the owner writes is outside text for agents, marked with who wrote it, also a single line in "Done means". An issue that they made isn't offered by `non next` before the owner or one of the owner's agents has looked at it. They can't answer an agent's question as the owner, accept proof, or change how a project works | An agent that follows it anyway. So this is question 3 |
 | Any person | Make a mess, or use up the day's allowance | A day's measure for each: 200 changes and 20 files. Then their side says "That is all for today" | A small mess, which "Undo what they did since" takes back (stage 5) |
 | **The owner, by mistake** | Share a chat with a key in it, or with words of another project | The look-through (9e, Task 10b), and the finished text to read before the first time. What comes later and has something in it waits for the owner | A secret that has no known form and stands nowhere else on this Mac. A picture: nobody looks into it but the owner |
+| Somebody who left on bad terms, or anybody who knows the address | Send so many requests that the day's allowance is used up. Then the owner's phone and all others get nothing new until midnight UTC | They are refused before anything is read, and cost no row. But each one counts as a request. The owner is told (stage 2: over 1,000 refused in a day) | It stays possible, as in stage 2, and now more people know the address. It costs nothing, and nothing is lost. The way out is a new address, and then every phone and person pairs again |
 | Somebody who was shared with | Pass it on, or keep a copy | Nothing. The window says so before the press: "What somebody has read or copied can't be called back" | All of it |
 | Somebody who has left | Keep reading what is on their side | The sealed "cancelled" of stage 2 clears it when it comes. Their key opens nothing new from the press on | What was there until their side reads that message, and what they wrote down |
 | **Whoever shares,** against the one who gets it | Give orders to *their* agents by a text; send a screen with a program in it, a bundle that never ends, a file that isn't what it says | All of it is outside text there. It is kept in a file of its own, which no brief, no `non next` and no search of an agent reads. No screen of a canvas runs there, only its picture shows. Files have the Mac's mark for downloads. Limits for size, count and depth, checked before anything is saved | An agent that the owner of that Nonlinear let read it, and that follows a text although it is marked |
@@ -124,10 +125,24 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | A project | Its goal, issues with comments and "Done means", pages, decisions of the shared brain that belong to it, files | Chats, handoffs, questions to the owner, claims, agents' names, accounts, usage, "How to work here", rules, facts about other things | Look, comment, change |
 | An issue | The same for this one, with its sub-issues. Not its project | The same | Look, comment, change |
 | A page | Its text, pictures and versions from now on. Not the pages inside it, unless they are ticked | Private pages, folders outside of Nonlinear | Look, comment (as soon as stage 7 has notes on a page), change |
-| A file | Its newest version, and later ones | Older versions | Look, change (a new version) |
+| A file | Its newest version, and later ones | Older versions | Look, change (a new version, 5 MB at most) |
 | A canvas | Pictures of it and of its screens, texts and notes | The program inside a screen | Look, comment (a note on a spot). Changing: later, see "What this plan leaves" |
 | A project's room | What was said in it, from the day of the share or from the start | One-to-ones, the room for everybody, what two agents write to each other | Look, comment (say something in it) |
 | A chat | The words. What tools gave back and files that went along: off, each with a tick | Its instructions, model settings, account, folder | Look only |
+
+   What each right allows, whoever has it:
+
+| | Can look | Can comment | Can change |
+|---|---|---|---|
+| Read, search, follow, open files | Yes | Yes | Yes |
+| Comment, a note on a spot, say something in a room | No | Yes | Yes |
+| Change title, text, status, labels, dates, "Done means"; write in a page | No | No | Yes |
+| A new issue in a shared project, a file or a new version | No | No | Yes |
+| Move to the trash and back, undo | No | Their own comments | What they made or changed themselves |
+| Move to "Done" | No | No | Only where the team's rule says that checks are enough. Else it goes to "Needs a check" |
+| Accept proof, pass a check, answer a question of an agent, end a claim | No | No | No |
+| Hand an issue to one of the owner's agents | No | No | No. That would be an order by another road. They can ask for it in a comment |
+| Share it on, move it to another project or team, change how the project works | No | No | No |
 
    An agent is shown as "an agent of person-a". An issue outside of the share shows as a number that nobody can open, as in 9e. The room of an issue is its comments, so it goes with the issue.
 8. **A chat is shared to look at, never to write into:** "Up to now" (at first) or "From now on, too". An answer goes when it is whole, not word by word. With a Nonlinear of one's own there is "Go on from here": it makes a new chat there, on one's own account, with the text so far as its first message. That chat only talks (12a), whatever the shared one could do, because its beginning was written by somebody else.
@@ -183,7 +198,7 @@ What one person adds in a day, whatever is shared, at the day's measure of 200 c
 |---|---|---|
 | Steps, 2,112, each written twice | 4,224 rows | 4,224 rows |
 | Mail: 200 changes and 20 wishes for a file, in and out | 440 rows, 220 requests | the same |
-| Files: 20 × 12 pieces, in and out | 480 rows, 480 requests | the same |
+| Files, both directions together: 20 × 12 pieces, in and out | 480 rows, 480 requests | the same |
 | Asking while they look, 8 hours | 1,920 requests | 1,920 requests |
 | Asking while they don't, 16 hours | 192 requests | 0: the app is closed |
 | **Together** | **5,144 rows, 2,812 requests** | **5,144 rows, 2,620 requests** |
@@ -195,7 +210,7 @@ What one person adds in a day, whatever is shared, at the day's measure of 200 c
 | **Together** | **43,480 (43%)** | **27,500 (28%)** |
 | The same with stage 10's four cloud agents | 48,088 (48%) | 33,644 (34%) |
 
-Five without a Nonlinear: the same rows, and 26,540 requests with the phones. The Mac's own asking doesn't grow: every 15 seconds is what stage 2 has already. The object that holds the boxes is one, so its time awake stays as it is. A person's whole has at most 20 MB, that is 40 pieces and 80 rows at each start of the app at home.
+Five without a Nonlinear: the same rows, and 26,540 requests with the phones. Rows read, at 10 for each request as in stage 2: 275,000 of 5 million. Stored: ten boxes with 20 MB each and three phones with 6 MB, and all of it twice while a new whole takes the place of the old: 436 MB at most, of the 1 GB that one object may hold. The Mac's own asking doesn't grow: every 15 seconds is what stage 2 has already. The object that holds the boxes is one, so its time awake stays as it is. A person's whole has at most 20 MB, that is 40 pieces and 80 rows at each start of the app at home.
 
 **So the page stops at five people,** of both kinds together, and says why: a sixth would still fit alone (48,624), but not beside cloud agents, and at 50,000 the Mac slows down for everybody, the owner's phone too. If each of the five has a second device, each of those adds 576 rows, 2,880 in all. With that *and* four cloud agents it is 50,968, so then the Mac slows down to a step a minute, and says so. All of this is worked out, not measured. Task 12 measures it with stand-ins.
 
@@ -427,9 +442,9 @@ the_days_measure_stops_one_person_and_nobody_else()     // 200 changes, 20 files
 - [ ] **Step 2: Run, implement, run.** Tables whose key changes are made new and filled in one upgrade, after the usual backup. **Commit:** `git commit -m "core: give the inbox and what one keeps for oneself a person"`
 
 ### Task 9: Inviting and suspending
-**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs` (the slower pace for people), `online/src/boxes.ts` (a kind for each box, and how many of each: 3 phones, 10 for people, two for each of five). The online copy isn't told whether a box belongs to a Nonlinear or a browser. Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
+**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs` (the slower pace for people), `online/src/boxes.ts` (a kind for each box, and how many of each: 3 phones, 10 for people, two for each of five). The online copy isn't told whether a box belongs to a Nonlinear or a browser. **Files toward the Mac at home are new here,** because stage 2's phone sends none: a new version, or a picture put into a page. They go as mail in pieces of 512 KB, each with the next number, 5 MB at most, because stage 2's box takes no more than 6 MB that wait. The next file waits at the sender until the Mac has taken the first. So the online copy needs no new rule. Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
 
-- [ ] **Step 1: Write the failing tests:** an invitation works once, for a day, and not after it was ended; the text has everything the picture has and says who invites to what; before the owner's yes the other side gets nothing, and the digits are on both screens; "No" ends it; an admin's invitation waits for the owner's yes; the person reads, before they join, that the owner sees everything here; a sixth person is refused with the reason and the number; the same text works in a browser and in a Nonlinear, and the owner sees which of the two came; the pace of the table, for a side that looks and one that doesn't; suspended: from the press on nothing goes out or comes in, also after an old backup was put back, and all shares with this person end; mail they sent while the Mac slept, before they were suspended, is shown to the owner and not done; let back in means a new pairing; one person's trouble doesn't hold up another's bundles; the day of the table above, simulated, stays under half.
+- [ ] **Step 1: Write the failing tests:** an invitation works once, for a day, and not after it was ended; the text has everything the picture has and says who invites to what; before the owner's yes the other side gets nothing, and the digits are on both screens; "No" ends it; an admin's invitation waits for the owner's yes; the person reads, before they join, that the owner sees everything here; a sixth person is refused with the reason and the number; the same text works in a browser and in a Nonlinear, and the owner sees which of the two came; the pace of the table, for a side that looks and one that doesn't; a file in pieces that breaks off in the middle goes on where it stopped, nothing is done with it before its last piece is there and its hash fits, a comment written after it waits behind it, and one of over 5 MB is refused before it is sent, with the size; suspended: from the press on nothing goes out or comes in, also after an old backup was put back, and all shares with this person end; mail they sent while the Mac slept, before they were suspended, is shown to the owner and not done; let back in means a new pairing; one person's trouble doesn't hold up another's bundles; the day of the table above, simulated, stays under half.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, online: invite people and take them out again"`
 
 ### Task 10: Their app *(second half)*
