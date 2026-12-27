@@ -1,0 +1,81 @@
+// Made-up issues for the gallery part of New issue, the command menu and search.
+import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import type { Basics } from '../wire/Basics.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
+
+export const opened = Date.now()
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+
+const statuses = (first: number) =>
+  (
+    [
+      ['Backlog', 'backlog'], ['To do', 'todo'], ['In progress', 'progress'], ['In review', 'review'],
+      ['Needs a check', 'needs_check'], ['Done', 'done'],
+    ] as const
+  ).map(([name, kind], i) => ({ id: first + i, name, kind, hidden: false }))
+
+const project = (id: number, team: string, name: string, color: string) => ({
+  id, team, name, goal: '', color, state: 'started', priority: 0, labels: [], lead: null, starts_on: null, due_on: null,
+  health: null, agreement: '', orchestrator: null, shown_name: null,
+})
+const crew = (id: number, name: string, portrait: string) => ({ id, name, family: 'other', portrait, strengths: '', account: null, teams: [] })
+
+export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
+  teams: [
+    { id: 1, prefix: 'TST', name: 'Workshop', statuses: statuses(10), proof_rules: {}, agents_check: true, repos: [] },
+    { id: 2, prefix: 'WEB', name: 'Website', statuses: statuses(20), proof_rules: {}, agents_check: true, repos: [] },
+  ],
+  projects: [
+    project(1, 'TST', 'Claims and status', 'prog'), project(2, 'TST', 'Look and feel', 'check'), project(3, 'WEB', 'First page', 'rev'),
+  ],
+  labels: [
+    { id: 1, team: null, group: null, pick_one: false, name: 'By keyboard', color: 'acc' },
+    { id: 2, team: 'TST', group: null, pick_one: false, name: 'Board', color: 'rev' },
+    { id: 3, team: 'TST', group: 'Size', pick_one: true, name: 'Small', color: 'done' },
+  ],
+  crew: [crew(1, 'agent-a', 'spindle-blue'), crew(2, 'agent-b', 'spool-green')],
+}
+
+const row = (id: number, title: string, status_kind: string, more: Partial<IssueRow> = {}): IssueRow => ({
+  id: `TST-${String(id)}`, team: 'TST', title, status: 11, status_kind, priority: 3, type: null, area: null, project: 1, parent: null,
+  labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, due_on: null,
+  order: id, outside: false, created_at: opened - DAY, updated_at: opened - 60 * MINUTE, finished_at: null, ...more,
+})
+const claim = (name: string) => ({ crew: name, kind: 'work', since: opened - 60 * MINUTE, last_heard: opened - MINUTE, running_quiet: false })
+
+export const rows: readonly IssueRow[] = [
+  row(12, 'Drag a card to another column', 'review', { claim: claim('agent-a') }),
+  row(14, 'Two agents can’t claim the same issue', 'progress', { claim: claim('agent-a') }),
+  row(21, 'Bring issues over from another tracker', 'progress', { claim: claim('agent-b'), flags: ['stuck'] }),
+  row(34, 'Match the tracker’s labels and people to ours', 'progress', { claim: claim('agent-a'), flags: ['running_quiet'] }),
+  row(35, 'Compare both sides and list anything missing', 'todo'),
+  row(32, 'Save a full copy of the old tracker first', 'done', { finished_at: opened - 60 * MINUTE }),
+]
+
+export interface KeptDraft {
+  draft: IssueDraft
+  savedAt: number
+  lost?: { issue: string; keptBy: string }
+}
+
+const last = { team: 'TST', project: 1 }
+export const made: readonly KeptDraft[] = [
+  {
+    draft: {
+      ...emptyDraft('one', last),
+      title: 'Drag a card between columns with the keyboard',
+      description: 'Dragging needs a mouse. Let me pick a card up with the space bar and move it with the arrow keys.',
+      doneMeans: [{ id: 'a', text: 'A card moves with the keys alone' }, { id: 'b', text: 'VoiceOver says where the card is now' }],
+      priority: 3,
+    },
+    savedAt: opened,
+  },
+  { draft: { ...emptyDraft('two', last), project: 2, title: 'Show the night shift on the calendar' }, savedAt: opened - DAY },
+  { draft: { ...emptyDraft('three', last), description: 'The board could remember which columns are closed.' }, savedAt: opened - 4 * DAY },
+  {
+    draft: { ...emptyDraft('four', last), description: 'Also tell the second one what else is free.' },
+    savedAt: opened - 4 * MINUTE,
+    lost: { issue: 'TST-14', keptBy: 'agent-a' },
+  },
+]

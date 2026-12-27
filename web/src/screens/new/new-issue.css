@@ -1,0 +1,286 @@
+@layer screens {
+  .new-issue {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .new-issue-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    min-height: 42px;
+    /* At its end stands the cross of the dialog. */
+    padding: 12px 46px 0 20px;
+
+    h2 {
+      flex: none;
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+    }
+  }
+
+  .new-issue-kept {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+
+    > [role='status'] {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+  }
+
+  /* All between the head and the foot. It scrolls in a small window. */
+  .new-issue-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0 20px 16px;
+    overflow: auto;
+  }
+
+  .new-issue-filed {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 4px 0 2px;
+    padding: 9px 13px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > span {
+      flex: 1;
+    }
+  }
+
+  .new-issue-title {
+    padding: 9px 0 11px;
+    font-family: var(--font-head);
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .new-issue-alike {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 13px;
+    padding: 10px 13px 11px;
+    border-radius: 9px;
+    background: var(--soft);
+    --ko: var(--soft);
+  }
+
+  .new-issue-alike-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+
+  .new-issue-alike-foot {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .new-issue-same {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 38px;
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    text-align: left;
+    --ko: var(--card);
+
+    &[data-hovered] {
+      border-color: var(--acc);
+    }
+  }
+
+  .new-issue-id,
+  .new-issue-who {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .new-issue-who {
+    padding-right: 8px;
+  }
+
+  .new-issue-same-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .new-issue-open {
+    flex: none;
+    color: var(--acc);
+    font-weight: 600;
+  }
+
+  .new-issue-text {
+    padding-bottom: 18px;
+    font-family: var(--font-docs);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .new-issue-means {
+    h3 {
+      font-size: 14px;
+    }
+    ul {
+      margin-top: 3px;
+    }
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 4px 0;
+
+      > .mark {
+        margin-top: 2px;
+      }
+      .field {
+        flex: 1;
+      }
+    }
+  }
+
+  .new-issue-add {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 28px;
+    border-radius: 5px;
+    color: var(--mut);
+
+    &[data-hovered] {
+      color: var(--ink);
+    }
+  }
+
+  .new-issue-files {
+    margin-top: 10px;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-height: 28px;
+
+      > .mark {
+        color: var(--mut);
+      }
+      > span {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+
+  .new-issue-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 15px;
+
+    /* A button among the pickers looks as they do. */
+    > .button {
+      gap: 7px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: none;
+      font-size: 13px;
+    }
+  }
+
+  .new-issue-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 11px 14px 11px 11px;
+    border-top: 1px solid var(--line);
+  }
+
+  .new-issue-another {
+    margin-left: auto;
+    padding-right: 14px;
+    font-weight: 500;
+  }
+
+  .drafts {
+    padding: 6px;
+
+    h3 {
+      padding: 4px 10px 6px;
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    > p {
+      padding: 2px 10px 8px;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px 7px 10px;
+      border-radius: 7px;
+
+      &[aria-current],
+      &:hover {
+        background: var(--sel);
+        --ko: var(--sel);
+      }
+    }
+  }
+
+  .drafts-open {
+    flex: 1;
+    min-width: 0;
+    border-radius: 4px;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    strong,
+    > span {
+      display: block;
+    }
+    strong {
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .drafts-caret {
+    display: flex;
+    rotate: 90deg;
+  }
+}
