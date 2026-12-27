@@ -363,8 +363,9 @@ impl Store {
         let order = Order {
             top: &top,
             now,
-            // What was set aside there comes back, if the data folder doesn't have it.
-            fetch: &|sha| Ok(copy_kept(self.dir(), &top, sha)? || take_back(&top, sha)),
+            // What was set aside there comes back first. A new copy beside it would keep the
+            // content twice, for as long as anybody needs it.
+            fetch: &|sha| Ok(take_back(&top, sha) || copy_kept(self.dir(), &top, sha)?),
             doubted: &Lacking::of(conn)?.all(),
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
             may_count: &|| self.still_in_place(),
@@ -389,10 +390,10 @@ impl Store {
             now,
             version: first.version,
             // The first copy just looked in vain for the ones it lacks.
-            // And what was set aside there comes back, if nothing else has it.
+            // What was set aside there comes back first, here too.
             fetch: &|sha| {
-                let fetched = !first.missing.contains(sha) && self.fetch_for_second(top, sha)?;
-                Ok(fetched || take_back(top, sha))
+                let taken = take_back(top, sha);
+                Ok(taken || (!first.missing.contains(sha) && self.fetch_for_second(top, sha)?))
             },
             doubted: &self.read(Lacking::of).unwrap_or_default().all(),
             // What it is copied from goes by its path in the data folder.

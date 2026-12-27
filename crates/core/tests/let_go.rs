@@ -1235,6 +1235,29 @@ fn a_backup_does_not_take_back_what_is_damaged() {
     );
 }
 
+/// A content that is attached again while it is set aside is taken back from there. It
+/// isn't copied anew beside the one that is set aside: that one would find its place taken
+/// at every look, for as long as anybody needs the content, and a day longer.
+#[test]
+fn what_is_attached_again_while_it_is_set_aside_is_kept_once() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let content = b"attached again while it was set aside";
+    let (sha, first) = only_the_first_backup_needs(&b, content);
+    the_first_backup_goes(&b, &first);
+    for top in [backups(&b), second.clone()] {
+        assert_eq!(place(&top, &sha), "aside");
+    }
+    attached(&b, content);
+    b.clock.advance(HOUR);
+    let made = back_up(&b);
+    for top in [backups(&b), second.clone()] {
+        assert_eq!(place(&top, &sha), "kept", "{top:?}");
+        assert_eq!(hash(&fs::read(kept(&top, &sha)).unwrap()), sha);
+    }
+    can_be_put_back_whole(&made.dir);
+}
+
 #[test]
 fn putting_a_backup_back_finds_what_is_set_aside() {
     let b = Bench::new();
