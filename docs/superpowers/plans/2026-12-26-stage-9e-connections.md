@@ -57,13 +57,13 @@ Written before the design, because each line shaped it. "The Mac" is the owner's
 | **Import** | A key for the other service leaks | The Keychain only, typed by the owner, thrown away after the import unless the service stays connected | As for every key on this Mac |
 | **Export** | A title such as `=HYPERLINK(…)` runs when the table is opened | Cells that begin with `= + - @`, a tab or a line break get an apostrophe in front | Files that other people get can be read by them. The page says where they are |
 | **Send a copy** | The owner sends a key or somebody else's words along without knowing it | The look-through (Task 10b): what it finds is blacked out in the text itself, and the owner sees the finished text and what couldn't be looked into | A secret without a known form that stands nowhere else on this Mac. Pictures and films, which nobody looks into but the owner |
-| **Send a copy** | Somebody else gets hold of the file | It opens only with six words that Nonlinear chose by chance and that go another way. They have 66 bits, and each try costs about a second of computing and much memory | Whoever has both. Whoever has the file sees how big it is and when it was made |
-| **A copy that is opened** | A stranger made it: orders for agents, a program, a link that loads something, a file that grows without end, a false name of the sender | All of it is outside text. Nothing in it runs or is loaded. Limits on size and count, and on the work that opening may cost. It is read whole and checked before anything is saved. It never says who it is really from, only who it *says* it is from | An agent that follows a text although it is marked |
+| **Send a copy** | Somebody else gets hold of the file | With a lock it opens only with six words that Nonlinear chose by chance and that go another way. They have 66 bits, and each try costs about a second of computing and much memory | Whoever has both. Words of one's own can be guessed more easily. Without a lock, anybody who gets the file. Both are said at the choice. Whoever has the file sees how big it is and when it was made |
+| **A copy that is opened** | A stranger made it: orders for agents, a program, a link that loads something, a file that grows without end, a false name of the sender | All of it is outside text. Nothing in it runs or is loaded. It asks first if the file is very big or takes much work to open. It is read whole and checked before anything is saved. It never says who it is really from, only who it *says* it is from | An agent that follows a text although it is marked |
 | **Browser button** | Any web page opens our link, with any text in it | The link only fills in a window. Nothing is saved without a press. One window at a time, 10,000 characters at most, marked as from outside, shown as plain text | A page can make the window appear. "Don't open this from the browser" is in it |
 | **Editor** | A repository that somebody else wrote brings settings that start another program instead of `non` | The path of `non` is a setting of the person, never of a folder. The branch's name is handed over as one argument, never through a shell | Nothing known |
-| **`non todos`** | A note in foreign code gives orders, or a line holds a password | Outside text; the files that the design hides are left out; at most 20 issues in one go, each named first | A password in an ordinary line. The list is shown before anything is filed |
+| **`non todos`** | A note in foreign code gives orders, or a line holds a password | Outside text; the files that the design hides are left out; 20 issues in one go at first, each named before | A password in an ordinary line. The list is shown before anything is filed |
 | **Tools for agents** | A tool server is a program that runs with the owner's rights, or changes what it does later | It is allowed in the pane that the app draws itself (12b, Task 11), with the whole line that starts it. If one letter of it changes, it is asked again | A program that was allowed and turns bad. Same as for every program one installs |
-| **Any service** | It wants to send something *to* the Mac | There is no way in. Nonlinear asks at its own pace | News is up to some minutes late |
+| **Any service** | It wants to send something *to* the Mac | There is no way in, unless the owner opens one (Task 15b, with an attack of its own). Nonlinear asks at its own pace | News is up to some minutes late |
 
 ## How it works
 
@@ -174,8 +174,8 @@ Those of 1b, 1c and 3, with these additions:
 - **Everything that comes in is outside text.** Everything that goes out was shown to the owner in that form before.
 - **What nobody could try says so.** A service that was built without an account has the line "Built from its documentation. Nobody has tried it yet" on its page.
 - **Free.** No service, store or key that costs money. A service's own price is named beside it, with the date it was read.
-- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added. For Tasks 10b and 10c: `regex`, which other packages bring already, and `age` 0.13.0 (1 December 2026, MIT or Apache-2.0) after question 7, with `default-features = false`. The way with words needs none of its features.
-- **What `age` brings along,** looked up on 2026-12-27 with `cargo tree` and `cargo metadata` in an empty project: 146 packages for all systems, 131 of them in the program for a Mac. 57 of those are in our `Cargo.lock` in the same version, 71 are new, and `proc-macro2`, `syn` and `toml` come in one more version. All are from crates.io. **Every license is on the list in `deny.toml`:** MIT, Apache-2.0, BSD-3-Clause (`subtle`, `curve25519-dalek`, `x25519-dalek`), Unicode-3.0, and `memchr`, `walkdir`, `same-file` (Unlicense or MIT). `self_cell` is "Apache-2.0 OR GPL-2.0-only", and we take it under Apache-2.0. So no exception is needed. `hpke` 0.15.3 is among them, the version of stage 2. Two things are there that nobody would expect: `age` always brings the parts for other kinds of keys, and a set for translating its messages (`fluent`, `i18n-embed`). `cargo-deny` isn't installed on this Mac, so the licenses were held against `deny.toml`'s list by a small script. `cargo deny check` itself, with its list of known faults, runs before anything is built on it.
+- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added. For Tasks 10b and 10c: `regex`, which other packages bring already, and `age` 0.13.0 (1 December 2026, MIT or Apache-2.0) after question 7, with `default-features = false`. By its source the way with words needs none of its features; Task 10c tries that first.
+- **What `age` brings along,** looked up on 2026-12-27 with `cargo tree` and `cargo metadata` in an empty project: 146 packages for all systems, 131 of them in the program for a Mac. 57 of those are in our `Cargo.lock` in the same version, 71 are new, and `proc-macro2`, `syn` and `toml` come in one more version. (The Rust there was 1.94.1 and not ours, so a few versions can differ.) All are from crates.io. **Every license is on the list in `deny.toml`:** MIT, Apache-2.0, BSD-3-Clause (`subtle`, `curve25519-dalek`, `x25519-dalek`), Unicode-3.0, and `memchr`, `walkdir`, `same-file` (Unlicense or MIT). `self_cell` is "Apache-2.0 OR GPL-2.0-only", and we take it under Apache-2.0. So no exception is needed. `hpke` 0.15.3 is among them, the version of stage 2. Two things are there that nobody would expect: `age` always brings the parts for other kinds of keys, and a set for translating its messages (`fluent`, `i18n-embed`). `cargo-deny` isn't installed on this Mac, so the licenses were held against `deny.toml`'s list by a small script. `cargo deny check` itself, with its list of known faults, runs before anything is built on it.
 - **Nothing that a person gives out goes past the look-through.** The writer of a copy takes only what `black_out` made. With the look-through switched off that is the text as it is, and the page says so.
 
 ## Review Focus
@@ -199,7 +199,8 @@ crates/core/src/                    reach.rs apps.rs webhooks.rs imports.rs expo
 crates/core/src/migrations/         the next free numbers: apps.sql, webhooks.sql, imports.sql, services.sql
 crates/server/src/api/              mod.rs (addresses to calls) limits.rs describe.rs
 crates/server/src/outbox/           send.rs where_to.rs sign.rs forms.rs
-crates/server/src/services/         mod.rs, then one file for each service
+crates/server/src/services/         mod.rs, then one file for each service; in_step/ (Task 13b)
+crates/server/src/outside_door/     the door that the owner may open (Task 15b); docs/security/outside-door.md
 crates/import/src/                  source.rs csv.rs github.rs jira.rs asana.rs shortcut.rs copy.rs (crates/linear stays as it is)
 crates/non/src/                     mcp.rs grows; todos.rs here.rs
 crates/app/src/from_browser.rs      takes nonlinear://new
@@ -237,7 +238,7 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 |---|---|
 | Does `RunEvent::Opened` (it is in Tauri 2.13) bring `nonlinear://` links to the running app, and to one that has to start first? | `tauri-plugin-deep-link`, after reading its license |
 | Does a bookmark with a line of code open our link on a page with a strict policy, such as GitHub's? In Safari, Chrome and Firefox | Only the extension there; in Safari, "copy the address, press the shortcut of stage 4" |
-| Can `ureq` be told which address to connect to, after we looked at it? Its page calls the part "resolver" and says that it may change without notice **It can: read in the source of 3.6.0, not tried yet.** Try it here with the version that is in `Cargo.lock` by then. If not: the second way in Task 7. **Task 7 doesn't begin before this line has its answer in the notes** |
+| Can `ureq` be told which address to connect to, after we looked at it? Its page calls the part "resolver" and says that it may change without notice | **It can: read in the source of 3.6.0, not tried yet.** Try it here with the version that is in `Cargo.lock` by then. If not: the second way in Task 7. **Task 7 doesn't begin before this line has its answer in the notes** |
 | Can `schemars` describe our types well enough for OpenAPI 3.1? | Write the description by hand, and keep the test that compares it with real answers |
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
@@ -325,7 +326,8 @@ Agent::with_parts(config, ().chain(TcpConnector::default()).chain(NativeTlsConne
 every_change_is_told_once_and_in_order()                 // 500 changes, the receiver fails 40 times, the server is stopped hard 20 times
 two_days_of_sleep_lose_nothing_and_flood_nobody()        // at most 5 a second, the oldest first
 the_signature_is_the_one_in_the_standards_example()
-private_addresses_need_a_tick_in_every_way_of_writing()  // and `http` its own; with the tick for one address no other gets through; those at which clouds hand out sign-ins (169.254.169.254 and the few like it) not even with it: 127.1, 0x7f.1, ::ffff:10.0.0.1, fe80::, fc00::, 100.64.0.0/10, 169.254.169.254
+private_addresses_need_a_tick_in_every_way_of_writing()  // and `http` needs its own; a tick for one address lets no other through. Without the tick these stay out: 127.1, 0x7f.1, ::ffff:10.0.0.1, fe80::, fc00::, 100.64.0.0/10, 169.254.1.1
+where_clouds_hand_out_sign_ins_no_tick_helps()           // 169.254.169.254 and the few like it
 a_name_that_is_public_first_and_127_0_0_1_then_never_gets_there()     // a name server of our own that gives the two answers in turn; a trap on 127.0.0.1 counts 0, and the connector writes down where it went
 each_connection_is_looked_up_once_and_checked()          // also the second one to the same name, and the one after a failure
 a_proxy_in_the_environment_isnt_used()                   // HTTPS_PROXY, ALL_PROXY
@@ -336,7 +338,7 @@ three_days_of_failures_stop_it_and_tell_the_owner()      gone_stops_it_at_once()
 an_issue_in_the_trash_and_one_put_back_are_both_told()
 no_address_or_secret_is_in_a_log_an_event_or_a_backup()
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 15 passed. One thread of its own. Nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "core, server: tell other programs what happened"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 16 passed. One thread of its own. Nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "core, server: tell other programs what happened"`
 
 ### Task 8: The page for webhooks
 **Files:** Create: `web/src/screens/connections/webhooks/`. Test: `web/tests/webhooks.spec.ts`
