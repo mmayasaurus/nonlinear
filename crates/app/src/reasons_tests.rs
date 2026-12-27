@@ -292,7 +292,7 @@ fn the_database_is_gone_and_its_log_isnt() {
                 "changed nothing",
                 "put it back and try again",
                 // Only the old one is moved out, and what is in the log with it.
-                "move every file whose name begins with nonlinear.db out",
+                "nonlinear.db-wal out of Nonlinear’s folder, and keep them. Then copy",
             ],
         );
         // Nobody can begin anew from here.
@@ -315,7 +315,12 @@ fn the_log_is_gone_and_had_the_newest_work() {
         assert_eq!(problem.title, "Some of your newest work is missing");
         says(
             &problem,
-            &["Put nonlinear.db-wal back", "move nonlinear.db-shm out"],
+            &[
+                "If nonlinear.db is still the one that you had, put nonlinear.db-wal back",
+                // Beside a backup it would be the log of another database.
+                "If you have put a backup or another nonlinear.db there, leave nonlinear.db-wal out",
+                "Move nonlinear.db-shm out",
+            ],
         );
         holds(&problem);
     }
@@ -376,8 +381,9 @@ fn the_database_is_damaged() {
             &[
                 "put back what was there",
                 "The newest backup is from ",
-                "out of Nonlinear’s folder, and keep them. Then copy nonlinear.db from the newest \
-                 backup",
+                "If you didn’t, or if that file is gone for good, move nonlinear.db",
+                " out of Nonlinear’s folder, and keep ",
+                ". Then copy nonlinear.db from the newest backup",
                 name.file_name().to_str().unwrap(),
             ],
         );
@@ -385,6 +391,44 @@ fn the_database_is_damaged() {
         assert_eq!(problem.words.contains("changed nothing"), with_a_log);
         holds(&problem);
     }
+}
+
+/// What is left of the old database would take the new one for its own.
+#[test]
+fn whatever_belongs_to_the_old_database_is_moved_out_by_its_name() {
+    let (_dir, folder) = cut_off();
+    let page = || {
+        let Start::Gone(what) = look(&folder, true, false) else {
+            panic!("it would have begun")
+        };
+        let remains = what_remains(&folder);
+        let problem = gone(&what, &at(&folder, &remains), When::AtTheStart);
+        holds(&problem);
+        problem.all_words()
+    };
+    for name in [DATABASE, LOG] {
+        fs::remove_file(folder.join(name)).unwrap();
+    }
+    let all = page();
+    let first = "If it is gone for good, move nonlinear.db-shm out of Nonlinear’s folder, and keep \
+                 it. Then copy nonlinear.db from the newest backup";
+    assert!(all.contains(first), "{all}");
+    File::create(folder.join(LOG)).unwrap();
+    assert!(page().contains("move nonlinear.db-shm and nonlinear.db-wal out of Nonlinear’s"));
+    File::create(folder.join(DATABASE)).unwrap();
+    assert!(page().contains("move nonlinear.db, nonlinear.db-shm and nonlinear.db-wal out"));
+    // Nobody is sent to look for a file that isn't there.
+    for entry in fs::read_dir(&folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let all = page();
+    assert!(
+        all.contains("gone for good, copy nonlinear.db from"),
+        "{all}"
+    );
 }
 
 /// No page points to something that isn't there.
@@ -473,8 +517,8 @@ fn an_empty_database_is_in_the_place_of_theirs() {
         &problem,
         &[
             "has 1 file and 1 backup, but the database with your issues is empty",
-            "move every file whose name begins with nonlinear.db out of Nonlinear’s folder, and \
-             keep them. Then copy nonlinear.db from the newest backup",
+            "move nonlinear.db out of Nonlinear’s folder, and keep it. Then copy nonlinear.db from \
+             the newest backup",
             "First move everything out of that folder, and keep it",
         ],
     );

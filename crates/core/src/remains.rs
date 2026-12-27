@@ -8,6 +8,7 @@ use std::path::Path;
 use nonlinear_wire::{CREW_FILE, OWNER_FILE, READ_FILE, SERVER_FILE, Snapshot};
 
 use crate::backup_keep::{BACKUPS, OF_THE_MAC, snapshots_in};
+use crate::backup_make::DATABASE;
 use crate::before_start::{COPIES, has_a_copy, is_explained};
 
 /// Where the attached files are.
@@ -44,6 +45,9 @@ pub struct Remains {
     pub is_explained: bool,
     /// The name of the newest copy of the database from before an upgrade.
     pub before_upgrade: Option<String>,
+    /// The names of the files that belong to the database that was there last, in order. No other
+    /// database may be put beside one of them.
+    pub of_a_database: Vec<String>,
     /// There is anything at all that Nonlinear only makes once there is a database. Also if nobody
     /// can look into it. What somebody else put there doesn't count.
     pub is_something: bool,
@@ -54,7 +58,9 @@ pub struct Remains {
 pub fn what_remains(dir: &Path) -> Remains {
     let backups = snapshots_in(&dir.join(BACKUPS)).unwrap_or_default();
     let mut there = ONCE_THERE_IS_ONE.iter().map(|name| dir.join(name));
-    let from_upgrades = from_upgrades(dir);
+    let from_upgrades = names_with(dir, BEFORE_UPGRADE);
+    let mut of_a_database = names_with(dir, DATABASE);
+    of_a_database.sort_unstable();
     Remains {
         files: files_in(&dir.join(FILES)),
         backups: backups.len(),
@@ -63,16 +69,15 @@ pub fn what_remains(dir: &Path) -> Remains {
         is_explained: is_explained(dir),
         is_something: !from_upgrades.is_empty() || there.any(|path| holds_anything(&path)),
         before_upgrade: newest_of(from_upgrades),
+        of_a_database,
     }
 }
 
-/// The names of all copies from before an upgrade, also of one that was cut off.
-fn from_upgrades(dir: &Path) -> Vec<String> {
+/// Every name in there that begins like this.
+fn names_with(dir: &Path, begins: &str) -> Vec<String> {
     let all = fs::read_dir(dir).into_iter().flatten().flatten();
     let names = all.filter_map(|entry| entry.file_name().into_string().ok());
-    names
-        .filter(|name| name.starts_with(BEFORE_UPGRADE))
-        .collect()
+    names.filter(|name| name.starts_with(begins)).collect()
 }
 
 /// A whole one is called by the version that it is from, and by a number if it isn't the first.

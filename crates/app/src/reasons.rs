@@ -176,11 +176,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 what_the_folder_has(remains)
             );
             let mut small = vec![if_you_moved_it(remains, at.now)];
-            let how = by_hand(remains).map(|how| match lacking {
-                Lacking::Missing => how,
-                Lacking::Empty => by_hand_instead(remains),
-            });
-            if let Some(how) = how {
+            if let Some(how) = by_hand(remains) {
                 small.push(line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
                     ". What was done after that isn’t in it.",
@@ -232,11 +228,27 @@ fn if_you_moved_it(remains: &Remains, now: Ms) -> Line {
     )
 }
 
+/// What has to be out of the way before another database is put in. A log beside a database that it
+/// doesn't belong to can spoil that one.
+fn moved_out(remains: &Remains) -> String {
+    let (last, others) = match remains.of_a_database.split_last() {
+        None => return String::new(),
+        Some(all) => all,
+    };
+    let (names, them) = if others.is_empty() {
+        (last.clone(), "it")
+    } else {
+        (format!("{} and {last}", others.join(", ")), "them")
+    };
+    format!("move {names} out of Nonlinear’s folder, and keep {them}. Then ")
+}
+
 /// How somebody goes on without the database that they had, as far as there is something to go on
 /// from. Nothing puts it back for them yet. The core says the same in its own words, in
 /// `go_on_from`.
 fn by_hand(remains: &Remains) -> Option<String> {
     if remains.has_a_copy && remains.is_explained {
+        // The text says itself what has to be moved out first.
         return Some(
             "take what was created last: what is in the newest folder in “before-start”, or \
              nonlinear.db from the newest backup. READ ME.txt in “before-start” says how, under \
@@ -244,45 +256,39 @@ fn by_hand(remains: &Remains) -> Option<String> {
                 .into(),
         );
     }
-    if let Some(newest) = &remains.newest_backup {
+    let how = if let Some(newest) = &remains.newest_backup {
         let name = newest.dir.file_name().unwrap_or_default();
-        return Some(format!(
+        format!(
             "copy nonlinear.db from the newest backup into Nonlinear’s folder. It is in \
              “backups”, in the folder “{}”.",
             name.to_string_lossy()
-        ));
-    }
-    if remains.has_a_copy {
-        return Some(
-            "copy every file whose name begins with nonlinear.db from the newest folder in \
-             “before-start” into Nonlinear’s folder."
-                .into(),
-        );
-    }
-    remains.before_upgrade.as_ref().map(|name| {
-        format!(
-            "you can go back to “{name}” in Nonlinear’s folder. It has your issues as they were \
-             before Nonlinear was updated. Duplicate it in the Finder, and give the duplicate the \
-             name nonlinear.db."
         )
-    })
+    } else if remains.has_a_copy {
+        "copy every file whose name begins with nonlinear.db from the newest folder in \
+         “before-start” into Nonlinear’s folder."
+            .into()
+    } else {
+        let name = remains.before_upgrade.as_ref()?;
+        format!(
+            "go back to “{name}” in Nonlinear’s folder. It has your issues as they were before \
+             Nonlinear was updated. Duplicate it in the Finder, and give the duplicate the name \
+             nonlinear.db."
+        )
+    };
+    Some(format!("{}{how}", moved_out(remains)))
 }
 
-/// The same while the files of the old one are still there. They may have the newest work.
-fn by_hand_instead(remains: &Remains) -> String {
-    const OUT: &str = "move every file whose name begins with nonlinear.db out of Nonlinear’s \
-                       folder, and keep them.";
-    match by_hand(remains) {
-        // The text says that itself, in its own order.
-        Some(how) if remains.has_a_copy && remains.is_explained => how,
-        Some(how) => format!("{OUT} Then {how}"),
-        None => format!(
+/// The same for whoever still has files of the old one. They may have the newest work.
+fn by_hand_or_elsewhere(remains: &Remains) -> String {
+    by_hand(remains).unwrap_or_else(|| {
+        format!(
             "there is no backup that Nonlinear can find. Keep every file in its folder: they may \
              be all that is left of your work. If you ever chose a second folder for backups, \
-             {OUT} Then copy nonlinear.db from the newest backup in that second folder into \
-             Nonlinear’s folder."
-        ),
-    }
+             {}copy nonlinear.db from the newest backup in that second folder into Nonlinear’s \
+             folder.",
+            moved_out(remains)
+        )
+    })
 }
 
 /// Nonlinear couldn't start, or it stopped by itself.
@@ -312,7 +318,7 @@ fn damaged(error: &CoreError, at: &Place) -> Problem {
             .into(),
         format!(
             "If you didn’t, or if that file is gone for good, {}",
-            by_hand_instead(at.remains)
+            by_hand_or_elsewhere(at.remains)
         ),
         TRY_AGAIN.into(),
     ];
@@ -447,7 +453,7 @@ fn without_its_database(lacking: Lacking, at: &Place) -> Problem {
          newest work, so leave everything in there as it is. {CHANGED_NOTHING}",
         what_the_folder_has(at.remains)
     );
-    let instead = by_hand_instead(at.remains);
+    let instead = by_hand_or_elsewhere(at.remains);
     let small = vec![
         if_you_moved_it(at.remains, at.now),
         line(format!("Only if it is gone for good, {instead}")),
@@ -468,7 +474,9 @@ fn without_its_log(lacking: Lacking, at: &Place) -> Problem {
         ),
         steps([
             "Close every other program that has the database open.",
-            "Put nonlinear.db-wal back. Look in the Trash too.",
+            // Nobody can tell from the files whether it does.
+            "If nonlinear.db is still the one that you had, put nonlinear.db-wal back. Look in \
+             the Trash too.",
             TRY_AGAIN,
         ]),
         at,
@@ -476,9 +484,11 @@ fn without_its_log(lacking: Lacking, at: &Place) -> Problem {
     problem.small.insert(
         0,
         line_to_try_again(
-            "Only if that file is gone for good, or if you replaced the database on purpose: move \
-             nonlinear.db-shm out of the folder too, keep it, and ",
-            ". Nonlinear then goes on without that work.",
+            "If you have put a backup or another nonlinear.db there, leave nonlinear.db-wal out: \
+             it belongs to the old one, and could spoil the new one. Move nonlinear.db-shm out of \
+             the folder too, keep it, and ",
+            ". Do the same if nonlinear.db-wal is gone for good. Nonlinear then goes on without \
+             that work.",
         ),
     );
     problem

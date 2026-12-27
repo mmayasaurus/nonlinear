@@ -74,8 +74,11 @@ fn what_a_first_start_leaves_is_nothing() {
     assert_eq!(what_remains(&folder), Remains::default());
     assert!(!folder.exists());
     drop(Home::open(&folder).unwrap());
-    fs::write(folder.join("nonlinear.db"), "").unwrap();
-    fs::write(folder.join("nonlinear.db-journal"), "some").unwrap();
+    // They are named, so that nobody puts another database beside them, and say nothing else.
+    let of_a_database = ["nonlinear.db", "nonlinear.db-journal"];
+    for name in of_a_database {
+        fs::write(folder.join(name), "some").unwrap();
+    }
     fs::write(folder.join(".DS_Store"), "of the Mac").unwrap();
     // Somebody's own, in a folder that Nonlinear was never in.
     fs::write(folder.join("notes.txt"), "mine").unwrap();
@@ -83,7 +86,11 @@ fn what_a_first_start_leaves_is_nothing() {
         fs::create_dir(folder.join(made)).unwrap();
         fs::write(folder.join(made).join(".DS_Store"), "of the Mac").unwrap();
     }
-    assert_eq!(what_remains(&folder), Remains::default());
+    let nothing = Remains {
+        of_a_database: of_a_database.map(Into::into).into(),
+        ..Remains::default()
+    };
+    assert_eq!(what_remains(&folder), nothing);
 }
 
 /// The one from the newest version is the one to go back to, and of two from the same version the

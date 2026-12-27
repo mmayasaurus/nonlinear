@@ -2432,6 +2432,47 @@ fn a_first_start_that_fails_does_not_say_that_something_is_gone() {
     assert!(data.join("nonlinear.db").is_file());
 }
 
+/// After a hard stop, somebody has taken the database and its log away, and what is left belongs to
+/// those two. A backup beside that gets no log of another database, whichever page is followed.
+#[test]
+fn the_steps_after_a_hard_stop_lead_back_to_the_backup() {
+    let (mac, issue) = with_an_old_start();
+    let data = mac.data();
+    let mut app = mac.start();
+    let page = app.page();
+    let new = json!({ "create": { "issue": { "title": "after the backup" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    assert!(app.signal("KILL"));
+    app.ended();
+    let away = mac.dir.path().join("away");
+    fs::create_dir(&away).unwrap();
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        fs::rename(data.join(name), away.join(name)).unwrap();
+    }
+    let app = mac.start();
+    let mut problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    let first = "move nonlinear.db-shm out of Nonlinear’s folder, and keep it. Then copy";
+    assert!(shown.contains(first), "{shown}");
+    // Whoever doesn't read that finds it out on the next page, before anything is spoiled.
+    let mut backups: Vec<_> = files_in(&data.join("backups"));
+    backups.retain(|file| file.ends_with("nonlinear.db"));
+    let oldest = backups.iter().min().unwrap();
+    fs::copy(oldest, data.join("nonlinear.db")).unwrap();
+    app.click(&problem, "try again");
+    problem = app.next_problem(&problem);
+    let shown = app.text(&problem);
+    let danger =
+        "If you have put a backup or another nonlinear.db there, leave nonlinear.db-wal out";
+    assert!(shown.contains(danger), "{shown}");
+    fs::rename(data.join("nonlinear.db-shm"), away.join("nonlinear.db-shm")).unwrap();
+    app.click(&problem, "try again");
+    let page = app.page();
+    let old = app.call(&page, &json!({ "view": { "id": issue } }));
+    assert_eq!(old["status"], 200, "{old}");
+}
+
 /// Nobody can put that right in the window, so the only button is one that does something.
 #[test]
 fn a_copy_that_was_told_no_folder_says_what_it_is() {
