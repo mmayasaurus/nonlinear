@@ -18,6 +18,7 @@ use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
 use crate::files::make_folder;
+use crate::guarded;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
@@ -220,7 +221,7 @@ fn beside_others(database: &Path) -> Result<Connection, CoreError> {
 /// journal.
 fn open(database: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Connection::open_with_flags(database, flags)
+    guarded::open(database, flags)
 }
 
 /// Keeps a copy of the database as it is now, and of the log if that has something in it.
