@@ -589,6 +589,42 @@ fn a_new_issue_comes_with_fifty_files_at_most() {
     assert_eq!(view(&b, &id).attachments.len(), 50);
 }
 
+/// What a new issue waits for comes with it in the same step. So it is there or not with the
+/// issue: a break leaves neither, and one undo takes both back.
+#[test]
+fn what_a_new_issue_waits_for_comes_and_goes_with_it() {
+    let b = Bench::quick();
+    let first = b.issue("First");
+    let blocks = |id: &str| -> Vec<String> {
+        let ties = view(&b, id).links.into_iter();
+        let these = ties.filter(|tie| tie.kind == "blocks");
+        these.map(|tie| tie.issue).collect()
+    };
+    // One that it can't wait for: nothing is left, and the number is the next one's.
+    let before = counts(&b);
+    let nowhere = ["TST-99".to_owned()];
+    let refused = b
+        .store
+        .file(&owner_ctx(), new_issue("Waits"), false, &nowhere);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(counts(&b), before);
+    let waits_for = [first.clone()];
+    let filed = b
+        .store
+        .file(&owner_ctx(), new_issue("Waits"), false, &waits_for)
+        .unwrap();
+    assert_eq!((filed.id.as_str(), filed.events.len()), ("TST-2", 1));
+    assert_eq!(view(&b, &filed.id).blocked_by, [first.as_str()]);
+    assert_eq!(blocks(&first), ["TST-2"]);
+    // That it waits from the start isn't something that has happened to it since.
+    let undone = undo(&b, filed.events[0]).unwrap();
+    assert_eq!(undone.message, "TST-2 is in the trash.");
+    assert_eq!(blocks(&first), [""; 0]);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(view(&b, &filed.id).blocked_by, [first.as_str()]);
+    assert_eq!(blocks(&first), ["TST-2"]);
+}
+
 /// The same name twice is the same file in two versions, as when files are attached later.
 #[test]
 fn two_files_with_one_name_are_two_versions() {

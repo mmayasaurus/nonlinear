@@ -429,3 +429,36 @@ fn a_move_to_another_team_ends_only_claims_that_were_shown() {
     let refused = b.store.move_to_team(&owner_ctx(), &back, "TST", &nobody);
     assert_eq!(has_it(&b, "OTH-4", refused), json!(shown(&b, "OTH-4")));
 }
+
+/// The call that changes one issue together with what it waits for is an edit like any other:
+/// a status by hand needs who had the issue.
+#[test]
+fn an_edit_of_one_issue_with_its_ties_asks_who_had_it_too() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "one"));
+    let (id, other) = (b.issue("One"), b.issue("Another one"));
+    claim(&b, &a, &id);
+    let seen = shown(&b, &id);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    b.clock.advance(1000);
+    claim(&b, &z, &id);
+    let waits_for = [other.clone()];
+    let to_done = |had: &Value| {
+        let edit = to_status(&b, &id, "done", had);
+        b.store
+            .edit_issue(&owner_ctx(), &id, &edit.changes, &waits_for, &[])
+    };
+    let at = newest_event(&b);
+    for had in [json!(seen), json!(null)] {
+        let now = has_it(&b, &id, to_done(&had));
+        assert_eq!(now, json!(shown(&b, &id)));
+    }
+    // Nothing of it happened, the tie neither.
+    assert_eq!(newest_event(&b), at);
+    assert_eq!(holder(&b, &id).as_deref(), Some("agent-z"));
+    to_done(&json!(shown(&b, &id))).unwrap();
+    assert_eq!(
+        (row(&b, &id).status_kind.as_str(), holder(&b, &id)),
+        ("done", None)
+    );
+}
