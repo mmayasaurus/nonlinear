@@ -1204,3 +1204,36 @@ fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comment
     println!("a search with 50 hits of 6,050: {took:?}");
     assert!(took.iter().min().unwrap() < &limit, "{took:?}");
 }
+
+// ---- A notice of Nonlinear's own ----
+
+/// "Close it for now" is the owner's answer, in any words. No other command closes a notice.
+#[test]
+fn the_owners_answer_closes_a_notice_and_decides_nothing() {
+    let b = Bench::quick();
+    b.store.system_notice("The backup folder is full.").unwrap();
+    let asks = b.store.open_asks().unwrap();
+    let notice = &asks[0];
+    assert_eq!((&notice.issue, &notice.crew), (&None, &None));
+    let (at, lines) = (newest_event(&b), brain(&b, None).len());
+    b.store.answer(&owner_ctx(), notice.id, "Closed.").unwrap();
+    assert_eq!(b.store.open_asks().unwrap(), []);
+    // It isn't a decision about anything, so the shared brain has nothing new.
+    assert_eq!(brain(&b, None).len(), lines);
+    let told = b.store.changes_since(at).unwrap();
+    assert_eq!(
+        (told.parts, told.issues),
+        (vec![Part::Asks], Vec::<String>::new())
+    );
+    // Nobody but the owner, and not without a word.
+    b.store
+        .system_notice("The backup folder is full again.")
+        .unwrap();
+    let again = b.store.open_asks().unwrap()[0].id;
+    let a = b.agent("agent-a", "one");
+    let refused = b.store.answer(&a.ctx(), again, "Closed.").unwrap_err();
+    assert!(matches!(refused, CoreError::Forbidden(_)), "{refused:?}");
+    let empty = b.store.answer(&owner_ctx(), again, " ").unwrap_err();
+    assert_eq!(empty.to_string(), "An answer can't be empty.");
+    assert_eq!(b.store.open_asks().unwrap().len(), 1);
+}
