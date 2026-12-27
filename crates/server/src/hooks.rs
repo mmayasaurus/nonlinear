@@ -20,7 +20,7 @@ use nonlinear_wire::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::programs::{Places, is_same, name_of, stays};
+use crate::programs::{GONE, Places, is_same, name_of, stays};
 use crate::refusal::Refusal;
 use crate::splice::{self, Changed, Odd};
 
@@ -409,11 +409,7 @@ fn read(place: &Place) -> Result<Seen, Odd> {
     let name = name_of(place.program);
     let folder = place.file.parent().unwrap_or(&place.file);
     if !folder.is_dir() && place.of_an_account {
-        return Err(odd(
-            "The folder of this account isn't there any more. Put it back, or add the account \
-             again under another name."
-                .into(),
-        ));
+        return Err(odd(GONE.into()));
     }
     if !folder.is_dir() {
         return Err(odd(format!(

@@ -13,7 +13,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,13 @@ const LAST_WORDS: Duration = Duration::from_secs(1);
 const MOST: usize = 64 * 1024;
 /// How long a version can be.
 const VERSION: usize = 40;
+
+/// How many programs run at the same time.
+const AT_ONCE: usize = 4;
+
+/// What is said about an account whose own folder isn't there.
+pub(crate) const GONE: &str = "The folder of this account isn't there any more. Put it back, or add the account again under \
+     another name.";
 
 /// The page of the maker of GLM that says where the key of its plan goes.
 const GUIDE: &str = "https://docs.z.ai/devpack/tool/claude";
@@ -190,85 +198,142 @@ pub(crate) fn guide_of(account: &Account) -> Option<&'static str> {
 /// Asks the program of an account whether it is there and how it is signed in. This takes
 /// as long as the program does, and at most `places.patience`, or until `stop` says so.
 pub fn look(places: &Places, account: &Account, stop: &AtomicBool) -> Program {
-    let name = name_of(account.program);
-    let (command, words) = command_of(account.program);
-    let unknown = |why: String| SignedIn::Unknown(why);
-    let Some(path) = places.find(command) else {
-        return Program {
-            name,
-            path: None,
+    let all = look_at_all(places, std::slice::from_ref(account), stop);
+    let one = all.into_iter().next();
+    one.unwrap_or_else(|| Program::nobody_can_tell(account.program, None, BROKEN.into()))
+}
+
+const BROKEN: &str = "Asking it failed because of a mistake in Nonlinear.";
+
+impl Program {
+    fn nobody_can_tell(program: AiProgram, path: Option<PathBuf>, why: String) -> Program {
+        Program {
+            name: name_of(program),
+            path,
             version: None,
-            signed_in: unknown(format!("Nonlinear didn't find {name} on this Mac.")),
-        };
-    };
-    let folder = places.folder_of(account);
-    let gone = folder.as_ref().is_some_and(|folder| !folder.is_dir());
-    let start = |words: &[&str]| starts(&path, words, account.program, folder.as_deref());
-    let (version, signed_in) = thread::scope(|scope| {
-        let version = scope.spawn(|| {
-            let said = ask(start(&["--version"]), places.patience, stop).ok()?;
-            version_in(&said.out)
-        });
-        let signed_in = if gone {
-            // The program would make a new one, without the sign-in.
-            unknown(
-                "The folder of this account isn't there any more. Put it back, or add the account \
-                 again under another name."
-                    .into(),
-            )
-        } else if account.own_key {
-            unknown(format!(
-                "It works with the key of your {} plan. You put that in yourself, so Nonlinear \
-                 can't check it.",
-                family_of(account)
-            ))
-        } else {
-            match ask(start(words), places.patience, stop) {
-                Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
-                    unknown(format!(
-                        "{name} answered in a way that Nonlinear doesn't know yet, so it can't \
-                         tell what this account runs on."
-                    ))
-                }),
-                Err(NoAnswer::NotStarted) => unknown(format!(
-                    "{name} is there but can't be started. Try it once in Terminal, then ask \
-                     again."
-                )),
-                Err(NoAnswer::Silent) => unknown(format!(
-                    "{name} didn't answer in time. Ask again. If that doesn't help, start it once \
-                     in Terminal."
-                )),
-            }
-        };
-        (version.join().ok().flatten(), signed_in)
-    });
-    Program {
-        name,
-        path: Some(path.clone()),
-        version,
-        signed_in,
+            signed_in: SignedIn::Unknown(why),
+        }
     }
 }
 
-/// The same for several accounts, all at once.
+/// The same for several accounts, a few at a time.
 pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> Vec<Program> {
-    thread::scope(|scope| {
-        let asked: Vec<_> = accounts
-            .iter()
-            .map(|account| (account, scope.spawn(|| look(places, account, stop))))
-            .collect();
-        let answers = asked.into_iter().map(|(account, asked)| {
-            asked.join().unwrap_or_else(|_| Program {
+    enum Answer {
+        Version(Option<String>),
+        SignedIn(SignedIn),
+    }
+    let is_asked = |program: &AiProgram| accounts.iter().any(|one| one.program == *program);
+    let there = AiProgram::ALL.into_iter().filter(is_asked);
+    let there = there.filter_map(|one| Some((one, places.find(command_of(one).0)?)));
+    let there: Vec<(AiProgram, PathBuf)> = there.collect();
+    let path_of = |program: AiProgram| {
+        let found = there.iter().find(|(one, _)| *one == program);
+        found.map(|(_, path)| path)
+    };
+    // Each program once for its version, which is the same for all of its accounts, and then
+    // once for each account.
+    let count = there.len() + accounts.len();
+    let mut answers = a_few_at_a_time(count, |nth| {
+        let Some(account) = nth.checked_sub(there.len()) else {
+            let (program, path) = &there[nth];
+            // Never with the folder of an account: if that is gone, its program could make
+            // a new one, and that would pass for the account.
+            let said = ask(
+                starts(path, &["--version"], *program, None),
+                places.patience,
+                stop,
+            );
+            return Answer::Version(said.ok().and_then(|said| version_in(&said.out)));
+        };
+        let account = &accounts[account];
+        Answer::SignedIn(match path_of(account.program) {
+            Some(path) => signed_in(places, account, path, stop),
+            None => SignedIn::Unknown(format!(
+                "Nonlinear didn't find {} on this Mac.",
+                name_of(account.program)
+            )),
+        })
+    });
+    let of_accounts = answers.split_off(there.len());
+    let programs = accounts.iter().zip(of_accounts).map(|(account, answer)| {
+        let nth = there.iter().position(|(one, _)| *one == account.program);
+        let version = match nth.map(|nth| &answers[nth]) {
+            Some(Some(Answer::Version(version))) => version.clone(),
+            _ => None,
+        };
+        let path = path_of(account.program).cloned();
+        match answer {
+            Some(Answer::SignedIn(signed_in)) => Program {
                 name: name_of(account.program),
-                path: None,
-                version: None,
-                signed_in: SignedIn::Unknown(
-                    "Asking it failed because of a mistake in Nonlinear.".into(),
-                ),
-            })
-        });
-        answers.collect()
-    })
+                path,
+                version,
+                signed_in,
+            },
+            _ => Program::nobody_can_tell(account.program, path, BROKEN.into()),
+        }
+    });
+    programs.collect()
+}
+
+/// Does as many things as there are, never more than `AT_ONCE` at the same time, and gives
+/// back what came of each. Nothing where it went wrong.
+fn a_few_at_a_time<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<Option<T>> {
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<Option<T>>> = Mutex::new((0..count).map(|_| None).collect());
+    let works = || {
+        loop {
+            let nth = next.fetch_add(1, Ordering::SeqCst);
+            if nth >= count {
+                return;
+            }
+            let one = work(nth);
+            done.lock().unwrap_or_else(PoisonError::into_inner)[nth] = Some(one);
+        }
+    };
+    thread::scope(|scope| {
+        let all: Vec<_> = (0..count.min(AT_ONCE))
+            .map(|_| scope.spawn(works))
+            .collect();
+        for one in all {
+            let _ = one.join();
+        }
+    });
+    done.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How an account is signed in, as its program says.
+fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool) -> SignedIn {
+    let name = name_of(account.program);
+    let folder = places.folder_of(account);
+    let unknown = |why: String| SignedIn::Unknown(why);
+    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
+        // The program would make a new one, without the sign-in.
+        return unknown(GONE.into());
+    }
+    if account.own_key {
+        return unknown(format!(
+            "It works with the key of your {} plan. You put that in yourself, so Nonlinear can't \
+             check it.",
+            family_of(account)
+        ));
+    }
+    let words = command_of(account.program).1;
+    let command = starts(path, words, account.program, folder.as_deref());
+    match ask(command, places.patience, stop) {
+        Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
+            unknown(format!(
+                "{name} answered in a way that Nonlinear doesn't know yet, so it can't tell what \
+                 this account runs on."
+            ))
+        }),
+        Err(NoAnswer::NotStarted) => unknown(format!(
+            "{name} is there but can't be started. Try it once in Terminal, then ask again."
+        )),
+        Err(NoAnswer::Silent) => unknown(format!(
+            "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
+             Terminal."
+        )),
+    }
 }
 
 /// How an AI program is started for an account by whoever wants to know something of it. It

@@ -72,7 +72,7 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
 fn not_asked() -> Program {
     Program {
         name: "",
-        path: Some(PathBuf::new()),
+        path: None,
         version: None,
         signed_in: SignedIn::Unknown(NOT_HERE.into()),
     }

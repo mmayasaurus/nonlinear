@@ -315,6 +315,7 @@ fn without_places_nothing_is_started_and_nothing_added() {
     let s = open();
     for one in accounts(&s).accounts {
         assert!(matches!(&one.signed_in, SignedIn::Unknown(why) if why.contains("This copy")));
+        assert!(!one.installed);
     }
     assert_eq!(s.asks(&json!("hooks")).ok(), json!([]));
     let new = json!({ "label": "Two", "program": "claude", "own_key": false });
@@ -438,6 +439,55 @@ fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
     assert!(why.contains("\"Second\" isn't there"), "{why}");
     let sessions: i64 = common::one(store, "SELECT count(*) FROM sessions");
     assert_eq!(sessions, 0);
+}
+
+/// The version is the same for all accounts of a program. And whoever has many accounts gets
+/// no crowd of programs that all start at once.
+#[test]
+fn a_few_are_asked_at_a_time_and_each_program_once_for_its_version() {
+    let s = server(|_| ());
+    let notes = s.dir.path().join("notes");
+    for folder in ["now", "over"] {
+        fs::create_dir_all(notes.join(folder)).unwrap();
+    }
+    // Each is there under its own number while it runs, and says how many there are.
+    let script = format!(
+        "#!/bin/sh\ncd '{}'\nif [ \"$1\" = --version ]; then\n\
+         echo \"$CLAUDE_CONFIG_DIR\" >> versions\n\
+         [ -z \"$CLAUDE_CONFIG_DIR\" ] || mkdir -p \"$CLAUDE_CONFIG_DIR\"\n\
+         echo 1.2.3; else {PLAN}; fi\n\
+         : > now/$$; ls now | wc -l >> counts; sleep 0.3; mv now/$$ over/$$\n",
+        notes.display()
+    );
+    let path = program(&s, "claude", "");
+    let new = path.with_extension("new");
+    fs::write(&new, script).unwrap();
+    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    fs::rename(&new, &path).unwrap();
+    for nth in 0..9 {
+        add(&s, &format!("Claude {nth}"), "claude", false);
+    }
+    let folders = places(s.dir.path()).accounts;
+    let gone = fs::read_dir(&folders).unwrap().next().unwrap().unwrap();
+    fs::rename(gone.path(), notes.join("away")).unwrap();
+    let all = accounts(&s).accounts;
+    let mut of_claude = all.iter().filter(|one| one.program == AiProgram::Claude);
+    assert_eq!(of_claude.clone().count(), 10);
+    assert!(of_claude.all(|one| one.version.as_deref() == Some("1.2.3")));
+    let plans = all.iter().filter(|one| one.signed_in == SignedIn::Plan);
+    assert_eq!(plans.count(), 9);
+    let versions = fs::read_to_string(notes.join("versions")).unwrap();
+    assert_eq!(versions.lines().count(), 1, "{versions}");
+    // Asked with the folder of an account, a program could make one anew that is gone, and
+    // then it would pass for the account.
+    assert!(!versions.contains("Nonlinear Accounts"), "{versions}");
+    assert!(!gone.path().exists());
+    let counts = fs::read_to_string(notes.join("counts")).unwrap();
+    let counts = counts
+        .lines()
+        .map(|line| line.trim().parse::<u32>().unwrap());
+    let most = counts.max().unwrap();
+    assert!(most <= 4, "{most}");
 }
 
 /// Two windows that ask at once don't each start every program.
