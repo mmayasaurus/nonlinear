@@ -77,8 +77,9 @@ impl Watch for Together {
 impl Together {
     /// How many claims waited for the server at one moment, at the most: handed on, and not
     /// answered yet. It takes in 100 connections at a time, and the others wait at its door.
+    /// Then how long it took from the first that was handed on until the last was answered.
     /// After that this is ready for another round.
-    fn most_at_once(&self) -> usize {
+    fn most_at_once(&self) -> (usize, Duration) {
         let seen = std::mem::take(&mut *self.seen.lock().unwrap());
         assert_eq!(seen.len(), AGENTS);
         let waits = |now: Instant, one: &&Seen| {
@@ -86,7 +87,10 @@ impl Together {
         };
         let at = |now| seen.iter().filter(|one| waits(now, one)).count();
         let moments = seen.iter().map(|one| at(one.handed_on.unwrap()));
-        moments.max().unwrap()
+        let most = moments.max().unwrap();
+        let first = seen.iter().map(|one| one.handed_on).min().unwrap();
+        let last = seen.iter().map(|one| one.answered).max().unwrap();
+        (most, last.unwrap() - first.unwrap())
     }
 }
 
@@ -266,14 +270,14 @@ fn rounds(count: usize) {
         let ran = race.runs(&id);
         sends_everybody_to(&race.place, race.server.port);
         race.one_has(&id, &ran);
-        let most = together.most_at_once();
+        let (most, took) = together.most_at_once();
         // If they came one by one after all, this was no race.
         assert!(
             most > AGENTS / 2,
             "only {most} waited for the server at once"
         );
         println!(
-            "round {round}: all had asked before the first was heard, {most} of them waited for the server at once"
+            "round {round}: all had asked before the first was heard, {most} of them waited for the server at once, which took {took:?} for all"
         );
     }
     race.ends_in_the_history();

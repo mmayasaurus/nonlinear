@@ -40,6 +40,8 @@ const AGENTS: usize = 8;
 const OWNERS_SHARE: usize = 6;
 /// A stop that comes at any moment comes this long after its turn, at the most.
 const ANY_MOMENT: Duration = Duration::from_millis(20);
+/// A start that takes longer than this is told with what the server said meanwhile.
+const SLOW: Duration = Duration::from_secs(2);
 /// What changes something. Everything else only looks, or says that a notice was read.
 const CHANGES: [&str; 13] = [
     "create", "claim", "comment", "handoff", "attach", "prove", "stuck", "unclaim", "done",
@@ -144,7 +146,7 @@ enum Way {
 enum Trap {
     #[default]
     Open,
-    /// The next answer about something that was done stays here.
+    /// The next answer to a `non` about something that was done stays here.
     Set,
     /// One does, and waits until the server is gone.
     Caught,
@@ -195,7 +197,10 @@ impl Watch for Passing {
     }
 
     fn answered(&self, asked: &Asked, answer: &Answer) -> bool {
-        let is_done = answer.status == 200 && asked.op().is_some_and(|op| CHANGES.contains(&op));
+        // Only of `non`. The owner's calls are sent by the test itself.
+        let is_done = answer.status == 200
+            && asked.op().is_some_and(|op| CHANGES.contains(&op))
+            && asked.call["place"]["program"] == "non";
         let mut trap = self.trap.lock().unwrap();
         if is_done && *trap == Trap::Set {
             *trap = Trap::Caught;
@@ -799,6 +804,10 @@ fn run(goal: usize, stops: usize) {
             }
             let since = Instant::now();
             server = work.starts();
+            // So that a slow one can be told apart later: each line begins with the time.
+            if since.elapsed() > SLOW {
+                println!("a start took {:?}: {}", since.elapsed(), server.heard);
+            }
             longest = longest.max(since.elapsed());
         }
         // `non` waits for 5 seconds.
@@ -920,11 +929,12 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
         .unwrap();
     let rows = statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))));
     let saved: BTreeMap<String, (i64, String)> = rows.unwrap().collect::<Result<_, _>>().unwrap();
-    let told: BTreeMap<_, _> = changes.iter().map(|one| (one.number, &one.came)).collect();
-    let (mut again, mut lost, mut lost_by_itself) = (0, 0, 0);
+    let told: BTreeMap<_, _> = changes.iter().map(|one| (one.number, one)).collect();
+    let (mut again, mut lost, mut lost_by_itself, mut owners) = (0, 0, 0, 0);
     for (id, sent) in &*passing.sent.lock().unwrap() {
         // The first of these got no answer. So if there was one, it was asked for again.
-        let Came::Yes(told) = told[&sent.number] else {
+        let change = told[&sent.number];
+        let Came::Yes(told) = &change.came else {
             continue;
         };
         let (at, reply) = &saved[id];
@@ -934,6 +944,7 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
             "change {} got another answer than was kept",
             sent.number
         );
+        let by_non = change.who != "owner";
         match &sent.first {
             Way::Answered => continue,
             Way::Lost(answer) => {
@@ -945,15 +956,16 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
                 lost += 1;
             }
             // Saved by that server, or only by the next one.
-            Way::CutOff(gone) => lost_by_itself += usize::from(at <= gone),
+            Way::CutOff(gone) if at <= gone && by_non => lost_by_itself += 1,
+            Way::CutOff(gone) => owners += usize::from(at <= gone),
             Way::Nothing => {}
         }
-        again += 1;
+        again += usize::from(by_non);
     }
     println!(
-        "{again} requests were sent again and then answered. {} of them had been done before: for \
-         {lost} the answer got lost on the way, and for {lost_by_itself} the server was stopped \
-         before it was out",
+        "`non` sent {again} requests again, and they were answered. {} of them had been done before: \
+         for {lost} the answer got lost on the way, and for {lost_by_itself} the server was stopped \
+         before it was out. The same happened to {owners} of the owner's, which the test sends itself",
         lost + lost_by_itself
     );
     assert!(
