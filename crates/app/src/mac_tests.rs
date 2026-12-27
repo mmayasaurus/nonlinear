@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_server::Log;
 
-use super::{END, STAY, decide, if_it_answers, last_input};
+use super::{END, STAY, ago, decide, if_it_answers, last_input};
 
 /// Agents may be at work, and nobody has said yes.
 #[test]
@@ -41,6 +41,15 @@ fn the_mac_says_when_somebody_was_there_last() {
         second > first || second < Duration::from_secs(1),
         "{first:?} {second:?}"
     );
+}
+
+/// Taken for just now, the notice would go to a page that may be in front of nobody.
+#[test]
+fn what_cant_be_a_time_is_longer_ago_than_anything() {
+    assert_eq!(ago(1.5), Duration::from_millis(1500));
+    for odd in [f64::NAN, -1.0, f64::INFINITY, 1e300] {
+        assert_eq!(ago(odd), Duration::MAX, "{odd}");
+    }
 }
 
 /// Seen in a command sandbox. Whoever asked would wait for ever, and every notice with them. But a

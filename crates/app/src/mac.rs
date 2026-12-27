@@ -272,9 +272,11 @@ fn ask_for_the_last_input() -> Duration {
     // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
     const ANY: CGEventType = CGEventType(!0);
     let real = CGEventSourceStateID::HIDSystemState;
-    let seconds = CGEventSource::seconds_since_last_event_type(real, ANY);
-    // What can't be a time counts as just now, as if nobody had asked.
-    Duration::try_from_secs_f64(seconds).unwrap_or_default()
+    ago(CGEventSource::seconds_since_last_event_type(real, ANY))
+}
+
+fn ago(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
 }
 
 /// The region that is set on this Mac, also if somebody chose one that doesn't go with the
