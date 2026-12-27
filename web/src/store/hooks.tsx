@@ -140,8 +140,9 @@ export function useSend(): Sending {
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string }>()
   const one = unsaved.find(({ key }) => key === sent?.key)
   const key = sent?.key
+  // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
   useLayoutEffect(
-    () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.state !== 'changed')),
+    () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.needsYou && other.state !== 'changed')),
     [store, key],
   )
   // Not if somebody has decided about it elsewhere.
@@ -156,17 +157,18 @@ export function useSend(): Sending {
     forget,
     send: (op, then) => {
       forget()
-      const { key: mine, answer } = store.send(op)
-      setSent({ key: mine })
-      const isMine = (now: typeof sent) => now?.key === mine
+      const { key: number, answer } = store.send(op)
+      const mine = { key: number }
+      setSent(mine)
+      // The form may have let go of it by then, or have sent another.
       answer.then(
         (said) => {
-          setSent((now) => (isMine(now) ? undefined : now))
+          setSent((now) => (now === mine ? undefined : now))
           then?.(said)
         },
         (why: unknown) => {
           const says = why instanceof Error ? why.message : String(why)
-          setSent((now) => (isMine(now) ? { key: mine, refused: says } : now))
+          setSent((now) => (now === mine ? { ...mine, refused: says } : now))
         },
       )
     },

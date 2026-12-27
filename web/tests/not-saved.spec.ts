@@ -235,3 +235,20 @@ test('the Mac’s menu doesn’t take a window away from what isn’t saved', as
   expect(await mayGo()).toBe(false)
   await expect(page.locator('.toast')).toContainText('something in it isn’t saved yet')
 })
+
+test('what a form has sent while Nonlinear is away is in the bar, and saved later', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  await page.getByRole('button', { name: 'Add a team' }).click()
+  const form = page.getByRole('group', { name: 'A new team' })
+  await form.getByRole('textbox').fill('NEW')
+  await nonlinear.stop()
+  await expect(page.getByText('away', { exact: true })).toBeVisible()
+  await form.getByRole('button', { name: 'Add it' }).click()
+  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  await nonlinear.startAgain()
+  // It closes by itself once the team is there.
+  await expect(form).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect((await nonlinear.call({ window: 'basics' })).teams).toHaveLength(2)
+})
