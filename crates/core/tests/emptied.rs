@@ -30,6 +30,7 @@ use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 /// Somebody confirms a list that is older than what is in the trash now.
 #[test]
@@ -537,29 +538,34 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         let agent = signs_on(&format!("agent-{at}"), folder, *worktree);
         b.store.sign_off(&agent.ctx()).unwrap();
     }
-    // One worked elsewhere, and its conversation was cleared there.
-    let moved = signs_on("agent-c", "elsewhere", None);
-    let there = Place {
-        folder: b.dir.path().join("work").join(&first),
-        session: Some("run-1".into()),
-        program: "test".into(),
-        worktree: None,
-        program_run: None,
+    // Two worked elsewhere, and their conversations were cleared there. One of them is still at
+    // work, and goes by that when it goes on.
+    let clears_there = |name: &str| {
+        let moved = signs_on(name, "elsewhere", None);
+        let there = Place {
+            folder: b.dir.path().join("work").join(&first),
+            session: Some("run-1".into()),
+            program: "test".into(),
+            worktree: None,
+            program_run: None,
+        };
+        let who = Ctx {
+            session: None,
+            ..moved.ctx()
+        };
+        let spot = Spot::look_up(&there).unwrap();
+        let said = b.store.report(&who, "test", &spot, Report::Cleared);
+        assert!(said.unwrap().known);
+        moved
     };
-    let who = Ctx {
-        session: None,
-        ..moved.ctx()
-    };
-    let spot = Spot::look_up(&there).unwrap();
-    let said = b.store.report(&who, "test", &spot, Report::Cleared);
-    assert!(said.unwrap().known);
-    b.store.sign_off(&moved.ctx()).unwrap();
+    b.store.sign_off(&clears_there("agent-c").ctx()).unwrap();
+    clears_there("agent-d");
     let cleared_there = || -> i64 {
         let sql = "SELECT count(*) FROM sessions WHERE cleared_in LIKE '%zyrkonflux%'";
         let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
         read.unwrap()
     };
-    assert_eq!(cleared_there(), 1);
+    assert_eq!(cleared_there(), 2);
     // Somebody is still there, so that one stays.
     signs_on("agent-x", &first, None);
 
@@ -575,11 +581,11 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         read.unwrap()
     };
     let before = folders();
-    assert_eq!(before.len(), goes.len() + stays.len() + 2);
+    assert_eq!(before.len(), goes.len() + stays.len() + 3);
     trash(&b, TrashKind::Issue, "OTH-1");
     empty(&b, &[(TrashKind::Issue, &"OTH-1")]);
     assert_eq!(folders(), before[goes.len()..]);
-    assert_eq!(cleared_there(), 0);
+    assert_eq!(cleared_there(), 1);
     let lines = b.store.history(None, None, 1000).unwrap();
     let ended = lines.iter().filter(|line| line.what == "session.end");
     let words = "test in a folder whose name was removed";
@@ -637,6 +643,100 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     b.store.forget_unattached().unwrap();
     assert_eq!(files(b.dir.path()), ["The same"]);
     assert!(b.store.finish_emptying().unwrap());
+}
+
+/// One can stay for good. Nothing else of what was removed is remembered for as long, and no
+/// change takes longer because of it.
+#[test]
+fn a_file_that_stays_costs_nothing_but_a_look() {
+    let b = Bench::quick();
+    let remove = |ctx: &Ctx, title: &str, all: &[&str]| {
+        let id = b.issue(title);
+        for words in all {
+            attach(&b, &owner_ctx(), &id, "a.csv", words.as_bytes());
+        }
+        // Somebody sends this one again, and hasn't attached it yet.
+        let (stays, _) = b.store.save_blob(&owner_ctx(), &b"Stays"[..]).unwrap();
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let emptied = b.store.empty_trash(ctx, &one).unwrap();
+        assert!(!emptied.finished);
+        (one, stays)
+    };
+    // While it does, SQLite writes over whatever goes with any change.
+    let overwrites = || {
+        let pragma = |conn: &mut Connection| {
+            Ok(conn.query_row("PRAGMA secure_delete", [], |r| r.get::<_, i64>(0))?)
+        };
+        b.store.with_writer(pragma).unwrap()
+    };
+    let noted = || -> Vec<String> {
+        let sql = "SELECT file.key FROM settings, json_each(settings.value, '$.files') file
+                   WHERE settings.key = 'emptying'";
+        let read = b.store.read(|conn| {
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([], |r| r.get(0))?;
+            Ok(found.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let request = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let (first, stays) = remove(&request, "One", &["1", "2", "Stays"]);
+    assert_eq!((overwrites(), noted()), (0, vec![stays.clone()]));
+    remove(&owner_ctx(), "Two", &["3"]);
+    assert_eq!((overwrites(), noted()), (0, vec![stays.clone()]));
+    // Nothing goes with either of these: nobody chose anything, or it was done before.
+    b.store.empty_trash(&owner_ctx(), &[]).unwrap();
+    assert_eq!(overwrites(), 0);
+    let again = b.store.empty_trash(&request, &first).unwrap();
+    assert_eq!((again.removed, overwrites()), (1, 0));
+
+    // Once it goes too, the history says how many there were.
+    b.clock.advance(2 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert!(b.store.finish_emptying().unwrap());
+    let sql = "SELECT after ->> 'files' FROM events WHERE kind = 'trash.finished'";
+    let files: i64 = b
+        .store
+        .read(|conn| Ok(conn.query_row(sql, [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!((files, noted()), (4, vec![]));
+}
+
+/// Backups and older copies of the database keep the words for as long as they are there.
+#[test]
+fn the_history_says_whether_backups_still_have_what_was_removed() {
+    let b = Bench::quick();
+    let removes = |title: &str, meanwhile: &dyn Fn()| {
+        let id = b.issue(title);
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let reader = reads_on(&b);
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+        b.clock.advance(1000);
+        meanwhile();
+        drop(reader);
+        assert!(b.store.finish_emptying().unwrap());
+        let lines = b.store.history(None, None, 10).unwrap();
+        let line = lines.into_iter().find(|line| line.what == "trash.finished");
+        line.unwrap().after.unwrap()
+    };
+    let nothing = "Nothing of it is left";
+    assert_eq!(removes("One", &|| ()), nothing);
+    // One that is made after that has nothing of it.
+    let back_up = || drop(b.store.back_up().unwrap());
+    assert_eq!(removes("Two", &back_up), nothing);
+    // The next one was there when that backup was made.
+    let backed_up = "Nothing of it is left but in backups";
+    assert_eq!(removes("Three", &|| ()), backed_up);
+
+    fs::remove_dir_all(b.dir.path().join("backups")).unwrap();
+    assert_eq!(removes("Four", &|| ()), nothing);
+    fs::write(b.dir.path().join("before-upgrade-1.db"), "").unwrap();
+    assert_eq!(removes("Five", &|| ()), backed_up);
 }
 
 /// The folder was copied by something that gives each file a new time, while an emptying

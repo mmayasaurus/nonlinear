@@ -273,7 +273,14 @@ fn words(
         }),
         "pref.set" => text("pref"),
         "trash.empty" => removed_words(side),
-        "trash.finished" => number("files").map(|_| "Nothing of it is left".into()),
+        "trash.finished" => number("files").map(|_| {
+            let but = if side["in_backups"] == json!(true) {
+                " but in backups"
+            } else {
+                ""
+            };
+            format!("Nothing of it is left{but}")
+        }),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,

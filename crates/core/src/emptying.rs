@@ -47,17 +47,21 @@ const REMOVED_FILE: &str = "a file that was removed for good";
 
 /// What is still to be done.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Unfinished {
     /// Counted up by each emptying, so that one of them never clears the note of another.
     round: u64,
+    /// When something was removed last.
+    at: Ms,
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// How many there were besides these. They are gone.
+    gone: usize,
     /// Nothing of the words is left in the database any more, only files.
     written_anew: bool,
     /// And nothing in its log either. From then on only the files are looked at, however long
     /// one of them stays.
-    #[serde(default)]
     only_files: bool,
 }
 
@@ -140,8 +144,9 @@ impl Store {
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
         let finished = self.finish_emptying().unwrap_or(false);
-        if finished {
-            // Also if there was nothing to finish, because nothing was chosen.
+        let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
+        if has_no_words(self.read(Unfinished::of)?) {
+            // Also if nothing went just now: nothing was chosen, or it was done before.
             self.overwrite_what_goes(false)?;
         }
         Ok(Emptied {
@@ -183,10 +188,19 @@ impl Store {
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
         if files.is_err() || stay != FilesThatStay::default() {
             if !todo.only_files {
-                self.note(&todo, |now| now.only_files = true)?;
+                self.note(&todo, |now| {
+                    now.only_files = true;
+                    // One can stay for good, and nobody has to remember all the others as long.
+                    let all = now.files.len();
+                    now.files
+                        .retain(|sha, _| written_at(self.dir(), sha).is_some());
+                    now.gone += all - now.files.len();
+                })?;
             }
             return files.map(|()| false);
         }
+        // Before the change, because it looks at the disk.
+        let in_backups = self.has_copies_from(todo.at);
         let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
             if Unfinished::of(tx.conn)?.is_none_or(|now| now.round != todo.round) {
@@ -194,12 +208,12 @@ impl Store {
             }
             tx.conn
                 .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
-            let files = todo.files.len();
+            let files = todo.gone + todo.files.len();
             tx.event(
                 "trash.finished",
                 None,
                 Value::Null,
-                json!({ "files": files }),
+                json!({ "files": files, "in_backups": in_backups }),
             )?;
             Ok(true)
         })?;
@@ -416,6 +430,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.round += 1;
+    todo.at = tx.now;
     (todo.written_anew, todo.only_files) = (false, false);
 
     copies_of_comments(tx, &going)?;
