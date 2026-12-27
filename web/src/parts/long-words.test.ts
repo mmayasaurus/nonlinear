@@ -164,10 +164,14 @@ test('how often the script changes, and how many letters are costly', () => {
   expect(slowIn('Größe'.normalize('NFD')).accents).toBe(1)
 })
 
-test('a letter that is not common counts as the worst one, in a word of any length', () => {
-  // Bengali as people write it, and with a sign that few fonts have.
+test('a word with a letter that is not common counts as the worst one, whatever its length', () => {
+  // Bengali as people write it, and with a sign that few fonts have. WebKit changes the font in
+  // the middle of such a word, and takes long for all of it.
   expect(slowIn('ব'.repeat(10)).costly).toBe(10)
-  expect(slowIn(`${'ব'.repeat(9)}\u09fc`).costly).toBe(9 + 12)
+  expect(slowIn(`${'ব'.repeat(9)}\u09fc`).costly).toBe(10 * 12)
+  expect(slowIn(`\u09fc${'ব'.repeat(29)}`).costly).toBe(30 * 12)
+  // The words beside it are as they were.
+  expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(9)}\u09fc ${'ব'.repeat(10)}`).costly).toBe(10 + 10 * 12 + 10)
   // A script that isn't on the list.
   expect(slowIn('ሰላም').costly).toBe(3 * 12)
   expect(slowIn('ሰ'.repeat(30)).costly).toBe(30 * 12)

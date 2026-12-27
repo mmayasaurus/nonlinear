@@ -78,8 +78,9 @@ const common = [
 ] as const
 const isCommon = (code: number) => common.some(([from, to]) => code >= from && code <= to)
 
-/** What a letter counts that isn't common, in letters of a script as `Slow` has them: the most
-    that was measured for the letters of any block of Unicode, in words of any length. */
+/** What each costly letter counts in a word that has one which isn't common, in letters of a
+    script as `Slow` has them: the most that was measured for the letters of any block of
+    Unicode, in words of any length. */
 const WORST = 12
 
 /** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
@@ -89,8 +90,9 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
     often the script changes, which in most lines is never. What costs six times as much counts
     six times: a change between two scripts that take long, and a letter of one of them in a
-    word that may not fit into a narrow line. A letter of such a script that isn't common counts
-    as the worst one, wherever it stands. A rare Chinese letter counts as changes too, once:
+    word that may not fit into a narrow line. In a word with a letter of such a script that isn't
+    common, each costly letter counts as the worst one. A rare Chinese letter counts as changes
+    too, once:
     `rare` holds those that were counted, for a text that comes in several pieces. */
 export interface Slow {
   letters: number
@@ -105,11 +107,15 @@ export function slowIn(text: string, rare = new Set<number>()): Slow {
   let accents = 0
   let last = 0
   let inWord = 0
+  /** Whether a letter of this word isn't common. Then WebKit changes the font inside of it. */
+  let isOdd = false
   const endWord = () => {
     // Eight times in a word that is still longer and gets no place to break: see `ONE_SCRIPT`.
     const isWhole = inWord > COSTLY.most && inWord <= ONE_SCRIPT.most
-    costly += inWord > FITS ? inWord * (isWhole ? 8 : 6) : inWord
+    const each = isOdd ? WORST : inWord > FITS ? (isWhole ? 8 : 6) : 1
+    costly += inWord * each
     inWord = 0
+    isOdd = false
   }
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
@@ -124,8 +130,8 @@ export function slowIn(text: string, rare = new Set<number>()): Slow {
     const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(text, i)
     if (kind === undefined) continue
     if (unspaced.has(kind)) costly++
-    else if (kind > 0 && kind !== SIGN && kind !== ACCENT && !isCommon(code)) costly += WORST
     else if (kind > 0) inWord++
+    if (kind > 0 && kind !== SIGN && kind !== ACCENT && !unspaced.has(kind) && !isCommon(code)) isOdd = true
     if (kind === last) continue
     changes += last > 0 && kind > 0 ? 6 : 1
     last = kind
