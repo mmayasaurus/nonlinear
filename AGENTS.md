@@ -15,8 +15,14 @@ Read these before you change anything. The project owner is "the owner".
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), and files that somebody sent and nobody
-  attached for a day.
+  `before-start/` beyond the newest 20), files that somebody sent and nobody
+  attached for a day, and what a backup folder keeps of an attached file once no
+  backup, no other copy of the database and the database itself needs it any
+  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  day later. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
+  copy of the database in a new place, or lets a database name a file in a new
+  way, changes that file too.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
