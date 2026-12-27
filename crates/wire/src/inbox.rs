@@ -157,7 +157,7 @@ pub struct Numbers {
 pub struct InboxPage {
     pub lines: Vec<InboxLine>,
     pub numbers: Numbers,
-    /// The last event that is in here.
+    /// The last event that is in here. Give it back as `page_at` to say what was read.
     pub at: i64,
 }
 
@@ -176,15 +176,20 @@ pub struct Waiting {
 }
 
 /// Which lines the owner has read.
+///
+/// `page_at` is the `at` of the page that showed them (`InboxPage.at`), which is the number
+/// of an event and never the number of a line. A line that came after that, or that says
+/// something new since then, stays unread: the owner hasn't seen it. If several pages
+/// were loaded, give the smallest `at` among them, because a line of an earlier page may
+/// have changed before a later one was loaded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReadLines {
-    /// The lines with these numbers, 1,000 at most.
-    These(Vec<i64>),
-    /// Every line of the Inbox up to this one, which is the newest that was shown. What
-    /// came after it stays unread.
-    UpTo(i64),
+    /// The lines with these numbers, 1,000 at most, as that page showed them.
+    These { lines: Vec<i64>, page_at: i64 },
+    /// Every line of the Inbox, as it was then ("Mark all as read").
+    All { page_at: i64 },
 }
 
 /// Something that is worth a notice on the Mac.

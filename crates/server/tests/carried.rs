@@ -1467,10 +1467,18 @@ async fn what_the_owner_is_told() {
 
     // Read, by the window with the owner's hand. An agent can't.
     let read = |which| Op::Owner(OwnerOp::MarkRead(which));
-    assert_eq!(refused(&s, &a, read(ReadLines::UpTo(line.id))).await, "403");
-    let marked: u32 = ask(&s, &window, read(ReadLines::These(vec![line.id]))).await;
+    let page_at = first.at;
+    assert_eq!(
+        refused(&s, &a, read(ReadLines::All { page_at })).await,
+        "403"
+    );
+    let these = ReadLines::These {
+        lines: vec![line.id],
+        page_at,
+    };
+    let marked: u32 = ask(&s, &window, read(these)).await;
     assert_eq!(marked, 1);
-    let marked: u32 = ask(&s, &window, read(ReadLines::UpTo(line.id))).await;
+    let marked: u32 = ask(&s, &window, read(ReadLines::All { page_at })).await;
     assert_eq!(marked, 1);
     let none = Numbers {
         waiting: 2,

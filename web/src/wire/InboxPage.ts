@@ -7,6 +7,6 @@ import type { Numbers } from "./Numbers.ts";
  */
 export type InboxPage = { lines: Array<InboxLine>, numbers: Numbers, 
 /**
- * The last event that is in here.
+ * The last event that is in here. Give it back as `page_at` to say what was read.
  */
 at: number, };

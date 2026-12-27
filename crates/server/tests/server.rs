@@ -242,7 +242,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             id: "1".into(),
             at: 1,
         }]),
-        OwnerOp::MarkRead(ReadLines::UpTo(1)),
+        OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
     ]
 }
 

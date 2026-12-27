@@ -856,7 +856,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| {
             let all = b.store.inbox(InboxFilter::Everything, None, 1).unwrap();
-            let newest = ReadLines::These(vec![all.lines[0].id]);
+            let newest = ReadLines::These {
+                lines: vec![all.lines[0].id],
+                page_at: all.at,
+            };
             done(b.store.mark_read(&owner(), &newest).unwrap());
         },
         &[("owner", "inbox.read", "", "1 line of the inbox")],

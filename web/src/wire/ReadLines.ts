@@ -2,5 +2,11 @@
 
 /**
  * Which lines the owner has read.
+ *
+ * `page_at` is the `at` of the page that showed them (`InboxPage.at`), which is the number
+ * of an event and never the number of a line. A line that came after that, or that says
+ * something new since then, stays unread: the owner hasn't seen it. If several pages
+ * were loaded, give the smallest `at` among them, because a line of an earlier page may
+ * have changed before a later one was loaded.
  */
-export type ReadLines = { "these": Array<number> } | { "up_to": number };
+export type ReadLines = { "these": { lines: Array<number>, page_at: number, } } | { "all": { page_at: number, } };

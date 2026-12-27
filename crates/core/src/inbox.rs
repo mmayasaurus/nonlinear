@@ -467,8 +467,9 @@ impl Store {
         })
     }
 
-    /// The owner has read these lines. Gives back how many of them were unread. Owner
-    /// only.
+    /// The owner has read these lines, as the page with this `at` showed them. A line that
+    /// something happened to after that stays unread. Gives back how many were marked.
+    /// Owner only.
     pub fn mark_read(&self, ctx: &Ctx, which: &ReadLines) -> Result<u32, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -476,28 +477,32 @@ impl Store {
                 "Only the owner can say what they have read.".into(),
             ));
         }
-        if let ReadLines::These(lines) = which {
+        if let ReadLines::These { lines, .. } = which {
             changed_at_once(lines.len())?;
         }
         self.write(ctx, "mark_read", which, |tx| {
+            // By the newest event that a line is about, and not by its number: a line that
+            // took something new in has its old number and says something else.
             let read = match which {
-                ReadLines::These(lines) => tx.conn.execute(
+                ReadLines::These { lines, page_at } => tx.conn.execute(
                     "UPDATE inbox SET read_at = ?1
-                     WHERE read_at IS NULL AND id IN (SELECT value FROM json_each(?2))",
-                    params![tx.now, serde_json::to_string(lines)?],
+                     WHERE read_at IS NULL AND event_id <= ?3
+                       AND id IN (SELECT value FROM json_each(?2))",
+                    params![tx.now, serde_json::to_string(lines)?, page_at],
                 )?,
                 // Not what is in the trash: nobody has seen that.
-                ReadLines::UpTo(newest) => tx.conn.execute(
+                ReadLines::All { page_at } => tx.conn.execute(
                     &format!(
                         "UPDATE inbox SET read_at = ?1
-                         WHERE read_at IS NULL AND count > 0 AND id <= ?2 AND kind IN ({})
+                         WHERE read_at IS NULL AND count > 0 AND event_id <= ?2
+                           AND kind IN ({})
                            AND NOT EXISTS(
                                SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                                WHERE i.id = inbox.issue_id
                                  AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL))",
                         kinds_of(InboxFilter::Happened)
                     ),
-                    params![tx.now, newest],
+                    params![tx.now, page_at],
                 )?,
             };
             if read > 0 {

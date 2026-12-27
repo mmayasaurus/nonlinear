@@ -454,10 +454,11 @@ fn what_happens_again_after_its_line_was_read_is_a_new_line() {
     let id = b.issue("One");
     stuck(&b, &a, &id, "First.");
     let line = lines(&b, HAPPENED)[0].id;
-    let read = b
-        .store
-        .mark_read(&owner_ctx(), &ReadLines::These(vec![line]));
-    assert_eq!(read.unwrap(), 1);
+    let these = ReadLines::These {
+        lines: vec![line],
+        page_at: newest_event(&b),
+    };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
     assert_eq!(numbers(&b).1, 0);
     b.clock.advance(MINUTE);
     stuck(&b, &a, &id, "Second.");
@@ -543,13 +544,17 @@ fn the_owner_marks_lines_as_read() {
     assert_eq!(numbers(&b), (1, 3));
 
     // Only the owner, and a number that isn't one changes nothing.
-    let these = ReadLines::These(vec![all[1].id, 999]);
+    let these = ReadLines::These {
+        lines: vec![all[1].id, 999],
+        page_at: newest_event(&b),
+    };
     let refused = b.store.mark_read(&a.ctx(), &these);
     assert!(
         matches!(refused, Err(CoreError::Forbidden(_))),
         "{refused:?}"
     );
     let at = newest_event(&b);
+    let page_at = at;
     assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
     let read: Vec<bool> = lines(&b, HAPPENED)
         .iter()
@@ -575,8 +580,8 @@ fn the_owner_marks_lines_as_read() {
     // does what is in the trash.
     stuck(&b, &a, &ids[3], "This came later.");
     trash(&b, TrashKind::Issue, &ids[2]);
-    let up_to = ReadLines::UpTo(all[2].id);
-    assert_eq!(b.store.mark_read(&owner_ctx(), &up_to).unwrap(), 1);
+    let shown = ReadLines::All { page_at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &shown).unwrap(), 1);
     assert_eq!(numbers(&b), (1, 1));
     put_back(&b, TrashKind::Issue, &ids[2]);
     assert_eq!(numbers(&b), (1, 2));
@@ -589,6 +594,47 @@ fn the_owner_marks_lines_as_read() {
         "That you have read something can't be taken back. It stays in the inbox, where you \
          find it again."
     );
+}
+
+/// The page shows a line, and before it has loaded the next change, the same thing happens
+/// again with other words. The owner hasn't seen those, so the line stays unread.
+#[test]
+fn what_changed_after_the_page_was_loaded_stays_unread() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let (id, other) = (b.issue("One"), b.issue("Two"));
+    stuck(&b, &a, &id, "First reason.");
+    stuck(&b, &a, &other, "Another one.");
+    let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+    let shown: Vec<i64> = page.lines.iter().map(|line| line.id).collect();
+    b.clock.advance(MINUTE);
+    stuck(&b, &a, &id, "Second reason, which the page doesn't show.");
+
+    let read = |b: &Bench| -> Vec<bool> {
+        let all = lines(b, HAPPENED);
+        all.iter().map(|line| line.read_at.is_some()).collect()
+    };
+    // Each line alone, as the page showed it.
+    let these = ReadLines::These {
+        lines: shown.clone(),
+        page_at: page.at,
+    };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
+    assert_eq!((read(&b), numbers(&b).1), (vec![false, true], 1));
+    // "Mark all as read", with a third line that the page never had.
+    let third = b.issue("Three");
+    stuck(&b, &a, &third, "This came later.");
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &other, None).unwrap();
+    assert_eq!(numbers(&b).1, 3);
+    let all = ReadLines::All { page_at: page.at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all).unwrap(), 0);
+    assert_eq!(numbers(&b).1, 3);
+    // Once the page has loaded it all, it is all read.
+    let now = b.store.inbox(HAPPENED, None, 50).unwrap();
+    let all = ReadLines::All { page_at: now.at };
+    assert_eq!(b.store.mark_read(&owner_ctx(), &all).unwrap(), 3);
+    assert_eq!((read(&b), numbers(&b).1), (vec![true; 4], 0));
 }
 
 /// The newest come first, and the next ones are asked for from the last one.
@@ -913,7 +959,9 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
     assert_eq!(worth(told).len(), 2);
     // What is over or read by then is worth none.
     b.store.answer(&owner_ctx(), ask, "The blue one.").unwrap();
-    let all = ReadLines::UpTo(i64::MAX);
+    let all = ReadLines::All {
+        page_at: newest_event(&b),
+    };
     b.store.mark_read(&owner_ctx(), &all).unwrap();
     assert_eq!(worth(0), [(InboxKind::FromNonlinear, None)]);
 
