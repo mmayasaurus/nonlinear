@@ -107,10 +107,15 @@ beside them for the hooks. It refuses your real home folder. If you changed some
 - What such a program prints can have an e-mail address or a part of a key in it. So nothing
   of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
   nobody can tell is `Unknown`, never `Plan`.
-- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment.
+- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
+  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
+  asked through `ask` in `programs.rs`, or it could outlive the server.
 - The settings of these programs hold other things of the owner's. Only lines of our own
   ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
-  those lines and said yes.
+  those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
+  can write at the same moment, and nothing of that may be lost.
+- Nobody else's hook changes its place in a list. Codex remembers an approval by the place, and
+  quietly doesn't run a hook that has moved.
 
 ## The Mac app
 
