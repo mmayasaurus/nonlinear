@@ -29,8 +29,6 @@ function isNowhere(): boolean {
   const has = document.activeElement
   return !has || has === document.body || has.tagName === 'MAIN'
 }
-/** Keys that are pressed alone, or that the keys at rest let through. */
-const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line
@@ -187,9 +185,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     box?.addEventListener('wheel', letGo, { passive: true })
     // While the focus is on its way, nothing has it, and a key is lost. What comes after that
     // key was meant to follow it: the rest of a word, or Enter after an arrow. So all of it
-    // is lost. Esc, Tab and keys with ⌘ are no part of that, as for all keys that rest.
-    const onKey = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
-      if (wanted.current && isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
+    // is lost. Keys with ⌘ are no part of that, as for all keys that rest.
+    const onKey = ({ metaKey, ctrlKey }: KeyboardEvent) => {
+      if (wanted.current && isNowhere() && !metaKey && !ctrlKey) restKeys()
     }
     window.addEventListener('keydown', onKey, true)
     return () => {

@@ -7,6 +7,7 @@ import { Field } from '../parts/field.tsx'
 import { useLines } from '../parts/lines.ts'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { Popup } from '../parts/popup.tsx'
+import { Tick } from '../parts/tick.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import './gallery.css'
@@ -24,7 +25,7 @@ const columns = [{ id: 'open', name: 'Open lines' }, { id: 'done', name: 'Done l
     line. Agents move the lines: the tests say which, with the event `gallery-line`. S opens a
     menu on a line, N a note, and D takes the line away. X chooses a line, and while some are
     chosen, S and D are for those. The text above them is for writing while the keys of the
-    lines rest. */
+    lines rest, and the box to tick for what isn't writing. */
 export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
@@ -68,6 +69,7 @@ export function Lines() {
       <h1>Gallery: lines that agents move</h1>
       <Button>Somewhere else</Button>
       <Field label="Description" lines={2} width={320} />
+      <Tick label="Marked" />
       <p role="status">{chosen.size} chosen</p>
       <div
         className="gallery-lines"

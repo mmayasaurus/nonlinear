@@ -213,9 +213,18 @@ test('whoever goes to a text while the keys rest writes all of it, new lines too
   await page.keyboard.press('Enter')
   await page.keyboard.type('and sent back')
   await expect(text).toHaveValue('It was snowed in\nand sent back')
+  // A box to tick isn't written in: Space would tick it.
+  const box = page.getByRole('checkbox', { name: 'Marked' })
+  await box.focus()
+  await page.keyboard.press('Space')
+  await expect(box).not.toBeChecked()
   // On a line the keys still rest: each of these letters opens or takes away something there.
   await line(page, 'LIN-3').focus()
   await rests(page, 'LIN-3')
+  await page.keyboard.press('Escape')
+  await box.focus()
+  await page.keyboard.press('Space')
+  await expect(box).toBeChecked()
 })
 
 test('whoever goes to another line while the focus is on its way has it there, and it stays', async ({ page }) => {
