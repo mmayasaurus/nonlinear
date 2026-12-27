@@ -1,0 +1,186 @@
+import { useRef, type ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Ago, useClock, When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Empty } from '../../parts/empty.tsx'
+import { Leads } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { AgentMenu } from './agent-menu.tsx'
+import { CrewScreen } from './head.tsx'
+import type { Account, CrewLinks, CrewMember, RetiredMember } from './types.ts'
+import { doingNow, inARow, inWords } from './words.ts'
+
+export interface CrewPageProps {
+  /** In the order in which they stand. */
+  members: readonly CrewMember[]
+  retired: readonly RetiredMember[]
+  accounts: readonly Account[]
+  links: CrewLinks
+  /** Whose work is open beside the list: the number of a `CrewView`. */
+  chosen?: number | null
+  /** That work: a `WorkStrip`. */
+  beside?: ReactNode
+  onAdd: () => void
+  onChange: (crew: CrewView) => void
+  onShowSignOn: (crew: CrewView) => void
+  onRetire: (crew: CrewView) => void
+  onBringBack: (crew: CrewView) => void
+  off?: string | undefined
+}
+
+/** The crew: who is on shift, what each one is doing, and what it runs on. */
+export function CrewPage({ members, retired, accounts, links, chosen = null, beside, onAdd, off, ...does }: CrewPageProps) {
+  const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
+  const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
+  const list = useRef<HTMLElement>(null)
+  const add = (
+    <Button look="primary" icon="plus" onPress={onAdd} off={off}>
+      Add an agent
+    </Button>
+  )
+  return (
+    <CrewScreen page="crew" links={links} action={add}>
+      <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
+      <div className="crew-body">
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
+          {members.length === 0 ? (
+            <div className="crew-empty">
+              <Empty icon="crew" title="Nobody is in the crew yet">
+                An agent is an AI program that takes issues and works on them. Give it a name here, and then tell it
+                that name.
+              </Empty>
+            </div>
+          ) : (
+            <>
+              <div className="crew-titles crew-columns" aria-hidden="true">
+                <span>Agent</span>
+                <span>Good at</span>
+                <span>Right now</span>
+                <span>Runs on</span>
+                <span>Last heard from</span>
+              </div>
+              <ul>
+                {members.map((member) => (
+                  <Member
+                    key={member.crew.id}
+                    member={member}
+                    href={links.agent(member.crew.id)}
+                    isChosen={member.crew.id === chosen}
+                    isPaid={isPaid(member)}
+                    menu={
+                      <AgentMenu
+                        name={member.crew.name}
+                        off={off}
+                        returnTo={() => list.current}
+                        onChange={() => { does.onChange(member.crew) }}
+                        onShowSignOn={() => { does.onShowSignOn(member.crew) }}
+                        onRetire={() => { does.onRetire(member.crew) }}
+                      />
+                    }
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+          {retired.length > 0 && (
+            <section className="crew-retired" aria-label="Retired">
+              <h2>Retired</h2>
+              <ul>
+                {retired.map((one) => (
+                  <Retired key={one.crew.id} one={one} off={off} onBringBack={() => { does.onBringBack(one.crew) }} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </section>
+        {beside && <div className="crew-beside">{beside}</div>}
+      </div>
+    </CrewScreen>
+  )
+}
+
+/** Agents that cost money with every request. It stays until none does. */
+function PaidKey({ names, href }: { names: readonly string[]; href: string }) {
+  if (names.length === 0) return null
+  return (
+    <div className="crew-paid" role="status">
+      <Icon name="key" size={19} color="stuck" />
+      <p>
+        <strong>
+          <Words>{inARow(names)}</Words> {names.length === 1 ? 'runs' : 'run'} on a paid key.
+        </strong>{' '}
+        Each request costs money, and your plan isn’t used.
+      </p>
+      <Button href={href}>Sign in with your plan</Button>
+    </div>
+  )
+}
+
+interface MemberProps {
+  member: CrewMember
+  href: string
+  isChosen: boolean
+  isPaid: boolean
+  menu: ReactNode
+}
+
+function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, isPaid, menu }: MemberProps) {
+  const { words, color } = doingNow(work, on_shift)
+  const isLoud = color !== 'ink' && color !== 'mut'
+  // On the ground of the one that is chosen some colors would be hard to read.
+  const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
+  return (
+    <li className="crew-row" data-chosen={isChosen || undefined}>
+      <Leads href={href} className="crew-line crew-columns">
+        <span className="crew-who">
+          <Portrait name={crew.name} face={crew.portrait} size={38} silent />
+          <span>
+            <strong><Words>{crew.name}</Words></strong>
+            <small className="crew-family">{crew.family}</small>
+            <small className="crew-now-below" style={isLoud ? now : undefined} data-loud={isLoud || undefined}>{words}</small>
+          </span>
+        </span>
+        <span className="crew-good"><Words>{crew.strengths}</Words></span>
+        <span className="crew-now" style={now}>{words}</span>
+        <span className="crew-runs">
+          {isPaid ? (
+            <span className="crew-costs">
+              <Icon name="key" size={17} />
+              {crew.account}, on a paid key
+            </span>
+          ) : (
+            crew.account ?? 'No account yet'
+          )}
+        </span>
+        <span className="crew-heard">
+          {last_heard === null ? 'Not yet' : on_shift ? <Ago at={last_heard} short /> : <When at={last_heard} />}
+        </span>
+      </Leads>
+      <span className="crew-more">{menu}</span>
+      {isChosen && <span className="unseen">Its work is open beside the list.</span>}
+    </li>
+  )
+}
+
+function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { one: RetiredMember; onBringBack: () => void; off: string | undefined }) {
+  const isNew = useClock((now) => now - retired_at < 60_000)
+  return (
+    <li className="crew-gone">
+      <span className="crew-gone-face">
+        <Portrait name={crew.name} face={crew.portrait} size={38} silent />
+      </span>
+      <span>
+        <strong><Words>{crew.name}</Words></strong>
+        <small>
+          Retired {isNew ? 'just now' : <Ago at={retired_at} />}. It finished {inWords(finished)}{' '}
+          {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
+        </small>
+      </span>
+      <Button icon="undo" onPress={onBringBack} off={off} label={`Bring ${crew.name} back`}>
+        Bring back
+      </Button>
+    </li>
+  )
+}

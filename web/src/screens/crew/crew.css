@@ -1,0 +1,266 @@
+/* "Crew and accounts": its head, and the crew. */
+@layer screens {
+  .crew-screen {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .crew-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-height: 56px;
+    padding: 11px 18px;
+    border-bottom: 1px solid var(--line);
+
+    h1 {
+      font-size: 17px;
+      white-space: nowrap;
+    }
+    nav {
+      display: flex;
+      gap: 2px;
+    }
+  }
+  .crew-tab > * {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    color: var(--mut);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .crew-tab-link[data-hovered] {
+    color: var(--ink);
+  }
+  .crew-tab[data-here] > * {
+    background: var(--sel);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .crew-tab-link[data-focus-visible] {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  .crew-action {
+    margin-left: auto;
+  }
+
+  .crew-paid {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    padding: 6px 18px 6px 28px;
+    border-bottom: 1px solid var(--line);
+
+    p {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .crew-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  .crew-beside {
+    flex: none;
+    display: flex;
+    border-left: 1px solid var(--line);
+  }
+
+  .crew-list {
+    flex: 1;
+    min-width: 0;
+    padding: 20px 14px;
+    overflow: auto;
+    outline: none;
+    container-type: inline-size;
+  }
+
+  .crew-columns {
+    display: grid;
+    grid-template-columns: 19fr 24fr 22fr 20fr 15fr;
+    align-items: center;
+    padding: 0 14px;
+
+    > * {
+      min-width: 0;
+      padding-right: 10px;
+      overflow-wrap: anywhere;
+    }
+  }
+  .crew-titles {
+    padding-bottom: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .crew-row {
+    position: relative;
+    border-radius: 9px;
+
+    &:has(.crew-line[data-hovered], [aria-expanded='true']) {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-chosen] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .crew-line {
+    min-height: 58px;
+    border-radius: 9px;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .crew-who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.35;
+
+    > span {
+      min-width: 0;
+    }
+  }
+  .crew-who,
+  .crew-gone {
+    strong,
+    small {
+      display: block;
+    }
+    strong {
+      font-family: var(--font-head);
+      font-size: 15px;
+      font-weight: 700;
+    }
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+  .crew-now,
+  .crew-now-below[data-loud] {
+    font-weight: 600;
+  }
+  .crew-who .crew-now-below {
+    display: none;
+  }
+  .crew-heard {
+    color: var(--mut);
+  }
+  .crew-costs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--stuck);
+    font-weight: 600;
+
+    [data-chosen] & {
+      color: var(--ink);
+
+      .mark {
+        color: var(--stuck);
+      }
+    }
+  }
+
+  /* It shows once somebody is at the row. The keyboard always gets to it. */
+  .crew-more {
+    position: absolute;
+    top: 14px;
+    right: 12px;
+    border-radius: 7px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .crew-row:not(:hover, :focus-within, :has([aria-expanded='true'])) > & {
+      opacity: 0;
+    }
+  }
+
+  .crew-retired {
+    margin-top: 24px;
+    border-top: 1px solid var(--line);
+
+    h2 {
+      margin-bottom: 8px;
+      padding: 12px 14px 0;
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+    }
+  }
+  .crew-gone {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    padding: 0 14px;
+    line-height: 1.35;
+
+    > span:nth-child(2) {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+  .crew-gone-face {
+    opacity: 0.55;
+    filter: grayscale(1);
+  }
+
+  .crew-empty {
+    display: grid;
+    justify-content: center;
+    padding: 60px 20px;
+  }
+
+  /* No room for five columns, such as beside the strip in the smallest window: who it is,
+     what it does, and when it was heard from. */
+  @container (max-width: 740px) {
+    .crew-titles {
+      display: none;
+    }
+    .crew-columns {
+      grid-template-columns: minmax(0, 1fr) auto;
+      padding: 0 12px;
+    }
+    .crew-line {
+      :is(.crew-good, .crew-now, .crew-runs, .crew-family) {
+        display: none;
+      }
+      .crew-now-below {
+        display: block;
+      }
+    }
+    .crew-heard {
+      padding-right: 0;
+      font-size: 13px;
+      text-align: right;
+
+      .crew-row:is(:hover, :focus-within, :has([aria-expanded='true'])) & {
+        visibility: hidden;
+      }
+    }
+  }
+}
