@@ -1,0 +1,539 @@
+// One random course: a few windows on one server, agents beside them, answers that come late,
+// get lost or come the wrong way round, streams that are cut, a server that stops and comes back
+// with the same data, with older data, or with another key. After it, a handful of rules is held.
+//
+// A course is made of a tape of numbers, so the same seed gives the same course, and a course
+// can be made smaller by leaving steps out.
+
+import { advance, clock, settle } from './clock.ts'
+import { kindOf } from '../../src/store/calls.ts'
+import { Store, type Unsaved } from '../../src/store/store.ts'
+import type { IssueView } from '../../src/wire/IssueView.ts'
+import { LONGEST_TITLE, World, type Flight, type Net } from './world.ts'
+
+export type Tape = number[][]
+
+/** How a course is run. */
+export interface How {
+  /** Windows may be closed, with whatever is on its way. */
+  closes: boolean
+  /** The server may come back with the data of an older day. */
+  backups: boolean
+  /** The server may come back with another key, as the app does it. */
+  newKeys: boolean
+  /** A comment's draft is put away in `then`, as AGENTS.md says it, whatever was typed since. */
+  plainThen: boolean
+  /** Each start of the server has another key, as in the app. */
+  alwaysNewKey: boolean
+  /** Cards are dragged to another status too, by the window and by agents. */
+  places: boolean
+  /** Say each step. */
+  trace: boolean
+}
+
+export const usual: How = { closes: true, backups: true, newKeys: true, plainThen: false, alwaysNewKey: false, places: false, trace: false }
+
+export function tapeOf(seed: number, steps: number): Tape {
+  let a = seed >>> 0
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  return Array.from({ length: steps }, () => Array.from({ length: 8 }, next))
+}
+
+/** A text that somebody typed into a window. */
+interface Typed {
+  token: string
+  win: string
+  how: 'title' | 'description' | 'comment' | 'draft'
+  /** A later text of the same window in the same place replaces it. Nothing for a comment. */
+  place: string
+  step: number
+  /** The data that the window showed when it was typed, see `Win.epoch`. */
+  epoch: number
+  /** Why whoever typed it knows that it is gone. */
+  letGo?: string
+  /** They sent it once more after the window had said that it needs them. */
+  again?: boolean
+  /** They sent it anew into what the window showed by then, such as a draft as a comment. */
+  anew?: boolean
+  promise?: 'waits' | 'kept' | 'broken'
+}
+
+interface Win {
+  name: string
+  net: Net
+  store: Store
+  isOpen: boolean
+  /** Counts up each time the server comes back without events that this window had heard of. */
+  epoch: number
+  /** A screen only asks once the window is there: <StoreProvider> draws nothing before. */
+  watches: boolean
+  /** What it said of each text that wasn't saved when it closed: `saving`, or that it needs somebody. */
+  shownAtClose: Map<string, string>
+  /** Whether Nonlinear answered when it closed, and when that was. */
+  closedHere: boolean
+  closedAt: number
+}
+
+export interface Broken {
+  rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw'
+  what: string
+}
+
+const tokensIn = (value: unknown): string[] => (value === undefined ? [] : (JSON.stringify(value).match(/tok\d+x/g) ?? []))
+
+export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
+  const world = new World(4)
+  const wins: Win[] = []
+  const typed = new Map<string, Typed>()
+  const broken: Broken[] = []
+  const sentAsComment = new Set<string>()
+  let tokens = 0
+  let step = 0
+  const say = (text: string) => {
+    if (how.trace) console.log(`${String(step).padStart(4)} ${String(clock.now() % 10_000_000).padStart(8)} ${text}`)
+  }
+  const breaks = (rule: Broken['rule'], what: string) => {
+    if (!broken.some((one) => one.rule === rule && one.what === what)) broken.push({ rule, what })
+  }
+
+  const open = () => {
+    const name = `w${String(wins.length + 1)}`
+    const net = world.net(name)
+    const store = new Store(net)
+    store.start()
+    const win: Win = { name, net, store, isOpen: true, watches: false, epoch: 0, shownAtClose: new Map(), closedHere: false, closedAt: 0 }
+    wins.push(win)
+    say(`${name} opens`)
+    return win
+  }
+
+  /** Whether a window says of a text that it isn't saved. */
+  const shows = (win: Win, token: string): boolean => {
+    if (win.store.unsaved().some((one) => tokensIn(one.op).includes(token))) return true
+    return win.store.allDrafts().some(({ about, name, text }) => {
+      const state = win.store.drafts(about).states[name]?.state
+      return text.includes(token) && state !== undefined && state !== 'saved'
+    })
+  }
+  /** What a window says of a text that isn't saved, if it says anything. */
+  const saysOf = (win: Win, token: string): string | undefined => {
+    const one = win.store.unsaved().find(({ op }) => tokensIn(op).includes(token))
+    if (one) return one.needsYou ? `needs you (${one.state})` : one.state
+    for (const { about, name, text } of win.store.allDrafts()) {
+      const state = win.store.drafts(about).states[name]?.state
+      if (text.includes(token) && state !== undefined && state !== 'saved') return state
+    }
+    return undefined
+  }
+  const hasDraft = (win: Win, token: string) => win.store.allDrafts().some(({ text }) => text.includes(token))
+
+  const type = (win: Win, kind: Typed['how'], place: string): string => {
+    const token = `tok${String(++tokens)}x`
+    for (const old of typed.values()) {
+      if (place !== '' && old.win === win.name && old.place === place && old.letGo === undefined) old.letGo = `replaced by ${token}`
+    }
+    typed.set(token, { token, win: win.name, how: kind, place, step, epoch: win.epoch })
+    return token
+  }
+  const follow = (token: string, promise: Promise<unknown>) => {
+    const one = typed.get(token)
+    if (!one) return
+    one.promise = 'waits'
+    promise.then(
+      () => (one.promise = 'kept'),
+      () => (one.promise = 'broken'),
+    )
+  }
+
+  world.onDone = ({ net, op, request, life }) => {
+    const win = wins.find(({ name }) => name === net)
+    say(`  the server of start ${String(life)} does for ${net}: ${JSON.stringify(op).slice(0, 110)} (request ${request.slice(-4)})`)
+    // Not what an edit expects to find: that is what the window showed, whoever typed it.
+    const written = JSON.parse(JSON.stringify(op, (key, value: unknown) => (key === 'from' ? null : value))) as unknown
+    for (const token of tokensIn(written)) {
+      const one = typed.get(token)
+      if (win && one && one.win === win.name && one.epoch < win.epoch && one.again !== true && one.anew !== true) {
+        breaks('other data', `${token}, typed in ${win.name} at step ${String(one.step)}, went by itself to data without events of which the window had got rows (${win.isOpen ? `the window is open and ${win.store.standing().is}` : 'at the last moment of a window that closed'})`)
+      }
+    }
+  }
+
+  const isWrite = ({ call }: Flight) => kindOf(call.op) === 'changes'
+  const deliverReads = (r: number) => {
+    for (const flight of world.flights.filter((one) => !isWrite(one) && !one.net.stalled)) {
+      if (how.trace && process.env['READS'] !== undefined) say(`    ${r < 0.03 ? 'lost' : 'answered'}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 80)} (sent to start ${String(flight.life)})`)
+      if (r < 0.03) world.lose(flight, false)
+      else world.deliver(flight)
+    }
+  }
+
+  const check = () => {
+    for (const [body, count] of countBy(world.data.comments.map(({ body }) => body))) {
+      if (count > 1 && typed.get(tokensIn(body)[0] ?? '')?.again !== true) breaks('twice', `the comment ${body} is there ${String(count)} times`)
+    }
+    for (const one of typed.values()) {
+      if (one.promise === 'kept' && one.how !== 'draft' && !world.had.has(one.token) && ![...world.had.keys()].some((text) => text.includes(one.token))) {
+        breaks('kept but never there', `${one.token} (${one.how}, ${one.win}, step ${String(one.step)})`)
+      }
+    }
+  }
+
+  const act = async (r: number[]) => {
+    const [a = 0, b = 0, c = 0, d = 0, e = 0] = r
+    const live = wins.filter(({ isOpen }) => isOpen)
+    // Nobody types into a window before it shows anything: <StoreProvider> draws nothing until then.
+    const there = live.filter(({ watches }) => watches)
+    const win = a < 0.58 ? there[Math.floor(b * there.length)] : live[Math.floor(b * live.length)]
+    const ids = win ? win.store.rows().map(({ id }) => id) : []
+    const id = ids[Math.floor(c * ids.length)]
+    if (a < 0.14) {
+      if (!win || id === undefined) return
+      const from = win.store.row(id)?.title ?? ''
+      let to = type(win, 'title', `${id} title`)
+      if (d < 0.12) to = to.padEnd(LONGEST_TITLE + 5, '!')
+      say(`${win.name} title of ${id}: ${JSON.stringify(from)} -> ${to.slice(0, 20)}`)
+      follow(tokensIn(to)[0] ?? '', win.store.edit([{ what: { issue: id }, changes: [{ field: 'title', from, to }] }]))
+    } else if (a < 0.2) {
+      if (!win || id === undefined) return
+      if (how.places && d > 0.5) {
+        const status = win.store.row(id)?.status ?? 1
+        say(`${win.name} drags ${id} from status ${String(status)} to ${String((status % 3) + 1)}`)
+        win.store.place({ id, from: status, status: (status % 3) + 1, after: null }).catch(() => undefined)
+        return
+      }
+      const from = win.store.row(id)?.priority ?? 0
+      say(`${win.name} priority of ${id}: ${String(from)} -> ${String((from + 1) % 5)}`)
+      win.store.edit([{ what: { issue: id }, changes: [{ field: 'priority', from, to: (from + 1) % 5 }] }]).catch(() => undefined)
+    } else if (a < 0.26) {
+      if (!win) return
+      const about = c < 0.5 ? 'TST-1' : 'TST-2'
+      const view = win.store.answered({ view: { id: about } }).answer as unknown as IssueView | undefined
+      if (!view) return
+      const to = type(win, 'description', `${about} description`)
+      say(`${win.name} description of ${about}: ${JSON.stringify(view.description)} -> ${to}`)
+      follow(to, win.store.edit([{ what: { issue: about }, changes: [{ field: 'description', from: view.description, to }] }]))
+    } else if (a < 0.34) {
+      if (!win || id === undefined) return
+      const body = type(win, 'comment', '')
+      say(`${win.name} comment on ${id}: ${body}`)
+      follow(body, win.store.call({ comment: { id, body } }))
+    } else if (a < 0.44) {
+      if (!win || id === undefined) return
+      const name = d < 0.7 ? 'comment' : 'description'
+      const text = type(win, 'draft', `draft.${id}.${name}`)
+      say(`${win.name} writes the draft ${id}.${name}: ${text}`)
+      win.store.write(id, name, { from: '', text })
+    } else if (a < 0.48) {
+      if (!win) return
+      // Nobody presses "Comment" twice for the same words: the form says that it is saving.
+      const line = win.store.allDrafts().find(({ name, text }) => name === 'comment' && !sentAsComment.has(text))
+      if (!line) return
+      sentAsComment.add(line.text)
+      // They see what the window shows now, and send it into that.
+      for (const token of tokensIn(line.text)) Object.assign(typed.get(token) ?? {}, { anew: true })
+      const { about, text } = line
+      say(`${win.name} sends the draft ${about}.comment as a comment: ${text}`)
+      const { store } = win
+      store.call({ comment: { id: about, body: text } }).then(
+        () => {
+          if (how.plainThen || store.drafts(about).drafts['comment']?.text === text) {
+            const lost = store.drafts(about).drafts['comment']?.text
+            if (lost !== undefined && lost !== text) say(`${win.name}: "then" puts away ${lost}, which was typed after ${text} was sent`)
+            store.write(about, 'comment', null)
+          }
+        },
+        () => undefined,
+      )
+    } else if (a < 0.5) {
+      if (!win) return
+      say(`${win.name} chooses list.height`)
+      win.store.setPref('list.height', `h${String(Math.floor(c * 5))}`)
+    } else if (a < 0.58) {
+      if (!win) return
+      const waiting = win.store.unsaved().filter(({ needsYou }) => needsYou)
+      const one = waiting[Math.floor(c * waiting.length)]
+      if (!one) return
+      decide(win, one, d, e)
+    } else if (a < 0.66) {
+      const all = [...world.data.rows.keys()]
+      const about = all[Math.floor(c * all.length)]
+      if (!world.alive) return
+      if (d < 0.35 && about !== undefined) {
+        say(`an agent retitles ${about}`)
+        world.agentEdits(about, 'title', `by an agent at ${String(world.at)}`)
+      } else if (d < 0.5 && about !== undefined) {
+        if (how.places && e > 0.5) {
+          say(`an agent moves ${about} to status ${String(1 + Math.floor(e * 6) % 3)}`)
+          world.agentEdits(about, 'status', 1 + (Math.floor(e * 6) % 3))
+          return
+        }
+        say(`an agent sets the priority of ${about}`)
+        world.agentEdits(about, 'priority', Math.floor(e * 5))
+      } else if (d < 0.65) {
+        say(`an agent describes ${e < 0.5 ? 'TST-1' : 'TST-2'}`)
+        world.agentDescribes(e < 0.5 ? 'TST-1' : 'TST-2', `described by an agent at ${String(world.at)}`)
+      } else if (d < 0.85) {
+        if (world.data.rows.size < 9) say(`an agent creates ${world.agentCreates()}`)
+      } else if (about !== undefined && world.data.rows.size > 2) {
+        say(`an agent puts ${about} into the trash`)
+        world.agentTrashes(about)
+      }
+    } else if (a < 0.8) {
+      const writes = world.flights.filter((one) => isWrite(one) && !one.net.stalled)
+      const flight = writes[Math.floor(c * writes.length)]
+      if (!flight) return
+      if (d < 0.75) {
+        say(`arrives and is answered: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 90)}`)
+        world.deliver(flight)
+      } else {
+        say(`${e < 0.5 ? 'is done, and its answer is lost' : 'never arrives'}: ${flight.net.name} ${JSON.stringify(flight.call.op).slice(0, 90)}`)
+        world.lose(flight, e < 0.5)
+      }
+    } else if (a < 0.84) {
+      if (!win) return
+      if (d < 0.5) {
+        say(`the stream of ${win.name} is cut`)
+        world.cut(win.net, e < 0.5 ? 'ends' : 'breaks')
+      } else {
+        win.net.stalled = !win.net.stalled
+        say(`the way of ${win.name} ${win.net.stalled ? 'goes silent' : 'works again'}`)
+      }
+    } else if (a < 0.88) {
+      if (world.alive) {
+        if (d < 0.6) {
+          say('the server is killed')
+          world.kill(() => e < 0.5)
+        } else {
+          say('the server stops')
+          world.stop()
+        }
+        return
+      }
+      const backup = how.backups && d < 0.35 && world.backups.length > 0 ? Math.floor(e * world.backups.length) : undefined
+      const newKey = how.alwaysNewKey || (how.newKeys && d > 0.85)
+      const before = backup === undefined ? undefined : world.backups[backup]?.events.length
+      for (const one of wins) if (before !== undefined && one.net.shownAt > before) one.epoch += 1
+      // Nobody puts a backup back within a millisecond.
+      await advance(1_500)
+      world.start({ ...(backup !== undefined && { backup }), newKey })
+      say(`the server starts${before === undefined ? '' : ` with a backup of event ${String(before)}`}${newKey ? ', with another key' : ''}`)
+    } else if (a < 0.89) {
+      if (world.alive) {
+        world.backUp()
+        say(`a backup at event ${String(world.at)}`)
+      }
+    } else if (a < 0.92) {
+      if (live.length < 3 && (d < 0.6 || !how.closes)) open()
+      else if (win && how.closes && live.length > 1) {
+        for (const one of typed.values()) {
+          const says = one.win === win.name ? saysOf(win, one.token) : undefined
+          if (says !== undefined) win.shownAtClose.set(one.token, says)
+        }
+        win.closedHere = win.store.standing().is === 'here'
+        win.closedAt = clock.now()
+        say(`${win.name} closes, ${win.store.standing().is}, with ${String(win.store.unsaved().length)} not saved`)
+        win.store.close()
+        win.isOpen = false
+      }
+    } else {
+      const ms = d < 0.5 ? 1 + Math.floor(e * 60) : d < 0.9 ? 300 + Math.floor(e * 3_000) : 50_000 + Math.floor(e * 80_000)
+      say(`${String(ms)} ms pass`)
+      await advance(ms)
+    }
+  }
+
+  const decide = (win: Win, one: Unsaved, d: number, e: number) => {
+    // What it wants to put there, not what it expects to find.
+    const inIt = tokensIn(JSON.parse(JSON.stringify(one.op, (key, value: unknown) => (key === 'from' ? null : value))))
+    const stillThere = () => win.store.unsaved().some(({ key }) => key === one.key)
+    if (one.state === 'changed' && d < 0.6) {
+      const which = e < 0.4 ? 'mine' : e < 0.8 ? 'theirs' : 'both'
+      say(`${win.name} answers ${which} for ${JSON.stringify(one.both)}`)
+      one.answer(which)
+      if (stillThere()) return
+      for (const token of inIt) {
+        const text = typed.get(token)
+        if (!text) continue
+        if (which === 'theirs') text.letGo = 'theirs'
+        else text.again = true
+      }
+    } else if (d < 0.8) {
+      say(`${win.name} sends again: ${one.state}, ${one.says.slice(0, 60)}`)
+      one.again()
+      if (!stillThere()) for (const token of inIt) Object.assign(typed.get(token) ?? {}, { again: true })
+    } else {
+      say(`${win.name} lets go: ${one.state}, ${one.says.slice(0, 60)}`)
+      one.drop()
+      if (!stillThere()) for (const token of inIt) Object.assign(typed.get(token) ?? {}, { letGo: 'let go' })
+    }
+  }
+
+  // ---- The course ----
+
+  try {
+    open()
+    for (const r of tape) {
+      step += 1
+      await act(r)
+      world.pump()
+      if ((r[6] ?? 0) > 0.12) deliverReads(r[7] ?? 1)
+      await settle()
+      for (const win of wins) {
+        if (win.watches || !win.isOpen || win.store.standing().is !== 'here') continue
+        win.watches = true
+        for (const id of ['TST-1', 'TST-2']) win.store.watch({ view: { id } }, { issues: [id] })
+      }
+      check()
+      // Whoever answered "theirs" for a text has it as a draft.
+      for (const one of typed.values()) {
+        if (one.letGo !== 'theirs' || one.how === 'comment') continue
+        const win = wins.find(({ name }) => name === one.win)
+        if (win?.isOpen === true && !hasDraft(win, one.token) && !heldBy(world, one.token)) {
+          breaks('lost', `${one.token} lost to what was there, and is in no draft (${one.win}, step ${String(one.step)})`)
+        }
+        one.letGo = 'theirs, and was a draft'
+      }
+    }
+
+    // ---- Everything works again. Nobody decides anything. ----
+    step = -1
+    say('--- all is well again ---')
+    for (const win of wins) win.net.stalled = false
+    if (!world.alive) {
+      await advance(1_500)
+      world.start()
+    }
+    const calm = async (rounds: number, ms: number) => {
+      for (let i = 0; i < rounds; i++) {
+        world.pump()
+        for (const flight of [...world.flights]) world.deliver(flight)
+        await advance(ms)
+      }
+    }
+    await calm(60, 250)
+    await calm(16, 10_000)
+    await calm(10, 250)
+    check()
+
+    for (const one of typed.values()) {
+      const win = wins.find(({ name }) => name === one.win)
+      if (!win || heldBy(world, one.token) || one.letGo !== undefined) continue
+      const about = `${one.token} (${one.how}, ${one.win}, step ${String(one.step)}, promise ${one.promise ?? 'none'})`
+      if (win.isOpen) {
+        if (!shows(win, one.token)) breaks('lost', `${about}: not on the server, and the window doesn't say that it isn't saved`)
+      } else {
+        // Whoever closes a window that says "this needs you" or "kept only in this window" was told.
+        const said = win.shownAtClose.get(one.token)
+        const fates = world.fates.filter(({ net, op, at }) => net === win.name && at >= win.closedAt && tokensIn(op).includes(one.token))
+        const refused = fates.find(({ fate }) => fate === 'refused')
+        if (said === undefined) breaks('lost at closing', `${about}: the window closed without a word about it`)
+        else if (said === 'saving' && win.closedHere && fates.length === 0) breaks('lost at closing', `${about}: it was "saving" when the window closed, and nothing was sent for it`)
+        else if (said === 'saving' && win.closedHere && refused) breaks('refused at closing', `${about}: it was "saving" when the window closed, was sent, and was refused with nobody there to hear: ${refused.says ?? ''}`)
+      }
+    }
+
+    for (const win of wins.filter(({ isOpen }) => isOpen)) {
+      const { store, name } = win
+      const standing = store.standing().is
+      if (standing === 'starting' || standing === 'away') breaks('waits', `${name} is still ${standing}`)
+      for (const one of store.unsaved()) {
+        if (!one.needsYou && !(one.state === 'saving' && world.flights.length > 0)) breaks('waits', `${name}: ${one.state} for good: ${JSON.stringify(one.op).slice(0, 80)}`)
+      }
+      for (const one of typed.values()) {
+        if (one.win === name && one.promise === 'waits' && one.how !== 'draft') {
+          const isListed = store.unsaved().some(({ op }) => tokensIn(op).includes(one.token))
+          if (!isListed) breaks('waits', `${name}: the promise of ${one.token} (${one.how}) never ended, and nothing is listed`)
+        }
+      }
+      if (standing !== 'here') continue
+      const mine = new Set(store.unsaved().flatMap(({ op }) => tokensIn(op)))
+      // What it shows is what is there, but for what it says isn't saved.
+      const there = [...world.data.rows.values()]
+      const shown = store.rows()
+      if (shown.length !== there.length) breaks('shown is not what is there', `${name} shows ${String(shown.length)} issues, there are ${String(there.length)}`)
+      for (const row of there) {
+        const seen = store.row(row.id)
+        if (!seen) breaks('shown is not what is there', `${name} doesn't show ${row.id}`)
+        else if (seen.title !== row.title || seen.priority !== row.priority || seen.comments !== row.comments || seen.status !== row.status) {
+          breaks('shown is not what is there', `${name} shows ${row.id} as ${JSON.stringify([seen.title, seen.priority, seen.comments, seen.status])}, there is ${JSON.stringify([row.title, row.priority, row.comments, row.status])}`)
+        }
+      }
+      for (const id of ['TST-1', 'TST-2']) {
+        const view = store.answered({ view: { id } }).answer as unknown as IssueView | undefined
+        const row = world.data.rows.get(id)
+        if (!row) continue
+        const description = world.data.descriptions.get(id)
+        if (!win.watches) continue
+        if (!view) breaks('shown is not what is there', `${name} has nothing about ${id}`)
+        else if (view.title !== row.title || view.description !== description) {
+          breaks('shown is not what is there', `${name} shows ${id} as ${JSON.stringify([view.title, view.description])}, there is ${JSON.stringify([row.title, description])}`)
+        }
+      }
+      for (const [key, { value }] of world.data.drafts) {
+        const text = (value as { text?: string } | null)?.text ?? ''
+        const [, about = '', part = ''] = /^draft\.(.*)\.([^.]*)$/.exec(key) ?? []
+        const seen = store.drafts(about).drafts[part]?.text
+        // Not if the window says that something about this draft isn't saved, such as putting it away.
+        const isListed = store.unsaved().some(({ op }) => JSON.stringify(op).includes(JSON.stringify(key)))
+        if (seen !== text && !isListed && !tokensIn(seen).some((token) => shows(win, token))) {
+          breaks('shown is not what is there', `${name} shows the draft ${key} as ${JSON.stringify(seen)}, there is ${JSON.stringify(text)}`)
+        }
+      }
+      for (const { about, name: part, text } of store.allDrafts()) {
+        const there = (world.data.drafts.get(`draft.${about}.${part}`)?.value as { text?: string } | undefined)?.text
+        const state = store.drafts(about).states[part]?.state
+        if (state === 'saved' && there !== text) breaks('shown is not what is there', `${name} says that the draft ${about}.${part} is saved as ${JSON.stringify(text)}, there is ${JSON.stringify(there)}`)
+      }
+      if (mine.size === 0 && store.pref('list.height') !== world.data.prefs['list.height']) {
+        breaks('shown is not what is there', `${name} shows list.height as ${JSON.stringify(store.pref('list.height'))}, there is ${JSON.stringify(world.data.prefs['list.height'])}`)
+      }
+    }
+
+    // ---- An hour in which nothing happens. ----
+    const sent = wins.map(({ net }) => net.sent.length)
+    const timers = clock.timers()
+    await calm(360, 10_000)
+    wins.forEach(({ net, name, isOpen }, i) => {
+      const more = net.sent.length - (sent[i] ?? 0)
+      if (more > (isOpen ? 400 : 0)) breaks('grows', `${name} sent ${String(more)} calls in an hour in which nothing happened${isOpen ? '' : ', and it is closed'}`)
+    })
+    if (clock.timers() > timers + 4) breaks('grows', `${String(clock.timers() - timers)} more timers after an hour in which nothing happened`)
+    if (world.streams.size > wins.filter(({ isOpen }) => isOpen).length) breaks('grows', `${String(world.streams.size)} streams for ${String(wins.filter(({ isOpen }) => isOpen).length)} windows`)
+
+    // ---- Then whoever sits there lets go of everything. ----
+    for (const win of wins.filter(({ isOpen }) => isOpen)) {
+      for (let i = 0; i < 5; i++) {
+        for (const one of win.store.unsaved()) one.drop()
+        await calm(4, 250)
+      }
+      const left = win.store.unsaved()
+      if (left.length > 0 && win.store.standing().is === 'here') {
+        breaks('grows', `${win.name}: ${String(left.length)} can't be let go: ${left.map(({ state, says }) => `${state}: ${says}`).join(' | ').slice(0, 200)}`)
+      }
+    }
+  } catch (why) {
+    breaks('threw', why instanceof Error ? `${why.message}\n${why.stack ?? ''}` : String(why))
+  }
+  for (const win of wins) if (win.isOpen) win.store.close()
+  await settle()
+  return broken
+}
+
+/** Whether the server ever had a text, in a field, a comment or a draft. */
+function heldBy(world: World, token: string): boolean {
+  if (world.had.has(token)) return true
+  for (const text of world.had.keys()) if (text.includes(token)) return true
+  return false
+}
+
+function countBy(all: string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const one of all) counts.set(one, (counts.get(one) ?? 0) + 1)
+  return counts
+}

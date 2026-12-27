@@ -1,0 +1,493 @@
+// A small server to break the store against. It keeps the rules of the real one that the store
+// counts on: a request with the same id is done once, an edit that finds another value is
+// refused with what is there, each start has another `life`, and a backup that is put back has
+// the events, the drafts and the remembered requests of its day.
+//
+// Nothing here answers by itself. Whoever runs a course says when a call arrives, when its answer
+// is lost, when a stream is cut, and when the server stops.
+
+import { callName, kindOf } from '../../src/store/calls.ts'
+import { Lost, Refused, type Carrier } from '../../src/store/carrier.ts'
+import { fewBasics, row as newRow } from '../../src/store/listed.ts'
+import type { Call } from '../../src/wire/Call.ts'
+import type { Changes } from '../../src/wire/Changes.ts'
+import type { Edit } from '../../src/wire/Edit.ts'
+import type { IssueRow } from '../../src/wire/IssueRow.ts'
+import type { Op } from '../../src/wire/Op.ts'
+import type { Part } from '../../src/wire/Part.ts'
+import type { Reply } from '../../src/wire/Reply.ts'
+import type { JsonValue } from '../../src/wire/serde_json/JsonValue.ts'
+import { clock } from './clock.ts'
+
+interface Event {
+  when: number
+  kind: string
+  issue: string | null
+  part: Part | null
+}
+
+interface Comment {
+  id: number
+  issue: string
+  body: string
+}
+
+/** Everything that is in the data folder: a backup has all of it. */
+interface Data {
+  events: Event[]
+  rows: Map<string, IssueRow>
+  descriptions: Map<string, string>
+  comments: Comment[]
+  prefs: Record<string, JsonValue>
+  drafts: Map<string, { key: string; value: JsonValue; at: number }>
+  /** The first answer of each request that changed something. */
+  replies: Map<string, { asked: string; reply: JsonValue }>
+  nextIssue: number
+}
+
+const copyOf = (data: Data): Data => ({
+  events: [...data.events],
+  rows: new Map(data.rows),
+  descriptions: new Map(data.descriptions),
+  comments: [...data.comments],
+  prefs: { ...data.prefs },
+  drafts: new Map(data.drafts),
+  replies: new Map(data.replies),
+  nextIssue: data.nextIssue,
+})
+
+/** A call on its way. `waits`: the page still waits for its answer. */
+export interface Flight {
+  n: number
+  net: Net
+  call: Call
+  /** The start of the server that it was sent to, or 0 if nobody was there. A connection never
+      reaches a later one: a server that is gone refuses at once. */
+  life: number
+  waits: boolean
+  resolve: (reply: Reply) => void
+  reject: (why: Error) => void
+}
+
+interface Stream {
+  net: Net
+  at: number
+  first: boolean
+  heard: (said: Reply | null) => void
+  end: (why?: Error) => void
+}
+
+/** What the server did for a request that changed something. */
+export interface Done {
+  request: string
+  net: string
+  op: Op
+  life: number
+  /** The number of the newest event before it. */
+  before: number
+}
+
+export const LONGEST_TITLE = 200
+
+export class World {
+  alive = true
+  life = 1
+  /** The window's key. The app makes another one at each start. */
+  key = 1
+  data: Data
+  backups: Data[] = []
+  flights: Flight[] = []
+  streams = new Set<Stream>()
+  /** Every text that the server ever had, in any of its data, with how often it was put in. */
+  had = new Map<string, number>()
+  done: Done[] = []
+  /** What became of each call that changed something: for whoever asks afterwards. */
+  fates: { net: string; op: Op; fate: 'done' | 'refused' | 'lost on the way' | 'done, answer lost' | 'nobody there'; says?: string; at: number }[] = []
+  #flights = 0
+  /** Told of everything that is done for a request. */
+  onDone: (done: Done) => void = () => undefined
+
+  constructor(issues: number) {
+    this.data = {
+      events: [], rows: new Map(), descriptions: new Map(), comments: [], prefs: {}, drafts: new Map(),
+      replies: new Map(), nextIssue: 1,
+    }
+    for (let i = 0; i < issues; i++) this.agentCreates()
+  }
+
+  get at(): number {
+    return this.data.events.length
+  }
+
+  // ---- What whoever runs the course does ----
+
+  net(name: string): Net {
+    return new Net(this, name, this.key)
+  }
+
+  /** The call arrives and is answered. */
+  deliver(flight: Flight) {
+    if (!this.#take(flight)) return
+    if (!this.alive || flight.life !== this.life) {
+      this.#fate(flight, 'nobody there')
+      this.#fail(flight, new Lost('nobody there'))
+      return
+    }
+    try {
+      const ok = this.#answer(flight)
+      this.#fate(flight, 'done')
+      if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number') flight.net.shownAt = ok['at']
+      if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}` })
+      flight.waits = false
+    } catch (why) {
+      this.#fate(flight, 'refused', why instanceof Error ? why.message : 'odd')
+      this.#fail(flight, why instanceof Error ? why : new Error('odd'))
+    }
+  }
+
+  #fate(flight: Flight, fate: World['fates'][number]['fate'], says?: string) {
+    if (kindOf(flight.call.op) !== 'changes') return
+    this.fates.push({ net: flight.net.name, op: flight.call.op, fate, at: clock.now(), ...(says !== undefined && { says }) })
+  }
+
+  /** The answer never gets back. `done`: the call did arrive, and was carried out. */
+  lose(flight: Flight, done: boolean) {
+    if (!this.#take(flight)) return
+    if (done && this.alive && flight.life === this.life) {
+      try {
+        this.#answer(flight)
+        this.#fate(flight, 'done, answer lost')
+      } catch (why) {
+        // Nobody hears what the server said.
+        this.#fate(flight, 'refused', why instanceof Error ? why.message : 'odd')
+      }
+    } else this.#fate(flight, 'lost on the way')
+    this.#fail(flight, new Lost('lost'))
+  }
+
+  #take(flight: Flight): boolean {
+    const had = this.flights.includes(flight)
+    this.flights = this.flights.filter((other) => other !== flight)
+    return had
+  }
+
+  #fail(flight: Flight, why: Error) {
+    if (flight.waits) flight.reject(why)
+    flight.waits = false
+  }
+
+  /** Says to each stream what it hasn't heard, and gives a sign of life. */
+  pump() {
+    for (const stream of [...this.streams]) {
+      if (stream.net.stalled) continue
+      if (stream.first || this.at > stream.at) {
+        const changes = this.#since(stream.at)
+        stream.at = this.at
+        stream.first = false
+        stream.net.heardAt = this.at
+        stream.heard({ ok: changes as unknown as JsonValue, notice: null, life: `life-${String(this.life)}` })
+      } else stream.heard(null)
+    }
+  }
+
+  cut(net: Net, how: 'ends' | 'breaks') {
+    for (const stream of [...this.streams]) {
+      if (stream.net === net) stream.end(how === 'breaks' ? new Lost('cut') : undefined)
+    }
+  }
+
+  /** As a power cut does it. Each call on its way may or may not have been done. */
+  kill(wasDone: (flight: Flight) => boolean) {
+    for (const flight of [...this.flights]) this.lose(flight, wasDone(flight))
+    this.alive = false
+    for (const stream of [...this.streams]) stream.end(new Lost('killed'))
+  }
+
+  /** As the app does it: whatever was asked is still answered. */
+  stop() {
+    for (const flight of [...this.flights]) this.deliver(flight)
+    this.alive = false
+    for (const stream of [...this.streams]) stream.end()
+  }
+
+  backUp() {
+    this.backups.push(copyOf(this.data))
+  }
+
+  /** `backup`: the data of that day instead of today's. `newKey`: as the app starts it. */
+  start({ backup, newKey = false }: { backup?: number; newKey?: boolean } = {}) {
+    const older = backup === undefined ? undefined : this.backups[backup]
+    if (older) this.data = copyOf(older)
+    if (newKey) this.key += 1
+    this.life += 1
+    this.alive = true
+  }
+
+  // ---- What agents do, beside the window ----
+
+  agentCreates(): string {
+    const id = `TST-${String(this.data.nextIssue++)}`
+    this.data.rows.set(id, newRow(id, { title: `Issue ${id} of life ${String(this.life)}` }))
+    this.data.descriptions.set(id, '')
+    this.#event('issue.create', id, null)
+    return id
+  }
+
+  agentEdits(id: string, field: 'title' | 'priority' | 'status', to: JsonValue) {
+    const row = this.data.rows.get(id)
+    if (!row) return
+    this.data.rows.set(id, { ...row, [field]: to })
+    this.#event(`issue.${field}`, id, null)
+  }
+
+  agentDescribes(id: string, text: string) {
+    if (!this.data.rows.has(id)) return
+    this.data.descriptions.set(id, text)
+    this.#event('issue.description', id, null)
+  }
+
+  agentTrashes(id: string) {
+    if (!this.data.rows.delete(id)) return
+    this.#event('issue.trash', id, null)
+  }
+
+  // ---- The server ----
+
+  #event(kind: string, issue: string | null, part: Part | null): number {
+    this.data.events.push({ when: clock.now(), kind, issue, part })
+    return this.at
+  }
+
+  #since(at: number): Changes {
+    const all: Part[] = ['teams', 'projects', 'labels', 'crew', 'brain', 'asks', 'inbox', 'backups', 'prefs', 'drafts']
+    if (at > this.at) return { at: this.at, issues: [], parts: all, too_many: true }
+    const news = this.data.events.slice(at)
+    return {
+      at: this.at,
+      issues: [...new Set(news.flatMap(({ issue }) => issue ?? []))],
+      parts: [...new Set(news.flatMap(({ part }) => part ?? []))],
+      too_many: false,
+    }
+  }
+
+  #answer(flight: Flight): JsonValue {
+    const { call, net } = flight
+    if (net.key !== this.key) throw this.#no(401, 'Nonlinear was started again, so this window can’t ask it anything more.')
+    const { op, request_id } = call
+    if (kindOf(op) !== 'changes') return this.#look(op)
+    const asked = JSON.stringify(op)
+    const earlier = this.data.replies.get(request_id)
+    if (earlier) {
+      if (earlier.asked === asked) return earlier.reply
+      throw this.#no(400, 'That request id was already used for a different request.')
+    }
+    const before = this.at
+    const reply = this.#change(op)
+    this.data.replies.set(request_id, { asked, reply })
+    const done = { request: request_id, net: net.name, op, life: this.life, before }
+    this.done.push(done)
+    this.onDone(done)
+    return reply
+  }
+
+  #no(status: number, message: string, detail: JsonValue = null): Refused {
+    return new Refused(status, { message, detail, life: `life-${String(this.life)}` })
+  }
+
+  #has(text: JsonValue) {
+    if (typeof text === 'string') this.had.set(text, (this.had.get(text) ?? 0) + 1)
+  }
+
+  #change(op: Op): JsonValue {
+    if (typeof op !== 'object') return null
+    if ('edit' in op) return this.#edit(op.edit)
+    if ('comment' in op) {
+      const { id, body } = op.comment
+      const row = this.data.rows.get(id)
+      if (!row) throw this.#no(404, `There is no ${id}.`)
+      if (body.trim() === '') throw this.#no(400, 'A comment needs some words.')
+      const number = this.data.comments.length + 1
+      this.data.comments.push({ id: number, issue: id, body })
+      this.data.rows.set(id, { ...row, comments: row.comments + 1 })
+      this.#has(body)
+      this.#event('comment.add', id, null)
+      return number
+    }
+    if ('owner' in op && typeof op.owner === 'object' && 'place' in op.owner) {
+      const { id, from, status } = op.owner.place
+      const row = this.data.rows.get(id)
+      if (!row) throw this.#no(404, `There is no ${id}.`)
+      if (row.status !== from && row.status !== status) {
+        throw this.#no(409, `${id} has another status by now, so nothing was saved.`, { what: id, field: 'status', now: row.status })
+      }
+      this.data.rows.set(id, { ...row, status })
+      return [this.#event('issue.status', id, null)]
+    }
+    if ('window' in op && typeof op.window === 'object' && 'set_pref' in op.window) {
+      const { key, value } = op.window.set_pref
+      const isDraft = key.startsWith('draft.')
+      if (JSON.stringify(value).length > 200 * 1024) {
+        throw this.#no(400, 'What is kept under one name can be 200 KB at most. Make it shorter.')
+      }
+      const there: JsonValue = (isDraft ? this.data.drafts.get(key)?.value : this.data.prefs[key]) ?? null
+      if (JSON.stringify(there) === JSON.stringify(value)) return null
+      if (isDraft && value === null) this.data.drafts.delete(key)
+      else if (isDraft) this.data.drafts.set(key, { key, value, at: clock.now() })
+      else if (value === null) this.data.prefs = Object.fromEntries(Object.entries(this.data.prefs).filter(([other]) => other !== key))
+      else this.data.prefs = { ...this.data.prefs, [key]: value }
+      if (typeof value === 'object' && value !== null && 'text' in value) this.#has(value['text'] ?? null)
+      this.#event(isDraft ? 'draft.set' : 'pref.set', null, isDraft ? 'drafts' : 'prefs')
+      return null
+    }
+    return null
+  }
+
+  /** All of it or nothing: first everything is looked at, then everything is written. */
+  #edit(edits: readonly Edit[]): JsonValue {
+    const named = new Set<string>()
+    for (const { what, changes } of edits) {
+      const id = 'issue' in what ? what.issue : ''
+      const row = this.data.rows.get(id)
+      if (!row) throw this.#no(404, `There is no ${id}.`)
+      for (const { field, from, to } of changes) {
+        if (named.has(`${id} ${field}`)) throw this.#no(400, `This asks twice for ${id} to have another ${field}.`)
+        named.add(`${id} ${field}`)
+        if (field === 'title' && (typeof to !== 'string' || to.trim() === '' || to.length > LONGEST_TITLE)) {
+          throw this.#no(400, `A title has 1 to ${String(LONGEST_TITLE)} characters.`)
+        }
+        const now: JsonValue = field === 'description' ? (this.data.descriptions.get(id) ?? '') : ((row as unknown as Record<string, JsonValue>)[field] ?? null)
+        if (JSON.stringify(now) !== JSON.stringify(from) && JSON.stringify(now) !== JSON.stringify(to)) {
+          throw this.#no(409, `${id} has another ${field} by now, so nothing was saved.`, { what: id, field, now })
+        }
+      }
+    }
+    const events: number[] = []
+    for (const { what, changes } of edits) {
+      const id = 'issue' in what ? what.issue : ''
+      for (const { field, to } of changes) {
+        const row = this.data.rows.get(id)
+        if (!row) continue
+        if (field === 'description') this.data.descriptions.set(id, typeof to === 'string' ? to : JSON.stringify(to))
+        else this.data.rows.set(id, { ...row, [field]: to })
+        this.#has(to)
+        events.push(this.#event(`issue.${field}`, id, null))
+      }
+    }
+    return events
+  }
+
+  #look(op: Op): JsonValue {
+    if (typeof op !== 'object') return null
+    if ('view' in op) {
+      const { id } = op.view
+      const row = this.data.rows.get(id)
+      if (!row) throw this.#no(404, `There is no ${id}.`)
+      const comments = this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({ id: number, body }))
+      return {
+        id, team: row.team, title: row.title, description: this.data.descriptions.get(id) ?? '', priority: row.priority,
+        status: 'Status todo', status_kind: 'todo', labels: [], owners: [], done_means: [], touches: [], comments,
+        finished_at: null,
+      }
+    }
+    if (!('window' in op)) return null
+    const asked = op.window
+    if (asked === 'basics') return { ...fewBasics, prefs: this.data.prefs, at: this.at }
+    if (asked === 'drafts') {
+      return [...this.data.drafts.values()].sort((one, other) => other.at - one.at)
+    }
+    if (typeof asked !== 'object') return null
+    if ('rows' in asked) {
+      const names = 'these' in asked.rows ? asked.rows.these : [...this.data.rows.keys()]
+      const rows = names.flatMap((id) => this.data.rows.get(id) ?? [])
+      return { rows, gone: names.filter((id) => !this.data.rows.has(id)), at: this.at }
+    }
+    if ('history' in asked) {
+      const { issue, before, limit } = asked.history
+      const lines = this.data.events
+        .map((event, i) => ({ ...event, number: i + 1 }))
+        .filter(({ number, issue: its }) => number < (before ?? Infinity) && (issue === null || its === issue))
+        .reverse()
+        .slice(0, limit)
+      return lines.map(({ number, when, kind, issue: its }) => ({
+        event: number, at: when, by: 'owner', issue: its, what: kind, before: null, after: null, can_undo: false, outside: false,
+      }))
+    }
+    if ('changes_since' in asked) return this.#since(asked.changes_since.at)
+    return null
+  }
+
+  // ---- For the carriers ----
+
+  fly(net: Net, call: Call, until: AbortSignal): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+      const flight: Flight = { n: ++this.#flights, net, call, life: this.alive ? this.life : 0, waits: true, resolve, reject }
+      net.sent.push(call)
+      // The page stops waiting. What it sent may still arrive, and is done then.
+      until.addEventListener('abort', () => {
+        this.#fail(flight, new Lost('gave up'))
+      })
+      if (until.aborted) {
+        this.#fail(flight, new Lost('gave up'))
+        return
+      }
+      this.flights.push(flight)
+    })
+  }
+
+  follow(net: Net, at: number, heard: Stream['heard'], until: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (!this.alive || net.stalled) {
+        reject(new Lost('nobody there'))
+        return
+      }
+      if (net.key !== this.key) {
+        reject(this.#no(401, 'Nonlinear was started again, so this window can’t ask it anything more.'))
+        return
+      }
+      const stream: Stream = {
+        net, at, heard, first: true,
+        end: (why) => {
+          if (!this.streams.delete(stream)) return
+          if (why) reject(why)
+          else resolve()
+        },
+      }
+      this.streams.add(stream)
+      until.addEventListener('abort', () => {
+        stream.end()
+      })
+    })
+  }
+}
+
+/** The way of one window to the server. */
+export class Net implements Carrier {
+  readonly world: World
+  readonly name: string
+  readonly key: number
+  readonly sent: Call[] = []
+  /** Its stream stays open and says nothing, as when the Mac has slept. */
+  stalled = false
+  /** The last event that its stream told it of. */
+  heardAt = 0
+  /** The newest event of which it got rows, which is what it can show. */
+  shownAt = 0
+
+  constructor(world: World, name: string, key: number) {
+    this.world = world
+    this.name = name
+    this.key = key
+  }
+
+  call = (call: Call, until: AbortSignal): Promise<Reply> => this.world.fly(this, call, until)
+  changes = (at: number, heard: (said: Reply | null) => void, until: AbortSignal): Promise<void> =>
+    this.world.follow(this, at, heard, until)
+  file: Carrier['file'] = {
+    fetch: () => Promise.resolve({ blob: new Blob(['a file']), isWhole: true, size: 6 }),
+    send: (file) => Promise.resolve({ sha: '0'.repeat(64), size: file.size }),
+  }
+
+  names(): string[] {
+    return this.sent.map(({ op }) => callName(op))
+  }
+}
