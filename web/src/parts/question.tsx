@@ -45,8 +45,9 @@ function quoted(text: string): string {
 export interface QuestionProps {
   ask: AskView
   /** The drafts of the issue that it is about, as `useDrafts(ask.issue)` gives them. One of
-      Nonlinear's own notices is about no issue: `ask.issue` is `null` then, and the page says
-      under which name it keeps such drafts. What is written here is the draft
+      Nonlinear's own notices is about no issue: `ask.issue` is `null` then, and its drafts go
+      under the question itself, ``useDrafts(ask.issue ?? `ask-${ask.id}`)``, in the way the
+      store names everything that is no issue. What is written here is the draft
       `answerDraft(ask.id)`. */
   writing: Drafting
   /** How far the answer has come, as `useSend()` gives it. One `useSend()` for each question,

@@ -348,8 +348,10 @@ When you build a screen:
   `onAnswer={(answer, then) => sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)}`,
   and for a check `sending.send({ check: { id, pass, text } }, then)`. Call `then` only
   after the server's yes. The drafts of a check go by `finishedAt`, so that words about one
-  piece of work never stand at the next. `Asking` and `Checking` in
-  `web/src/gallery/shared.tsx` show all of it.
+  piece of work never stand at the next. A notice of Nonlinear's own is a question about no
+  issue: `ask.issue` is `null`. Its drafts go under the question itself, named in the way
+  the store names everything that is no issue: ``useDrafts(ask.issue ?? `ask-${ask.id}`)``.
+  `Asking` and `Checking` in `web/src/gallery/shared.tsx` show all of it.
 - **Where the focus goes when something goes away:** never to `<body>`. For a plain list
   whose lines go, `<ul ref={useNextLine()}>` with `data-key` on each line: the next line,
   else the one before, else the list, and never a button in a line. For lists of React
