@@ -174,11 +174,13 @@ pub fn missing_disk(place: &Path) -> Option<String> {
     let Some(Component::Normal(name)) = parts.next().filter(|_| in_volumes) else {
         return None;
     };
-    let gone = matches!(
-        fs::metadata(Path::new("/Volumes").join(name)),
-        Err(error) if error.kind() == ErrorKind::NotFound
-    );
+    let gone = isnt_there(&Path::new("/Volumes").join(name));
     gone.then(|| name.to_string_lossy().into_owned())
+}
+
+/// No only if the disk says so. If nobody may look, it can be there.
+fn isnt_there(place: &Path) -> bool {
+    matches!(fs::metadata(place), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
 #[cfg(test)]

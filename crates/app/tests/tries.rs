@@ -2141,6 +2141,7 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         "a note that is damaged",
         "another database in its place",
         "another database beside the backups",
+        "one that is only half made",
         "the database",
     ] {
         let has_backups = ["another database beside the backups", "the database"].contains(&what);
@@ -2151,6 +2152,13 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
             "another database in its place" => {
                 fs::create_dir(&data).unwrap();
                 another();
+            }
+            // A first start that was cut off can look like this. Only the core can judge that, and
+            // it has to know that there was one before.
+            "one that is only half made" => {
+                fs::create_dir(&data).unwrap();
+                another();
+                fs::write(data.join("nonlinear.db-journal"), "some").unwrap();
             }
             _ if has_backups => {
                 fs::create_dir(&data).unwrap();
@@ -2300,6 +2308,60 @@ fn the_first_day_of_all_leaves_the_note_too() {
     .unwrap();
     app.click(&problem, "try again");
     app.page();
+}
+
+/// A start that was refused has seen a database too. It is noted then, and this run knows it also if
+/// it can't note anything.
+#[test]
+fn a_database_that_was_only_seen_is_missed_too() {
+    for can_note in [true, false] {
+        let mac = Mac::new();
+        mac.fill(|_| ());
+        let settings = mac.dir.path().join("home/Library/Application Support");
+        if !can_note {
+            // Anybody can see that there is no note, and nobody can write one.
+            fs::create_dir_all(&settings).unwrap();
+            fs::set_permissions(&settings, Permissions::from_mode(0o500)).unwrap();
+        }
+        let held = Home::open(&mac.data()).unwrap();
+        let mut app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        assert!(
+            app.text(&problem).contains("already open"),
+            "{}",
+            app.text(&problem)
+        );
+        drop(held);
+        fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+        if can_note {
+            assert!(app.shut_down());
+            assert!(app.ended().success());
+            app = mac.start();
+        } else {
+            app.click(&problem, "Try again");
+        }
+        let problem = if can_note {
+            app.window("problem-")
+        } else {
+            app.next_problem(&problem)
+        };
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        assert!(
+            shown.contains("Your issues aren’t where they were"),
+            "{can_note}: {shown}"
+        );
+        assert!(!mac.data().exists());
+        assert_eq!(
+            app.log().contains("couldn't note"),
+            !can_note,
+            "{}",
+            app.log()
+        );
+        // Or the folder of this try could not be taken away.
+        fs::set_permissions(&settings, Permissions::from_mode(0o700)).unwrap();
+    }
 }
 
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac

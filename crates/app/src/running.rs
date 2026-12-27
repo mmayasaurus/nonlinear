@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
-use nonlinear_core::{CoreError, Store, SystemClock};
+use nonlinear_core::{CoreError, Store, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -130,7 +130,9 @@ pub fn begin(
     ended: impl FnOnce(CoreError) + Send + 'static,
 ) -> Result<Begun, CoreError> {
     let mut home = given.data.open()?;
-    if !may_begin {
+    // Asked again, now that no other Nonlinear can have the folder: something may have come back
+    // since somebody looked, such as the backups, and a new one would lie beside them.
+    if !may_begin || what_remains(&home.dir).is_something {
         // The folder may have gone away since somebody looked, and be a new one now.
         home = home.only_what_is_there();
     }

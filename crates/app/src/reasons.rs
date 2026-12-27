@@ -13,7 +13,7 @@ use nonlinear_core::{CantUse, CoreError, Lacking, Ms, Odd, Remains, from_when};
 use crate::given::Wrong;
 use crate::problem::{Line, Part, Problem, WayOut};
 use crate::quit::{A_COPY, Question};
-use crate::start::Gone;
+use crate::start::{Gone, Start, look, out_of_reach};
 
 /// What is known about the data folder when something has to be said about it.
 #[derive(Debug, Clone, Copy)]
@@ -382,6 +382,25 @@ pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
     match error {
         CoreError::CantUse { why, .. } => cant_use(why, at, when),
         _ => page(title(when), error.to_string(), Vec::new(), at),
+    }
+}
+
+/// The core has refused a start that the first look let through. What it saw may have gone away in
+/// the moment after that, and then this says more than the core could.
+pub fn after_a_refusal(error: &CoreError, at: &Place, had_one: bool, anew: bool) -> Problem {
+    match look(at.folder, had_one, anew) {
+        Start::Gone(what) => gone(&what, at, When::AtTheStart),
+        _ => why(error, at, When::AtTheStart),
+    }
+}
+
+/// The server ended by itself. A disk that was pulled out has a name, and that says more than that
+/// the folder isn't where it was.
+pub fn after_it_ran(error: &CoreError, at: &Place) -> Problem {
+    let moved = matches!(error, CoreError::CantUse { why, .. } if *why == CantUse::FolderMoved);
+    match out_of_reach(at.folder).filter(|_| moved) {
+        Some(what) => gone(&what, at, When::WhileItRan),
+        None => why(error, at, When::WhileItRan),
     }
 }
 

@@ -17,7 +17,8 @@ use nonlinear_server::{Desk, Log, StandIn};
 use tempfile::TempDir;
 
 use super::{
-    Place, When, before_beginning_anew, gone, not_for_tests, still_finishing, why, wrongly_started,
+    Place, When, after_a_refusal, after_it_ran, before_beginning_anew, gone, not_for_tests,
+    still_finishing, why, wrongly_started,
 };
 use crate::given::{Data, Given, Wrong};
 use crate::problem::{Problem, WayOut};
@@ -291,6 +292,7 @@ fn the_database_is_gone_and_its_log_isnt() {
             &[
                 "has 1 file and 1 backup, but",
                 "still has some of your newest work",
+                "Only if it is gone for good, move ",
                 "changed nothing",
                 "put it back and try again",
                 // Only the old one is moved out, and what is in the log with it.
@@ -744,6 +746,40 @@ fn whoever_has_nothing_left_can_begin_anew() {
     assert_eq!(disk.title, "Nonlinear has stopped");
     assert_eq!(disk.steps, ["Connect the disk “Work”.", "Press Try again."]);
     says(&disk, &["is on the disk “Work”, and that disk isn’t there"]);
+}
+
+/// The core only knows that nothing is there. What is seen after that says more.
+#[test]
+fn a_folder_that_goes_away_during_the_start_is_said_to_be_gone() {
+    let (_dir, folder) = place();
+    let remains = Remains::default();
+    let nothing = CantUse::NothingThere.because("the core’s words".into());
+    let page = |had_one| after_a_refusal(&nothing, &at(&folder, &remains), had_one, false);
+    assert!(
+        page(true)
+            .words
+            .starts_with("The folder with your issues isn’t there any more")
+    );
+    // Whoever never had one hears what the core has to say.
+    let other = CoreError::Internal("Something else.".into());
+    let first = after_a_refusal(&other, &at(&folder, &remains), false, false);
+    assert_eq!(first.words, "Something else.");
+}
+
+#[test]
+fn a_disk_that_is_pulled_out_is_named() {
+    let folder = Path::new("/Volumes/No disk of this name/data");
+    let remains = Remains::default();
+    let moved = CantUse::FolderMoved.because(String::new());
+    let page = after_it_ran(&moved, &at(folder, &remains));
+    says(
+        &page,
+        &["is on the disk “No disk of this name”", "any more"],
+    );
+    // Whatever else it ended for is said, and not the disk.
+    let other = CoreError::Internal("Something else.".into());
+    let page = after_it_ran(&other, &at(folder, &remains));
+    assert_eq!(page.words, "Something else.");
 }
 
 /// The Finder makes a file if somebody asks it for an alias. Nobody has to know that word.

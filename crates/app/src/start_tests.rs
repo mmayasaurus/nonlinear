@@ -7,7 +7,7 @@ use nonlinear_core::testing::Bench;
 use nonlinear_core::{Home, Store, SystemClock};
 use tempfile::TempDir;
 
-use super::{Found, Gone, Start, find, look, missing_disk, where_it_was};
+use super::{Found, Gone, Start, find, isnt_there, look, missing_disk, where_it_was};
 
 /// A place for a data folder. Nothing is there yet.
 fn place() -> (TempDir, PathBuf) {
@@ -174,6 +174,21 @@ fn a_link_that_leads_nowhere_never_begins_anything() {
     symlink("/Volumes/No disk of this name/data", &folder).unwrap();
     let disk = || Start::Gone(Gone::Disk("No disk of this name".into()));
     may(&folder, [disk(), disk(), disk()]);
+}
+
+/// A folder in a place where nobody may look can be there, with everything in it.
+#[test]
+fn what_nobody_may_look_at_isnt_missing() {
+    let dir = TempDir::new().unwrap();
+    let closed = dir.path().join("closed");
+    let folder = closed.join("data");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+    let (found, missing) = (find(&folder), isnt_there(&folder));
+    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(found, Found::CantTell);
+    assert!(!missing);
+    assert!(isnt_there(&closed.join("nothing")));
 }
 
 #[test]
