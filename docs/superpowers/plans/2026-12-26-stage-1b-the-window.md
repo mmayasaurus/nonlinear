@@ -281,6 +281,7 @@ an_agents_new_text_on_an_outside_issue_stays_outside()
 **Files:** Modify: `crates/non/src/{args,commands,words}.rs`, `help.txt`. Test: `crates/non/tests/edit.rs`
 
 - [ ] **Step 1: Write the failing tests,** with the real server: `non edit TST-12 --priority high --label backend --no-label ui --due 2027-01-15 --description-file text.md` changes all of it in one step or nothing; a text needs `--seen N`, the number that `non view` shows, and is refused with the text that stands there now if somebody changed it since; a field that an agent may not change says who can and what to do instead; exit codes 0, 1 and 2 as everywhere; `--json`; twice the same changes nothing the second time.
+  Also `--project` and `--blocked-by ID` (repeated for each), here and in `non create`: without them an agent can't put an issue in its place, and Task 20 couldn't bring over the plans.
 - [ ] **Step 2: Implement, run the tests, commit.** `git commit -m "non: let agents change the issues that they have"`
 
 ---
@@ -627,7 +628,12 @@ From here on there is work in the database that must not be lost.
 - [ ] **Step 2: Implement them.** Change the comment at the top of `0001_init.sql`: from now on it never changes. A test holds its checksum.
 - [ ] **Step 3: One name for one file:** `wire::SERVER_FILE` everywhere.
 - [ ] **Step 4 (owner):** Build the release app, open it, choose a second backup folder off the Mac, add the crew that builds Nonlinear.
-- [ ] **Step 5: Bring over** Nonlinear's own open work from GitHub's issues and the notes of 1a and 1b ("later"), as issues with "Done means". Close them on GitHub with a link to nowhere private.
+- [ ] **Step 5: Bring over the whole build,** so that Nonlinear follows its own construction from here on (the owner asked for this twice). Not only the open work: **every task of every plan** in `docs/superpowers/plans/` that isn't merged yet becomes an issue.
+  - Each stage is a project, with its goal as the description. Each task is an issue of it. "Done means" comes from what the task tests and what it ends with, one line for each. "Is blocked by" comes from what a task or a stage waits for.
+  - What only the owner can decide in a plan becomes a question to the owner on the issue that needs it first, with the plan's own recommendation as one of the answers.
+  - Nonlinear's open work from GitHub's issues, and what the notes of 1a and 1b call "later", comes along in the same way. Close those on GitHub, with a link to nowhere private.
+  - A small script reads the plans and calls `non create`, `non edit` and `non ask`, nothing else. It has a dry run that only prints. It says which line of which plan an issue comes from, and running it again adds nothing twice. **It is run in a test copy first,** and the owner looks at the board there before it runs in the real one.
+  - From then on the issue is what counts for the state of a task, and the plan for how it is done. `README.md` in that folder says so.
 - [ ] **Step 6: Put a backup back** into another folder on the same day, and compare.
 - [ ] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
 - [ ] **Step 8: Commit.** `git commit -m "core, docs: close the first version of the tables and use Nonlinear for its own work"`
