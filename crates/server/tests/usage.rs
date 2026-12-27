@@ -341,13 +341,7 @@ fn what_was_copied_from_another_session_counts_there() {
     );
     w.look();
     assert_eq!(w.of(AiProgram::Claude), counts(120, 0, 0, 2));
-    let per_run = "SELECT run, sum(input) FROM token_days GROUP BY run ORDER BY run";
-    let per_run = w.b.store.read(|c| {
-        let mut statement = c.prepare(per_run)?;
-        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<Result<Vec<(String, i64)>, _>>()?)
-    });
-    assert_eq!(per_run.unwrap(), [(RUN.into(), 20), (OTHER.into(), 100)]);
+    assert_eq!(per_run(&w), [(RUN.into(), 20), (OTHER.into(), 100)]);
 }
 
 /// A part of an answer, as it stands in the `iterations` of its line.
@@ -378,6 +372,17 @@ fn by_model(w: &World) -> Vec<(String, [i64; 3])> {
         .collect();
     models.sort();
     models
+}
+
+/// What was new in what each run read.
+fn per_run(w: &World) -> Vec<(String, i64)> {
+    let per_run = "SELECT run, sum(input) FROM token_days GROUP BY run ORDER BY run";
+    let rows = w.b.store.read(|c| {
+        let mut statement = c.prepare(per_run)?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    });
+    rows.unwrap()
 }
 
 #[test]
@@ -432,6 +437,115 @@ fn an_adviser_and_a_summary_count_beside_the_answer_that_asked_for_them() {
     let opus = ("claude-opus-5-6".to_owned(), [20_046, 933, 300]);
     let fable = ("claude-fable-5-2".to_owned(), [5118, 602, 70]);
     assert_eq!(by_model(&w), [fable, opus]);
+    assert_eq!(w.not_understood(0), 2);
+}
+
+#[test]
+fn a_line_that_says_from_which_session_it_was_copied_counts_for_that_one() {
+    let w = World::new();
+    let copied = |from: Value| {
+        let mut line = w.answer(OTHER, "msg_1", [10, 0, 0, 0]);
+        line["forkedFrom"] = from;
+        line
+    };
+    // The first session is gone, or somebody reads the copy before it.
+    write(
+        &w.claude("copy.jsonl"),
+        &[
+            copied(json!({ "sessionId": RUN, "messageUuid": "0" })),
+            w.answer(OTHER, "msg_2", [100, 0, 0, 0]),
+        ],
+    );
+    w.look();
+    write(
+        &w.claude("first.jsonl"),
+        &[w.answer(RUN, "msg_1", [10, 0, 0, 0])],
+    );
+    w.look();
+    assert_eq!(per_run(&w), [(RUN.into(), 10), (OTHER.into(), 100)]);
+
+    // Whatever else stands there says nothing, and the line counts for its own session.
+    let w = World::new();
+    for (nr, from) in [
+        json!(null),
+        json!({}),
+        json!({ "sessionId": null }),
+        json!({ "sessionId": "" }),
+        json!({ "sessionId": 42 }),
+        json!({ "sessionId": format!("the {SECRET} one") }),
+        json!(SECRET),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut line = copied(from);
+        line["message"]["id"] = json!(format!("msg_{nr}"));
+        write(&w.claude("copy.jsonl"), &[line]);
+    }
+    w.look();
+    assert_eq!(per_run(&w), [(OTHER.into(), 70)]);
+    assert_eq!(w.not_understood(0), 0);
+}
+
+#[test]
+fn how_a_helper_is_getting_on_counts_once_with_its_own_file_or_without() {
+    let progress = |answer: Value| {
+        json!({
+            "type": "progress", "sessionId": answer["sessionId"], "timestamp": answer["timestamp"],
+            "data": { "type": "agent_progress", "prompt": SECRET, "message": answer }
+        })
+    };
+    let w = World::new();
+    let mut begun = progress(w.answer(RUN, "msg_1", [10, 1, 0, 0]));
+    begun["data"]["message"]["sessionId"].take();
+    let mut asked = progress(w.answer(RUN, "msg_no", [9, 9, 9, 9]));
+    asked["data"]["message"] = json!({ "type": "user", "message": { "content": SECRET },
+        "toolUseResult": { "usage": { "output_tokens": 9 } } });
+    let hook = json!({ "type": "progress", "sessionId": RUN, "data": { "type": "hook_progress",
+        "command": "say \"output_tokens\"" } });
+    let session = w.claude(&format!("{RUN}.jsonl"));
+    write(&session, &[begun, asked, hook]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude), counts(10, 1, 0, 1));
+    // The whole of it stands in the helper's own file.
+    let helper = w.claude(&format!("{RUN}/subagents/agent-a.jsonl"));
+    write(&helper, &[w.answer(RUN, "msg_1", [10, 41, 0, 0])]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude), counts(10, 41, 0, 1));
+    assert_eq!(w.not_understood(0), 0);
+    let mut broken = progress(w.answer(RUN, "msg_2", [10, 1, 0, 0]));
+    broken["data"]["message"]["message"]["usage"]["input_tokens"] = json!(SECRET);
+    write(&session, &[broken]);
+    w.look();
+    assert_eq!(w.not_understood(0), 1);
+}
+
+#[test]
+fn a_name_that_isnt_from_the_models_maker_goes_with_that_of_the_request() {
+    let w = World::new();
+    let line = |id: &str, request: Value| {
+        let mut line = w.answer(RUN, id, [10, 0, 0, 0]);
+        line["requestId"] = request;
+        line
+    };
+    write(
+        &w.claude("one.jsonl"),
+        &[
+            // Something in between gives each answer the same name.
+            line("gateway", json!("req_1")),
+            line("gateway", json!("req_1")),
+            line("gateway", json!("req_2")),
+            // Nobody can tell whether these are two.
+            line("gateway", json!(null)),
+            line("gateway", json!("")),
+            // The maker's own names are never given twice.
+            line("msg_1", json!("req_3")),
+            line("msg_1", json!("req_4")),
+            line("msg_1", json!(null)),
+        ],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 30);
     assert_eq!(w.not_understood(0), 2);
 }
 

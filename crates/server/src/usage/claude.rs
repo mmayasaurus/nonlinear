@@ -29,6 +29,8 @@ use super::{Lines, Said, names, number};
 
 /// What the program writes itself, without asking a model.
 const OF_ITSELF: &str = "<synthetic>";
+/// How the name of each answer begins that comes from the maker of the models.
+const FROM_THE_MAKER: &str = "msg_";
 
 pub(super) struct Claude;
 
@@ -46,9 +48,17 @@ impl Lines for Claude {
                 Ok(line) => line.said(),
                 Err(_) => Said::odd(),
             },
-            // What came back from a helper, and how it is getting on. Its answers are in a file
-            // of their own.
-            Ok(Some(kind)) if kind == "user" || kind == "progress" => Said::nothing(),
+            // How a helper is getting on. Its answers are in a file of their own too, if that is
+            // still there, and they have the same names here.
+            Ok(Some(kind)) if kind == "progress" => match serde_json::from_str::<Progress>(line) {
+                Ok(about) if about.data.message.kind.as_deref() == Some("assistant") => {
+                    let line = serde_json::from_str::<Wrapped>(line);
+                    line.map_or_else(|_| Said::odd(), |line| line.unwrapped().said())
+                }
+                _ => Said::nothing(),
+            },
+            // What came back from a helper: the sum of what was counted already.
+            Ok(Some(kind)) if kind == "user" => Said::nothing(),
             Ok(_) if !names(line, &["\"output_tokens\""]) => Said::nothing(),
             _ => Said::odd(),
         }
@@ -71,8 +81,49 @@ struct Kind {
 struct Line {
     #[serde(rename = "sessionId")]
     run: String,
+    #[serde(rename = "forkedFrom", default)]
+    copied_from: Value,
+    #[serde(flatten)]
+    said: Answered,
+}
+
+#[derive(Deserialize)]
+struct Answered {
     timestamp: String,
+    #[serde(rename = "requestId")]
+    request: Option<String>,
     message: Message,
+}
+
+/// A line about what a helper does, as far as it says what kind it is.
+#[derive(Deserialize)]
+struct Progress {
+    data: Data<Kind>,
+}
+
+#[derive(Deserialize)]
+struct Data<T> {
+    message: T,
+}
+
+/// One with an answer of the helper's.
+#[derive(Deserialize)]
+struct Wrapped {
+    #[serde(rename = "sessionId")]
+    run: String,
+    #[serde(rename = "forkedFrom", default)]
+    copied_from: Value,
+    data: Data<Answered>,
+}
+
+impl Wrapped {
+    fn unwrapped(self) -> Line {
+        Line {
+            run: self.run,
+            copied_from: self.copied_from,
+            said: self.data.message,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -114,20 +165,36 @@ struct CacheCreation {
 
 impl Line {
     fn said(self) -> Said {
-        let Message { id, model, usage } = self.message;
+        let Answered {
+            timestamp,
+            request,
+            message: Message { id, model, usage },
+        } = self.said;
         if model.as_deref() == Some(OF_ITSELF) {
             return Said::nothing();
         }
         let (Some(id), Some(mut usage)) = (id.filter(|id| !id.is_empty()), usage) else {
             return Said::odd();
         };
-        let at = self.timestamp.parse::<Timestamp>().ok();
+        let at = timestamp.parse::<Timestamp>().ok();
         let (Some(at), Some(used), true) = (at, usage.used(), is_a_runs_name(&self.run)) else {
             return Said::odd();
         };
+        let id = match request.filter(|request| !request.is_empty()) {
+            // The maker of the models never gives a name twice, and the same answer can stand
+            // in the files with another request.
+            _ if id.starts_with(FROM_THE_MAKER) => id,
+            // Whatever is in between can give the same name to all of its answers.
+            Some(request) => format!("{id}\n{request}"),
+            None => return Said::odd(),
+        };
+        // The session that this line was copied from, if it says so.
+        let first = self.copied_from.get("sessionId").and_then(Value::as_str);
+        let first = first.filter(|run| is_a_runs_name(run));
+        let run = first.unwrap_or(&self.run);
         let answer = |names: &[&str], model: Option<String>, used| Answer {
             id: number(names),
-            run: self.run.clone(),
+            run: run.to_owned(),
             at: at.as_millisecond(),
             model: model.filter(|model| is_a_models_name(model)),
             used,
