@@ -261,7 +261,8 @@ When you build a screen:
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
-  others.
+  others. A text that only ran out of time gets one more try with a whole second, when
+  nothing else waits and nothing was drawn for three seconds.
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
@@ -287,11 +288,13 @@ When you build a screen:
 - **Letters that WebKit takes long for:** `common` in `web/src/parts/long-words.tsx` lists
   the letters in which people write long words. Only a word of those stays whole up to
   forty letters. A word with any other costly letter gets places to break after twenty,
-  and counts as the worst that was measured for any letter. So a letter that nobody
-  thought of is slow to get its format, but never slow to show. Whoever puts a range
-  into the list measures it first, in whole words of 38 by chance, in three shapes:
-  48,000 letters in a column of 186 pixels, a title of 46,400 letters that four links
-  show inside of 32 quotes, and a page of twenty comments of 5,000.
+  and all of it counts as the worst that was measured for any letter. So a letter that
+  nobody thought of is slow to get its format, but never slow to show. Whoever puts a
+  range into the list measures it first, in whole words of 38 and of 20 by chance, in
+  four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
+  46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
+  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  has these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the
