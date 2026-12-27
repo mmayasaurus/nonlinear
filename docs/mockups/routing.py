@@ -264,7 +264,7 @@ def JobWho():
     true_ = f'<p style="margin: 0; display: flex; gap: 10px; line-height: 1.5">{p.ic("seal", 19, "flex: none; margin-top: 1px; color: var(--done)")}<span><strong>In any case:</strong> never whoever built it, and another family of models if there is one.</span></p>'
     body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px">{kinds}<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">How firmly?</h3>{firmly}</div>{true_}</div>'
     d = dialog("Who does the adversarial review?", 580, title("Who does the adversarial review?", f'<span style="{MUT}">{what}.</span>') + body + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
-    return page("Who does one job", p, jobspage(p) + veil(d, 86))
+    return page("Who does one job", p, jobspage(p) + veil(d, 94))
 
 # ------------------------------------------------ The main agent
 CANT = [(GEMINI, "Its program can’t be limited to Nonlinear’s own tools."), (GLM, "Nobody can see how much of it is left."), ("The models of this Mac", "They never work alone. Somebody has to look after them.")]
@@ -372,7 +372,7 @@ def WayStep():
         return f'<div role="radio" aria-checked="{"true" if on else "false"}"{" aria-disabled=\"true\"" if old else ""} tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 13px{"; border-top: 1px solid var(--line)" if i else ""}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: none; width: 158px; font-size: 15px; {MUT + "; font-weight: 500" if old else B}">{name}</span><span style="flex: 1; min-width: 0; {MUT if old else ""}">{does}</span>{end}</div>'
     list_ = f'<div role="radiogroup" aria-label="Step" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(one(i, *s) for i, s in enumerate(STEPS))}</div>'
     d = dialog("Add a step to Usual", 720, title("Add a step to Usual", "Each issue that goes this way then has this step too.") + f'<div style="padding: 14px 20px 19px">{list_}</div>' + footer('<span style="font-size: 14px; color: var(--ink)">It goes before “Open the pull request”.</span>', "Cancel", f'<button style="{PRIM}">Add “{pick_}”</button>'))
-    return page("Adding a step", p, crewpage(p, "ways", column(wayhead(p, way=1) + wayline(p, USUAL, open_=""), wide=860, pad=16)) + veil(d, 100))
+    return page("Adding a step", p, crewpage(p, "ways", column(wayhead(p, way=1) + wayline(p, USUAL, open_=""), wide=860, pad=16)) + veil(d, 78))
 
 # ------------------------------------------------ Adding a rule
 GROUPS = ["Before work", "While working", "Limits", "Before the pull request", "Before merging", "When stuck", "Writing"]
