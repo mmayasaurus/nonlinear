@@ -470,3 +470,16 @@ pub fn in_time(most: Duration, what: &str, mut once: impl FnMut()) {
     }
     panic!("{what} took longer than it may: {tried:?}");
 }
+
+/// Looks again for as long as a look still tells what was told already. That a notice was
+/// read is said once and briefly, and whatever comes of that, the notice only comes again.
+/// On a busy computer it does. One that is never marked as read is told for ever, and that
+/// is found out here after a minute.
+pub fn until_read(mut tells_it_again: impl FnMut() -> bool) {
+    let since = Instant::now();
+    while tells_it_again() {
+        let waited = since.elapsed();
+        assert!(waited < Duration::from_secs(60), "it is never read");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

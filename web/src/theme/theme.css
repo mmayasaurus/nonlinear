@@ -1,0 +1,123 @@
+/* The first style sheet of the page. What a later layer says wins: a screen over a
+   part, and a part over the base. */
+@layer base, parts, screens;
+
+@import './themes.css';
+@import './fonts.css';
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: var(--side);
+    color: var(--ink);
+    font-family: var(--font-app);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0;
+    font-family: var(--font-head);
+    font-weight: 700;
+  }
+
+  p,
+  ul,
+  ol,
+  dl,
+  dd,
+  figure,
+  blockquote,
+  pre {
+    margin: 0;
+  }
+
+  ul,
+  ol {
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input,
+  textarea {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    caret-color: var(--acc);
+  }
+
+  ::placeholder {
+    color: var(--mut);
+    opacity: 1;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-code);
+    font-size: 13px;
+    /* Two signs never become another one: `--` is not a dash. */
+    font-variant-ligatures: none;
+  }
+
+  strong,
+  b {
+    font-weight: 700;
+  }
+
+  /* Where the keyboard is. In every theme, on every ground. */
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+
+  /* It has the focus only if what had it before is gone. A ring around the whole page would
+     say nothing. */
+  main:focus-visible {
+    outline: none;
+  }
+
+  /* For VoiceOver only. */
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

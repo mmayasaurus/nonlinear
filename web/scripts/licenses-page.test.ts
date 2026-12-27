@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -11,6 +11,7 @@ beforeEach(() => {
   write('rust.html', '<html><style>x {}</style><body><h1>Rust</h1><p>Its <a href="x">notices</a></p></body>')
   put('kept/kept.json', [])
   put('web/dist/.vite/parts.json', ['src/main.tsx'])
+  write('web/src/main.tsx', '')
   ships(['app 0.1.0'])
   about([{ text: 'generic', crate: { name: 'app', version: '0.1.0', source: null } }])
 })
@@ -220,6 +221,36 @@ test('a font of the page needs its text beside it', () => {
   expect(problems).toEqual([])
   expect(page).toContain('the open font license')
   expect(page).toContain('Font: some')
+})
+
+test('what was copied by hand into a file of ours is there with its text', () => {
+  put('web/dist/.vite/parts.json', ['src/a.ts', 'src/b.css', 'node_modules/one/index.js'])
+  write('web/src/a.ts', '/** From them. The text is in `web/numbers/LICENSE.txt`. */')
+  write('web/src/b.css', '/* Theirs too, see web/numbers/LICENSE.txt. */')
+  write('web/src/not-inside.ts', '// See web/other/LICENSE.txt.')
+  put('web/node_modules/one/package.json', { version: '1.0.0' })
+  write('web/node_modules/one/LICENSE', 'for one')
+  write('web/node_modules/one/index.js', '// See web/its-own/LICENSE.txt.')
+  expect(made().problems).toEqual([
+    'web/src/a.ts names web/numbers/LICENSE.txt, but that is not there.',
+    'web/src/b.css names web/numbers/LICENSE.txt, but that is not there.',
+  ])
+  write('web/numbers/LICENSE.txt', 'the numbers are theirs')
+  const { page, problems } = made()
+  expect(problems).toEqual([])
+  expect(page.match(/the numbers are theirs/g)).toHaveLength(1)
+  expect(page).toContain('<summary>Copied: numbers</summary>')
+  expect(page).toContain('<p>In web/src/a.ts.</p>')
+  expect(page).toContain('<p>In web/src/b.css.</p>')
+})
+
+test('each text that we keep for something copied is named by a file of the page', () => {
+  const web = join(import.meta.dirname, '..')
+  const texts = globSync('*/LICENSE.txt', { cwd: web, exclude: ['node_modules'] })
+  const files = globSync('src/**/*.{ts,tsx,css}', { cwd: web, exclude: ['**/*.test.*'] })
+  const ours = files.map((file) => readFileSync(join(web, file), 'utf8')).join('\n')
+  expect(texts).toContain('unicode/LICENSE.txt')
+  expect(texts.filter((text) => !ours.includes(`web/${text}`))).toEqual([])
 })
 
 test('nothing is made of lists that say nothing', () => {

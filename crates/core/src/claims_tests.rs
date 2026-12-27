@@ -1,7 +1,7 @@
 //! `free_or_mine` can't be reached from outside until something other than
-//! letting go asks it.
+//! letting go asks it. And the ways a claim ends are the core's own.
 
-use super::free_or_mine;
+use super::{Ending, Whose, free_or_mine};
 use crate::testing::{Agent, Bench, owner_ctx};
 use crate::{Actor, CoreError, Ctx, QUIET, SignOn, StandDownCode};
 
@@ -113,4 +113,21 @@ fn a_holder_that_names_no_session_is_told_to_sign_on_again() {
              it comes from. Sign on again in that session's folder, then repeat it."
         )
     );
+}
+
+#[test]
+fn every_way_a_claim_ends_is_the_agents_own_doing_or_a_loss() {
+    // What an agent does itself, as it is stored. Every other way it lost the claim.
+    let own = ["unclaimed", "signed off", "finished", "waiting", "checked"];
+    for way in Ending::ALL {
+        let lost = !own.contains(&way.reason());
+        assert_eq!(way.whose() == Whose::Lost, lost, "{way:?}");
+        // The same when it is read back from where it is stored. Two ways can be stored
+        // as one word, and then both are the same in this.
+        assert_eq!(Ending::lost(Some(way.reason())), lost, "{way:?}");
+    }
+    // The owner gave the issue to somebody else. Then two could be at work on it.
+    assert!(Ending::lost(Some(Ending::Moved.reason())));
+    // A reason that nobody knows counts as lost.
+    assert!(Ending::lost(None) && Ending::lost(Some("something new")));
 }

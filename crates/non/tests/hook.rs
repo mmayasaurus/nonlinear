@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, run};
+use common::{Agent, Said, Server, Team, again, in_time, non, run, until_read};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -118,18 +118,19 @@ fn session_start_signs_on_and_says_where_things_stand() {
         team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
 
         for source in ["compact", "resume"] {
-            let said = context(hook(&a, session, &session.starts(&a.folder, source)));
+            let said = || context(hook(&a, session, &session.starts(&a.folder, source)));
             let expected = format!(
                 "{HERE} You have:\n{id}:\n> One\n{checked}:\n{OUTSIDE}\n> Do this\nTo read \
                  one: non brief ID"
             );
-            let answered = "\n\nAnswered: TST-1. Run `non view TST-1`.";
-            // The owner's answer is told once.
-            let expected = match source {
-                "compact" => expected + answered,
-                _ => expected,
-            };
-            assert_eq!(said, expected);
+            // The owner's answer is told with the first one, and no more once it was said
+            // that it was read.
+            if source == "compact" {
+                let answered = format!("{expected}\n\nAnswered: TST-1. Run `non view TST-1`.");
+                assert_eq!(said(), answered);
+                until_read(|| said() == answered);
+            }
+            assert_eq!(said(), expected);
         }
     }
 }
@@ -568,8 +569,10 @@ fn stop_asks_for_a_handoff_once_per_claim() {
     let ask = a.ok(&["ask", &one, "Which?"]);
     team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
     assert_eq!(stops(false), None);
-    let said = context(uses_a_tool(&a, session));
-    assert_eq!(said, "Answered: TST-1. Run `non view TST-1`.");
+    let answered = "Answered: TST-1. Run `non view TST-1`.";
+    assert_eq!(context(uses_a_tool(&a, session)), answered);
+    // No more once it was said that it was read.
+    until_read(|| uses_a_tool(&a, session).is_some_and(|again| context(Some(again)) == answered));
     assert_eq!(uses_a_tool(&a, session), None);
 }
 

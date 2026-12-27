@@ -37,8 +37,8 @@ const BRIEFLY: Duration = Duration::from_secs(1);
 /// how many an issue has.
 const LONGEST: u64 = 1024 * 1024 * 1024;
 
-const CREW: &str = "keys.json";
-const READ: &str = "read.key";
+const CREW: &str = nonlinear_wire::CREW_FILE;
+const READ: &str = nonlinear_wire::READ_FILE;
 
 /// Whose key goes along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

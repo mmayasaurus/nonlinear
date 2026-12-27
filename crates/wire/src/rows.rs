@@ -13,6 +13,7 @@ use crate::{ClaimView, Ms};
 
 /// As much of an issue as a list or a card shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueRow {
     /// Such as `ABC-12`.
     pub id: String,
@@ -59,6 +60,7 @@ pub struct IssueRow {
 
 /// Why an issue needs a look. One that is finished has none.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Flag {
     /// Somebody said why it is stuck.
@@ -82,6 +84,7 @@ pub enum Flag {
 
 /// Which rows to give.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Rows {
     /// Every open issue, and those that were finished in the last 14 days, of the
@@ -100,6 +103,7 @@ pub enum Rows {
 /// another team comes under the one of today. So whoever holds rows takes off all that they
 /// ask for anew, and then puts in what came.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct RowsPage {
     pub rows: Vec<IssueRow>,
     /// Which of `Rows::These` have no row, as they were asked for: those in the
@@ -111,6 +115,7 @@ pub struct RowsPage {
 
 /// Something that isn't an issue and changes as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
     /// With their statuses.
@@ -142,6 +147,7 @@ impl Part {
 
 /// What changed since an event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Changes {
     /// The last event that is in here.
     pub at: i64,
@@ -158,6 +164,7 @@ pub struct Changes {
 
 /// What the rows go by, and what the owner chose. The trash is left out.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Basics {
     /// By prefix.
     pub teams: Vec<TeamView>,
@@ -173,6 +180,7 @@ pub struct Basics {
 
 /// What kind of copy of Nonlinear's data this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum CopyKind {
     /// The real one.
@@ -194,6 +202,7 @@ pub enum CopyKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct TeamView {
     pub id: i64,
     pub prefix: String,
@@ -210,6 +219,7 @@ pub struct TeamView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct StatusView {
     pub id: i64,
     pub name: String,
@@ -219,6 +229,7 @@ pub struct StatusView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProjectView {
     pub id: i64,
     /// The prefix of its team.
@@ -246,6 +257,7 @@ pub struct ProjectView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct LabelView {
     pub id: i64,
     /// The prefix of its team. None is for every team.
@@ -258,6 +270,7 @@ pub struct LabelView {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CrewView {
     pub id: i64,
     pub name: String,
@@ -271,6 +284,7 @@ pub struct CrewView {
 
 /// One event, as a person reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HistoryLine {
     /// The event's number.
     pub event: i64,

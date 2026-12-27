@@ -1,0 +1,133 @@
+@layer parts {
+  .tick-field,
+  .switch-field {
+    flex: none;
+    display: inline-flex;
+  }
+
+  .tick,
+  .switch {
+    /* The input that VoiceOver finds is put here by React Aria. */
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 24px;
+    min-height: 24px;
+    border-radius: 6px;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    &[data-disabled] {
+      color: var(--mut);
+    }
+  }
+
+  /* The box is small, what can be pressed isn't. */
+  .tick-alone {
+    justify-content: center;
+  }
+
+  .tick-box {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--mut);
+    border-radius: 4px;
+
+    &[data-on] {
+      border-color: var(--acc);
+      background: var(--acc);
+      color: var(--onacc);
+      --ko: var(--acc);
+    }
+    .tick[data-disabled] & {
+      border-style: dashed;
+    }
+  }
+
+  .tick-some {
+    width: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+
+  .chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-selected] {
+      padding: 0 11px 0 8px;
+      border-color: var(--soft);
+      background: var(--soft);
+      color: var(--ink);
+      font-weight: 600;
+      --ko: var(--soft);
+
+      .mark {
+        color: var(--acc);
+      }
+    }
+    &[data-selected][data-hovered] {
+      border-color: var(--acc);
+    }
+  }
+
+  .switch {
+    gap: 8px;
+    min-height: 32px;
+    padding: 0 6px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .switch-track {
+    flex: none;
+    display: flex;
+    align-items: center;
+    width: 30px;
+    height: 18px;
+    border: 1.5px solid var(--mut);
+    border-radius: 9px;
+  }
+
+  .switch-knob {
+    width: 11px;
+    height: 11px;
+    margin-left: 2px;
+    border-radius: 6px;
+    background: var(--mut);
+    transition: margin-left 120ms;
+  }
+
+  .switch[data-selected] {
+    .switch-track {
+      border-color: var(--acc);
+      background: var(--acc);
+    }
+    .switch-knob {
+      margin-left: 13px;
+      background: var(--onacc);
+    }
+  }
+  .switch[data-disabled] .switch-track {
+    border-style: dashed;
+  }
+}

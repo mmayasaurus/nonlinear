@@ -32,11 +32,15 @@ mod link;
 mod login;
 mod mac;
 mod menu;
+mod note;
 mod outside;
 mod problem;
 mod quit;
+mod reasons;
+mod region;
 mod running;
 mod saved;
+mod start;
 #[cfg(feature = "trial")]
 mod trial;
 mod turn;

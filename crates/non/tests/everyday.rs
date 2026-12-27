@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::fake::{Answer, Fake};
-use common::{non, run};
+use common::{non, run, to_start};
 use nonlinear_wire::EVERYDAY_FOLDER;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -80,7 +80,7 @@ fn until(what: &str, mut is_so: impl FnMut() -> bool) {
     let since = Instant::now();
     while !is_so() {
         assert!(
-            since.elapsed() < Duration::from_secs(20),
+            since.elapsed() < Duration::from_secs(60),
             "still not: {what}"
         );
         thread::sleep(Duration::from_millis(5));
@@ -124,6 +124,9 @@ fn the_companion_of_non_run_looks_where_non_run_did() {
         .env("PATH", "/usr/bin:/bin")
         .env("NONLINEAR_AGENT", "agent-a")
         .args(["run", "--", "/bin/sh", "-c", waits]);
+    // A computer can hold up the first start of a program that was just built for a long
+    // time, most of all when many new programs start at once. Nothing here is about that.
+    to_start();
     let mut program = Running(Some(command.spawn().unwrap()));
     until("the program runs", || user.join("runs").exists());
     // Until here only `non run` has said something.

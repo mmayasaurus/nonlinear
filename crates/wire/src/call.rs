@@ -29,6 +29,7 @@ pub const PLACE_HEADER: &str = "nonlinear-place";
 
 /// One request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Call<O = Op> {
     /// Repeating a call with the same id gets the first answer again, and does
@@ -40,6 +41,7 @@ pub struct Call<O = Op> {
 
 /// Where a call comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Place {
     /// The agent program.
@@ -77,6 +79,7 @@ pub fn names_its_run(program: &str) -> bool {
 /// What is asked for. The fields are those of the `Store` method of the same
 /// name, and the answer is what that gives back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
     /// Answers `Me`.
@@ -245,6 +248,7 @@ pub enum Op {
 
 /// What only the owner may ask for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
     /// Answers the team's number.
@@ -317,6 +321,7 @@ pub enum OwnerOp {
 
 /// What came of a backup that was asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum BackedUp {
     Made(Snapshot),
@@ -326,6 +331,7 @@ pub enum BackedUp {
 
 /// A file that was sent to `PUT /v1/blobs` and is kept now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Saved {
     /// What `Op::Attach` and `GET /v1/blobs/{sha}` take.
     pub sha: String,
@@ -335,6 +341,7 @@ pub struct Saved {
 /// The answer to a call that worked. On `GET /v1/changes?at=N` each message is one too,
 /// with `Changes` in `ok`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Reply {
     pub ok: Value,
     /// What the agent hasn't heard yet about its questions.
@@ -349,6 +356,7 @@ pub struct Reply {
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ErrorBody {
     /// Why an agent has to stand down, such as `claimed`. Empty for everything
     /// else that can go wrong.

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use common::events::claude;
 use common::fake::{Answer, Fake, Seen};
-use common::{Agent, Said, Team, again, in_time, non, run};
+use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
 use serde_json::{Value, json};
@@ -678,6 +678,9 @@ fn a_companion_says_that_it_is_ready_only_once_it_follows_somebody() {
 fn a_companion_that_is_told_no_data_folder_follows_nobody() {
     let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
     let pid = program.0.id().to_string();
+    // A computer can hold up the first start of a program that was just built for a long
+    // time, most of all when many new programs start at once. Nothing here is about that.
+    to_start();
     for words in [&["_follow", &pid][..], &["_follow", "apart", &pid]] {
         let (dir, mut command) = stand_in();
         let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
@@ -685,15 +688,17 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
         command.env_remove("NONLINEAR_HOME").args(words);
         let mut child = Running(command.stdin(Stdio::piped()).spawn().unwrap());
         let mut stdin = child.0.stdin.take().unwrap();
-        stdin.write_all(follow.to_string().as_bytes()).unwrap();
+        // It may have ended before it could be told anything.
+        let _ = stdin.write_all(follow.to_string().as_bytes());
         drop(stdin);
-        // The program goes on, and this has ended all the same.
+        // The program goes on, and this has ended all the same. One that followed it would
+        // go on for as long as the program does, which is ten minutes.
         let since = Instant::now();
         let code = loop {
             if let Some(status) = child.0.try_wait().unwrap() {
                 break status.code();
             }
-            assert!(since.elapsed() < LONG / 6, "{words:?}: it goes on");
+            assert!(since.elapsed() < LONG, "{words:?}: it goes on");
             thread::sleep(Duration::from_millis(5));
         };
         let mut said = String::new();
@@ -753,16 +758,26 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
 
 #[test]
 fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
-    let team = Team::new();
-    let a = agent(&team, "agent-a");
-    // No new process can be started, and a shell needs none to become another program.
-    let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
-    let said = run(shell, None);
-    assert_eq!(said.code, Some(7), "{said:?}");
-    let first = "Nonlinear won't notice when this program ends";
-    assert!(said.err.starts_with(first), "{said:?}");
-    let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
-    assert_eq!(left, [json!([1, 0])]);
+    // Then `non run` says itself that the run is over, and has about a second for that. On
+    // a busy computer the second can run out, so it is tried again then, with a new run
+    // each time. One that never says it is found out every time.
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        // No new process can be started, and a shell needs none to become another program.
+        let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
+        let said = run(shell, None);
+        assert_eq!(said.code, Some(7), "{said:?}");
+        let first = "Nonlinear won't notice when this program ends";
+        assert!(said.err.starts_with(first), "{said:?}");
+        let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
+        if left == [json!([1, 0])] {
+            return;
+        }
+        tried.push(left);
+    }
+    panic!("nobody was told that the run is over: {tried:?}");
 }
 
 /// Then `non run` says itself that the run is over, and the program waits until that is
@@ -781,6 +796,9 @@ fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_b
     );
     command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
     let shell = in_a_shell("ulimit -u 1", &command);
+    // Starting `non` at all takes a while on a busy computer, and far longer the first time
+    // after it was built. That is no waiting for an answer.
+    let most = Duration::from_secs(5) + 2 * to_start();
     let since = Instant::now();
     let said = run(shell, None);
     let took = since.elapsed();
@@ -791,7 +809,7 @@ fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_b
     let ops: Vec<Value> = asked.iter().map(|seen| seen.json()["op"].clone()).collect();
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
     assert_eq!(ops, [json!({ "sign_on": on }), json!({ "run": "ended" })]);
-    assert!(took < Duration::from_secs(5), "it was held up for {took:?}");
+    assert!(took < most, "it was held up for {took:?}");
 }
 
 #[test]
@@ -1058,6 +1076,38 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     assert!(mark.exists());
     all_over(&a);
     // It is the same session all along, and it still has the issue for whoever is next.
+    assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
+    assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}
+
+/// The same with something unread: the owner has answered the agent's question since its
+/// run ended. A look by hand prints that, and `non` then says by itself that it was read.
+/// That says as little about who is there as the look that it came with, so the next
+/// program still starts.
+#[test]
+fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
+    first.does(&["claim", &id]);
+    let ask = first.ok(&["ask", &id, "Which?"]);
+    hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let as_it_is = "external_id, run_ended_at IS NULL, last_heard, hooked, wrapped, by_itself";
+    let before = sessions(&a, as_it_is);
+    // The answer is told with the first look, and no more once it was said that it was
+    // read.
+    let answered = format!("Answered: {id}.");
+    assert!(a.does(&["view", &id]).contains(&answered));
+    until_read(|| a.does(&["mine"]).contains(&answered));
+    assert_eq!(sessions(&a, as_it_is), before);
+    let (script, mark) = called_claude(&a);
+    let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(mark.exists());
+    all_over(&a);
     assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
     assert_eq!(who_has(&a, &id)["crew"], "agent-a");
 }

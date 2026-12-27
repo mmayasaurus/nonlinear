@@ -8,6 +8,8 @@ mod quote;
 mod rows;
 mod server_file;
 mod text;
+#[cfg(all(test, feature = "types"))]
+mod types_tests;
 mod views;
 mod window;
 mod words;
@@ -26,7 +28,8 @@ pub use rows::{
     Rows, RowsPage, StatusView, TeamView,
 };
 pub use server_file::{
-    CHALLENGE_HEADER, EVERYDAY_FOLDER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex,
+    CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer, OWNER_FILE,
+    READ_FILE, SERVER_FILE, ServerFile, hex,
 };
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use views::{

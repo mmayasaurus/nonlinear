@@ -37,7 +37,6 @@ trial = [
     "objc2-foundation/objc2-core-services",
     "objc2-app-kit/NSAppearance",
     "objc2-app-kit/NSBitmapImageRep",
-    "objc2-app-kit/NSDockTile",
     "objc2-app-kit/NSEvent",
     "objc2-app-kit/NSImage",
     "objc2-app-kit/NSImageRep",
@@ -77,14 +76,19 @@ objc2-app-kit = { workspace = true, features = [
     "NSApplication",
     "NSButton",
     "NSControl",
+    "NSDockTile",
     "NSResponder",
     "NSWindow",
 ] }
 objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
 objc2-foundation = { workspace = true, features = [
     "NSArray",
+    "NSDate",
+    "NSDateFormatter",
     "NSEnumerator",
+    "NSFormatter",
     "NSError",
+    "NSLocale",
     "NSNotification",
     "NSOperation",
     "NSString",
