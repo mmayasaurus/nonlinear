@@ -295,8 +295,8 @@ fn is_answered(mut on: &TcpStream) -> bool {
 }
 
 /// The window's page takes its files like this, one after the other and without a key, while
-/// agents wait for room. It is sure of twelve answers. Waiting for each of them gives it no more
-/// than those, or a flood that waits would keep the agents out.
+/// agents wait for room. It is sure of twelve answers in its first second. Waiting for each of
+/// them gives it no more than those, or a flood that waits would keep the agents out.
 ///
 /// The clock moves only between two answers. So it makes no difference how fast the computer is.
 #[tokio::test(start_paused = true)]

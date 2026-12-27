@@ -191,7 +191,9 @@ struct Facts {
     /// When something was last read or written.
     moved: Instant,
     /// When the server last found nothing to read there, so that it had to wait. What
-    /// comes in after that can lie there for a while before a slow server reads it.
+    /// comes in after that can lie there for a while before a slow server reads it. It stands
+    /// still while the server works on what was said, and is then later by as long as that took,
+    /// as `came` is.
     waited: Instant,
     /// It has brought a request with a good key.
     known: bool,
