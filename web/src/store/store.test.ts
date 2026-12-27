@@ -917,3 +917,23 @@ test('when the window goes, it is no reason to wait that the connection has just
   // After a longer time it may be another server, with other data.
   expect(await saved(one(), { later: 60_000 })).toEqual([])
 })
+
+test('when the window goes, nothing is sent to a server that may have other data', async () => {
+  for (const isKnown of [false, true]) {
+    const server = one()
+    const store = await open(server)
+    server.goAway()
+    store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
+    server.byHand.add('history').add('basics')
+    server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+    await until('the window to look', () => server.held.length > 0)
+    if (isKnown) {
+      held(server).answer()
+      await until('all to be loaded anew', () => server.held.some(({ name }) => name === 'basics'))
+    }
+    store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+    const before = server.names().length
+    store.close()
+    expect(server.names().slice(before)).toEqual([])
+  }
+})

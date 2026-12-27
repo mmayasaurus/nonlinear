@@ -419,6 +419,7 @@ export class Store {
   /** The server was started again. Everything is loaded anew. What isn't saved is only sent if
       it works with the same data: `TST-14` can be another issue in an old backup. */
   async #anotherLife(life: string, { at }: Changes) {
+    this.#sureUntil = -Infinity
     const isSame = at >= this.#at && (await this.#isStillThere())
     if (!isSame) {
       this.saveDrafts()
