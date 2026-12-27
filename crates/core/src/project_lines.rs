@@ -14,10 +14,10 @@ impl Store {
             _ => None,
         };
         self.read(|conn| {
-            let open = open_condition("statuses.kind");
+            let open = open_condition("s.kind");
             let mut statement = conn.prepare(&format!(
                 "SELECT projects.id, teams.prefix, projects.name, state,
-                     (SELECT count(*) FROM issues JOIN statuses ON statuses.id = status_id
+                     (SELECT count(*) FROM issues JOIN statuses s ON s.id = status_id
                       WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open})
                  FROM projects JOIN teams ON teams.id = projects.team_id
                  WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL
