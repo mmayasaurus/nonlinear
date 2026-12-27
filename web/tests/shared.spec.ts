@@ -616,6 +616,20 @@ test.describe('words whose place has gone', () => {
     await expect(messages(page)).toHaveCount(0)
   })
 
+  test('a message that somebody is at stays, and makes room as soon as they leave it', async ({ page }) => {
+    await open(page)
+    await button(page, 'A change with an Undo').click()
+    await messages(page).first().hover()
+    await page.clock.runFor(6000)
+    // By the keyboard, so that the pointer stays where it is.
+    await button(page, 'A change with an Undo').focus()
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
+    // Four: the oldest is old enough to go, but somebody is at it, and the others are young.
+    await expect(messages(page)).toHaveText([/^Change 1 is done/, /^Change 2 is done/, /^Change 3 is done/, /^Change 4 is done/])
+    await page.mouse.move(5, 5)
+    await expect(messages(page)).toHaveText([/^Change 2 is done/, /^Change 3 is done/, /^Change 4 is done/])
+  })
+
   test('the message about words that were thrown away stays its whole time, whatever comes after it', async ({ page }) => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')
