@@ -527,6 +527,7 @@ export class Store {
 
   /** Notes that these may be others by now. If nobody says which drafts, it is all of them. */
   #isOld({ issues = [], parts = [], drafts = [] }: { issues?: readonly string[]; parts?: readonly Part[]; drafts?: readonly string[] }) {
+    this.#mayBeCalledAnew(issues)
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
     for (const key of drafts) this.#old.named.add(key)
@@ -559,6 +560,8 @@ export class Store {
       this.#line.hold(words.otherData)
       this.#newest = undefined
       this.#showsWhatIsGone = true
+      // The same ID can be another issue there.
+      this.#renamed.clear()
     }
     this.#life = life
     this.#at = at
@@ -875,12 +878,27 @@ export class Store {
   }
 
   #isCalled(old: string, now: string) {
-    if (old === now || this.#renamed.get(old) === now) return
+    if (this.#renamed.get(old) === now) return
+    // It is called as it was asked for. If the window knew another ID for it, it is back.
+    if (old === now) {
+      if (this.#renamed.delete(old)) this.#draw()
+      return
+    }
     // It may have been there before, and be back.
     this.#renamed.delete(now)
     this.#renamed.set(old, now)
     this.#takeAlong()
     this.#draw()
+  }
+
+  /** Something happened to these issues, and it may be that one of them has another ID again:
+      a move can be taken back. What the window knew of their IDs counts no more, until the
+      page of an issue says it anew. Else it would go on taking drafts along to an ID that
+      the issue no longer has. */
+  #mayBeCalledAnew(issues: readonly string[]) {
+    for (const [old, now] of [...this.#renamed]) {
+      if (issues.includes(old) || issues.includes(now)) this.#renamed.delete(old)
+    }
   }
 
   /** What the window has under an ID that an issue had before goes to the one that it has now:

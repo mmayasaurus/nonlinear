@@ -928,12 +928,13 @@ test('an answer is for the value that the question showed, and for no other', as
 
 /** A screen has the issue open under the ID that it had, and the answer names the one that it
     has now. */
-async function learnsTheNewId(server: Listed, store: Store) {
+async function learnsTheNewId(server: Listed, store: Store): Promise<() => void> {
   server.answers['view'] = () => ({ id: 'OTH-1', title: 'In another team now' })
-  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  const close = store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
   let has = false
   store.subscribe(() => (has ||= store.answered({ view: { id: 'TST-1' } }).answer !== undefined))
   await until('the issue to be shown', () => has)
+  return close
 }
 
 test('what is written for an issue that has another ID by now is kept under that ID', async () => {
@@ -951,6 +952,39 @@ test('what is written for an issue that has another ID by now is kept under that
   await until('the draft to be put away', () => !server.drafts.has('draft.OTH-1.comment'))
   expect(store.drafts('TST-1').drafts).toEqual({})
 })
+
+for (const page of ['is still open', 'was closed meanwhile']) {
+  test(`an issue that is back under its old ID has its drafts there again, if its page ${page}`, async () => {
+  const server = one()
+  const store = await open(server)
+  const close = await learnsTheNewId(server, store)
+  if (page === 'was closed meanwhile') close()
+  store.write('TST-1', 'comment', 'Under the new one')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // The move is taken back. The window is told that something happened to the issue, and the
+  // page of the issue names the old ID again. The server has put the draft back under it,
+  // which another window does here in its place.
+  server.answers['view'] = () => ({ id: 'TST-1', title: 'Back again' })
+  server.change('TST-1', { title: 'Back again' })
+  await until('the window to hear of it', () => store.row('TST-1')?.title === 'Back again')
+  const other = await open(server)
+  other.putAway('OTH-1', 'comment', 'Under the new one')
+  other.write('TST-1', 'comment', 'Back under the old one')
+  await until('the draft to be back', () => server.drafts.has('draft.TST-1.comment') && !server.drafts.has('draft.OTH-1.comment'))
+  await until('the window to read it under the old ID', () => store.drafts('TST-1').drafts['comment']?.text === 'Back under the old one')
+  // And it stays there: this window doesn't take it along to the other ID once more.
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+  // It stays there, and what is written now goes there too.
+  store.write('TST-1', 'comment', 'Back under the old one, and more')
+  await until('the draft to be saved', () => (server.drafts.get('draft.TST-1.comment')?.value as { text?: string } | undefined)?.text === 'Back under the old one, and more')
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+  // Whoever still has the page of the issue open under the ID of the meantime means the same.
+  store.watch({ view: { id: 'OTH-1' } }, { issues: ['OTH-1'] })
+  await until('that page to say what it is called', () => store.drafts('OTH-1').drafts['comment'] !== undefined)
+  expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Back under the old one, and more')
+  })
+}
 
 test('the window that moves an issue knows its new ID from the answer', async () => {
   const server = one()

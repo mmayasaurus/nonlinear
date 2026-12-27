@@ -403,6 +403,57 @@ test('a choice that can’t be read any more is said once, and the window is the
   await expect(said).toHaveCount(0)
 })
 
+test('a question that had to wait doesn’t come up over somebody who has begun to type meanwhile', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description } = await issue(nonlinear)
+  await nonlinear.call({ edit: change('description', description, 'By somebody else.') })
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
+  await page.route('**/v1/call', async (route) => {
+    if (JSON.stringify(route.request().postDataJSON()).includes('"history"')) await held
+    await route.fallback()
+  })
+  // Nobody is typing when it is refused, so the question is on its way. It can't say yet who it was.
+  await edit(page, change('description', description, 'By me.'))
+  await expect(bar(page)).toContainText('1 change isn’t saved')
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.pressSequentially('Half a ')
+  letGo()
+  await page.keyboard.type('sentence')
+  await expect(field).toHaveValue('Half a sentence')
+  // Long enough for the two answers to be there: the question could come now, and doesn't.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.answered({ window: { history: { issue: 'TST-3', before: null, limit: 50 } } }).answer !== undefined)).toBe(true)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(bar(page)).toContainText('1 change isn’t saved')
+  // It is one press away.
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'You changed the description in another window' })).toBeVisible()
+})
+
+test('a question shows what is there now also where that is nothing, and for what a row doesn’t have', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { estimate } = await issue(nonlinear)
+  expect(estimate).toBeNull()
+  await nonlinear.call({ edit: change('estimate', null, 3) })
+  await edit(page, change('estimate', null, 5))
+  const both = page.getByRole('alertdialog', { name: 'You changed the estimate in another window' })
+  await expect(both.getByRole('button', { name: /^Keep 3/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await nonlinear.call({ edit: change('estimate', 3, 8) })
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(both.getByRole('button', { name: /^Keep 8/ })).toBeVisible()
+  await expect(both.getByRole('button', { name: /^Keep 3/ })).toHaveCount(0)
+  // Somebody takes it away while the question is open.
+  await nonlinear.call({ edit: change('estimate', 8, null) })
+  await expect(both.getByRole('button', { name: /^Keep 8/ })).toHaveCount(0)
+  await expect(both).toContainText('It was changed again while you were looking.')
+  await both.getByRole('button').last().click()
+  await expect.poll(async () => (await issue(nonlinear)).estimate).toBe(5)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

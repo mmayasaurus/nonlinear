@@ -43,6 +43,8 @@ export function NotSaved() {
   const left = useUnshown()
   /** The list, or the two values of one change by its key. */
   const [open, setOpen] = useState<'list' | number>()
+  /** The question came up without anybody asking for it. */
+  const [byItself, setByItself] = useState(false)
   const deciding = left.filter(({ needsYou }) => needsYou)
   const waiting = left.filter(({ needsYou, state }) => !needsYou && state === 'only_here')
   const clashing = left.filter(isClashing).find(({ key }) => key === open)
@@ -64,7 +66,10 @@ export function NotSaved() {
       const [first, ...others] = all.filter(({ needsYou }) => needsYou)
       if (!isClashing(first) || asked.has(first.key)) return
       asked.add(first.key)
-      if (others.length === 0 && !isBusy()) setOpen(first.key)
+      if (others.length === 0 && !isBusy()) {
+        setByItself(true)
+        setOpen(first.key)
+      }
     }
     onChange()
     return store.subscribe(onChange)
@@ -106,6 +111,7 @@ export function NotSaved() {
       count={deciding.length}
       waiting={waiting.length}
       onLook={() => {
+        setByItself(false)
         setOpen(deciding.length === 1 && waiting.length === 0 && isClashing(first) ? first.key : 'list')
       }}
     />
@@ -131,21 +137,22 @@ export function NotSaved() {
           ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
           ...(isClashing(one) && {
             onBoth: () => {
+              setByItself(false)
               setOpen(one.key)
             },
           }),
         }))}
       />
-      {clashing && <Clash key={clashing.key} one={clashing} onClose={close} until={bar} />}
+      {clashing && <Clash key={clashing.key} one={clashing} onClose={close} until={bar} byItself={byItself} />}
     </>
   )
 }
 
-/** `until`: what stands there until the question can be asked. */
-function Clash({ one, onClose, until }: { one: Clashing; onClose: () => void; until: React.ReactNode }) {
+/** `until`: what stands there until the question can be asked. `byItself`: nobody asked for it. */
+function Clash({ one, onClose, until, byItself }: { one: Clashing; onClose: () => void; until: React.ReactNode; byItself: boolean }) {
   const what = changesOf(one.op).find(({ change }) => change.field === one.both.field)?.what
   return what && 'issue' in what ? (
-    <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} />
+    <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} byItself={byItself} />
   ) : (
     <BothOf one={one} now={one.both.now} sub={`${one.both.about}.`} onClose={onClose} />
   )
@@ -160,7 +167,7 @@ interface Moment {
 /** What a field of an issue is now, in the form in which an edit names it. Nothing if neither
     the issue's page nor its row has it. */
 function valueOf(field: Field, view: IssueView, ofRow: JsonValue | undefined): JsonValue | undefined {
-  if (field === 'title' || field === 'description') return view[field]
+  if (field === 'title' || field === 'description' || field === 'estimate') return view[field]
   if (field === 'done_means') return view.done_means.map(({ id, text }) => ({ id, text }))
   if (field === 'touches') return view.touches
   return ofRow
@@ -170,7 +177,7 @@ function valueOf(field: Field, view: IssueView, ofRow: JsonValue | undefined): J
     refusal is from an earlier moment: somebody may have changed the field again since, and the
     question may be looked at much later. So nothing of the refusal is shown but the owner's own
     value. If the issue can't be loaded, the refusal is all there is. */
-function ClashOnIssue({ one, id, onClose, until }: { one: Clashing; id: string; onClose: () => void; until: React.ReactNode }) {
+function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id: string; onClose: () => void; until: React.ReactNode; byItself: boolean }) {
   const store = useStore()
   const { field } = one.both
   const row = useRow(id)
@@ -188,9 +195,19 @@ function ClashOnIssue({ one, id, onClose, until }: { one: Clashing; id: string; 
   useEffect(() => {
     if (hasBoth && view.at !== lines.at) store.lookAgain([id])
   }, [store, id, hasBoth, view.at, lines.at])
-  if (isOneMoment && view.answer && lines.answer) {
-    const now = valueOf(field, view.answer, row && store.valueNow({ issue: id }, field)) ?? one.both.now
-    const last = lines.answer.find(({ what }) => what === `issue.${field}`)
+  // Whoever is typing by now isn't interrupted by a question that comes late by itself. The
+  // bar stays, and from there it is one press.
+  const isLate = byItself && !shown && isOneMoment && isBusy()
+  useEffect(() => {
+    if (isLate) onClose()
+  }, [isLate, onClose])
+  if (isOneMoment && !isLate && view.answer && lines.answer) {
+    // `null` is a value too: no estimate, no area.
+    const loaded = valueOf(field, view.answer, row && store.valueNow({ issue: id }, field))
+    // Of a field that nothing here loads, all there is to show is the refusal's value. That is
+    // of an earlier moment, so no name and no time of today stand beside it.
+    const now = loaded === undefined ? one.both.now : loaded
+    const last = loaded === undefined ? undefined : lines.answer.find(({ what }) => what === `issue.${field}`)
     if (!shown || !same(shown.now.now, now) || shown.now.last?.event !== last?.event) {
       setShown({ first: shown?.first ?? { now, last }, now: { now, last } })
     }
