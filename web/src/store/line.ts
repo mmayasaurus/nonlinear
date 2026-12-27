@@ -282,10 +282,12 @@ export class Line {
     delete one.held
     const pref = prefOf(one.op)
     if (pref && isDraftKey(pref.key)) this.#around.draftKept(pref.key, pref.value)
+    // Before anything is asked for anew: the draft of a field is kept under the ID that its
+    // issue has now, and the window asks that anew with everything else.
+    for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
     for (const { kept } of one.tell.splice(0)) kept(answer)
-    for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     this.#around.draw()
     this.send()
   }

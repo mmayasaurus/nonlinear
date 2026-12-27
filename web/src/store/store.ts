@@ -176,6 +176,8 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
+  /** IDs that an issue had, of which the window still has to hear what the issue is called now. */
+  readonly #unnamed = new Set<string>()
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
   #showsWhatIsGone = false
   #lastHeard = Date.now()
@@ -515,6 +517,7 @@ export class Store {
       this.#isSure = true
       this.#set({ is: 'here' })
       this.#line.send()
+      for (const old of [...this.#unnamed]) this.#askWhatItIsCalled(old)
     }
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
@@ -591,6 +594,7 @@ export class Store {
       this.#showsWhatIsGone = true
       // The same ID can be another issue there.
       this.#renamed.clear()
+      this.#unnamed.clear()
     }
     this.#life = life
     this.#at = at
@@ -937,7 +941,8 @@ export class Store {
       somebody has gone on writing, they write on top of what was saved from now on. */
   readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
     if (typeof to !== 'string') return
-    const key = `${DRAFT}${draftAbout(what)}.${field}`
+    // Under the ID that the issue has now: that is where `write` keeps it.
+    const key = `${DRAFT}${this.#calledNow(draftAbout(what))}.${field}`
     const draft = this.#draftNow(key)
     if (draft?.text === to) this.#putAway(key)
     // Not one that is held back, such as for other data: to change it would send it.
@@ -985,11 +990,30 @@ export class Store {
   /** Something happened to these issues, and it may be that one of them has another ID again:
       a move can be taken back. What the window knew of their IDs counts no more, until the
       page of an issue says it anew. Else it would go on taking drafts along to an ID that
-      the issue no longer has. */
+      the issue no longer has. So the window asks at once: a screen that still has the old ID
+      goes by that one only, and no word of the stream would bring its page anew. */
   #mayBeCalledAnew(issues: readonly string[]) {
     for (const [old, now] of [...this.#renamed]) {
-      if (issues.includes(old) || issues.includes(now)) this.#renamed.delete(old)
+      if (!issues.includes(old) && !issues.includes(now)) continue
+      this.#renamed.delete(old)
+      this.#askWhatItIsCalled(old)
     }
+  }
+
+  /** Asks for the page of an issue by an ID that it had, to hear which one it has now. If
+      Nonlinear doesn't answer, that is asked again when it is back. */
+  #askWhatItIsCalled(old: string) {
+    this.#unnamed.add(old)
+    this.#look({ view: { id: old } }).then(
+      () => {
+        this.#unnamed.delete(old)
+        this.#draw()
+      },
+      (why: unknown) => {
+        // There is no such issue any more. Nothing is left to ask.
+        if (why instanceof Refused && why.status !== 503) this.#unnamed.delete(old)
+      },
+    )
   }
 
   /** What the window has under an ID that an issue had before goes to the one that it has now:

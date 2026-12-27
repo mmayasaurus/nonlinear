@@ -1054,6 +1054,55 @@ for (const page of ['is still open', 'was closed meanwhile']) {
   })
 }
 
+test('a screen that still has the old ID keeps its drafts when something happens to the issue', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  store.write('TST-1', 'comment', 'Half a comment')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // An agent comments on it, under the ID that it has now. The screen goes by the old one.
+  server.change('OTH-1', { comments: 1 })
+  await until('the window to hear of it', () => store.row('OTH-1')?.comments === 1)
+  await until('the draft to be in the screen', () => store.drafts('TST-1').drafts['comment']?.text === 'Half a comment')
+  // And what is written on goes to the same draft.
+  store.write('TST-1', 'comment', 'Half a comment, and more')
+  await until('the longer draft', () => draftOn(server, 'draft.OTH-1.comment') === 'Half a comment, and more')
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+
+  // If Nonlinear doesn't answer when the window asks what the issue is called now, it asks
+  // again when it is back.
+  server.byHand.add('view')
+  server.change('OTH-1', { comments: 2 })
+  await until('the window to ask', () => server.held.some(({ name }) => name === 'view'))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.drafts('TST-1').drafts['comment']).toBeUndefined()
+  server.byHand.clear()
+  server.comeBack()
+  await until('the draft to be in the screen again', () => store.drafts('TST-1').drafts['comment']?.text === 'Half a comment, and more')
+})
+
+test('a field that is saved from a screen with the old ID lets go of its draft', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  server.answers['view'] = () => ({ id: 'OTH-1', title: server.rows.get('TST-1')?.title ?? '', comments: [] })
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  // The page of the issue still says TST-1, and the owner changes the title there.
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.title'))
+  await store.saveField({ issue: 'TST-1' }, 'title', 'typed')
+  await until('all to be saved', () => !store.hasUnsaved())
+  // The server has the title, so the draft has done its work: the field isn't "written" for
+  // good, and leaving it once more sends nothing.
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+  expect(server.drafts.has('draft.OTH-1.title')).toBe(false)
+  const edits = server.names().filter((name) => name === 'edit').length
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeUndefined()
+  expect(store.saveField({ issue: 'TST-1' }, 'title', 'shown')).toBeUndefined()
+  expect(server.names().filter((name) => name === 'edit')).toHaveLength(edits)
+})
+
 test('the window that moves an issue knows its new ID from the answer', async () => {
   const server = one()
   const store = await open(server)
