@@ -589,7 +589,8 @@ impl Show {
         let by = if is_title { "owner" } else { &hit.by };
         let mut lines = self.said(&label, &hit.title, hit.outside, by);
         if !hit.snippet.trim().is_empty() && hit.snippet != hit.title {
-            let by = if is_title { &hit.by } else { "owner" };
+            let another = hit.authors.iter().find_map(|by| self.another(by));
+            let by = another.filter(|_| is_title).unwrap_or("owner");
             let found = self.said("Found in", &hit.snippet, hit.outside, by);
             lines = format!("{lines}\n{found}");
         }

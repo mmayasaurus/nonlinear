@@ -398,8 +398,11 @@ pub struct Hit {
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
+    /// Who filed the issue, or wrote the comment or the fact.
     pub by: String,
+    /// Everybody who wrote some of what `snippet` shows. In an issue that needn't be who
+    /// filed it.
+    pub authors: Vec<String>,
     /// A decision that an agent passed on, which the owner hasn't confirmed.
     pub reported: bool,
 }

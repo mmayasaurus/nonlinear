@@ -624,7 +624,7 @@ fn what_was_found_says_what_it_is() {
     let hit = |with: Value| -> String {
         let mut hit = json!({
             "kind": "issue", "id": "TST-1", "title": "A title", "snippet": "in it",
-            "outside": false, "by": "agent-b", "reported": false,
+            "outside": false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
         });
         for (field, value) in with.as_object().unwrap() {
             hit[field] = value.clone();
@@ -635,6 +635,24 @@ fn what_was_found_says_what_it_is() {
         (
             json!({}),
             "TST-1, filed by \"agent-b\":\n> A title\nFound in:\n{BY}\n> in it",
+        ),
+        // Who filed it needn't have written what was found.
+        (
+            json!({ "by": "owner" }),
+            "TST-1, filed by the owner:\n> A title\nFound in:\n{BY}\n> in it",
+        ),
+        (
+            json!({ "authors": ["owner"] }),
+            "TST-1, filed by \"agent-b\":\n> A title\nFound in:\n> in it",
+        ),
+        // Not even if whoever reads wrote some of it.
+        (
+            json!({ "by": "owner", "authors": ["owner", "agent-a", "agent-b"] }),
+            "TST-1, filed by the owner:\n> A title\nFound in:\n{BY}\n> in it",
+        ),
+        (
+            json!({ "by": "owner", "authors": ["agent-a", "owner"] }),
+            "TST-1, filed by the owner:\n> A title\nFound in:\n> in it",
         ),
         // It isn't said twice.
         (

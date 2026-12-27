@@ -482,7 +482,7 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
 
 /// Who changed the description to what it is now, if anybody has. Whoever takes a change back
 /// only brings an older text back, so then it is whoever had written that.
-fn who_described(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+pub(crate) fn who_described(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT actor, undoes FROM events
          WHERE issue_id = ?1 AND kind = 'issue.description' AND id < ?2
@@ -514,6 +514,27 @@ const WHO_WROTE_A_LINE: &str = "
                      UNION ALL SELECT value FROM json_each(events.after, '$.fields.done_means'))
                  WHERE value ->> 'id' = done_means.id AND value ->> 'text' = done_means.text)
      ORDER BY events.id LIMIT 1)";
+
+/// What an issue is found by apart from its title, one text after the other as search has
+/// them, each with whoever wrote it as it is now.
+pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Vec<(String, String)>, CoreError> {
+    let (description, filed_by): (String, String) = conn.query_row(
+        "SELECT description, created_by FROM issues WHERE id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let described_by = who_described(conn, issue)?.unwrap_or_else(|| filed_by.clone());
+    let mut writings = vec![(description, described_by)];
+    let mut statement = conn.prepare(&format!(
+        "SELECT text, ifnull({WHO_WROTE_A_LINE}, ?2)
+         FROM done_means WHERE issue_id = ?1 ORDER BY position, id"
+    ))?;
+    let mut rows = statement.query(params![issue, filed_by])?;
+    while let Some(row) = rows.next()? {
+        writings.push((row.get(0)?, row.get(1)?));
+    }
+    Ok(writings)
+}
 
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(&format!(

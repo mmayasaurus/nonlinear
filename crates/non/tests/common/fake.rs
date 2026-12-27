@@ -127,11 +127,13 @@ pub fn write_server_file(home: &Path, file: &ServerFile) {
 /// What the server that wrote this file says to a health check.
 pub fn health(file: &ServerFile, seen: &Seen) -> Answer {
     let challenge = seen.header(CHALLENGE_HEADER).unwrap_or_default();
+    let proof = file.proof(challenge);
     let health = Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: Some(file.pid),
-        proof: file.proof(challenge),
+        // Only whoever can check the proof is told.
+        pid: proof.is_some().then_some(file.pid),
+        proof,
     };
     Answer::Json(200, serde_json::to_value(health).unwrap())
 }

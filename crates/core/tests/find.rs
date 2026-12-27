@@ -1691,6 +1691,77 @@ fn a_hit_says_who_wrote_it_and_whether_the_owner_confirmed_it() {
     assert_eq!(search(&b, &id)[0].by, owner.0);
 }
 
+/// Who filed an issue isn't always who wrote the words in it that were found.
+#[test]
+fn a_hit_names_whoever_wrote_the_words_that_it_shows() {
+    let b = Bench::new();
+    let (a, _) = crew(&b);
+    let shown = |words: &str| -> (String, Vec<String>) {
+        let hit = search(&b, words).remove(0);
+        (hit.by, hit.authors)
+    };
+    let is = |by: &str, authors: &[&str]| -> (String, Vec<String>) {
+        (by.into(), authors.iter().map(|a| (*a).to_owned()).collect())
+    };
+    // So far from the texts beside it that nothing of them is shown.
+    let far = |word: &str| format!("{0} {word} {0}", filler("cloud", 40));
+
+    // The owner filed it, and an agent wrote the description.
+    let mut new = new_issue("Build the menu");
+    new.description = far("walrus");
+    new.done_means = vec![far("heron"), far("otter")];
+    let id = file(&b, new);
+    assert_eq!(shown("walrus"), is("owner", &["owner"]));
+    let theirs = far("puffin");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    set(
+        &b,
+        &a.ctx(),
+        &id,
+        Field::Description,
+        json!(far("walrus")),
+        json!(theirs),
+    );
+    assert_eq!(shown("puffin"), is("owner", &["agent-a"]));
+    assert_eq!(shown("heron"), is("owner", &["owner"]));
+    // Its ID finds it with the start of the description.
+    assert_eq!(shown(&id), is("owner", &["agent-a"]));
+
+    // An agent filed it, and the owner mends one line.
+    let mut new = new_issue("Sweep the floor");
+    new.done_means = vec![far("lizard"), far("newt")];
+    let id = b.store.create_issue(&a.ctx(), new, true).unwrap();
+    assert_eq!(shown("newt"), is("agent-a", &["agent-a"]));
+    let lines = view(&b, &id).done_means;
+    let from: Value = lines
+        .iter()
+        .map(|line| json!({ "id": line.id, "text": line.text }))
+        .collect();
+    let to = json!([{ "id": lines[0].id }, { "id": lines[1].id, "text": far("toad") }]);
+    set(&b, &owner_ctx(), &id, Field::DoneMeans, from, to);
+    assert_eq!(shown("toad"), is("agent-a", &["owner"]));
+    assert_eq!(shown("lizard"), is("agent-a", &["agent-a"]));
+
+    // And one with the owner's description above the agent's line.
+    let mut new = new_issue("Paint the door");
+    new.description = "A badger.".into();
+    new.done_means = vec!["A weasel.".into()];
+    let id = b.store.create_issue(&a.ctx(), new, true).unwrap();
+    assert_eq!(shown("door"), is("agent-a", &["agent-a"]));
+    let (from, to) = (json!("A badger."), json!("A \u{200b}marmot\n\nof mine."));
+    set(&b, &owner_ctx(), &id, Field::Description, from, to);
+    // So short that it shows the line below it, too.
+    assert_eq!(shown("marmot"), is("agent-a", &["owner", "agent-a"]));
+    assert_eq!(shown("weasel"), is("agent-a", &["owner", "agent-a"]));
+    assert_eq!(shown(&id), is("agent-a", &["owner"]));
+
+    // Of a comment and a fact there is only one.
+    b.store.comment(&a.ctx(), &id, "stoat").unwrap();
+    assert_eq!(shown("stoat"), is("agent-a", &["agent-a"]));
+    learn(&b, "decision", "A gecko.", None, None);
+    assert_eq!(shown("gecko"), is("owner", &["owner"]));
+}
+
 #[test]
 fn a_batch_of_similar_work_can_be_filed() {
     let b = Bench::new();
