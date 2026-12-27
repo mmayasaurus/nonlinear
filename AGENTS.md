@@ -163,8 +163,8 @@ and in a browser neither is. Then take `en-US`, and otherwise `en-` with the reg
 letters or three digits are all that ever comes. A build for tries notes down what the page took,
 as `window.keptKey` and `window.keptRegion`, because by then nobody else can get at it.
 
-When one of the app's windows closes, nothing of its page runs any more, not even `pagehide`. So
-nothing may wait for that to be saved.
+Nothing that a page saves in `pagehide` gets to the server when the app closes a second window.
+That was tried. So nothing may wait for `pagehide` to be saved in the app.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another

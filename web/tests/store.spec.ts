@@ -1,4 +1,4 @@
-import type { Route } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { expect, test, type Asks } from './nonlinear.ts'
 
 const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
@@ -203,31 +203,42 @@ test('the region of the Mac decides how days and numbers are written', async ({ 
   await expect(page.getByText('en-AT', { exact: true })).toBeVisible()
 })
 
-test('a draft is saved at once when somebody turns away from it', async ({ nonlinear, openWindow }) => {
+/** What somebody does before they close a window: the app's web view says nothing when it closes. */
+const turnsAway: Record<string, (page: Page) => Promise<unknown>> = {
+  'with the first key of ⌘W and ⌘Q': (page) => page.keyboard.down('Meta'),
+  'to another field': (page) => page.keyboard.press('Tab'),
+  // A test has no other window and no title bar to go to, so these two only get the event.
+  'to another window': (page) => page.evaluate(() => window.dispatchEvent(new FocusEvent('blur'))),
+  'to the red button': (page) => page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))),
+}
+for (const [how, turn] of Object.entries(turnsAway)) {
+  test(`a draft is saved at once when somebody turns away from it: ${how}`, async ({ nonlinear, openWindow }) => {
+    await twoIssues(nonlinear.call)
+    const page = await openWindow({ shows: 'dev', mayComplain: true })
+    await page.clock.install()
+    await page.reload()
+    await expect(page.getByText('here', { exact: true })).toBeVisible()
+    // From here on the half second after the last letter never passes.
+    await page.clock.pauseAt(Date.now() + 5_000)
+    await page.getByRole('textbox', { name: 'A comment' }).focus()
+    await page.keyboard.type('Half a sentence')
+    await expect(page.getByLabel('The draft')).toHaveText('saving')
+    expect(await nonlinear.call({ window: 'drafts' })).toEqual([])
+    await turn(page)
+    await expect.poll(() => nonlinear.call({ window: 'drafts' })).toMatchObject([{ value: { text: 'Half a sentence' } }])
+  })
+}
+
+test('a long text that is on its way when the page is left gets there too', async ({ nonlinear, openWindow }) => {
   await twoIssues(nonlinear.call)
   const page = await openWindow({ shows: 'dev', mayComplain: true })
-  await page.clock.install()
-  await page.reload()
   await expect(page.getByText('here', { exact: true })).toBeVisible()
-  // From here on the half second after the last letter never passes.
-  await page.clock.pauseAt(Date.now() + 5_000)
-  const field = page.getByRole('textbox', { name: 'A comment' })
-  const saved = async () => (await nonlinear.call({ window: 'drafts' })).map(({ value }) => (value as { text: string }).text)
-  await field.focus()
-  // The first key of ⌘W and ⌘Q.
-  await page.keyboard.type('One')
-  await page.keyboard.down('Meta')
-  await expect.poll(saved).toEqual(['One'])
-  await page.keyboard.up('Meta')
-  // To another field.
-  await page.keyboard.type(' two')
-  await page.keyboard.press('Tab')
-  await expect.poll(saved).toEqual(['One two'])
-  // On the way to the red button the pointer leaves the page. A test has no window to leave.
-  await field.focus()
-  await page.keyboard.press('End')
-  await page.keyboard.type(' three')
-  expect(await saved()).toEqual(['One two'])
-  await page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')))
-  await expect.poll(saved).toEqual(['One two three'])
+  // Sent twice it is more than the 64 KB that may outlive a page, all together.
+  const long = 'Some words that somebody wrote. '.repeat(1_300)
+  await page.evaluate((text) => {
+    const { store } = window as unknown as { store: import('../src/store/store.ts').Store }
+    store.edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: '', to: text }] }]).catch(() => undefined)
+    location.assign('/elsewhere')
+  }, long)
+  await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-1' } })).description.length, { timeout: 5_000 }).toBe(long.length)
 })

@@ -882,13 +882,38 @@ test('what somebody wrote and then let the other one win is kept as a draft, whe
 
 test('when the window goes, all that has no answer is sent once more, and nothing waits', async () => {
   const server = one()
-  server.byHand.add('set_pref')
+  server.byHand.add('set_pref').add('edit')
   const store = await open(server)
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
   store.write('TST-1', 'comment', { from: '', text: 'Half a' })
-  await until('the first half to be on its way', () => server.held.length === 1)
+  await until('both to be on their way', () => server.held.length === 2)
   store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  store.write('TST-2', 'comment', { from: '', text: 'Another one' })
   store.close()
-  expect(server.held.map(({ call }) => JSON.stringify(call.op).includes('Half a sentence'))).toEqual([false, false, true])
+  const [first, , ...last] = server.held.map(({ call }) => call)
+  expect(last.map(({ op }) => JSON.stringify(op))).toEqual([
+    expect.stringContaining('Mine'),
+    // Not what was there before: it could get there later than this, and would win.
+    expect.stringContaining('Half a sentence'),
+    expect.stringContaining('Another one'),
+  ])
   // The same request, so it isn't done twice.
-  expect(server.held[1]?.call.request_id).toBe(server.held[0]?.call.request_id)
+  expect(last[0]?.request_id).toBe(first?.request_id)
+})
+
+test('when the window goes, it is no reason to wait that the connection has just ended', async () => {
+  const saved = async (server: Listed, how: { later: number }) => {
+    const store = await open(server)
+    server.goAway()
+    await until('the window to notice', () => store.standing().is === 'away')
+    store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+    vi.setSystemTime(Date.now() + how.later)
+    server.isGone = false
+    const before = server.names().length
+    store.close()
+    return server.names().slice(before)
+  }
+  expect(await saved(one(), { later: 0 })).toEqual(['set_pref'])
+  // After a longer time it may be another server, with other data.
+  expect(await saved(one(), { later: 60_000 })).toEqual([])
 })

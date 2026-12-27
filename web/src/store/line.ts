@@ -69,6 +69,8 @@ export interface Around {
   /** Whether the server is there, and is known to have the same data as before. */
   canSend: () => boolean
   isHere: () => boolean
+  /** The same as `canSend`, or it was so until a moment ago. */
+  wasJustSure: () => boolean
   /** Why nothing can ever be sent from this window again. */
   forGood: () => string | undefined
   /** Asks for whatever a call changed. Gives the number of the load that will bring it, or 0
@@ -152,12 +154,14 @@ export class Line {
 
   /** The window goes. WebKit cancels whatever is on its way, and lets only those through that are
       sent now. So all that has no answer goes once more, as the same request: the server does
-      none of them twice. Nothing waits for another any more, nor for the stream, which has ended
-      by now. No other data can have come in this moment, because each start of the app has a key
-      of its own. */
+      none of them twice. Nothing waits for another any more, nor for the stream: WebKit ends that
+      first, and says only then that the page goes. Of a draft only the last text goes, because an
+      older one could get there after it. */
   sendLast() {
-    if (!this.#around.isHere()) return
-    for (const { op, id } of this.#all.filter(isOnItsWay)) {
+    if (!this.#around.wasJustSure()) return
+    const all = this.#all.filter(isOnItsWay)
+    const isLast = (one: Waiting, i: number) => !prefOf(one.op) || !all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
+    for (const { op, id } of all.filter(isLast)) {
       this.#around.send(op, id).catch(() => {
         // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
       })

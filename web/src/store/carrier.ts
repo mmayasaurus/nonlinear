@@ -86,8 +86,8 @@ const OUTLIVES = 64 * 1024
 /** The carrier of the window: the server that the page came from. */
 export function toTheServer(key: string, here = ''): Carrier {
   const authorization = `Bearer ${key}`
-  /** How many bytes of those are on their way. */
-  let outliving = 0
+  /** Those that are on their way, each with its size. */
+  const outliving = new Map<string, { size: number }>()
 
   /** Whatever breaks on the way is `Lost`, whichever words the browser has for it. */
   const send = async (path: string, more: RequestInit): Promise<Response> => {
@@ -113,15 +113,18 @@ export function toTheServer(key: string, here = ''): Carrier {
   return {
     async call(call, until) {
       const body = new TextEncoder().encode(JSON.stringify(call))
-      // A change gets there even if the window goes at this moment.
-      const keepalive = kindOf(call.op) === 'changes' && outliving + body.length <= OUTLIVES
-      if (keepalive) outliving += body.length
+      // A change gets there even if the window goes at this moment. If it is sent once more, the
+      // one before has come to nothing, so it takes no room any more.
+      const others = [...outliving].reduce((all, [id, { size }]) => (id === call.request_id ? all : all + size), 0)
+      const keepalive = kindOf(call.op) === 'changes' && others + body.length <= OUTLIVES
+      const mine = { size: body.length }
+      if (keepalive) outliving.set(call.request_id, mine)
       try {
         const headers = { 'Content-Type': 'application/json' }
         const response = await fine(await send('/v1/call', { method: 'POST', headers, body, signal: until, keepalive }))
         return readable(await whole(() => response.text())) as Reply
       } finally {
-        if (keepalive) outliving -= body.length
+        if (outliving.get(call.request_id) === mine) outliving.delete(call.request_id)
       }
     },
 

@@ -121,6 +121,9 @@ const LINGERS = 14 * 24 * 60 * 60_000
 const AT_ONCE = 1_000
 /** How often what changes without an event is looked at, such as when an agent was last heard. */
 const REFRESH = 60_000
+/** A page that is left has no stream any more when it hears of that. On a slow Mac this takes a
+    while. In so short a time nobody goes back to a backup. */
+const A_MOMENT = 5_000
 /** How many answers are kept that no screen shows any more. */
 const KEPT = 30
 
@@ -135,6 +138,8 @@ export class Store {
   #standing: Standing = { is: 'starting' }
   /** The stream runs, and the server has the same data as before. Only then is anything sent. */
   #isSure = false
+  /** When that was so last. */
+  #sureUntil = -Infinity
   #life: string | undefined
   /** The last event that this window has heard of. */
   #at = 0
@@ -170,6 +175,7 @@ export class Store {
   #unshown: readonly Unsaved[] = []
 
   #closed = false
+  #isGoing = false
   #stream: AbortController | undefined
   #wake: (() => void) | undefined
   readonly #ends: (() => void)[] = []
@@ -182,8 +188,9 @@ export class Store {
     this.#line = new Line(
       {
         send: (op, id) => this.#once(op, id),
-        canSend: () => this.#isSure && !this.#closed,
+        canSend: () => this.#isSure && !this.#closed && !this.#isGoing,
         isHere: () => this.#standing.is === 'here',
+        wasJustSure: () => Math.abs(Date.now() - this.#sureUntil) < A_MOMENT,
         forGood: () => (this.#standing.is === 'over' ? words.over : undefined),
         askFor: this.#askFor,
         isOver: ({ message }) => {
@@ -209,8 +216,9 @@ export class Store {
         if (document.visibilityState === 'hidden') this.saveDrafts()
         else this.#onClock()
       }
-      // The app's web view says nothing when its window closes. But whoever closes it turns away
-      // from what they wrote first: with ⌘, or with the pointer on its way to the red button.
+      // What is saved in `pagehide` doesn't get there when the app closes a second window. But
+      // whoever closes it turns away from what they wrote first: with ⌘, or with the pointer on
+      // its way to the red button.
       const onKey = ({ key }: KeyboardEvent) => {
         if (key === 'Meta') this.saveDrafts()
       }
@@ -234,8 +242,12 @@ export class Store {
 
   /** The window goes: the last letters too have to be on their way now. */
   readonly #goes = () => {
+    if (this.#isSure) this.#sureUntil = Date.now()
+    // Else some would go twice, and all together may only have 64 KB.
+    this.#isGoing = true
     this.saveDrafts()
     this.#line.sendLast()
+    this.#isGoing = false
   }
 
   readonly close = () => {
@@ -296,6 +308,7 @@ export class Store {
           this.#set({ is: 'starting', problem: why.message })
         }
       } finally {
+        if (this.#isSure) this.#sureUntil = Date.now()
         this.#isSure = false
       }
       if (wasHere) {
