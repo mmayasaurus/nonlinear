@@ -1339,6 +1339,25 @@ fn quitting_asks_first_while_agents_work() {
     assert!(app.log().contains("stopping"), "{}", app.log());
 }
 
+/// Whoever works at this Mac meanwhile, or another try, can take the front at any moment. The Mac
+/// tells that to the question, and it lets go of Return. This looks at the driver, not at the app.
+#[test]
+fn return_gets_to_a_question_although_another_program_was_in_front() {
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        let agent = bench.agent("agent-a", "one");
+        let issue = bench.issue("one");
+        bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+    });
+    let app = mac.start();
+    app.page();
+    app.tell(&json!({ "do": "quit" }));
+    app.alert();
+    assert_eq!(app.does("the_front_goes"), true);
+    assert_eq!(app.does("return"), true);
+    until("no question", || app.does("alert").is_null().then_some(()));
+}
+
 /// Its first moments count too: it doesn't know yet who is at work.
 #[test]
 fn quitting_while_it_starts_asks_as_well() {

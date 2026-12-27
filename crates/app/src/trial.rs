@@ -6,7 +6,7 @@
 //! And it runs only with a home of its own, so that no try changes anything of the owner's.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -26,10 +26,11 @@ use objc2_app_kit::{
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSDeviceRGBColorSpace,
     NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel,
     NSRunningApplication, NSStatusBarButton, NSTextField, NSView, NSWindow,
+    NSWindowDidResignKeyNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventSendOptions, NSDictionary, NSError, NSHomeDirectory,
-    NSPoint, NSString,
+    NSNotificationCenter, NSPoint, NSString,
 };
 use objc2_web_kit::WKWebView;
 use serde_json::{Value, json};
@@ -429,17 +430,32 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
         // Return, in the question that is open.
         "return" => on_main(|app| {
             let Some(window) = app.modalWindow() else {
-                return json!(false);
+                return json!("there is no question");
             };
+            if !pretend_in_front(app, &window) {
+                return json!("the question doesn't get the keys");
+            }
             let event = key_event(
                 "Enter",
                 NSEventModifierFlags::empty(),
                 window.windowNumber(),
             );
-            json!(
-                pretend_in_front(app, &window)
-                    && event.is_some_and(|event| window.performKeyEquivalent(&event))
-            )
+            let Some(event) = event else {
+                return json!("there is no such key");
+            };
+            if window.performKeyEquivalent(&event) {
+                json!(true)
+            } else {
+                json!("no button of the question has that key")
+            }
+        }),
+        // As the Mac does it when another program comes to the front.
+        "the_front_goes" => on_main(|app| {
+            let window = app.modalWindow().or_else(|| app.keyWindow());
+            if let Some(window) = &window {
+                window.resignKeyWindow();
+            }
+            json!(window.is_some())
         }),
         "press" => {
             let name = word("button");
@@ -623,6 +639,8 @@ fn key_event(name: &str, flags: NSEventModifierFlags, window: isize) -> Option<R
 thread_local! {
     /// The window that says it is in front.
     static IN_FRONT: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+    /// The Mac has told a window since then that it isn't in front any more.
+    static WAS_TOLD: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// As long as it is on the screen. A question that was answered isn't.
@@ -647,6 +665,19 @@ extern "C-unwind" fn the_one_in_front(_: *mut AnyObject, _: Sel) -> *mut AnyObje
     in_front()
 }
 
+/// Notes from now on when the Mac says to a window that it isn't in front.
+fn hear_what_windows_are_told() {
+    let center = NSNotificationCenter::defaultCenter();
+    let note = RcBlock::new(|_| WAS_TOLD.set(Some(true)));
+    // SAFETY: AppKit says this on the main thread, and without a queue the block runs right there.
+    // Nobody stops listening as long as the app runs.
+    let listener = unsafe {
+        let name = Some(NSWindowDidResignKeyNotification);
+        center.addObserverForName_object_queue_usingBlock(name, None, None, &note)
+    };
+    std::mem::forget(listener);
+}
+
 /// A window that isn't in front gets no keys. Whether the app comes to the front is up to the
 /// Mac: it doesn't while a dialog of the Mac's own is open, for one. And it would take the keys
 /// from whoever works there. So the app only says that it is in front, with this window.
@@ -656,7 +687,13 @@ fn pretend_in_front(app: &NSApplication, window: &NSWindow) -> bool {
     type Asks = extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
     type Gives = extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut AnyObject;
     let object: &AnyObject = window.as_ref();
-    if in_front() == std::ptr::from_ref(object).cast_mut() {
+    // Another program may have come to the front meanwhile. A window that hears that lets go of its
+    // keys, and a question gives Return to its first button only when it hears the contrary.
+    if WAS_TOLD.get().is_none() {
+        hear_what_windows_are_told();
+    }
+    let was_told = WAS_TOLD.replace(Some(false)) == Some(true);
+    if !was_told && in_front() == std::ptr::from_ref(object).cast_mut() {
         return true;
     }
     IN_FRONT.set(Some(window.retain()));
