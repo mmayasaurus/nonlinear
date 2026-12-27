@@ -17,9 +17,8 @@ Then do the work, and say what you find with non comment. When you stop:
 Exit codes: 0 it worked. 1 an error, and the message says what to do.
 2 stand down: it isn't yours to do now. Don't repeat it, pick something else.
 
-Who you are comes from --agent NAME, else from the variable NONLINEAR_AGENT, else
-from FLEET_AGENT, else from a file .fleet-agent in this folder or one above it.
-Without a name you can only read.
+Who you are: --agent NAME, else the variable NONLINEAR_AGENT, else FLEET_AGENT, else
+a file .fleet-agent in this folder or one above it. Without a name you only read.
 
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
@@ -29,6 +28,8 @@ Your shift:
   sign-on      Start your shift here, or go on with it
   sign-off     End it and let go of every issue you have
   whoami       Say who you are, and whether you are on shift
+  run          Start an agent program on your shift, without any paid keys
+  hooks        What makes Claude Code or Codex say that an agent is at work
 Find work:
   next         What you could claim now: answers and checks first, then new work
   list         The open issues

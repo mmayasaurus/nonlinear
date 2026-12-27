@@ -17,7 +17,8 @@ use nonlinear_server::{Desk, Log, StandIn};
 use tempfile::TempDir;
 
 use super::{
-    Place, When, before_beginning_anew, gone, not_for_tests, still_finishing, why, wrongly_started,
+    Place, When, after_a_refusal, after_it_ran, before_beginning_anew, gone, not_for_tests,
+    still_finishing, why, wrongly_started,
 };
 use crate::given::{Data, Given, Wrong};
 use crate::problem::{Problem, WayOut};
@@ -81,12 +82,15 @@ fn copy(from: &Path, to: &Path) {
 }
 
 fn at<'a>(folder: &'a Path, remains: &'a Remains) -> Place<'a> {
+    let is_there = folder.is_dir();
     Place {
         folder,
-        is_there: folder.is_dir(),
+        is_there,
+        where_it_was: folder.parent().filter(|above| !is_there && above.is_dir()),
         remains,
         is_everyday: true,
         now: SystemClock.now(),
+        clock_time: |_| "2:10 PM".into(),
     }
 }
 
@@ -289,10 +293,12 @@ fn the_database_is_gone_and_its_log_isnt() {
             &[
                 "has 1 file and 1 backup, but",
                 "still has some of your newest work",
+                "Only if it is gone for good, move ",
+                "Then try again.",
                 "changed nothing",
                 "put it back and try again",
                 // Only the old one is moved out, and what is in the log with it.
-                "move every file whose name begins with nonlinear.db out",
+                "nonlinear.db-wal out of Nonlinear’s folder, and keep them. Then copy",
             ],
         );
         // Nobody can begin anew from here.
@@ -315,7 +321,12 @@ fn the_log_is_gone_and_had_the_newest_work() {
         assert_eq!(problem.title, "Some of your newest work is missing");
         says(
             &problem,
-            &["Put nonlinear.db-wal back", "move nonlinear.db-shm out"],
+            &[
+                "If nonlinear.db is still the one that you had, put nonlinear.db-wal back",
+                // Beside a backup it would be the log of another database.
+                "If you have put a backup or another nonlinear.db there, leave nonlinear.db-wal out",
+                "Move nonlinear.db-shm out",
+            ],
         );
         holds(&problem);
     }
@@ -376,14 +387,220 @@ fn the_database_is_damaged() {
             &[
                 "put back what was there",
                 "The newest backup is from ",
-                "out of Nonlinear’s folder, and keep them. Then copy nonlinear.db from the newest \
-                 backup",
+                "If you didn’t, or if that file is gone for good, move nonlinear.db",
+                " out of Nonlinear’s folder, and keep ",
+                ". Then copy nonlinear.db from the newest backup",
                 name.file_name().to_str().unwrap(),
             ],
         );
         // It says so only where that is sure.
         assert_eq!(problem.words.contains("changed nothing"), with_a_log);
         holds(&problem);
+    }
+}
+
+/// What is left of the old database would take the new one for its own.
+#[test]
+fn whatever_belongs_to_the_old_database_is_moved_out_by_its_name() {
+    let (_dir, folder) = cut_off();
+    let page = || {
+        let Start::Gone(what) = look(&folder, true, false) else {
+            panic!("it would have begun")
+        };
+        let remains = what_remains(&folder);
+        let problem = gone(&what, &at(&folder, &remains), When::AtTheStart);
+        holds(&problem);
+        problem.all_words()
+    };
+    for name in [DATABASE, LOG] {
+        fs::remove_file(folder.join(name)).unwrap();
+    }
+    let all = page();
+    let first = "If it is gone for good, move nonlinear.db-shm out of Nonlinear’s folder, and keep \
+                 it. Then copy nonlinear.db from the newest backup";
+    assert!(all.contains(first), "{all}");
+    File::create(folder.join(LOG)).unwrap();
+    assert!(page().contains("move nonlinear.db-shm and nonlinear.db-wal out of Nonlinear’s"));
+    File::create(folder.join(DATABASE)).unwrap();
+    assert!(page().contains("move nonlinear.db, nonlinear.db-shm and nonlinear.db-wal out"));
+    // Nobody is sent to look for a file that isn't there.
+    for entry in fs::read_dir(&folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let all = page();
+    assert!(
+        all.contains("gone for good, copy nonlinear.db from"),
+        "{all}"
+    );
+}
+
+/// The database that comes back needs its attached files, and they may be gone from their own place.
+#[test]
+fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
+    let folder = Path::new("/data");
+    let page = |remains: &Remains| {
+        let what = Gone::Database(Missing, remains.clone());
+        let page = gone(&what, &at(folder, remains), When::AtTheStart);
+        holds(&page);
+        page.all_words()
+    };
+    let bench = at_work();
+    let backup = what_remains(bench.dir.path()).newest_backup;
+    let all_there = Remains {
+        backups: 1,
+        newest_backup: backup,
+        files: 3,
+        something_is_called_files: true,
+        is_something: true,
+        ..Remains::default()
+    };
+    assert!(!page(&all_there).contains("“files”"));
+    let gone_too = Remains {
+        files: 0,
+        something_is_called_files: false,
+        only_in_backups: 3,
+        ..all_there.clone()
+    };
+    let copy = "Copy the folder “files” from “backups” into Nonlinear’s folder too";
+    assert!(page(&gone_too).contains(copy), "{}", page(&gone_too));
+    // The Finder would replace the one that is there, with everything in it.
+    let out = "attached files are only in “backups” now. So move “files” out of Nonlinear’s folder \
+               too, keep it";
+    let into = ", and copy the folder “files” from “backups” into its place.";
+    let newer = " (what you attached after that backup is only in there)";
+    for (files, begins, why) in [(2, "Some of your ", newer), (0, " Your ", "")] {
+        let some = Remains {
+            files,
+            only_in_backups: 1,
+            ..all_there.clone()
+        };
+        let all = page(&some);
+        assert!(all.contains(&format!("{begins}{out}{why}{into}")), "{all}");
+    }
+    // The same for whoever goes back to something else.
+    for explained in [true, false] {
+        let copies = Remains {
+            has_a_copy: true,
+            is_explained: explained,
+            ..gone_too.clone()
+        };
+        assert!(page(&copies).contains(copy), "{}", page(&copies));
+    }
+    // But any of those can be newer than every backup, and so can the files that are there. No page
+    // takes those away.
+    let missing =
+        "If an attached file is missing once Nonlinear runs again, “backups” may have it. ";
+    let text = "READ ME.txt says what to do then.";
+    let stay = "Leave the folder “files” where it is all the same: it may have newer ones.";
+    let some = Remains {
+        files: 2,
+        only_in_backups: 1,
+        ..all_there.clone()
+    };
+    assert!(!page(&some).contains(missing));
+    let explained = Remains {
+        has_a_copy: true,
+        is_explained: true,
+        ..some.clone()
+    };
+    let without_a_backup = Remains {
+        newest_backup: None,
+        ..some.clone()
+    };
+    let only_a_copy = Remains {
+        has_a_copy: true,
+        ..without_a_backup.clone()
+    };
+    let from_an_upgrade = Remains {
+        before_upgrade: Some("before-upgrade-1.db".into()),
+        ..without_a_backup.clone()
+    };
+    for (remains, then) in [
+        (&explained, text),
+        (&only_a_copy, stay),
+        (&from_an_upgrade, stay),
+    ] {
+        let damaged = CantUse::Damaged.because(String::new());
+        let beside = CantUse::NoDatabase(Missing).because(String::new());
+        let at = at(folder, remains);
+        let mut all = vec![page(remains)];
+        all.extend([damaged, beside].map(|reason| {
+            let page = why(&reason, &at, When::AtTheStart);
+            holds(&page);
+            page.all_words()
+        }));
+        for all in all {
+            assert!(!all.contains("into its place"), "{all}");
+            let (_, for_good) = all.split_once("gone for good").unwrap();
+            let (_, after) = for_good.split_once("ry again").unwrap();
+            assert!(after.contains(&format!("{missing}{then}")), "{all}");
+        }
+        // Nobody has to look for a file if all are there.
+        let all_there = Remains {
+            only_in_backups: 0,
+            ..remains.clone()
+        };
+        assert!(!page(&all_there).contains("attached file"));
+    }
+
+    // From here nobody can see what is in a second folder.
+    let second = "In it is a folder whose name begins with “nonlinear-backup-”";
+    let without_backups = Remains {
+        backups: 0,
+        newest_backup: None,
+        ..all_there.clone()
+    };
+    let all = page(&without_backups);
+    assert!(all.contains(second), "{all}");
+    // That can only be seen once it runs again. So it comes after "try again".
+    let later = "If an attached file is missing once Nonlinear runs again, quit it, move the \
+                 folder “files” out of its folder, keep it (what you attached after that backup is \
+                 only in there), and copy the one from the second folder into its place.";
+    let second_line = all.lines().find(|line| line.contains(second)).unwrap();
+    let (_, after) = second_line.split_once("Then try again").unwrap();
+    assert!(after.contains(later), "{second_line}");
+    let damaged = CantUse::Damaged.because(String::new());
+    let gone = CantUse::NoDatabase(Missing).because(String::new());
+    for reason in [damaged, gone] {
+        let page = why(&reason, &at(folder, &without_backups), When::AtTheStart);
+        assert!(!page.steps.iter().any(|step| step.contains(later)));
+        let all = page.all_words();
+        assert_eq!(all.matches(later).count(), 1, "{all}");
+        let (_, after) = all.rsplit_once("ry again").unwrap();
+        assert!(after.contains(later), "{all}");
+        holds(&page);
+    }
+    let empty = Remains {
+        files: 0,
+        ..without_backups.clone()
+    };
+    let all = page(&empty);
+    let first = "First move “files” out of Nonlinear’s folder, and keep it. Then copy \
+                 nonlinear.db from the newest backup in there into Nonlinear’s folder, and the \
+                 folder “files” too, if there is one";
+    assert!(all.contains(first), "{all}");
+    // Nobody knows what is in a folder that can't be read, so it isn't called empty.
+    let closed = Remains {
+        cant_look_into_files: true,
+        ..empty.clone()
+    };
+    let all = page(&closed);
+    assert!(!all.contains("your attached files are in it"), "{all}");
+    assert!(all.contains(later), "{all}");
+    let with_a_backup = Remains {
+        newest_backup: all_there.newest_backup.clone(),
+        ..closed
+    };
+    assert!(!page(&with_a_backup).contains("“files”"));
+    // And if the database is damaged, and nothing is there to go back to.
+    let damaged = CantUse::Damaged.because(String::new());
+    let nothing = Remains::default();
+    let all = why(&damaged, &at(folder, &nothing), When::AtTheStart).all_words();
+    for words in [second, "and the folder “files” too, if there is one"] {
+        assert!(all.contains(words), "{words}: {all}");
     }
 }
 
@@ -416,6 +633,23 @@ fn whoever_has_no_database_is_sent_to_what_there_is() {
     let all = page(&only_a_copy);
     assert!(!all.contains("READ ME") && !all.contains("backup"), "{all}");
     assert!(all.contains("newest folder in “before-start”"), "{all}");
+    // A whole database, and older than any backup. So it is named only if there is none.
+    let before_upgrade = Some("before-upgrade-3-2.db".to_owned());
+    let mut also = with_backup.clone();
+    also.before_upgrade = before_upgrade.clone();
+    assert!(!page(&also).contains("before-upgrade"));
+    let only_from_an_upgrade = Remains {
+        before_upgrade,
+        ..Remains::default()
+    };
+    let all = page(&only_from_an_upgrade);
+    for word in [
+        "“before-upgrade-3-2.db”",
+        "before Nonlinear was updated",
+        "nonlinear.db",
+    ] {
+        assert!(all.contains(word), "{word}: {all}");
+    }
     let all = page(&Remains::default());
     assert!(all.contains("Keep every file in its folder"), "{all}");
     assert!(
@@ -456,9 +690,11 @@ fn an_empty_database_is_in_the_place_of_theirs() {
         &problem,
         &[
             "has 1 file and 1 backup, but the database with your issues is empty",
-            "move every file whose name begins with nonlinear.db out of Nonlinear’s folder, and \
-             keep them. Then copy nonlinear.db from the newest backup",
-            "First move everything out of that folder, and keep it",
+            "move nonlinear.db out of Nonlinear’s folder, and keep it. Then copy nonlinear.db from \
+             the newest backup",
+            "First move everything out of that folder, and keep it. Then try again.",
+            // It may be something of another program's, with something in it.
+            "Another nonlinear.db is in its place. Move that out first, and keep it",
         ],
     );
     let nothing_left = Remains::default();
@@ -511,6 +747,34 @@ fn every_other_reason_has_words_of_its_own() {
         When::WhileItRan => "Nonlinear has stopped",
     };
     assert!(titles.iter().all(|(title, when)| *title == expected(*when)));
+    // It has stopped already, so nobody has to quit it first.
+    let moved = CantUse::FolderMoved.because(String::new());
+    let moved = why(&moved, &at(folder, &remains), When::WhileItRan);
+    says(&moved, &["Next time, quit Nonlinear before"]);
+    // The step names the button that leads there, whichever of the two the page has.
+    let (dir, there) = place();
+    fs::create_dir(&there).unwrap();
+    let moved = CantUse::FolderMoved.because(String::new());
+    for (folder, button) in [
+        (
+            &there,
+            "press “Show the folder in the Finder”, and put back",
+        ),
+        (
+            &dir.path().join("away"),
+            "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+             name has to be “away”",
+        ),
+    ] {
+        let page = why(&moved, &at(folder, &remains), When::WhileItRan);
+        assert!(page.steps[1].contains(button), "{:?}", page.steps);
+        assert!(
+            page.steps[0].contains("Look in the Trash"),
+            "{:?}",
+            page.steps
+        );
+        holds(&page);
+    }
     // Whoever is told that everything is saved must not put an old log back.
     let saved = CantUse::LogMoved { all_is_saved: true }.because(String::new());
     let saved = why(&saved, &at(folder, &remains), When::WhileItRan).all_words();
@@ -568,6 +832,9 @@ fn a_folder_without_its_database_says_what_is_left() {
                 "The newest backup is from {}. If you moved the database yourself, put it back \
                  and try again.",
                 from_when(newest.at, place.now)
+                    .rsplit_once(" at ")
+                    .map(|(day, _)| format!("{day} at 2:10 PM"))
+                    .unwrap()
             ),
             "copy nonlinear.db from the newest backup",
             newest.dir.file_name().unwrap().to_str().unwrap(),
@@ -577,7 +844,11 @@ fn a_folder_without_its_database_says_what_is_left() {
     assert!(!problem.offers(WayOut::BeginAnew));
     says(
         &problem,
-        &["First move everything out of that folder, and keep it"],
+        &[
+            "First move everything out of that folder, and keep it. Then try again.",
+            // The Finder would move it, and that backup would be empty.
+            "”. Hold the Option key while you drag",
+        ],
     );
     holds(&problem);
     let many = Remains {
@@ -592,6 +863,12 @@ fn a_folder_without_its_database_says_what_is_left() {
         ..Remains::default()
     };
     let nothing_to_count = gone(&Gone::Database(Missing, none), &place, When::AtTheStart);
+    says(
+        &nothing_to_count,
+        &["Did you ever choose a second folder for backups?"],
+    );
+    // Whoever has backups here is sent to those.
+    assert!(!problem.all_words().contains("second folder"));
     assert!(
         nothing_to_count
             .words
@@ -616,13 +893,50 @@ fn whoever_has_nothing_left_can_begin_anew() {
         assert!(problem.offers(WayOut::BeginAnew) && problem.offers(WayOut::TryAgain));
         says(
             &problem,
-            &["put it back and try again", "Look in the Trash"],
+            &[
+                "put it back and try again",
+                "Look in the Trash",
+                // It is outside of this folder, so nothing here can say whether there is one.
+                "Did you ever choose a second folder for backups? In it is a folder whose name \
+                 begins with “nonlinear-backup-”. Copy nonlinear.db from the newest backup in \
+                 there into Nonlinear’s folder, and the folder “files” too, if there is one",
+                "Then try again. What was done after that isn’t in it.",
+            ],
         );
         holds(&problem);
     }
+    // As a copy leaves it that broke off, or a start that was cut off after somebody started over.
+    File::create(folder.join(DATABASE)).unwrap();
+    let empty = what_remains(&folder);
+    let problem = gone(
+        &Gone::Everything(Empty),
+        &at(&folder, &empty),
+        When::AtTheStart,
+    );
+    says(
+        &problem,
+        &["Another nonlinear.db is in its place. Move that out first, and keep it"],
+    );
+    holds(&problem);
     let away = dir.path().join("away");
     let problem = gone(&Gone::Folder, &at(&away, &remains), When::AtTheStart);
-    assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
+    // The Finder hides the place, so a button leads there, and else the Finder's own menu.
+    let ways = [WayOut::TryAgain, WayOut::ShowPlace, WayOut::Quit];
+    assert_eq!(problem.ways_out, ways);
+    says(
+        &problem,
+        &[
+            "choose File > Put Back",
+            "press “Show where it was in the Finder”",
+            "Its name has to be “away”",
+            "choose Go > Go to Folder, and type this:\n/",
+            "Did you ever choose a second folder for backups? In it is a folder whose name begins \
+             with “nonlinear-backup-”",
+            // There is no folder that anything could be copied into.
+            "make a new folder there with the name “away”. Then copy nonlinear.db from the newest \
+             backup into the folder “away”, and the folder “files” too, if there is one",
+        ],
+    );
     assert!(problem.offers(WayOut::BeginAnew));
     says(
         &problem,
@@ -631,6 +945,22 @@ fn whoever_has_nothing_left_can_begin_anew() {
     holds(&problem);
     let last = problem.small.last().unwrap();
     assert!(format!("{last:?}").contains("BeginAnew"));
+    // The folder above is gone too, so what opens is not the one that it was in.
+    let deeper = dir.path().join("gone/data");
+    let place = Place {
+        where_it_was: Some(dir.path()),
+        ..at(&deeper, &remains)
+    };
+    let problem = gone(&Gone::Folder, &place, When::AtTheStart);
+    says(
+        &problem,
+        &[
+            "Its place in there is “gone/data”: make the folders that are missing first",
+            "make the folders “gone/data” there, one inside of the other. Then copy nonlinear.db \
+             from the newest backup into the folder “data”",
+        ],
+    );
+    holds(&problem);
     // The data may be on that disk, and nothing can begin there anyway.
     for when in [When::AtTheStart, When::WhileItRan] {
         for what in [
@@ -639,7 +969,9 @@ fn whoever_has_nothing_left_can_begin_anew() {
         ] {
             let problem = gone(&what, &at(&away, &remains), when);
             assert!(!problem.offers(WayOut::BeginAnew));
-            assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
+            // Nobody can show what is on a disk that isn't there.
+            let is_a_link = matches!(what, Gone::LeadsNowhere(_));
+            assert_eq!(problem.offers(WayOut::ShowPlace), is_a_link);
             holds(&problem);
         }
     }
@@ -653,12 +985,72 @@ fn whoever_has_nothing_left_can_begin_anew() {
     says(&disk, &["is on the disk “Work”, and that disk isn’t there"]);
 }
 
+/// The core only knows that nothing is there. What is seen after that says more.
+#[test]
+fn a_folder_that_goes_away_during_the_start_is_said_to_be_gone() {
+    let (_dir, folder) = place();
+    let remains = Remains::default();
+    let nothing = CantUse::NothingThere.because("the core’s words".into());
+    let page = |had_one| after_a_refusal(&nothing, &at(&folder, &remains), had_one, false);
+    assert!(
+        page(true)
+            .words
+            .starts_with("The folder with your issues isn’t there any more")
+    );
+    // Whoever never had one hears what the core has to say.
+    let other = CoreError::Internal("Something else.".into());
+    let first = after_a_refusal(&other, &at(&folder, &remains), false, false);
+    assert_eq!(first.words, "Something else.");
+}
+
+#[test]
+fn a_disk_that_is_pulled_out_is_named() {
+    let folder = Path::new("/Volumes/No disk of this name/data");
+    let remains = Remains::default();
+    let moved = CantUse::FolderMoved.because(String::new());
+    let page = after_it_ran(&moved, &at(folder, &remains));
+    says(
+        &page,
+        &["is on the disk “No disk of this name”", "any more"],
+    );
+    // Whatever else it ended for is said, and not the disk.
+    let other = CoreError::Internal("Something else.".into());
+    let page = after_it_ran(&other, &at(folder, &remains));
+    assert_eq!(page.words, "Something else.");
+}
+
+/// The Finder makes a file if somebody asks it for an alias. Nobody has to know that word.
+#[test]
+fn a_file_is_in_the_place_of_the_folder() {
+    let (_dir, folder) = place();
+    fs::write(&folder, "an alias").unwrap();
+    let remains = Remains::default();
+    let problem = gone(&Gone::AFile, &at(&folder, &remains), When::AtTheStart);
+    assert_eq!(problem.title, "Your issues aren’t where they were");
+    says(
+        &problem,
+        &[
+            "There is a file in the place of the folder with your issues",
+            "It is probably an alias",
+            &format!("\n{}\n", folder.display()),
+            "changed nothing",
+            "press “Show where it was in the Finder”",
+            "Move that file out of the folder that opens, and keep it",
+            "Its name has to be “data”",
+        ],
+    );
+    let ways = [WayOut::TryAgain, WayOut::ShowPlace, WayOut::Quit];
+    assert_eq!(problem.ways_out, ways);
+    assert!(!problem.offers(WayOut::BeginAnew));
+    holds(&problem);
+}
+
 /// What the keys do then is in `tests/tries.rs`.
 #[test]
 fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {
     let theirs = before_beginning_anew(true);
     assert_eq!(theirs.first, "Cancel");
-    assert_eq!(theirs.second, Some("Begin with an empty one"));
+    assert_eq!(theirs.second, Some("Start over with an empty one"));
     assert!(theirs.text.contains("no issues and no agents"));
     assert!(theirs.text.contains("look there first"));
     let copy = before_beginning_anew(false);
@@ -672,7 +1064,11 @@ fn the_question_before_beginning_anew_is_answered_with_no_by_itself() {
 #[test]
 fn whoever_started_it_in_the_wrong_way_can_only_quit() {
     let folder = Path::new("/a/Library/Application Support/Nonlinear");
-    let of_tests = [wrongly_started(&Wrong::NoFolder), not_for_tests(folder)];
+    let of_tests = [
+        #[cfg(not(feature = "everyday"))]
+        wrongly_started(&Wrong::NoFolder),
+        not_for_tests(folder),
+    ];
     for problem in &of_tests {
         assert_eq!(problem.title, "This copy of Nonlinear is for tests");
         assert_eq!(problem.ways_out, [WayOut::Quit]);
@@ -686,7 +1082,7 @@ fn whoever_started_it_in_the_wrong_way_can_only_quit() {
         holds(problem);
     }
     says(
-        &of_tests[1],
+        &not_for_tests(folder),
         &["\n/a/Library/Application Support/Nonlinear\n"],
     );
     // Only a Terminal can name a port.

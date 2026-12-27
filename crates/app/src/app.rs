@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CantUse, Clock, CoreError, Remains, SystemClock, what_remains};
+use nonlinear_core::{Clock, CoreError, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
@@ -374,11 +374,7 @@ impl Nonlinear {
             me.ended(number, why);
         });
         let begun = begun.map_err(|why| {
-            self.explain(|at| match start::look(&folder, self.has_had_one(), anew) {
-                // It went away in the moment after the first look.
-                Start::Gone(gone) => reasons::gone(&gone, at, When::AtTheStart),
-                _ => reasons::why(&why, at, When::AtTheStart),
-            })
+            self.explain(|at| reasons::after_a_refusal(&why, at, self.has_had_one(), anew))
         })?;
         self.there_is_one(&folder);
         Ok(begun)
@@ -404,15 +400,7 @@ impl Nonlinear {
 
     /// The server ended by itself.
     fn ended(&self, number: u64, why: CoreError) {
-        let moved = matches!(&why, CoreError::CantUse { why, .. } if *why == CantUse::FolderMoved);
-        let problem = self.explain(|at| {
-            // A disk that was pulled out has a name, and that says more.
-            let gone = start::out_of_reach(at.folder).filter(|_| moved);
-            match gone {
-                Some(gone) => reasons::gone(&gone, at, When::WhileItRan),
-                None => reasons::why(&why, at, When::WhileItRan),
-            }
-        });
+        let problem = self.explain(|at| reasons::after_it_ran(&why, at));
         let problem = self.named(problem);
         if self.life().ended(number, problem) {
             self.nothing_waits_once_it_has_stopped();
@@ -793,6 +781,17 @@ impl Nonlinear {
                     }
                 });
             }
+            // If this can't be done, the page says how to get there by hand.
+            WayOut::ShowPlace => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    let given = me.given.as_ref().ok();
+                    let folder = given.and_then(|given| given.data.folder());
+                    if let Some(place) = folder.as_deref().and_then(start::where_it_was) {
+                        let _ = me.outside.show_inside(&place);
+                    }
+                });
+            }
         }
     }
 
@@ -828,13 +827,19 @@ impl Nonlinear {
         let there = self.folder();
         let given = self.given.as_ref().ok();
         let folder = given.and_then(|given| given.data.folder());
+        let where_it_was = match &there {
+            Some(_) => None,
+            None => folder.as_deref().and_then(start::where_it_was),
+        };
         let remains = there.as_deref().map_or(Remains::default(), what_remains);
         words(&Place {
             folder: &folder.unwrap_or_default(),
             is_there: there.is_some(),
+            where_it_was: where_it_was.as_deref(),
             remains: &remains,
             is_everyday: self.is_everyday(),
             now: SystemClock.now(),
+            clock_time: mac::clock_time,
         })
     }
 

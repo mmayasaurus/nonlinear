@@ -55,6 +55,7 @@ mod remains;
 mod replies;
 mod restore;
 mod rows;
+mod runs;
 mod search;
 mod sizes;
 mod snippets;
@@ -85,14 +86,15 @@ pub use moved::Moved;
 pub use nonlinear_wire::{
     AskView, Attached, AttachedFile, AttachmentView, Basics, Change, Changes, ClaimReply,
     ClaimView, CommentView, CopyKind, CrewView, DoneMeans, DraftView, Edit, Field, FileView, Flag,
-    Handoff, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
-    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Role, Rows, RowsPage,
-    Shift, Sign, Snapshot, StatusView, TeamView, VersionView, What,
+    Handoff, HeldIssue, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter,
+    MAX_FILE, Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
+    NextKind, Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile,
+    Report, Reported, Role, Rows, RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView,
+    VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;
-pub use remains::{Remains, what_remains};
+pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};

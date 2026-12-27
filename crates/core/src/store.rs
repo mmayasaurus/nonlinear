@@ -22,6 +22,7 @@ use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
+use crate::remains::BEFORE_UPGRADE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
     files,
@@ -725,17 +726,17 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
 /// never written over.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
-    let mut copy = home.dir.join(format!("before-upgrade-{version}.db"));
+    let mut copy = home.dir.join(format!("{BEFORE_UPGRADE}-{version}.db"));
     let mut number = 1;
     while copy.try_exists().map_err(failed)? {
         number += 1;
         copy = home
             .dir
-            .join(format!("before-upgrade-{version}-{number}.db"));
+            .join(format!("{BEFORE_UPGRADE}-{version}-{number}.db"));
     }
     // Written under another name first, so a half-made copy is never taken for a
     // whole one. One left by an earlier failure is only ever half a copy.
-    let partial = home.dir.join("before-upgrade.partial");
+    let partial = home.dir.join(format!("{BEFORE_UPGRADE}.partial"));
     if partial.try_exists().map_err(failed)? {
         fs::remove_file(&partial).map_err(failed)?;
     }

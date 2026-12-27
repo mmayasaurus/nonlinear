@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, Sign, WindowOp, is_readable_line};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, WindowOp, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -75,6 +75,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
+        Op::Run(_) => ("run", Shift),
         Op::Told { .. } => ("told", Shift),
         Op::Claim { .. } => ("claim", Works),
         Op::Unclaim { .. } => ("unclaim", Works),
@@ -189,13 +190,16 @@ impl Arrived {
     }
 }
 
+/// What a call gives back, and what else whoever asked has to hear with it.
+pub(crate) type Answered = (Value, Option<String>);
+
 /// Answers a call.
 pub(crate) async fn answer(
     app: &Arc<App>,
     caller: Caller,
     call: Arrived,
     link: Option<&Link>,
-) -> Result<Value, Refusal> {
+) -> Result<Answered, Refusal> {
     can_change(app, call.needs)?;
     let call = match (caller, &app.settings.window, call) {
         (
@@ -212,7 +216,8 @@ pub(crate) async fn answer(
                 session: None,
                 request_id: Some(request_id),
             };
-            return window::answer(app, window, op, ctx, link).await;
+            let answer = window::answer(app, window, op, ctx, link).await;
+            return answer.map(|ok| (ok, None));
         }
         (_, _, call) => call,
     };
@@ -244,7 +249,7 @@ fn work_on(
     caller: Caller,
     call: Arrived,
     visitor: Result<Option<Visitor>, Refusal>,
-) -> Result<Value, Refusal> {
+) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
         // Again, because it may have waited.
@@ -283,7 +288,15 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        asked.carry_out(op)
+        // Saying something on an issue needs no claim. So an agent that lost the issue
+        // would go on without ever hearing of it.
+        let said_on = match &op {
+            Op::Comment { id, .. } => Some(id.clone()),
+            _ => None,
+        };
+        let ok = asked.carry_out(op)?;
+        let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
+        Ok((ok, lost))
     };
     answer().map_err(|refusal| {
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
@@ -332,6 +345,15 @@ pub(crate) async fn visitor(
 /// Finds the session that an agent's request comes from, and notes that the
 /// agent is there. That is so whatever becomes of the request.
 pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option<String>, Refusal> {
+    // Where a run has ended, a look that names no run is nobody's that is known. It sees
+    // what is there, and is no sign of anybody. But it may be an agent that goes on, so
+    // what is there waits longer. That matters less than what was asked for.
+    if needs == Needs::Looks
+        && let Some(session) = store.left_by_a_run(who.crew, &who.spot)?
+    {
+        let _ = store.looked_at(&session);
+        return Ok(Some(session));
+    }
     let session = match store.session_for(who.crew, &who.spot) {
         // Which run this is can't be noted, such as on a full disk. Looking goes
         // on. A change could be another run's, and waits until it can be.
@@ -340,10 +362,11 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
         }
         session => session?,
     };
-    if let Some(session) = &session {
-        // What was asked for matters more than this.
-        let _ = store.heard(session, Sign::Command);
-    }
+    // What was asked for matters more than this.
+    let _ = match &session {
+        Some(session) => store.asked_from(session, &who.spot),
+        None => store.asked_elsewhere(who.crew, &who.spot),
+    };
     Ok(session)
 }
 
@@ -355,6 +378,7 @@ fn readable(place: &Place) -> Result<(), Refusal> {
     for (field, limit, text) in [
         ("program", LABEL_LIMIT, Some(place.program.clone())),
         ("session", LABEL_LIMIT, place.session.clone()),
+        ("program_run", LABEL_LIMIT, place.program_run.clone()),
         ("folder", PATH_LIMIT, Some(path(&place.folder))),
         ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
     ] {
@@ -390,8 +414,26 @@ impl Asked<'_> {
     ) -> Result<Option<String>, Refusal> {
         let store = &self.app.store;
         match (op, &self.visitor) {
-            // Signing on finds its session itself, and may take one over.
-            (_, None) | (Ok(Op::SignOn { .. }), _) => Ok(None),
+            // By hand it can be an agent that has gone on somewhere else and is refused
+            // there. What was asked for matters more than to note that.
+            (
+                Ok(Op::SignOn {
+                    hooked: false,
+                    wrapped: false,
+                    ..
+                }),
+                Some(who),
+            ) => {
+                let _ = store.asked_elsewhere(who.crew, &who.spot);
+                Ok(None)
+            }
+            // Signing on finds its session itself, and may take one over. What is
+            // said about a run may be about none that is known, and then it is no
+            // sign of life for the one that is here.
+            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_)), _) => Ok(None),
+            // That a notice was read says as little about who is there as the look that
+            // it came with: `non` says so by itself after it has printed one.
+            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
@@ -528,6 +570,12 @@ impl Asked<'_> {
                 Err(Refusal::invalid(
                     "There's no session here to keep going. Sign on first.",
                 ))
+            }
+            Op::Run(report) => {
+                let Some(who) = &self.visitor else {
+                    return Err(not_an_agent());
+                };
+                value(store.report(ctx, &self.place.program, &who.spot, report))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),
             Op::Owner(op) => self.carry_out_for_owner(op),

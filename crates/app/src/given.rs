@@ -33,6 +33,8 @@ pub enum Data {
 /// Terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wrong {
+    /// The app that the owner uses always knows its folder. So only the other builds have this.
+    #[cfg(not(feature = "everyday"))]
     NoFolder,
     Port,
 }
@@ -40,6 +42,7 @@ pub enum Wrong {
 impl fmt::Display for Wrong {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
+            #[cfg(not(feature = "everyday"))]
             Wrong::NoFolder => {
                 "This copy of Nonlinear is for tests, so it doesn't open your everyday data. Set \
                  NONLINEAR_HOME to a folder for test data, then start it again."

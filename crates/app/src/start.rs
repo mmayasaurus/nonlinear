@@ -33,6 +33,8 @@ pub enum Gone {
     Disk(String),
     /// The folder is a link to this place, and nothing is there.
     LeadsNowhere(PathBuf),
+    /// A file is in the place of the folder. An alias of the Finder's is one.
+    AFile,
     /// The folder isn't there.
     Folder,
     /// The folder has nothing of Nonlinear's in it any more.
@@ -47,6 +49,7 @@ pub enum Found {
     Database,
     NoDatabase(Lacking),
     NoFolder,
+    AFile,
     LeadsNowhere(PathBuf),
     /// Opening it says what is wrong with it, or takes back what a first start had only begun.
     CantTell,
@@ -61,6 +64,8 @@ pub fn look(folder: &Path, had_one: bool, anew: bool) -> Start {
     let gone = match find(folder) {
         Found::Database => return Start::Go,
         Found::CantTell => return Start::LetTheCoreSay,
+        // Whoever put it there had something to put there, and it isn't ours to write over.
+        Found::AFile => return Start::Gone(Gone::AFile),
         // Whoever made a link made it to something.
         Found::LeadsNowhere(to) => return Start::Gone(no_way_to(to)),
         Found::NoFolder => match missing_disk(folder) {
@@ -99,6 +104,7 @@ impl Start {
 
 pub fn find(folder: &Path) -> Found {
     match fs::metadata(folder) {
+        Ok(there) if there.is_file() => return Found::AFile,
         Ok(_) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return match fs::read_link(folder) {
@@ -141,6 +147,20 @@ pub fn out_of_reach(folder: &Path) -> Option<Gone> {
     }
 }
 
+/// The nearest folder above the one that isn't there, or above what its link leads to. Nothing if
+/// that is on a disk that isn't there.
+pub fn where_it_was(folder: &Path) -> Option<PathBuf> {
+    let place = match find(folder) {
+        Found::LeadsNowhere(to) => to,
+        _ => folder.to_owned(),
+    };
+    let mut above = place.ancestors().skip(1);
+    let found = above.find(|above| above.is_dir());
+    found
+        .filter(|_| missing_disk(&place).is_none())
+        .map(Into::into)
+}
+
 fn no_way_to(place: PathBuf) -> Gone {
     missing_disk(&place).map_or(Gone::LeadsNowhere(place), Gone::Disk)
 }
@@ -154,11 +174,13 @@ pub fn missing_disk(place: &Path) -> Option<String> {
     let Some(Component::Normal(name)) = parts.next().filter(|_| in_volumes) else {
         return None;
     };
-    let gone = matches!(
-        fs::metadata(Path::new("/Volumes").join(name)),
-        Err(error) if error.kind() == ErrorKind::NotFound
-    );
+    let gone = isnt_there(&Path::new("/Volumes").join(name));
     gone.then(|| name.to_string_lossy().into_owned())
+}
+
+/// No only if the disk says so. If nobody may look, it can be there.
+fn isnt_there(place: &Path) -> bool {
+    matches!(fs::metadata(place), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
 #[cfg(test)]

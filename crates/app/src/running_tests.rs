@@ -388,6 +388,21 @@ fn whoever_waits_for_it_closes_it() {
     assert_eq!(told.try_recv(), Ok(id));
 }
 
+/// Somebody may put the backups back in the moment between the first look and the opening.
+#[test]
+fn what_comes_back_before_the_folder_is_held_counts_too() {
+    let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(data.join("backups/2026-12-24T10-12-00Z")).unwrap();
+    let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+    let may_begin = true;
+    let why = begin(&given, free(), may_begin, desk, quiet(), |_| ()).err();
+    let nothing = CantUse::NothingThere;
+    assert!(matches!(why, Some(CoreError::CantUse { why, .. }) if why == nothing));
+    assert!(!data.join("nonlinear.db").exists());
+}
+
 /// Somebody has looked, and the folder went away in the moment after that. Opening makes it anew, so
 /// it is looked at once more when nobody else has it.
 #[test]

@@ -1650,7 +1650,14 @@ fn what_the_owner_has_to_know_is_shown_at_login_too() {
     let mac = Mac::new();
     fs::write(mac.data(), "a file").unwrap();
     let app = at_login(&mac);
-    app.loaded(&app.window("problem-"));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("There is a file in the place of the folder"),
+        "{shown}"
+    );
+    assert_eq!(fs::read_to_string(mac.data()).unwrap(), "a file");
     drop(app);
     fs::remove_file(mac.data()).unwrap();
     at_login(&mac).page();
@@ -1729,10 +1736,16 @@ fn a_problem_at_the_start_is_shown_and_try_again_starts_anew() {
     app.loaded(&problem);
     let shown = app.js(&problem, "document.body.innerText");
     let shown = shown.as_str().unwrap();
-    assert!(shown.contains("Nonlinear can’t start"), "{shown}");
+    assert!(
+        shown.contains("There is a file in the place of the folder"),
+        "{shown}"
+    );
     assert!(shown.contains(mac.data().to_str().unwrap()), "{shown}");
     let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
-    assert_eq!(app.js(&problem, buttons), json!(["Try again", "Quit"]));
+    assert_eq!(
+        app.js(&problem, buttons),
+        json!(["Try again", "Show where it was in the Finder", "Quit"])
+    );
     assert_eq!(
         app.js(&problem, "document.activeElement.textContent"),
         "Try again"
@@ -1776,6 +1789,13 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     assert!(!mac.data().exists());
     // What was written in the old window can still be read there.
     assert_eq!(app.windows()[&page]["visible"], true);
+    // The step names the button that leads there, and what has to be put there.
+    let step = "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+                name has to be “data”";
+    assert!(shown.contains(step), "{shown}");
+    app.click(&problem, "Show where it was in the Finder");
+    let above = mac.data().parent().unwrap().to_owned();
+    assert_eq!(app.asked("show_inside"), above.to_str().unwrap());
     fs::rename(&away, mac.data()).unwrap();
     app.js(&problem, "document.querySelector('button').click()");
     let new = until("a new page", || {
@@ -2179,6 +2199,7 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         "a note that is damaged",
         "another database in its place",
         "another database beside the backups",
+        "one that is only half made",
         "the database",
     ] {
         let has_backups = ["another database beside the backups", "the database"].contains(&what);
@@ -2189,6 +2210,13 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
             "another database in its place" => {
                 fs::create_dir(&data).unwrap();
                 another();
+            }
+            // A first start that was cut off can look like this. Only the core can judge that, and
+            // it has to know that there was one before.
+            "one that is only half made" => {
+                fs::create_dir(&data).unwrap();
+                another();
+                fs::write(data.join("nonlinear.db-journal"), "some").unwrap();
             }
             _ if has_backups => {
                 fs::create_dir(&data).unwrap();
@@ -2216,7 +2244,11 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         assert_eq!(shown.contains("1 backup"), has_backups, "{shown}");
         // Only where nothing is left can somebody begin anew, and not inside of what somebody made.
         let may_begin = !has_backups && in_its_place.is_none();
-        assert_eq!(shown.contains("Begin with an empty"), may_begin, "{shown}");
+        assert_eq!(
+            shown.contains("Start over with an empty"),
+            may_begin,
+            "{shown}"
+        );
         if !may_begin {
             app.js(&problem, "location.href = 'do:begin-anew'; 1");
             thread::sleep(A_MOMENT);
@@ -2261,11 +2293,366 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
     }
 }
 
+/// The keys say that there was a Nonlinear, also if all the rest is gone, and the note too. A new
+/// one would write its own over those of the agents.
+#[test]
+fn the_keys_of_an_old_one_keep_a_new_one_from_beginning() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    let (data, away) = (mac.data(), mac.dir.path().join("away"));
+    fs::rename(&data, &away).unwrap();
+    fs::create_dir(&data).unwrap();
+    let keys = data.join("keys.json");
+    fs::write(&keys, "the keys of somebody's agents").unwrap();
+    for has_a_note in [true, false] {
+        if !has_a_note {
+            let settings = mac.dir.path().join("home/Library/Application Support");
+            let mut notes = files_in(&settings);
+            notes.retain(|file| file.ends_with("had-a-database.txt"));
+            assert_eq!(notes.len(), 1, "{notes:?}");
+            fs::remove_file(&notes[0]).unwrap();
+        }
+        let mut app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        assert!(
+            shown.contains("the database with your issues is missing"),
+            "{shown}"
+        );
+        assert!(!shown.contains("Start over with an empty"), "{shown}");
+        app.click(&problem, "try again");
+        app.next_problem(&problem);
+        assert!(!data.join("nonlinear.db").exists());
+        let left = fs::read_to_string(&keys).unwrap();
+        assert_eq!(left, "the keys of somebody's agents");
+        assert!(app.shut_down());
+        assert!(app.ended().success());
+    }
+}
+
+/// On the first day of all, nobody has put a database there for the app to find. It has to keep the
+/// note of the one that it has made.
+#[test]
+fn the_first_day_of_all_leaves_the_note_too() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("Your issues aren’t where they were"),
+        "{shown}"
+    );
+    // The Finder hides where it was, so a button leads there.
+    app.click(&problem, "Show where it was in the Finder");
+    let above = fs::canonicalize(mac.data().parent().unwrap()).unwrap();
+    let asked = app.asked("show_inside");
+    assert_eq!(fs::canonicalize(asked.as_str().unwrap()).unwrap(), above);
+    assert!(!mac.data().exists());
+    // As the page says it for whoever has a second folder for backups: a new folder with that
+    // name, and the newest one copied into it.
+    let mut backups = files_in(&mac.dir.path().join("away/backups"));
+    backups.retain(|file| file.ends_with("nonlinear.db"));
+    fs::create_dir(mac.data()).unwrap();
+    fs::copy(
+        backups.iter().max().unwrap(),
+        mac.data().join("nonlinear.db"),
+    )
+    .unwrap();
+    app.click(&problem, "try again");
+    app.page();
+}
+
+/// A start that was refused has seen a database too. It is noted then, and this run knows it also if
+/// it can't note anything.
+#[test]
+fn a_database_that_was_only_seen_is_missed_too() {
+    for can_note in [true, false] {
+        let mac = Mac::new();
+        mac.fill(|_| ());
+        let settings = mac.dir.path().join("home/Library/Application Support");
+        if !can_note {
+            // Anybody can see that there is no note, and nobody can write one.
+            fs::create_dir_all(&settings).unwrap();
+            fs::set_permissions(&settings, Permissions::from_mode(0o500)).unwrap();
+        }
+        let held = Home::open(&mac.data()).unwrap();
+        let mut app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        assert!(
+            app.text(&problem).contains("already open"),
+            "{}",
+            app.text(&problem)
+        );
+        drop(held);
+        fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+        if can_note {
+            assert!(app.shut_down());
+            assert!(app.ended().success());
+            app = mac.start();
+        } else {
+            app.click(&problem, "Try again");
+        }
+        let problem = if can_note {
+            app.window("problem-")
+        } else {
+            app.next_problem(&problem)
+        };
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        assert!(
+            shown.contains("Your issues aren’t where they were"),
+            "{can_note}: {shown}"
+        );
+        assert!(!mac.data().exists());
+        assert_eq!(
+            app.log().contains("couldn't note"),
+            !can_note,
+            "{}",
+            app.log()
+        );
+        // Or the folder of this try could not be taken away.
+        fs::set_permissions(&settings, Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+/// Copies with another program, as the Finder does it with the Option key.
+fn copy(from: &Path, to: &Path) {
+    let copied = Command::new("/bin/cp").arg("-R").args([from, to]).status();
+    assert!(copied.unwrap().success());
+}
+
+/// Whoever goes back to a backup by the steps of a page gets everything back that was in it, also
+/// the attached files. They lie beside the backups, in a folder of their own.
+#[test]
+fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
+    for what in [
+        "the folder",
+        "all that is in it",
+        "the database and the files",
+        "the same, and a link is in the way",
+    ] {
+        let mac = Mac::new();
+        let has_backups = !["the folder", "all that is in it"].contains(&what);
+        let is_in_the_way = what == "the same, and a link is in the way";
+        let (data, second) = (mac.data(), mac.dir.path().join("second"));
+        fs::create_dir(&second).unwrap();
+        let (mut issue, mut number) = (String::new(), 0);
+        mac.fill(|bench| {
+            let chosen = bench
+                .store
+                .set_second_backup_folder(&owner_ctx(), Some(&second));
+            chosen.unwrap();
+            issue = bench.issue("work");
+            let (sha, _) = bench
+                .store
+                .save_blob(&owner_ctx(), &b"some text"[..])
+                .unwrap();
+            let file = bench.store.attach(&owner_ctx(), &issue, "notes.txt", &sha);
+            number = file.unwrap().id;
+            bench.store.back_up().unwrap();
+        });
+        let away = mac.dir.path().join("away");
+        if has_backups {
+            fs::create_dir(&away).unwrap();
+            for name in ["nonlinear.db", "files"] {
+                fs::rename(data.join(name), away.join(name)).unwrap();
+            }
+            if is_in_the_way {
+                symlink("/nowhere", data.join("files")).unwrap();
+            }
+        } else {
+            // Nothing but the note can say then that there was one.
+            let mut app = mac.start();
+            app.page();
+            assert!(app.shut_down());
+            assert!(app.ended().success());
+            fs::rename(&data, &away).unwrap();
+        }
+        if what == "all that is in it" {
+            fs::create_dir(&data).unwrap();
+        }
+
+        let app = mac.start();
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        let says = |words: &str| assert!(shown.contains(words), "{what}: {words}: {shown}");
+        // From here on only what the page says.
+        let backups = if has_backups {
+            if is_in_the_way {
+                says(
+                    "So move “files” out of Nonlinear’s folder too, keep it, and copy the folder \
+                     “files” from “backups” into its place.",
+                );
+                fs::rename(data.join("files"), away.join("link")).unwrap();
+            } else {
+                says("Copy the folder “files” from “backups” into Nonlinear’s folder too");
+            }
+            data.join("backups")
+        } else {
+            says("In it is a folder whose name begins with “nonlinear-backup-”");
+            says("and the folder “files” too, if there is one");
+            let mut own = fs::read_dir(&second)
+                .unwrap()
+                .map(|one| one.unwrap().path());
+            own.find(|own| {
+                let name = own.file_name().unwrap().to_str().unwrap();
+                name.starts_with("nonlinear-backup-")
+            })
+            .unwrap()
+        };
+        if what == "the folder" {
+            says("make a new folder there with the name “data”");
+            fs::create_dir(&data).unwrap();
+        }
+        let mut all = files_in(&backups);
+        all.retain(|file| file.ends_with("nonlinear.db"));
+        copy(all.iter().max().unwrap(), &data.join("nonlinear.db"));
+        copy(&backups.join("files"), &data.join("files"));
+        app.click(&problem, "try again");
+
+        let page = app.page();
+        let old = app.call(&page, &json!({ "view": { "id": issue } }));
+        assert_eq!(old["status"], 200, "{what}: {old}");
+        let file = json!({ "id": number, "version": null });
+        let opened = app.call(&page, &json!({ "window": { "open_file": file } }));
+        assert_eq!(opened["status"], 200, "{what}: {opened}");
+        let asked = app.asked("open_file");
+        let text = fs::read_to_string(asked["path"].as_str().unwrap()).unwrap();
+        assert_eq!(text, "some text", "{what}");
+    }
+}
+
+/// A copy from before a start can be newer than every backup. Then it knows attached files that no
+/// backup has, and those are still in their place. Whoever does what the page says keeps them.
+#[test]
+fn going_back_to_a_copy_keeps_the_files_that_no_backup_has() {
+    let mac = Mac::new();
+    let data = mac.data();
+    let mut attached = Vec::new();
+    mac.fill(|bench| {
+        let issue = bench.issue("work");
+        for what in ["in both", "only in the backups", "after the backup"] {
+            if what == "after the backup" {
+                bench.store.back_up().unwrap();
+            }
+            let (sha, _) = bench
+                .store
+                .save_blob(&owner_ctx(), what.as_bytes())
+                .unwrap();
+            let name = format!("{what}.txt");
+            let file = bench.store.attach(&owner_ctx(), &issue, &name, &sha);
+            attached.push((name, file.unwrap().id, format!("{}/{sha}", &sha[..2])));
+        }
+    });
+    // After a hard stop, the next start keeps a copy.
+    let mut app = mac.start();
+    let page = app.page();
+    let new = json!({ "create": { "issue": { "title": "after the backup too" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    assert!(app.signal("KILL"));
+    app.ended();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    let away = mac.dir.path().join("away");
+    fs::create_dir(&away).unwrap();
+    fs::rename(data.join("nonlinear.db"), away.join("nonlinear.db")).unwrap();
+    fs::rename(data.join("files").join(&attached[1].2), away.join("one")).unwrap();
+    let beside_the_backups = data.join("backups/files");
+    assert!(!beside_the_backups.join(&attached[2].2).exists());
+
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    let says = |words: &str| assert!(shown.contains(words), "{words}: {shown}");
+    // From here on only what the page says, and the text that it sends people to.
+    says("take what was created last: what is in the newest folder in “before-start”");
+    says("READ ME.txt in “before-start” says how, under WHAT TO DO");
+    let copies = data.join("before-start");
+    assert!(!copies.join("2").exists());
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        copy(&copies.join("1").join(name), &data.join(name));
+    }
+    if shown.contains("“files” out of Nonlinear’s folder") {
+        fs::rename(data.join("files"), away.join("files")).unwrap();
+        copy(&beside_the_backups, &data.join("files"));
+    }
+    app.click(&problem, "try again");
+
+    let page = app.page();
+    let open = |number: i64| {
+        let file = json!({ "id": number, "version": null });
+        app.call(&page, &json!({ "window": { "open_file": file } }))
+    };
+    let opened = open(attached[2].1);
+    assert_eq!(opened["status"], 200, "{opened}");
+    let asked = app.asked("open_file");
+    let text = fs::read_to_string(asked["path"].as_str().unwrap()).unwrap();
+    assert_eq!(text, "after the backup");
+    assert_eq!(open(attached[0].1)["status"], 200);
+    // This one was gone before. It is where the page says, and nothing from there is put over the
+    // others.
+    let (number, name) = (attached[1].1, &attached[1].2);
+    assert_eq!(open(number)["status"], 404);
+    says(
+        "If an attached file is missing once Nonlinear runs again, “backups” may have it. READ \
+         ME.txt says what to do then.",
+    );
+    assert!(beside_the_backups.join(name).is_file());
+    let text = fs::read_to_string(copies.join("READ ME.txt")).unwrap();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let leave = "If it isn't, leave it where it is: it may have newer files that no backup has.";
+    assert!(text.contains(leave), "{text}");
+}
+
+/// The time of the newest backup, as the clock of this Mac shows it.
+#[test]
+fn a_time_is_shown_as_the_mac_shows_it() {
+    let (mac, _) = with_an_old_start();
+    fs::rename(mac.data().join("nonlinear.db"), mac.dir.path().join("away")).unwrap();
+    for (locale, has_twelve_hours) in [("en_US", true), ("de_AT", false)] {
+        let mut command = mac.command();
+        command.args(["-AppleLocale", locale]);
+        let app = App::start(command);
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        let (_, time) = shown
+            .split_once("The newest backup is from today at ")
+            .unwrap();
+        let (time, _) = time.split_once(". ").unwrap();
+        let (_, minutes) = time.split_once(':').unwrap();
+        let after = minutes
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .trim();
+        assert_eq!(
+            ["AM", "PM"].contains(&after),
+            has_twelve_hours,
+            "{locale}: {time}"
+        );
+        assert_eq!(after.is_empty(), !has_twelve_hours, "{locale}: {time}");
+    }
+}
+
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
 /// asks. Only a click on the second button there is a yes.
 #[test]
 fn beginning_anew_takes_a_second_yes() {
-    const BEGIN: &str = "Begin with an empty Nonlinear…";
+    const BEGIN: &str = "Start over with an empty Nonlinear…";
     let (mac, issue) = with_an_old_start();
     let (data, away) = (mac.data(), mac.dir.path().join("away"));
     fs::rename(&data, &away).unwrap();
@@ -2284,7 +2671,7 @@ fn beginning_anew_takes_a_second_yes() {
         let alert = app.alert();
         assert_eq!(
             alert["buttons"],
-            json!(["Cancel", "Begin with an empty one"])
+            json!(["Cancel", "Start over with an empty one"])
         );
         let texts = alert["texts"].to_string();
         assert!(texts.contains("look there first"), "{texts}");
@@ -2304,11 +2691,22 @@ fn beginning_anew_takes_a_second_yes() {
         assert!(!data.exists(), "{no}");
         assert_eq!(app.window("problem-"), problem, "{no}");
     }
+    // Somebody has tried again while the question was open. So the page that it was asked for is an
+    // old one, and the yes counts for nothing.
+    app.click(&problem, BEGIN);
+    app.alert();
+    app.click(&problem, "Try again");
+    thread::sleep(A_MOMENT);
+    app.press("Start over with an empty one");
+    let problem = app.next_problem(&problem);
+    thread::sleep(A_MOMENT);
+    assert!(!data.exists());
+    assert_eq!(app.window("problem-"), problem);
     // What was asked is only about what was seen then: here it is back before the answer comes.
     app.click(&problem, BEGIN);
     app.alert();
     fs::rename(&away, &data).unwrap();
-    app.press("Begin with an empty one");
+    app.press("Start over with an empty one");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 200, "{old}");
@@ -2321,7 +2719,7 @@ fn beginning_anew_takes_a_second_yes() {
     app.loaded(&problem);
     app.click(&problem, BEGIN);
     app.alert();
-    app.press("Begin with an empty one");
+    app.press("Start over with an empty one");
     let page = app.page();
     let old = app.call(&page, &json!({ "view": { "id": issue } }));
     assert_eq!(old["status"], 404, "{old}");
@@ -2413,6 +2811,47 @@ fn a_first_start_that_fails_does_not_say_that_something_is_gone() {
     app.click(&problem, "Try again");
     app.page();
     assert!(data.join("nonlinear.db").is_file());
+}
+
+/// After a hard stop, somebody has taken the database and its log away, and what is left belongs to
+/// those two. A backup beside that gets no log of another database, whichever page is followed.
+#[test]
+fn the_steps_after_a_hard_stop_lead_back_to_the_backup() {
+    let (mac, issue) = with_an_old_start();
+    let data = mac.data();
+    let mut app = mac.start();
+    let page = app.page();
+    let new = json!({ "create": { "issue": { "title": "after the backup" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    assert!(app.signal("KILL"));
+    app.ended();
+    let away = mac.dir.path().join("away");
+    fs::create_dir(&away).unwrap();
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        fs::rename(data.join(name), away.join(name)).unwrap();
+    }
+    let app = mac.start();
+    let mut problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    let first = "move nonlinear.db-shm out of Nonlinear’s folder, and keep it. Then copy";
+    assert!(shown.contains(first), "{shown}");
+    // Whoever doesn't read that finds it out on the next page, before anything is spoiled.
+    let mut backups: Vec<_> = files_in(&data.join("backups"));
+    backups.retain(|file| file.ends_with("nonlinear.db"));
+    let oldest = backups.iter().min().unwrap();
+    fs::copy(oldest, data.join("nonlinear.db")).unwrap();
+    app.click(&problem, "try again");
+    problem = app.next_problem(&problem);
+    let shown = app.text(&problem);
+    let danger =
+        "If you have put a backup or another nonlinear.db there, leave nonlinear.db-wal out";
+    assert!(shown.contains(danger), "{shown}");
+    fs::rename(data.join("nonlinear.db-shm"), away.join("nonlinear.db-shm")).unwrap();
+    app.click(&problem, "try again");
+    let page = app.page();
+    let old = app.call(&page, &json!({ "view": { "id": issue } }));
+    assert_eq!(old["status"], 200, "{old}");
 }
 
 /// Nobody can put that right in the window, so the only button is one that does something.

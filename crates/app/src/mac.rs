@@ -17,6 +17,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use block2::RcBlock;
+use nonlinear_core::Ms;
 use nonlinear_server::Log;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
@@ -27,7 +28,8 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 use objc2_foundation::{
-    NSArray, NSError, NSLocale, NSNotificationCenter, NSObject, NSString, NSURL,
+    NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
+    NSNotificationCenter, NSObject, NSString, NSURL,
 };
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
@@ -224,6 +226,16 @@ pub fn show_on_the_icon(waiting: u32) {
 pub fn region() -> Option<Region> {
     let region = NSLocale::currentLocale().regionCode()?;
     Region::of(&region.to_string())
+}
+
+/// A time of the day as the clock of this Mac shows it: with 12 or 24 hours, as the owner has set it.
+pub fn clock_time(at: Ms) -> String {
+    let date = NSDate::dateWithTimeIntervalSince1970(at as f64 / 1000.0);
+    let (no_day, short) = (
+        NSDateFormatterStyle::NoStyle,
+        NSDateFormatterStyle::ShortStyle,
+    );
+    NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(&date, no_day, short).to_string()
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.

@@ -95,6 +95,31 @@ pub struct ClaimView {
     pub running_quiet: bool,
 }
 
+/// What Nonlinear makes of something that was said about a run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Reported {
+    /// Whether it knows this run. If not, nothing was done, and what else comes with
+    /// the answer is for another run of the same agent.
+    pub known: bool,
+    /// After a start, what the agent has claimed. When it is about to stop, what it
+    /// should leave a handoff for, each only once.
+    pub issues: Vec<HeldIssue>,
+}
+
+/// An issue that an agent has claimed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HeldIssue {
+    /// The issue's ID.
+    pub id: String,
+    pub title: String,
+    /// Somebody outside wrote the title.
+    pub outside: bool,
+    /// It is claimed to check the work, not to do it.
+    pub check: bool,
+}
+
 /// Another issue that touches some of the same files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

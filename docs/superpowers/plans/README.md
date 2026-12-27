@@ -2,19 +2,25 @@
 
 Each stage ends with something the owner can use. The order in the design still holds for *finishing*. For *building*, many parts don't wait for each other.
 
-| Plan | State on 2026-12-26 |
+| Plan | State at the end of 2026-12-26 |
 |---|---|
-| [1a, the core and `non`](2026-12-24-stage-1a-core-and-non.md) | Tasks 1 to 13 and the first half of 14 merged; the second half (programs, hooks, `non run`) is in its fixes; then 15 and 16 |
+| [1a, the core and `non`](2026-12-24-stage-1a-core-and-non.md) | Tasks 1 to 14 merged; 15 is in its last checks; then 16 |
 | [A safe start](2026-12-25-safe-start.md), added on 2026-12-25 | merged |
-| [1b, the window](2026-12-26-stage-1b-the-window.md) | drawn and approved; Tasks 2, 3 and 6 merged, 4, 5, 7 and 8 being built |
-| [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned |
-| [2, the phone](2026-12-26-stage-2-the-phone.md) | design and plan; goes live only after a security review and a separate yes |
-| [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | design and plan |
-| [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | design and plan |
-| [8, the canvas](2026-12-26-stage-8-the-canvas.md) | design and plan; its first part can come early |
-| [11, the workbench](2026-12-26-stage-11-the-workbench.md) | design and plan; its first part can come right after stage 3 |
-| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, and planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
-| 5, 6, 7, 9, 10 | outlined in the design. Each gets its short design and plan when 1b is done |
+| [1b, the window](2026-12-26-stage-1b-the-window.md) | drawn and approved; Tasks 2, 3, 4, 6, 7 and the parts of 8 merged. In work: 5, the store of 8, and the screens of 9 to 16 without a server |
+| [1c, the practice copy](2026-12-26-stage-1c-the-practice-copy.md) | planned, and read against the code |
+| [2, the phone](2026-12-26-stage-2-the-phone.md) | drawn and approved, planned; goes live only after a security review and a separate yes |
+| [3, GitHub in full](2026-12-26-stage-3-github-in-full.md) | drawn and approved, planned |
+| [4, make it yours](2026-12-26-stage-4-make-it-yours.md) | drawn and approved, planned |
+| [5, rooms and crew](2026-12-26-stage-5-rooms-and-crew.md) | drawn and approved, planned |
+| [6, the orchestrator](2026-12-26-stage-6-the-orchestrator.md) | drawn and approved, planned |
+| [7, files and docs](2026-12-26-stage-7-files-and-docs.md) | planned |
+| [8, the canvas](2026-12-26-stage-8-the-canvas.md) | drawn and approved, planned; its first part can come early |
+| 9: [planning](2026-12-26-stage-9a-planning.md), [automation and reports](2026-12-26-stage-9b-automation-and-reports.md), [code review](2026-12-26-stage-9c-code-review.md), [customers and requests](2026-12-26-stage-9d-customers-and-requests.md), [connections](2026-12-26-stage-9e-connections.md), [people and security](2026-12-26-stage-9f-people-and-security.md) | planned |
+| [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
+| [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
+| [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+
+**Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
 **The further a plan is from today's code, the more of it will have to be corrected.** So the first step of every plan is to read it against the code as it is by then.
 

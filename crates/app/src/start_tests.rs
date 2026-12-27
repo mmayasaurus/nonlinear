@@ -7,7 +7,7 @@ use nonlinear_core::testing::Bench;
 use nonlinear_core::{Home, Store, SystemClock};
 use tempfile::TempDir;
 
-use super::{Found, Gone, Start, find, look, missing_disk};
+use super::{Found, Gone, Start, find, isnt_there, look, missing_disk, where_it_was};
 
 /// A place for a data folder. Nothing is there yet.
 fn place() -> (TempDir, PathBuf) {
@@ -176,6 +176,21 @@ fn a_link_that_leads_nowhere_never_begins_anything() {
     may(&folder, [disk(), disk(), disk()]);
 }
 
+/// A folder in a place where nobody may look can be there, with everything in it.
+#[test]
+fn what_nobody_may_look_at_isnt_missing() {
+    let dir = TempDir::new().unwrap();
+    let closed = dir.path().join("closed");
+    let folder = closed.join("data");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+    let (found, missing) = (find(&folder), isnt_there(&folder));
+    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(found, Found::CantTell);
+    assert!(!missing);
+    assert!(isnt_there(&closed.join("nothing")));
+}
+
 #[test]
 fn a_disk_that_isnt_there_is_called_by_its_name() {
     let place = Path::new("/Volumes/No disk of this name/a folder/data");
@@ -209,4 +224,29 @@ fn nobody_who_had_a_database_gets_a_new_one_by_opening_the_old() {
     // The note may be lost, and what is left still says that there was one.
     fs::create_dir_all(folder.join("backups/2026-12-24T10-12-00Z")).unwrap();
     assert_eq!(may(Start::LetTheCoreSay), [false, false]);
+}
+
+/// Whoever moves the folder to another disk with the Finder, and leaves an alias, has a file there.
+#[test]
+fn a_file_in_the_place_of_the_folder_never_begins_anything() {
+    let (dir, folder) = place();
+    fs::write(&folder, "an alias").unwrap();
+    let file = || Start::Gone(Gone::AFile);
+    may(&folder, [file(), file(), file()]);
+    assert_eq!(where_it_was(&folder).as_deref(), Some(dir.path()));
+    assert_eq!(fs::read(&folder).unwrap(), b"an alias");
+}
+
+#[test]
+fn the_nearest_folder_that_is_there_is_where_it_was() {
+    let (dir, folder) = place();
+    let top = dir.path();
+    assert_eq!(where_it_was(&folder).as_deref(), Some(top));
+    assert_eq!(where_it_was(&folder.join("a/b")).as_deref(), Some(top));
+    // Where a link leads to, and not where the link is.
+    fs::create_dir(top.join("other")).unwrap();
+    symlink(top.join("other/away/data"), &folder).unwrap();
+    assert_eq!(where_it_was(&folder), Some(top.join("other")));
+    let on_a_disk = Path::new("/Volumes/No disk of this name/a folder/data");
+    assert_eq!(where_it_was(on_a_disk), None);
 }

@@ -331,6 +331,7 @@ fn spot(on: &SignOn) -> Result<Spot, CoreError> {
         folder: on.folder.clone(),
         worktree: on.worktree.clone(),
         session: on.external_id.clone(),
+        program_run: None,
     })
 }
 

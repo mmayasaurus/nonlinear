@@ -16,15 +16,16 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, DraftView, Edit, Field, HistoryLine, Hit, IssueView, ListFilter, Me,
-    Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    Op, Outcome, OwnerOp, Part, ProofFile, Role, Rows, RowsPage, Saved, Sign, SignInTo, What,
-    WindowOp,
+    CommentView, CopyKind, DraftView, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView,
+    ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
+    NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows,
+    RowsPage, Saved, Sign, SignInTo, Start, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 /// The test that sees what a call carries. A new call doesn't compile here until
 /// it has one.
@@ -47,6 +48,7 @@ fn seen_by(op: &Op) -> fn() {
             a_question_and_its_answers
         }
         Op::Learn { .. } => what_is_learned,
+        Op::Run(_) => what_is_said_about_a_run,
         Op::Edit(_) => what_is_changed,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
@@ -179,7 +181,8 @@ async fn who_and_where() {
     let mut a = s.agent("agent-a").await;
     a.run = Some("run-1".into());
     a.worktree = Some(s.folder("tree"));
-    for (hooked, wrapped) in [(true, false), (false, true)] {
+    // What is known about a run stays, whoever signs on in it next.
+    for (hooked, wrapped, known) in [(true, false, [true, false]), (false, true, [true, true])] {
         let on = Op::SignOn {
             hooked,
             wrapped,
@@ -194,8 +197,9 @@ async fn who_and_where() {
         assert_eq!(shift.program, "test");
         assert_eq!(shift.folder, a.folder);
         assert_eq!(shift.worktree, a.worktree);
-        assert_eq!(s.one::<bool>("SELECT hooked FROM sessions"), hooked);
-        assert_eq!(s.one::<bool>("SELECT wrapped FROM sessions"), wrapped);
+        let about = ["hooked", "wrapped"];
+        let about = about.map(|one| s.one::<bool>(&format!("SELECT {one} FROM sessions")));
+        assert_eq!(about, known);
         let run: String = s.one("SELECT external_id FROM sessions");
         assert_eq!(run, "run-1");
     }
@@ -682,6 +686,100 @@ async fn a_file_from_sending_it_to_showing_it() {
         (last.kind.as_str(), last.body.as_str()),
         ("proof", "And it is quiet")
     );
+}
+
+#[tokio::test]
+async fn what_is_said_about_a_run() {
+    let s = Server::new();
+    let mut a = s.agent("agent-a").await;
+    a.run = Some("wrapper-1".into());
+    a.worktree = Some(s.folder("tree"));
+    let says = async |own: &str, report: Report| -> Reported {
+        let mut place = a.place();
+        place["program_run"] = json!(own);
+        let op = Op::Run(report);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+        serde_json::from_value(answer.ok()).unwrap()
+    };
+    let is = |sql: &str| s.one::<bool>(&format!("SELECT {sql} FROM sessions"));
+    let knows = |issues| Reported {
+        known: true,
+        issues,
+    };
+    let start = Report::Started;
+    assert_eq!(says("run-1", start(Start::New)).await, knows(Vec::new()));
+    assert!(is(
+        "program = 'test' AND external_id = 'wrapper-1' AND program_run = 'run-1'
+         AND hooked AND NOT wrapped"
+    ));
+    let place: Vec<Option<String>> = ["folder", "worktree"]
+        .map(|one| s.one(&format!("SELECT {one} FROM sessions")))
+        .into();
+    let expected = [Some(&a.folder), a.worktree.as_ref()];
+    assert_eq!(place, expected.map(|one| Some(one?.to_str()?.to_owned())));
+
+    // One to check, and one from somebody else, to work on.
+    let checked = create(&s, plain("To check")).await;
+    let b = s.agent("agent-b").await;
+    let _: ClaimReply = ask(&s, &b, claim(&checked)).await;
+    let done = Op::Done {
+        id: checked.clone(),
+        text: "Done".into(),
+    };
+    let _: Outcome = ask(&s, &b, done).await;
+    let mut strange = plain("From outside");
+    strange.outside = true;
+    let strange = create(&s, strange).await;
+    for id in [&checked, &strange] {
+        let _: ClaimReply = ask(&s, &a, claim(id)).await;
+    }
+    let held = |id: &str, title: &str, outside, check| HeldIssue {
+        id: id.into(),
+        title: title.into(),
+        outside,
+        check,
+    };
+    let to_check = held(&checked, "To check", false, true);
+    let to_do = held(&strange, "From outside", true, false);
+    assert_eq!(
+        says("run-1", start(Start::New)).await,
+        knows(vec![to_check.clone(), to_do.clone()])
+    );
+    assert_eq!(
+        says("run-1", start(Start::Compacted)).await,
+        knows(vec![to_check.clone(), to_do.clone()])
+    );
+    assert_eq!(
+        says("run-1", Report::Stopping).await,
+        knows(vec![to_do.clone()])
+    );
+
+    let mine = "SELECT last_moved FROM sessions WHERE external_id = 'wrapper-1'";
+    for (report, moves) in [(Report::Running, false), (Report::Working, true)] {
+        let before: i64 = s.one(mine);
+        s.clock.advance(1000);
+        assert_eq!(says("run-1", report).await, knows(Vec::new()));
+        assert_eq!(s.one::<i64>(mine) > before, moves, "{report:?}");
+        // The first of them comes from whoever will say that all of it has ended.
+        assert!(s.one::<bool>("SELECT wrapped FROM sessions WHERE external_id = 'wrapper-1'"));
+    }
+
+    // Another program is nobody here, until the first one says that it was cleared.
+    assert_eq!(
+        says("run-2", start(Start::Cleared)).await,
+        Reported::default()
+    );
+    assert_eq!(says("run-1", Report::Cleared).await, knows(Vec::new()));
+    assert_eq!(
+        says("run-2", start(Start::Cleared)).await,
+        knows(vec![to_check, to_do])
+    );
+    assert_eq!(says("run-1", Report::Ended).await, Reported::default());
+    assert_eq!(says("run-2", Report::Ended).await, knows(Vec::new()));
+    let last = "SELECT program_run FROM sessions WHERE external_id = 'wrapper-1'
+                AND program_heard IS NULL";
+    assert_eq!(s.one::<String>(last), "run-2");
 }
 
 #[tokio::test]

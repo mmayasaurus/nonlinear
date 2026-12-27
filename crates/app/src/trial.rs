@@ -160,6 +160,10 @@ impl Outside for Told {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.file("show_in_finder", path)
     }
+    fn show_inside(&self, folder: &Path) -> Result<(), String> {
+        self.answer(json!({ "show_inside": folder }));
+        Ok(())
+    }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         self.answer(json!({ "run_in_terminal": program }));
         Ok(())

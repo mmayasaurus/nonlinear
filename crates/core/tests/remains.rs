@@ -15,9 +15,15 @@ const DATABASE: [&str; 3] = ["nonlinear.db", "nonlinear.db-wal", "nonlinear.db-s
 /// The folder of a Nonlinear that ran for a while, without its database.
 fn used() -> (TempDir, Bench) {
     let bench = Bench::new();
+    let issue = bench.issue("work");
     for what in ["one", "two", "two"] {
         let mut from = what.as_bytes();
-        bench.store.save_blob(&owner_ctx(), &mut from).unwrap();
+        let (sha, _) = bench.store.save_blob(&owner_ctx(), &mut from).unwrap();
+        let name = "notes.txt";
+        bench
+            .store
+            .attach(&owner_ctx(), &issue, name, &sha)
+            .unwrap();
     }
     for _ in 0..3 {
         bench.store.back_up().unwrap();
@@ -74,16 +80,94 @@ fn what_a_first_start_leaves_is_nothing() {
     assert_eq!(what_remains(&folder), Remains::default());
     assert!(!folder.exists());
     drop(Home::open(&folder).unwrap());
-    fs::write(folder.join("nonlinear.db"), "").unwrap();
-    fs::write(folder.join("nonlinear.db-journal"), "some").unwrap();
+    // They are named, so that nobody puts another database beside them, and say nothing else.
+    let of_a_database = ["nonlinear.db", "nonlinear.db-journal"];
+    for name in of_a_database {
+        fs::write(folder.join(name), "some").unwrap();
+    }
     fs::write(folder.join(".DS_Store"), "of the Mac").unwrap();
     // Somebody's own, in a folder that Nonlinear was never in.
     fs::write(folder.join("notes.txt"), "mine").unwrap();
-    for made in ["files", "backups", "before-start"] {
+    for made in ["files", "backups", "before-start", "copies"] {
         fs::create_dir(folder.join(made)).unwrap();
         fs::write(folder.join(made).join(".DS_Store"), "of the Mac").unwrap();
     }
-    assert_eq!(what_remains(&folder), Remains::default());
+    let nothing = Remains {
+        of_a_database: of_a_database.map(Into::into).into(),
+        something_is_called_files: true,
+        ..Remains::default()
+    };
+    assert_eq!(what_remains(&folder), nothing);
+}
+
+/// A backup puts the attached files into a folder beside it. The database that comes back from there
+/// needs them, and they may be gone from their own place.
+#[test]
+fn it_knows_which_files_only_the_backups_have() {
+    let (folder, _bench) = used();
+    let files = folder.path().join("files");
+    let seen = || {
+        let there = what_remains(folder.path());
+        assert!(!there.cant_look_into_files);
+        let is_in_the_way = there.something_is_called_files;
+        (there.files, is_in_the_way, there.only_in_backups)
+    };
+    assert_eq!(seen(), (2, true, 0));
+    let mut all = fs::read_dir(&files).unwrap().map(|one| one.unwrap());
+    let one = all.find(|entry| entry.file_name().len() == 2).unwrap();
+    fs::remove_dir_all(one.path()).unwrap();
+    assert_eq!(seen(), (1, true, 1));
+    fs::remove_dir_all(&files).unwrap();
+    assert_eq!(seen(), (0, false, 2));
+    // Such as somebody makes it who has taken out what was in it.
+    fs::create_dir(&files).unwrap();
+    assert_eq!(seen(), (0, true, 2));
+    fs::remove_dir(&files).unwrap();
+    // Nothing is in one of these, and still it has the name.
+    symlink("/nowhere", &files).unwrap();
+    assert_eq!(seen(), (0, true, 2));
+    fs::remove_file(&files).unwrap();
+    fs::write(&files, "an alias").unwrap();
+    assert_eq!(seen(), (0, true, 2));
+}
+
+/// A folder that can't be read isn't an empty one. There can be files in it that no backup has.
+#[test]
+fn it_says_so_if_nobody_may_look_into_the_attached_files() {
+    let (folder, _bench) = used();
+    let files = folder.path().join("files");
+    let mut all = fs::read_dir(&files).unwrap().map(|one| one.unwrap());
+    let one = all.find(|entry| entry.file_name().len() == 2).unwrap();
+    for closed in [files.clone(), one.path()] {
+        fs::set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+        let there = what_remains(folder.path());
+        fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+        assert!(there.cant_look_into_files, "{closed:?}: {there:?}");
+        assert_eq!((there.files, there.only_in_backups), (0, 0), "{closed:?}");
+        assert!(there.something_is_called_files && there.is_something);
+    }
+    assert!(!what_remains(folder.path()).cant_look_into_files);
+}
+
+/// The one from the newest version is the one to go back to, and of two from the same version the
+/// later one.
+#[test]
+fn it_knows_the_newest_copy_from_before_an_upgrade() {
+    let folder = TempDir::new().unwrap();
+    let newest = |made: &[&str]| {
+        for name in made {
+            fs::write(folder.path().join(name), "x").unwrap();
+        }
+        what_remains(folder.path()).before_upgrade
+    };
+    assert_eq!(newest(&[]), None);
+    let first = newest(&["before-upgrade-2.db", "before-upgrade-1-3.db"]);
+    assert_eq!(first.as_deref(), Some("before-upgrade-2.db"));
+    let more = ["before-upgrade-10.db", "before-upgrade-10-2.db"];
+    assert_eq!(newest(&more).as_deref(), Some("before-upgrade-10-2.db"));
+    // Somebody's own, with a name that is only like it.
+    let own = ["before-upgrade-11 copy.db", "before-upgrade-x.db"];
+    assert_eq!(newest(&own).as_deref(), Some("before-upgrade-10-2.db"));
 }
 
 /// Each of these is made only once there is a database.
@@ -100,6 +184,18 @@ fn whatever_nonlinear_left_is_something() {
     };
     let a_file: &dyn Fn(&Path) = &|path| fs::write(path, "x").unwrap();
     left("server.json", a_file);
+    // The keys of the agents, of the owner and of whoever only reads. A new one would write its own
+    // in their place.
+    for keys in ["keys.json", "owner.key", "read.key"] {
+        left(keys, a_file);
+    }
+    // For other programs, and there may be something in it that somebody changed.
+    left("copies/ab/letter.txt", a_file);
+    // A whole database, from before an upgrade, and one that was cut off while it was made.
+    let there = left("before-upgrade-1.db", a_file);
+    assert_eq!(there.before_upgrade.as_deref(), Some("before-upgrade-1.db"));
+    let there = left("before-upgrade.partial", a_file);
+    assert_eq!(there.before_upgrade, None);
     // Not counted, because it isn't a backup, and still a sign of one.
     let there = left("backups/something", a_file);
     assert_eq!((there.backups, there.newest_backup), (0, None));

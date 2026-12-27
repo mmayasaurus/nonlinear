@@ -28,8 +28,9 @@ impl Note {
     }
 
     /// Whether there was a database. No only if there is no note. One that can't be read says yes,
-    /// whatever is wrong with it: to ask once too often is better than an empty Nonlinear in the
-    /// place of the owner's.
+    /// whatever is wrong with it. It is also yes if nobody knows where the settings are, so a new
+    /// owner is asked once too often then. That is on purpose: it is better than an empty Nonlinear
+    /// in the place of the owner's.
     pub fn says_so(&self) -> bool {
         let looked = self.path.as_ref().map(fs::symlink_metadata);
         !matches!(looked, Some(Err(error)) if error.kind() == ErrorKind::NotFound)
@@ -37,10 +38,11 @@ impl Note {
 
     /// Notes that there is a database in this folder now. Nothing of ours ever takes that back.
     pub fn keep(&self, data: &Path) -> io::Result<()> {
+        // Without a place `says_so` is a yes too, and nothing is kept anywhere.
+        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
         if self.says_so() {
             return Ok(());
         }
-        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
         let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
         fs::create_dir_all(folder)?;
         let mut new = NamedTempFile::new_in(folder)?;
