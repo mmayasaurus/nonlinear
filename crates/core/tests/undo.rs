@@ -118,22 +118,24 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
     issue.label issue.order issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
-    issue.touches issue.type issue.unrelate label.color label.group label.name label.pick_one
-    project.agreement project.color project.due_on project.goal project.health project.labels
+    issue.touches issue.type issue.unrelate label.color label.group label.join label.name
+    label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.agents_check team.name team.proof_rules team.repos";
 
-/// Those of the trash go back too. `trash.rs` holds how.
+/// Those of the trash go back too. `trash.rs` holds how. An issue that was filed goes there
+/// when that is taken back.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
-    comment.put_back comment.trash crew.bring_back crew.retire issue.put_back issue.trash
-    label.put_back label.trash project.put_back project.trash team.put_back team.trash";
+    comment.put_back comment.trash crew.bring_back crew.retire issue.create issue.put_back
+    issue.trash label.put_back label.trash project.put_back project.trash team.put_back
+    team.trash";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key handoff.add issue.create label.create pref.set project.add proof.add
+    crew.key handoff.add label.create pref.set project.add proof.add
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add trash.empty trash.finished";
 

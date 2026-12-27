@@ -11,13 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::asked::{Asked, all, ask, asked, lines_after, undo};
 use common::edits::{
-    add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
+    add, all_there_is, basics, change, difference, edit, edit_and_say_yes, had, new_project, row,
+    status,
 };
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewLabel, Part, Rows,
-    ToTrash, TrashId, TrashKind, Undone, What,
+    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewFile, NewIssue,
+    NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -40,6 +41,12 @@ enum Call {
     Teams(usize, usize),
     Trash(Vec<(TrashKind, Index)>),
     PutBack(Vec<(TrashKind, Index)>),
+    /// A new issue with a status, an owner, a day and so many files, in one step.
+    File(usize, Option<usize>, bool, usize),
+    /// Two labels become one.
+    Join(Index, Index),
+    /// What the agents call the owner.
+    CallOwner(usize),
 }
 
 fn call() -> impl Strategy<Value = Call> {
@@ -70,6 +77,10 @@ fn call() -> impl Strategy<Value = Call> {
         1 => (0..3_usize, 0..4_usize).prop_map(|(who, teams)| Call::Teams(who, teams)),
         4 => things().prop_map(Call::Trash),
         2 => things().prop_map(Call::PutBack),
+        2 => (0..18_usize, prop::option::of(0..4_usize), any::<bool>(), 0..3_usize)
+            .prop_map(|(status, owner, day, files)| Call::File(status, owner, day, files)),
+        2 => (one(), one()).prop_map(|(from, into)| Call::Join(from, into)),
+        1 => (0..3_usize).prop_map(Call::CallOwner),
     ]
 }
 
@@ -263,7 +274,12 @@ impl Walk {
                 let to_status = status(b, &row.team, kind);
                 let changes = vec![
                     change(Field::Title, json!(row.title), json!(word)),
-                    change(Field::Status, json!(row.status), json!(to_status)),
+                    // As somebody who sees who has it.
+                    change(
+                        Field::Status,
+                        json!({ "status": row.status, "had": had(b, &row.id) }),
+                        json!(to_status),
+                    ),
                     change(Field::Area, json!(row.area), json!("Somewhere")),
                     change(Field::Owners, json!(null), add(json!(["owner"]))),
                 ];
@@ -378,6 +394,40 @@ impl Walk {
             }
             Call::PutBack(things) => {
                 let _ = b.store.put_all_back(&owner, &these(things, true));
+            }
+            Call::File(status, somebody, day, files) => {
+                let owners = match somebody.map(|at| basics.crew.get(at)) {
+                    None => Vec::new(),
+                    Some(None) => vec!["owner".to_owned()],
+                    Some(Some(crew)) => vec![crew.name.clone()],
+                };
+                let file = |at: usize| {
+                    let (sha, _) = b.store.save_blob(&owner, &[9, at as u8][..]).unwrap();
+                    let name = format!("new{at}.txt");
+                    NewFile { name, sha }
+                };
+                let new = NewIssue {
+                    status: Some(i64::try_from(*status).unwrap() + 1),
+                    owners,
+                    due_on: day.then(|| "2027-01-31".into()),
+                    files: (0..*files).map(file).collect(),
+                    ..new_issue(&word)
+                };
+                let filed = b.store.create_issue(&owner, new, false);
+                self.world.issues.extend(filed);
+            }
+            Call::Join(from, into) => {
+                let labels = (one_of(&basics.labels, from), one_of(&basics.labels, into));
+                let (Some(from), Some(into)) = labels else {
+                    return;
+                };
+                // The owner has seen what it does.
+                let seen = b.store.before_join(from.id, into.id).ok();
+                let _ = b.store.join_labels(&owner, from.id, into.id, seen.as_ref());
+            }
+            Call::CallOwner(name) => {
+                let name = [None, Some("Skipper"), Some("Captain")][*name];
+                let _ = b.store.call_owner(&owner, name);
             }
         }
     }
@@ -543,15 +593,77 @@ fn all_keys<'a>(of: &[&'a Values]) -> BTreeSet<&'a [String; 3]> {
     of.iter().flat_map(|values| values.keys()).collect()
 }
 
+/// The issues that are there now and weren't before, by the numbers of their rows.
+fn filed_since(before: &Values, now: &Values) -> BTreeSet<String> {
+    let issues = |values: &Values| -> BTreeSet<String> {
+        let rows = values.keys().filter(|key| key[0] == "issues");
+        rows.map(|key| key[1].clone()).collect()
+    };
+    issues(now).difference(&issues(before)).cloned().collect()
+}
+
+/// Whether a value is of one of these issues: of its own row, or of what is on it.
+fn is_of(key: &[String; 3], issues: &BTreeSet<String>, now: &Values) -> bool {
+    let of = |table: &str, id: &str, column: &str| {
+        let value = now.get(&[table, id, column].map(Into::into));
+        value.map(ToString::to_string)
+    };
+    let row = || serde_json::from_str::<Value>(&key[1]).unwrap_or_default();
+    let number = |value: &Value| match value.as_str() {
+        Some(text) => text.to_owned(),
+        None => value.to_string(),
+    };
+    let issue = match key[0].as_str() {
+        "issues" => Some(key[1].clone()),
+        "attachments" | "done_means" | "comments" => of(&key[0], &key[1], "issue_id"),
+        "attachment_versions" => of(&key[0], &key[1], "attachment_id")
+            .and_then(|file| of("attachments", &file, "issue_id")),
+        "issue_owners" | "issue_labels" => Some(number(&row()["issue_id"])),
+        "search" => (row()["kind"] == "issue").then(|| number(&row()["ref"])),
+        _ => None,
+    };
+    issue.is_some_and(|issue| issues.contains(&issue))
+}
+
+/// Which of these issues aren't in the trash. One that was filed and taken back is there.
+fn still_there(issues: &BTreeSet<String>, now: &Values) -> Vec<String> {
+    let shows = |id: &&String| {
+        let trashed_at = ["issues", id.as_str(), "trashed_at"].map(Into::into);
+        now.get(&trashed_at) != Some(&json!(true))
+    };
+    let these = issues.iter().filter(shows);
+    these
+        .map(|id| format!("issue number {id} is not in the trash"))
+        .collect()
+}
+
 /// What is another than before. A label that was made on the way stays, and that is meant.
-/// Issues don't count once somebody was retired: what that crew member had doesn't come back.
+/// So does an issue that was filed: taking that back puts it into the trash, with all that it
+/// was filed with. Issues don't count once somebody was retired: what that crew member had
+/// doesn't come back.
 fn another(before: &Values, now: &Values, retired: bool) -> Vec<String> {
-    let mut found = Vec::new();
+    let filed = filed_since(before, now);
+    let mut found = still_there(&filed, now);
+    // A place is how many cards stand above in the column. One that lies in the trash since it
+    // was filed stands there too, and wasn't there before.
+    let of = |id: &str, column: &str| now.get(&["issues", id, column].map(Into::into));
+    let place = |id: &str| of(id, "board_order").and_then(Value::as_i64);
+    let without_the_filed = |id: &str| {
+        let above = |other: &&String| {
+            of(other, "status_id") == of(id, "status_id") && place(other) < place(id)
+        };
+        let above = filed.iter().filter(above).count();
+        place(id).map(|place| json!(place - i64::try_from(above).unwrap()))
+    };
     for key in all_keys(&[before, now]) {
         let (was, is) = (before.get(key), now.get(key));
-        let new = key[0] == "labels" && was.is_none();
+        let new = was.is_none() && (key[0] == "labels" || is_of(key, &filed, now));
         let of_the_retired = retired && ["issues", "issue_owners"].contains(&&*key[0]);
-        if was != is && !new && !of_the_retired {
+        let is = match key.each_ref().map(String::as_str) {
+            ["issues", id, "board_order"] if !new => without_the_filed(id),
+            _ => is.cloned(),
+        };
+        if was != is.as_ref() && !new && !of_the_retired {
             found.push(format!("{key:?} {was:?} {is:?}"));
         }
     }
@@ -803,8 +915,13 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
         let issue = id_of(all[2], &json!(id.parse::<i64>().unwrap()));
         asked.iter().filter(move |one| one.what == issue)
     };
-    let mut lost = Vec::new();
+    // An issue that the call filed is in the trash, with all that it was filed with.
+    let filed = filed_since(all[0], all[1]);
+    let mut lost = still_there(&filed, all[3]);
     for key in all_keys(&all) {
+        if is_of(key, &filed, all[2]) || is_of(key, &filed, all[3]) {
+            continue;
+        }
         let turned = |column: &str| {
             let of = [key[0].clone(), key[1].clone(), column.into()];
             all[2].get(&of) != all[3].get(&of)
