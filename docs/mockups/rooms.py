@@ -222,7 +222,8 @@ def livelist(p, *rows):
     """What it says about the work comes live from the issues, not from its memory."""
     return f'<ul style="{UL}; margin-top: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">' + "".join(f'<li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 13px; {"border-top: 1px solid var(--line)" if i else ""}; font-size: 14px">{p.av(who, 24)}<span style="{B}">{who}</span>{p.st(st, 16)}<a {issue_link(n)} style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NON-{n} {ISS[n][2]}</a><span style="{SMALL}; color: var({c}); {"" if c == "--mut" else B}">{t}</span></li>' for i, (who, st, n, t, c) in enumerate(rows)) + "</ul>"
 def pressing(*b): return '<span style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px">' + "".join(f'<button style="{PRIM if i == 0 else SEC}">{t}</button>' for i, t in enumerate(b)) + "</span>"
-def LeadChat():
+def LeadChat(other=None, name="The orchestrator’s chat"):
+    """`other(p)`: something else is said. Gives what is said, and what stands beside the chat."""
     p = Page()
     items = [said(p, "you", "What is everybody doing right now?"),
         said(p, "it", "Three agents work on the move out of Linear. One of them is stuck.", more=livelist(p, ("Weld", "stuck", 21, "Stuck, 9 min", "--stuck"), ("Bobbin", "progress", 33, "Working, 6 min", "--mut"), ("Niddy", "progress", 34, "Working, 14 min", "--mut"))),
@@ -230,13 +231,15 @@ def LeadChat():
         said(p, "it", "Not with more agents: the rest has to wait for these three. What helps is to get Weld going again. I’ve asked Niddy and Bobbin to look at it, because both know Linear by now."),
         step(p, "rooms", "Asked Niddy and Bobbin in the room of NON-21", "2:42 PM"),
         said(p, "it", "Weld stopped at the same place for the second time. If it still stands there at 3:00, I’d give NON-21 to Merino, who knows databases. OK?", more=pressing("Yes, do that", "Give Weld longer"))]
+    items, beside = other(p) if other else (items, "")
     c = chat(p, "lead", items, "Ask for changes in your own words. What needs your yes gets a button.", now=True, hint=f"Write to {LEAD}, or tell it a new goal", tuning="").replace(">Medium</button>", ">High</button>")
     row = lambda t, v: f'<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="{MUT}">{t}</dt><dd style="margin: 0; {B}">{v}</dd></div>'
     ag = "".join(person(p, *m) for m in [("Weld", "Stuck on NON-21", "--stuck"), ("Bobbin", "Working on NON-33"), ("Niddy", "Working on NON-34")])
     right = f'<aside aria-label="What {LEAD} leads" style="--ko: var(--panel); flex: 1; min-width: 0; box-sizing: border-box; padding: 18px 20px; display: flex; flex-direction: column; gap: 20px"><section><p style="margin: 0 0 3px; {SMALL}; {MUT}">{LEAD} leads</p><h2 style="margin: 0 0 12px; font-size: 17px; line-height: 1.3; font-weight: 700; text-wrap: balance">Move everything out of Linear, with nothing lost</h2>{goalbar(1, 6)}<p style="margin: 7px 0 0; {SMALL}; {MUT}">1 of 6 proven</p><div style="display: flex; gap: 8px; margin-top: 14px"><a href="GoalRun.dc.html" style="{SEC}; box-sizing: border-box">{p.ic("list", 16)}Open the plan</a><button style="{SEC}">{p.ic("pause", 16)}Pause</button></div></section><section style="padding-top: 18px; border-top: 1px solid var(--line)"><h2 style="margin: 0 0 11px; font-size: 14px; font-weight: 700">Work for it now, 3</h2><ul style="{UL}; display: flex; flex-direction: column; gap: 11px">{ag}</ul></section><section style="padding-top: 18px; border-top: 1px solid var(--line)"><dl style="margin: 0; display: flex; flex-direction: column; gap: 7px">{row("At once", "At most 4")}{row("Runs on", "Claude, account 2")}{row("Used of the week", "33%")}</dl><a href="LeadMay.dc.html" style="display: inline-block; margin-top: 12px; {SMALL}; {B}; color: var(--acc)">What it may do by itself</a></section></aside>'
+    right = beside or right
     body = f'<div style="flex: 1; min-height: 0; display: flex"><div style="flex: 68 1 0; min-width: 0; display: flex">{c}</div>{edge(at=68)}<div style="flex: 32 1 0; min-width: 0; display: flex; background: var(--panel)">{right}</div></div>'
     s = side(p, "chats").replace('aria-current="page"', "").replace('<a href="Chats.dc.html" ', '<a href="Chats.dc.html" aria-current="page" ').replace('padding: 0 10px; border-radius: 7px; font-weight: 500"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; "><use href="{{i.comment}}">', 'padding: 0 10px; border-radius: 7px; background: var(--sel); --ko: var(--sel); font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; "><use href="{{i.comment}}">')
-    return page("The orchestrator’s chat", p, s + main(tabs(p, ("lead",), "lead", keys=("lead", "merino", "second", "weld")) + body))
+    return page(name, p, s + main(tabs(p, ("lead",), "lead", keys=("lead", "merino", "second", "weld")) + body))
 
 def leadpanel(p, items, now="Chat", hint="", foot="", wide=396):
     """The same chat, beside the plan."""

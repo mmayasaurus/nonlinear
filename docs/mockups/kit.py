@@ -340,8 +340,10 @@ def pagehead(title, on, tabs, right=""):
         here = k == on
         return f'<a href="{href}" {"aria-current=\"page\"" if here else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if here else "color: var(--mut); font-weight: 500"}">{label}</a>'
     return f'<header style="display: flex; align-items: center; gap: 18px; min-height: 56px; box-sizing: border-box; padding: 12px 18px; border-bottom: 1px solid var(--line)"><h1 style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap">{title}</h1><div style="display: flex; gap: 2px">{"".join(tb(*t) for t in tabs)}</div><div style="margin-left: auto">{right}</div></header>'
-def crewhead(tab, right=""):
-    return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), ("hooks", "Hooks", "Hooks.dc.html")], right)
+def crewhead(tab, right="", all_=False):
+    """`all_`: with the two pages that come later, about who does what and how. The older drawings don't have them."""
+    later = [("jobs", "Who does what", "Jobs.dc.html"), ("ways", "Ways of working", "Ways.dc.html")] if all_ else []
+    return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), *later, ("hooks", "Hooks", "Hooks.dc.html")], right)
 
 def projhead(p, tab, small=False, menu=""):
     """`menu`: the menu that is open under the project's name."""
