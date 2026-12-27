@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use clap::error::ErrorKind;
-use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap::{Arg, ArgAction, Args, CommandFactory, Parser, Subcommand};
 
 use crate::hooks::Program;
 use crate::run;
@@ -63,6 +63,9 @@ pub(crate) enum Command {
     },
     /// Offer the commands as MCP tools to the agent program that starts this
     #[command(
+        // Every command gets the one of `Cli`, unless it has one of its own. Here it does
+        // nothing, so the help leaves it out.
+        arg = Arg::new("json").long("json").action(ArgAction::SetTrue).hide(true).help("Does nothing here"),
         after_help = "It speaks MCP over standard input and output, until the input \
                             ends.\n\nExample:\n  non mcp"
     )]
