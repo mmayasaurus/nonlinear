@@ -32,6 +32,10 @@ pub const OWNER_FILE: &str = "owner.key";
 /// Where the everyday data folder is in a person's home.
 pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 
+/// Where the folders of the AI accounts are in a person's home, each with a random name.
+/// Programs may keep sign-ins there, so it is outside the data folder and every backup.
+pub const ACCOUNTS_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear Accounts"];
+
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
 

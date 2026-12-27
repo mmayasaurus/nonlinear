@@ -72,6 +72,13 @@ many times, at other moments than usual:
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
 ```
 
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
 After a change to undo, the trash, labels or moves, also let the random walk go
 through more worlds than usual. It takes about a minute for each hundred:
 
@@ -139,8 +146,10 @@ beside them for the hooks. It refuses your real home folder. If you changed some
   ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
   those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
   can write at the same moment, and nothing of that may be lost.
-- Nobody else's hook changes its place in a list. Codex remembers an approval by the place, and
-  quietly doesn't run a hook that has moved.
+- Putting our hooks in never moves anybody else's in a list. Taking them out can: those that
+  stand behind ours move up. Codex remembers an approval by the place, and quietly doesn't run a
+  hook that has moved until the owner approves it again. So `HookChange.moves` says how many
+  those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
 

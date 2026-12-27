@@ -30,7 +30,8 @@ pub struct AgentWork {
     pub has: Vec<IssueRow>,
     /// Claimed to check it.
     pub checks: Vec<IssueRow>,
-    /// The other open issues that it owns, the newest first.
+    /// The other open issues that it owns, the newest first. None that is in `lately` is in
+    /// here too, whichever of that comes along.
     pub owns: Vec<IssueRow>,
     /// The newest first. An issue that it has or checks now isn't in here.
     pub lately: Vec<Lately>,

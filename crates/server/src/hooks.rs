@@ -150,6 +150,7 @@ pub(crate) fn change(
     }
     read.replace(&changed.text).map_err(|why| match why {
         NotWritten::Changed => changed_meanwhile(),
+        NotWritten::CantSwap => cant_swap(does),
         NotWritten::BothWrote(kept) => {
             let hooks = Hooks { places, data };
             let (refusal, are_in) = hooks.both_wrote(&place, &kept);
@@ -194,6 +195,22 @@ fn changed_meanwhile() -> Refusal {
         StatusCode::CONFLICT,
         "The file has changed since you looked at it, so nothing was written. Look at the lines \
          again, then say yes to those.",
+    )
+}
+
+fn cant_swap(does: HookDoes) -> Refusal {
+    let by_hand = match does {
+        HookDoes::Add => "put the hooks in",
+        HookDoes::TakeAway => "take the hooks out",
+    };
+    Refusal::new(
+        StatusCode::CONFLICT,
+        format!(
+            "The file is on a disk where two files can't change places in one step. Without that \
+             Nonlinear can't change it safely, because on this disk something that its program \
+             writes at the same moment could be lost. Nothing was changed. You can {by_hand} \
+             yourself: `non hooks show` prints them."
+        ),
     )
 }
 

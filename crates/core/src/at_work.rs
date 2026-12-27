@@ -137,8 +137,8 @@ fn signs(conn: &Connection, only: Option<i64>, now: Ms) -> Result<HashMap<i64, S
     Ok(signs)
 }
 
-/// What each has to do with which issue: first what it has, then what it owns, then what
-/// became of others, the newest first.
+/// What each has to do with which issue: first what it has, then what became of others, the
+/// newest first, and then what it owns.
 fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, CoreError> {
     let mut ties = Vec::new();
     let mut statement = conn.prepare(
@@ -156,23 +156,11 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
             },
         });
     }
-    let mut statement = conn.prepare(
-        "SELECT crew_id, issue_id FROM issue_owners
-         JOIN issues ON issues.id = issue_id JOIN statuses ON statuses.id = status_id
-         WHERE crew_id IS NOT NULL AND (?1 IS NULL OR crew_id = ?1)
-             AND statuses.kind NOT IN ('done', 'canceled', 'duplicate')
-         ORDER BY issues.id DESC",
-    )?;
-    let mut rows = statement.query([only])?;
-    while let Some(r) = rows.next()? {
-        ties.push(Tie {
-            crew: r.get(0)?,
-            issue: r.get(1)?,
-            how: How::Owns,
-        });
-    }
     // The owner's verdict ends a check that an agent has just as its own does. Whose it was
-    // is only in the history, where the events of one issue are found by an index.
+    // is only in the history, where the events of one issue are found by an index. So is who
+    // finished one without a claim. That is only looked for where it could still be said: among
+    // those that wait for a check or were finished since. The numbers of the events say what came
+    // last if the clock doesn't.
     let mut statement = conn.prepare(
         "SELECT crew_id, issue_id,
              CASE WHEN kind = 'work' THEN iif(end_reason = 'finished', 'done', 'let_go')
@@ -181,9 +169,18 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
                           AND kind IN ('check.pass', 'check.fail')
                           AND actor = 'crew:' || claims.crew_id
                       ORDER BY id LIMIT 1), 'let_go') END,
-             ended_at
+             ended_at AS at, coalesce(ended_event, 0) AS event
          FROM claims WHERE ended_at >= ?2 AND (?1 IS NULL OR crew_id = ?1)
-         ORDER BY ended_at DESC, id DESC",
+         UNION ALL
+         SELECT crew.id, these.id, 'done', events.at, events.id
+         FROM (SELECT id FROM issues WHERE finished_at >= ?2
+               UNION SELECT issues.id FROM statuses
+                   CROSS JOIN issues ON issues.status_id = statuses.id
+                   WHERE statuses.kind = 'needs_check') these
+         CROSS JOIN events ON events.issue_id = these.id AND events.kind = 'issue.status'
+             AND events.op = 'done' AND events.at >= ?2
+         JOIN crew ON events.actor = 'crew:' || crew.id AND (?1 IS NULL OR crew.id = ?1)
+         ORDER BY at DESC, event DESC",
     )?;
     let mut rows = statement.query(rusqlite::params![only, since])?;
     while let Some(r) = rows.next()? {
@@ -200,6 +197,21 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
             how: How::Was(became, r.get(3)?),
         });
     }
+    let mut statement = conn.prepare(
+        "SELECT crew_id, issue_id FROM issue_owners
+         JOIN issues ON issues.id = issue_id JOIN statuses ON statuses.id = status_id
+         WHERE crew_id IS NOT NULL AND (?1 IS NULL OR crew_id = ?1)
+             AND statuses.kind NOT IN ('done', 'canceled', 'duplicate')
+         ORDER BY issues.id DESC",
+    )?;
+    let mut rows = statement.query([only])?;
+    while let Some(r) = rows.next()? {
+        ties.push(Tie {
+            crew: r.get(0)?,
+            issue: r.get(1)?,
+            how: How::Owns,
+        });
+    }
     Ok(ties)
 }
 
@@ -207,27 +219,29 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
 /// is nowhere in here.
 fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, few: bool) -> HashMap<i64, AgentWork> {
     let mut lines: HashMap<i64, Vec<(How, &IssueRow)>> = HashMap::new();
-    let mut said = HashSet::new();
+    // Of what it has done with an issue only the last thing counts, also if there is nothing to
+    // say about that.
+    let (mut seen, mut said) = (HashSet::new(), HashSet::new());
     for Tie { crew, issue, how } in ties {
         let Some(row) = rows.get(&issue) else {
             continue;
         };
-        // What it has comes first and isn't said again, and of the rest only the last thing.
-        let is_new = match &how {
-            How::Owns => !said.contains(&(crew, issue)),
-            _ => said.insert((crew, issue)),
-        };
-        if !is_new {
-            continue;
-        }
         let how = match how {
-            How::Was(what, at) => match still(what, row) {
-                Some(what) => How::Was(what, at),
-                None => continue,
-            },
-            how => how,
+            How::Was(what, at) if seen.insert((crew, issue)) => {
+                still(what, row).map(|what| How::Was(what, at))
+            }
+            How::Was(..) => None,
+            how => {
+                seen.insert((crew, issue));
+                Some(how)
+            }
         };
-        lines.entry(crew).or_default().push((how, row));
+        // The ties come by how much they say, and each issue is said once.
+        if let Some(how) = how
+            && said.insert((crew, issue))
+        {
+            lines.entry(crew).or_default().push((how, row));
+        }
     }
     let lines = lines.into_iter();
     lines.map(|(crew, all)| (crew, work(all, few))).collect()

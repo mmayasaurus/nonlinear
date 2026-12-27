@@ -15,7 +15,8 @@ has: Array<IssueRow>,
  */
 checks: Array<IssueRow>, 
 /**
- * The other open issues that it owns, the newest first.
+ * The other open issues that it owns, the newest first. None that is in `lately` is in
+ * here too, whichever of that comes along.
  */
 owns: Array<IssueRow>, 
 /**

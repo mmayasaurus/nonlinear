@@ -2376,6 +2376,18 @@ dependencies = [
 [[package]]
 name = "nonlinear-proof"
 version = "0.1.0"
+dependencies = [
+ "non",
+ "nonlinear-server",
+ "nonlinear-wire",
+ "rand",
+ "rusqlite",
+ "rustix",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
 
 [[package]]
 name = "nonlinear-server"

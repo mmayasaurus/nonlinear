@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
-use nonlinear_wire::{AiProgram, SignedIn, before_the_folder, paid};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
@@ -61,6 +61,9 @@ pub struct Places {
     pub claude: Option<PathBuf>,
     /// The same of `codex` in Terminal. The Codex app always takes the usual one.
     pub codex: Option<PathBuf>,
+    /// Whether the programs get a token that the environment has for their usual sign-in. Only
+    /// where that is the owner's own: a home folder for tests has another sign-in, or none.
+    pub tokens: bool,
     /// The folder that has those of all accounts. Programs may keep sign-ins there, so it is
     /// outside the data folder and every backup.
     pub accounts: PathBuf,
@@ -78,7 +81,8 @@ impl Places {
             search: vec![home.join(".local/bin")],
             claude: None,
             codex: None,
-            accounts: home.join("Library/Application Support/Nonlinear Accounts"),
+            tokens: false,
+            accounts: home.join(PathBuf::from_iter(ACCOUNTS_FOLDER)),
             non: None,
             patience: PATIENCE,
         }
@@ -127,6 +131,7 @@ impl Places {
         places.search = search;
         places.claude = folder("CLAUDE_CONFIG_DIR");
         places.codex = folder("CODEX_HOME");
+        places.tokens = true;
         Some(places)
     }
 
@@ -144,6 +149,15 @@ impl Places {
 
     pub(crate) fn has(&self, program: AiProgram) -> bool {
         self.find(command_of(program).0).is_some()
+    }
+
+    /// The settings folder of a program's usual sign-in, if it isn't the one in the home folder.
+    fn usual_folder(&self, program: AiProgram) -> Option<&Path> {
+        match program {
+            AiProgram::Claude => self.claude.as_deref(),
+            AiProgram::Codex => self.codex.as_deref(),
+            AiProgram::Antigravity => None,
+        }
     }
 
     /// The account's own folder, if it has one.
@@ -239,7 +253,7 @@ pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> 
             // Never with the folder of an account: if that is gone, its program could make
             // a new one, and that would pass for the account.
             let said = ask(
-                starts(path, &["--version"], *program, None),
+                starts(places, path, &["--version"], *program, None),
                 places.patience,
                 stop,
             );
@@ -318,7 +332,7 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
         ));
     }
     let words = command_of(account.program).1;
-    let command = starts(path, words, account.program, folder.as_deref());
+    let command = starts(places, path, words, account.program, folder.as_deref());
     match ask(command, places.patience, stop) {
         Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
             unknown(format!(
@@ -368,7 +382,7 @@ pub(crate) fn sign_out(
     let path = places.find(command_of(program).0);
     let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
     let start = |words: &[&str]| {
-        let mut command = starts(&path, words, program, Some(folder));
+        let mut command = starts(places, &path, words, program, Some(folder));
         if program == AiProgram::Claude {
             // A sign-in at the Console without a key is outside of the account's folder, for all
             // accounts together, and `claude auth logout` would end that too (`authentication`,
@@ -392,8 +406,10 @@ pub(crate) fn sign_out(
 
 /// How an AI program is started for an account by whoever wants to know something of it. It
 /// gets what `non run` gives an agent's program: nothing that is paid for by use, and the
-/// folder of an account that has its own.
+/// folder of an account that has its own. What `places` didn't take over from the environment,
+/// it doesn't get either.
 pub(crate) fn starts(
+    places: &Places,
     path: &Path,
     words: &[&str],
     program: AiProgram,
@@ -405,10 +421,19 @@ pub(crate) fn starts(
     for name in paid() {
         command.env_remove(name);
     }
-    if let (Some(name), Some(folder)) = (program.folder_variable(), folder) {
-        command.env(name, folder);
-        for name in before_the_folder(program) {
-            command.env_remove(name);
+    command.env("HOME", &places.home);
+    for one in AiProgram::ALL {
+        let own = folder.filter(|_| one == program);
+        if let Some(name) = one.folder_variable() {
+            match own.or(places.usual_folder(one)) {
+                Some(folder) => command.env(name, folder),
+                None => command.env_remove(name),
+            };
+        }
+        if own.is_some() || !places.tokens {
+            for name in before_the_folder(one) {
+                command.env_remove(name);
+            }
         }
     }
     command
@@ -605,6 +630,10 @@ pub(crate) fn ask(
     while (out.hear() | err.hear()) && !over(until) {
         thread::sleep(PAUSE);
     }
+    if out.is_too_long || err.is_too_long {
+        // The first part of it could say something that the rest takes back.
+        return Ok(Said::default());
+    }
     Ok(Said {
         code: asked.end(),
         out: out.text(),
@@ -617,6 +646,7 @@ struct Heard<R> {
     /// Nothing once that is over.
     from: Option<R>,
     text: Vec<u8>,
+    is_too_long: bool,
 }
 
 impl<R: Read + AsFd> Heard<R> {
@@ -630,6 +660,7 @@ impl<R: Read + AsFd> Heard<R> {
         Heard {
             from: from.filter(|from| never_waits(from).is_ok()),
             text: Vec::new(),
+            is_too_long: false,
         }
     }
 
@@ -643,7 +674,12 @@ impl<R: Read + AsFd> Heard<R> {
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                // It is over, or far longer than any answer.
+                // No answer that anybody knows is as long as that. A program that talks on isn't
+                // listened to until it is done: that could be never.
+                Ok(1..) => {
+                    self.is_too_long = true;
+                    self.from = None;
+                }
                 _ => self.from = None,
             }
         }

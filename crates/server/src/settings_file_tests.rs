@@ -57,33 +57,27 @@ fn after(texts: &[&str]) -> impl Fn(&Path, &Path) -> io::Result<()> {
     }
 }
 
-fn no_swap(_: &Path, _: &Path) -> io::Result<()> {
-    Err(Errno::NOTSUP.into())
-}
-
-/// The same disk, and somebody writes after the first look.
-fn no_swap_after(text: &str) -> impl Fn(&Path, &Path) -> io::Result<()> {
-    move |_, file| {
-        writes(file, text);
-        no_swap(file, file)
+#[test]
+fn what_came_out_is_the_copy() {
+    let b = bench("old");
+    fs::set_permissions(&b.file, Permissions::from_mode(0o640)).unwrap();
+    read(&b.file).unwrap().replace("new").unwrap();
+    assert_eq!((b.text().as_str(), b.others()), ("new", vec!["old".into()]));
+    for entry in fs::read_dir(b.dir.path()).unwrap() {
+        let mode = entry.unwrap().metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
 }
 
+/// Between a last look and the new file its program could write, and nobody would ever know.
 #[test]
-fn what_came_out_is_the_copy() {
-    for can_swap in [true, false] {
+fn on_a_disk_that_cant_swap_nothing_is_written() {
+    for error in [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::INVAL, Errno::NOSYS] {
         let b = bench("old");
-        fs::set_permissions(&b.file, Permissions::from_mode(0o640)).unwrap();
         let seen = read(&b.file).unwrap();
-        match can_swap {
-            true => seen.replace("new").unwrap(),
-            false => seen.replace_with("new", &no_swap).unwrap(),
-        }
-        assert_eq!((b.text().as_str(), b.others()), ("new", vec!["old".into()]));
-        for entry in fs::read_dir(b.dir.path()).unwrap() {
-            let mode = entry.unwrap().metadata().unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o640);
-        }
+        let done = seen.replace_with("new", &|_, _| Err(error.into()));
+        assert!(matches!(done, Err(NotWritten::CantSwap)), "{done:?}");
+        assert_eq!((b.text().as_str(), b.others()), ("old", vec![]));
     }
 }
 
@@ -97,11 +91,6 @@ fn a_file_that_has_changed_since_stays_and_leaves_no_copy() {
     let done = seen.replace_with("new", &never);
     assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
     assert_eq!((b.text().as_str(), b.others()), ("theirs", vec![]));
-    // Where nothing can be swapped there is another look, after the copy was made.
-    let seen = read(&b.file).unwrap();
-    let done = seen.replace_with("new", &no_swap_after("theirs again"));
-    assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
-    assert_eq!((b.text().as_str(), b.others()), ("theirs again", vec![]));
     // Gone altogether is another one too.
     let seen = read(&b.file).unwrap();
     fs::rename(&b.file, b.dir.path().join("away")).unwrap();
