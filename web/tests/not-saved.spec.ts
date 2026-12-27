@@ -1,7 +1,9 @@
 import type { Page } from '@playwright/test'
 import type { Store } from '../src/store/store.ts'
 import type { Edit } from '../src/wire/Edit.ts'
+import { MOST } from './gallery.ts'
 import { expect, test, type Asks } from './nonlinear.ts'
+import { letters } from './texts.ts'
 
 // "Not saved" is never quiet: what the window says and asks when something isn't, with a real
 // server. The page for development stands in for a screen.
@@ -64,6 +66,39 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await expect(list(page)).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)
   expect((await issue(nonlinear)).title).toBe(title)
+})
+
+test('a very long text comes in parts, and all of it can be reached', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  const log = Array.from({ length: 3_000 }, (_, i) => `Line ${String(i)} of a log.\n`).join('')
+  await edit(page, change('title', title, log))
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  const text = list(page).getByRole('group', { name: 'The title of TST-3: title' })
+  await expect(text).toContainText('Line 1000 of a log.')
+  await expect(text).not.toContainText('Line 2999 of a log.')
+  await expect(text).toContainText('This is only the beginning.')
+  await text.getByRole('button', { name: /^Show the other [\d,]+ characters$/ }).click()
+  await expect(text.getByRole('button')).toHaveCount(0)
+  expect(await text.evaluate((box) => box.textContent)).toBe(log)
+})
+
+test('no text holds the window up when the list opens', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  await edit(page, change('title', title, letters(0, 200_000)['vowel signs and bengali'] ?? ''))
+  const look = bar(page).getByRole('button', { name: 'Look at it' })
+  await look.focus()
+  const took = await look.evaluate(async (button) => {
+    const began = performance.now()
+    ;(button as HTMLElement).click()
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    return performance.now() - began
+  })
+  expect(took).toBeLessThan(MOST)
+  await expect(list(page)).toContainText('This is only the beginning.')
 })
 
 test('two texts: both are shown with who it was, and either can win, or both', async ({ nonlinear, openWindow }) => {

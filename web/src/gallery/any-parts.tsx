@@ -124,7 +124,8 @@ const notSaved = (more: Partial<NotSavedLine>) => (
 )
 
 /** Every place in a part where a text can stand that somebody may have written, each one by
-    itself. A test puts words in there for which the browser takes long. */
+    itself. A test puts words in there for which the browser takes long. The long texts of
+    `BothValues` and `NotSavedList` come in parts, and have tests of their own. */
 export const places: Record<string, Words> = {
   'Button': (text) => <Button>{text}</Button>,
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
@@ -191,7 +192,6 @@ export const places: Record<string, Words> = {
   ),
   'NotSavedList, what it is': (text) => notSaved({ what: text }),
   'NotSavedList, why': (text) => notSaved({ says: text }),
-  'NotSavedList, the text': (text) => notSaved({ texts: [{ name: 'title', text }] }),
   'NotSavedList, the name of a text': (text) =>
     notSaved({ texts: [{ name: text, text: 'One' }, { name: 'title', text: 'Two' }] }),
   'Picker, nothing picked': (text) => picker({}, { none: text }),
