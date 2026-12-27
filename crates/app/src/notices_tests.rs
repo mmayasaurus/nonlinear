@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use nonlinear_server::{Log, NoticeKind, Told};
@@ -25,11 +26,18 @@ pub struct MadeUp {
     shown: Mutex<Vec<Card>>,
     asked: Mutex<u32>,
     refuses: AtomicBool,
+    /// Done once, when the Mac has its next answer and hasn't given it yet.
+    before_it_says: Mutex<Option<Work>>,
 }
 
 impl Center for MadeUp {
     fn says(&self) -> Result<MacShows, String> {
-        self.says.lock().unwrap().clone()
+        let says = self.says.lock().unwrap().clone();
+        let before = self.before_it_says.lock().unwrap().take();
+        if let Some(before) = before {
+            before();
+        }
+        says
     }
     fn ask(&self) -> Result<(), String> {
         *self.asked.lock().unwrap() += 1;
@@ -63,6 +71,8 @@ struct Windows {
     in_front: AtomicBool,
     /// The page doesn't know the events.
     is_deaf: AtomicBool,
+    /// Done once, before the page in front hears the next event.
+    before_it_hears: Mutex<Option<Work>>,
     heard: Mutex<Vec<(String, Value)>>,
 }
 
@@ -71,6 +81,10 @@ impl Page for Windows {
         self.in_front.load(Ordering::SeqCst)
     }
     fn tell_the_front(&self, event: &str, detail: &Value) -> bool {
+        let before = self.before_it_hears.lock().unwrap().take();
+        if let Some(before) = before {
+            before();
+        }
         let takes = self.is_in_front() && !self.is_deaf.load(Ordering::SeqCst);
         if takes {
             self.tell_all(event, detail);
@@ -145,6 +159,7 @@ pub fn bench() -> Bench {
         shown: Mutex::default(),
         asked: Mutex::default(),
         refuses: AtomicBool::new(false),
+        before_it_says: Mutex::default(),
     });
     let (windows, settings) = (Arc::<Windows>::default(), Arc::<Settings>::default());
     let later = Arc::<Mutex<Vec<(Duration, Work)>>>::default();
@@ -162,6 +177,7 @@ pub fn bench() -> Bench {
         above: None,
         coming: Mutex::default(),
         known: Mutex::new(Known::default()),
+        looking: Mutex::default(),
     });
     Bench {
         dir,
@@ -584,4 +600,34 @@ fn it_isnt_tried_for_ever() {
     assert!(said[1].contains("2 things"), "{said:?}");
     b.mac_says(MacShows::Allowed);
     assert_eq!(b.tell(4, NoticeKind::Asked), Told::Shown);
+}
+
+/// It is looked at from two sides just when the owner comes back from the Mac's settings.
+#[test]
+fn an_old_answer_of_the_mac_never_comes_last() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    b.notices.look().unwrap();
+    b.mac_says(MacShows::Off);
+    let ((say, said), (go, wait)) = (mpsc::channel(), mpsc::channel::<()>());
+    *b.mac.before_it_says.lock().unwrap() = Some(Box::new(move || {
+        say.send(()).unwrap();
+        wait.recv().unwrap();
+    }));
+    let look = || {
+        let (notices, (over, is_over)) = (Arc::clone(&b.notices), mpsc::channel());
+        thread::spawn(move || over.send(notices.look()).unwrap());
+        is_over
+    };
+    let first = look();
+    said.recv().unwrap();
+    b.mac_says(MacShows::Allowed);
+    let second = look();
+    // Without an order it is over by now, and with one it waits.
+    let early = second.recv_timeout(Duration::from_millis(300));
+    go.send(()).unwrap();
+    first.recv().unwrap().unwrap();
+    early.or_else(|_| second.recv()).unwrap().unwrap();
+    let last = b.heard().pop().unwrap();
+    assert_eq!(last.1, "allowed");
 }

@@ -106,6 +106,8 @@ pub struct Notices {
     pub coming: Mutex<Option<Coming>>,
     /// Only held for a moment.
     pub known: Mutex<Known>,
+    /// Held while the Mac is asked how it is, or an old answer could come last.
+    pub looking: Mutex<()>,
 }
 
 /// A notice that was shown a moment ago, and what came since.
@@ -269,6 +271,7 @@ impl Notices {
 
     /// Asks the Mac how it is now, and says so to every page if that is something new.
     pub fn look(&self) -> Result<MacShows, String> {
+        let _one = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
         let says = self.center.says()?;
         let last = self.known().says.replace(says);
         if last.is_some_and(|last| last != says) {

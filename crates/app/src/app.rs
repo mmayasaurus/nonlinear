@@ -266,6 +266,7 @@ impl Nonlinear {
             above: is_a_copy.then_some(A_COPY),
             coming: Mutex::default(),
             known: Mutex::default(),
+            looking: Mutex::default(),
         });
         let me = Arc::new(Nonlinear {
             app: app.clone(),
