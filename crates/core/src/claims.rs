@@ -927,7 +927,7 @@ struct Ended {
 
 impl Ended {
     /// As something that is told, and not a refusal of what was asked.
-    fn as_news(self) -> String {
+    fn into_news(self) -> String {
         let to_go_on = self.to_go_on.trim_end_matches(" first.");
         let stop = if to_go_on.is_empty() { "" } else { "." };
         format!("{}{to_go_on}{stop}", self.message)
@@ -1033,7 +1033,7 @@ impl Store {
                 return Ok(None);
             }
             let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-            Ok(ended.filter(|ended| ended.lost).map(Ended::as_news))
+            Ok(ended.filter(|ended| ended.lost).map(Ended::into_news))
         })
     }
 }
@@ -1052,7 +1052,7 @@ pub(crate) fn how_it_was_lost(
     let holder = holder(conn, issue)?;
     let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
     let news = ended.filter(|ended| !said.is_some_and(|said| said.contains(&ended.message)));
-    Ok(news.map(Ended::as_news))
+    Ok(news.map(Ended::into_news))
 }
 
 // ---- Starting and ending ----
