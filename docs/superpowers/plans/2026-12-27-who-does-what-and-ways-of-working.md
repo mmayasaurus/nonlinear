@@ -34,7 +34,7 @@ You write to your main agent. There are three ways it can go.
 
 1. **It answers by itself.**
 2. **It hands your question on.** Another account answers at once, right there in the chat. That one can only write. It can't open a file or start anything. A quiet line says who it was and why: "Answered on your second account. Its plan is full again tomorrow." You can press "Why?" or "Ask somebody else".
-3. **It is work in a project.** Then you get a button: "Give this to agent-b". Your press opens the small window that the app draws itself. There you see everything and press Start. Typing "yes" starts nothing, unless you set that for the project.
+3. **It is work in a project.** Then you get a button: "Give this to agent-b". Your press opens the small window that the app draws itself. There you see everything and press Start. Typing "yes" starts nothing. For a project you can set both another way: that your "yes" counts, and that nothing asks before it starts.
 
 If you have already said yes to a goal, its pieces start without another press. You only see a line that says who took what.
 
@@ -67,6 +67,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 | Work begins without your press | A project's settings: by an automation of yours, or whatever is ready. There a typed "yes" can count, too | "It uses your plans while you aren't looking." |
 | An agent changes ways, rules, instructions, jobs or commands, or takes a less strict way | "What agents may change": one agent, a project, or all | "An agent can then make its own work easier to finish." |
 | Somebody reviews or checks their own work | Reviews: "What protects you", under the rules. Checks: the team, "Proof" | "Whoever built it often misses the same thing twice." |
+| An agent's message wakes another one | "Talk between agents", on the crew page | "Two agents can keep each other awake until both plans are used up." |
 | Work is done and nobody looked | The team, "Proof": "Nobody" | "'Done' then only means that an agent said so." |
 | Several agents are on one issue | The team: others join the one that has it | "Two agents can do the same work twice, or write over each other." |
 | Something is pushed to GitHub by force | "What protects you", for each project | "It can wipe out what others have saved there." |
@@ -93,7 +94,7 @@ No extra money, unless you turn on an API key for a project. But more of your pl
 
 More rounds aren't always better. In one study each further round found a little more and raised many more false alarms. So a finding only counts as important if it comes with something that can be checked, and at first the rounds stop as soon as one finds nothing important.
 
-**Three things that were questions are settings.** *Rounds in Careful:* three at first, and it stops as soon as one finds nothing important. *Reviews for pull requests of agents that you opened:* a press begins them at first, or "By themselves" for each repository, with the numbers beside it ("They use your plan while nobody looks."). *The plan first, then the key:* it waits an hour at first if the plan is full again by then. You can set any time, or "Don't wait" ("Then money is used although the plan would soon be free.").
+**Nothing is left to decide first:** how many rounds Careful has, whether reviews begin by themselves, and how long "the plan first, then the key" waits are settings.
 
 **Two separate yeses** at the end, each after an attack: one for 6c (Task 42), one for 6d (Task 55). Until then picking and ways are off, and only the pane can turn them on. "Automatic" in chats and instructions come earlier and have attacks of their own (Tasks 28 and 34).
 
@@ -182,7 +183,7 @@ For a project or one issue: **"Only the plan"** (at first), **"The plan first, t
 
 Stage 6's yes named agents and models. From now on it can also say **"Whoever suits, out of these"**, with the accounts and models by name, at most so many at once, and at most so much of the week. Who was added after the yes isn't in it. It counts for 7 days at first; you can set any number, or "Until the goal is done": "A yes that is weeks old may cover something that you would decide another way today." All else about the yes stays.
 
-"Give this to agent-b" in a chat is the same yes for a plan with one piece. So there is still only one way in which work begins.
+"Give this to agent-b" in a chat is the same yes for a plan with one piece.
 
 ### Instructions
 
@@ -238,7 +239,7 @@ For the pages of both files, as the approved drawings have it. At most about fiv
 | The rules | Those that are on; what protects you; what agents may change here | "More options": the numbers |
 | A new rule | Your own words, "Nonlinear decides", for whom, and four from the list | All rules, in 7 groups; "Different here" |
 
-**Always in sight, on or off,** because it costs money or gives rights: which accounts may get work, also for private projects; "Runs on" with keys and dollars; reviews that begin by themselves; the switches of "What protects you"; what agents may change; commands that run with your sign-ins. **Also in sight:** the warning at "Revise it" and "Use mine" once one is on; whatever can't be done right now. If something behind a line isn't as it was at first, the line says so: "2 changed". "What should be different?" comes last, with Task 54b, which puts it onto both pages.
+**Always in sight, on or off,** because it costs money or gives rights: which accounts may get work, also for private projects; "Runs on" with keys and dollars; reviews that begin by themselves; the switches of "What protects you"; what agents may change; commands that run with your sign-ins; "The builder may close a finding"; a repository whose way counts by itself. **Also in sight:** the warning at "Revise it" and "Use mine" once one is on; whatever can't be done right now. If something behind a line isn't as it was at first, the line says so: "2 changed". "What should be different?" comes last, with Task 54b, which puts it onto both pages.
 
 ### The model beside the text box
 
@@ -293,7 +294,7 @@ For both files. Those of stage 6, 9c and 12, and:
 - **A company's rule is said, and never enforced by us.** Whoever falls out does so because of a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and both are shown by `company-says.tsx`. All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else. A choice that the owner made against a rule is never a reason to leave somebody out. No page here has a sentence of its own about a company's rule.
 - **Words give no rights.** No instruction and no rule changes what a run may touch. That is the fence and the yes.
 - **By itself nothing changes a file of a repository or a settings file of the owner's** to tell an agent something.
-- **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. The owner can read and copy it on the page, and one setting lets it into backups, exports and questions to their main agent, too ("Its maker doesn't publish it. Whoever gets the file can read it.").
+- **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. Not into a backup, an export or a question to another company either. That stops nobody: the owner can read it on the page and copy it.
 - **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong. **Every number in these two plans is a row in the one table of settings,** with this number at first and no highest one of ours. The pure functions get it as an argument. What the Mac, a program or a company can't do stands beside it, as a fact. Numbers are folded in the section they belong to. What costs money or gives a right is in sight, on or off. "Stop" is a button and has no setting.
 - **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Three things keep one press of the owner's each: a key or a sign-in, a limit of money, and these rights themselves, with the switches of "What protects you". No file, no import and no text from outside changes anything without the owner's press; for a repository's own way that press can count for later changes, too. The history says who did it, and when.
 - **A test that says "only the owner" says how it is at first.** Each has a second half: with the tick the agent can do exactly that, in that place, and nothing else.
@@ -569,7 +570,7 @@ only_the_owner_writes_them()                          // and each change has its
 
 **Waits for:** Task 29. What is about work in a project also for 12b.
 
-**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`.
+**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`; the number `instructions.words_outside`, 1,500 at first.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -610,9 +611,9 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 **Waits for:** Task 31.
 
-**Interfaces. Produces:** `pub struct TheirText { pub program: AiProgram, pub version: String, pub model: Option<String>, pub pieces: Vec<TheirPiece> }`, `enum TheirPiece { Words(String), FilledIn(String) }`; `Inside::read_their_text(program, model) -> Result<TheirText, CantRead>`; `enum CantRead { NotPublished, NoYes, VersionUnknown, NoInternet, NotUnderstood }`. The text lies in `their-texts/` in the data folder, a file for each program, version and model. At first it is in no backup and no export, and can be read again at any time.
+**Interfaces. Produces:** `pub struct TheirText { pub program: AiProgram, pub version: String, pub model: Option<String>, pub pieces: Vec<TheirPiece> }`, `enum TheirPiece { Words(String), FilledIn(String) }`; `Inside::read_their_text(program, model) -> Result<TheirText, CantRead>`; `enum CantRead { NotPublished, NoYes, VersionUnknown, NoInternet, NotUnderstood }`. The text lies in `their-texts/` in the data folder, a file for each program, version and model. It is in no backup and no export, and can be read again at any time.
 
-- [ ] **Step 1: Write the failing tests:** nothing is read without the owner's press, once for each version; Claude Code: an empty folder of its own, that one message, the switch in this program's environment only and in no settings file, and the request files are gone before the page shows anything, also after a hard stop at each step; the open ones: only from the maker's own address, for the installed version, no redirect to elsewhere, 1 MB at most; a new version is noticed at the next start of the program, and for the open ones its text is fetched if there are changes to it, for Claude it says "Read it again" with a button; a marker line of an unpublished text is searched for in the database, a backup, an export, the log, all answers to agents and every other program's input: nowhere, and with the owner's setting in backups, exports and the main agent's question alone; the page's own answer has it, because the owner reads it there; a file in another form than expected: "Not understood", and "Add to it" goes on working; without internet the last one stays, with its version.
+- [ ] **Step 1: Write the failing tests:** nothing is read without the owner's press, once for each version; Claude Code: an empty folder of its own, that one message, the switch in this program's environment only and in no settings file, and the request files are gone before the page shows anything, also after a hard stop at each step; the open ones: only from the maker's own address, for the installed version, no redirect to elsewhere, 1 MB at most; a new version is noticed at the next start of the program, and for the open ones its text is fetched if there are changes to it, for Claude it says "Read it again" with a button; a marker line of an unpublished text is searched for in the database, a backup, an export, the log, all answers to agents and every other program's input: nowhere; the page's own answer has it, because the owner reads it there; a file in another form than expected: "Not understood", and "Add to it" goes on working; without internet the last one stays, with its version.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: read a company's own text for the installed version"`
 
 ### Task 33: Core: changes to a text that isn't ours
@@ -628,7 +629,7 @@ pub enum Fits { Sure, LookAtIt { near: (u32, u32) }, NotThere }
 pub fn changes_between(theirs: &str, mine: &str) -> Vec<TextChange>;                                     // what the page made out of the owner's editing
 pub fn put_in(theirs: &TheirText, changes: &[TextChange]) -> PutIn;                                      // PutIn { text: String, fits: Vec<(i64, Fits)>, marks: Vec<Mark> }
 ```
-A change is kept with the lines it is about and three above and below. The owner's own words are in the database, like everything they write. If the company's text isn't published, the quotes from it lie beside that text in `their-texts/` and go where it goes. After a backup without it was put back, such changes wait until the text is read again and the owner has shown their place.
+A change is kept with the lines it is about and three above and below. The owner's own words are in the database, like everything they write. If the company's text isn't published, the quotes from it lie beside that text in `their-texts/`, in no backup and no export. After a backup was put back, such changes wait until the text is read again and the owner has shown their place.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -650,8 +651,8 @@ after_a_backup_they_wait_and_the_owners_words_are_there()
 
 **Waits for:** Tasks 30 and 33.
 
-- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; one sentence what the page is for; the list from the widest to the nearest, each with its first line and length, "Nothing yet" in gray; writing one: for whom, the text, the three choices, where one can't be chosen the reason, how long it is with "sent with every message"; the warning is in plain sight at the last two, with the sentence that rights don't change; saving those opens the pane, which shows what is taken out once more; revising: struck through, marked, gray pieces, "Start over with theirs"; after an update what still fits, and old, new and mine beside each other; for Antigravity and Muse Code why it can't be revised; **"What agent-b really gets"** for each agent and job: every piece with where it comes from and a way there, the length, a warning from 2,000 words or 10 rules on, Nonlinear's own part to read, with "In" and "Left out" and its sentence, "Copy all of it", and one line "The program also reads files of the repository by itself, such as AGENTS.md"; the company's text only if it was read, else "Not shown: its maker doesn't publish it"; what a running conversation began with; "Look for contradictions" asks the main agent on a press, in a chat without tools, and changes nothing; an unpublished text is part of what it is asked only where the owner set that; going back is one press; keyboard, VoiceOver, 960 by 640, every theme.
-- [ ] **Step 2: Run, implement, run. Step 3: A short attack** by a fresh agent, with the window's key, then as an agent: instructions for all without a trace; revising, or our own part left out, without the pane; an unpublished text in an export, a log or another company's program where the owner didn't set it; a key saved in a text; words that give a run more than its fence. What is found is mended, with a test, and attacked once more.
+- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; one sentence what the page is for; the list from the widest to the nearest, each with its first line and length, "Nothing yet" in gray; writing one: for whom, the text, the three choices, where one can't be chosen the reason, how long it is with "sent with every message"; the warning is in plain sight at the last two, with the sentence that rights don't change; saving those opens the pane, which shows what is taken out once more; revising: struck through, marked, gray pieces, "Start over with theirs"; after an update what still fits, and old, new and mine beside each other; for Antigravity and Muse Code why it can't be revised; **"What agent-b really gets"** for each agent and job: every piece with where it comes from and a way there, the length, a warning from 2,000 words or 10 rules on, Nonlinear's own part to read, with "In" and "Left out" and its sentence, "Copy all of it", and one line "The program also reads files of the repository by itself, such as AGENTS.md"; the company's text only if it was read, else "Not shown: its maker doesn't publish it"; what a running conversation began with; "Look for contradictions" asks the main agent on a press, in a chat without tools, and changes nothing; an unpublished text is never part of what it is asked; going back is one press; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 2: Run, implement, run. Step 3: A short attack** by a fresh agent, with the window's key, then as an agent: instructions for all without a trace; revising, or our own part left out, without the pane; an unpublished text in an export, a log or another company's program; a key saved in a text; words that give a run more than its fence. What is found is mended, with a test, and attacked once more.
 - [ ] **Step 4 (owner):** use it for a week with one instruction for everybody and one for reviews. **Step 5: Commit.** `git commit -m "web: write instructions and see what an agent really gets"`
 
 ## Once goals are in use
@@ -786,7 +787,7 @@ pub enum AccountsToo { No, Plans, PlansAndKeys }
 Store::{may_ask_accounts(crew: i64) -> AccountsToo, set_may_ask_accounts(crew: i64, to: AccountsToo)}     // beside its `may_ask_helper`. Only the owner sets it. `No` for everybody at first
 ChatSaid { .., pub handed: Option<i64> }                                                         // the pick behind this answer
 ```
-`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
+`OfferWork` starts nothing. Its button brings up the pane (`Desk::show_pane` with stage 6's `Yes { goal }`), and there is the press. Where the project has "Start without asking" (made by 12b), the press on the button is enough. So stage 6's test that no `Offered` starts anything stays as it is. The words on the button are ours.
 
 - [ ] **Step 1: Write the failing tests for handing on:**
 ```rust

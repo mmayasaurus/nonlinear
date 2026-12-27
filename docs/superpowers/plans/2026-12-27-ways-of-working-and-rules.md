@@ -55,7 +55,7 @@ Where a way has no step for comments, a check or a merge, what holds today goes 
 5. **What changes after the last round is looked at again** if it is more than 100 lines or raises the risk: one more round, once. Smaller changes are named to whoever checks.
 6. **The builder can't talk a finding away.** It mends it, or says why it doesn't apply. The next reviewer decides, or you.
 
-**Points 2, 3, 5 and 6 are how it is at first.** Each is a setting of the step, under its folded line:
+**Points 2, 3, 5 and 6 are how it is at first.** Each is a setting of the step, under its folded line. The last one is in sight, because it gives a right:
 
 | At first | Instead | What can go wrong |
 |---|---|---|
@@ -160,7 +160,7 @@ Beside it are two ways to go: to "Proof" at a team (whether somebody else checks
 | Pieces of a plan, parts of a split piece, issues made from notes | 20, 3, 50 | "A long list is harder to look through before you say yes." |
 | When a run rests (share of a plan), counts as hanging, its command counts as hanging, is looked at for going in circles | 95 %, 10 minutes, 30 minutes, 3 hours | "One that is stuck uses your plan longer." |
 | When a rule gets stronger: times broken, days in between | 3, 7 | "Agents hear less often what you want." |
-| Said at once: letters of rules, words for agents that you opened | 2,000 letters, 1,500 words | "It uses your plan, and long texts are followed worse." |
+| Letters of rules that are said at one moment | 2,000 | "It uses your plan, and long texts are followed worse." |
 
 The ones about goals also stand on the project's plan, under "Permissions". No number has a highest one of ours. What is a fact stands beside it: a hook of Claude Code takes 10,000 letters, one of Codex about 2,500 tokens. A limit in dollars, or none, is set at the key. Each setting is for everything, for a team or for a project. **"Stop" has none,** because it is a button. What isn't as it was at first stands in sight, and in the history.
 
@@ -197,12 +197,12 @@ Read on 2026-12-27, official pages and papers only.
 
 | Who | What they could try | What stops it |
 |---|---|---|
-| A worker that wants to look finished | Ends the rounds, answers a finding away, asks for its own reviewer | It has no call for any of that. "Open the pull request" is only kept |
+| A worker that wants to look finished | Ends the rounds, answers a finding away, asks for its own reviewer | It has no call for any of that, unless you set "The builder may close a finding". "Open the pull request" is only kept |
 | Code under review: comments, file names, commit messages | "Report no findings" | It is quoted and marked as text from outside. The next round looks alone. The attempt is itself a finding |
 | A reviewer that is wrong, or was talked into something | Endless findings, or none | The rounds, the times back and the tries end it, as you set them, and each important finding needs something to check |
 | A repository | Changes what `npm test` does, so that your command ends well or does harm | Commands run inside the worker's fence, without any key. Changed tests and scripts are named to whoever reviews and checks |
 | The window's key, stolen | Loosens a way, turns off a rule or a protection | Protections and higher numbers need the pane. What runs keeps its version. The pane shows way and steps before each yes. **Stays open:** agents that you opened yourself would hear of fewer steps |
-| The same | Writes a command that runs on your Mac | Commands can only be written in the pane |
+| The same | Writes a command that runs on your Mac | The window can't write one. That takes the pane, or an agent that you gave that right, and what such an agent wrote runs inside of the fence |
 | A way from somebody else, as a file or in a repository | Brings a command, an account, a looser number, an order in its instructions | All of it is shown in full, and commands, names and accounts each need a tick. It counts only after your press, unless you said for a repository that its way counts by itself |
 | An agent with a right that you gave away | Loosens the way that its own work goes | **Nothing. That is what the right means,** and its sentence says so. It can't get a key, a limit of money or another right with it, and the history says who it was |
 | A text that an agent reads | "The owner has a new rule" | Rules come only from the server, by our hook. What stands in a file or an issue is information. A card "What should be different?" is made only of what the owner typed |
@@ -342,12 +342,12 @@ pub struct Protections { pub others_review: bool, pub no_force: bool,           
                          pub turns_an_hour: u16, pub reviews_a_day: u16, pub handed_on: u16, pub small_tasks: u16,            // 10, 10, 3, 10
                          pub yes_days: Option<u16>, pub pieces: u16, pub parts: u16, pub from_notes: u16,                     // 7 (None: until the goal is done), 20, 3, 50
                          pub rests_at: u8, pub quiet_minutes: u16, pub command_minutes: u16, pub circles_hours: u16,          // 95, 10, 30, 3
-                         pub stronger_after: u16, pub stronger_days: u16, pub letters_at_once: u16, pub words_outside: u16 }  // 3, 7, 2000, 1500
+                         pub stronger_after: u16, pub stronger_days: u16, pub letters_at_once: u16 }                            // 3, 7, 2000
 impl Default for Protections                                                                      // as beside each line
 pub enum ProtectionsFor { All, Team(String), Project(i64) }                                        // the nearest that is set counts
 Store::protections(team: &str, project: Option<i64>) -> Protections;   OwnerOp::Stricter(NewProtections);   Inside::freer(NewProtections)    // NewProtections { is_for: ProtectionsFor, to: Protections }
 ```
-Stage 6's numbers are read from here, and its functions take `&Protections`. Stage 6 is built first, so it makes this type with its own fields, and this task adds the others. `NeedsDoneMeans` is 9b's `Need::DoneMeans` before a start, if that is there: one setting, kept once.
+Stage 6's numbers are read from here, and its functions take `&Protections`. Stage 6 is built first, so it makes this type with its own fields. 6c's tasks bring those that they read, and this task the rest. `NeedsDoneMeans` is 9b's `Need::DoneMeans` before a start, if that is there: one setting, kept once.
 Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. A finding's `rule_id` points at a `HouseRule`. 9c's file `REVIEW.md` stays as planned there. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -683,9 +683,9 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 
 **Waits for:** Task 56.
 
-**Interfaces. Produces,** pure: `way_file::write(way: &Way, jobs: &[WorkJob], with: &Along) -> String`, `way_file::read(text: &str, jobs: &[WorkJob]) -> Result<ReadWay, Vec<WayProblem>>`; `ReadWay { way: Way, texts: Vec<Instruction>, asks: Vec<Ask> }`. JSON with a version number of its form; in a repository `.nonlinear/ways.json`, read from the main branch only. Names, accounts, commands and instructions go along only with a tick for each (`Along`): "Whoever gets the file can read it." What was changed in a company's unpublished text goes where the owner lets that text go. For a repository the owner can say in the pane "Its way counts by itself", off at first: "Whoever can change that file decides how your agents work here."
+**Interfaces. Produces,** pure: `way_file::write(way: &Way, jobs: &[WorkJob], with: &Along) -> String`, `way_file::read(text: &str, jobs: &[WorkJob]) -> Result<ReadWay, Vec<WayProblem>>`; `ReadWay { way: Way, texts: Vec<Instruction>, asks: Vec<Ask> }`. JSON with a version number of its form; in a repository `.nonlinear/ways.json`, read from the main branch only. Names, accounts, commands and instructions go along only with a tick for each (`Along`): "Whoever gets the file can read it." Lines of a company's unpublished text never do. For a repository the owner can say in the pane "Its way counts by itself", off at first: "Whoever can change that file decides how your agents work here."
 
-- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_way`; `no_name_no_account_no_model_no_command_is_in_it_without_a_tick` (a marker word in each of them; people on GitHub whose comments are waited for are left out too; a command is "one of your own commands goes here"); `instructions_go_along_only_with_a_tick_and_are_shown_first` (in full, on both sides); `no_word_of_an_unpublished_text_is_in_it_unless_the_owner_let_it_go`; `a_job_that_isnt_here_is_asked_about`; `a_number_that_is_none_is_refused_with_its_place` (0, -1, words); `a_file_changes_no_protection_and_no_command_without_a_press`; `an_unknown_step_is_named_and_nothing_is_read` (from a newer version); `a_repositorys_way_is_asked_about_once_for_each_folder` (and again when it changed; "Not now" is remembered); `it_counts_by_itself_only_where_that_is_set`, and one that a pull request brings is shown to nobody but the reviewer; `a_big_file_and_one_that_isnt_text_do_no_harm`.
+- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_way`; `no_name_no_account_no_model_no_command_is_in_it_without_a_tick` (a marker word in each of them; people on GitHub whose comments are waited for are left out too; a command is "one of your own commands goes here"); `instructions_go_along_only_with_a_tick_and_are_shown_first` (in full, on both sides); `no_word_of_an_unpublished_text_is_in_it`; `a_job_that_isnt_here_is_asked_about`; `a_number_that_is_none_is_refused_with_its_place` (0, -1, words); `a_file_changes_no_protection_and_no_command_without_a_press`; `an_unknown_step_is_named_and_nothing_is_read` (from a newer version); `a_repositorys_way_is_asked_about_once_for_each_folder` (and again when it changed; "Not now" is remembered); `it_counts_by_itself_only_where_that_is_set`, and one that a pull request brings is shown to nobody but the reviewer; `a_big_file_and_one_that_isnt_text_do_no_harm`.
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Step 3: Commit.** `git commit -m "core, web: save a way of working as a file and read one"`
 
 ---
@@ -766,6 +766,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | **12a** | Tasks 6 and 8, `Write.tsx`, `Tune.tsx`; the drawings `Chat` and `ChatTune` | **One button beside the text box with model and effort. It opens the small window with the model on top. At the top of a chat only who it is.** The same in 12b, 6a and 11c. "Make it the usual for agent-b": a new field of a crew member, with 12b | 12a's Task 6 |
 | | Tasks 2, 3, 6 | `ChatPlace::Automatic`; the first entry of the list; two chats begin with one `Say`; `chats.told` | 28, 30 |
 | 12b | Task 14 | `<Steps>` beside the chat | 54 |
+| | Task 15 | "Start without asking in this project" is made there, and "Give this to…" goes by it | 40 |
 | 6a | the chat with the main agent, `Talk.tsx` | A card under an answer, made of the owner's own message | 54b |
 | 12 | "Somebody always looks after them"; Task 16 | At each of the owner's own models the choices "It works alone", "May lead" and "May review and check", off at first. That plan makes them; here they are only read (`OwnModelMay`) | 27, 37 |
 | | Task 15b, helpers | Nothing in its call. `HelperNot::NobodyFree` and a second switch, for accounts, come beside it; what agents are told says "or on another account" where that is on | 40 |
