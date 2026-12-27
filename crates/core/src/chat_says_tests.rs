@@ -85,3 +85,48 @@ fn the_list_of_chats_is_read_by_an_index_in_its_order() {
     assert!(plan.contains("INDEX chats_by_use"), "{plan}");
     assert!(!plan.contains("TEMP B-TREE"), "{plan}");
 }
+
+/// Whether a text says nothing is asked without reading all of it, where that can be told
+/// from a letter. The answer is the same as for what shows of the whole text.
+#[test]
+fn whether_a_text_says_nothing_is_the_same_by_the_short_way() {
+    let texts = [
+        "",
+        " \n\t",
+        "a",
+        "  word",
+        "?",
+        "\u{1f642}",
+        "\u{3164}",
+        "\u{3164}\u{ffa0} \u{115f}",
+        "\u{3164}a",
+        "\u{202e}\u{200b}",
+        "\u{200b}7",
+        "\0",
+    ];
+    for text in texts {
+        let nothing = super::shown(text).is_empty();
+        assert_eq!(super::says_nothing(text), nothing, "{text:?}");
+    }
+    assert!(super::says_nothing("\u{3164}"));
+    assert!(!super::says_nothing("?"));
+    // The name of a chat comes from the beginning of a long message, or from further on if
+    // nothing shows there.
+    let b = Bench::quick();
+    let new = NewChat {
+        place: ChatPlace::Account {
+            program: AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let named_by = |words: &str| {
+        let chat = b.store.chat_new(&owner_ctx(), &new).unwrap();
+        b.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap();
+        b.store.chat(chat, None).unwrap().chat.name
+    };
+    let long = format!("Begins here. {}", "and goes on ".repeat(1000));
+    assert!(named_by(&long).starts_with("Begins here. and goes on"));
+    let late = format!("{}Late words.", " ".repeat(super::BEGINNING + 10));
+    assert_eq!(named_by(&late), "Late words.");
+}

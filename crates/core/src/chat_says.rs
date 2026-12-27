@@ -18,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::{
     ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, hidden_in, is_hidden,
+    is_invisible,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -36,8 +37,10 @@ const BETWEEN_SAVES: Ms = 500;
 /// How many messages are read at once, and after how many bytes of them it is enough.
 const SAID_AT_ONCE: usize = 50;
 const WORDS_AT_ONCE: usize = 1_000_000;
-/// How much of its first words a chat is called by.
+/// How much of its first words a chat is called by, and how much of a message is read for
+/// that at first.
 const NAME_SHOWN: usize = 60;
+const BEGINNING: usize = 2000;
 /// The answers that are still coming, the oldest first. An index has the same condition.
 const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id";
 
@@ -494,7 +497,10 @@ pub(crate) fn shown(text: &str) -> String {
 /// Whether nothing of a text shows. Everything that asks whether a message has words asks
 /// this, or whether the words are `''`, which such a message is saved with.
 pub(crate) fn says_nothing(words: &str) -> bool {
-    shown(words).is_empty()
+    // A letter or a digit that can be seen always shows, and nearly every text has one near
+    // its beginning. So a long text isn't read to its end for this, inside a change.
+    let plain = |c: char| c.is_alphanumeric() && !is_invisible(c);
+    !words.chars().any(plain) && shown(words).is_empty()
 }
 
 /// How a chat is called until the owner names it: by how its first message begins, or by
@@ -508,7 +514,12 @@ pub(crate) fn first_words(conn: &Connection, chat: i64) -> Result<String, CoreEr
     let Some((said, words)) = first else {
         return Ok(String::new());
     };
-    let mut name = shown(&words);
+    // The beginning is enough for a name, unless nothing of it shows.
+    let beginning: String = words.chars().take(BEGINNING).collect();
+    let mut name = shown(&beginning);
+    if name.is_empty() && beginning.len() < words.len() {
+        name = shown(&words);
+    }
     if name.is_empty() {
         let sql = "SELECT name FROM chat_files WHERE said_id = ?1 ORDER BY id LIMIT 1";
         let file: Option<String> = conn.query_row(sql, [said], |r| r.get(0)).optional()?;
