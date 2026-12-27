@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
@@ -424,6 +425,26 @@ for (const how of ['Esc', 'a choice']) {
   })
 }
 
+test('whoever presses another card after an agent moved theirs isn’t taken back to it', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  // A menu that has nothing to do with the card is open while an agent moves the card.
+  await press(page, 'Filter')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.pop') !== null)).toBe(true)
+  await others(page, 'TST-17', 'status', 5)
+  await expect(column(page, 'In review').locator('[data-issue="TST-17"]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused()
+  await row(page, 'TST-23').click({ modifiers: ['Meta'] })
+  await expect(row(page, 'TST-23')).toBeFocused()
+  // And it stays there, some pictures later too.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+  })
+  expect(await focused(page)).toBe('TST-23')
+})
+
 // While something is chosen, S, P, L and A are for that, and the bar says so. When the last
 // chosen one goes by itself, they would be for the issue with the focus: another one.
 for (const layout of ['board', 'list']) {
@@ -528,6 +549,30 @@ test('the issue with the focus goes by a filter that came from outside, or by a 
     expect(await focused(page)).toMatch(/^TST-(?!6$)/)
   })
   await expect(row(page, 'TST-6')).toHaveCount(0)
+  await typesOn(page)
+})
+
+test('a team hides a status: the issue with the focus there, or the last chosen one, goes, and the keys rest', async ({ page }) => {
+  const hide = () =>
+    page.evaluate((teams) => {
+      window.gallery.give({ known: { teams } })
+    }, usuallyKnown.teams.map((team) => ({ ...team, statuses: team.statuses.map((status) => (status.kind === 'todo' ? { ...status, hidden: true } : status)) })))
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await hide()
+  await expect(row(page, 'TST-17')).toHaveCount(0)
+  await until(page, async () => {
+    expect(await focused(page)).not.toBeNull()
+  })
+  await typesOn(page)
+
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').click({ modifiers: ['Meta'] })
+  await row(page, 'TST-14').focus()
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await hide()
+  await expect(bar(page)).toHaveCount(0)
+  await isFocused(page, 'TST-14')
   await typesOn(page)
 })
 

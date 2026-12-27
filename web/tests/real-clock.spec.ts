@@ -40,6 +40,9 @@ for (const [what, to] of [['finishes', 7], ['moves', 5]] as const) {
           // Until the focus is somewhere again, as it is before anybody can press the next key.
           await new Promise((done) => setTimeout(done, 100))
         }, [how, wait, to] as const)
+        // A card that only moved has the focus where it stands now.
+        const there = page.locator('section', { has: page.getByRole('heading', { name: /^In review/ }) }).locator('[data-issue="TST-17"]')
+        if (what === 'moves') await expect(there, `the focus after ${String(wait)} ms`).toBeFocused()
         // "s", "canceled", Enter would cancel whatever has the focus.
         await page.keyboard.type('scanceled', { delay: 60 })
         await page.keyboard.press('Enter')

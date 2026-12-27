@@ -267,7 +267,10 @@ When you build a screen:
   word would change the next card. They don't rest if an answer inside of it took its card
   away in the same moment: a press with the pointer, or Enter or Space on a button. A
   letter is never an answer. A screen that closes something of its own while somebody may
-  be typing calls `restKeys` from `web/src/parts/hanging.ts` first.
+  be typing calls `restKeys` from `web/src/parts/hanging.ts` first. What is typed into a
+  field goes through meanwhile, because it only writes there. Enter in a field of one line
+  still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
+  it is a new line, and goes through.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay, and neither can it far
@@ -276,8 +279,11 @@ When you build a screen:
   whether an element is still on the page: a list that draws only what is in sight uses it
   again for another line. Go by the key of the line. And don't count on being asked where
   the focus goes: a list of React Aria takes the focus that comes back from a menu for
-  the line that had it last, and if an agent took that line away in the same moment, it
-  hands the focus to the next one by itself. `useLines` sees that too, and rests the keys.
+  the line that had it last, and if an agent took that line away or moved it in the same
+  moment, it hands the focus to the next one by itself. `useLines` sees that too: a line
+  that only moved gets the focus where it stands now, and for one that is gone the keys
+  rest. Tests with a clock that stands still never see this, because the page has always
+  drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
