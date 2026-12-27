@@ -57,6 +57,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         }),
         WindowOp::GitHub,
         WindowOp::ReposToChoose,
+        WindowOp::MacShows,
+        WindowOp::AskForNotices,
+        WindowOp::OpenNoticeSettings,
     ]
 }
 
@@ -87,5 +90,8 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::BeforeTrash(_) => 16,
         WindowOp::GitHub => 17,
         WindowOp::ReposToChoose => 18,
+        WindowOp::MacShows => 19,
+        WindowOp::AskForNotices => 20,
+        WindowOp::OpenNoticeSettings => 21,
     }
 }

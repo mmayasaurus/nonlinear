@@ -180,13 +180,13 @@ impl Store {
     pub fn canvas(&self, id: i64, at: Option<i64>) -> Result<CanvasView, CoreError>;         // `at`: as it was after that change
     pub fn draw(&self, ctx: &Ctx, draw: Draw) -> Result<Drawn, CoreError>;                   // CoreError::Changed for an agent that is late
     pub fn finish_shapes(&self, canvas: i64, whole: Vec<Value>) -> Result<(), CoreError>;    // the window's full form of an agent's shapes
-    pub fn canvas_undo(&self, ctx: &Ctx, canvas: i64, change: Option<i64>, anyway: bool) -> Result<Drawn, CoreError>;
+    pub fn canvas_undo(&self, ctx: &Ctx, canvas: i64, change: Option<i64>, anyway: Option<&str>) -> Result<Drawn, CoreError>;  // `anyway` is the mark of the question, as in 1b
 }
 ```
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 an_agent_that_is_late_changes_nothing()                  // 5 steps, the third is late: none saved; the refusal names #9 and what is there now
-the_owners_hand_wins_and_the_other_state_is_kept()       // `overtook` names it; canvas(at) still shows it; undo with anyway brings it back
+the_owners_hand_wins_and_the_other_state_is_kept()       // `overtook` names it; canvas(at) still shows it; undo with the mark of its question brings it back
 different_things_at_once_both_stay()                     // 8 writers, 50 changes each on their own things: 400 changes, none refused
 every_state_can_be_shown_again()                         // proptest: 200 random changes; canvas(at: n) is what it was after n
 a_change_keeps_only_the_fields_that_changed()            // moving a stroke of 500 points: under 300 bytes

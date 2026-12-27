@@ -175,6 +175,28 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::MacShows => {
+            let turn = app.busy.soon_with("look at notices").await?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.mac_shows().map(|says| json!(says))
+            })
+            .await
+        }
+        WindowOp::AskForNotices => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("ask for notices")?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.ask_for_notices().map(|says| json!(says))
+            })
+            .await
+        }
+        WindowOp::OpenNoticeSettings => {
+            let turn = app.busy.with("open notice settings")?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.open_notice_settings().map(|()| Value::Null)
+            })
+            .await
+        }
     }
 }
 
