@@ -1,0 +1,865 @@
+/* The page of an issue. In a small window it is the same page with less room around it, by
+   the width of the page itself and not of the window. */
+@layer screens {
+  .issue {
+    container: issue / inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .issue-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 10px 0 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .issue-crumb {
+    flex: 0 1 auto;
+    overflow: hidden;
+    border-radius: 4px;
+    padding-block: 4px;
+    color: var(--mut);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &[data-hovered] {
+      color: var(--ink);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .issue-id {
+    flex: none;
+    color: var(--mut);
+  }
+  .issue-id-alone {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .issue-head-title {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .issue-head-more {
+    flex: none;
+    display: flex;
+    margin-left: auto;
+  }
+
+  .issue-both,
+  .issue-main {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+  .issue-main {
+    flex-direction: column;
+  }
+  .issue-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding: 26px 40px 30px;
+    overflow-y: auto;
+
+    > * {
+      flex: none;
+    }
+  }
+  .issue-foot {
+    flex: none;
+    padding: 15px 40px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .issue-aside {
+    flex: 0 0 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 22px 20px;
+    border-left: 1px solid var(--line);
+    overflow-y: auto;
+  }
+
+  .issue-note {
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.45;
+  }
+  .issue-quiet {
+    margin-top: 2px;
+    color: var(--mut);
+    line-height: 1.5;
+  }
+
+  /* How far a change has come. Without words it takes no room. */
+  .issue-saving {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+
+    &:empty {
+      display: none;
+    }
+    > span {
+      display: inline-flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 2px 0;
+    }
+    .mark {
+      margin-top: 2px;
+    }
+    &[data-state='only_here'] > span {
+      color: var(--prog);
+      font-weight: 600;
+    }
+    &[data-state='refused'] > span {
+      color: var(--stuck);
+      font-weight: 600;
+    }
+  }
+  .issue-head + .issue-saving:not(:empty) {
+    padding: 8px 40px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* ---- Its title and its text ---- */
+  .issue-top {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .issue-parent {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 20px;
+    color: var(--mut);
+    font-size: 13px;
+
+    .link {
+      padding-block: 2px;
+    }
+    .icon-button {
+      margin-block: -5px;
+    }
+  }
+  .issue-title-place {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .issue-title {
+    width: 100%;
+    font-family: var(--font-head);
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-wrap: balance;
+
+    .field-error {
+      font-family: var(--font-app);
+    }
+  }
+  .issue-title-words,
+  .issue-line-text {
+    max-width: 100%;
+    border-radius: 5px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-wrap: inherit;
+    overflow-wrap: anywhere;
+    cursor: text;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 3px;
+    }
+  }
+
+  .issue-text {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .issue-text-words {
+    width: 100%;
+    max-width: 68ch;
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .issue-page > .issue-text {
+    margin-top: -12px;
+
+    .issue-text-words {
+      cursor: text;
+    }
+  }
+  .issue-page > .issue-why + .issue-text {
+    margin-top: 0;
+  }
+  /* The keys and the pointer find it. It isn't in the way of who only reads. */
+  .issue-text-tools {
+    position: absolute;
+    top: -4px;
+    right: 0;
+    display: flex;
+  }
+  .issue-page > .issue-text > .issue-text-tools {
+    opacity: 0;
+  }
+  .issue-page > .issue-text:hover > .issue-text-tools,
+  .issue-page > .issue-text > .issue-text-tools:focus-within {
+    opacity: 1;
+  }
+  .issue-text-field {
+    width: calc(100% + 30px);
+    max-width: 750px;
+    margin: -2px -15px 0;
+    border: 1px solid var(--acc);
+    border-radius: 9px;
+    background: var(--card);
+    font-size: 15px;
+    line-height: 1.55;
+    --ko: var(--card);
+
+    .field-box,
+    .issue-text-preview {
+      padding: 10px 14px 12px;
+    }
+  }
+  .issue-text-foot {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 6px 5px 14px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+
+    > span:first-child {
+      flex: 1;
+    }
+  }
+  .issue-flagged {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: -12px;
+  }
+  .issue-only-you {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--check);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .issue-last-words {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: 62ch;
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  /* ---- A part, with its name and its lines ---- */
+  .issue-part-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 10px;
+    min-height: 28px;
+
+    h2 {
+      font-size: 15px;
+    }
+  }
+  .issue-count {
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-part-add {
+    display: flex;
+    margin: 0 -9px 0 auto;
+  }
+  .issue-lines {
+    margin-top: 3px;
+  }
+  .issue-why .issue-lines {
+    margin-top: 0;
+  }
+  .issue-line {
+    display: flex;
+    gap: 11px;
+    padding: 7px 0 8px;
+    border-top: 1px solid var(--line);
+    line-height: 1.4;
+
+    > .icon-button {
+      margin-top: -3px;
+      color: var(--mut);
+    }
+  }
+  .issue-ring {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-self: flex-start;
+    padding-top: 1px;
+    border-radius: 10px;
+    color: inherit;
+
+    /* It is easier to press than it looks. */
+    &:is(button)::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+    }
+    &[data-hovered],
+    &[aria-expanded='true'] {
+      background: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .issue-line-words {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    > strong {
+      font-weight: 600;
+    }
+    > .issue-note .outside-mark {
+      margin-left: 10px;
+    }
+    .link {
+      padding-block: 0;
+    }
+    > .field {
+      width: 100%;
+      max-width: 520px;
+    }
+  }
+  .issue-line-text {
+    font-weight: 600;
+  }
+  .issue-line-field {
+    width: 100%;
+    max-width: 530px;
+    margin: -5px 0 3px -12px;
+    font-weight: 600;
+  }
+  .issue-line-action {
+    align-self: center;
+  }
+  .issue-turned {
+    display: flex;
+  }
+  .issue-tick {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 9px;
+
+    > .field {
+      width: 100%;
+    }
+    > .button {
+      margin-left: -6px;
+    }
+  }
+
+  /* ---- Other issues ---- */
+  .issue-other {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid var(--line);
+
+    > .icon-button {
+      color: var(--mut);
+    }
+  }
+  /* As with the text: found by the keys and the pointer, and quiet otherwise. */
+  :is(.issue-line, .issue-other, .issue-parent):not(:hover) > .icon-button:not(:focus-visible, [aria-expanded='true']) {
+    opacity: 0;
+  }
+  .issue-other-link {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 36px;
+    border-radius: 5px;
+
+    &[data-hovered] .issue-other-title {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .issue-other-tie {
+    flex: none;
+    width: 92px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-other-id {
+    flex: none;
+    min-width: 50px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-other-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .issue-more-ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    margin-left: -9px;
+  }
+  .issue-tie {
+    display: inline-flex;
+  }
+  .issue-tie-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: -7px;
+    font-weight: 600;
+  }
+  .issue-tie-back {
+    display: flex;
+    rotate: 180deg;
+    color: var(--mut);
+  }
+  .issue-found {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  /* ---- Files ---- */
+  .issue-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 5px;
+  }
+  .issue-file {
+    display: inline-flex;
+    max-width: 100%;
+  }
+  .issue-file-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    padding: 7px 13px 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    --ko: var(--card);
+
+    strong {
+      display: block;
+      font-weight: 600;
+    }
+    .issue-note {
+      display: block;
+      line-height: 1.35;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ---- What happened ---- */
+  .issue-happened {
+    margin-top: 7px;
+
+    &,
+    ol {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+  }
+  .issue-day {
+    margin-bottom: 10px;
+    color: var(--mut);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .issue-change,
+  .issue-said {
+    display: flex;
+    gap: 10px;
+  }
+  .issue-change {
+    align-items: center;
+    min-height: 24px;
+  }
+  .issue-change-says {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .issue-said-all {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    margin-top: -1px;
+
+    > .issue-file {
+      margin-top: 7px;
+    }
+    > .issue-text {
+      position: static;
+    }
+    .issue-text-tools {
+      top: -2px;
+      color: var(--mut);
+    }
+    .issue-text-field {
+      margin: 4px 0 0;
+      width: 100%;
+    }
+  }
+  .issue-said-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+    min-height: 24px;
+    padding-right: 34px;
+  }
+  .issue-well {
+    max-width: 660px;
+    margin-top: 5px;
+    padding: 11px 14px 12px;
+    border-radius: 9px;
+    background: var(--well);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    --ko: var(--well);
+  }
+  .issue-open {
+    margin-top: 5px;
+    color: var(--ask);
+    font-weight: 600;
+  }
+  .issue-answer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 5px;
+  }
+  .issue-handoff {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    > div {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      gap: 12px;
+    }
+    dt {
+      color: var(--mut);
+    }
+    .markdown {
+      font-size: inherit;
+      line-height: inherit;
+    }
+  }
+  .issue-say {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 15px;
+  }
+
+  /* ---- A question, reasons, what you say about finished work ---- */
+  .issue-question {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+    padding: 16px 18px;
+    border-radius: 10px;
+    background: var(--well);
+    overflow-wrap: anywhere;
+    --ko: var(--well);
+
+    h2 {
+      font-size: 19px;
+      line-height: 1.3;
+    }
+    .markdown {
+      max-width: 62ch;
+      font-size: 15px;
+      line-height: 1.55;
+    }
+  }
+  .issue-question-who {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    line-height: 1.35;
+
+    .issue-note {
+      display: block;
+      line-height: inherit;
+    }
+  }
+  .issue-question-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 9px;
+  }
+  .issue-question-choices > .choice {
+    align-items: flex-start;
+  }
+  .issue-verdict {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    max-width: 720px;
+  }
+  .issue-verdict-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    > .field,
+    > p {
+      flex: 1;
+      min-width: 0;
+    }
+    .button-large {
+      padding: 0 13px;
+      font-size: 14px;
+    }
+  }
+
+  /* ---- At the right ---- */
+  .issue-holder {
+    padding: 14px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > p {
+      margin-top: 10px;
+    }
+  }
+  .issue-holder-who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.35;
+
+    > div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 15px;
+    }
+    .issue-note {
+      line-height: inherit;
+    }
+  }
+  .issue-nobody {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    background: var(--panel);
+    color: var(--mut);
+    --ko: var(--panel);
+  }
+  .issue-holder-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 12px;
+
+    .button {
+      padding: 0 10px;
+    }
+  }
+
+  .issue-fact {
+    display: flex;
+    gap: 10px;
+    padding-bottom: 3px;
+
+    dt {
+      flex: none;
+      width: 84px;
+      color: var(--mut);
+      line-height: 28px;
+    }
+    dd {
+      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      min-width: 0;
+      min-height: 28px;
+    }
+    .issue-saving {
+      width: 100%;
+    }
+  }
+  .issue-facts .picker-button,
+  .issue-value .button {
+    height: 28px;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 500;
+  }
+  .issue-facts .picker-button[data-none],
+  .issue-value-none .button {
+    color: var(--mut);
+    font-weight: 400;
+  }
+  .issue-value {
+    display: flex;
+    max-width: calc(100% + 9px);
+    margin-left: -9px;
+
+    .button {
+      max-width: 100%;
+      padding: 0 8px;
+    }
+  }
+  .issue-value-words {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .issue-value-over .button {
+    color: var(--prog);
+    font-weight: 600;
+  }
+  .issue-fact-only {
+    font-weight: 500;
+  }
+
+  @container issue (max-width: 900px) {
+    .issue-page {
+      gap: 18px;
+      padding: 20px 24px 22px;
+    }
+    .issue-foot {
+      padding: 12px 24px 14px;
+    }
+    .issue-aside {
+      flex-basis: 238px;
+      gap: 15px;
+      padding: 16px 14px;
+    }
+    .issue-title {
+      font-size: 22px;
+    }
+    .issue-page > .issue-text,
+    .issue-flagged {
+      margin-top: -10px;
+    }
+    .issue-then {
+      display: none;
+    }
+    .issue-holder {
+      padding: 12px;
+    }
+    .issue-holder-who {
+      gap: 10px;
+
+      > .portrait,
+      > .issue-nobody {
+        width: 38px;
+        height: 38px;
+      }
+    }
+    /* Its name needs all the room. */
+    .issue-fact[data-place='project'] .picker-button > .mark {
+      display: none;
+    }
+    .issue-facts {
+      font-size: 13px;
+
+      dt {
+        width: 72px;
+      }
+    }
+    .issue-question {
+      padding: 14px 15px;
+
+      h2 {
+        font-size: 17px;
+      }
+    }
+    .issue-question-choices {
+      grid-template-columns: 1fr;
+    }
+  }
+}

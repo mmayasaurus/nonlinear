@@ -1,0 +1,38 @@
+/* A window as big as the browser, with the page of an issue where it stands in the app. */
+@layer screens {
+  .gallery-window {
+    display: flex;
+    height: 100vh;
+    padding: 8px 8px 8px 0;
+  }
+  .gallery-window-side {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 237px;
+    padding: 20px;
+
+    a {
+      padding: 5px 9px;
+      border-radius: 7px;
+    }
+    a[aria-current] {
+      background: var(--sel);
+      font-weight: 600;
+    }
+  }
+  .gallery-window-page {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  @media (max-width: 1100px) {
+    .gallery-window-side {
+      width: 224px;
+    }
+  }
+}

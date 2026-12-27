@@ -1,0 +1,230 @@
+import { useRef, useState } from 'react'
+import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Found } from '../../parts/found.tsx'
+import { Leads, TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
+import type { IssueView } from '../../wire/IssueView.ts'
+import type { Link } from '../../wire/Link.ts'
+import type { StatusView } from '../../wire/StatusView.ts'
+import { Part } from './pieces.tsx'
+import type { FoundIssue, TieKind, To, Writing } from './props.ts'
+import { SavingNote } from './saving.tsx'
+
+/** The window's own words for how two issues belong together. */
+const ties: readonly { kind: TieKind; name: string; note: string }[] = [
+  { kind: 'blocks', name: 'Blocks', note: 'The other one has to wait for this one.' },
+  { kind: 'blocked_by', name: 'Is blocked by', note: 'This one has to wait for the other one.' },
+  { kind: 'parent', name: 'Belongs to', note: 'It is a part of the other one, as a sub-issue.' },
+  { kind: 'duplicate_of', name: 'Is the same as', note: 'One of the two is enough.' },
+  { kind: 'related', name: 'Has to do with', note: 'Whoever works on one should know the other.' },
+]
+const tieName = (kind: string) =>
+  ties.find((one) => one.kind === (kind === 'duplicated_by' ? 'duplicate_of' : kind))?.name ?? 'Has to do with'
+
+interface TiesProps {
+  issue: IssueView
+  statuses: readonly StatusView[]
+  to: To
+  writing: Writing
+  found: readonly FoundIssue[] | null
+  onSearch: (typed: string) => void
+  onTie: (kind: TieKind, other: string) => void
+  onUntie: (link: Link) => void
+  onAddSubIssue: () => void
+}
+
+/** The other issue's status is only a name here. A team can have named it as it likes. */
+function kindOf({ status, open }: Link, statuses: readonly StatusView[]): string {
+  return statuses.find(({ name }) => name === status)?.kind ?? (open ? 'todo' : 'done')
+}
+
+/** What it is a part of, above its title. */
+export function BelongsTo({ issue, statuses, to, onUntie }: Pick<TiesProps, 'issue' | 'statuses' | 'to' | 'onUntie'>) {
+  const parent = issue.links.find(({ kind }) => kind === 'parent')
+  if (!parent) return null
+  return (
+    <div className="issue-parent">
+      <span>Belongs to</span>
+      <StatusMark kind={kindOf(parent, statuses)} name={parent.status} size={15} />
+      <TextLink href={to.issue(parent.issue)}>
+        <Words>{`${parent.issue}, ${parent.title}`}</Words>
+      </TextLink>
+      {parent.outside && <FromOutside />}
+      <Untie link={parent} onUntie={onUntie} />
+    </div>
+  )
+}
+
+function Untie({ link, onUntie }: { link: Link; onUntie: (link: Link) => void }) {
+  return (
+    <Menu
+      label={link.issue}
+      width={190}
+      button={<IconButton icon="more" label={`More about the tie to ${link.issue}`} size={28} iconSize={17} />}
+    >
+      <MenuItem
+        icon="close"
+        onAction={() => {
+          onUntie(link)
+        }}
+      >
+        Take it away
+      </MenuItem>
+    </Menu>
+  )
+}
+
+/** The sub-issues and the other issues it is tied to. Without any, only the ways to add some. */
+export function Ties(props: TiesProps) {
+  const { issue, writing, onAddSubIssue } = props
+  const subs = issue.links.filter(({ kind }) => kind === 'child')
+  const others = issue.links.filter(({ kind }) => kind !== 'child' && kind !== 'parent')
+  const note = <SavingNote place="ties" writing={writing} />
+  const addSub = (
+    <Button look="quiet" size="small" icon="plus" onPress={onAddSubIssue}>
+      Add a sub-issue
+    </Button>
+  )
+  return (
+    <>
+      {subs.length > 0 && (
+        <Part name="Sub-issues" count={`${String(subs.filter(({ open }) => !open).length)} of ${String(subs.length)} done`} add={addSub}>
+          <Rows {...props} links={subs} />
+        </Part>
+      )}
+      {others.length > 0 && (
+        <Part name="Other issues" add={<Tie {...props}>Add another</Tie>}>
+          <Rows {...props} links={others} named />
+          {note}
+        </Part>
+      )}
+      {(subs.length === 0 || others.length === 0) && (
+        <div className="issue-more-ways">
+          {subs.length === 0 && addSub}
+          {others.length === 0 && <Tie {...props}>Tie it to another issue</Tie>}
+          {others.length === 0 && note}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Rows({ links, named = false, statuses, to, onUntie }: TiesProps & { links: readonly Link[]; named?: boolean }) {
+  return (
+    <ul className="issue-lines">
+      {links.map((link) => (
+        <li key={`${link.kind} ${link.issue}`} className="issue-other">
+          <Leads href={to.issue(link.issue)} className="issue-other-link">
+            {named && <span className="issue-other-tie">{tieName(link.kind)}</span>}
+            <StatusMark kind={kindOf(link, statuses)} name={link.status} />
+            <span className="issue-other-id">{link.issue}</span>
+            <span className="issue-other-title">
+              <Words>{link.title}</Words>
+            </span>
+            {link.outside && <FromOutside />}
+          </Leads>
+          <Untie link={link} onUntie={onUntie} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** First how the two belong together, then which one it is. */
+function Tie({ issue, writing, found, onSearch, onTie, children }: TiesProps & { children: string }) {
+  const [how, setHow] = useState<TieKind | null>(null)
+  const [isChoosing, setChoosing] = useState(false)
+  const [typed, setTyped] = useState('')
+  const at = useRef<HTMLSpanElement>(null)
+  const tied = new Set(issue.links.map((link) => link.issue))
+  const button = () => at.current?.querySelector('button')
+  return (
+    <span ref={at} className="issue-tie">
+      <Menu
+        label={`How ${issue.id} belongs to another issue`}
+        width={330}
+        isOpen={isChoosing}
+        onOpenChange={setChoosing}
+        button={
+          <Button look="quiet" size="small" icon="plus" isPending={writing.saving.ties?.state === 'saving'}>
+            {children}
+          </Button>
+        }
+      >
+        <MenuSection title={`${issue.id}…`}>
+          {ties.map(({ kind, name, note }) => (
+            <MenuItem
+              key={kind}
+              note={note}
+              onAction={() => {
+                setTyped('')
+                setHow(kind)
+              }}
+            >
+              {name}
+            </MenuItem>
+          ))}
+        </MenuSection>
+      </Menu>
+      <Menu
+        label={`${issue.id} ${how ? tieName(how).toLowerCase() : ''}`}
+        width={470}
+        anchor={at}
+        isOpen={how !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setHow(null)
+        }}
+        returnTo={button}
+        head={
+          <div className="issue-tie-head">
+            <span className="issue-tie-back">
+              <IconButton
+                icon="chevron"
+                label="Back to how they belong together"
+                size={26}
+                iconSize={14}
+                onPress={() => {
+                  setHow(null)
+                  setChoosing(true)
+                }}
+              />
+            </span>
+            <strong>{`${issue.id} ${how ? tieName(how).toLowerCase() : ''}…`}</strong>
+          </div>
+        }
+        search="Find an issue"
+        searchNote={<span className="issue-note">Number or words</span>}
+        onSearch={(now) => {
+          setTyped(now)
+          onSearch(now)
+        }}
+        filter={false}
+        nothing={found === null ? 'Searching…' : 'No issue has this number or these words.'}
+      >
+        {(found ?? [])
+          .filter(({ id }) => id !== issue.id)
+          .map((one) => (
+            <MenuItem
+              key={one.id}
+              text={`${one.id} ${one.title}`}
+              icon={<StatusMark kind={one.status_kind} size={17} />}
+              isDisabled={tied.has(one.id)}
+              right={tied.has(one.id) ? 'Tied already' : one.outside ? <FromOutside /> : undefined}
+              onAction={() => {
+                if (how) onTie(how, one.id)
+              }}
+            >
+              <span className="issue-found">
+                <span className="issue-other-id">{one.id}</span>
+                <span>
+                  <Found words={typed}>{one.title}</Found>
+                </span>
+              </span>
+            </MenuItem>
+          ))}
+      </Menu>
+    </span>
+  )
+}

@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react'
+import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
+import { Button } from '../../parts/button.tsx'
+import { called } from './happened.ts'
+import type { CrewNow } from './props.ts'
+
+/** The name of a part of the page, how far it is, and what can be added to it. */
+export function Part({ name, count, add, children }: { name: string; count?: ReactNode; add?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="issue-part" aria-label={name}>
+      <header className="issue-part-head">
+        <h2>{name}</h2>
+        {count && <span className="issue-count">{count}</span>}
+        <span className="issue-part-add">{add}</span>
+      </header>
+      {children}
+    </section>
+  )
+}
+
+/** The crew by name, and the owner's own name. */
+export interface People {
+  crew: readonly CrewNow[]
+  owner: string
+}
+
+/** Whoever did something, by the name that the server gives. The words stand beside it. */
+export function Face({ of, people, size = 22 }: { of: string; people: People; size?: number }) {
+  if (of === 'system') return <OurPortrait size={size} silent />
+  if (of === 'owner') return <Portrait name={people.owner} owner size={size} silent />
+  const face = people.crew.find(({ name }) => name === of)?.portrait
+  return <Portrait name={called(of)} face={face} size={size} silent />
+}
+
+/** Opens the Mac's window to choose files. */
+export function Attach({ children = 'Attach', several = true, onAttach }: { children?: string; several?: boolean; onAttach: (files: File[]) => void }) {
+  return (
+    <FileTrigger
+      allowsMultiple={several}
+      onSelect={(files) => {
+        if (files?.length) onAttach([...files])
+      }}
+    >
+      <Button look="quiet" size="small" icon="clip">
+        {children}
+      </Button>
+    </FileTrigger>
+  )
+}
+
+/** Somebody's words inside a sentence of ours. A list or a title would look odd in quotes. */
+export function quotedText(text: string): string {
+  return /[\r\n]|^\s*(?:[-*+>#|]|\d+[.)])\s/.test(text) ? text : `“${text}”`
+}

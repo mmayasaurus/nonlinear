@@ -1,0 +1,393 @@
+import { useRef, useState, type FocusEvent } from 'react'
+import { Heading } from 'react-aria-components/Dialog'
+import { Icon } from '../../icons/icon.tsx'
+import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { Ago } from '../../parts/ago.tsx'
+import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
+import { Field } from '../../parts/field.tsx'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
+import { Ask, Popup } from '../../parts/popup.tsx'
+import type { DoneMeans } from '../../wire/DoneMeans.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import { called } from './happened.ts'
+import { useInPlace } from './in-place.tsx'
+import { Attach, Part, quotedText } from './pieces.tsx'
+import { placeOf, type MeansChange, type To, type Writing } from './props.ts'
+import { SavingNote } from './saving.tsx'
+
+interface MeansProps {
+  issue: IssueView
+  to: To
+  writing: Writing
+  onMeans: (change: MeansChange) => void
+}
+
+/** What has to be so for the issue to be done, line by line, each with what shows it. */
+export function Means({ issue, to, writing, onMeans }: MeansProps) {
+  const { done_means: lines, status_kind: kind } = issue
+  const [isAdding, setAdding] = useState(false)
+  const met = lines.filter(({ met_at }) => met_at !== null).length
+  const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
+  const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
+  return (
+    <Part
+      name="Done means"
+      count={
+        lines.length > 0 && (
+          <>
+            {`${String(met)} of ${String(lines.length)} shown to work`}
+            {isAtWork && <span className="issue-then">{then}</span>}
+          </>
+        )
+      }
+      add={
+        <Button
+          look="quiet"
+          size="small"
+          icon="plus"
+          onPress={() => {
+            setAdding(true)
+          }}
+        >
+          Add a line
+        </Button>
+      }
+    >
+      {lines.length > 0 && (
+        <ul className="issue-lines">
+          {lines.map((line, i) => (
+            <Line key={line.id} line={line} at={i} last={lines.length - 1} issue={issue} to={to} writing={writing} onMeans={onMeans} />
+          ))}
+        </ul>
+      )}
+      {(isAdding || writing.drafts['new line']) && (
+        <NewLine
+          writing={writing}
+          isNew={isAdding}
+          onAdd={(text) => {
+            onMeans({ do: 'add', text })
+          }}
+          onClose={() => {
+            setAdding(false)
+          }}
+        />
+      )}
+      {lines.length === 0 && !isAdding && !writing.drafts['new line'] && (
+        <p className="issue-quiet">
+          Nothing is written yet. Say what has to be so for it to be done. Whoever does it then shows that each line works.
+        </p>
+      )}
+      <SavingNote place="done_means" writing={writing} />
+    </Part>
+  )
+}
+
+interface LineProps extends MeansProps {
+  line: DoneMeans
+  /** Counted from 0. */
+  at: number
+  last: number
+}
+
+function Line({ line, at, last, issue, to, writing, onMeans }: LineProps) {
+  const { id, text, met_at: metAt } = line
+  const place = placeOf('line', id)
+  const box = useRef<HTMLLIElement>(null)
+  /** Its new words wait for an answer: does what was shown still count? */
+  const [asks, setAsks] = useState(false)
+  const { back, field, ...it } = useInPlace(place, text, writing, (draft) => {
+    const now = draft.text.trim()
+    if (now === '') return false
+    if (metAt === null) onMeans({ do: 'reword', id, from: draft.from, text: now, stillMet: null })
+    else setAsks(true)
+    return true
+  })
+  const reword = (stillMet: boolean) => {
+    setAsks(false)
+    onMeans({ do: 'reword', id, from: writing.drafts[place]?.from ?? text, text: it.shown.trim(), stillMet })
+  }
+  const isEmpty = it.shown.trim() === ''
+  const words = <Words>{it.shown}</Words>
+  return (
+    <li className="issue-line" ref={box}>
+      {metAt === null ? (
+        <Show line={line} at={at} writing={writing} onMeans={onMeans} />
+      ) : (
+        <span className="issue-ring">
+          <StatusMark kind="done" name="Shown to work" size={20} />
+        </span>
+      )}
+      <div className="issue-line-words">
+        {it.isWriting ? (
+          <div
+            className="issue-line-field"
+            onBlur={it.around.onBlur}
+            onKeyDown={(event) => {
+              it.around.onKeyDown(event, true)
+            }}
+          >
+            <Field
+              label="A line of Done means"
+              hideLabel
+              look="medium"
+              inputRef={field}
+              value={it.shown}
+              onChange={it.onChange}
+              error={isEmpty && 'A line needs words. To take it away, use its menu.'}
+            />
+          </div>
+        ) : (
+          <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
+            {words}
+          </MayBeOff>
+        )}
+        <small className="issue-note">
+          <Shown line={line} to={to} />
+          {issue.outside && <FromOutside />}
+        </small>
+        <SavingNote place={place} writing={writing} isWriting={it.isWriting || asks} onSave={it.save} />
+      </div>
+      <Menu
+        label={`Line ${String(at + 1)}`}
+        width={236}
+        button={<IconButton icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
+      >
+        <MenuItem icon="write" onAction={it.start}>
+          Change its words
+        </MenuItem>
+        {at > 0 && (
+          <MenuItem
+            icon={<Turned by={-90} />}
+            onAction={() => {
+              onMeans({ do: 'move', id, to: at - 1 })
+            }}
+          >
+            Move it up
+          </MenuItem>
+        )}
+        {at < last && (
+          <MenuItem
+            icon={<Turned by={90} />}
+            onAction={() => {
+              onMeans({ do: 'move', id, to: at + 1 })
+            }}
+          >
+            Move it down
+          </MenuItem>
+        )}
+        {metAt !== null && (
+          <MenuItem
+            icon="undo"
+            onAction={() => {
+              onMeans({ do: 'untick', id })
+            }}
+          >
+            It has to be shown again
+          </MenuItem>
+        )}
+        <MenuRule />
+        <MenuItem
+          icon="close"
+          onAction={() => {
+            onMeans({ do: 'take_away', id })
+          }}
+        >
+          Take it away
+        </MenuItem>
+      </Menu>
+      <Ask
+        title={`Does what ${showedBy(line)} showed still count?`}
+        about={`${issue.id}, line ${String(at + 1)}`}
+        anchor={box}
+        isOpen={asks}
+        onClose={() => {
+          setAsks(false)
+        }}
+        returnTo={() => back.current}
+        width={470}
+        answers={
+          <>
+            <Button onPress={() => { reword(true) }}>Yes, it still counts</Button>
+            <Button onPress={() => { reword(false) }}>No, show it again</Button>
+            <Button
+              look="quiet"
+              onPress={() => {
+                writing.onDraft(place, null)
+                setAsks(false)
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        }
+      >
+        It was shown for <Words>{`“${text}”`}</Words>.
+      </Ask>
+    </li>
+  )
+}
+
+function Turned({ by }: { by: number }) {
+  return (
+    <span className="issue-turned" style={{ rotate: `${String(by)}deg` }}>
+      <Icon name="chevron" size={16} />
+    </span>
+  )
+}
+
+const showedBy = ({ by }: DoneMeans) => (by === null ? 'was' : by === 'owner' ? 'you' : by)
+
+/** Who showed it, when, and with what. */
+function Shown({ line: { met_at: at, by, proof, attachment }, to }: { line: DoneMeans; to: To }) {
+  if (at === null) return 'Not shown yet'
+  const bare = proof === null && attachment === null
+  return (
+    <span>
+      {bare ? 'Ticked' : 'Shown'}
+      {by !== null && <> by {by === 'owner' ? 'you' : called(by)}</>}, <Ago at={at} short />
+      {bare && ', without proof'}
+      {proof !== null && (
+        <>
+          : <Words>{quotedText(proof)}</Words>
+        </>
+      )}
+      {attachment && (
+        <>
+          , with{' '}
+          <TextLink href={to.file(attachment.id, attachment.version)}>
+            <Words>{attachment.name}</Words>
+          </TextLink>
+          {attachment.newest > attachment.version && `, version ${String(attachment.version)}. There is a newer one`}
+          {attachment.outside && <FromOutside />}
+        </>
+      )}
+    </span>
+  )
+}
+
+/** The ring of a line that nobody showed yet. You can do that yourself: with words, with a
+    file, or without either. */
+function Show({ line: { id, text }, at, writing, onMeans }: { line: DoneMeans; at: number; writing: Writing; onMeans: (change: MeansChange) => void }) {
+  const place = placeOf('tick', id)
+  const [file, setFile] = useState<File | null>(null)
+  const draft = writing.drafts[place]?.text ?? ''
+  return (
+    <Popup
+      label="What shows that it works?"
+      side="bottom start"
+      width={520}
+      button={
+        <MayBeOff className="issue-ring" aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}>
+          <StatusMark kind="todo" size={20} silent />
+        </MayBeOff>
+      }
+    >
+      {(close) => (
+        <div className="ask">
+          <Heading className="ask-title" level={3}>
+            What shows that it works?
+            <span className="ask-about">
+              <Words>{text}</Words>
+            </span>
+          </Heading>
+          <div className="issue-tick">
+            <Field
+              label="What you saw"
+              hideLabel
+              placeholder="What you saw"
+              lines={2}
+              autoFocus
+              value={draft}
+              onChange={(now) => {
+                writing.onDraft(place, now === '' ? null : { from: '', text: now })
+              }}
+            />
+            <Attach
+              several={false}
+              onAttach={([one]) => {
+                setFile(one ?? null)
+              }}
+            >
+              {file ? 'Attach another one instead' : 'Attach a file'}
+            </Attach>
+            {file && (
+              <span className="issue-note">
+                <Words>{file.name}</Words>
+              </span>
+            )}
+          </div>
+          <div className="ask-answers">
+            <Button
+              look="primary"
+              isDisabled={draft.trim() === '' && !file}
+              onPress={() => {
+                onMeans({ do: 'show', id, line: at + 1, text: draft.trim(), file })
+                close()
+              }}
+            >
+              Tick it
+            </Button>
+            <Button
+              onPress={() => {
+                onMeans({ do: 'tick', id })
+                close()
+              }}
+            >
+              Tick it without proof
+            </Button>
+            <Button look="quiet" onPress={close}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+    </Popup>
+  )
+}
+
+function NewLine({ writing, isNew, onAdd, onClose }: { writing: Writing; isNew: boolean; onAdd: (text: string) => void; onClose: () => void }) {
+  const draft = writing.drafts['new line']?.text ?? ''
+  const add = () => {
+    if (draft.trim() === '') return
+    onAdd(draft.trim())
+    writing.onDraft('new line', null)
+  }
+  return (
+    <div
+      className="issue-line issue-line-new"
+      onBlur={({ currentTarget, relatedTarget, target }: FocusEvent) => {
+        if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
+        add()
+        onClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Enter') add()
+        else if (event.key === 'Escape') onClose()
+        else return
+        event.preventDefault()
+      }}
+    >
+      <span className="issue-ring">
+        <StatusMark kind="todo" size={20} silent />
+      </span>
+      <div className="issue-line-words">
+        <Field
+          label="A new line of Done means"
+          hideLabel
+          look="medium"
+          placeholder="What has to be so"
+          hint="Enter adds it, and you can write the next one."
+          autoFocus={isNew}
+          value={draft}
+          onChange={(now) => {
+            writing.onDraft('new line', now === '' ? null : { from: '', text: now })
+          }}
+        />
+        <SavingNote place="new line" writing={writing} isWriting={isNew} onSave={add} />
+      </div>
+    </div>
+  )
+}

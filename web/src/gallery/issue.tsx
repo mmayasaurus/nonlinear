@@ -1,0 +1,237 @@
+import { useState } from 'react'
+import { LinksProvider } from '../parts/link.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { IssuePage } from '../screens/issue/issue-page.tsx'
+import { placeOf, type Draft, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { usualLook, useLook } from '../theme/look.ts'
+import type { Change } from '../wire/Change.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import { choices, crew, found, samples } from './issue-samples.ts'
+import './issue.css'
+
+// The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`. What it is
+// told to do it does here, and notes it for the tests. `save` says how far a change comes:
+// `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
+// changed the description.
+
+const from = new URLSearchParams(window.location.search)
+const began = Date.now()
+const refusal = 'agent-a changed the priority just before you. Look at it again.'
+const stays: Record<string, Saving> = {
+  saving: { state: 'saving' },
+  only_here: { state: 'only_here', says: 'Not saved yet. It is kept on this Mac, and saved as soon as Nonlinear answers.' },
+  refused: { state: 'refused', says: refusal },
+}
+const save = stays[from.get('save') ?? '']
+const sample = samples[from.get('show') ?? 'page'] ?? samples['page']
+const mode = from.get('mode')
+const look = { theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font } as const
+
+export function IssueGallery() {
+  useLook(look)
+  if (!sample) return null
+  return <One sample={sample} />
+}
+
+type Rest = Partial<Record<Place, never>>
+
+function One({ sample: { issue: first, flags: firstFlags, history, spent } }: { sample: NonNullable<typeof sample> }) {
+  const [issue, setIssue] = useState(first)
+  const [flags, setFlags] = useState(firstFlags)
+  const [drafts, setDrafts] = useState<Partial<Record<Place, Draft>>>({})
+  const [saving, setSaving] = useState<Partial<Record<Place, Saving>>>({})
+  const [calls, setCalls] = useState<unknown[]>([])
+  const [typed, setTyped] = useState('')
+  const [two, setTwo] = useState<TwoTexts | null>(
+    from.get('two') === null ? null : { place: 'description', there: `${first.description} The database decides.`, by: 'agent-a', at: began - 60_000, mine: `${first.description} The first one wins.` },
+  )
+  const note = (...call: unknown[]) => {
+    setCalls((now) => [...now, call])
+  }
+  const without = <T,>(all: Partial<Record<Place, T>>, place: Place) =>
+    Object.fromEntries(Object.entries(all).filter(([key]) => key !== place)) as Partial<Record<Place, T>> & Rest
+  /** Does it, unless the page is to show how it looks when that takes long or fails. */
+  const does = (place: Place, change?: (now: IssueView) => Partial<IssueView>) => {
+    if (save) {
+      setSaving((now) => ({ ...now, [place]: save }))
+      return
+    }
+    if (change) setIssue((now) => ({ ...now, ...change(now) }))
+    setDrafts((now) => without(now, place))
+    setSaving((now) => ({ ...now, [place]: { state: 'saved' } }))
+  }
+  const props: IssuePageProps = {
+    issue,
+    flags,
+    history,
+    choices,
+    crew,
+    owner: 'Owner',
+    spent,
+    two,
+    to: {
+      issue: (id) => `#${id}`,
+      file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,
+      project: '#project',
+      history: '#history',
+      labels: '#labels',
+    },
+    off: from.get('off') === null ? undefined : 'Not while Nonlinear doesn’t answer',
+    found: found.filter(({ id, title }) => `${id} ${title}`.toLowerCase().includes(typed.toLowerCase())),
+    writing: {
+      drafts,
+      saving,
+      onDraft: (place, draft) => {
+        setDrafts((now) => (draft ? { ...now, [place]: draft } : without(now, place)))
+      },
+      onAgain: (place) => {
+        note('again', place)
+      },
+      onDrop: (place) => {
+        setDrafts((now) => without(now, place))
+        setSaving((now) => without(now, place))
+      },
+    },
+    onEdit: (change) => {
+      note('edit', change)
+      if (change.field === 'flagged' && !save) setFlags((now) => (change.to ? [...now, 'flagged'] : now.filter((one) => one !== 'flagged')))
+      does(change.field, (now) => edited(now, change))
+    },
+    onMeans: (change) => {
+      note('means', change)
+      const place: Place = change.do === 'add' ? 'new line' : change.do === 'reword' ? placeOf('line', change.id) : 'done_means'
+      does(place, (now) => ({ done_means: withLines(now, change) }))
+    },
+    onAnswer: (id, answer) => {
+      note('answer', id, answer)
+      does(placeOf('answer', id), (now) => ({ asks: now.asks.map((ask) => (ask.id === id ? { ...ask, answer, answered_at: Date.now() } : ask)) }))
+    },
+    onNotStuck: () => {
+      note('not stuck')
+      if (!save) setFlags((now) => now.filter((one) => one !== 'stuck'))
+      does('not_stuck', () => ({ stuck: null, stuck_at: null, stuck_by: null }))
+    },
+    onAccept: (text) => {
+      note('accept', text)
+      does('check', () => ({ status: 'Done', status_kind: 'done', finished_at: Date.now() }))
+    },
+    onSendBack: (text) => {
+      note('send back', text)
+      does('check', () => ({ status: 'To do', status_kind: 'todo' }))
+    },
+    onComment: (body) => {
+      note('comment', body)
+      does('comment', ({ comments }) => ({
+        comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', body, outside: false, at: Date.now(), attachment: null }],
+      }))
+    },
+    onEditComment: (id, before, body) => {
+      note('edit comment', id, before, body)
+      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.map((one) => (one.id === id ? { ...one, body } : one)) }))
+    },
+    onTrashComment: (id) => {
+      note('trash comment', id)
+      does(placeOf('comment', id), ({ comments }) => ({ comments: comments.filter((one) => one.id !== id) }))
+    },
+    onEndClaim: () => {
+      note('end claim')
+      does('claim', () => ({ claim: null, status: 'To do', status_kind: 'todo' }))
+    },
+    onGive: (to) => {
+      note('give', to)
+      does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false } }))
+    },
+    onAttach: (files) => {
+      note('attach', files.map(({ name }) => name))
+      does('files')
+    },
+    onAddSubIssue: () => {
+      note('add a sub-issue')
+    },
+    onSearch: setTyped,
+    onTie: (kind, other) => {
+      note('tie', kind, other)
+      const one = found.find(({ id }) => id === other)
+      does('ties', ({ links }) => ({
+        links: [...links, { kind, issue: other, title: one?.title ?? '', status: 'To do', open: true, outside: one?.outside ?? false }],
+      }))
+    },
+    onUntie: (link) => {
+      note('untie', link.kind, link.issue)
+      does('ties', ({ links }) => ({ links: links.filter((one) => one !== link) }))
+    },
+    onMoveTeam: () => {
+      note('move to another team')
+    },
+    onCopyMarkdown: () => {
+      note('copy as Markdown')
+    },
+    onCopyBranch: () => {
+      note('copy the branch')
+    },
+    onTrash: () => {
+      note('trash')
+    },
+    onTwo: (stay) => {
+      note('two', stay)
+      setTwo(null)
+    },
+  }
+  return (
+    <LinksProvider
+      openLink={(address) => {
+        toast({ text: `This would open ${address}`, icon: 'link' })
+      }}
+      issue={() => undefined}
+    >
+      <div className="gallery-window">
+        <nav className="gallery-window-side" aria-label="Made-up issues">
+          {Object.entries(samples).map(([show, { name }]) => (
+            <a key={show} href={`?only=issue&show=${show}&mode=${look.mode}&theme=${look.theme}`} aria-current={name === sample?.name || undefined}>
+              {name}
+            </a>
+          ))}
+        </nav>
+        <main className="gallery-window-page" tabIndex={-1}>
+          <IssuePage {...props} />
+        </main>
+      </div>
+      <Toasts />
+      <pre hidden data-testid="calls">
+        {JSON.stringify(calls)}
+      </pre>
+    </LinksProvider>
+  )
+}
+
+function edited(issue: IssueView, { field, to }: Change): Partial<IssueView> {
+  const status = choices.statuses.find(({ id }) => field === 'status' && id === to)
+  if (status) return { status: status.name, status_kind: status.kind }
+  if (field === 'owners' || field === 'labels') {
+    const { add, remove } = to as { add: (string | number)[]; remove: (string | number)[] }
+    const name = (one: string | number) => {
+      const label = choices.labels.find(({ id }) => id === one)
+      return label ? (label.group === null ? label.name : `${label.group} › ${label.name}`) : String(one)
+    }
+    return { [field]: [...issue[field].filter((one) => !remove.map(name).includes(one)), ...add.map(name)] }
+  }
+  if (field === 'proof_level') return { own_proof_level: to as string | null }
+  return { [field]: to }
+}
+
+function withLines({ done_means: lines }: IssueView, change: MeansChange) {
+  const unmet = { met_at: null, proof: null, by: null, attachment: null }
+  if (change.do === 'add') return [...lines, { id: 100 + lines.length, text: change.text, ...unmet }]
+  const line = lines.find(({ id }) => id === change.id)
+  if (!line) return lines
+  const others = lines.filter((one) => one !== line)
+  if (change.do === 'take_away') return others
+  if (change.do === 'move') return [...others.slice(0, change.to), line, ...others.slice(change.to)]
+  const now =
+    change.do === 'reword'
+      ? { ...line, text: change.text, ...(change.stillMet === false && unmet) }
+      : change.do === 'untick'
+        ? { ...line, ...unmet }
+        : { ...line, met_at: Date.now(), by: 'owner', proof: change.do === 'show' && change.text !== '' ? change.text : null }
+  return lines.map((one) => (one === line ? now : one))
+}

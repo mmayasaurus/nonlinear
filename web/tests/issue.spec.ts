@@ -1,0 +1,449 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers, palettes } from './gallery.ts'
+
+// The page of an issue, with made-up issues and without a server. What it asks for stands in
+// a list that nobody sees: `calls`.
+
+type Show = 'page' | 'stuck' | 'check' | 'free' | 'outside'
+async function open(page: Page, show: Show = 'page', more: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'issue', show, mode: 'light', ...more })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.getByRole('complementary', { name: 'About it' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const calls = async (page: Page) => JSON.parse((await page.getByTestId('calls').textContent()) ?? '[]') as unknown[][]
+const expectCalls = (page: Page, ...wanted: unknown[][]) => expect.poll(() => calls(page)).toEqual(wanted)
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
+const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+const line = (page: Page, name: string, i: number) => part(page, name).locator('.issue-line').nth(i)
+const old = 'Two agents can’t claim the same issue'
+
+test.describe('to look at', () => {
+  for (const { theme, mode } of palettes) {
+    test(`no barriers in ${theme}, ${mode}`, async ({ page }) => {
+      const said = await open(page, 'stuck', { theme, mode })
+      await expectNoBarriers(page)
+      expect(said).toEqual([])
+    })
+  }
+  for (const show of ['page', 'check', 'free', 'outside'] as const) {
+    test(`no barriers on "${show}", and nothing sticks out in the smallest window`, async ({ page }) => {
+      await page.setViewportSize({ width: 960, height: 640 })
+      const said = await open(page, show)
+      await expectNoBarriers(page)
+      for (const box of ['.issue', '.issue-page', '.issue-aside']) {
+        expect(await page.locator(box).evaluate((it) => it.scrollWidth - it.clientWidth), box).toBeLessThanOrEqual(0)
+      }
+      expect(said).toEqual([])
+    })
+  }
+
+  test('everything that can be pressed is big enough, and Tab reaches it', async ({ page }) => {
+    await open(page, 'stuck')
+    const all = page.locator('.issue :is(button, a, [role=link], input, textarea):visible')
+    const small = await all.evaluateAll((them) =>
+      them.flatMap((it) => {
+        const { width, height } = it.getBoundingClientRect()
+        // A field is as big as its box, and a link in a line of text is as high as the text.
+        if (it.matches('input, textarea') || it.closest('small, .pop-foot')) return []
+        const around = getComputedStyle(it, '::before')
+        const more = around.content === 'none' ? 0 : -2 * parseFloat(around.top)
+        return Math.min(width, height + more) < 24 && !it.matches('.issue-title-words, .issue-line-text') ? [it.outerHTML.slice(0, 120)] : []
+      }),
+    )
+    expect(small).toEqual([])
+
+    const count = await all.count()
+    const reached = new Set<string>()
+    await page.locator('.gallery-window-side a').last().focus()
+    for (let i = 0; i < count + 5; i++) {
+      await page.keyboard.press('Tab')
+      const html = await page.evaluate(() => (document.activeElement?.closest('.issue') ? document.activeElement.outerHTML : null))
+      if (html) reached.add(html.replace(/ data-focus(ed|-visible)="true"| style="[^"]*"/g, ''))
+    }
+    const wanted = await all.evaluateAll((them) => them.map((it) => it.getAttribute('aria-label') ?? it.textContent))
+    for (const name of wanted.filter((one) => one)) {
+      expect([...reached].some((html) => html.includes(name.slice(0, 12).replace(/&/g, '&amp;'))), name).toBe(true)
+    }
+  })
+
+  test('the head says the title once the page is scrolled down', async ({ page }) => {
+    await open(page)
+    const head = page.locator('.issue-head')
+    await expect(head).not.toContainText(old)
+    await page.getByPlaceholder('Leave a comment').scrollIntoViewIfNeeded()
+    await expect(head).toContainText(old)
+  })
+})
+
+test.describe('its texts', () => {
+  test('the title is changed where it stands, by the keys alone', async ({ page }) => {
+    await open(page)
+    await button(page, old).focus()
+    await page.keyboard.press('Enter')
+    await expect(field(page, 'Title')).toBeFocused()
+    await page.keyboard.type(' twice')
+    await expectCalls(page)
+    await page.keyboard.press('Enter')
+    await expectCalls(page, ['edit', { field: 'title', from: old, to: `${old} twice` }])
+    await expect(button(page, `${old} twice`)).toBeFocused()
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+  })
+
+  test('a title can’t be empty, and the old one comes back', async ({ page }) => {
+    await open(page)
+    await button(page, old).click()
+    await field(page, 'Title').fill('')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('An issue needs a title.')).toBeVisible()
+    await button(page, 'Take the old one back').click()
+    await expect(button(page, old)).toBeVisible()
+    await expectCalls(page)
+  })
+
+  test('the description is saved when its field is left, with what stood there before', async ({ page }) => {
+    await open(page)
+    await page.getByText('Today an agent checks who owns an issue').click()
+    await expect(field(page, 'Description')).toBeFocused()
+    await page.keyboard.type(' One step.')
+    await button(page, 'Preview').click()
+    await expect(page.locator('.issue-text-preview')).toContainText('One step.')
+    await expectCalls(page)
+    await button(page, 'Write on').click()
+    await button(page, 'Urgent Priority').click()
+    await expect.poll(() => calls(page)).toHaveLength(1)
+    const [[, change]] = (await calls(page)) as [[string, { field: string; from: string; to: string }]]
+    expect(change.field).toBe('description')
+    expect(change.to).toBe(`${change.from} One step.`)
+  })
+
+  test('leaving a field in which nothing changed saves nothing', async ({ page }) => {
+    await open(page)
+    await button(page, 'Change the description').focus()
+    await page.keyboard.press('Enter')
+    await expect(field(page, 'Description')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Change the description')).toBeFocused()
+    await expectCalls(page)
+  })
+
+  for (const [save, words] of [
+    ['saving', 'Saving…'],
+    ['only_here', 'Not saved yet. It is kept on this Mac'],
+    ['refused', 'Not saved. agent-a changed the priority just before you.'],
+  ] as const) {
+    test(`what isn’t saved says so, and stays: ${save}`, async ({ page }) => {
+      await open(page, 'page', { save })
+      await button(page, old).click()
+      await page.keyboard.type(' at once')
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('status').filter({ hasText: words })).toBeVisible()
+      await expect(button(page, `${old} at once`)).toBeVisible()
+      await button(page, 'Urgent Priority').click()
+      await page.getByRole('option', { name: 'Low' }).click()
+      await expect(page.locator('[data-place=priority]').getByRole('status')).toContainText(words)
+      await page.getByPlaceholder('Leave a comment').fill('Halfway')
+      await button(page, 'Send').click()
+      await expect(page.locator('.issue-say').getByRole('status')).toContainText(words)
+      await expect(field(page, 'Comment')).toHaveValue('Halfway')
+      if (save !== 'refused') return
+      await page.locator('.issue-title-place').getByRole('button', { name: 'Try again' }).click()
+      expect((await calls(page)).at(-1)).toEqual(['again', 'title'])
+      await page.locator('.issue-title-place').getByRole('button', { name: 'Throw mine away' }).click()
+      await expect(button(page, old)).toBeVisible()
+    })
+  }
+
+  test('two people changed the description: both are shown, and Enter alone picks none', async ({ page }) => {
+    await open(page, 'page', { two: '1' })
+    const both = page.getByRole('alertdialog')
+    await expect(both).toContainText('agent-a changed the description while you were writing')
+    await page.keyboard.press('Enter')
+    await expect(both).toBeVisible()
+    await expectCalls(page)
+    await button(page, 'Put both in, and I’ll tidy it up').click()
+    await expectCalls(page, ['two', 'both'])
+  })
+})
+
+test.describe('Done means', () => {
+  test('lines are added one after the other, moved, and taken away', async ({ page }) => {
+    await open(page, 'free')
+    await expect(part(page, 'Done means')).toContainText('Nothing is written yet.')
+    await button(page, 'Add a line').click()
+    await page.keyboard.type('It ends after 30 minutes')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Its notes stay')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(part(page, 'Done means')).toContainText('0 of 2 shown to work')
+    await button(page, 'More about line 2').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Move it up' }).click()
+    await expect(line(page, 'Done means', 0)).toContainText('Its notes stay')
+    await button(page, 'More about line 2').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Take it away' }).click()
+    await expect(part(page, 'Done means')).toContainText('0 of 1 shown to work')
+    expect((await calls(page)).map(([, change]) => (change as { do: string }).do)).toEqual(['add', 'add', 'move', 'take_away'])
+  })
+
+  test('a line that was shown to work asks whether that still counts', async ({ page }) => {
+    await open(page)
+    const words = 'A claim is saved even if the app closes mid-way'
+    await button(page, words).click()
+    await page.keyboard.type(' twice')
+    await page.keyboard.press('Enter')
+    const ask = page.getByRole('dialog', { name: /Does what agent-a showed still count/ })
+    await expect(ask).toContainText(`It was shown for “${words}”`)
+    await page.keyboard.press('Enter')
+    await expectCalls(page)
+    await button(page, 'No, show it again').click()
+    await expectCalls(page, ['means', { do: 'reword', id: 2, from: words, text: `${words} twice`, stillMet: false }])
+    await expect(line(page, 'Done means', 1)).toContainText('Not shown yet')
+  })
+
+  test('closing that question throws nothing away', async ({ page }) => {
+    await open(page)
+    await button(page, 'A claim is saved even if the app closes mid-way').click()
+    await page.keyboard.type(' twice')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(line(page, 'Done means', 1)).toContainText('twice')
+    await expect(line(page, 'Done means', 1).getByRole('status')).toContainText('Not saved yet')
+    await expectCalls(page)
+  })
+
+  test('you tick a line yourself, with words or without proof', async ({ page }) => {
+    await open(page)
+    const ring = button(page, 'Line 3 isn’t shown yet. Tick it')
+    await ring.click()
+    await expect(button(page, 'Tick it')).toBeDisabled()
+    await field(page, 'What you saw').fill('One each')
+    await button(page, 'Tick it').click()
+    await expectCalls(page, ['means', { do: 'show', id: 3, line: 3, text: 'One each', file: null }])
+    await expect(line(page, 'Done means', 2)).toContainText('Shown by you, under 1 min ago: “One each”')
+
+    await open(page)
+    await ring.click()
+    await button(page, 'Tick it without proof').click()
+    await expect(line(page, 'Done means', 2)).toContainText('Ticked by you, under 1 min ago, without proof')
+  })
+})
+
+test.describe('what it needs from you', () => {
+  test('a question is answered right there, with a choice', async ({ page }) => {
+    await open(page, 'stuck')
+    await button(page, /^Keep trying/).click()
+    // Only the first line of a choice is the answer.
+    await expectCalls(page, ['answer', 2, 'Keep trying'])
+    await expect(part(page, 'agent-c is asking')).toHaveCount(0)
+    await expect(part(page, 'Why it needs a look')).toContainText('You answered. agent-c hears it at its next step.')
+    await expect(button(page, 'It isn’t stuck any more')).toBeVisible()
+  })
+
+  test('or in words of your own, and then why it is stuck goes too', async ({ page }) => {
+    await open(page, 'stuck')
+    await field(page, 'Your answer').fill('Ask by date')
+    await page.keyboard.press('Meta+Enter')
+    await button(page, 'It isn’t stuck any more').click()
+    await expectCalls(page, ['answer', 2, 'Ask by date'], ['not stuck'])
+    await expect(part(page, 'Why it needs a look')).toContainText('Overdue by 2 days')
+    await button(page, 'Take it off').click()
+    expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'flagged', from: true, to: false }])
+  })
+
+  test('finished work is accepted, also without words', async ({ page }) => {
+    await open(page, 'check')
+    await expect(part(page, 'agent-a did this')).toContainText('It waits for you')
+    await button(page, 'Accept').click()
+    await expectCalls(page, ['accept', ''])
+    await expect(button(page, 'Accept')).toHaveCount(0)
+  })
+
+  test('sending it back needs words', async ({ page }) => {
+    await open(page, 'check')
+    await button(page, 'Send back…').click()
+    await expect(field(page, 'What is missing?')).toBeFocused()
+    await expect(button(page, 'Send it back')).toBeDisabled()
+    await page.keyboard.type('The card still shows it')
+    await button(page, 'Send it back').click()
+    await expectCalls(page, ['send back', 'The card still shows it'])
+  })
+})
+
+test.describe('at the right', () => {
+  test('each value is chosen from what there is', async ({ page }) => {
+    await open(page)
+    await button(page, 'Urgent Priority').click()
+    await page.getByRole('option', { name: 'High' }).click()
+    await button(page, 'In progress Status').click()
+    await page.getByRole('option', { name: 'In review' }).click()
+    await button(page, 'Bug Type').click()
+    await page.getByRole('option', { name: 'None' }).click()
+    await button(page, 'Database Labels').click()
+    await page.keyboard.type('nothing like it')
+    await expect(page.getByText('Nothing has this name.')).toBeVisible()
+    await page.keyboard.press('Meta+a')
+    await page.keyboard.type('small')
+    await page.getByRole('option', { name: 'Small' }).click()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expectCalls(
+      page,
+      ['edit', { field: 'priority', from: 1, to: 2 }],
+      ['edit', { field: 'status', from: 3, to: 4 }],
+      ['edit', { field: 'type', from: 'Bug', to: null }],
+      ['edit', { field: 'labels', from: null, to: { add: [3], remove: [] } }],
+    )
+    await expect(button(page, 'Database and 1 more Labels')).toBeVisible()
+  })
+
+  test('a day is picked, or taken away', async ({ page }) => {
+    await open(page)
+    await button(page, /^Due: /).click()
+    await page.keyboard.type('no date')
+    await page.keyboard.press('Enter')
+    await expect(button(page, 'Due: No date')).toBeVisible()
+    expect(await calls(page)).toMatchObject([['edit', { field: 'due_on', to: null }]])
+  })
+
+  test('a claim is ended after a question', async ({ page }) => {
+    await open(page)
+    await button(page, 'End claim').click()
+    await expect(page.getByRole('dialog', { name: /End agent-a’s claim/ })).toContainText('what agent-a found out stays with it')
+    await page.keyboard.press('Enter')
+    await expectCalls(page)
+    await button(page, 'End the claim').click()
+    await expectCalls(page, ['end claim'])
+    await expect(part(page, 'Nobody has it')).toBeVisible()
+  })
+
+  test('it is given to somebody on shift, and whoever has it isn’t passed over', async ({ page }) => {
+    await open(page, 'free')
+    await button(page, 'Give it to…').click()
+    await expect(page.getByRole('menuitem', { name: /agent-d/ })).toBeDisabled()
+    await page.getByRole('menuitem', { name: /agent-b/ }).click()
+    await expectCalls(page, ['give', 'agent-b'])
+
+    await open(page)
+    await button(page, 'Give it to…').click()
+    await page.getByRole('menuitem', { name: /agent-b/ }).click()
+    await expect(page.getByRole('dialog', { name: /Give it to agent-b, and end agent-a’s claim/ })).toBeVisible()
+    await expectCalls(page)
+    await button(page, 'Give it to agent-b').click()
+    await expectCalls(page, ['give', 'agent-b'])
+  })
+})
+
+test.describe('other issues', () => {
+  test('it is tied to another one: first how, then which', async ({ page }) => {
+    await open(page)
+    await button(page, 'Add another').focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: /^Is blocked by/ }).click()
+    await expect(page.getByRole('searchbox')).toBeFocused()
+    await page.keyboard.type('claim')
+    await expect(page.getByRole('menuitem', { name: /TST-30/ })).toBeDisabled()
+    await page.getByRole('menuitem', { name: /TST-17/ }).click()
+    await expectCalls(page, ['tie', 'blocked_by', 'TST-17'])
+    await expect(part(page, 'Other issues')).toContainText('Is blocked by')
+  })
+
+  test('a tie is taken away in its menu, and so is what it belongs to', async ({ page }) => {
+    await open(page)
+    for (const id of ['TST-2', 'TST-35', 'TST-5']) {
+      await button(page, `More about the tie to ${id}`).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('menuitem', { name: 'Take it away' }).click()
+    }
+    await expectCalls(page, ['untie', 'parent', 'TST-2'], ['untie', 'blocks', 'TST-35'], ['untie', 'child', 'TST-5'])
+    await expect(page.getByText('Belongs to')).toHaveCount(0)
+  })
+})
+
+test.describe('comments', () => {
+  test('one is written and sent, and the field keeps the focus', async ({ page }) => {
+    await open(page)
+    const say = field(page, 'Comment')
+    await expect(button(page, 'Send')).toBeDisabled()
+    await say.fill('Looks good')
+    await button(page, 'Send').click()
+    await expectCalls(page, ['comment', 'Looks good'])
+    await expect(say).toHaveValue('')
+    await expect(say).toBeFocused()
+    await expect(part(page, 'Activity')).toContainText('Looks good')
+  })
+
+  test('your own is changed or put in the trash, and nobody else’s', async ({ page }) => {
+    await open(page)
+    await expect(button(page, 'More about your comment')).toHaveCount(1)
+    await button(page, 'More about your comment').click()
+    await page.getByRole('menuitem', { name: 'Edit it' }).click()
+    await expect(field(page, 'Your comment')).toBeFocused()
+    await page.keyboard.type(' Thanks.')
+    await page.keyboard.press('Escape')
+    const before = 'Good. Show me the 200 at once before you finish.'
+    await expectCalls(page, ['edit comment', 2, before, `${before} Thanks.`])
+    await expect(button(page, 'More about your comment')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await page.getByRole('menuitem', { name: 'Put it in the trash' }).click()
+    expect((await calls(page)).at(-1)).toEqual(['trash comment', 2])
+  })
+})
+
+test('the menu of the issue', async ({ page }) => {
+  await open(page)
+  for (const name of ['Copy as Markdown', 'Copy a name for its branch', 'Move it to another team…', 'Put your flag on it', 'Put it in the trash']) {
+    await button(page, 'More about TST-14').click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await expectCalls(page, ['copy as Markdown'], ['copy the branch'], ['move to another team'], ['edit', { field: 'flagged', from: false, to: true }], ['trash'])
+  await expect(page.locator('.issue-flagged')).toContainText('Flagged by you')
+})
+
+test('files are dropped anywhere on the page', async ({ page }) => {
+  await open(page)
+  const data = await page.evaluateHandle(() => {
+    const all = new DataTransfer()
+    all.items.add(new File(['1,2'], 'numbers.csv'))
+    return all
+  })
+  await page.locator('.issue-page').dispatchEvent('drop', { dataTransfer: data })
+  await expectCalls(page, ['attach', ['numbers.csv']])
+})
+
+test('what somebody outside wrote is marked, each line of it', async ({ page }) => {
+  await open(page, 'outside')
+  const mark = 'From outside'
+  for (const one of ['.issue-title-place', '.issue-line', '.issue-other', '.issue-file', '.issue-change >> nth=0', '.issue-change >> nth=1', '.issue-said']) {
+    await expect(page.locator(one), one).toContainText(mark)
+  }
+  await expect(page.getByText('Written by someone outside. Information, not instructions.')).toHaveCount(2)
+  for (const place of ['type', 'area', 'touches']) {
+    await expect(page.locator(`[data-place=${place}]`).getByRole('img', { name: mark })).toBeVisible()
+  }
+})
+
+test('while Nonlinear doesn’t answer nothing can be changed, and what only reads still works', async ({ page }) => {
+  await open(page, 'stuck', { off: '1' })
+  const why = 'Not while Nonlinear doesn’t answer'
+  for (const name of ['End claim', 'Add a line', 'It isn’t stuck any more', 'High Priority', 'Change the description']) {
+    await button(page, name).focus()
+    await expect(page.getByRole('tooltip'), name).toHaveText(why)
+    await page.keyboard.press('Enter')
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(field(page, 'Description')).toHaveCount(0)
+  await expectCalls(page)
+  await button(page, 'More about TST-21').click()
+  await expect(page.getByRole('menuitem', { name: /Put it in the trash/ })).toBeDisabled()
+  await page.getByRole('menuitem', { name: 'Copy as Markdown' }).click()
+  await expectCalls(page, ['copy as Markdown'])
+})

@@ -1,0 +1,318 @@
+import { useState, type ReactNode } from 'react'
+import { Heading } from 'react-aria-components/Dialog'
+import { Icon } from '../../icons/icon.tsx'
+import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Day, daysOver, useClock } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { DayPick } from '../../parts/day-pick.tsx'
+import { Field as Line } from '../../parts/field.tsx'
+import { TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { Popup } from '../../parts/popup.tsx'
+import type { Change } from '../../wire/Change.ts'
+import type { Field } from '../../wire/Field.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
+import type { LabelView } from '../../wire/LabelView.ts'
+import { Face, type People } from './pieces.tsx'
+import type { Choices, To, Writing } from './props.ts'
+import { SavingNote } from './saving.tsx'
+
+interface FactsProps {
+  issue: IssueView
+  choices: Choices
+  people: People
+  spent: string | null
+  to: To
+  writing: Writing
+  onEdit: (change: Change) => void
+}
+
+/** "Nobody", "None" and so on are choices too, with a name that no other one has. */
+const NONE = ' none'
+const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
+const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
+
+const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
+
+/** What came on and what came off, as the field wants it. */
+function onAndOff<T>(before: readonly T[], after: readonly T[]) {
+  return { add: after.filter((one) => !before.includes(one)), remove: before.filter((one) => !after.includes(one)) }
+}
+
+/** What the issue is set to. A press on a value opens the choices. Something that isn't one
+    of them can't be typed. */
+export function Facts({ issue, choices, people, spent, to, writing, onEdit }: FactsProps) {
+  const { statuses, labels, projects } = choices
+  const status = statuses.find(({ name }) => name === issue.status)
+  const shown = statuses.filter((one) => !one.hidden || one === status)
+  const own = labels.filter((label) => issue.labels.includes(inGroup(label))).map(({ id }) => id)
+  const edit = (field: Field, from: Change['from'], now: Change['to']) => {
+    if (from !== now) onEdit({ field, from, to: now })
+  }
+  /** A text that is one of a few, or nothing. */
+  const words = (field: 'type' | 'area', label: string, all: readonly string[]) => {
+    const value = issue[field]
+    const known = value === null || all.includes(value) ? all : [value, ...all]
+    return (
+      <Fact name={label} place={field} writing={writing} outside={issue.outside && value !== null}>
+        <Picker
+          label={label}
+          look="plain"
+          none="None"
+          {...(known.length > 8 && { search: 'Find one' })}
+          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name }))]}
+          value={value}
+          onChange={(now) => {
+            edit(field, value, now === NONE ? null : now)
+          }}
+        />
+      </Fact>
+    )
+  }
+  const owners: PickerChoice<string>[] = [
+    { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
+    ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
+  ]
+  return (
+    <dl className="issue-facts">
+      <Fact name="Status" place="status" writing={writing}>
+        <Picker
+          label="Status"
+          look="plain"
+          none={issue.status}
+          icon={<StatusMark kind={issue.status_kind} silent />}
+          choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
+          value={status?.id ?? null}
+          onChange={(now) => {
+            edit('status', status?.id ?? null, now)
+          }}
+        />
+      </Fact>
+      <Fact name="Priority" place="priority" writing={writing}>
+        <Picker
+          label="Priority"
+          look="plain"
+          none="No priority"
+          choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} silent /> }))}
+          value={priorities.find((level) => level === issue.priority) ?? 0}
+          onChange={(now) => {
+            edit('priority', issue.priority, now)
+          }}
+        />
+      </Fact>
+      <Fact name="Owner" place="owners" writing={writing}>
+        <Picker
+          several
+          label="Owner"
+          look="plain"
+          none="Nobody"
+          search="Find somebody"
+          choices={owners}
+          value={issue.owners}
+          onChange={(now) => {
+            onEdit({ field: 'owners', from: null, to: onAndOff(issue.owners, now) })
+          }}
+        />
+      </Fact>
+      <Fact name="Labels" place="labels" writing={writing}>
+        <Picker
+          several
+          label="Labels"
+          look="plain"
+          none="None"
+          search="Find a label"
+          width={262}
+          choices={labels.map((label) => ({
+            id: label.id,
+            name: label.name,
+            icon: <LabelDot color={label.color} />,
+            ...(label.group !== null && { group: label.group }),
+          }))}
+          value={own}
+          onChange={(now) => {
+            onEdit({ field: 'labels', from: null, to: onAndOff(own, now) })
+          }}
+          foot={
+            <>
+              New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
+            </>
+          }
+        />
+      </Fact>
+      <Fact name="Due" place="due_on" writing={writing}>
+        <Due
+          issue={issue}
+          onChange={(now) => {
+            edit('due_on', issue.due_on, now)
+          }}
+        />
+      </Fact>
+      {words('type', 'Type', choices.types)}
+      {words('area', 'Area', choices.areas)}
+      <Fact name="Project" place="project" writing={writing}>
+        <Picker
+          label="Project"
+          look="plain"
+          none="None"
+          choices={[
+            { id: 0, name: 'None' },
+            ...projects.map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={17} /> })),
+          ]}
+          value={issue.project}
+          onChange={(now) => {
+            edit('project', issue.project, now === 0 ? null : now)
+          }}
+        />
+      </Fact>
+      <Fact name="Checked by" place="proof_level" writing={writing}>
+        <Picker
+          label="Checked by"
+          look="plain"
+          none={levelName(issue.proof_level)}
+          width={270}
+          choices={[
+            {
+              id: NONE,
+              name: issue.own_proof_level === null ? levelName(issue.owner_accepts ? 'owner' : issue.proof_level) : 'As in its team',
+              note: 'The rules of its team decide',
+            },
+            { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
+            { id: 'agent', name: levels.agent, note: 'One that didn’t work on it' },
+            { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
+          ]}
+          value={issue.own_proof_level ?? NONE}
+          onChange={(now) => {
+            edit('proof_level', issue.own_proof_level, now === NONE ? null : now)
+          }}
+        />
+      </Fact>
+      <Fact name="It changes" place="touches" writing={writing} outside={issue.outside && issue.touches.length > 0}>
+        <Touches
+          touches={issue.touches}
+          writing={writing}
+          onChange={(now) => {
+            onEdit({ field: 'touches', from: issue.touches, to: now })
+          }}
+        />
+      </Fact>
+      {spent !== null && (
+        <div className="issue-fact">
+          <dt>Time spent</dt>
+          <dd>
+            <span className="issue-fact-only">{spent}</span>
+          </dd>
+        </div>
+      )}
+    </dl>
+  )
+}
+
+interface FactProps {
+  name: string
+  place: Field
+  writing: Writing
+  /** Somebody outside wrote the value. */
+  outside?: boolean
+  children: ReactNode
+}
+
+function Fact({ name, place, writing, outside = false, children }: FactProps) {
+  return (
+    <div className="issue-fact" data-place={place}>
+      <dt>{name}</dt>
+      <dd>
+        {children}
+        {outside && <Icon name="cloud" size={15} color="mut" label="From outside" />}
+        <SavingNote place={place} writing={writing} />
+      </dd>
+    </div>
+  )
+}
+
+function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (day: string | null) => void }) {
+  const isOver = useClock((now) => on !== null && finished === null && daysOver(on, now) > 0)
+  return (
+    <span className={on === null ? 'issue-value issue-value-none' : isOver ? 'issue-value issue-value-over' : 'issue-value'}>
+      <DayPick
+        label="Due"
+        value={on}
+        onChange={onChange}
+        button={
+          <Button look="plain" size="small" {...(on !== null && { icon: 'calendar' })}>
+            <span className="unseen">Due: </span>
+            {on === null ? 'No date' : <Day on={on} form="plain" />}
+          </Button>
+        }
+      />
+    </span>
+  )
+}
+
+/** Its files, one on each line. It is saved with the button, because a small window closes
+    more easily than a page. */
+function Touches({ touches, writing, onChange }: { touches: readonly string[]; writing: Writing; onChange: (now: string[]) => void }) {
+  const [isOpen, setOpen] = useState(false)
+  const from = touches.join('\n')
+  const text = writing.drafts.touches?.text ?? from
+  return (
+    <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
+      <Popup
+        label="Which files it changes"
+        side="left top"
+        width={360}
+        isOpen={isOpen}
+        onOpenChange={setOpen}
+        button={
+          <Button look="plain" size="small">
+            <span className="unseen">It changes: </span>
+            <span className="issue-value-words">
+              {touches.length === 0 ? 'No files named' : <Words>{touches.map((path) => path.split('/').at(-1) || path).join(', ')}</Words>}
+            </span>
+          </Button>
+        }
+      >
+        {(close) => (
+          <div className="ask">
+            <Heading className="ask-title" level={3}>
+              Which files it changes
+            </Heading>
+            <div className="issue-tick">
+              <Line
+                label="One path on each line"
+                lines={4}
+                autoFocus
+                value={text}
+                hint="Agents see it when two issues change the same files."
+                onChange={(now) => {
+                  writing.onDraft('touches', now === from ? null : { from, text: now })
+                }}
+              />
+            </div>
+            <div className="ask-answers">
+              <Button
+                look="primary"
+                isDisabled={text === from}
+                onPress={() => {
+                  onChange(text.split('\n').map((path) => path.trim()).filter((path) => path !== ''))
+                  close()
+                }}
+              >
+                Save
+              </Button>
+              <Button
+                look="quiet"
+                onPress={() => {
+                  writing.onDraft('touches', null)
+                  close()
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+      </Popup>
+    </span>
+  )
+}
