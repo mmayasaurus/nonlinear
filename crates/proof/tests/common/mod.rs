@@ -9,6 +9,7 @@ pub mod between;
 pub mod kept;
 #[path = "../../../server/tests/common/running.rs"]
 pub mod running;
+pub mod timed;
 
 use std::fs;
 use std::path::{Path, PathBuf};
