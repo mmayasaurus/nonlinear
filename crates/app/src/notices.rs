@@ -399,7 +399,16 @@ impl Notices {
     /// Takes away each notice of which all lines are over.
     pub fn over(&self, over: &[i64]) {
         let mut coming = self.coming();
-        let there = self.standing(coming.as_ref());
+        let mut there = self.standing(coming.as_ref());
+        // The last one may be on its way: the Mac has taken it, and it doesn't stand there yet.
+        if let Some(last) = &*coming
+            && there.iter().all(|one| one.name != last.name)
+        {
+            there.push(Standing {
+                name: last.name.clone(),
+                lines: last.shown.iter().map(|one| one.line).collect(),
+            });
+        }
         if let Some(coming) = &mut *coming {
             coming.since.retain(|one| !over.contains(&one.line));
             // What is put together later counts only what still is so.

@@ -280,7 +280,13 @@ impl Center for NoticeCenter {
     fn take_away(&self, names: &[String]) {
         let names: Vec<_> = names.iter().map(|name| NSString::from_str(name)).collect();
         let names = NSArray::from_retained_slice(&names);
-        let _ = guarded(|center| center.removeDeliveredNotificationsWithIdentifiers(&names));
+        // One that was added a moment ago may not be delivered yet. Apple's page for the first
+        // call says that it passes by a request whose time to come is here already, and ours
+        // have no time to wait for. So it may not reach every one.
+        let _ = guarded(|center| {
+            center.removePendingNotificationRequestsWithIdentifiers(&names);
+            center.removeDeliveredNotificationsWithIdentifiers(&names);
+        });
     }
 }
 

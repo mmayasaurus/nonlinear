@@ -35,6 +35,9 @@ pub struct MadeUp {
     keeps_it_to_itself: AtomicBool,
     /// Done once, when the Mac has its next answer and hasn't given it yet.
     before_it_says: Mutex<Option<Work>>,
+    /// It takes a notice, and shows it only when the test says so.
+    is_slow: AtomicBool,
+    pending: Mutex<Vec<Card>>,
 }
 
 impl Center for MadeUp {
@@ -58,6 +61,10 @@ impl Center for MadeUp {
         }
         self.shown.lock().unwrap().push(card.clone());
         self.did.lock().unwrap().push(format!("show {}", card.name));
+        if self.is_slow.load(Ordering::SeqCst) {
+            self.pending.lock().unwrap().push(card.clone());
+            return Ok(());
+        }
         let mut there = self.there.lock().unwrap();
         there.retain(|one| one.name != card.name);
         there.push(card.clone());
@@ -84,6 +91,8 @@ impl Center for MadeUp {
             .push(format!("take {}", names.join(" ")));
         let mut there = self.there.lock().unwrap();
         there.retain(|card| !names.contains(&card.name));
+        let mut pending = self.pending.lock().unwrap();
+        pending.retain(|card| !names.contains(&card.name));
     }
 }
 
@@ -184,6 +193,8 @@ pub fn bench() -> Bench {
         asked: Mutex::default(),
         refuses: AtomicBool::new(false),
         is_late: AtomicBool::new(false),
+        is_slow: AtomicBool::new(false),
+        pending: Mutex::default(),
         keeps_it_to_itself: AtomicBool::new(false),
         before_it_says: Mutex::default(),
     });
@@ -710,6 +721,18 @@ fn what_waited_at_the_end_never_comes_after_all() {
     assert!(said[0].contains("so 1 thing stands only"), "{said:?}");
     b.time_goes_by();
     assert_eq!(b.how_often_shown(), 1);
+}
+
+/// The Mac takes a notice a moment before the notice stands there.
+#[test]
+fn what_is_over_before_it_stands_there_is_taken_away_too() {
+    let b = bench();
+    b.mac.is_slow.store(true, Ordering::SeqCst);
+    b.tell(1, NoticeKind::Asked);
+    b.notices.over(&[1]);
+    let pending = std::mem::take(&mut *b.mac.pending.lock().unwrap());
+    b.mac.there.lock().unwrap().extend(pending);
+    assert!(b.there().is_empty(), "{:?}", b.there());
 }
 
 #[test]
