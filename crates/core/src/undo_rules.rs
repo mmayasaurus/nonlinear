@@ -360,17 +360,17 @@ fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
 /// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
 /// a decision by its own line although another step has done it again.
 pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
-    // Up to the step that made it, and from there down to all that are about it. A step is
-    // only ever about an earlier one, so both come to an end in a damaged database too.
+    // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
+    // out what was found already, so both come to an end in a damaged database too.
     let sql = "WITH RECURSIVE
                  up(step, undoes) AS (
                    SELECT step, undoes FROM events WHERE id = ?1
                    UNION SELECT it.step, it.undoes FROM up
-                   JOIN events it ON it.id = up.undoes AND it.id < up.step),
+                   JOIN events it ON it.id = up.undoes),
                  about_it(step, holds) AS (
                    SELECT min(step), 1 FROM up
                    UNION SELECT it.step, NOT holds FROM about_it
-                   JOIN events it ON it.undoes = about_it.step AND it.step > about_it.step)
+                   JOIN events it ON it.undoes = about_it.step)
                SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
     let mut statement = conn.prepare_cached(sql)?;
     let held = statement.query_row([step, at], |r| r.get(0)).optional()?;

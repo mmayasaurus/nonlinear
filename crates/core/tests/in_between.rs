@@ -2079,6 +2079,51 @@ fn a_move_goes_back_to_its_place_in_a_column_that_was_numbered_anew() {
     assert_eq!(now.last(), before.last());
 }
 
+/// An issue that is canceled goes to another team, is opened again there and gets stuck. Taking
+/// the move back cancels it again, so it isn't stuck any more, and the owner has said yes to
+/// that. Whoever takes that back as well has the reason again, and who said it. If somebody has
+/// given another one since then, the owner is asked first.
+#[test]
+fn why_an_issue_was_stuck_comes_back_when_the_way_back_of_a_move_is_taken_back() {
+    for since in [None, Some("Something else.")] {
+        let b = two_teams();
+        let id = create(&b, new_issue("One"));
+        let to = |id: &str, kind: &str| {
+            b.store.set_status(&owner_ctx(), id, kind).unwrap();
+        };
+        to(&id, "canceled");
+        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+        to("OTH-1", "todo");
+        let a = b.agent("agent-a", "one");
+        b.store.stuck(&a.ctx(), "OTH-1", Some("Hm.")).unwrap();
+        let row = || {
+            let issue = &all_there_is(&b)["issues"][0];
+            ["stuck_reason", "stuck_at", "stuck_by"].map(|column| issue[column].clone())
+        };
+        let was = row();
+        b.clock.advance(1000);
+
+        let undone = undo_anyway(&b, moved.events[0]).unwrap();
+        assert_eq!(b.store.view_issue("TST-1").unwrap().stuck, None);
+        let Some(since) = since else {
+            // There, back again, and there once more.
+            let again = undo(&b, undone.events[0]).unwrap();
+            assert_eq!((again.over, row()), (vec![], was.clone()));
+            let back = undo(&b, again.events[0]).unwrap();
+            assert_eq!(b.store.view_issue("TST-1").unwrap().stuck, None);
+            undo(&b, back.events[0]).unwrap();
+            assert_eq!(row(), was);
+            continue;
+        };
+        to("TST-1", "todo");
+        b.store.stuck(&owner_ctx(), "TST-1", Some(since)).unwrap();
+        let (over, _) = asked(&b, undone.events[0]);
+        let reason = over.iter().find(|one| one.field == Some(Field::NotStuck));
+        let reason = reason.map(|one| [one.now.as_deref(), one.back.as_deref()]);
+        assert_eq!(reason, Some([Some(since), Some("Hm.")]), "{over:?}");
+    }
+}
+
 /// When it was finished, and that a finished issue isn't stuck, isn't in the event of a move.
 #[test]
 fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
