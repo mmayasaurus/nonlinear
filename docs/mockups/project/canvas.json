@@ -2794,6 +2794,95 @@
    "title": "Several versions, dark",
    "page": "new",
    "expand": "fill"
+  },
+  "CanvasGuess.dc.html": {
+   "x": 0,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "A note that isn\u2019t sure of its place",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasLost.dc.html": {
+   "x": 1520,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "A note that lost its place",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasPlace.dc.html": {
+   "x": 3040,
+   "y": 68280,
+   "w": 960,
+   "h": 640,
+   "title": "Putting a note elsewhere, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasList.dc.html": {
+   "x": 0,
+   "y": 69410,
+   "w": 1440,
+   "h": 900,
+   "title": "The list of all things, for the keyboard and VoiceOver",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasIssue.dc.html": {
+   "x": 1520,
+   "y": 69410,
+   "w": 1440,
+   "h": 900,
+   "title": "A canvas on the page of an issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasListSmall.dc.html": {
+   "x": 3040,
+   "y": 69410,
+   "w": 960,
+   "h": 640,
+   "title": "The list of all things, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasNoAnswer.dc.html": {
+   "x": 0,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "A canvas while Nonlinear doesn\u2019t answer",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CanvasNoAnswerDark.dc.html": {
+   "x": 1520,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "A canvas while Nonlinear doesn\u2019t answer, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "CanvasNoAnswerClose.dc.html": {
+   "x": 3040,
+   "y": 70540,
+   "w": 960,
+   "h": 640,
+   "title": "Closing the window before it is saved, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -3078,7 +3167,16 @@
   "CanvasChanged.dc.html",
   "CanvasIssues.dc.html",
   "CanvasTry.dc.html",
-  "CanvasVersionsDark.dc.html"
+  "CanvasVersionsDark.dc.html",
+  "CanvasGuess.dc.html",
+  "CanvasLost.dc.html",
+  "CanvasPlace.dc.html",
+  "CanvasList.dc.html",
+  "CanvasIssue.dc.html",
+  "CanvasListSmall.dc.html",
+  "CanvasNoAnswer.dc.html",
+  "CanvasNoAnswerDark.dc.html",
+  "CanvasNoAnswerClose.dc.html"
  ],
  "notes": {},
  "designSystems": []

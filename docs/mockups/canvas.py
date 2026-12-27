@@ -165,10 +165,10 @@ def chead(p, name, who="", tight=False, wide=False, right=None, saved="Saved"):
     if right is None: right = f'<button style="{SEC}">{p.ic("mine", 16)}Turn into issues</button>'
     fill = gridtool("beside" if wide else "fill", "Put the canvas back in its place" if wide else "Give the canvas the whole window")
     return f'<header style="flex: none; display: flex; align-items: center; gap: 8px; min-height: 54px; box-sizing: border-box; padding: 8px 12px 8px {10 if wide else 18}px; border-bottom: 1px solid var(--line)">{menu}{crumb}<h1 style="margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap">{name}</h1>{"" if tight else f"<span style=\"{SMALL}; {MUT}\">{saved}</span>"}<span style="flex: 1"></span>{who}{right}{fill}</header>'
-def panel(p, on, body, foot="", notes=3, wide=318):
-    """What stands beside the canvas: the talk, the notes, and what changed."""
-    t = lambda k, n="": f'<button role="tab" aria-selected="{"true" if k == on else "false"}" style="display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: {"var(--sel); font-weight: 600" if k == on else "none; " + MUT + "; font-weight: 500"}">{k}{f"<span style=\"{SMALL}; font-weight: 500\">{n}</span>" if n else ""}</button>'
-    return f'<aside aria-label="{on}" style="--ko: var(--panel); flex: 0 0 {wide}px; box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel)"><div role="tablist" aria-label="Beside the canvas" style="flex: none; display: flex; gap: 2px; padding: 9px 12px; border-bottom: 1px solid var(--line)">{t("Talk")}{t("Notes", notes)}{t("Changes")}</div><div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column">{body}</div>{foot}</aside>'
+def panel(p, on, body, foot="", notes=3, wide=318, things=False):
+    """What stands beside the canvas: the talk, the notes, and what changed. `things`: the list of everything on it has a tab too."""
+    t = lambda k, n="": f'<button role="tab" aria-selected="{"true" if k == on else "false"}" style="display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 {8 if things else 11}px; border: 0; border-radius: 7px; background: {"var(--sel); font-weight: 600" if k == on else "none; " + MUT + "; font-weight: 500"}">{k}{f"<span style=\"{SMALL}; font-weight: 500\">{n}</span>" if n else ""}</button>'
+    return f'<aside aria-label="{on}" style="--ko: var(--panel); flex: 0 0 {wide}px; box-sizing: border-box; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel)"><div role="tablist" aria-label="Beside the canvas" style="flex: none; display: flex; gap: 2px; padding: 9px 12px; border-bottom: 1px solid var(--line)">{t("Talk")}{t("Notes", notes)}{t("Changes")}{t("Things") if things else ""}</div><div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column">{body}</div>{foot}</aside>'
 def under(t): return f'<p style="flex: none; margin: 0; padding: 11px 16px 13px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.45; {MUT}; text-wrap: pretty">{t}</p>'
 def note(p, n, who, on, text, says, state="open", c="--mut", now=False):
     """One note in the list: where it is, what it says, and how far it is."""
@@ -185,11 +185,13 @@ def pop(x, y, w, label, inner):
 def words(t, high=0, hint=False):
     """A field with words in it."""
     return f'<div role="textbox" aria-multiline="true" style="box-sizing: border-box; min-height: {high or 38}px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); line-height: 1.45; text-wrap: pretty; {MUT if hint else ""}">{t}{"" if hint else CARET}</div>'
-def canvas(title_, p, head, things, side="", active="Phone app", tight=False, wide=False, over=""):
+def canvas(title_, p, head, things, side="", active="Phone app", tight=False, wide=False, over="", top=""):
+    """`top`: a strip over the whole window."""
     inside = f'{head}<div style="flex: 1; min-height: 0; display: flex">{stage(*things)}{side}</div>'
     left = "" if wide else sidebar(p, active, tight)
     frame = main(inside) if not wide else main(inside).replace("margin: 8px 8px 8px 0", "margin: 8px", 1)
-    return paper(page(title_, p, left + frame + over, tight))
+    whole = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{top}<div style="flex: 1; min-height: 0; display: flex">{left}{frame}</div></div>' if top else left + frame
+    return paper(page(title_, p, whole + over, tight))
 
 # ------------------------------------------------ All canvases of a project
 def CanvasAll():
