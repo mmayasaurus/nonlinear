@@ -1791,18 +1791,19 @@ fn only_the_holder_can_let_go() {
 #[test]
 fn an_agent_is_told_how_its_last_claim_ended() {
     let (b, id, a, z) = two_agents();
-    let told = |ctx: &Ctx, reason: &str, says: &str| {
+    // What it is told to do about it: claim it again, ask the owner first, or nothing.
+    let told = |ctx: &Ctx, reason: &str, says: &str, to_do: &str| {
         let (code, message, detail) = stood_down(b.store.unclaim(ctx, &id, None));
         assert_eq!(code, StandDownCode::ClaimEnded);
         assert!(message.contains(says), "{message}");
-        // Nobody can claim an issue that is finished. And what the owner took away on
-        // purpose isn't taken back without a word to them.
-        let by_owner = ["owner", "moved"].contains(&reason);
+        // Nobody can claim an issue that is finished. And what the owner took away isn't
+        // taken back without a word to them, whichever way they took it.
         let advice = message.contains("claim it again first.");
-        assert_eq!(advice, reason != "finished" && !by_owner, "{message}");
+        assert_eq!(advice, to_do == "claim", "{message}");
         let ask = message.ends_with(" Ask the owner before you claim it again.");
-        assert_eq!(ask, by_owner, "{message}");
-        assert_eq!(detail["by_owner"], by_owner, "{message}");
+        assert_eq!(ask, to_do == "ask", "{message}");
+        // In all of these but "claim" it was the owner who ended it.
+        assert_eq!(detail["by_owner"], to_do != "claim", "{message}");
         assert_eq!(detail["reason"], reason);
         assert_eq!(detail["ended_at"], json!(b.clock.now()));
         let rows = claims(&b);
@@ -1813,24 +1814,60 @@ fn an_agent_is_told_how_its_last_claim_ended() {
 
     claim(&a.ctx());
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
-    told(&a.ctx(), "unclaimed", "you let it go");
+    told(&a.ctx(), "unclaimed", "you let it go", "claim");
     claim(&a.ctx());
     b.store.end_claim(&owner_ctx(), &id, None).unwrap();
-    told(&a.ctx(), "owner", "the owner ended it");
+    told(&a.ctx(), "owner", "the owner ended it", "ask");
     claim(&a.ctx());
     b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
-    told(&a.ctx(), "moved", "gave the issue to someone else");
+    told(&a.ctx(), "moved", "gave the issue to someone else", "ask");
     claim(&a.ctx());
     let newer = take_over(&b, &a, "elsewhere");
-    told(&a.ctx(), "taken over", "you started a new session");
+    told(&a.ctx(), "taken over", "you started a new session", "claim");
     claim(&newer.ctx());
     b.store.sign_off(&newer.ctx()).unwrap();
-    told(&newer.ctx(), "signed off", "you signed off");
+    told(&newer.ctx(), "signed off", "you signed off", "claim");
     let back = take_over(&b, &a, "elsewhere");
     claim(&back.ctx());
     set_status(&b, &id, "done");
-    told(&back.ctx(), "finished", "the owner finished it");
+    told(&back.ctx(), "finished", "the owner finished it", "nothing");
+    // The owner opens it again. That is no word to whoever had it.
+    set_status(&b, &id, "todo");
+    told(&back.ctx(), "finished", "the owner finished it", "ask");
+    // The owner takes it out of the work that is going on.
+    claim(&back.ctx());
+    set_status(&b, &id, "backlog");
+    let another = "the issue was given another status";
+    told(&back.ctx(), "new status", another, "ask");
+    // What the owner has put back from the trash goes on.
+    set_status(&b, &id, "todo");
+    claim(&back.ctx());
+    let held = nonlinear_core::ToTrash {
+        kind: nonlinear_core::TrashKind::Issue,
+        id: id.clone(),
+        held_by: Some("agent-a".into()),
+    };
+    b.store.trash_all(&owner_ctx(), &[held]).unwrap();
+    b.store
+        .put_back(&owner_ctx(), nonlinear_core::TrashKind::Issue, &id)
+        .unwrap();
+    told(
+        &back.ctx(),
+        "trash",
+        "the owner put it in the trash",
+        "claim",
+    );
+    // And so does somebody whom the owner has brought back.
+    claim(&back.ctx());
+    let crew = a.id.to_string();
+    b.store
+        .trash(&owner_ctx(), nonlinear_core::TrashKind::Crew, &crew)
+        .unwrap();
+    b.store
+        .put_back(&owner_ctx(), nonlinear_core::TrashKind::Crew, &crew)
+        .unwrap();
+    told(&back.ctx(), "retired", "the owner retired you", "claim");
 }
 
 #[test]

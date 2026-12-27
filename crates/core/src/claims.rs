@@ -1012,11 +1012,14 @@ fn how_it_ended(
         issue_name(conn, issue)?,
         ago(now - at, limits.gap),
     );
-    // The owner took it away on purpose, by ending the claim or by giving the issue to
-    // somebody else. So the agent asks before it takes it back.
-    let by_owner = [Ending::Owner, Ending::Moved, Ending::Overruled]
+    // The owner took it away, in whichever way: by ending the claim, by giving the issue to
+    // somebody else, by another status, or by finishing it and opening it again. So the
+    // agent asks before it takes it back. What the owner has put back from the trash, and
+    // whom they have brought back, goes on.
+    let came_back = [Ending::Trashed, Ending::Retired]
         .iter()
         .any(|way| Some(way.reason()) == reason.as_deref());
+    let by_owner = by_the_owner && !came_back;
     let go_on = |otherwise: &'static str| if by_owner { ASK_FIRST } else { otherwise };
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";

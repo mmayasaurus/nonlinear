@@ -446,6 +446,45 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     assert_eq!(refused["error"]["detail"]["by_owner"], true, "{refused}");
 }
 
+/// The owner moves an issue out of the work that is going on, which ends the agent's claim
+/// as "end claim" does. Whichever way the owner took it, `non` doesn't tell the agent to
+/// take it again.
+#[test]
+fn an_agent_whose_issue_the_owner_moved_away_is_told_to_ask_first() {
+    for (to, happened) in [
+        ("todo", "the issue was given another status"),
+        ("backlog", "the issue was given another status"),
+        ("done and open again", "the owner finished it"),
+    ] {
+        let team = Team::new();
+        let a = team.agent("agent-a");
+        let id = team.issue("One");
+        a.does(&["claim", &id]);
+        let moves = |kind: &str| {
+            let owner = nonlinear_core::testing::owner_ctx();
+            let store = &team.server.store;
+            store.set_status(&owner, &team.real(&id), kind).unwrap();
+        };
+        match to {
+            "done and open again" => ["done", "todo"].into_iter().for_each(moves),
+            kind => moves(kind),
+        }
+        let ended = format!(
+            "Your claim on TST-1 ended less than a minute ago: {happened}. Nobody has it now. \
+             Ask the owner before you claim it again."
+        );
+        assert_eq!(
+            a.fails(2, &["done", &id, "It works"]),
+            format!("{ended}\nWhat else there is: non next\n"),
+            "{to}"
+        );
+        let said = a.does(&["comment", &id, "Half of it."]);
+        assert_eq!(last(&said), ended, "{to}");
+        // Asking needs no claim, so the agent can do what it is told.
+        a.does(&["ask", &id, "May I go on?"]);
+    }
+}
+
 /// The owner can finish an issue that an agent is at work on. Nothing refuses the agent's
 /// next comment, so that is where it hears that the issue isn't its own any more.
 #[test]
