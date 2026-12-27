@@ -2124,31 +2124,41 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         assert_eq!(notes.len(), 1, "{notes:?}");
         make(&notes[0]);
     };
+    // As when some program has made one in the place of theirs.
+    let another = || {
+        let mut sqlite = Command::new("/usr/bin/sqlite3");
+        sqlite.env_clear().env("HOME", mac.dir.path().join("home"));
+        sqlite.arg(data.join("nonlinear.db"));
+        let made = sqlite.arg("CREATE TABLE notes(text)").status().unwrap();
+        assert!(made.success());
+    };
     for what in [
         "the folder",
         "all that is in it",
         "a note that is damaged",
         "another database in its place",
+        "another database beside the backups",
         "the database",
     ] {
+        let has_backups = ["another database beside the backups", "the database"].contains(&what);
         fs::rename(&data, &away).unwrap();
         match what {
             "all that is in it" => fs::create_dir(&data).unwrap(),
             "a note that is damaged" => note(&|note| fs::write(note, [0xff, 0]).unwrap()),
             "another database in its place" => {
                 fs::create_dir(&data).unwrap();
-                let mut sqlite = Command::new("/usr/bin/sqlite3");
-                sqlite.env_clear().env("HOME", mac.dir.path().join("home"));
-                sqlite.arg(data.join("nonlinear.db"));
-                let made = sqlite.arg("CREATE TABLE notes(text)").status().unwrap();
-                assert!(made.success());
+                another();
             }
-            "the database" => {
+            _ if has_backups => {
                 fs::create_dir(&data).unwrap();
                 fs::rename(away.join("backups"), data.join("backups")).unwrap();
+                if what != "the database" {
+                    another();
+                }
             }
             _ => {}
         }
+        let in_its_place = fs::read(data.join("nonlinear.db")).ok();
         // It is shown at login too, where no window comes by itself otherwise.
         let mut app = at_login(&mac);
         let mut problem = app.window("problem-");
@@ -2162,11 +2172,15 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
             shown.contains("Nonlinear has changed nothing"),
             "{what}: {shown}"
         );
-        assert_eq!(
-            shown.contains("1 backup"),
-            what == "the database",
-            "{shown}"
-        );
+        assert_eq!(shown.contains("1 backup"), has_backups, "{shown}");
+        // Only where nothing is left can somebody begin anew, and not inside of what somebody made.
+        let may_begin = !has_backups && in_its_place.is_none();
+        assert_eq!(shown.contains("Begin with an empty"), may_begin, "{shown}");
+        if !may_begin {
+            app.js(&problem, "location.href = 'do:begin-anew'; 1");
+            thread::sleep(A_MOMENT);
+            assert!(app.does("alert").is_null(), "{what}");
+        }
         let again = if data.exists() {
             "try again"
         } else {
@@ -2188,8 +2202,9 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
         problem = app.next_problem(&problem);
         nothing_has_begun(&data);
         assert_eq!(app.windows().as_object().unwrap().len(), 1, "{what}");
+        assert_eq!(fs::read(data.join("nonlinear.db")).ok(), in_its_place);
         // It is as it was as soon as everything is back.
-        if what == "the database" {
+        if has_backups {
             fs::rename(data.join("backups"), away.join("backups")).unwrap();
         }
         if data.exists() {

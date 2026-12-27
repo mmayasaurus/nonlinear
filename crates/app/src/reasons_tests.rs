@@ -440,7 +440,8 @@ fn a_newer_version_saved_it() {
 }
 
 /// It is a database, in order, and nothing of the owner's was ever in it. As when some program made
-/// one in the place of theirs.
+/// one in the place of theirs. A new Nonlinear would begin inside of that one, and beside the old
+/// backups. So nobody can begin anew before it is moved out.
 #[test]
 fn an_empty_database_is_in_the_place_of_theirs() {
     let (_dir, folder) = stopped();
@@ -453,9 +454,20 @@ fn an_empty_database_is_in_the_place_of_theirs() {
     assert_eq!(problem.title, "Your issues aren’t where they were");
     says(
         &problem,
-        &["the database in it is empty. Your issues were in there"],
+        &[
+            "has 1 file and 1 backup, but the database with your issues is empty",
+            "move every file whose name begins with nonlinear.db out of Nonlinear’s folder, and \
+             keep them. Then copy nonlinear.db from the newest backup",
+            "First move everything out of that folder, and keep it",
+        ],
     );
-    holds(&problem);
+    let nothing_left = Remains::default();
+    let alone = why(&error, &at(&folder, &nothing_left), When::AtTheStart);
+    for problem in [&problem, &alone] {
+        assert!(!problem.offers(WayOut::BeginAnew));
+        assert!(problem.offers(WayOut::TryAgain));
+        holds(problem);
+    }
     assert!(fs::read(folder.join(DATABASE)).unwrap() == before);
 }
 
@@ -565,7 +577,7 @@ fn a_folder_without_its_database_says_what_is_left() {
     assert!(!problem.offers(WayOut::BeginAnew));
     says(
         &problem,
-        &["First move everything else out of that folder too, and keep it"],
+        &["First move everything out of that folder, and keep it"],
     );
     holds(&problem);
     let many = Remains {

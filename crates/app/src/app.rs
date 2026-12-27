@@ -355,7 +355,7 @@ impl Nonlinear {
             }
             Start::New | Start::LetTheCoreSay => {}
         }
-        let may_begin = start.may_begin(had_one, anew);
+        let may_begin = start.may_begin(&folder, had_one);
         let desk = |data: &Path| -> Arc<dyn Desk> {
             Arc::new(Mac {
                 outside: Arc::clone(&self.outside),

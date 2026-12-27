@@ -176,7 +176,11 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 what_the_folder_has(remains)
             );
             let mut small = vec![if_you_moved_it(remains, at.now)];
-            if let Some(how) = by_hand(remains) {
+            let how = by_hand(remains).map(|how| match lacking {
+                Lacking::Missing => how,
+                Lacking::Empty => by_hand_instead(remains),
+            });
+            if let Some(how) = how {
                 small.push(line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
                     ". What was done after that isn’t in it.",
@@ -184,8 +188,8 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             }
             // By hand, because the new one would thin out the backups of the old one.
             small.push(line(
-                "Do you want to begin anew, without your old issues? First move everything else \
-                 out of that folder too, and keep it.",
+                "Do you want to begin anew, without your old issues? First move everything out of \
+                 that folder, and keep it.",
             ));
             database_is_gone(words, small)
         }
@@ -314,7 +318,12 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
         CantUse::LeadsNowhere(to) => gone(&Gone::LeadsNowhere(to.clone()), at, when),
         CantUse::AlreadyOpen => already_open(at),
         CantUse::OddFile { name, is } => odd_file(name, *is, at),
-        CantUse::NothingThere => gone(&Gone::Everything(Lacking::Empty), at, when),
+        // There is a file in its place. A new one would begin inside of that, whoever made it.
+        CantUse::NothingThere => gone(
+            &Gone::Database(Lacking::Empty, at.remains.clone()),
+            at,
+            when,
+        ),
         CantUse::NoDatabase(lacking) => without_its_database(*lacking, at),
         CantUse::NoLog(lacking) => without_its_log(*lacking, at),
         CantUse::OpenElsewhere => page(

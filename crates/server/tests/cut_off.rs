@@ -1367,6 +1367,9 @@ fn every_start_after_a_hard_stop_goes_on() {
         let holds = |name| fs::metadata(on.data.join(name)).is_ok_and(|there| there.len() > 0);
         let has_a_database = holds("nonlinear.db");
         assert!(has_a_database || !left.is_something, "{which}: {left:?}");
+        // And that a first start which has only begun a database leaves nothing beside it.
+        let has_only_begun = holds("nonlinear.db-journal");
+        assert!(!has_only_begun || !left.is_something, "{which}: {left:?}");
         // And that a database which has no number was never one of ours. SQLite takes back what is
         // in a journal, and only then is it known what is there.
         if new.is_some() && has_a_database && !holds("nonlinear.db-journal") {

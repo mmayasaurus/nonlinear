@@ -198,13 +198,15 @@ fn a_disk_that_isnt_there_is_called_by_its_name() {
 /// A look at the files can't tell everything, so the core is told too whether anything may begin.
 #[test]
 fn nobody_who_had_a_database_gets_a_new_one_by_opening_the_old() {
-    let may = |start: Start| {
-        [(false, false), (true, false), (true, true)]
-            .map(|(had_one, anew)| start.may_begin(had_one, anew))
-    };
-    assert_eq!(may(Start::New), [true, true, true]);
-    // The first look has seen one, so there was one.
-    assert_eq!(may(Start::Go), [false, false, true]);
-    assert_eq!(may(Start::LetTheCoreSay), [true, false, true]);
-    assert_eq!(may(Start::Gone(Gone::Folder)), [false, false, false]);
+    let (_dir, folder) = place();
+    fs::create_dir(&folder).unwrap();
+    let may = |start: Start| [false, true].map(|had_one| start.may_begin(&folder, had_one));
+    assert_eq!(may(Start::New), [true, true]);
+    // If nothing of ours is in it, some program made it in the place of the owner's.
+    assert_eq!(may(Start::Go), [false, false]);
+    assert_eq!(may(Start::LetTheCoreSay), [true, false]);
+    assert_eq!(may(Start::Gone(Gone::Folder)), [false, false]);
+    // The note may be lost, and what is left still says that there was one.
+    fs::create_dir_all(folder.join("backups/2026-12-24T10-12-00Z")).unwrap();
+    assert_eq!(may(Start::LetTheCoreSay), [false, false]);
 }

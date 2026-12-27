@@ -83,16 +83,16 @@ pub fn look(folder: &Path, had_one: bool, anew: bool) -> Start {
 }
 
 impl Start {
-    /// Whether the core may make a database, if it finds none or one that nobody ever used. The two
-    /// others are as in `look`.
-    pub fn may_begin(&self, had_one: bool, anew: bool) -> bool {
+    /// Whether the core may make a database, if it finds none or one that nobody ever used. Nobody's
+    /// yes counts for those two that aren't `New`: it was about a folder that had nothing in it.
+    pub fn may_begin(&self, folder: &Path, had_one: bool) -> bool {
         match self {
             Start::New => true,
-            // As when some program has made one in the place of the owner's.
-            Start::Go => anew,
             // What a first start had only begun when it was cut off is taken back, and begins again.
-            Start::LetTheCoreSay => anew || !had_one,
-            Start::Gone(_) => false,
+            // That one leaves nothing else.
+            Start::LetTheCoreSay => !had_one && !what_remains(folder).is_something,
+            // If nothing of Nonlinear's is in it, some program made it in the place of the owner's.
+            Start::Go | Start::Gone(_) => false,
         }
     }
 }

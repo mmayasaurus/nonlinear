@@ -68,14 +68,14 @@ The server's log has a line with what was found and the name of the copy, also a
 
 **What a start may do.** The app looks, and changes nothing:
 
-- There is a database: it is opened. If there was one before, the core is told that nothing new may begin. Then it refuses a database that is gone by the time it opens it, and one that is sound but has nothing of Nonlinear's in it, as another program may have made it.
-- There is something that only the core can judge, such as a link in the place of the database, or an empty database beside a log: the core says what is wrong.
+- There is a database: it is opened, and the core is told that nothing new may begin. Then it refuses a database that is gone by the time it opens it, and one that is sound but has nothing of Nonlinear's in it, as another program may have made it.
+- There is something that only the core can judge, such as a link in the place of the database, or an empty database beside a log: the core says what is wrong. A first start that was cut off while it made the database looks like that too. So a new one may begin there, but only without a note, and if nothing else is left.
 - There is no database, and no note, and nothing in the folder that Nonlinear only makes once it has one: a new Nonlinear begins.
 - The folder is on a disk that isn't there, or it is a link that leads nowhere: never a new one, with or without a note.
 - There is no database, but attached files, backups, copies from before a start, or `server.json`: never a new one, with or without a note.
 - There is no database, and a note: never a new one by itself.
 
-**Beginning anew** is a small line at the end of the page, and only where nothing is left of the old one. After it the Mac asks once more, and Escape is a no. If the database is back by then, that one is opened. While files or backups are left, the page says to move them out first and to keep them: a new Nonlinear would thin out the old one's backups with its own.
+**Beginning anew** is a small line at the end of the page, and only where nothing is left of the old one, and no file stands in the place of its database. After it the Mac asks once more, and Escape is a no. If the database is back by then, that one is opened. Otherwise the page says to move everything out first and to keep it: a new Nonlinear would thin out the old one's backups with its own.
 
 **Each reason has a page.** It says what is there, that nothing was changed, and what to do now, in steps that can be done in the Finder. The core gives each reason a kind (`CantUse`), so nobody has to read its sentence to know which it is. The sentence stays for `nonlinear-server` and the logs. The words of the pages are in `crates/app/src/reasons.rs`. No page names a command or a setting, except where a program in a Terminal can be the cause. When the database is gone, its page says how many files and backups are left, and when the newest backup was made. No page offers to look into a backup or to put one back, because the app can't do either yet. What it says about doing that by hand has to change once it can.
 
