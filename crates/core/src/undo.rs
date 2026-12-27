@@ -158,7 +158,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    let shown = mark_of(&over);
+    let shown = mark_of(&over, step.first().copied());
     if !over.is_empty() && anyway != Some(shown.as_str()) {
         return Err(CoreError::ChangedSince {
             changed: over,
@@ -280,11 +280,16 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
     })
 }
 
-/// A short mark of what somebody is asked about, so that a yes says what it is a yes to. The
-/// order of the list says nothing, and neither does the time of a change, because the same
-/// question can be asked twice. Only of a long text no more than its beginning is shown: whoever
-/// changed the rest once more did that at another time.
-fn mark_of(over: &[ChangedSince]) -> String {
+/// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
+/// list, before this step is taken back. `step` is the first event of that step, because two
+/// steps can lead to the same list.
+///
+/// The order of the list says nothing, and neither does the time of a change, because the same
+/// question can be asked twice. Two times do count. When a claim began: the same agent can have
+/// the issue again by now, and that is another claim than the one that was shown. And when a
+/// long text was changed: only its beginning is shown, and whoever changed the rest once more
+/// did that at another time.
+fn mark_of(over: &[ChangedSince], step: Option<i64>) -> String {
     let one = |one: &ChangedSince| {
         let ChangedSince {
             what,
@@ -297,12 +302,12 @@ fn mark_of(over: &[ChangedSince]) -> String {
             also,
         } = one;
         let is_cut = now.as_deref().is_some_and(|now| now.ends_with('…'));
-        let at = at.filter(|_| is_cut);
+        let at = at.filter(|_| is_cut || is_a_claim(one));
         json!([what, field, called, now, back, by, also, at]).to_string()
     };
     let mut all: Vec<String> = over.iter().map(one).collect();
     all.sort_unstable();
-    hex(&Sha256::digest(json!(all).to_string())[..8])
+    hex(&Sha256::digest(json!([step, all]).to_string())[..8])
 }
 
 /// Leaves out the places that say nothing. An issue that has another status by now isn't where

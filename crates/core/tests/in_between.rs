@@ -2166,3 +2166,77 @@ fn a_yes_counts_as_long_as_the_question_is_the_same() {
     let undone = b.store.undo(&owner_ctx(), event, Some(&mark)).unwrap();
     assert_eq!(undone.over, []);
 }
+
+/// The question named a claim. That one is over when the yes comes, and the same agent has the
+/// issue again: another claim, which began later and which nobody was asked about.
+#[test]
+fn a_yes_to_a_claim_is_no_yes_to_the_next_claim_of_the_same_agent() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let [c, d] = ["agent-c", "agent-d"].map(|name| b.agent(name, "one"));
+    let has = |a: &Agent| b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    put_back(&b, TrashKind::Issue, &id);
+    let back = newest_event(&b);
+    has(&c);
+    let (first, mark) = question(&b, back, None);
+
+    b.clock.advance(60_000);
+    b.store.unclaim(&c.ctx(), &id, Some("Half.")).unwrap();
+    has(&d);
+    b.store.unclaim(&d.ctx(), &id, Some("More.")).unwrap();
+    b.clock.advance(60_000);
+    has(&c);
+
+    // It reads as it did, word for word. Only when that claim began says that it is another.
+    let (second, other) = question(&b, back, Some(&mark));
+    let without_time = |list: &[ChangedSince]| {
+        let mut list = list.to_vec();
+        list[0].at = None;
+        list
+    };
+    assert_eq!(without_time(&first), without_time(&second));
+    assert_eq!(first[0].at.map(|at| at + 120_000), second[0].at);
+    assert_ne!(mark, other);
+    let undone = b.store.undo(&owner_ctx(), back, Some(&other)).unwrap();
+    assert_eq!(undone.over, second);
+}
+
+/// Two calls can lead to the same question, word for word. A yes to one of them takes back
+/// that one, and not the other. Which event of a call is named makes no difference.
+#[test]
+fn a_yes_is_a_yes_to_one_undo() {
+    let b = Bench::quick();
+    let (id, c) = (b.issue("One"), b.agent("agent-c", "one"));
+    let first = dragged(&b, &id, "progress");
+    dragged(&b, &id, "todo");
+    let (from, to) = (row(&b, &id).status, status(&b, "TST", "progress"));
+    let mut both = edit(
+        What::Issue(id.clone()),
+        Field::Status,
+        json!(from),
+        json!(to),
+    );
+    both.changes
+        .push(change(Field::Title, json!("One"), json!("Another title")));
+    let second = b.store.edit(&owner_ctx(), &[both]).unwrap();
+    assert!(second.len() > 1, "{second:?}");
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+
+    let (one, mark) = question(&b, first, None);
+    let (two, other) = question(&b, second[0], None);
+    assert_eq!(one, two);
+    assert_ne!(mark, other);
+    for event in &second {
+        assert_eq!(
+            question(&b, *event, Some(&mark)),
+            (two.clone(), other.clone())
+        );
+    }
+    assert_eq!(b.store.view_issue(&id).unwrap().title, "Another title");
+    // Asked with one event of the call, and answered with another.
+    let last = *second.last().unwrap();
+    let undone = b.store.undo(&owner_ctx(), last, Some(&other)).unwrap();
+    assert_eq!(undone.over, two);
+    assert_eq!(b.store.view_issue(&id).unwrap().title, "One");
+}
