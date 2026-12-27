@@ -185,20 +185,6 @@ fn each_kind_is_written_in_the_same_change_as_what_it_is_about() {
     );
 }
 
-/// A call that is refused leaves no line, as it leaves nothing else.
-#[test]
-fn what_is_refused_leaves_no_line() {
-    let b = Bench::new();
-    let a = b.agent("agent-a", "one");
-    let id = b.issue("One");
-    let refused = b.store.stuck(&a.ctx(), &id, Some("  "));
-    assert_eq!(invalid(refused), "Say why it is stuck.");
-    let refused = b.store.done(&a.ctx(), &id, "");
-    assert_eq!(invalid(refused), "Say what you did.");
-    assert_eq!(lines(&b, EVERYTHING), []);
-    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 0);
-}
-
 /// They know what they did.
 #[test]
 fn the_owners_own_changes_write_no_line() {

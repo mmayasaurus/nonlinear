@@ -29,10 +29,17 @@ Read these before you change anything. The project owner is "the owner".
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Three exceptions, because they would bury the real history:
-  "last heard from" times, readings of usage (how much of an AI plan is used,
+  "last heard from" times, with when a brief last held a line of the shared brain
+  and whose brief it was, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
   sent, and how far the emptying of the trash has come. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+- **What the owner is told** is a line in `inbox`, written by `inbox::tell` in the
+  same change as the event that it is about. A line keeps no words: who did it and
+  what was said are read from that event each time. What the owner does makes no
+  line. How many things wait is worked out in `crates/core/src/inbox.rs` and nowhere
+  else. A kind of event that can make a line, change what one says, or change how
+  many things wait, names `Part::Inbox` in `changes.rs`.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
