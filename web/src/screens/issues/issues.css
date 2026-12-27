@@ -1,0 +1,389 @@
+/* The list and the board, and what belongs to them. */
+@layer screens {
+  .where-wide {
+    display: contents;
+  }
+  .where-narrow {
+    display: none;
+  }
+  @container issues (max-width: 1000px) {
+    .where-wide {
+      display: none;
+    }
+    .where-narrow {
+      display: contents;
+    }
+  }
+
+  /* ---------- A list ---------- */
+
+  .issue-list-around {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    container: issues / inline-size;
+  }
+
+  .issue-list {
+    height: 100%;
+    overflow: auto;
+    outline: none;
+  }
+
+  .issue-group {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 36px;
+    padding: 4px 18px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+  .issue-group-title {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .issue-group-count {
+    color: var(--mut);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .issue-row,
+  .issue-card {
+    cursor: default;
+    user-select: none;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .issue-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 18px;
+    border-bottom: 1px solid var(--line);
+    outline: none;
+    --ko: var(--panel);
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      background: var(--soft);
+      box-shadow: inset 3px 0 0 var(--acc);
+      --ko: var(--soft);
+    }
+  }
+
+  .issue-number {
+    flex: none;
+    min-width: 58px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-row-title {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .issue-row-facts {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2px 14px;
+  }
+  .issue-row-project {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 142px;
+    color: var(--mut);
+    font-size: 13px;
+
+    span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+  .issue-row-who {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 98px;
+    font-size: 13px;
+  }
+  .issue-row-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .issue-row-when {
+    flex: none;
+    width: 82px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+    white-space: nowrap;
+  }
+  @container issues (max-width: 1000px) {
+    .issue-row-project,
+    .issue-row-name,
+    .issue-row-when {
+      display: none;
+    }
+    .issue-row-who {
+      justify-content: flex-end;
+      width: 20px;
+    }
+  }
+
+  /* How many flags don't show. */
+  .issue-row,
+  .issue-card {
+    .button-tiny:not([aria-expanded='true']) {
+      background: none;
+      color: var(--mut);
+    }
+  }
+
+  /* What the Display menu adds. */
+  .issue-fact {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 13px;
+
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  /* A portrait to press. It is small, but as easy to press as the others. */
+  .issue-face {
+    position: relative;
+    flex: none;
+    border-radius: 7px;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -3px;
+    }
+    &[aria-pressed='true'],
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ---------- A board ---------- */
+
+  .issue-board {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    min-height: 0;
+    padding: 0 18px 18px;
+    overflow: auto hidden;
+  }
+
+  .issue-board[data-narrow] {
+    gap: 6px;
+    padding: 0 10px 10px;
+  }
+
+  .issue-column {
+    flex: 1 1 250px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 190px;
+    padding: 8px;
+    border-radius: 9px;
+    background: var(--well);
+    container: issues / inline-size;
+  }
+  .issue-column .where-wide {
+    display: contents;
+  }
+  /* There is only room for how long it has been. */
+  @container issues (max-width: 238px) {
+    .issue-column .issue-card-does .where-wide {
+      display: none;
+    }
+  }
+
+  .issue-column-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+    --ko: var(--well);
+
+    .icon-button {
+      margin-left: auto;
+      rotate: 180deg;
+    }
+  }
+
+  .issue-strip {
+    flex: 0 0 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 0;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    .issue-group-title,
+    .issue-group-count {
+      writing-mode: vertical-rl;
+    }
+    .issue-group-count {
+      margin-top: -4px;
+    }
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+
+  .issue-cards {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    outline: none;
+  }
+
+  .issue-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    /* The list rounds its width up. Without this the edge at the right would be cut off. */
+    margin-right: 1px;
+    padding: 11px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    outline: none;
+    --ko: var(--card);
+
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-stuck] {
+      border-color: var(--stuck);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+    }
+  }
+  .issue-card-top {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 18px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-card-number {
+    flex: 1;
+  }
+  .issue-card-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .issue-card-who {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    font-size: 13px;
+
+    strong {
+      min-width: 0;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+  }
+  .issue-card-does {
+    flex: none;
+    color: var(--mut);
+  }
+  .issue-card-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 12px;
+  }
+  .issue-card-flags {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .issue-card-second {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+
+  /* ---------- Why an issue needs a look ---------- */
+
+  .issue-why {
+    padding: 12px 14px 5px;
+
+    h3 {
+      margin-bottom: 9px;
+      font-size: 14px;
+    }
+    li {
+      display: flex;
+      gap: 10px;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+      line-height: 1.4;
+    }
+    .button {
+      align-self: center;
+    }
+  }
+  .issue-why-words {
+    flex: 1;
+    min-width: 0;
+
+    strong {
+      display: block;
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+}

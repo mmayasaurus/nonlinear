@@ -1,0 +1,66 @@
+import { useMemo } from 'react'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
+import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Words } from '../../parts/long-words.tsx'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { Group } from './arrange.ts'
+import { Look, RowInside } from './row.tsx'
+import { useRows, type RowsProps } from './rows.ts'
+import type { Known } from './view.ts'
+import { groupHead, issues, rowSaid } from './words.tsx'
+import './issues.css'
+
+interface ListProps extends RowsProps {
+  /** What it is a list of, for VoiceOver. */
+  label: string
+}
+
+/** The issues of a view in one long list. Only what is in sight is drawn, so it can have
+    thousands. The heads of the groups are lines of the same list: an issue that goes to
+    another group stays the same element then, and keeps the focus. */
+export function IssueList({ label, ...props }: ListProps) {
+  const { groups, chosen, known, today } = props
+  const { around, list } = useRows(props)
+  const lines = useMemo(
+    () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...group.rows])),
+    [groups],
+  )
+  return (
+    <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
+      <div className="issue-list-around" {...around}>
+        <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
+          {/* Dragging comes here, as `dragAndDropHooks` from React Aria's `useDragAndDrop`. */}
+          <GridList aria-label={label} className="issue-list" items={lines} dependencies={[known, today]} {...list}>
+            {(line) =>
+              'of' in line ? (
+                <GridListItem id={line.id} isDisabled textValue={headSaid(line, known)} className="issue-group">
+                  <GroupHead group={line} known={known} />
+                </GridListItem>
+              ) : (
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
+                  {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
+                </GridListItem>
+              )
+            }
+          </GridList>
+        </Virtualizer>
+      </div>
+    </Look>
+  )
+}
+
+function headSaid({ of, rows }: Group, known: Known): string {
+  return `${groupHead(of, known).title}, ${issues(rows.length)}`
+}
+
+/** The mark, the name and the number of a group. */
+export function GroupHead({ group: { of, rows }, known }: { group: Group; known: Known }) {
+  const { title, mark } = groupHead(of, known)
+  return (
+    <>
+      {mark}
+      <span className="issue-group-title"><Words>{title}</Words></span>
+      <span className="issue-group-count">{rows.length}</span>
+    </>
+  )
+}
