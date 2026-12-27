@@ -579,3 +579,48 @@ test('an answer can go by any issue, and two who watch the same go each by their
   server.change('TST-77', {})
   await until('the answer for any issue', () => answer() === 3)
 })
+
+test('a call without an answer is never sent as a new one, whatever somebody presses', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { comment: () => ++count }
+  const store = await open(server)
+  server.byHand.add('comment')
+  const saved = store.call({ comment: { id: 'TST-1', body: 'Some words' } })
+  held(server).lose({ done: true })
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  // It may have been done, so it can't be let go either.
+  store.unsaved()[0]?.again()
+  store.unsaved()[0]?.drop()
+  expect(store.unsaved()).toHaveLength(1)
+  server.byHand.clear()
+  server.comeBack('two')
+  expect(await saved).toBe(1)
+  expect(count).toBe(1)
+})
+
+test('whoever waits for a change that is let go hears of it', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  store.unsaved()[0]?.drop()
+  expect(await saved).toEqual(new Lost(words.letGo))
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('a change that is held back doesn’t hold up the next one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const old = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  expect(await old).toEqual(new Lost(words.otherData))
+  await until('the other data', () => store.standing().is === 'here')
+  await store.edit(edit('TST-1', 'priority', 0, 2))
+  expect(server.rows.get('TST-1')).toMatchObject({ title: 'Of the backup', priority: 2 })
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData }])
+})

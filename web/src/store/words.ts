@@ -19,5 +19,5 @@ export const words = {
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
-  closed: 'This window was closed before it was saved.',
+  letGo: 'You let this go before it was saved.',
 } as const

@@ -45,9 +45,9 @@ export interface Unsaved {
   state: 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
   both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
-  /** Sends it once more, for what is there now. */
+  /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
-  /** Lets it go. */
+  /** Lets it go. Not one that has been sent and may be done: wait for its answer. */
   drop: () => void
   /** Ends `changed`. A text that loses becomes a draft. `both` is for two texts only: what is
       there now, and mine below it, to be tidied up by hand. */
@@ -666,8 +666,9 @@ export class Store {
     if (this.#standing.is !== 'here' || this.#closed) return
     const busy = new Set<string>()
     for (const one of this.#waiting) {
-      const isFree = one.state === 'waiting' && one.held === undefined && !one.things.some((what) => busy.has(what))
-      if (one.state === 'waiting' || one.state === 'sending') for (const what of one.things) busy.add(what)
+      if (!isOnItsWay(one)) continue
+      const isFree = one.state === 'waiting' && !one.things.some((what) => busy.has(what))
+      for (const what of one.things) busy.add(what)
       if (isFree) this.#sendOne(one)
     }
   }
@@ -781,7 +782,9 @@ export class Store {
   }
 
   #again(one: Waiting, op: Op) {
-    if (this.#standing.is === 'over' || !this.#waiting.includes(one)) return
+    // One that is on its way goes by itself, and always as the same request. A new one could do
+    // it twice.
+    if (isOnItsWay(one) || this.#standing.is === 'over' || !this.#waiting.includes(one)) return
     this.#waiting = this.#waiting.filter((other) => other !== one)
     this.#change(op).catch(() => {
       // It is in the list again, with the new reason.
@@ -790,8 +793,9 @@ export class Store {
 
   #drop(one: Waiting) {
     // One that may have been done can't be taken back by forgetting it.
-    if (one.state === 'sending' || one.state === 'said') return
+    if (one.state === 'said' || (isOnItsWay(one) && (one.state === 'sending' || one.unsure))) return
     this.#waiting = this.#waiting.filter((other) => other !== one)
+    for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#draw()
     this.#send()
   }
@@ -1053,6 +1057,9 @@ export class Store {
     }
   }
 }
+
+/** It is sent by itself, now or as soon as Nonlinear answers. */
+const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
 const goesByOneOf = ({ watchers }: Asked, issues: readonly string[]) =>
   issues.length > 0 && [...watchers].some(({ anyIssue, issues: by }) => anyIssue === true || by?.some((id) => issues.includes(id)))
