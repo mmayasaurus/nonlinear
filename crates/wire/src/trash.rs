@@ -132,11 +132,14 @@ pub struct TrashItem {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Trash {
     pub items: Vec<TrashItem>,
-    /// Until when some backup that is there now still has what is removed for good today.
-    /// `null` if there is no backup. No event tells that this is another day by now.
+    /// Until when the backups that are there now still have what is removed for good today,
+    /// words and files. `null` if there is no backup. No event tells that this is another day
+    /// by now.
     ///
-    /// That goes for words. The contents of files stay in a backup folder for as long as
-    /// the folder is there.
+    /// The words go with the last backup that has them. What was in a file is set aside in
+    /// the backup folder then, for a day, and that day is counted in here. It goes with the
+    /// next backup after that. In a second backup folder whose disk isn't connected, all of
+    /// it stays until it is.
     pub in_backups_until: Option<Ms>,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
