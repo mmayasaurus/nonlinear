@@ -1411,6 +1411,9 @@ enum Between {
     Bin(Aimed, bool),
     /// An issue moves to the other team.
     Move(Aimed),
+    /// An issue gets another label of the first one's group and goes into the trash after
+    /// that. There the way back has to get right what no edit reaches.
+    MateThenBin(Aimed, Index),
 }
 
 /// One of the issues that the join changed, or any issue if it is `None` or there is none.
@@ -1425,6 +1428,7 @@ fn between() -> impl Strategy<Value = Between> {
             .prop_map(|(at, which, label, on)| Between::Wear(at, which, label, on)),
         2 => (aimed(), prop::bool::weighted(0.7)).prop_map(|(at, goes)| Between::Bin(at, goes)),
         1 => aimed().prop_map(Between::Move),
+        2 => (aimed(), any::<Index>()).prop_map(|(at, mate)| Between::MateThenBin(at, mate)),
     ]
 }
 
@@ -1488,6 +1492,10 @@ impl Walk {
                     }
                 };
             }
+            Between::MateThenBin(at, mate) => {
+                self.between(&Between::Wear(*at, 2, *mate, true), joined, touched);
+                self.between(&Between::Bin(*at, true), joined, touched);
+            }
             Between::Move(at) => {
                 let (b, ids) = (&self.world.b, [issue(at)]);
                 let team = match ids[0].starts_with("TST") {
@@ -1513,6 +1521,7 @@ proptest! {
     fn two_labels_joined_and_parted_again_leave_nothing_behind(
         before in prop::collection::vec(happens(), 0..8),
         labels in (any::<Index>(), any::<Index>()),
+        wearers in prop::collection::vec(0..12_usize, 0..4),
         turns in prop::collection::vec(prop::collection::vec(between(), 0..5), 1..5),
     ) {
         let mut walk = Walk::new();
@@ -1533,6 +1542,12 @@ proptest! {
             return Ok(());
         };
         let joined = (from.id, into.id);
+        // Something has the first label, so that the join has something to change.
+        for at in &wearers {
+            let what = What::Issue(walk.world.issue(*at));
+            let on = json!({ "add": [joined.0], "remove": [] });
+            edit_and_say_yes(b, edit(what, Field::Labels, json!(null), on));
+        }
         let at = newest_event(b);
         // The owner has seen what it does.
         let seen = b.store.before_join(joined.0, joined.1).ok();
