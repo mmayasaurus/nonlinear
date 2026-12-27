@@ -466,6 +466,23 @@ test('a key in the moment after a menu was closed by hand, before the focus is b
   expect(await sent(page)).toEqual(before)
 })
 
+test('while nothing has the focus and it isn’t on its way, no key is held back', async ({ page }) => {
+  await still(page, { rows: '200' })
+  await isNowhere(page)
+  // Keys for the whole window will be heard there, so they have to arrive.
+  await page.evaluate(() => {
+    const heard = { atWindow: [] as string[], atPage: [] as string[] }
+    window.addEventListener('keydown', ({ key }) => heard.atWindow.push(key), true)
+    document.addEventListener('keydown', ({ key }) => heard.atPage.push(key), true)
+    Object.assign(window, { heard })
+  })
+  const keys = ['PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'PageDown', 'g', 'i']
+  for (const key of keys) await page.keyboard.press(key)
+  const heard = await page.evaluate(() => (window as unknown as { heard: { atWindow: string[]; atPage: string[] } }).heard)
+  expect(heard.atWindow).toEqual(keys)
+  expect(heard.atPage).toEqual(keys)
+})
+
 test('Tab from nowhere is no lost key: what is pressed after it works at once', async ({ page }) => {
   await still(page, { layout: 'board' })
   await isNowhere(page)

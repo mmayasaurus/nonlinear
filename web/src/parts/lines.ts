@@ -24,8 +24,6 @@ const TRIES = 40
 const SETTLES = 4
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
-/** Keys that lead somewhere from nowhere, or that are only held for another one. */
-const ALONE = ['Tab', 'Escape', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** Nothing has the focus, or only the page as a whole. */
 function isNowhere(): boolean {
   const has = document.activeElement
@@ -58,6 +56,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   const frame = useRef(0)
   /** Where the focus is on its way to: the first of these that shows. */
   const wanted = useRef<readonly string[] | null>(null)
+  /** What had the focus last. If that hung on something and is gone, the focus is on its
+      way back. */
+  const came = useRef<Element | null>(null)
 
   const drawn = () => [...(around.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
   /** The list that a line has left draws it for a moment longer. That one isn't meant. */
@@ -203,13 +204,15 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     box?.addEventListener('focusin', onFocus)
     box?.addEventListener('focusout', onBlur)
     box?.addEventListener('wheel', letGo, { passive: true })
-    // While nothing has the focus, a key is lost: the focus is on its way to a line, or on
-    // its way back after somebody closed a menu, which takes a picture or two. What comes
-    // after that key was meant to follow it: the rest of a word, or Enter after an arrow. So
-    // all of it is lost. Tab isn't lost, it leads somewhere, and neither is a key that is
-    // only held for another one. Keys with ⌘ are no part of this, as for all keys that rest.
-    const onKey = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
-      if (isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
+    // While the focus is on its way, nothing has it, and a key is lost: on its way to a
+    // line, or back from a menu that somebody has just closed, which takes a picture or two.
+    // What comes after that key was meant to follow it: the rest of a word, or Enter after an
+    // arrow. So all of it is lost. Keys with ⌘ are no part of this, as for all keys that
+    // rest. When nothing has the focus for another reason, as after the page opens, a key
+    // is for the whole window, and nothing rests.
+    const onKey = ({ metaKey, ctrlKey }: KeyboardEvent) => {
+      const isBack = came.current !== null && !came.current.isConnected && came.current.closest(HANGS) !== null
+      if ((wanted.current || isBack) && isNowhere() && !metaKey && !ctrlKey) restKeys()
     }
     window.addEventListener('keydown', onKey, true)
     // The note that a line left its list is only for the way back. Whoever presses something,
@@ -219,7 +222,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       if (at.current) at.current.hasLeft = false
     }
     const onElsewhere = ({ target }: FocusEvent) => {
-      if (target instanceof Element && !target.closest(`[data-key], ${HANGS}`)) forget()
+      if (!(target instanceof Element)) return
+      came.current = target
+      if (!target.closest(`[data-key], ${HANGS}`)) forget()
     }
     window.addEventListener('pointerdown', forget, true)
     window.addEventListener('focusin', onElsewhere, true)

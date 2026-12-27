@@ -285,7 +285,8 @@ When you build a screen:
   rest. Tests with a clock that stands still never see this, because the page has always
   drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race. For a
   picture or two after somebody closed a menu, nothing has the focus. A key in that
-  moment is lost, so the keys rest then as well.
+  moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
+  focus, as after the page opens: a key is for the whole window then.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
