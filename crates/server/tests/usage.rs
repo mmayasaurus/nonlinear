@@ -254,6 +254,10 @@ fn an_answer_of_claude_with_several_lines_counts_once() {
     words["message"] = json!(format!(
         "Say \"assistant\" and \"output_tokens\": 5, {SECRET}"
     ));
+    // What came back from a helper has its numbers too. Its answers are in its own file.
+    let mut helped = w.answer(RUN, "msg_y", [9, 9, 9, 9]);
+    helped["type"] = json!("user");
+    helped["toolUseResult"] = json!({ "usage": { "output_tokens": 9 } });
     let mut own = w.answer(RUN, "msg_x", [7, 7, 7, 7]);
     own["message"]["model"] = json!("<synthetic>");
     let one = w.claude(&format!("{RUN}.jsonl"));
@@ -262,6 +266,7 @@ fn an_answer_of_claude_with_several_lines_counts_once() {
         &[
             json!({ "type": "summary", "summary": SECRET }),
             words,
+            helped,
             w.answer(RUN, "msg_1", [10, 1, 3000, 400]),
             w.answer(RUN, "msg_1", [10, 1, 3000, 400]),
             // The last line has it all.
@@ -438,6 +443,8 @@ fn what_doesnt_add_up_in_a_file_of_codex_isnt_counted() {
             w.count([10, 20, 5], [10, 20, 5]),
             w.count([100, 0, 10], [100, 0, 10]),
             // Something in between is missing.
+            w.count([900, 0, 90], [200, 0, 20]),
+            // The same again is no other one.
             w.count([900, 0, 90], [200, 0, 20]),
             // From there on it adds up again.
             w.count([1000, 0, 100], [100, 0, 10]),
@@ -677,14 +684,21 @@ fn a_file_that_cant_be_read_is_said_and_tried_again() {
     let claude = &w.tokens().programs[0];
     assert_eq!((claude.counts.read, claude.not_read), (2, 0));
 
+    // A whole folder, with something old in it.
     let folder = w.codex("");
-    fs::create_dir_all(&folder).unwrap();
+    write(
+        &w.codex("one.jsonl"),
+        &[meta(T1), turn(None), w.count([10, 0, 1], [10, 0, 1])],
+    );
     fs::set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
     w.look();
     assert_eq!(w.tokens().programs[1].not_read, 1);
+    w.b.clock.advance(20 * DAY);
+    w.look();
     fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
     w.look();
-    assert_eq!(w.tokens().programs[1].not_read, 0);
+    let codex = &w.tokens().programs[1];
+    assert_eq!((codex.counts.read, codex.not_read), (10, 0));
 }
 
 #[test]
