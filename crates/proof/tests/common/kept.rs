@@ -12,9 +12,6 @@ use super::Look;
 use super::running::in_short;
 
 /// What agents and the owner do.
-///
-/// Trash and put back belong in here too, once they can be asked for: a line in `leaves`, and
-/// whoever does it in `crash.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Create,
@@ -29,13 +26,18 @@ pub enum Kind {
     Pass,
     SendBack,
     Ask,
-    /// These two are the owner's.
+    /// The rest is the owner's.
     Answer,
     Describe,
+    /// Of a description that the owner has written.
+    Undo,
+    /// An issue into the trash, and out of it again.
+    Trash,
+    PutBack,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 17] = [
         Kind::Create,
         Kind::Claim,
         Kind::Comment,
@@ -50,7 +52,15 @@ impl Kind {
         Kind::Ask,
         Kind::Answer,
         Kind::Describe,
+        Kind::Undo,
+        Kind::Trash,
+        Kind::PutBack,
     ];
+
+    /// Whether a change has no words. Then whoever asked for it is told a number instead.
+    pub fn has_only_a_number(self) -> bool {
+        matches!(self, Kind::Claim | Kind::Undo | Kind::Trash | Kind::PutBack)
+    }
 
     /// The records with the words of a change of this kind, each with its own number, with who
     /// made it and with the number of its issue. Then the event that such a change has, where in it that number stands, and what else is in the
@@ -71,7 +81,6 @@ impl Kind {
                 "/after/issue",
                 &[],
             ),
-            // It has no words. Whoever claims is told its number.
             Kind::Claim => (
                 "SELECT CAST(id AS TEXT), CAST(id AS TEXT), 'crew:' || crew_id, issue_id FROM claims",
                 "claim.start",
@@ -159,9 +168,30 @@ impl Kind {
                 &["brain.add"],
             ),
             Kind::Describe => (
-                "SELECT after ->> '$.fields.description', CAST(id AS TEXT), actor, issue_id FROM events
-                 WHERE kind = 'issue.description'",
+                "SELECT after ->> '$.fields.description', CAST(id AS TEXT), actor, issue_id
+                 FROM events WHERE kind = 'issue.description' AND op IS NOT 'undo'",
                 "issue.description",
+                "/number",
+                &[],
+            ),
+            Kind::Undo => (
+                "SELECT CAST(id AS TEXT), CAST(id AS TEXT), actor, issue_id
+                 FROM events WHERE kind = 'issue.description' AND op IS 'undo'",
+                "issue.description",
+                "/number",
+                &[],
+            ),
+            Kind::Trash => (
+                "SELECT CAST(id AS TEXT), CAST(id AS TEXT), actor, issue_id
+                 FROM events WHERE kind = 'issue.trash'",
+                "issue.trash",
+                "/number",
+                &[],
+            ),
+            Kind::PutBack => (
+                "SELECT CAST(id AS TEXT), CAST(id AS TEXT), actor, issue_id
+                 FROM events WHERE kind = 'issue.put_back'",
+                "issue.put_back",
                 "/number",
                 &[],
             ),
@@ -355,7 +385,26 @@ pub fn the_last_word_counts(look: &Look) {
         "SELECT id || ' ' || description FROM issues WHERE description <> ''",
         "SELECT issue_id || ' ' || (after ->> '$.fields.description') FROM events
          WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.description'
-                      GROUP BY issue_id)",
+                      GROUP BY issue_id)
+           AND after ->> '$.fields.description' <> ''",
+    );
+    // An undo brings back what was there before the change that it takes back, and nothing else.
+    let wrong =
+        "SELECT undo.id || ' takes back ' || coalesce(undone.id, 'nothing') FROM events undo
+         LEFT JOIN events undone ON undone.step = undo.undoes AND undone.kind = undo.kind
+             AND undone.issue_id = undo.issue_id
+         WHERE undo.op = 'undo'
+           AND undo.after ->> '$.fields.description'
+             IS NOT undone.before ->> '$.fields.description'";
+    assert_eq!(look.texts(wrong), [""; 0], "undone to something else");
+    same(
+        look,
+        "issues in the trash",
+        "SELECT CAST(id AS TEXT) FROM issues WHERE trashed_at IS NOT NULL",
+        "SELECT CAST(issue_id AS TEXT) FROM events
+         WHERE kind = 'issue.trash' AND id IN
+             (SELECT max(id) FROM events WHERE kind IN ('issue.trash', 'issue.put_back')
+              GROUP BY issue_id)",
     );
     // One that finishes an issue comes together with when that was.
     same(

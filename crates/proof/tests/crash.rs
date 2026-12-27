@@ -4,8 +4,9 @@
 //! Some stops come at any moment. For the others the server has saved something already, and its
 //! answer gets lost. `non` asks again then, once there is a server, and that mustn't do it twice.
 //!
-//! Trash and put back have their place in `common/kept.rs`, and in `Worker::works` and
-//! `owner_works` here, once they can be asked for.
+//! What each kind of change leaves is in `common/kept.rs`. A new kind goes there, and into
+//! `Worker::works` or `owner_works` here. Removing something for good isn't among them: the owner
+//! does that by hand and rarely.
 //!
 //! Between `non` and the server stands somebody who only hands on whole answers. So `non` never
 //! gets half of one here. That it doesn't take one for a yes is tried in its own tests, in
@@ -57,6 +58,9 @@ const CHANGES: [&str; 13] = [
     "check", "ask", "edit", "owner",
 ];
 
+/// How `non` ends a sentence about an issue that is there.
+const IN_THE_TRASH: &str = " is in the trash.";
+
 // ---- What somebody wants, and what came of it ----
 
 /// A change that was asked for.
@@ -91,6 +95,8 @@ impl Came {
             Some(1) if said.starts_with("Nonlinear isn't running.") => Came::No,
             // It was finished after this agent had chosen it.
             Some(1) if said.ends_with(" is already done.") => Came::No,
+            // The same, and the owner has put it into the trash.
+            Some(1) if said.ends_with(IN_THE_TRASH) => Came::No,
             // Nobody here asks for anything that is wrong in itself.
             _ => panic!("exit code {code:?}: {document}"),
         }
@@ -247,6 +253,8 @@ enum Stage {
     Open,
     NeedsCheck,
     Finished,
+    /// Until the owner puts it back.
+    Trashed,
 }
 
 impl Stage {
@@ -406,9 +414,12 @@ impl Work {
     }
 
     /// Any of the issues for which this is so.
+    /// None that is in the trash.
     fn any(&self, dice: &mut StdRng, which: impl Fn(&str, Stage) -> bool) -> Option<String> {
         let known = self.known();
-        let some = known.issues.iter().filter(|(id, stage)| which(id, **stage));
+        let there = known.issues.iter();
+        let there = there.filter(|(_, stage)| **stage != Stage::Trashed);
+        let some = there.filter(|(id, stage)| which(id, **stage));
         some.map(|(id, _)| id.clone()).choose(dice)
     }
 
@@ -519,6 +530,11 @@ impl Worker<'_> {
             let (code, document) = self.agent.json(&["view", issue]);
             if code == Some(0) {
                 break document["ok"].clone();
+            }
+            let said = document["error"]["message"].as_str().unwrap_or_default();
+            if said.ends_with(IN_THE_TRASH) {
+                self.has = None;
+                return;
             }
             let is_over = self.work.over.load(Ordering::SeqCst);
             assert!(!is_over && since.elapsed() < LONG, "{issue}: {document}");
@@ -701,9 +717,13 @@ fn as_the_owner(work: &Work, op: &Value) -> (Came, Value) {
     (Came::Unsure, Value::Null)
 }
 
-/// Answers what is asked, and writes descriptions.
+/// Answers what is asked, writes descriptions and takes some of them back, and puts issues into
+/// the trash and out of it again.
 fn owner_works(work: &Work, mut dice: StdRng) {
     let mut described: BTreeMap<String, String> = BTreeMap::new();
+    // By the issue, the event of the last description and what was there before.
+    let mut can_be_undone: BTreeMap<String, (i64, String)> = BTreeMap::new();
+    let mut in_the_trash: BTreeSet<String> = BTreeSet::new();
     let mut next = OWNERS_SHARE;
     while !work.is_over() {
         work.waits_for(next);
@@ -715,21 +735,55 @@ fn owner_works(work: &Work, mut dice: StdRng) {
             .iter()
             .filter(|ask| ask["crew"].is_string())
             .choose(&mut dice);
-        let kind = [Kind::Describe, Kind::Answer][usize::from(question.is_some())];
+        let undone = can_be_undone.iter();
+        let undone = undone.filter(|(issue, _)| !in_the_trash.contains(*issue));
+        let undone = undone.map(|(issue, _)| issue.clone()).choose(&mut dice);
+        let from_the_trash = in_the_trash.iter().cloned().choose(&mut dice);
+        let could_be = [
+            (Kind::Answer, 40, question.is_some()),
+            (Kind::Describe, 25, true),
+            (Kind::Undo, 12, undone.is_some()),
+            (Kind::Trash, 12, true),
+            (Kind::PutBack, 11, from_the_trash.is_some()),
+        ];
+        let could_be = could_be.iter().filter(|(.., is_there)| *is_there);
+        let could_be: Vec<_> = could_be.collect();
+        // One that was never done goes first. The trash can be refused.
+        let known = work.known();
+        let new = could_be
+            .iter()
+            .find(|(kind, ..)| !known.done.contains_key(kind));
+        let new = new.map(|(kind, ..)| *kind);
+        drop(known);
+        let by_share = could_be.choose_weighted(&mut dice, |(_, share, _)| *share);
+        let kind = new.unwrap_or(by_share.unwrap().0);
+
+        // One that the owner has put into the trash is out of reach, whatever an agent has said
+        // of it since.
+        let there = |id: &str, _| !in_the_trash.contains(id);
+        let issue = match kind {
+            Kind::Answer => question.unwrap()["issue"].as_str().map(str::to_owned),
+            Kind::Undo => undone,
+            Kind::PutBack => from_the_trash,
+            _ => work.any(&mut dice, there),
+        };
+        let issue = issue.unwrap();
         let number = work.begins(kind, Path::new("/"));
-        let (issue, op) = if let Some(question) = question {
-            let answer = json!({ "ask": question["id"], "answer": words(kind, number) });
-            let issue = question["issue"].as_str().unwrap().to_owned();
-            (issue, json!({ "owner": { "answer": answer } }))
-        } else {
-            let issue = work.any(&mut dice, |_, _| true).unwrap();
-            let to = words(kind, number);
-            let from = described
-                .insert(issue.clone(), to.clone())
-                .unwrap_or_default();
-            let change = json!({ "field": "description", "from": from, "to": to });
-            let edit = json!({ "what": { "issue": issue }, "changes": [change] });
-            (issue, json!({ "edit": [edit] }))
+        let trashed = json!([{ "kind": "issue", "id": issue }]);
+        let to = words(kind, number);
+        let op = match kind {
+            Kind::Answer => {
+                let answer = json!({ "ask": question.unwrap()["id"], "answer": to });
+                json!({ "owner": { "answer": answer } })
+            }
+            Kind::Undo => json!({ "owner": { "undo": { "event": can_be_undone[&issue].0 } } }),
+            Kind::Trash => json!({ "owner": { "trash": trashed } }),
+            Kind::PutBack => json!({ "owner": { "put_back": trashed } }),
+            _ => {
+                let from = described.get(&issue).map_or("", String::as_str);
+                let change = json!({ "field": "description", "from": from, "to": to });
+                json!({ "edit": [{ "what": { "issue": issue }, "changes": [change] }] })
+            }
         };
         let since = Instant::now();
         let (came, answer) = as_the_owner(work, &op);
@@ -737,7 +791,34 @@ fn owner_works(work: &Work, mut dice: StdRng) {
         if work.over.load(Ordering::SeqCst) {
             return;
         }
-        assert!(matches!(came, Came::Yes(_)), "{op}: {answer}");
+        match (kind, &came) {
+            (Kind::Describe, Came::Yes(events)) => {
+                let from = described.insert(issue.clone(), to).unwrap_or_default();
+                can_be_undone.insert(issue.clone(), (events[0].as_i64().unwrap(), from));
+            }
+            (Kind::Undo, Came::Yes(_)) => {
+                let (_, from) = can_be_undone.remove(&issue).unwrap();
+                described.insert(issue.clone(), from);
+            }
+            (Kind::Trash, Came::Yes(_)) => {
+                in_the_trash.insert(issue.clone());
+                work.is_now(&issue, Stage::Trashed);
+            }
+            // Somebody works on it.
+            (Kind::Trash, Came::No) => {
+                let said = answer.to_string();
+                assert!(said.contains(" can't go to the trash now: "), "{answer}");
+            }
+            (Kind::PutBack, Came::Yes(_)) => {
+                in_the_trash.remove(&issue);
+                let (_, view) = as_the_owner(work, &json!({ "view": { "id": issue } }));
+                let Some(status_kind) = view["ok"]["status_kind"].as_str() else {
+                    panic!("{issue} came back, and can't be seen: {view}");
+                };
+                work.is_now(&issue, Stage::of(status_kind));
+            }
+            (_, came) => assert!(matches!(came, Came::Yes(_)), "{op}: {answer}"),
+        }
         work.came(Change {
             number,
             kind,
@@ -985,8 +1066,10 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
         let Change { number, kind, .. } = change;
         let words = match (kind, &change.came) {
             (Kind::Claim, Came::Yes(claim)) => claim["claim"].to_string(),
+            (Kind::Undo, Came::Yes(undone)) => undone["events"][0].to_string(),
+            (Kind::Trash | Kind::PutBack, Came::Yes(events)) => events[0].to_string(),
             // Nobody was told a number, so it is one of those that are left at the end.
-            (Kind::Claim, came) => {
+            (kind, came) if kind.has_only_a_number() => {
                 if matches!(came, Came::Unsure) {
                     open_claims.push((change.who.as_str(), change.issue.as_str()));
                     count.entry(*kind).or_default()[2] += 1;
@@ -1109,6 +1192,7 @@ const PARTS: &str = "CASE
         WHEN kind LIKE 'brain.%' THEN 'brain'
         WHEN kind LIKE 'session.%' AND kind <> 'session.watch' OR kind LIKE 'crew.%' THEN 'crew'
         WHEN kind LIKE 'team.%' THEN 'teams'
+        WHEN kind IN ('issue.trash', 'issue.put_back') THEN 'trash'
     END";
 
 /// Whatever is in the history, the window was told of it, or that it has to load everything.
