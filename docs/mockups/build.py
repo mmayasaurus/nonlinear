@@ -3,7 +3,7 @@ import sys, os, re, json, importlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project")
-bad = kit.check_contrast()
+bad = kit.check_contrast() + importlib.import_module("workbench").too_faint()
 print("contrast problems:", bad or "none")
 todo = {"Main": ("board", "build")}
 if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
