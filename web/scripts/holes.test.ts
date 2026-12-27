@@ -143,12 +143,27 @@ test('each one that is let through needs a reason and a day', async () => {
     { id: 'GHSA-aaaa-bbbb-cccc', reason: ' ', until: '2027-01-31' },
     { id: 'GHSA-aaaa-bbbb-cccc', reason: 'We never open it.' },
     { id: 'GHSA-aaaa-bbbb-cccc', reason: 'We never open it.', until: 'soon' },
+    // No such day would ever be over.
+    { id: 'GHSA-aaaa-bbbb-cccc', reason: 'We never open it.', until: '2027-99-99' },
+    { id: 'GHSA-aaaa-bbbb-cccc', reason: 'We never open it.', until: '2027-02-30' },
   ]) {
     put('known-holes.json', [one])
     const { code, said } = await look()
     expect(code).toBe(1)
     expect(said).toContain('known-holes.json has to be a list.')
   }
+  expect(asked).toEqual([])
+})
+
+test('a list that can’t be read is said in words', async () => {
+  for (const written of ['[{ "id": "GHSA-aaaa-bbbb-cccc", }]', '']) {
+    writeFileSync(join(folder, 'known-holes.json'), written)
+    const { code, said } = await look()
+    expect(code).toBe(1)
+    expect(said).toMatch(/^known-holes\.json has to be a list\. [^\n]*\n$/)
+  }
+  rmSync(join(folder, 'known-holes.json'))
+  expect((await look()).said).toMatch(/^known-holes\.json has to be a list\. [^\n]*\n$/)
   expect(asked).toEqual([])
 })
 

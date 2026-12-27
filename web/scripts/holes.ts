@@ -29,8 +29,8 @@ export interface Found {
 
 /** `today` is a day such as 2027-01-31. */
 export function look(folder: string, today: string): Found {
-  const known: unknown = JSON.parse(readFileSync(join(folder, 'known-holes.json'), 'utf8'))
-  if (!Array.isArray(known) || !known.every(isKnown)) {
+  const known = letThrough(join(folder, 'known-holes.json'))
+  if (!known) {
     return {
       problems: [
         'known-holes.json has to be a list. Each hole in it needs its "id", such as GHSA-aaaa-bbbb-cccc, ' +
@@ -57,6 +57,16 @@ export function look(folder: string, today: string): Found {
     }
   }
   return judge(advisories, known, today)
+}
+
+/** The holes that a file lets through. Nothing if it is no such list, or isn't there. */
+function letThrough(file: string): Known[] | null {
+  try {
+    const known: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    return Array.isArray(known) && known.every(isKnown) ? known : null
+  } catch {
+    return null
+  }
 }
 
 /** What to say about the holes by their numbers. */
@@ -110,5 +120,11 @@ function read(printed: string | null): Map<string, Advisory> | null {
 function isKnown(one: unknown): one is Known {
   const { id, reason, until } = (one ?? {}) as Record<string, unknown>
   const says = (text: unknown) => typeof text === 'string' && text.trim() !== ''
-  return says(id) && says(reason) && typeof until === 'string' && /^\d{4}-\d\d-\d\d$/.test(until)
+  return says(id) && says(reason) && typeof until === 'string' && isDay(until)
+}
+
+/** Whether there is such a day: 2027-02-30 would be another one, or none. */
+function isDay(text: string): boolean {
+  const day = new Date(`${text}T00:00:00Z`)
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === text
 }
