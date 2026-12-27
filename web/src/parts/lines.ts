@@ -23,6 +23,15 @@ interface LinesProps {
 const TRIES = 40
 /** After so many a list knows how high all lines are that it has just drawn. */
 const SETTLES = 4
+/** What hangs on a line: a menu, a small window, a question. */
+const HANGS = '.pop, [role=dialog], [role=alertdialog]'
+/** Keys that lead somewhere from nowhere, or that are only held for another one. */
+const ALONE = ['Tab', 'Escape', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
+/** Nothing has the focus, or only the page as a whole. */
+function isNowhere(): boolean {
+  const has = document.activeElement
+  return !has || has === document.body || has.tagName === 'MAIN'
+}
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line
@@ -42,6 +51,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     next: readonly string[]
     hasFocus: boolean
     had: { list: string; box: Element | null; one: EventTarget | null }
+    /** It left its list while somebody may still have been working on it: what hangs on it
+        had the focus, or the focus was on its way back from there. */
+    hasLeft?: boolean
   } | null>(null)
   const now = useRef(shown)
   const frame = useRef(0)
@@ -82,8 +94,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       if (at.current && lineOf(document.activeElement) !== at.current.key) at.current.hasFocus = false
     }
     const look = () => {
-      const has = document.activeElement
-      if (has && has !== document.body && has.tagName !== 'MAIN') {
+      if (!isNowhere()) {
         // Somebody went somewhere else meanwhile.
         leave()
         return
@@ -138,8 +149,27 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       queueMicrotask(giveAgain)
       return
     }
+    // The list that a line has left draws it for a moment longer, and the focus that comes
+    // back can land on that element. It goes at the next picture, and its list would hand
+    // the focus to the neighbor then. So the line gets the focus where it is now.
+    if (line && line.key === key && line.list !== line.had.list && line.had.box?.contains(target as Node)) {
+      queueMicrotask(giveAgain)
+      return
+    }
     const list = key === null ? undefined : listOf(shown, key)
     if (key !== null && list) {
+      if (line?.hasLeft && line.key !== key) {
+        // It comes to another line than the one that somebody worked on, and they didn't go
+        // there. If that one only went to another list, it gets the focus where it is now.
+        // If it was taken away, the focus stays, and the keys rest: what is typed may still
+        // be for the one that went.
+        line.hasLeft = false
+        if (listOf(shown, line.key)) {
+          queueMicrotask(giveAgain)
+          return
+        }
+        restKeys()
+      }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
       // Nothing may move under the pointer while somebody presses.
@@ -172,10 +202,33 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     box?.addEventListener('focusin', onFocus)
     box?.addEventListener('focusout', onBlur)
     box?.addEventListener('wheel', letGo, { passive: true })
+    // While nothing has the focus, a key is lost: the focus is on its way to a line, or on
+    // its way back after somebody closed a menu, which takes a picture or two. What comes
+    // after that key was meant to follow it: the rest of a word, or Enter after an arrow. So
+    // all of it is lost. Tab isn't lost, it leads somewhere, and neither is a key that is
+    // only held for another one. Keys with ⌘ are no part of this, as for all keys that rest.
+    const onKey = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
+      if (isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
+    }
+    window.addEventListener('keydown', onKey, true)
+    // The note that a line left its list is only for the way back. Whoever presses something,
+    // or has the focus on something else by now, went there by themselves, and isn't taken
+    // back to a line.
+    const forget = () => {
+      if (at.current) at.current.hasLeft = false
+    }
+    const onElsewhere = ({ target }: FocusEvent) => {
+      if (target instanceof Element && !target.closest(`[data-key], ${HANGS}`)) forget()
+    }
+    window.addEventListener('pointerdown', forget, true)
+    window.addEventListener('focusin', onElsewhere, true)
     return () => {
+      window.removeEventListener('pointerdown', forget, true)
+      window.removeEventListener('focusin', onElsewhere, true)
       box?.removeEventListener('focusin', onFocus)
       box?.removeEventListener('focusout', onBlur)
       box?.removeEventListener('wheel', letGo)
+      window.removeEventListener('keydown', onKey, true)
       letGo()
     }
   }, [around])
@@ -184,8 +237,19 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     now.current = shown
     const line = at.current
     const list = line ? listOf(shown, line.key) : undefined
-    if (line && list) at.current = { ...line, list: list.id, next: after(shown, line.key) }
-    if (line?.hasFocus && !list && !isOwn(line.key)) restKeys()
+    // Somebody may still be working on it without it having the focus: in a menu that hangs
+    // on it, or they have just closed that one. The focus comes back to a line then, and
+    // nobody may be asked to which: a list of React Aria takes the focus that comes back for
+    // the line that had it last, and hands it to the next one by itself if that line has left
+    // the list meanwhile. So it is noted here that it left, and `onFocus` looks at that.
+    const isMeant = line !== null && !line.hasFocus && (isNowhere() || document.activeElement?.closest(HANGS) != null)
+    if (line && list) {
+      at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list) }
+    }
+    if (line && !list && !isOwn(line.key)) {
+      if (line.hasFocus) restKeys()
+      else if (isMeant) line.hasLeft = true
+    }
     if (wanted.current) {
       give(wanted.current)
       return
@@ -305,7 +369,6 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       to.focus()
       to.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
-    const isNowhere = () => document.activeElement === null || document.activeElement === document.body
     const onFocusOut = ({ target, relatedTarget }: FocusEvent) => {
       if (relatedTarget instanceof Node) {
         if (!box.contains(relatedTarget)) at = null

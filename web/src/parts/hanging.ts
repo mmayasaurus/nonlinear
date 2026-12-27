@@ -47,9 +47,19 @@ function keepBack(event: KeyboardEvent) {
   // These are no part of a word, and are meant for what is on the screen now. And a key that
   // an input method takes has to get there.
   if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey || isComposing(event)) return
+  // Whoever went to a field meanwhile writes there, and changes nothing else.
+  if (isWrittenIn(event.target, event.key)) return
   event.preventDefault()
   event.stopPropagation()
   restKeys()
+}
+
+/** Whether this key only writes into what has the focus: a field or a text. A box to tick is
+    none. Enter is a new line in a text of several lines. In a field of one line it does
+    something: it chooses a line of a menu, or leads to what was found. */
+function isWrittenIn(target: EventTarget | null, key: string): boolean {
+  if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
+  return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or

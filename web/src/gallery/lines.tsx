@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button } from '../parts/button.tsx'
+import { useChosen } from '../parts/chosen.ts'
 import { Field } from '../parts/field.tsx'
 import { useLines } from '../parts/lines.ts'
 import { Menu, MenuItem } from '../parts/menu.tsx'
 import { Popup } from '../parts/popup.tsx'
+import { Tick } from '../parts/tick.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import './gallery.css'
@@ -21,7 +23,9 @@ const columns = [{ id: 'open', name: 'Open lines' }, { id: 'done', name: 'Done l
 /** Two lists that draw only what is in sight, as every list and board of ours does:
     `gallery.html?only=lines`. The element of a line that goes is used again there for another
     line. Agents move the lines: the tests say which, with the event `gallery-line`. S opens a
-    menu on a line, N a note, and D takes the line away. */
+    menu on a line, N a note, and D takes the line away. X chooses a line, and while some are
+    chosen, S and D are for those. The text above them is for writing while the keys of the
+    lines rest, and the box to tick for what isn't writing. */
 export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
@@ -33,7 +37,9 @@ export function Lines() {
     () => columns.map(({ id }) => ({ id, keys: lines.filter(({ where }) => where === id).map((one) => one.id) })),
     [lines],
   )
-  const { line, returnTo } = useLines({ around, shown, isOwn: (id) => own.current.has(id) })
+  const isOwn = (id: string) => own.current.has(id)
+  const { line, returnTo } = useLines({ around, shown, isOwn })
+  const { chosen, choose } = useChosen({ shown, isOwn })
 
   useEffect(() => {
     const onLine = (event: Event) => {
@@ -62,6 +68,9 @@ export function Lines() {
     <main className="gallery" tabIndex={-1}>
       <h1>Gallery: lines that agents move</h1>
       <Button>Somewhere else</Button>
+      <Field label="Description" lines={2} width={320} />
+      <Tick label="Marked" />
+      <p role="status">{chosen.size} chosen</p>
       <div
         className="gallery-lines"
         ref={around}
@@ -69,14 +78,20 @@ export function Lines() {
           const { key, target, currentTarget } = event
           if (!(target instanceof HTMLElement) || !currentTarget.contains(target)) return
           const id = target.dataset['key']
-          if (id === undefined || !'snd'.includes(key)) return
+          if (id === undefined || !'sndx'.includes(key)) return
           event.preventDefault()
-          if (key === 'd') {
-            own.current.add(id)
-            setLines((now) => now.filter((line) => line.id !== id))
+          if (key === 'x') {
+            choose(new Set(chosen.has(id) ? [...chosen].filter((one) => one !== id) : [...chosen, id]))
             return
           }
-          setOpen({ what: key === 's' ? 'menu' : 'note', id })
+          // While some are chosen, a key is for those.
+          const meant = chosen.size > 0 ? [...chosen] : [id]
+          if (key === 'd') {
+            for (const one of meant) own.current.add(one)
+            setLines((now) => now.filter((line) => !meant.includes(line.id)))
+            return
+          }
+          setOpen({ what: key === 's' ? 'menu' : 'note', id: chosen.size > 0 ? `${String(chosen.size)} chosen` : id })
         }}
       >
         {columns.map(({ id, name }) => (

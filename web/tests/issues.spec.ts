@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
@@ -45,6 +46,7 @@ const sent = (page: Page) =>
       edits.flatMap(({ what, changes }) => changes.map(({ field, to }) => `${'issue' in what ? what.issue : '?'} ${field} ${JSON.stringify(to)}`)),
     ),
   )
+const searchFor = (page: Page) => page.getByRole('searchbox', { name: 'Search in this view' })
 const column = (page: Page, name: string) => page.locator('section', { has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) })
 const bar = (page: Page) => page.getByRole('toolbar')
 /** Until the keys are heard again after something went by itself. */
@@ -334,6 +336,376 @@ test('what somebody puts in the trash lets them go on at once', async ({ page })
   await isFocused(page, 'TST-23')
   await page.keyboard.press('s')
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+})
+
+/** Nothing has the focus: it is on its way to a card that isn't drawn yet. */
+const isNowhere = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+
+test('a key that is lost while the focus follows a card to another column takes the rest of the word with it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isNowhere(page)
+  // The first letter of "s", "canceled", Enter. Nothing hears it.
+  await page.keyboard.press('s')
+  await isFocused(page, 'TST-17')
+  // Alone, "a" would open the owners, and Enter there would give the issue to somebody.
+  const before = await sent(page)
+  await page.keyboard.type('canceled')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await sent(page)).toEqual(before)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  await pause(page)
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
+test('an arrow key that is lost on the way counts too: Enter after it would open another issue', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isNowhere(page)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+})
+
+test('without a key on the way, the card that an agent moved takes the next key at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
+// Somebody closes the menu of a card, and an agent finishes that card in the same moment.
+// The focus is still on its way back then, and it comes to the next card.
+for (const how of ['Esc', 'a choice']) {
+  for (const wait of [0, 5, 10, 30]) {
+    test(`a menu closed with ${how}, and ${String(wait)} ms later an agent finishes its card: the next card isn’t changed`, async ({ page }) => {
+      await still(page, { layout: 'board' })
+      await row(page, 'TST-17').focus()
+      await page.keyboard.press('p')
+      await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+      if (how === 'Esc') await page.keyboard.press('Escape')
+      else await page.getByRole('menuitemradio', { name: 'Low' }).click()
+      if (wait > 0) await page.clock.runFor(wait)
+      await others(page, 'TST-17', 'status', 7)
+      await isFocused(page, 'TST-23')
+      await typesOn(page)
+      await pause(page)
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+    })
+  }
+}
+
+for (const how of ['Esc', 'a choice']) {
+  test(`a menu closed with ${how} just as an agent moves its card to another column: the card has the focus there, and the next key is for it`, async ({ page }) => {
+    for (const wait of [0, 5, 10]) {
+      await still(page, { layout: 'board' })
+      await row(page, 'TST-17').focus()
+      await page.keyboard.press('p')
+      await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+      if (how === 'Esc') await page.keyboard.press('Escape')
+      else await page.getByRole('menuitemradio', { name: 'Low' }).click()
+      if (wait > 0) await page.clock.runFor(wait)
+      await others(page, 'TST-17', 'status', 5)
+      await until(page, () => expect(column(page, 'In review').locator('[data-issue="TST-17"]')).toBeFocused({ timeout: 100 }))
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+    }
+  })
+}
+
+test('whoever goes somewhere else by the keyboard after an agent moved their card isn’t taken back to it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  // A menu that has nothing to do with the card is open while an agent moves the card.
+  await page.getByRole('button', { name: 'Filter', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await isThere(page, page.getByRole('menu'))
+  await until(page, async () => {
+    expect(await page.evaluate(() => document.activeElement?.closest('.pop') !== null)).toBe(true)
+  })
+  await others(page, 'TST-17', 'status', 5)
+  await isThere(page, column(page, 'In review').locator('[data-issue="TST-17"]'))
+  await page.keyboard.press('Escape')
+  await until(page, () => expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused({ timeout: 100 }))
+  // The folded column opens, and its first card has the focus. The next key is for that one.
+  await enter(page, 'Done 8 issues')
+  await isFocused(page, 'TST-40')
+  await page.clock.runFor(300)
+  expect(await focused(page)).toBe('TST-40')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-40' }))
+})
+
+test('a key in the moment after a menu was closed by hand, before the focus is back, takes the rest of the word with it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.keyboard.press('Escape')
+  await isNowhere(page)
+  // Nothing hears this one. Without its "s", "a" would open the owners of the card.
+  await page.keyboard.press('s')
+  await isFocused(page, 'TST-17')
+  const before = await sent(page)
+  await page.keyboard.type('canceled')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await sent(page)).toEqual(before)
+})
+
+test('Tab from nowhere is no lost key: what is pressed after it works at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await isNowhere(page)
+  for (let i = 0; i < 12 && !(await page.getByRole('button', { name: 'Search in this view' }).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Search in this view' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+})
+
+test('whoever presses another card after an agent moved theirs isn’t taken back to it', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  // A menu that has nothing to do with the card is open while an agent moves the card.
+  await press(page, 'Filter')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.pop') !== null)).toBe(true)
+  await others(page, 'TST-17', 'status', 5)
+  await expect(column(page, 'In review').locator('[data-issue="TST-17"]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused()
+  await row(page, 'TST-23').click({ modifiers: ['Meta'] })
+  await expect(row(page, 'TST-23')).toBeFocused()
+  // And it stays there, some pictures later too.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame)
+  })
+  expect(await focused(page)).toBe('TST-23')
+})
+
+// While something is chosen, S, P, L and A are for that, and the bar says so. When the last
+// chosen one goes by itself, they would be for the issue with the focus: another one.
+for (const layout of ['board', 'list']) {
+  for (const wait of [5, 100, 350]) {
+    test(`the only chosen issue goes, on a ${layout}: a key ${String(wait)} ms later isn’t for the one with the focus`, async ({ page }) => {
+      await still(page, { layout })
+      if (layout === 'list') await give(page, { finished: 'none' })
+      await row(page, 'TST-17').focus()
+      await page.keyboard.press('x')
+      await page.keyboard.press('ArrowDown')
+      await isFocused(page, 'TST-23')
+      await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+      await others(page, 'TST-17', 'status', 7)
+      await expect(bar(page)).toHaveCount(0)
+      await page.clock.runFor(wait)
+      await typesOn(page)
+      // After a pause it is for the one that has the focus, as the screen shows it.
+      await pause(page)
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+    })
+  }
+}
+
+test('the only chosen issue goes while it has the focus itself, and the next one isn’t changed', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+})
+
+for (const wait of [5, 100, 350]) {
+  test(`the only chosen issue goes while the focus is in the bar: Enter ${String(wait)} ms later opens nothing`, async ({ page }) => {
+    await still(page, { layout: 'board' })
+    await row(page, 'TST-17').focus()
+    await page.keyboard.press('x')
+    await page.keyboard.press('ArrowDown')
+    await isFocused(page, 'TST-23')
+    await page.getByRole('button', { name: 'Trash', exact: true }).focus()
+    await others(page, 'TST-17', 'status', 7)
+    await expect(bar(page)).toHaveCount(0)
+    await page.clock.runFor(wait)
+    // Enter was for "Trash". The focus is on a card by now, and there it would open that one.
+    await page.keyboard.press('Enter')
+    await typesOn(page)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await page.evaluate(() => window.gallery.trashed)).toEqual([])
+  })
+}
+
+test('the only chosen issue goes while the question about the trash is open: it closes, and nothing is put there', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await press(page, 'Trash')
+  await isThere(page, page.getByRole('button', { name: 'Put in the trash' }))
+  await others(page, 'TST-17', 'status', 7)
+  await until(page, () => expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  await typesOn(page)
+  expect(await page.evaluate(() => window.gallery.trashed)).toEqual([])
+})
+
+test('the last chosen issue goes by a filter that came from outside, or by a window that got narrow: the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-23')
+  // Another window keeps another filter for this place: TST-17 has priority 2, TST-23 has 3.
+  await give(page, { filter: [{ by: 'priority', is: true, any: [3] }] })
+  await expect(row(page, 'TST-17')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  await typesOn(page)
+
+  // In a narrow window the column Needs a check is folded.
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-6').click({ modifiers: ['Meta'] })
+  await row(page, 'TST-17').focus()
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await page.setViewportSize({ width: 900, height: 1000 })
+  await until(page, () => expect(row(page, 'TST-6')).toHaveCount(0, { timeout: 100 }))
+  await expect(bar(page)).toHaveCount(0)
+  await isFocused(page, 'TST-17')
+  await typesOn(page)
+})
+
+test('the issue with the focus goes by a filter that came from outside, or by a window that got narrow: the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await give(page, { filter: [{ by: 'priority', is: true, any: [3] }] })
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-6').focus()
+  await page.setViewportSize({ width: 900, height: 1000 })
+  await until(page, async () => {
+    expect(await focused(page)).toMatch(/^TST-(?!6$)/)
+  })
+  await expect(row(page, 'TST-6')).toHaveCount(0)
+  await typesOn(page)
+})
+
+test('a team hides a status: the issue with the focus there, or the last chosen one, goes, and the keys rest', async ({ page }) => {
+  const hide = () =>
+    page.evaluate((teams) => {
+      window.gallery.give({ known: { teams } })
+    }, usuallyKnown.teams.map((team) => ({ ...team, statuses: team.statuses.map((status) => (status.kind === 'todo' ? { ...status, hidden: true } : status)) })))
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await hide()
+  await expect(row(page, 'TST-17')).toHaveCount(0)
+  await until(page, async () => {
+    expect(await focused(page)).not.toBeNull()
+  })
+  await typesOn(page)
+
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').click({ modifiers: ['Meta'] })
+  await row(page, 'TST-14').focus()
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await hide()
+  await expect(bar(page)).toHaveCount(0)
+  await isFocused(page, 'TST-14')
+  await typesOn(page)
+})
+
+test('an agent who changes the card with the focus without moving it doesn’t hold up the next key', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'priority', 1)
+  await until(page, () => expect(row(page, 'TST-17')).toHaveAccessibleName(/Urgent priority/, { timeout: 100 }))
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
+test('the only chosen issue goes while the question about its claim is open: it closes, and Enter moves nothing', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'To do', exact: true }))
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await isThere(page, page.getByRole('button', { name: 'Move it, end the claim' }))
+  await others(page, 'TST-14', 'status', 7)
+  await until(page, () => expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  await typesOn(page)
+})
+
+test('a trash of the chosen issue that never came true: when an agent takes it away later, the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await press(page, 'Trash')
+  await isThere(page, page.getByRole('button', { name: 'Put in the trash' }))
+  await page.getByRole('button', { name: 'Put in the trash' }).click()
+  expect(await page.evaluate(() => window.gallery.trashed)).toEqual([['TST-17']])
+  await row(page, 'TST-23').focus()
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await page.clock.runFor(2_000)
+  await page.evaluate(() => {
+    window.gallery.give({ rows: window.gallery.rows.filter(({ id }) => id !== 'TST-17') })
+  })
+  await expect(bar(page)).toHaveCount(0)
+  await typesOn(page)
+})
+
+test('if only one of several chosen issues goes, a key is still for the others, at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  for (const id of ['TST-17', 'TST-23']) await row(page, id).click({ modifiers: ['Meta'] })
+  await row(page, 'TST-19').focus()
+  await others(page, 'TST-17', 'status', 7)
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await page.keyboard.press('p')
+  // The menu of the bar, for the one that is left.
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Urgent' }))
+  await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
+  expect(await sent(page)).toEqual([['TST-23 priority 1']])
+})
+
+test('whoever finishes all that is chosen goes on at once, with the issue that has the focus then', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Done' }))
+  await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  await isFocused(page, 'TST-23')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+})
+
+test('whoever lets go of the last chosen issue by searching can go on typing, and to the first hit', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Meta+f')
+  await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+  // TST-17 has no "pull" in it.
+  await page.keyboard.type('pull request')
+  await expect(searchFor(page)).toHaveValue('pull request')
+  await expect(bar(page)).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-23')
 })
 
 test('a chosen card that an agent finishes goes into the folded column, and isn’t chosen there', async ({ page }) => {
@@ -659,6 +1031,36 @@ test('if nobody has it any more, the question goes, says so, and the keys rest',
   expect(await sent(page)).toEqual([])
 })
 
+test('the question about several lets go of an issue that goes out of sight, asks anew, and doesn’t send it', async ({ page }) => {
+  for (const how of ['an agent finishes it', 'it doesn’t fit the filter any more']) {
+    await open(page, { layout: 'board' })
+    if (how !== 'an agent finishes it') await give(page, { filter: [{ by: 'due', is: false, any: ['overdue'] }] })
+    await moveAll(page, 'To do', 'TST-14', 'TST-15', 'TST-9')
+    await expect(question(page, /^agent-a and agent-b have 2 of these 3/), how).toBeVisible()
+    if (how === 'an agent finishes it') await others(page, 'TST-9', 'status', 7)
+    else await others(page, 'TST-9', 'due_on', '2020-01-02')
+    await expect(row(page, 'TST-9'), how).toHaveCount(0)
+    await expect(bar(page), how).toHaveAccessibleName('2 issues selected')
+    // It speaks of what the bar speaks of, and that is all it sends.
+    const ask = question(page, /^agent-a and agent-b have both of these/)
+    await expect(ask, how).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await ask.getByRole('button', { name: 'Move all 2, end the claims' }).click()
+    await expect.poll(() => sent(page), how).toEqual([['TST-14 status 3', 'TST-15 status 3']])
+  }
+})
+
+test('if the only issue that somebody has goes out of sight, the question goes, and nothing is sent', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await moveAll(page, 'To do', 'TST-14', 'TST-9', 'TST-6')
+  await expect(question(page, /^agent-a has one of these 3/)).toBeVisible()
+  await others(page, 'TST-14', 'status', 7)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+  await expect(page.locator('.toasts')).toContainText('so nothing was changed')
+  expect(await sent(page)).toEqual([])
+})
+
 test('if nobody has any of several any more, that is said too', async ({ page }) => {
   await open(page)
   await moveAll(page, 'To do', 'TST-15', 'TST-21', 'TST-6')
@@ -842,7 +1244,6 @@ test('while the server is away everything can be read, and nothing changed', asy
   await expect(page.locator('.toasts')).not.toContainText('changed')
 })
 
-const searchFor = (page: Page) => page.getByRole('searchbox', { name: 'Search in this view' })
 /** What the page says of a search or of what is hidden. */
 const says = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text })
 
@@ -901,6 +1302,61 @@ test('⌘F opens the search, and the arrow down leads to the first hit', async (
   await page.keyboard.press('Meta+f')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Search in this view' })).toBeFocused()
+})
+
+for (const how of ['⌘F', 'a press']) {
+  test(`whoever goes to the search by ${how} while the keys rest loses no letter there`, async ({ page }) => {
+    await still(page, { layout: 'board' })
+    await row(page, 'TST-17').focus()
+    await others(page, 'TST-17', 'status', 7)
+    await isFocused(page, 'TST-23')
+    if (how === '⌘F') await page.keyboard.press('Meta+f')
+    else await page.getByRole('button', { name: 'Search in this view' }).click()
+    await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+    await page.keyboard.type('claim the same issue')
+    await expect(searchFor(page)).toHaveValue('claim the same issue')
+    // Enter there would lead to a card. That is no letter, so it waits for the pause.
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(100)
+    await expect(searchFor(page)).toBeFocused()
+    await pause(page)
+    await page.keyboard.press('Enter')
+    await isFocused(page, 'TST-14')
+  })
+}
+
+test('a hit in a folded column: the page says where it is, and Enter opens that column and goes to it', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('tst-40')
+  // Without this it says "1 of 22", and shows only empty columns.
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it. It is in Done.')
+  await expect(page.locator('[data-issue]')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(column(page, 'Done').locator('[data-issue="TST-40"]')).toBeFocused()
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
+
+  // The arrow down does the same. With hits in sight as well, it leads to the first of those.
+  await open(page, { layout: 'board' })
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('claim')
+  const inSight = await page.locator('[data-issue]').count()
+  expect(inSight).toBeGreaterThan(0)
+  await expect(says(page, 'of 22 issues')).toHaveText(`5 of 22 issues have “claim” in them. ${String(5 - inSight)} of them are in Done.`)
+  // The board begins with To do, and TST-17 is the hit there.
+  await page.keyboard.press('ArrowDown')
+  await expect(row(page, 'TST-17')).toBeFocused()
+  await expect(page.locator('.issue-strip', { hasText: 'Done' })).toHaveAttribute('aria-expanded', 'false')
+  await searchFor(page).fill('tst-41')
+  await expect(says(page, 'of 22 issues')).toContainText('It is in Done.')
+  await page.keyboard.press('ArrowDown')
+  await expect(column(page, 'Done').locator('[data-issue="TST-41"]')).toBeFocused()
+
+  // A list has no folded columns.
+  await open(page)
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('tst-40')
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
 })
 
 test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {
