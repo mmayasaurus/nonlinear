@@ -114,7 +114,7 @@ It ends everything that Nonlinear started. Sessions that you opened yourself in 
 
 ### A model of this Mac
 
-It can't be an orchestrator. It can be a worker only with the agent that looks after it (12b), and that one has to be in the yes too, on an account, and not be the orchestrator. If that one rests, retires or is signed out, the model of this Mac stops after its turn. It never merges and never checks. Its pieces are always checked by the one who looks after it, and it takes one of the four places like everybody.
+It can't be an orchestrator. It can be a worker only with the agent that looks after it (12b), and that one has to be in the yes too, on an account, and not be the orchestrator. If that one rests, retires or is signed out, the model of this Mac stops after its turn. It never merges and never checks. Its pieces are always checked by the one who looks after it, and it takes one of the four places like everybody. Which program runs the model (Splash, llama.cpp, Ollama, LM Studio or another) makes no difference here. A worker on an account may ask such a model for help (12b, Task 15b), if you turned that on for it. That is no worker, takes none of the four places, and its answer is never a proof or a second opinion.
 
 ### How others do it, and what we take from it
 
@@ -660,9 +660,9 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Files:** Modify: `goals/{plan,covered,next}.rs`, `limits.rs`. Test: `crates/core/tests/looked_after.rs` (12b's, grows)
 
-**Waits for:** Task 18, and 12b's Task 16. If 12b found that such models only talk, this task falls away, and plans refuse them.
+**Waits for:** Task 18, and 12b's Task 16. If 12b found that such models don't do well enough in the crew, this task falls away, and plans refuse them. Helpers stay.
 
-- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the model of this Mac ends its turn and waits, and nobody steps in without being asked; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; one at a time, because one model at a time is loaded; it takes one of the four places; before it starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
+- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the model of this Mac ends its turn and waits, and nobody steps in without being asked; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; one at a time, unless 12a's line allows more, and a wait in that line is no hanging and no failed try; a helper that a worker asks takes no place and starts nobody; it takes one of the four places; before it starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: a model of this Mac works in a goal only with somebody who looks after it"`
 
 ### Task 22: Web: the Plan page with goals
