@@ -1130,7 +1130,13 @@ fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
             one.to
         );
     }
-    let after: Vec<_> = events.range((Excluded(at), Unbounded)).collect();
+    // That somebody has read an answer is only noted once their `non` has ended. So on a slow Mac
+    // it can come after the window was asked for the last time.
+    let read = look.texts("SELECT CAST(id AS TEXT) FROM events WHERE kind LIKE '%.told'");
+    let after: Vec<_> = events
+        .range((Excluded(at), Unbounded))
+        .filter(|(id, _)| !read.contains(&id.to_string()))
+        .collect();
     assert!(after.is_empty(), "nobody was told of {after:?}");
     let lives: BTreeSet<_> = heard.iter().map(|one| &one.life).collect();
     println!(
