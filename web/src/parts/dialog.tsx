@@ -107,7 +107,7 @@ export function Dialog({
               <AnyWords>{children}</AnyWords>
             </Scroller>
           ) : (
-            <div className="dialog-bare"><AnyWords>{children}</AnyWords></div>
+            <div className="dialog-bare"><AnyWords inRow>{children}</AnyWords></div>
           )}
           {actions && (
             <footer className="dialog-foot">

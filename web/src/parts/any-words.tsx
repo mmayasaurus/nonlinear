@@ -3,7 +3,7 @@ import { Words } from './long-words.tsx'
 
 interface AnyWordsProps {
   children: ReactNode
-  /** The part lays out its pieces in a row. Then a text stays one of them. */
+  /** The part is a flex box or a grid. Then a text is one piece of it, in every browser. */
   inRow?: boolean
 }
 

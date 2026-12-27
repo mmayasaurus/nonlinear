@@ -139,6 +139,11 @@ export const places: Record<string, Words> = {
   'Dialog, below the title': (text) => dialog({ sub: text }),
   'Dialog, note': (text) => dialog({ note: text }),
   'Dialog, inside': (text) => dialog({ children: text }),
+  'Dialog without a title, inside': (text) => (
+    <Dialog label="A dialog" close={null} isOpen onClose={nothing}>
+      {text}
+    </Dialog>
+  ),
   'Empty, title': (text) => <Empty icon="pr" title={text} />,
   'Empty, words': (text) => <Empty icon="pr" title="Nothing">{text}</Empty>,
   'Empty, note': (text) => <Empty icon="pr" title="Nothing" note={text} />,

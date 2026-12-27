@@ -45,6 +45,10 @@ const show = (page: Page, place: string, texts: string[]) =>
         took,
         isOver: over(),
         isThere: texts.every((text) => shown.join('').includes(text)),
+        // WebKit keeps the pieces of a word together there too, but Firefox takes them apart.
+        apart: [...document.querySelectorAll('wbr')].filter((one) =>
+          /flex|grid/.test(getComputedStyle(one.parentElement ?? one).display),
+        ).length,
         tooLong: shown.flatMap((piece) => piece.split(/\s+/)).filter((word) => word.length > longest).length,
       }
     },
@@ -59,12 +63,12 @@ test('every place in every part puts a text that somebody wrote into `Words`', a
   const slowest: [number, string][] = []
   for (const place of places) {
     for (const [i, kind] of HARDEST.entries()) {
-      const { isOver, isThere, tooLong } = await show(page, place, [hard(kind, i)])
-      expect.soft({ isThere, tooLong }, `${place}: ${kind}`).toEqual({ isThere: true, tooLong: 0 })
+      const { isOver, isThere, tooLong, apart } = await show(page, place, [hard(kind, i)])
+      expect.soft({ isThere, tooLong, apart }, `${place}: ${kind}`).toEqual({ isThere: true, tooLong: 0, apart: 0 })
       // As many as a list has, but only one can be open.
       const { took } = isOver ? { took: 0 } : await show(page, place, Array.from({ length: 20 }, (_, n) => hard(kind, n)))
       slowest.push([took, `${place}: ${kind}`])
-      if (tooLong > 0) break
+      if (tooLong + apart > 0) break
     }
   }
   slowest.sort(([one], [other]) => other - one)
