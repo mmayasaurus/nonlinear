@@ -41,7 +41,7 @@ pub struct ChangedSince {
     pub by: Option<String>,
     pub at: Option<Ms>,
     /// What else would go with it, as a whole sentence, such as who would lose the issue that
-    /// they work on, or that some issues would lose a label.
+    /// they work on or own, or that some issues would lose a label.
     pub also: Option<String>,
 }
 

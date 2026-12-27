@@ -17,6 +17,7 @@ use nonlinear_core::{
     ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, Tx,
     What,
 };
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 /// One thing of each kind, all of them on or in each other as far as that goes.
@@ -789,52 +790,135 @@ fn nobody_who_is_retired_gets_an_open_issue_back() {
     assert_eq!(row(&b, &id).owners, ["agent-a"]);
 }
 
-/// The return is taken back, and somebody gave them something to do in between.
+/// The return is taken back, and somebody gave them something to do in between. The owner has
+/// to know it before. Whoever takes that back again has it as it was.
 #[test]
-fn whoever_is_retired_again_owns_nothing_open_and_it_is_said_what_goes() {
+fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let ids = ["One", "Two", "Three", "Four"].map(|title| b.issue(title));
-    let gets = |id: &str| {
-        set(&b, id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+    b.agent("agent-b", "two");
+    let ids = ["One", "Two", "Three", "Four", "Five"].map(|title| b.issue(title));
+    let gives = |id: &str, to: &str| {
+        set(&b, id, Field::Owners, json!(null), add(json!([to]))).unwrap();
+        b.clock.advance(1);
     };
-    let retired_again = || {
-        trash(&b, TrashKind::Crew, a.id);
-        put_back(&b, TrashKind::Crew, a.id);
-        newest_event(&b)
+    let owners = || {
+        let all = ids.each_ref().map(|id| {
+            let sql = "SELECT coalesce(group_concat(coalesce(name, 'owner'), ', '
+                           ORDER BY crew_id IS NOT NULL, name), '')
+                       FROM issue_owners LEFT JOIN crew ON crew.id = crew_id WHERE issue_id = ?1";
+            let id = row_number(&b, id);
+            let read = |c: &Connection| Ok(c.query_row(sql, [id], |r| r.get::<_, String>(0))?);
+            b.store.read(read).unwrap()
+        });
+        all.join(" | ")
     };
-    let back = retired_again();
+    // This one belongs to them since before. It is finished, so it stays with them.
+    gives(&ids[4], "agent-a");
+    dragged(&b, &ids[4], "done");
+    trash(&b, TrashKind::Crew, a.id);
+    put_back(&b, TrashKind::Crew, a.id);
+    let back = newest_event(&b);
     let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
     assert_eq!(undone.message, "\"agent-a\" is retired again.");
-    put_back(&b, TrashKind::Crew, a.id);
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(owners(), " |  |  |  | agent-a");
 
-    let back = retired_again();
-    gets(&ids[0]);
-    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
-    assert_eq!(
-        undone.message,
-        format!(
-            "\"agent-a\" is retired again. It doesn't own {} any more.",
-            ids[0]
-        )
-    );
-    assert_eq!(row(&b, &ids[0]).owners, [""; 0]);
+    trash(&b, TrashKind::Crew, a.id);
     put_back(&b, TrashKind::Crew, a.id);
-
-    // One that is finished stays, and nobody sees one in the trash.
-    let back = retired_again();
-    ids.iter().for_each(|id| gets(id));
-    dragged(&b, &ids[2], "done");
+    let back = newest_event(&b);
+    gives(&ids[1], "owner");
+    ids[..4].iter().for_each(|id| gives(id, "agent-a"));
+    // Nobody gave them this one. It was opened again.
+    dragged(&b, &ids[4], "todo");
+    // One in the trash belongs to them too.
     trash(&b, TrashKind::Issue, &ids[3]);
-    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    let before = "agent-a | owner, agent-a | agent-a | agent-a | agent-a";
+    assert_eq!(owners(), before);
+
+    let (over, words) = asked(&b, back);
+    let of = |at: usize, by: Option<&str>, back: Option<&str>| ChangedSince {
+        what: ids[at].clone(),
+        field: Some(Field::Owners),
+        called: "list of owners".into(),
+        now: Some(back.map_or("agent-a".into(), |back| format!("{back}, agent-a"))),
+        back: back.map(Into::into),
+        by: by.map(Into::into),
+        at: by.map(|_| 1_700_000_000_002 + i64::try_from(at).unwrap()),
+        also: Some(format!(
+            "agent-a owns {} by now, and that would end.",
+            ids[at]
+        )),
+    };
+    let owner = Some("owner");
+    let all = [
+        of(0, owner, None),
+        of(1, owner, owner),
+        of(2, owner, None),
+        of(3, owner, None),
+        of(4, None, None),
+    ];
+    assert_eq!(over, all);
+    assert!(words.starts_with("4 things have changed since then, so nothing was saved."));
+    assert!(
+        words.contains("agent-a owns TST-5 by now, and that would end."),
+        "{words}"
+    );
+
+    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
     assert_eq!(
         undone.message,
-        format!(
-            "\"agent-a\" is retired again. It doesn't own these any more: {}, {}.",
-            ids[0], ids[1]
-        )
+        "\"agent-a\" is retired again. It doesn't own these any more: TST-1, TST-2, TST-3, TST-4, \
+         TST-5."
     );
-    assert_eq!(row(&b, &ids[2]).owners, ["agent-a"]);
+    assert_eq!(undone.over, all);
+    assert_eq!(owners(), " | owner |  |  | ");
+
+    // They have it back with that, but not what belongs to somebody else by now.
+    gives(&ids[2], "agent-b");
+    let again = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(
+        again.message,
+        "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
+         went. Only this is its own again: TST-1, TST-2, TST-4, TST-5. By now somebody else owns \
+         TST-3."
+    );
+    assert_eq!(
+        owners(),
+        "agent-a | owner, agent-a | agent-b | agent-a | agent-a"
+    );
+    // What came with this goes with it, and nobody has to be asked.
+    let undone = b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    assert_eq!(
+        undone.message,
+        "\"agent-a\" is retired again. It doesn't own these any more: TST-1, TST-2, TST-4, TST-5."
+    );
+    let again = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(
+        owners(),
+        "agent-a | owner, agent-a | agent-b | agent-a | agent-a"
+    );
+    // All of it is told, so that it is there in another window too.
+    let (_, events) = left(&b, || {
+        b.store.undo(&owner_ctx(), again.events[0], false).unwrap()
+    });
+    let each = "issue.owners";
+    assert_eq!(kinds(&events), [each, each, each, each, "crew.retire"]);
+}
+
+/// Whoever is retired by hand has seen what they own. That stays where it went.
+#[test]
+fn whoever_was_retired_by_hand_gets_no_issue_back() {
+    let b = Bench::quick();
+    let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
+    set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+    trash(&b, TrashKind::Crew, a.id);
+    let undone = b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+    assert_eq!(
+        undone.message,
+        "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it went."
+    );
+    assert_eq!(row(&b, &id).owners, [""; 0]);
 }
 
 // ---- What is said of what is in the trash ----

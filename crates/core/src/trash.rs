@@ -22,7 +22,8 @@ use crate::things::begin;
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
 use crate::{
-    Actor, CoreError, Ctx, HeldIssue, Ms, Store, TrashId, TrashKind, Tx, brain, given_back, retired,
+    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, TrashId, TrashKind, Tx, brain,
+    given_back, retired,
 };
 
 impl Store {
@@ -587,28 +588,34 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
     Binned::numbered(conn, kind, id.unwrap_or_default())
 }
 
-/// Puts back what an event has put into the trash, or into the trash what it has put back,
-/// with the same refusals. Gives back a sentence that says so.
-pub(crate) fn turn_around(tx: &Tx, event: &Event, back: bool) -> Result<String, CoreError> {
+/// Puts back what an event of this step has put into the trash, or into the trash what it has
+/// put back, with the same refusals. Gives back a sentence that says so, and what came about
+/// since then that would go too. Whoever takes it back hasn't seen that.
+pub(crate) fn turn_around(
+    tx: &Tx,
+    event: &Event,
+    step: &[i64],
+    back: bool,
+) -> Result<(String, Vec<ChangedSince>), CoreError> {
     let one = thing_of(tx.conn, event)?;
     let name = begin(&one.name);
     let is_crew = one.kind == TrashKind::Crew;
     if back {
-        take_out(tx, &one.inside()?)?;
-        return Ok(match is_crew {
-            true => format!(
-                "{name} is back in the crew. Its key is a new one, and what it had stays where \
-                 it went."
-            ),
-            false => format!("{name} is back."),
-        });
+        let one = one.inside()?;
+        if is_crew {
+            return Ok((
+                retired::bring_back_again(tx, &name, one.id, step)?,
+                Vec::new(),
+            ));
+        }
+        take_out(tx, &one)?;
+        return Ok((format!("{name} is back."), Vec::new()));
     }
     let one = one.outside(tx.conn)?;
+    if is_crew {
+        return retired::retire_again(tx, &name, one.id, event.id, step);
+    }
     nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
-    let said = match is_crew {
-        true => retired::is_retired_again(tx.conn, &name, one.id)?,
-        false => format!("{name} is in the trash again."),
-    };
     put_in(tx, &one, Some(event))?;
-    Ok(said)
+    Ok((format!("{name} is in the trash again."), Vec::new()))
 }

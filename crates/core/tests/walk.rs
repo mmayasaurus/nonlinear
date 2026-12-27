@@ -555,10 +555,21 @@ fn takes_one(values: &Values, label: &str) -> bool {
     values.keys().any(takes_one)
 }
 
+/// What an issue is called, by the number of its row.
+fn id_of(values: &Values, issue: &Value) -> String {
+    let of = |table: &str, id: &Value, column: &str| {
+        let key = [table.into(), id.to_string(), column.into()];
+        values.get(&key).cloned().unwrap_or_default()
+    };
+    let prefix = of("teams", &of("issues", issue, "team_id"), "prefix");
+    let prefix = prefix.as_str().unwrap_or_default();
+    format!("{prefix}-{}", of("issues", issue, "number"))
+}
+
 /// What a call that was taken back left otherwise than it should have. `was` is from before
 /// it, `mine` from after it, `theirs` from after what others did then, and `now` from the end.
-/// `asked` is what the owner was asked about, and `said` what the answer says.
-fn lost(all: [&Values; 4], asked: &[ChangedSince], said: &str, retired: bool) -> Vec<String> {
+/// `asked` is what the owner was asked about.
+fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String> {
     let lies_in_the_trash = |table: &str, id: &str| {
         let of = [table, id, "trashed_at"].map(Into::into);
         all[2].get(&of) == Some(&json!(true))
@@ -580,12 +591,14 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], said: &str, retired: bool) ->
             [_, _, "board_order"] | ["search", ..] => true,
             // What somebody had who was retired doesn't come back.
             ["issues" | "issue_owners", ..] if retired => true,
-            // And whoever is retired has nothing that is opened again. Whoever is retired again
-            // by this has nothing open, and it says so.
+            // And whoever is retired has nothing that is opened again. What somebody would own no
+            // more because they are retired again is asked about.
             ["issue_owners", ..] => {
                 let row: Value = serde_json::from_str(&key[1]).unwrap();
-                let goes = said.contains("is retired again. It doesn't own ");
-                goes || lies_in_the_trash("crew", &row["crew_id"].to_string())
+                let issue = id_of(all[2], &row["issue_id"]);
+                let owners = |one: &ChangedSince| one.field == Some(Field::Owners);
+                asked.iter().any(|one| owners(one) && one.what == issue)
+                    || lies_in_the_trash("crew", &row["crew_id"].to_string())
             }
             // The owner saw all of the list, or that things would lose a label.
             ["issue_labels" | "project_labels", ..] => {
@@ -776,7 +789,7 @@ proptest! {
             };
             let now = values(b);
             let all = [&was, &mine, &theirs, &now];
-            let lost = lost(all, &asked, &undone.message, retires(&lines));
+            let lost = lost(all, &asked, retires(&lines));
             prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.

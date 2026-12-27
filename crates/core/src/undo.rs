@@ -21,6 +21,7 @@ use crate::history_fields::field_words;
 use crate::issues::issue_name;
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
+use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
 use crate::trash::turn_around;
@@ -96,6 +97,7 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
     let marks = Marks::of(tx.conn, &step)?;
     let since = RefCell::default();
     let mut said = Told::default();
+    let mut went_too = Vec::new();
     for (id, way) in verdict.ways.iter().rev() {
         let event = Event::read(tx.conn, *id)?;
         let purpose = Purpose::TakeBack {
@@ -113,7 +115,9 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
-                said.also.push(turn_around(tx, &event, back)?);
+                let (so, more) = turn_around(tx, &event, &step, back)?;
+                said.also.push(so);
+                went_too.extend(more);
             }
             // Whoever had it doesn't have it again. For who was retired that is said already.
             Way::None if !verdict.is_of_the_trash() => said.ended(&event),
@@ -125,6 +129,7 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
         }
     }
     let mut over = said.moving_over(tx.conn, at)?;
+    over.extend(went_too);
     for one in since.into_inner() {
         over.push(changed_since(tx.conn, one, at)?);
     }
@@ -295,7 +300,7 @@ pub(crate) fn value_words(
 type WhoAndWhen = (Option<String>, Option<Ms>);
 
 /// Who made something what it was, between these two events.
-fn who_changed(
+pub(crate) fn who_changed(
     conn: &Connection,
     [event, last]: [i64; 2],
     thing: &Thing,
@@ -474,8 +479,10 @@ impl Told {
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
         }
-        // Who had an issue is said already.
-        let written_over = |one: &&ChangedSince| !is_a_claim(one) && !nobody_changed(one);
+        // Who had an issue or owned one is said already.
+        let written_over = |one: &&ChangedSince| {
+            !is_a_claim(one) && !is_about_an_owner(one) && !nobody_changed(one)
+        };
         for one in over.iter().filter(written_over) {
             let was = one.now.as_deref().map(|now| {
                 let end = if now.ends_with(['.', '!', '?', '…']) {
