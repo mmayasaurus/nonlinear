@@ -206,30 +206,28 @@ fn working_is_on_shift_with_an_issue_and_the_app_counts_the_same() {
     is(false, false);
 
     // Its program has ended. The issue waits for the next run, and nobody works on it.
-    let folder = b.dir.path().join(format!("crew-{}", one.id));
     let place = nonlinear_wire::Place {
-        program: "test".into(),
-        folder,
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", one.id)),
         worktree: None,
-        session: None,
+        session: Some("a run".into()),
         program_run: None,
     };
-    let spot = Spot::look_up(&place).unwrap();
     // Each request is a new one.
     let ctx = || nonlinear_core::Ctx {
         session: None,
         ..one.ctx()
     };
-    let run = SignOn {
+    let on = SignOn {
         program: "claude".into(),
         folder: place.folder.clone(),
         worktree: None,
-        external_id: Some("a run".into()),
+        external_id: place.session.clone(),
         hooked: true,
         wrapped: true,
         take_over: false,
     };
-    let session = b.store.sign_on(&ctx(), run).unwrap();
+    let session = b.store.sign_on(&ctx(), on).unwrap();
     is(true, false);
     let run = Agent {
         session,
@@ -237,11 +235,7 @@ fn working_is_on_shift_with_an_issue_and_the_app_counts_the_same() {
     };
     claim(&b, &run, &b.issue("two"));
     is(true, true);
-    let spot = Spot::look_up(&nonlinear_wire::Place {
-        session: Some("a run".into()),
-        ..place
-    })
-    .map_or(spot, |spot| spot);
+    let spot = Spot::look_up(&place).unwrap();
     b.store
         .report(&ctx(), "claude", &spot, Report::Ended)
         .unwrap();
