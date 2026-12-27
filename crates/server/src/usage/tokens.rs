@@ -7,6 +7,7 @@
 //! counted, so it doesn't matter when it is cut off.
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
@@ -215,8 +216,8 @@ impl<'a> Look<'a> {
             self.settles = false;
             self.cant_read(&key, &mut keys);
         }
-        // Nobody waits for these: they are links for good.
-        for key in there.linked {
+        // Nobody waits for these: they stay as they are.
+        for key in there.passed_by {
             self.cant_read(&key, &mut keys);
         }
         for key in there.packed {
@@ -526,8 +527,9 @@ struct There {
     files: Vec<Found>,
     /// Files and folders that couldn't be looked at.
     closed: Vec<String>,
-    /// Links to sessions that are somewhere else.
-    linked: Vec<String>,
+    /// What can have sessions in it and isn't looked at: links to somewhere else, folders that
+    /// are too deep, and names that aren't text. No program makes the last two by itself.
+    passed_by: Vec<String>,
     packed: Vec<Packed>,
 }
 
@@ -547,24 +549,30 @@ impl There {
                 self.closed.push(key(folder));
                 return;
             };
-            let (path, name) = (entry.path(), entry.file_name());
-            let Some(name) = name.to_str() else {
-                continue;
-            };
+            let (path, plain) = (entry.path(), entry.file_name());
+            let (is_text, name) = (plain.to_str().is_some(), plain.to_string_lossy());
+            let name = &*name;
             let Ok(kind) = entry.file_type() else {
                 self.closed.push(key(&path));
                 continue;
             };
             if kind.is_symlink() {
                 if leads_to_sessions(source, deep, name, &path) {
-                    self.linked.push(key(&path));
+                    self.passed_by.push(key(&path));
                 }
             } else if kind.is_dir() {
-                if deep < DEEP && may_have_sessions(source.program, deep, name, &path) {
+                if !may_have_sessions(source.program, deep, name, &path) {
+                    continue;
+                }
+                if deep < DEEP && is_text {
                     self.look_into(source, &path, deep + 1);
+                } else {
+                    self.passed_by.push(key(&path));
                 }
             } else if !kind.is_file() {
                 continue;
+            } else if is_no_text_but_a_session(&plain) {
+                self.passed_by.push(key(&path));
             } else if let Some(unpacked) = name.strip_suffix(".zst") {
                 if is_a_session(unpacked) {
                     self.packed.push(Packed {
@@ -593,6 +601,14 @@ impl There {
 /// Also one that Claude Code has set aside, because another took its place.
 fn is_a_session(name: &str) -> bool {
     name.ends_with(".jsonl") || name.contains(".jsonl.superseded-")
+}
+
+/// The same of a name that isn't text, packed or not. APFS refuses to make one, so no test finds
+/// one in a folder.
+fn is_no_text_but_a_session(name: &OsStr) -> bool {
+    let shown = name.to_string_lossy();
+    let shown = shown.strip_suffix(".zst").unwrap_or(&shown);
+    name.to_str().is_none() && is_a_session(shown)
 }
 
 /// Whether a folder can have session files in it. Below a project, Claude Code also keeps what
@@ -632,3 +648,7 @@ fn hash(of: &str, path: &Path) -> String {
     let hash = hash.finalize();
     nonlinear_wire::hex(&hash[..16])
 }
+
+#[cfg(test)]
+#[path = "tokens_tests.rs"]
+mod tokens_tests;

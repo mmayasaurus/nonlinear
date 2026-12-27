@@ -421,7 +421,10 @@ fn folders_are_looked_into_only_so_deep() {
         &[meta(T2), turn(None), w.count([10, 0, 0], [10, 0, 0])],
     );
     w.look();
-    assert_eq!(w.of(AiProgram::Codex).read, 1);
+    w.look();
+    let codex = &w.tokens().programs[1];
+    // What is deeper is said.
+    assert_eq!((codex.counts.read, codex.not_read), (1, 1));
 }
 
 #[test]
