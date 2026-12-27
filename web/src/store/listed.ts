@@ -1,0 +1,300 @@
+import type { Basics } from '../wire/Basics.ts'
+import type { Call } from '../wire/Call.ts'
+import type { Changes } from '../wire/Changes.ts'
+import type { Edit } from '../wire/Edit.ts'
+import type { HistoryLine } from '../wire/HistoryLine.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
+import type { Op } from '../wire/Op.ts'
+import type { Part } from '../wire/Part.ts'
+import type { Reply } from '../wire/Reply.ts'
+import type { Rows } from '../wire/Rows.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { callName } from './calls.ts'
+import { Lost, Refused, type Carrier } from './carrier.ts'
+
+// For tests only: a carrier that answers by a list, and does what goes wrong on purpose. It
+// is no server. What the real one does is tried with the real one, in web/tests/.
+
+/** A row as a test needs it. */
+export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
+  return {
+    id, team: id.replace(/-\d+$/, ''), title: `The issue ${id}`, status: 1, status_kind: 'todo',
+    priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
+    claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, due_on: null,
+    order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
+    finished_at: null, ...more,
+  }
+}
+
+const statuses = (['todo', 'progress', 'review', 'done'] as const).map((kind, i) => ({
+  id: i + 1, name: `Status ${kind}`, kind, hidden: false,
+}))
+
+/** One team, `TST`, and nothing else. */
+export const fewBasics: Basics = {
+  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }],
+  projects: [], labels: [], crew: [], prefs: {}, copy: 'test', at: 1,
+}
+
+/** A call that waits for the test to answer it. */
+export interface Held {
+  call: Call
+  name: string
+  /** Does it and says so. */
+  answer: (ok?: JsonValue) => void
+  refuse: (status: number, message: string, detail?: JsonValue) => void
+  /** Does it, if `done`, and the answer gets lost. */
+  lose: (how?: { done: boolean }) => void
+}
+
+interface Stream {
+  heard: (said: Reply | null) => void
+  end: (why?: Error) => void
+  at: number
+}
+
+export class Listed implements Carrier {
+  /** Another one at each start of the server. */
+  life = 'one'
+  at = 1
+  rows: Map<string, IssueRow>
+  basics: Basics
+  /** Each call that came, also those that got no answer. */
+  readonly sent: Call[] = []
+  /** Names of calls that wait in `held` until the test answers them, such as `edit`. */
+  readonly byHand = new Set<string>()
+  held: Held[] = []
+  /** What other calls answer, by their names. */
+  answers: Record<string, (op: Op) => JsonValue> = {}
+  isGone = false
+  /** The key is no good any more. */
+  isOver = false
+  /** The issues or parts of each event, by its number. */
+  #events: { issues: string[]; parts: Part[] }[] = [{ issues: [], parts: [] }]
+  #first = new Map<string, JsonValue>()
+  #streams = new Set<Stream>()
+
+  constructor(rows: readonly IssueRow[], basics: Partial<Basics> = {}) {
+    this.rows = new Map(rows.map((one) => [one.id, one]))
+    this.basics = { ...fewBasics, ...basics }
+  }
+
+  // ---- What a test does ----
+
+  /** Somebody else changes a row. `null`: into the trash. */
+  change(id: string, more: Partial<IssueRow> | null) {
+    if (more === null) this.rows.delete(id)
+    else this.rows.set(id, { ...(this.rows.get(id) ?? row(id)), ...more })
+    this.#event({ issues: [id], parts: [] })
+  }
+
+  changePart(part: Part, more: Partial<Basics>) {
+    this.basics = { ...this.basics, ...more }
+    this.#event({ issues: [], parts: [part] })
+  }
+
+  /** The stream breaks, and the server is still there. */
+  cut() {
+    for (const stream of [...this.#streams]) stream.end()
+  }
+
+  goAway() {
+    this.isGone = true
+    this.cut()
+    for (const held of this.held) held.lose()
+  }
+
+  /** With the same data, or with what `other` says. */
+  comeBack(life = this.life, other?: { rows: readonly IssueRow[]; at: number }) {
+    this.life = life
+    if (other) {
+      this.rows = new Map(other.rows.map((one) => [one.id, one]))
+      this.at = other.at
+      this.#events = Array.from({ length: other.at }, () => ({ issues: [], parts: [] }))
+      this.#first.clear()
+      this.when += 100_000
+      this.basics = { ...this.basics, prefs: {} }
+    }
+    this.isGone = false
+  }
+
+  /** The time of the first event. Another database has other times. */
+  when = 1_000
+
+  names(): string[] {
+    return this.sent.map(({ op }) => callName(op))
+  }
+
+  get streams(): number {
+    return this.#streams.size
+  }
+
+  /** So many signs of life. */
+  beat() {
+    for (const { heard } of this.#streams) heard(null)
+  }
+
+  // ---- What the store does ----
+
+  call = (call: Call, until: AbortSignal): Promise<Reply> => {
+    this.sent.push(call)
+    return new Promise((resolve, reject) => {
+      if (this.isGone) {
+        reject(new Lost('gone'))
+        return
+      }
+      if (this.isOver) {
+        reject(new Refused(401, { message: 'Nonlinear was started again.', detail: null, life: null }))
+        return
+      }
+      const name = callName(call.op)
+      const answer = (ok?: JsonValue) => {
+        try {
+          const done = ok === undefined ? this.#do(call) : this.#remember(call, ok)
+          resolve({ ok: done, notice: null, life: this.life })
+        } catch (why) {
+          reject(why instanceof Error ? why : new Error('odd'))
+        }
+      }
+      if (!this.byHand.has(name)) {
+        answer()
+        return
+      }
+      const done = (then: () => void) => () => {
+        this.held = this.held.filter((other) => other !== held)
+        then()
+      }
+      const held: Held = {
+        call,
+        name,
+        answer: (ok) => { done(() => { answer(ok) })() },
+        refuse: (status, message, detail = null) => {
+          done(() => { reject(new Refused(status, { message, detail, life: this.life })) })()
+        },
+        lose: (how) => {
+          done(() => {
+            if (how?.done === true) this.#do(call)
+            reject(new Lost('lost'))
+          })()
+        },
+      }
+      this.held.push(held)
+      until.addEventListener('abort', () => { held.lose() })
+    })
+  }
+
+  changes = (at: number, heard: (said: Reply | null) => void, until: AbortSignal): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (this.isGone) {
+        reject(new Lost('gone'))
+        return
+      }
+      if (this.isOver) {
+        reject(new Refused(401, { message: 'Nonlinear was started again.', detail: null, life: null }))
+        return
+      }
+      const stream: Stream = {
+        heard,
+        at,
+        end: (why) => {
+          this.#streams.delete(stream)
+          if (why) reject(why)
+          else resolve()
+        },
+      }
+      this.#streams.add(stream)
+      until.addEventListener('abort', () => { stream.end() })
+      this.#tell(stream)
+    })
+
+  file: Carrier['file'] = {
+    fetch: () => Promise.resolve(new Blob(['a file'])),
+    send: (file) => Promise.resolve({ sha: '0'.repeat(64), size: file.size }),
+  }
+
+  #event(event: { issues: string[]; parts: Part[] }) {
+    this.#events.push(event)
+    this.at += 1
+    for (const stream of this.#streams) this.#tell(stream)
+  }
+
+  #tell(stream: Stream) {
+    const changes = this.#since(stream.at)
+    stream.at = this.at
+    stream.heard({ ok: changes, notice: null, life: this.life })
+  }
+
+  #since(at: number): Changes {
+    if (at > this.at) return { at: this.at, issues: [], parts: [], too_many: true }
+    const news = this.#events.slice(at)
+    return {
+      at: this.at,
+      issues: [...new Set(news.flatMap(({ issues }) => issues))],
+      parts: [...new Set(news.flatMap(({ parts }) => parts))],
+      too_many: false,
+    }
+  }
+
+  #remember({ request_id }: Call, ok: JsonValue): JsonValue {
+    this.#first.set(request_id, ok)
+    return ok
+  }
+
+  /** The same request gets the first answer again. */
+  #do(call: Call): JsonValue {
+    const { op } = call
+    const first = this.#first.get(call.request_id)
+    if (first !== undefined) return first
+    const own = this.answers[callName(op)]
+    if (own) return this.#remember(call, own(op))
+    if (typeof op === 'object' && 'edit' in op) return this.#remember(call, this.#edit(op.edit))
+    if (typeof op === 'object' && 'window' in op && op.window === 'basics') return { ...this.basics, at: this.at }
+    if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
+      if ('rows' in op.window) return this.#rowsOf(op.window.rows)
+      if ('history' in op.window) return this.#history(op.window.history.before)
+      if ('set_pref' in op.window) {
+        const { key, value } = op.window.set_pref
+        this.basics = { ...this.basics, prefs: { ...this.basics.prefs, [key]: value } }
+        this.#event({ issues: [], parts: ['prefs'] })
+        return this.#remember(call, null)
+      }
+    }
+    return this.#remember(call, null)
+  }
+
+  #rowsOf(which: Rows): JsonValue {
+    const names = 'these' in which ? which.these : [...this.rows.keys()]
+    const found = names.map((id) => this.rows.get(id)).filter((one) => one !== undefined)
+    return { rows: found, gone: names.filter((id) => !this.rows.has(id)), at: this.at }
+  }
+
+  #history(before: number | null): JsonValue {
+    const event = Math.min(this.at, (before ?? Infinity) - 1)
+    const line: HistoryLine = {
+      event, at: this.when + event, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
+      can_undo: false, outside: false,
+    }
+    return event < 1 ? [] : [line]
+  }
+
+  #edit(edits: readonly Edit[]): JsonValue {
+    const changed = new Map<string, IssueRow>()
+    for (const { what, changes } of edits) {
+      const id = 'issue' in what ? what.issue : ''
+      let one = changed.get(id) ?? this.rows.get(id)
+      if (!one) throw new Refused(404, { message: `There is no ${id}.`, detail: null, life: this.life })
+      for (const { field, from, to } of changes) {
+        const has = one as unknown as Record<string, JsonValue>
+        const now: JsonValue = has[field] ?? null
+        if (now !== from && now !== to) {
+          const message = `${id} has another ${field} by now, so nothing was saved.`
+          throw new Refused(409, { message, detail: { what: id, field, now }, life: this.life })
+        }
+        one = { ...one, [field]: to }
+      }
+      changed.set(id, one)
+    }
+    for (const [id, one] of changed) this.change(id, one)
+    return [this.at]
+  }
+}

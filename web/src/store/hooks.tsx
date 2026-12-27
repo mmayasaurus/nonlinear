@@ -1,0 +1,120 @@
+import { createContext, use, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import type { IssueRow } from '../wire/IssueRow.ts'
+import type { IssueView } from '../wire/IssueView.ts'
+import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import type { AnswerTo } from './calls.ts'
+import type { Answered, Draft, Drafts, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
+
+// How a component gets at the store. AGENTS.md has an example of each.
+
+const Here = createContext<Store | undefined>(undefined)
+
+/** Around the whole window. Until the first rows are there it shows `starting`, so what is
+    inside never has to ask whether they are. */
+export function StoreProvider({
+  store,
+  starting,
+  children,
+}: {
+  store: Store
+  starting: (problem: string | undefined) => ReactNode
+  children: ReactNode
+}) {
+  const hasAll = useSyncExternalStore(store.subscribe, () => store.basics() !== undefined)
+  const standing = useSyncExternalStore(store.subscribe, store.standing)
+  if (!hasAll) return starting(standing.is === 'starting' ? standing.problem : standing.is === 'over' ? standing.says : undefined)
+  return <Here value={store}>{children}</Here>
+}
+
+/** The functions: `edit`, `place`, `call`, `fetchFile`, `sendFile`, `tryNow`. */
+export function useStore(): Store {
+  const store = use(Here)
+  if (!store) throw new Error('This needs a <StoreProvider> around it.')
+  return store
+}
+
+function useSeen<T>(see: (store: Store) => T): T {
+  const store = useStore()
+  return useSyncExternalStore(store.subscribe, () => see(store))
+}
+
+export function useRows({ team }: { team?: string } = {}): readonly IssueRow[] {
+  return useSeen((store) => store.rows(team))
+}
+
+export function useRow(id: string): IssueRow | undefined {
+  return useSeen((store) => store.row(id))
+}
+
+export function useBasics(): SharedBasics {
+  const basics = useSeen((store) => store.basics())
+  if (!basics) throw new Error('The basics are there before anything is drawn.')
+  return basics
+}
+
+export function useAnswer<O extends Op>(op: O, goesBy: GoesBy): Answered<AnswerTo<O>> {
+  const store = useStore()
+  // By what they say: whoever draws makes them anew each time.
+  const asked = JSON.stringify([op, goesBy])
+  useEffect(() => {
+    const [what, by] = JSON.parse(asked) as [Op, GoesBy]
+    return store.watch(what, by)
+  }, [store, asked])
+  return useSyncExternalStore(store.subscribe, () => store.answered(op)) as Answered<AnswerTo<O>>
+}
+
+export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined } {
+  const { answer, problem } = useAnswer({ view: { id } }, { issues: [id] })
+  return { issue: answer, isGone: answer === undefined && problem !== undefined, problem }
+}
+
+export function usePref<T extends JsonValue>(key: string, fallback: T): [T, (value: T) => void] {
+  const store = useStore()
+  const value = useSeen(({ pref }) => pref(key))
+  const set = useCallback(
+    (to: T) => {
+      store.setPref(key, to)
+    },
+    [store, key],
+  )
+  // Whoever chose it did so here, so it has the type that is asked for.
+  return [(value ?? fallback) as T, set]
+}
+
+export function useDrafts(about: string): Drafts & { write: (name: string, draft: Draft | null) => void } {
+  const store = useStore()
+  const drafts = useSeen((from) => from.drafts(about))
+  const write = useCallback(
+    (name: string, draft: Draft | null) => {
+      store.write(about, name, draft)
+    },
+    [store, about],
+  )
+  return useMemo(() => ({ ...drafts, write }), [drafts, write])
+}
+
+/** Everything that isn't saved, or only what is about one thing. */
+export function useUnsaved(about?: What): readonly Unsaved[] {
+  const all = useSeen((store) => store.unsaved())
+  const named = about && JSON.stringify(about)
+  return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+}
+
+function isAbout(op: Op, about: string): boolean {
+  if (typeof op === 'string') return false
+  if ('edit' in op) return op.edit.some(({ what }) => JSON.stringify(what) === about)
+  // Others name an issue in one of these two ways.
+  const inside = Object.values('owner' in op && typeof op.owner === 'object' ? op.owner : op)[0] as unknown
+  const { id, issue } = (typeof inside === 'object' && inside !== null ? inside : {}) as { id?: unknown; issue?: unknown }
+  return [id, issue].some((one) => typeof one === 'string' && JSON.stringify({ issue: one }) === about)
+}
+
+export function useStanding(): Standing {
+  return useSeen((store) => store.standing())
+}
+
+export function useNotNow(): string | undefined {
+  return useSeen((store) => store.notNow())
+}
