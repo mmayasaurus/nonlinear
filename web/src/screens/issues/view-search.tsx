@@ -52,8 +52,9 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
     <div
       className="issue-search"
       onKeyDown={(event) => {
-        // With something in the field, the first Esc only empties it, and doesn't come here.
-        if (event.key === 'Escape') onClose()
+        // From the button. In the field, the one that empties it doesn't come here.
+        if (event.key === 'Escape' && typed !== '') onType('')
+        else if (event.key === 'Escape') onClose()
         else if (event.key === 'ArrowDown' || (event.key === 'Enter' && event.target === field.current)) {
           event.preventDefault()
           onFirst()

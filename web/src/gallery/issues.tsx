@@ -51,7 +51,8 @@ interface Given {
 /** The screen with the list and the board, as big as the window: `gallery.html?only=issues`.
     `layout=board` begins with the board, `rows=5000` has so many issues, and with `all` it is
     a place that has the issues of several projects. Changes happen here only. The tests make
-    some with the event `gallery-edit`, as agents would. */
+    some with the event `gallery-edit`, as agents would. With `slow` nothing answers yet, so
+    what is changed by hand is only sent. */
 export function Issues() {
   const from = new URLSearchParams(window.location.search)
   const mode = from.get('mode')
@@ -70,6 +71,7 @@ export function Issues() {
   })
   const edit = (edits: Edit[]) => {
     tests.sent.push(edits)
+    if (from.has('slow')) return
     setRows((now) => now.map((row) => changed(row, edits)))
     toast({ text: `${String(edits.length)} changed in one step` })
   }

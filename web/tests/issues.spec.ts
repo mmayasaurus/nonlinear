@@ -226,6 +226,21 @@ test('what somebody changed before doesn’t make a later change of an agent the
   await expect(bar(page)).toHaveCount(0)
 })
 
+test('while one’s own change is still on its way, what an agent does makes the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.getByRole('menuitemradio', { name: 'Low' }).click()
+  await isFocused(page, 'TST-17')
+  expect(await sent(page)).toEqual([['TST-17 priority 4']])
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('a chosen card that an agent finishes goes into the folded column, and isn’t chosen there', async ({ page }) => {
   await open(page, { layout: 'board' })
   for (const id of ['TST-9', 'TST-14', 'TST-15']) await row(page, id).click({ modifiers: ['Meta'] })
@@ -302,6 +317,11 @@ test('in a small window ⌘A leaves out the column that is folded there', async 
   await expect(bar(page)).toHaveAccessibleName(`${String((await ids(page)).length)} issues selected`)
 })
 
+/** Longer than the screen puts a row into sight again. */
+const pictures = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
+  })
 /** As somebody does it with the wheel, but by exactly so much. */
 async function scroll(page: Page, id: string, by: number) {
   await row(page, id).evaluate((one, deltaY) => {
@@ -766,7 +786,15 @@ test('⌘F opens the search, and the arrow down leads to the first hit', async (
   await page.keyboard.press('Meta+f')
   await expect(searchFor(page)).toBeFocused()
   await expect(searchFor(page)).toHaveValue('tst-14')
-  await press(page, 'Close the search')
+  // The same two steps on the button beside it.
+  const close = page.getByRole('button', { name: 'Close the search' })
+  await close.focus()
+  await page.keyboard.press('Escape')
+  await expect(searchFor(page)).toHaveValue('')
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('tst-14')
+  await expect.poll(() => ids(page)).toEqual(['TST-14'])
+  await close.click()
   await expect(searchFor(page)).toHaveCount(0)
   expect((await ids(page)).length).toBe(22)
 
@@ -830,6 +858,8 @@ test('the bar for several covers no row, and the one with the focus stays in sig
       return [...one.querySelectorAll<HTMLElement>('[data-issue]')].filter((it) => it.getBoundingClientRect().bottom < bottom).at(-1)?.dataset['issue'] ?? ''
     })
     await row(page, last).focus()
+    // Until the list has put it in sight. What comes after X is for X alone.
+    await pictures(page)
     await page.keyboard.press('x')
     const isClear = async () => {
       const [its, over] = [await page.locator('[data-issue]:focus').boundingBox(), await bar(page).boundingBox()]
@@ -868,9 +898,7 @@ test('a press doesn’t move the list, also on a row that is cut by its edge', a
   await expect.poll(() => page.evaluate((at) => document.elementFromPoint(400, at)?.closest('[data-issue]')?.getAttribute('data-issue'), y)).toBe(cut)
   await page.mouse.move(400, y)
   const stays = async () => {
-    await page.evaluate(async () => {
-      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
-    })
+    await pictures(page)
     expect(await list.evaluate((one) => one.scrollTop)).toBe(top)
   }
   await page.mouse.down()
