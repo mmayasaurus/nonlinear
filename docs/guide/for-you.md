@@ -2,8 +2,8 @@
 
 **You can't use it yet.** Nonlinear is still being built, and there is nothing to download. The
 part that keeps your issues, the command for your agents and the icon in the menu bar are there.
-The screens come next. This guide describes them as you approved them, so that you know what to
-expect. What comes only after that stands at the end.
+The screens come next, and this guide describes them as you approved them. What comes after them
+stands at the end.
 
 ## What it is
 
@@ -48,18 +48,18 @@ your agents use the plans that you pay for already.
 7. **Watch the board.** The card moves to "In progress" when the agent claims it.
 8. **Add a second agent** the same way. Give it a name of its own: two sessions never share one.
 
-After that, a normal day is short. Answer what is in **Waiting on you**, look at **Inbox** to see
-what happened, and write new issues when you think of them.
+After that, a normal day is short: answer what is in **Waiting on you**, see in **Inbox** what
+happened, and write new issues when you think of them.
 
 Two things that help, once it runs:
 
 - **Tell each project about Nonlinear.** The text for that is at the end of
   [the guide for agents](for-agents.md). You can ask an agent to put it into the project.
 - **Add hooks,** under "Crew and accounts". A hook is a small command that Claude or Codex runs by
-  itself, so that Nonlinear knows sooner when an agent has stopped. You see what is added before
-  you say yes. Codex runs its hooks only after you have approved them in Codex too, and doesn't
-  tell you that it waits. The page says "Works" once a hook was heard. Today a hook is silent if
-  the agent knows its name only from the text that you pasted.
+  itself, so that Nonlinear knows sooner when an agent has stopped. The page says "Works" once a
+  hook was heard. Codex wants you to approve its hooks in Codex too, and doesn't tell you that it
+  waits. All of this can wait: as it is built today, a hook does nothing if the agent knows its
+  name only from the text that you pasted.
 
 ## Who does what
 
@@ -75,7 +75,6 @@ Two things that help, once it runs:
 - An agent can't check its own work. Docs and chores need no check if every line under "Done
   means" is shown to work. You can change that for each team, and you can always mark an issue as
   done yourself.
-- An agent doesn't stand still while it waits for your answer. It goes on with something else.
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting
   on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
@@ -156,9 +155,8 @@ what happened since then isn't in it. Nonlinear first makes a backup of how it i
 come back. Until these buttons are built, it can only be done by hand: ask an agent to help.
 
 **What isn't in there:** the code of your projects, and your chats with Claude or Codex. Nonlinear
-doesn't save those and can't bring them back. Your code is safe once it is committed and pushed,
-which means that git has saved it and sent a copy to GitHub. You can ask an agent: "Is everything
-committed and pushed?"
+can't bring those back. Your code is safe once it is committed and pushed: git has saved it, and
+GitHub has a copy. Ask an agent: "Is everything committed and pushed?"
 
 ## What comes later
 
