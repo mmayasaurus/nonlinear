@@ -213,8 +213,11 @@ impl Store {
     /// Looks at the files of the backups in the data folder, unless a backup is being written
     /// there just now. That one looks itself when it is done.
     fn let_go_in_the_first(&self, meddle: &Meddle) -> Option<LetGo> {
-        let _only_one = hold(&self.running.first)?;
         let (top, known) = (self.backups(), &self.running.known);
+        // Before the lock. The first time after a start every copy of the database is read
+        // whole, which can take minutes, and nobody who wants a backup should wait for that.
+        self.read_ahead(&top, known, meddle);
+        let _only_one = hold(&self.running.first)?;
         Some(self.let_go_in(BackupFolder::First, &top, known, meddle))
     }
 

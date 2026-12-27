@@ -888,6 +888,26 @@ fn a_clock_that_went_back_lets_nothing_go() {
     assert_eq!(place(&top, &sha), "gone");
 }
 
+/// A file in a backup folder is as old as the backup that brought it there, which can be a
+/// year. Its day begins when it is set aside, whatever time it has before that. A round that
+/// was cut off can also leave one with a time and still in its place.
+#[test]
+fn the_day_counts_from_when_a_file_is_set_aside_and_not_from_how_old_it_is() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"copied there long ago");
+    let top = backups(&b);
+    set_time(&kept(&top, &sha), 0);
+    the_first_backup_goes(&b, &first);
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(HOUR);
+    let waits = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((waits.gone, waits.waiting), (0, 1), "{waits:?}");
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(DAY - HOUR);
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "gone");
+}
+
 // ---- A folder that comes and goes ----
 
 #[test]
@@ -986,6 +1006,35 @@ fn nothing_goes_while_a_backup_is_being_made() {
     }
     // The backup itself looked afterwards.
     assert_eq!(place(&top, &sha), "aside");
+}
+
+/// Reading every copy of the database takes minutes the first time after a start. Nobody who
+/// wants a backup then may be told that one is running.
+#[test]
+fn the_copies_are_read_before_anybody_has_to_wait() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"read ahead");
+    the_first_backup_goes_without_a_look(&b, &first);
+    let asked = std::cell::Cell::new(false);
+    let was_free = std::cell::Cell::new(false);
+    // The first time that something is asked of the disk for a copy.
+    let meanwhile = |_: &Path| {
+        if !asked.replace(true) {
+            let all = b.store.let_go_now();
+            was_free.set(all.iter().any(|one| one.folder == BackupFolder::First));
+        }
+        false
+    };
+    b.store.let_go_with(&Meddle {
+        only_by_name: &meanwhile,
+        before: &|_, _| (),
+    });
+    assert!(asked.get());
+    assert!(
+        was_free.get(),
+        "somebody had to wait while the copies were read"
+    );
+    assert_eq!(place(&backups(&b), &sha), "aside");
 }
 
 // ---- What is said ----

@@ -526,6 +526,18 @@ impl Round<'_> {
 }
 
 impl Store {
+    /// Reads what the copies of the database need of a backup folder, so that it is known
+    /// when it is asked for. This changes nothing and decides nothing: whoever lets a file go
+    /// asks again, and each copy that is another one by then is read again.
+    pub(crate) fn read_ahead(&self, top: &Path, known: &Known, meddle: &Meddle) {
+        let has_files =
+            |place: &Path| listed(place, meddle).is_ok_and(|there| !there.named.is_empty());
+        // Without a file there is nothing to ask the copies for.
+        if has_files(top) || has_files(&top.join(ASIDE)) {
+            let _ = self.needed_in(top, known, meddle);
+        }
+    }
+
     /// Looks at the files of one backup folder: sets aside what no copy of the database needs
     /// any more, brings back what one needs again, and takes away for good what has been set
     /// aside for a day. Only for while no backup is written in that folder.
