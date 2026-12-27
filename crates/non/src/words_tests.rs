@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use nonlinear_wire::{Me, Role};
 
 use super::{failed, for_a_shell, summed_up, whoami};
 use crate::args::Command;
-use crate::client::ClientError;
+use crate::client::{ClientError, PATIENCE};
 use nonlinear_wire::Show;
 
 #[test]
@@ -59,13 +61,19 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
         text: vec!["Hello".into()],
     };
     assert_eq!(
-        failed(ClientError::Late, &comment).message,
+        failed(ClientError::Late(PATIENCE), &comment).message,
         "Nonlinear hasn't answered for 60 seconds.\nIt isn't known whether that was done. Look \
          before you repeat it: non view TST-1"
     );
     let view = Command::View { id: "TST-1".into() };
+    let briefly = ClientError::Late(Duration::from_millis(1_200));
+    let said = failed(briefly, &view).message;
+    assert!(
+        said.starts_with("Nonlinear hasn't answered for 1 second.\n"),
+        "{said}"
+    );
     assert_eq!(
-        failed(ClientError::Late, &view).message,
+        failed(ClientError::Late(PATIENCE), &view).message,
         "Nonlinear hasn't answered for 60 seconds.\nThis only looks, so nothing was changed. Try \
          again in a moment."
     );
