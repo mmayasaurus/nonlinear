@@ -61,6 +61,44 @@ async function expectSoon(page: Page, name: string, texts: string[], width?: num
   expect(await measure(page, texts, width, title), name).toBeLessThan(MOST)
 }
 
+/** From now on the page remembers the longest time between two of its pictures. */
+const watchStops = (page: Page) =>
+  page.evaluate(() => {
+    const seen = window as unknown as { longest: number }
+    let last = performance.now()
+    seen.longest = 0
+    requestAnimationFrame(function look() {
+      const now = performance.now()
+      seen.longest = Math.max(seen.longest, now - last)
+      last = now
+      requestAnimationFrame(look)
+    })
+  })
+const longestStop = (page: Page) => page.evaluate(() => (window as unknown as { longest: number }).longest)
+
+/** Counts how often somebody tries to read a text, before the page is there: each time that the
+    parser looks at the clock a thousand times in one go. React looks at the clock as often
+    while it draws, so the name of the parser's own function has to be there. With `ahead`, each
+    look at the clock is so many milliseconds later than the last one, as on a slow computer. */
+const countTries = (page: Page, ahead = 0) =>
+  page.addInitScript((each) => {
+    const real = performance.now.bind(performance)
+    const seen = window as unknown as { tries: number }
+    seen.tries = 0
+    let later = 0
+    let inOneGo = 0
+    performance.now = () => {
+      if (++inOneGo === 1_000 && new Error().stack?.includes('tokenize')) seen.tries++
+      return real() + (later += each)
+    }
+    const next = () => {
+      inOneGo = 0
+      setTimeout(next)
+    }
+    next()
+  }, ahead)
+const tries = (page: Page) => page.evaluate(() => (window as unknown as { tries: number }).tries)
+
 const written = (page: Page) => page.locator('.markdown-written')
 const many = (piece: string, length = 49_000) => piece.repeat(Math.ceil(length / piece.length)).slice(0, length)
 
@@ -296,62 +334,54 @@ test('a text for which there was no time gets its format afterwards, without hol
   expect(waiting).toBeLessThan(5)
   // As it was written until then: nothing is missing.
   await expect(written(page).last()).toContainText('- word 4')
-  await page.evaluate(() => {
-    const seen = window as unknown as { longest: number }
-    let last = performance.now()
-    seen.longest = 0
-    requestAnimationFrame(function look() {
-      const now = performance.now()
-      seen.longest = Math.max(seen.longest, now - last)
-      last = now
-      requestAnimationFrame(look)
-    })
-  })
+  await watchStops(page)
   await expect(written(page)).toHaveCount(0, { timeout: 60_000 })
   await expect(page.getByRole('listitem')).toHaveCount(5 * 3_900)
-  expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(MOST)
+  expect(await longestStop(page)).toBeLessThan(MOST)
 })
 
-test('a text that only ran out of time is tried once more with twice as much, when nothing else waits', async ({ page }) => {
+test('a text that only ran out of time is tried once more with more of it, when nothing else waits', async ({ page }) => {
   // As on a slow computer: each look at the clock is a little later than the last one. The
-  // parser looks twice for each line of a list, so 2,000 lines take 0.6 seconds by the clock.
-  // That is more than a first try has, and less than the second one. And each time that the
-  // parser looks a thousand times in one go, somebody tries to read a text. React looks at the
-  // clock as often while it draws, so the name of the parser's own function has to be there.
-  await page.addInitScript(() => {
-    const real = performance.now.bind(performance)
-    const seen = window as unknown as { tries: number }
-    seen.tries = 0
-    let later = 0
-    let inOneGo = 0
-    performance.now = () => {
-      if (++inOneGo === 1_000 && new Error().stack?.includes('tokenize')) seen.tries++
-      return real() + (later += 0.15)
-    }
-    const next = () => {
-      inOneGo = 0
-      setTimeout(next)
-    }
-    next()
-  })
+  // parser looks twice for each line of a list, so 1,800 lines take 0.54 seconds by the clock.
+  // That is more than a first try has. The second one has 0.75, so on a computer that is really
+  // slow there is still a fifth of a second for what the parser itself takes.
+  await countTries(page, 0.15)
   await openGallery(page, { only: 'texts' })
-  const tries = () => page.evaluate(() => (window as unknown as { tries: number }).tries)
-  await show(page, ['- a word\n'.repeat(2_000)])
+  await show(page, ['- a word\n'.repeat(1_800)])
   await expect(written(page)).toHaveCount(1)
-  expect(await tries()).toBe(1)
+  expect(await tries(page)).toBe(1)
   await expect(written(page)).toHaveCount(0, { timeout: 30_000 })
-  await expect(page.getByRole('listitem')).toHaveCount(2_000)
-  expect(await tries()).toBe(2)
+  await expect(page.getByRole('listitem')).toHaveCount(1_800)
+  expect(await tries(page)).toBe(2)
   // One that takes longer than that too stays as it was written. Then nobody tries again, also
   // not when it is drawn anew. Nothing shows that but the time that goes by.
   const endless = '- a word\n'.repeat(3_900)
   await show(page, [endless])
   await expect(written(page)).toHaveCount(1)
-  await expect.poll(tries, { timeout: 30_000 }).toBe(4)
+  await expect.poll(() => tries(page), { timeout: 30_000 }).toBe(4)
   await show(page, [endless])
   await page.waitForTimeout(7_000)
-  expect(await tries()).toBe(4)
+  expect(await tries(page)).toBe(4)
   await expect(written(page)).toHaveCount(1)
+})
+
+test('a text that the parser can’t finish is tried twice and no more, and holds nothing up', async ({ page }) => {
+  await countTries(page)
+  await openGallery(page, { only: 'texts' })
+  await watchStops(page)
+  // The parser takes more than a second for this one, on the computer that this was written on.
+  const endless = `0 [${'a '.repeat(22_000)}`
+  await show(page, [endless])
+  expect(await tries(page)).toBe(1)
+  // The second try comes when nothing was drawn for three seconds. It may take longer than the
+  // first one, and still nobody may wait for it as long as for a text that holds the window up.
+  await expect.poll(() => tries(page), { timeout: 30_000 }).toBe(2)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))))
+  expect(await longestStop(page)).toBeLessThan(MOST)
+  // Nobody tries a third time. Nothing shows that but the time that goes by.
+  await page.waitForTimeout(5_000)
+  expect(await tries(page)).toBe(2)
+  expect(await longestStop(page)).toBeLessThan(MOST)
 })
 
 test('a text is read again when the title of its own issue changes, and not when anything else does', async ({ page }) => {

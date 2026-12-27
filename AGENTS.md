@@ -261,8 +261,9 @@ When you build a screen:
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
-  others. A text that only ran out of time gets one more try with a whole second, when
-  nothing else waits and nothing was drawn for three seconds.
+  others. A text that only ran out of time gets one more try with half as much again,
+  when nothing else waits and nothing was drawn for three seconds. A text that the parser
+  can't finish takes all of that too, so the second try stays well under a second.
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`

@@ -229,8 +229,9 @@ const ONCE_MORE = Symbol('once more')
 /** Whose turn it is: nobody's, or the text's first one or its second. */
 type Tries = 0 | 1 | 2
 /** So long a second try may take, in milliseconds. Only the clock ended the first one, and a
-    slow computer takes that long for a list of a few thousand lines. */
-const SECOND_TRY = 2 * SHARE
+    slow computer takes that long for a list of a few thousand lines. Not longer: a text that
+    the parser can't finish takes all of it too, and the page stands still for that long. */
+const SECOND_TRY = 1.5 * SHARE
 
 /** Texts that had their chance, each with what was known about its issues then, and whether it
     gets no other. Such a text isn't tried again as long as its issues stay as they are, and as
