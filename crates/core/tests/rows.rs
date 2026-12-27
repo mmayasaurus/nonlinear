@@ -123,7 +123,7 @@ fn a_row_says_who_filed_it_by_the_name_of_today() {
     let at = newest_event(&b);
     b.store.rename_crew(&owner_ctx(), a.id, "agent-z").unwrap();
     let changes = b.store.changes_since(at).unwrap();
-    assert_eq!(changes.issues, [theirs.clone()]);
+    assert_eq!(changes.issues, std::slice::from_ref(&theirs));
     assert_eq!(row(&b, &theirs).created_by, "agent-z");
 }
 

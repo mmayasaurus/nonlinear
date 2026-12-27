@@ -258,7 +258,7 @@ fn what_is_alike_is_what_a_new_issue_would_be_refused_for() {
     // A part of the work is often named after the whole.
     assert_eq!(
         alike(&b, "Fix the login page", Some(&close)),
-        [closest.clone()]
+        slice::from_ref(&closest)
     );
     // Nothing to go by yet, and nothing that is like anything.
     for title in ["", "  ", "\u{200b}", "Water the plants"] {
@@ -309,7 +309,11 @@ fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
     );
     let second = second.into_inner();
     let trash = |id: &str| b.store.trash(&owner_ctx(), TrashKind::Issue, id).unwrap();
-    assert_eq!(told(&|| trash(&second)), [first.clone()], "the trash");
+    assert_eq!(
+        told(&|| trash(&second)),
+        slice::from_ref(&first),
+        "the trash"
+    );
     let put_back = || b.store.put_back(&owner_ctx(), TrashKind::Issue, &second);
     told(&|| put_back().unwrap());
     let retitle = |id: &str, from: &str, to: &str| {
@@ -326,10 +330,10 @@ fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
         b.store.edit(&owner_ctx(), &[edit]).unwrap();
     };
     let after = told(&|| retitle(&second, title, "Paint the fence"));
-    assert_eq!(after, [first.clone()], "another title");
+    assert_eq!(after, slice::from_ref(&first), "another title");
     // Finished long ago, it may well be wanted again.
     b.store.set_status(&owner_ctx(), &first, "done").unwrap();
-    assert_eq!(now(), [first.clone()]);
+    assert_eq!(now(), slice::from_ref(&first));
     b.pass(31 * DAY);
     assert_eq!(now(), [""; 0]);
     // A whole team in the trash.
@@ -388,12 +392,18 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
     // Whoever holds it hears when somebody starts or stops, by the issue.
     let at = newest_event(&b);
     b.store.done(&a.ctx(), &id, "It works.").unwrap();
-    assert_eq!(b.store.changes_since(at).unwrap().issues, [id.clone()]);
+    assert_eq!(
+        b.store.changes_since(at).unwrap().issues,
+        slice::from_ref(&id)
+    );
     assert_eq!(spent(), is(10 * MINUTE, false));
     // A check is no work on it.
     let at = newest_event(&b);
     b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
-    assert_eq!(b.store.changes_since(at).unwrap().issues, [id.clone()]);
+    assert_eq!(
+        b.store.changes_since(at).unwrap().issues,
+        slice::from_ref(&id)
+    );
     b.pass(5 * MINUTE);
     assert_eq!(spent(), is(10 * MINUTE, false));
 
@@ -509,6 +519,9 @@ fn an_issue_as_text_is_quick_for_an_everyday_issue() {
 /// Whatever came of it.
 fn done<T>(_: T) {}
 
+/// Something that can be done to an issue, and what it is called.
+type Does<'a> = (&'a str, Box<dyn Fn() + 'a>);
+
 /// Whatever an issue itself says names the issue when it changes, so that a text which was
 /// made from it is known to be old.
 #[test]
@@ -528,7 +541,7 @@ fn what_an_issue_itself_says_names_it_when_it_changes() {
         b.store.edit(&owner_ctx(), &[edit]).unwrap();
     };
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"words"[..]).unwrap();
-    let changes: Vec<(&str, Box<dyn Fn() + '_>)> = vec![
+    let changes: Vec<Does> = vec![
         (
             "the title",
             Box::new(|| edit(Field::Title, json!("A title"), json!("Another title"))),
@@ -582,7 +595,7 @@ fn what_an_issue_itself_says_names_it_when_it_changes() {
         ),
         (
             "a label",
-            Box::new(|| done(b.store.add_label(&owner_ctx(), &id, "red").unwrap())),
+            Box::new(|| b.store.add_label(&owner_ctx(), &id, "red").unwrap()),
         ),
         (
             "the end of the claim",
@@ -1180,14 +1193,9 @@ fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comment
             .comment(&owner_ctx(), &ids[n % 1000], &body)
             .unwrap();
     }
-    for n in 0..50 {
-        attach(
-            &b,
-            &owner_ctx(),
-            &ids[n],
-            &format!("marker-{n}.csv"),
-            &n.to_string(),
-        );
+    for (n, id) in ids.iter().enumerate().take(50) {
+        let name = format!("marker-{n}.csv");
+        attach(&b, &owner_ctx(), id, &name, &n.to_string());
     }
     let limit = Duration::from_millis(if cfg!(debug_assertions) { 1500 } else { 50 });
     // The best of a few, because whatever else this computer does takes time too.
