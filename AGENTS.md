@@ -79,10 +79,12 @@ cargo test --release -p nonlinear-proof --locked -- --ignored
 ```
 
 After a change to undo, the trash, labels or moves, also let the random walk go
-through more worlds than usual. It takes about a minute for each hundred:
+through more worlds than usual. That takes about two minutes, and seven or more on a busy
+Mac. Nearly all of it is waiting for the disk, so if another disk is quieter, give the
+tests a folder there with `TMPDIR`:
 
 ```sh
-PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk
+PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk
 ```
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.

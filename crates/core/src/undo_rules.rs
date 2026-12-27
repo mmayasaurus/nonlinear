@@ -342,7 +342,7 @@ pub(crate) fn verdict_on(
 /// Whether a step was taken back, and nobody took that back since. The last one who did
 /// either decides. A step is only ever taken back by a later one, so this comes to an end
 /// whatever a damaged database says.
-pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError> {
     let mut statement =
         conn.prepare("SELECT max(step) FROM events WHERE undoes = ?1 AND step > ?1")?;
     let (mut at, mut undone) = (step, false);
@@ -351,6 +351,30 @@ pub(crate) fn is_undone(conn: &Connection, step: i64) -> Result<bool, CoreError>
         undone = !undone;
     }
     Ok(undone)
+}
+
+/// Whether the decision that a step is about held right after the step `at`. The step can have
+/// made it, taken it back or done it again: all of those are about the same decision, and the
+/// last one of them says whether it holds. One that was made later didn't hold then.
+///
+/// `is_undone` can't say that. It only knows what came of one step, and somebody can take back
+/// a decision by its own line although another step has done it again.
+pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, CoreError> {
+    // Up to the step that made it, and from there down to all that are about it. `UNION` leaves
+    // out what was found already, so both come to an end in a damaged database too.
+    let sql = "WITH RECURSIVE
+                 up(step, undoes) AS (
+                   SELECT step, undoes FROM events WHERE id = ?1
+                   UNION SELECT it.step, it.undoes FROM up
+                   JOIN events it ON it.id = up.undoes),
+                 about_it(step, holds) AS (
+                   SELECT min(step), 1 FROM up
+                   UNION SELECT it.step, NOT holds FROM about_it
+                   JOIN events it ON it.undoes = about_it.step)
+               SELECT holds FROM about_it WHERE step <= ?2 ORDER BY step DESC LIMIT 1";
+    let mut statement = conn.prepare_cached(sql)?;
+    let held = statement.query_row([step, at], |r| r.get(0)).optional()?;
+    Ok(held.unwrap_or(false))
 }
 
 #[cfg(test)]
