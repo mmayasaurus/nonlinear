@@ -47,8 +47,12 @@ function keepBack(event: KeyboardEvent) {
   // Whoever went to a field meanwhile writes there, and changes nothing else.
   if (isWrittenIn(event.target, event.key)) return
   // Neither does a key that only goes along the lines of a list. Whoever goes through one
-  // while agents work would lose keys all the time.
-  if (isMove(event)) return
+  // while agents work would lose keys all the time. It is part of what is typed without
+  // looking, though, so the pause begins again with it.
+  if (isMove(event)) {
+    restKeys()
+    return
+  }
   event.preventDefault()
   event.stopPropagation()
   restKeys()

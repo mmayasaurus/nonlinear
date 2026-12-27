@@ -278,6 +278,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   const onShown = useEffectEvent(() => {
     // What showed until now is kept for a moment, for the arrows, unless it was changed here.
     const moved = movedIn(now.current, shown)
+    // Agents can work for hours beside somebody who presses no arrow, so what is old goes here.
+    lately.current = lately.current.filter(({ at }) => performance.now() - at < LATELY)
     if (moved && !moved.every(isOwn)) lately.current.push({ at: performance.now(), shown: now.current, own: new Set() })
     else if (moved) for (const { own } of lately.current) for (const key of moved) own.add(key)
     now.current = shown
@@ -416,7 +418,7 @@ const isSameRun = (one: readonly string[], other: readonly string[]) => one.leng
     showed before. In one list: the lines from one to the other are the same, and for Home
     and End it was the first or the last one then, too. To a list beside it: all that stands
     above both is the same, because a card goes to the one at its own height, and no list
-    between them had a line. */
+    that lay between them then had a line. */
 function ledThere(before: readonly ShownLines[], shown: readonly ShownLines[], from: string, to: string, key: string): boolean {
   const [a, b, wasA, wasB] = [place(shown, from), place(shown, to), place(before, from), place(before, to)]
   if (wasA.i < 0 || wasB.i < 0 || wasA.id !== a.id || wasB.id !== b.id) return false
@@ -428,9 +430,9 @@ function ledThere(before: readonly ShownLines[], shown: readonly ShownLines[], f
     return true
   }
   const above = (at: typeof a) => at.keys.slice(0, at.i + 1)
-  const between = shown.slice(Math.min(a.list, b.list) + 1, Math.max(a.list, b.list))
-  return isSameRun(above(a), above(wasA)) && isSameRun(above(b), above(wasB)) &&
-    between.every(({ id }) => (before.find((list) => list.id === id)?.keys.length ?? 0) === 0)
+  // A list that lay between them then may be gone by now, with its last line.
+  const between = before.slice(Math.min(wasA.list, wasB.list) + 1, Math.max(wasA.list, wasB.list))
+  return isSameRun(above(a), above(wasA)) && isSameRun(above(b), above(wasB)) && between.every(({ keys }) => keys.length === 0)
 }
 
 /** Whether this key leads nowhere from this line now, and did before: the line is the last or

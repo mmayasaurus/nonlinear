@@ -619,6 +619,66 @@ test('the arrows go on while the keys rest, and each one is looked at anew', asy
   await typesOn(page)
 })
 
+test('an arrow that goes on while the keys rest begins the pause again: a key after it is still part of the same run', async ({ page }) => {
+  // The issue with the focus goes, and the next one has it. Somebody who hasn't seen that
+  // presses the arrow down for TST-23, and S.
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await page.clock.runFor(200)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  await page.clock.runFor(250)
+  await typesOn(page)
+
+  // The same after an arrow that led elsewhere: each arrow after it keeps the keys at rest.
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-23', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-23')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  await page.clock.runFor(250)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-35')
+  await page.clock.runFor(250)
+  await typesOn(page)
+})
+
+test('the arrow to the side, where the column between has just gone with its last card: what is typed after it does nothing', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await give(page, { groupBy: 'priority' })
+  const columns = () => page.locator('[data-column]').evaluateAll((all) => all.map((one) => [...one.querySelectorAll('[data-issue]')].map((card) => card.getAttribute('data-issue') ?? '')))
+  await until(page, async () => {
+    expect((await columns()).length).toBeGreaterThan(2)
+  })
+  const all = await columns()
+  expect(all.length).toBeGreaterThan(3)
+  const [first = [], second = []] = all
+  // All cards of the second column but one get the priority of the last column, far from
+  // the two that the arrow is about. After a pause that is how the board stands.
+  const last = await page.evaluate((id) => window.gallery.rows.find((row) => row.id === id)?.priority ?? 0, all.at(-1)?.[0] ?? '')
+  const urgent = (id: string) => others(page, id, 'priority', last)
+  for (const id of second.slice(1)) await urgent(id)
+  await until(page, async () => {
+    expect((await columns())[1]).toEqual(second.slice(0, 1))
+  })
+  await pause(page)
+  await row(page, first[0] ?? '').focus()
+  const before = (await columns()).length
+  await urgent(second[0] ?? '')
+  await until(page, async () => {
+    expect((await columns()).length).toBe(before - 1)
+  })
+  // It would have led to the card that was alone in its column. Now it leads past where that was.
+  await page.keyboard.press('ArrowRight')
+  await until(page, async () => {
+    expect(first.includes((await focused(page)) ?? '')).toBe(false)
+  })
+  await typesOn(page)
+})
+
 test('the arrow down at the end of a column, where an agent has just finished the last one: what is typed isn’t for the one that still has the focus', async ({ page }) => {
   await still(page, { layout: 'board' })
   const cards = await column(page, 'To do').locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue') ?? ''))

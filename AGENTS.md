@@ -274,7 +274,8 @@ When you build a screen:
   be typing calls `restKeys` from `web/src/parts/hanging.ts` first. A key that only goes
   along the lines of a list goes through meanwhile: the arrows, Home, End and the page
   keys, with Shift too. It changes nothing, and whoever goes through a list while agents
-  work would lose keys all the time. What is typed into a
+  work would lose keys all the time. The pause begins again with it, as with a key that
+  is held back. What is typed into a
   field goes through as well, because it only writes there. Enter in a field of one line
   still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
   it is a new line, and goes through.

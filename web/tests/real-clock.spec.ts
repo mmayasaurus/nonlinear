@@ -96,3 +96,41 @@ for (const { name, layout, rows, waits } of places) {
     }
   }
 }
+
+// With a clock that stands still, a column still draws a card for a moment that an agent has
+// just finished, and the arrow from the column beside lands on that. So only the real clock
+// shows where the arrow leads then.
+test('the arrow to the column beside, just after an agent finished the card at its top: what is typed then changes no other issue', async ({ page }) => {
+  for (const wait of [5, 60, 150]) {
+    let counts = false
+    for (let again = 0; again < 4 && !counts; again++) {
+      await openGallery(page, { only: 'issues', layout: 'board' })
+      const top = (await page.locator('section', { has: page.getByRole('heading', { name: /^In review/ }) }).locator('[data-issue]').first().getAttribute('data-issue')) ?? ''
+      await page.locator('[data-issue="TST-14"]').focus()
+      await page.evaluate(async ([issue, wait]) => {
+        const changes = [{ field: 'status', from: null, to: 7 }]
+        window.dispatchEvent(new CustomEvent('gallery-edit', { detail: [{ what: { issue }, changes }] }))
+        const times = [performance.now()]
+        window.addEventListener('keydown', () => times.push(performance.now()), true)
+        Object.assign(window, { times })
+        await new Promise((done) => setTimeout(done, wait))
+      }, [top, wait] as const)
+      // The arrow was for the card that stood at the top. "s", "canceled", Enter were, too.
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.type('scanceled', { delay: 60 })
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(200)
+      const times = await page.evaluate(() => (window as unknown as { times: number[] }).times)
+      const apart = times.slice(1).map((time, i) => time - (times[i] ?? time))
+      counts = Math.max(...apart) < SOON
+      if (!counts) continue
+      // The arrow itself went: the focus is on a card of that column.
+      expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>('[data-column]')?.dataset['column'] ?? ''), `the focus after ${String(wait)} ms`).toMatch(/review/)
+      expect(await page.evaluate(() => window.gallery.sent), `changed after ${String(wait)} ms`).toEqual([])
+      expect(await page.evaluate(() => window.gallery.opened), `opened after ${String(wait)} ms`).toEqual([])
+      expect(await page.getByRole('dialog').count(), `asked after ${String(wait)} ms`).toBe(0)
+      expect(await page.getByRole('menu').count(), `a menu after ${String(wait)} ms`).toBe(0)
+    }
+    if (!counts) test.info().annotations.push({ type: 'says nothing', description: `${String(wait)} ms: the keys came too slowly four times` })
+  }
+})
