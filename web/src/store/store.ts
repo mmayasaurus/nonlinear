@@ -47,13 +47,15 @@ export type Standing =
     - `needs_you`: something wasn't saved, or can't be saved now. The window stays. */
 export type Leaving = 'done' | 'saving' | 'needs_you'
 
-/** What an answer goes by: it is asked for again when one of these changes. */
-export interface GoesBy {
-  issues?: readonly string[]
+interface AllGoesBy {
+  issues: readonly string[]
   /** Any issue, also one that isn't known yet: such as for a list of what waits. */
-  anyIssue?: boolean
-  parts?: readonly Part[]
+  anyIssue: boolean
+  parts: readonly Part[]
 }
+/** What an answer goes by: it is asked for again when one of these changes. At least one of
+    them has to be said, or it would never be asked again. */
+export type GoesBy = Partial<AllGoesBy> & (Pick<AllGoesBy, 'issues'> | Pick<AllGoesBy, 'anyIssue'> | Pick<AllGoesBy, 'parts'>)
 
 export interface Answered<T> {
   answer: T | undefined
@@ -252,10 +254,32 @@ export class Store {
         until.abort()
       })
     }
-    this.#follow().catch((why: unknown) => {
-      this.#set({ is: 'starting', problem: why instanceof Error ? why.message : words.away })
-    })
+    this.#run()
     return this.close
+  }
+
+  /** Follows the changes for as long as the window is there. If something breaks that nobody
+      thought of, it begins again after a pause. A window that has shown something never goes
+      back to showing nothing: what isn't saved in it has to stay within reach. */
+  #run() {
+    this.#follow().catch((why: unknown) => {
+      if (this.#closed || this.#standing.is === 'over') return
+      const says = why instanceof Error ? why.message : words.notThereYet
+      this.#isSure = false
+      this.#stream?.abort()
+      this.#standing = this.#standing.is === 'starting' ? { is: 'starting', problem: says } : { is: 'away', asOf: this.#lastHeard, says }
+      try {
+        this.#draw()
+      } catch {
+        // It was the drawing that broke. Whoever reads the standing still gets it.
+      }
+      const again = setTimeout(() => {
+        this.#run()
+      }, this.#patience.longest)
+      this.#ends.push(() => {
+        clearTimeout(again)
+      })
+    })
   }
 
   readonly #canSend = () => this.#isSure && !this.#closed && !this.#isGoing
@@ -409,7 +433,7 @@ export class Store {
     // Afterwards, because it doesn't say of which moment it is: it is never older than the others.
     const drafts = await this.#look({ window: 'drafts' })
     // The server was started again in between.
-    if (basics.life !== rows.life || basics.life !== drafts.life) throw new Lost(words.away)
+    if (basics.life !== rows.life || basics.life !== drafts.life) throw new Lost(words.notThereYet)
     const [b, r] = [basics.ok as Basics, rows.ok as RowsPage]
     this.#basics = b
     this.#draftsSaid = drafts.ok as unknown as DraftView[]
@@ -417,6 +441,8 @@ export class Store {
     this.#at = Math.min(b.at, r.at)
     await this.#mark()
     this.#life = basics.life ?? ''
+    // What a screen asked for meanwhile may be from before a change that nobody tells of now.
+    for (const asked of this.#asked.values()) asked.isOld = true
     this.#draw()
   }
 
@@ -432,7 +458,7 @@ export class Store {
       const changes = said.ok as unknown as Changes
       if (!this.#isSure && said.life !== this.#life) await this.#anotherLife(said.life ?? '', changes)
       else this.#hear(changes)
-      if (!(await this.#reload())) throw new Lost(words.away)
+      if (!(await this.#reload())) throw new Lost(words.notThereYet)
       if (this.#isSure || stream.signal.aborted) return
       this.#isSure = true
       this.#set({ is: 'here' })

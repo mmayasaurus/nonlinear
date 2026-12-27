@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Field } from '../wire/Field.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -6,7 +6,7 @@ import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { AnswerTo } from './calls.ts'
-import { draftAbout } from './ops.ts'
+import { asKept, draftAbout } from './ops.ts'
 import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
 
 // How a component gets at the store. AGENTS.md has an example of each.
@@ -72,17 +72,18 @@ export function useIssue(id: string): { issue: IssueView | undefined; isGone: bo
   return { issue: answer, isGone, problem }
 }
 
-export function usePref<T extends JsonValue>(key: string, fallback: T): [T, (value: T) => void] {
+/** A choice of the owner's. If what is kept is of another kind than `fallback`, the fallback
+    counts: say with `isIt` what it has to be if that isn't enough. */
+export function usePref<T extends JsonValue>(key: string, fallback: T, isIt?: (value: JsonValue) => value is T): [T, (value: T) => void] {
   const store = useStore()
-  const value = useSeen(({ pref }) => pref(key))
+  const kept = useSeen(({ pref }) => pref(key))
   const set = useCallback(
     (to: T) => {
       store.setPref(key, to)
     },
     [store, key],
   )
-  // Whoever chose it did so here, so it has the type that is asked for.
-  return [(value ?? fallback) as T, set]
+  return [asKept(kept, fallback, isIt), set]
 }
 
 export interface Drafting extends Drafts {
@@ -191,7 +192,8 @@ export function useUnshown(): readonly Unsaved[] {
 }
 
 export interface Sending {
-  /** Sends it. `then` comes once the server has it, also if the form is gone by then. */
+  /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
+      is on its way a second one does nothing: Enter twice is one thing, not two. */
   send: <O extends Op>(op: O, then?: (answer: AnswerTo<O>) => void) => void
   isSaving: boolean
   /** Why the server said no, in its own words. */
@@ -206,6 +208,8 @@ export function useSend(): Sending {
   const store = useStore()
   const unsaved = useUnsaved()
   const [sent, setSent] = useState<{ key: number | undefined; refused?: string }>()
+  /** Not the state: a second press can come before anything is drawn again. */
+  const isOnItsWay = useRef(false)
   const one = unsaved.find(({ key }) => key === sent?.key)
   const key = sent?.key
   // Only a no. What waits for Nonlinear is said by the window, and two values are asked about there.
@@ -224,6 +228,8 @@ export function useSend(): Sending {
     refused,
     forget,
     send: (op, then) => {
+      if (isOnItsWay.current) return
+      isOnItsWay.current = true
       forget()
       const { key: number, answer } = store.send(op)
       const mine = { key: number }
@@ -231,10 +237,12 @@ export function useSend(): Sending {
       // The form may have let go of it by then, or have sent another.
       answer.then(
         (said) => {
+          isOnItsWay.current = false
           setSent((now) => (now === mine ? undefined : now))
           then?.(said)
         },
         (why: unknown) => {
+          isOnItsWay.current = false
           const says = why instanceof Error ? why.message : String(why)
           setSent((now) => (now === mine ? { ...mine, refused: says } : now))
         },

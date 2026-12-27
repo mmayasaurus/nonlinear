@@ -10,6 +10,7 @@ import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hook
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
 import { changesOf, isTyped, writtenIn } from './store/ops.ts'
 import type { Unsaved } from './store/store.ts'
+import { words } from './store/words.ts'
 import type { Field } from './wire/Field.ts'
 import type { HistoryLine } from './wire/HistoryLine.ts'
 
@@ -49,7 +50,7 @@ export function NotSaved() {
         asked.add(one.key)
         const about = store.basics()
         // It stays until somebody has read it: nothing else in the window says it.
-        if (about) toast({ text: `${nameOfChange(one.op, about)} isn’t saved.`, note: one.says, wrong: true, stays: true })
+        if (about) toast({ text: words.isNotSaved(nameOfChange(one.op, about)), note: one.says, wrong: true, stays: true })
         one.drop()
       }
       // Somebody has changed the same just before. That is asked at once, if nothing else is
@@ -69,7 +70,7 @@ export function NotSaved() {
     const onGo = (event: Event) => {
       if (event.defaultPrevented || !store.hasUnsaved()) return
       event.preventDefault()
-      toast({ text: 'This window stays as it is, because something in it isn’t saved yet.', icon: 'blocked' })
+      toast({ text: words.windowStays, icon: 'blocked' })
     }
     window.addEventListener('nonlinear:go', onGo)
     return () => {
@@ -106,7 +107,7 @@ export function NotSaved() {
             // One press, and a while to take it back.
             onDrop: () => {
               const undo = one.drop()
-              toast({ text: `${nameOfChange(one.op, basics)} was let go.`, action: { name: 'Undo', icon: 'undo', onPress: undo } })
+              toast({ text: words.wasLetGo(nameOfChange(one.op, basics)), action: { name: words.undo, icon: 'undo', onPress: undo } })
             },
           }),
           ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
@@ -175,19 +176,19 @@ function BothOf({
         {...usual}
         texts={[
           {
-            title: 'There now',
+            title: words.thereNow,
             face: faceOf(last, basics.crew),
-            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : 'Saved',
+            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : words.savedThere,
             text: now,
-            press: 'Keep what’s there',
+            press: words.keepTheirs,
             onPress: decide('theirs'),
           },
           {
-            title: 'Yours',
+            title: words.yours,
             face: <Portrait name="You" owner size={32} silent />,
-            note: 'Not saved yet',
+            note: words.notSavedYet,
             text: mine,
-            press: 'Use mine',
+            press: words.useMine,
             onPress: decide('mine'),
           },
         ]}
@@ -203,19 +204,19 @@ function BothOf({
         {...usual}
         texts={[
           {
-            title: 'There now',
+            title: words.thereNow,
             face: faceOf(last, basics.crew),
-            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : 'Saved',
+            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : words.savedThere,
             text: linesNow,
-            press: 'Keep what’s there',
+            press: words.keepTheirs,
             onPress: decide('theirs'),
           },
           {
-            title: 'Yours',
+            title: words.yours,
             face: <Portrait name="You" owner size={32} silent />,
-            note: 'Not saved yet',
+            note: words.notSavedYet,
             text: myLines,
-            press: 'Use mine',
+            press: words.useMine,
             onPress: decide('mine'),
           },
         ]}
@@ -230,14 +231,14 @@ function BothOf({
       sub={there === undefined ? says : sub}
       answers={[
         {
-          press: there === undefined ? 'Keep what’s there' : `Keep ${there}`,
-          note: last ? <>{whoOf(last)} set it <Ago at={last.at} />.</> : 'It is there now.',
+          press: there === undefined ? words.keepTheirs : words.keep(there),
+          note: last ? <>{whoOf(last)} set it <Ago at={last.at} />.</> : words.itIsThere,
           icon: iconOf(field, now),
           onPress: decide('theirs'),
         },
         {
-          press: picked === undefined || there === undefined ? 'Change it anyway' : `Change it to ${picked}`,
-          note: 'That’s what you wanted.',
+          press: picked === undefined || there === undefined ? words.changeAnyway : words.changeTo(picked),
+          note: words.youWanted,
           icon: iconOf(field, mine),
           onPress: decide('mine'),
         },
@@ -256,11 +257,11 @@ function linesOf(value: unknown): string | undefined {
 }
 
 function titleOf(name: string, last: HistoryLine | undefined): string {
-  if (!last) return `The ${name} is another one by now`
-  return last.by === 'owner' ? `You changed the ${name} in another window` : `${whoOf(last)} changed the ${name} before you`
+  if (!last) return words.anotherByNow(name)
+  return last.by === 'owner' ? words.inAnotherWindow(name) : words.beforeYou(whoOf(last), name)
 }
 
-const whoOf = ({ by }: HistoryLine) => (by === 'owner' ? 'You' : by === 'system' ? 'Nonlinear' : by)
+const whoOf = ({ by }: HistoryLine) => (by === 'owner' ? words.you : by === 'system' ? words.nonlinear : by)
 
 function faceOf(last: HistoryLine | undefined, crew: readonly { name: string; portrait: string | null }[]) {
   if (!last || last.by === 'system') return <OurPortrait size={32} silent />

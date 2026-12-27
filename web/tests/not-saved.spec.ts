@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import type { Store } from '../src/store/store.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import { MOST } from './gallery.ts'
@@ -334,4 +334,27 @@ test('letting words go is one press, and can be taken back for a while', async (
   await list(page).getByRole('button', { name: 'Let it go' }).click()
   await expect(bar(page)).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
+})
+
+test('a form that is sent twice before the answer is there sends one thing', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await here(page)
+  const held: Route[] = []
+  await page.route('**/v1/call', (route) => {
+    if (!JSON.stringify(route.request().postDataJSON()).includes('add_team')) return route.continue()
+    held.push(route)
+    return undefined
+  })
+  await page.getByRole('button', { name: 'Add a team' }).click()
+  const field = page.getByRole('group', { name: 'A new team' }).getByRole('textbox', { name: 'Its prefix' })
+  await field.fill('NEW')
+  // Enter twice, as somebody does who sees nothing happen at once.
+  await field.press('Enter')
+  await field.press('Enter')
+  await expect.poll(() => held.length).toBe(1)
+  await held[0]?.continue()
+  await expect(page.getByRole('group', { name: 'A new team' })).toHaveCount(0)
+  expect(held).toHaveLength(1)
+  const { teams } = await nonlinear.call({ window: 'basics' })
+  expect(teams.filter(({ prefix }) => prefix === 'NEW')).toHaveLength(1)
 })

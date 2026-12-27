@@ -4,6 +4,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { Saved } from '../wire/Saved.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf } from './calls.ts'
+import { words } from './words.ts'
 
 /** The one way to the server and back. Nothing else in the page may use the network, and
     `check` holds that. Whoever makes one keeps the key in it, where nobody can read it. */
@@ -31,7 +32,7 @@ export interface Fetched {
   blob: Blob
   /** Whether that is all of the file. */
   isWhole: boolean
-  /** How big the file is, in bytes. */
+  /** How big the file is, in bytes. If the server didn't say, as much as came. */
   size: number
 }
 
@@ -69,13 +70,13 @@ function readable(text: string): unknown {
     return JSON.parse(text)
   } catch {
     // Only a part of it came, or it isn't from Nonlinear.
-    throw new Lost('The answer can’t be read.')
+    throw new Lost(words.cantBeRead)
   }
 }
 
 function refusal(status: number, text: string): Refused {
   const body = readable(text) as Partial<ErrorBody> | null
-  if (typeof body?.message !== 'string') throw new Lost('The answer can’t be read.')
+  if (typeof body?.message !== 'string') throw new Lost(words.cantBeRead)
   return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null })
 }
 
@@ -95,14 +96,14 @@ export function toTheServer(key: string, here = ''): Carrier {
     try {
       return await fetch(here + path, { ...more, headers, cache: 'no-store', redirect: 'error' })
     } catch {
-      throw new Lost('Nonlinear doesn’t answer.')
+      throw new Lost(words.noAnswer)
     }
   }
   const whole = async <T>(what: () => Promise<T>): Promise<T> => {
     try {
       return await what()
     } catch {
-      throw new Lost('The connection broke before all of the answer was here.')
+      throw new Lost(words.brokeOff)
     }
   }
   const fine = async (response: Response) => {
@@ -130,7 +131,7 @@ export function toTheServer(key: string, here = ''): Carrier {
 
     async changes(at, heard, until) {
       const response = await fine(await send(`/v1/changes?at=${String(at)}`, { signal: until }))
-      if (!response.body) throw new Lost('Nothing can be read from here.')
+      if (!response.body) throw new Lost(words.nothingToRead)
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       let rest = ''
       for (;;) {
@@ -157,31 +158,42 @@ export function toTheServer(key: string, here = ''): Carrier {
         }
         if (stopped(until)) stop()
         until?.addEventListener('abort', stop)
-        const response = await fine(await send(`/v1/blobs/${encodeURIComponent(sha)}`, { signal: enough.signal }))
-        const size = Number(response.headers.get('Content-Length'))
-        const wanted = Math.min(first, size)
-        const reader = response.body?.getReader()
-        const pieces: Uint8Array<ArrayBuffer>[] = []
-        let here = 0
-        while (reader && here < wanted) {
-          const { done, value } = await whole(() => reader.read())
-          if (done) break
-          pieces.push(value.subarray(0, wanted - here))
-          here = Math.min(here + value.length, wanted)
-          onProgress?.(here / wanted)
+        try {
+          const response = await fine(await send(`/v1/blobs/${encodeURIComponent(sha)}`, { signal: enough.signal }))
+          // The server always says how big it is. If nobody does, the end of it says so.
+          const said = response.headers.get('Content-Length')
+          const size = said === null ? undefined : Number(said)
+          const wanted = Math.min(first, size ?? Infinity)
+          const reader = response.body?.getReader()
+          const pieces: Uint8Array<ArrayBuffer>[] = []
+          let here = 0
+          let isOver = reader === undefined
+          while (reader && here < wanted) {
+            const { done, value } = await whole(() => reader.read())
+            if (done) {
+              isOver = true
+              break
+            }
+            pieces.push(value.subarray(0, wanted - here))
+            here = Math.min(here + value.length, wanted)
+            if (size !== undefined) onProgress?.(here / wanted)
+          }
+          if (size === undefined && isOver) onProgress?.(1)
+          const isWhole = size === undefined ? isOver : here === size
+          // This ends the connection, or the rest would still come and be thrown away. WebKit has
+          // read far ahead by then: on the same Mac that can be 100 MB.
+          if (!isWhole) stop()
+          return { blob: new Blob(pieces), isWhole, size: size ?? here }
+        } finally {
+          until?.removeEventListener('abort', stop)
         }
-        until?.removeEventListener('abort', stop)
-        // This ends the connection, or the rest would still come and be thrown away. WebKit has
-        // read far ahead by then: on the same Mac that can be 100 MB.
-        if (wanted < size) stop()
-        return { blob: new Blob(pieces), isWhole: here === size, size }
       },
       // Only this one says how far a file is.
       send: (file, { onProgress, until } = {}) =>
         new Promise((resolve, reject) => {
           const request = new XMLHttpRequest()
           const lost = () => {
-            reject(new Lost('The connection broke before all of the file was there. Send it again.'))
+            reject(new Lost(words.fileBrokeOff))
           }
           const stop = () => {
             request.abort()
@@ -200,7 +212,7 @@ export function toTheServer(key: string, here = ''): Carrier {
               if (request.status !== 200) throw refusal(request.status, request.responseText)
               resolve((readable(request.responseText) as { ok: Saved }).ok)
             } catch (why) {
-              reject(why instanceof Error ? why : new Lost('The answer can’t be read.'))
+              reject(why instanceof Error ? why : new Lost(words.cantBeRead))
             }
           }
           if (stopped(until)) {

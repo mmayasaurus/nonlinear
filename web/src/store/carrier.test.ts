@@ -137,3 +137,36 @@ test('messages about changes are read, however they are cut into pieces', async 
     expect(beats).toBeGreaterThan(0)
   }
 })
+
+test('a file whose size nobody said comes whole all the same, or as much of it as was asked for', async () => {
+  const carrier = await at((_request, response) => {
+    // Without a size, in pieces.
+    response.writeHead(200, { 'Transfer-Encoding': 'chunked' })
+    response.write(Buffer.alloc(MB))
+    response.end(Buffer.alloc(MB))
+  })
+  const all = await carrier.file.fetch('abc')
+  expect([all.blob.size, all.size, all.isWhole]).toEqual([2 * MB, 2 * MB, true])
+  const some = await carrier.file.fetch('abc', { first: 1000 })
+  expect([some.blob.size, some.isWhole]).toEqual([1000, false])
+})
+
+test('whoever stops waiting for a file is let go of, also when the file never came', async () => {
+  const carrier = await at((_request, response) => {
+    response.writeHead(404, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ message: 'There is no such file.', detail: null }))
+  })
+  const until = new AbortController().signal
+  const listening: unknown[] = []
+  const [add, remove] = [until.addEventListener.bind(until), until.removeEventListener.bind(until)]
+  until.addEventListener = (...given: Parameters<typeof add>) => {
+    listening.push(given[1])
+    add(...given)
+  }
+  until.removeEventListener = (...given: Parameters<typeof remove>) => {
+    listening.splice(listening.indexOf(given[1]), 1)
+    remove(...given)
+  }
+  await expect(carrier.file.fetch('abc', { until })).rejects.toBeInstanceOf(Refused)
+  expect(listening).toEqual([])
+})

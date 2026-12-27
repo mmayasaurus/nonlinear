@@ -52,7 +52,12 @@ function NewTeam({ onClose }: { onClose: () => void }) {
   const [prefix, setPrefix] = useState('')
   return (
     <div role="group" aria-label="A new team">
-      <Field label="Its prefix" value={prefix} onChange={setPrefix} />
+      <Field
+        label="Its prefix"
+        value={prefix}
+        onChange={setPrefix}
+        onKeyDown={({ key }) => { if (key === 'Enter') send({ owner: { add_team: { prefix, name: prefix } } }, onClose) }}
+      />
       <p role="alert">{refused}</p>
       <Button isPending={isSaving} onPress={() => { send({ owner: { add_team: { prefix, name: prefix } } }, onClose) }}>
         Add it

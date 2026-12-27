@@ -28,7 +28,7 @@ const fields: Record<Field, string> = {
   done_means: 'list of what done means',
   order: 'place in its column',
   flagged: 'flag',
-  not_stuck: 'word that it is stuck',
+  not_stuck: 'stuck mark',
   name: 'name',
   goal: 'goal',
   // With quotes, because it is no style: eslint.config.js looks for those.
@@ -106,7 +106,8 @@ export function nameOfChange(op: Op, basics: Named): string {
   if (pref) {
     if (!isDraftKey(pref.key)) return 'One of your settings'
     const [about = ''] = pref.key.slice(DRAFT.length).split('.')
-    return /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `What you began to write for ${about}` : 'What you began to write'
+    const what = /^[A-Z][A-Z0-9]*-\d+$/.test(about) ? `what you began to write for ${about}` : 'what you began to write'
+    return pref.value === null ? `Putting away ${what}` : begin(what)
   }
   const changes = changesOf(op)
   if (changes.length > 0) {

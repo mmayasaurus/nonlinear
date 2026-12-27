@@ -37,6 +37,13 @@ test('what a change is about, in words', () => {
   expect(name({ window: { set_pref: { key: 'draft.TST-1.comment', value: { from: '', text: 'x' } } } })).toBe(
     'What you began to write for TST-1',
   )
+  // A draft that is put away has no words to show, so its name says what it is.
+  expect(name({ window: { set_pref: { key: 'draft.TST-1.comment', value: null } } })).toBe(
+    'Putting away what you began to write for TST-1',
+  )
+  expect(name({ edit: [{ what: { issue: 'TST-14' }, changes: [{ field: 'not_stuck', from: false, to: true }] }] })).toBe(
+    'The stuck mark of TST-14',
+  )
   expect(name({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toBe('One of your settings')
 })
 
@@ -63,6 +70,8 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   ])
   expect(texts({ comment: { id: 'TST-1', body: 'A long thought' } })).toEqual([['text', 'A long thought']])
   expect(texts({ owner: { end_claim: { id: 'TST-1', move_to: null } } })).toEqual([])
+  // The two issues of a tie are IDs, and nobody wrote them.
+  expect(texts({ relate: { from: 'TST-1', kind: 'blocks', to: 'TST-2' } })).toEqual([])
   expect(texts({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: 'TST-4' } } })).toEqual([])
   expect(texts({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toEqual([])
   expect(texts({ window: { set_pref: { key: 'draft.TST-1.comment', value: { from: 'a', text: 'b' } } } })).toEqual([

@@ -4,6 +4,7 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
 import { Listed, row, type Held } from './listed.ts'
+import { asKept } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience } from './store.ts'
 import { words } from './words.ts'
@@ -1316,4 +1317,69 @@ test('a field that was refused isn’t sent again as it is, and a newer text tak
   held(server).answer()
   await until('it to be saved', () => store.unsaved().length === 0 && store.drafts('TST-1').drafts['title'] === undefined)
   expect(server.rows.get('TST-1')?.title).toBe('Shorter')
+})
+
+test('what a screen asked for before the window had loaded is asked again, so it misses no change from that time', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  server.answers['view'] = () => ({ id: 'TST-1', title: server.rows.get('TST-1')?.title ?? '' })
+  server.byHand.add('basics').add('rows')
+  const store = new Store(server, { first: 2, longest: 5 })
+  stores.push(store)
+  store.start()
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the first answer', () => store.answered({ view: { id: 'TST-1' } }).answer !== undefined)
+  // Something changes before the first rows are here. The window follows the changes from after
+  // that, so nobody tells it.
+  server.change('TST-1', { title: 'Changed meanwhile' })
+  for (const one of [...server.held]) one.answer()
+  await until('the window to be there', () => store.standing().is === 'here')
+  await until('the newer answer', () => (store.answered({ view: { id: 'TST-1' } }).answer as { title?: string } | undefined)?.title === 'Changed meanwhile')
+})
+
+test('if drawing breaks while the changes are followed, the window stays, with what isn’t saved, and goes on by itself', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
+  // Something that draws breaks, such as a screen with a row that it can't show.
+  let isBroken = true
+  store.subscribe(() => {
+    if (isBroken && store.standing().is === 'away') throw new Error('A screen broke.')
+  })
+  server.goAway()
+  await until('the break', () => store.standing().is === 'away')
+  // Not as if nothing had ever been loaded: then everything on the screen would be taken down.
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  expect(store.standing().is).toBe('away')
+  expect(store.unsaved()).toHaveLength(1)
+  isBroken = false
+  server.byHand.clear()
+  server.comeBack()
+  await until('the window to be back', () => store.standing().is === 'here')
+  await until('what was typed to be saved', () => server.rows.get('TST-1')?.title === 'Mine')
+})
+
+test('a kept choice of another kind than is asked for is not used', () => {
+  expect(asKept('wide', 'usual')).toBe('wide')
+  // After a change of what a choice holds, an old value is of another kind.
+  expect(asKept({ columns: 3 }, 'usual')).toBe('usual')
+  expect(asKept(undefined, 'usual')).toBe('usual')
+  expect(asKept(null, 'usual')).toBe('usual')
+  expect(asKept('3', 3)).toBe(3)
+  expect(asKept(['a'], { a: true })).toEqual({ a: true })
+  expect(asKept({ b: false }, { a: true })).toEqual({ b: false })
+  expect(asKept([1, 2], [] as number[])).toEqual([1, 2])
+  // Whoever knows more says so.
+  const isSize = (value: unknown): value is 'usual' | 'wide' => value === 'usual' || value === 'wide'
+  expect(asKept('huge', 'usual', isSize)).toBe('usual')
+  expect(asKept('wide', 'usual', isSize)).toBe('wide')
+})
+
+test('an answer has to go by something, or it would never be asked again', () => {
+  const store = new Store(one())
+  // @ts-expect-error -- nothing that it goes by
+  store.watch('ask_list', {})
+  store.watch('ask_list', { parts: ['asks'] })
+  store.watch('ask_list', { anyIssue: true })
+  store.watch('ask_list', { issues: ['TST-1'], parts: ['asks'] })
 })

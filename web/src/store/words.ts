@@ -1,5 +1,6 @@
-// What the store says by itself. Everything else that a person reads about a change is the
-// server's own sentence.
+// What the store, the carrier and the window's net for what isn't saved say by themselves:
+// the one place for it. Everything else that a person reads about a change is the server's own
+// sentence.
 
 export const words = {
   /** For `off`. */
@@ -21,5 +22,39 @@ export const words = {
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
+  /** For the first screen, where nobody did anything, and the window goes on asking. */
+  notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
   letGo: 'You let this go before it was saved.',
+
+  // ---- What the carrier says when no answer of the server can be shown ----
+
+  noAnswer: 'Nonlinear doesn’t answer.',
+  cantBeRead: 'The answer can’t be read.',
+  brokeOff: 'The connection broke before all of the answer was here.',
+  nothingToRead: 'Nothing can be read from here.',
+  fileBrokeOff: 'The connection broke before all of the file was there. Send it again.',
+
+  // ---- What the window says about what isn't saved. `what` begins a sentence: "The title of TST-14". ----
+
+  isNotSaved: (what: string) => `${what} isn’t saved.`,
+  wasLetGo: (what: string) => `${what} was let go.`,
+  undo: 'Undo',
+  windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
+  /** The two values of a field that somebody else changed first. `name` is the field's. */
+  anotherByNow: (name: string) => `The ${name} is another one by now`,
+  inAnotherWindow: (name: string) => `You changed the ${name} in another window`,
+  beforeYou: (who: string, name: string) => `${who} changed the ${name} before you`,
+  thereNow: 'There now',
+  yours: 'Yours',
+  savedThere: 'Saved',
+  notSavedYet: 'Not saved yet',
+  itIsThere: 'It is there now.',
+  youWanted: 'That’s what you wanted.',
+  keepTheirs: 'Keep what’s there',
+  keep: (there: string) => `Keep ${there}`,
+  useMine: 'Use mine',
+  changeAnyway: 'Change it anyway',
+  changeTo: (mine: string) => `Change it to ${mine}`,
+  you: 'You',
+  nonlinear: 'Nonlinear',
 } as const

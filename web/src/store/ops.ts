@@ -121,7 +121,7 @@ const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'a
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'to', 'folder', 'key',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key',
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */
@@ -164,4 +164,15 @@ export function draftsOf(op: Op): { about: string; name: string; draft: { from: 
   const name = callName(op)
   const about = [id, issue].find((one) => typeof one === 'string') ?? name
   return written.map(({ key, text }) => ({ about, name: written.length === 1 ? name : `${name}.${key}`, draft: { from: '', text } }))
+}
+
+/** A choice as it is kept, if it is of the kind that is asked for. Else `fallback`: after a
+    change of what a choice holds, an old value could break the screen that reads it. Without
+    `isIt`, the kind is that of `fallback`: a text, a number, yes or no, a list, or anything
+    with names in it. */
+export function asKept<T extends JsonValue>(kept: JsonValue | undefined, fallback: T, isIt?: (value: JsonValue) => value is T): T {
+  if (kept === undefined || kept === null) return fallback
+  const kindOf = (value: JsonValue) => (Array.isArray(value) ? 'list' : value === null ? 'nothing' : typeof value)
+  const fits = isIt ? isIt(kept) : kindOf(kept) === kindOf(fallback)
+  return fits ? (kept as T) : fallback
 }
