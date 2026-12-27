@@ -176,40 +176,46 @@ impl Program {
         };
         let (file, settings) = (self.file(of_the_hooks, &is_set), self.settings(non));
         let mcp = self.mcp(non);
-        let the_tools = match self {
+        let for_the_tools = match self {
             Program::Claude => format!(
-                "To give an agent the commands as tools too (MCP), type this once, for each \
-                 settings folder:\n{mcp}"
+                "Type this once. If you use another settings folder too, type it once more with \
+                 CLAUDE_CONFIG_DIR set to that:\n{mcp}\n\nKeep the name \"{SERVER}\". The hook \
+                 with \"mcp_tool\" goes by it: before each tool it says which conversation and \
+                 which folder the agent is in. Without that hook the tools only look, and change \
+                 nothing."
             ),
             Program::Codex => format!(
-                "To give an agent the commands as tools too (MCP), put this into {}:\n{mcp}",
+                "Put this into the file below, in each settings folder:\n{}\n\n{mcp}\n\nKeep the \
+                 name \"{SERVER}\". The hook with \"mcp_tool\" goes by it: before each tool it says \
+                 which conversation and which folder the agent is in. Without that hook an agent \
+                 has to say its folder each time that it changes something.",
                 self.file("config.toml", &is_set)
             ),
         };
         let where_to = match self {
             Program::Claude => format!(
-                "The file it belongs in:\n{file}\nIf you start Claude Code with another settings \
+                "The file they belong in:\n{file}\nIf you start Claude Code with another settings \
                  folder too (CLAUDE_CONFIG_DIR), do the same there."
             ),
             Program::Codex => format!(
-                "The file it belongs in:\n{file}\nThe Codex app and the `codex` command can have \
-                 different settings folders (CODEX_HOME). Do it for each. It goes there and not \
+                "The file they belong in:\n{file}\nThe Codex app and the `codex` command can have \
+                 different settings folders (CODEX_HOME). Do it for each. They go there and not \
                  into a project, so that one approval is enough for every folder.\n\nThen approve \
-                 it, in each of the two: in the app with \"Review hooks\" at the text field or in \
+                 them, in each of the two: in the app with \"Review hooks\" at the text field or in \
                  Settings > Hooks, in the command with /hooks. Until then Codex doesn't run them, \
                  and says nothing about it. If the text changes, it has to be approved again."
             ),
         };
         let text = format!(
-            "With this in its settings, {} tells Nonlinear by itself when an agent is at work. \
-             Nothing was changed: put it in yourself.\n\n{where_to}\n\nIf there are \"hooks\" in \
-             it already, add these to them, and replace none. The one at PreToolUse runs beside \
-             the agent's commands, so none of them waits for it. The one with \"mcp_tool\" tells \
-             the tools below which conversation and which folder a call comes from. It goes by \
-             the name \"{SERVER}\", so keep that. They run the `non` that shows \
-             this, where it is now. If you put it somewhere else, show this again. The program \
-             needs the variable NONLINEAR_HOME. Where nobody has said which agent works in a folder, the \
-             hooks do nothing.\n\n{the_tools}\n\nAnd this is what the hooks need:\n{settings:#}",
+            "With this in its settings, {} tells Nonlinear by itself when an agent is at work, and \
+             an agent has the commands as tools. Nothing was changed: put it in yourself. The two \
+             parts work without each other too.\n\n1. The hooks. They are at the end of this.\n\n\
+             {where_to}\n\nIf there are \"hooks\" in it already, add these to them, and replace \
+             none. The one for \"Bash\" runs beside the agent's commands, so none of them waits for \
+             it. They run the `non` that shows this, where it is now. If you put it somewhere \
+             else, show this again. The program needs the variable NONLINEAR_HOME. Where nobody \
+             has said which agent works in a folder, the hooks do nothing.\n\n2. The commands as \
+             tools (MCP).\n\n{for_the_tools}\n\nThe hooks:\n{settings:#}",
             match self {
                 Program::Claude => "Claude Code",
                 Program::Codex => "Codex",

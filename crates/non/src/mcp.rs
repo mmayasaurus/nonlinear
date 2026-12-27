@@ -388,8 +388,9 @@ fn started_in() -> Result<PathBuf, String> {
 fn which_conversation(line: &str) -> Failed {
     Failed::new(format!(
         "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
-         command instead:\n{line}\nFor the owner: what makes this tool work is shown by non \
-         hooks show --program claude. It needs this server to be called \"{SERVER}\"."
+         command instead, in the folder you work in:\n{line}\nThe owner can make the tools work: \
+         a hook in the settings of Claude Code tells them. It is shown by: non hooks show \
+         --program claude\nIt needs this server to be called \"{SERVER}\"."
     ))
 }
 

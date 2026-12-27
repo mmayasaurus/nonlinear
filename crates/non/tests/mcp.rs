@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use common::events::{Session, claude, codex};
 use common::mcp::{Answer, Mcp};
-use common::{Agent, NOT_RUNNING, Server, Team};
+use common::{Agent, NOT_RUNNING, Server, Team, until_read};
 use serde_json::{Value, json};
 
 /// Where an agent says that it works. A program that doesn't say it by itself is asked for
@@ -298,10 +298,7 @@ fn what_is_new_is_told_once() {
     let said = mcp.does("mine", json!({}));
     assert!(said.ends_with(&format!("\n\n{line}")), "{said}");
     // That it was read is said right after the answer went out.
-    let since = std::time::Instant::now();
-    while mcp.does("mine", json!({})).contains(line) {
-        assert!(since.elapsed().as_secs() < 30, "it is told again and again");
-    }
+    until_read(|| mcp.does("mine", json!({})).contains(line));
 }
 
 #[test]

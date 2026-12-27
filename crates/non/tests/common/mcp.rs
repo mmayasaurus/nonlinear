@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Agent, Team};
+use super::{Agent, Team, to_start};
 
 /// How long anything may take. Nothing here waits for ever.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -36,6 +36,9 @@ impl<'a> Mcp<'a> {
     }
 
     pub fn of(team: &'a Team, mut command: Command) -> Mcp<'a> {
+        // The Mac can hold up the first start of a new file for a minute when it is busy.
+        // That isn't what is waited for here.
+        to_start();
         let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
         let (say, lines) = channel();
         let output = BufReader::new(child.stdout.take().unwrap());
