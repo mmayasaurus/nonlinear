@@ -2,11 +2,13 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs;
+use std::collections::BTreeSet;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -46,36 +48,66 @@ impl Clock for TestClock {
     }
 }
 
-/// The line that a shell script of a test has right under `#!/bin/sh`, before it does
-/// anything. It ends the script when [`first_start`] starts it.
-pub const FIRST_START_ENDS_HERE: &str = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
+/// How long a first start may take. Nothing is measured while it goes on.
+const FIRST_START: Duration = Duration::from_secs(2 * 60);
 
-/// macOS looks at a new script when it is started for the first time. On a busy Mac that
-/// takes seconds, sometimes more than the server waits for an answer. So whoever writes a
-/// script that a test or the server starts calls this once, before anything is measured.
-/// The script has [`FIRST_START_ENDS_HERE`] at its top, so this start does nothing.
-pub fn first_start(script: &Path) {
-    let mut child = Command::new(script)
+/// Writes a shell script that a test or the server starts, such as one in the place of git,
+/// and starts it once. macOS looks at a new script when it is started for the first time. On
+/// a busy Mac that takes seconds, sometimes more than the server waits for an answer. This
+/// first start does nothing: it ends before the first of `lines`.
+pub fn stand_in(script: &Path, lines: &str) {
+    let ends = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
+    fs::write(script, format!("#!/bin/sh\n{ends}\n{lines}\n")).unwrap();
+    fs::set_permissions(script, Permissions::from_mode(0o755)).unwrap();
+    let mut first = Command::new(script);
+    first
         .env("NONLINEAR_FIRST_START", "1")
+        .stdout(Stdio::null());
+    let ended = first_start(&mut first);
+    assert!(ended.success(), "{}: {ended}", script.display());
+}
+
+/// Gives back a program that cargo has just built, `non` or the server, once it has been
+/// started in this test program. It is new to macOS too. So every test that starts such a
+/// program gets its path from here.
+pub fn built(program: &'static str) -> &'static str {
+    static STARTED: Mutex<BTreeSet<&str>> = Mutex::new(BTreeSet::new());
+    // Held while it starts, so that no other test measures anything meanwhile.
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !started.contains(program) {
+        // `non` says its version and the server how it is used. Neither opens anything, and
+        // with no surroundings neither could.
+        let mut first = Command::new(program);
+        first
+            .arg("--version")
+            .env_clear()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        first_start(&mut first);
+        started.insert(program);
+    }
+    program
+}
+
+/// Starts a program and waits for its end. It gets nothing to read.
+fn first_start(program: &mut Command) -> ExitStatus {
+    let name = program.get_program().to_string_lossy().into_owned();
+    let mut child = program
         .stdin(Stdio::null())
         .spawn()
-        .expect("the script starts");
+        .unwrap_or_else(|why| panic!("{name} couldn't be started: {why}"));
     let since = Instant::now();
-    let ended = loop {
-        if let Some(ended) = child.try_wait().expect("how the script is doing") {
-            break ended;
+    loop {
+        if let Some(ended) = child.try_wait().expect("how the first start is doing") {
+            return ended;
         }
-        if since.elapsed() >= Duration::from_secs(2 * 60) {
+        if since.elapsed() >= FIRST_START {
             let _ = child.kill();
             let _ = child.wait();
-            panic!(
-                "waited two minutes for the first start of {}, which should end at once",
-                script.display()
-            );
+            panic!("waited two minutes for the first start of {name}, which should end at once");
         }
         thread::sleep(Duration::from_millis(5));
-    };
-    assert!(ended.success(), "{}: {ended}", script.display());
+    }
 }
 
 pub struct Bench {

@@ -5,10 +5,10 @@
 
 mod common;
 
-use std::fs::{self, Permissions};
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,7 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use common::{Lines, one, wait_for_the_last_hold};
-use nonlinear_core::testing::{FIRST_START_ENDS_HERE, TestClock, first_start, owner_ctx};
+use nonlinear_core::testing::{TestClock, owner_ctx, stand_in};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Report, SignOn,
     Spot, Start, Store, SystemClock,
@@ -121,13 +121,11 @@ impl Place {
         let path = self.top.join(name);
         let (home, asked) = (self.top.join("home"), self.top.join("asked"));
         let start = format!(
-            "#!/bin/sh\n{FIRST_START_ENDS_HERE}\nexport HOME='{}' ASKED='{}'\n",
+            "export HOME='{}' ASKED='{}'\n",
             home.display(),
             asked.display()
         );
-        fs::write(&path, format!("{start}{lines}")).unwrap();
-        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
-        first_start(&path);
+        stand_in(&path, &format!("{start}{lines}"));
         path
     }
 
