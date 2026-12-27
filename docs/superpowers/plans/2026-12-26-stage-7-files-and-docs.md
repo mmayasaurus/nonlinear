@@ -288,6 +288,8 @@ page_versions(id, page_id, version, sha, writers, author, at, session_id, how, U
 page_typing(page_id PRIMARY KEY, writer, sha, at)                       -- not a version yet, no event: one more exception, like a draft
 page_reads(session_id, page_id, sha, at)      page_beside(id, page_id, version, was, text, author, at, settled)
 ```
+**The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still has to find the page; that needs a test.
+
 ```rust
 pub struct WritePage { pub page: i64, pub from: Option<String>, pub text: String, pub section: Option<String>, pub take_out: bool, pub beside: bool }
 pub enum Wrote { Done { version: Option<u32>, sha: String, text: Option<String>, beside: Vec<i64> },    // `text` only if it isn't what was sent
