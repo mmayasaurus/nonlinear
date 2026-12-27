@@ -2154,18 +2154,8 @@ fn what_a_group_allows_goes_back_only_while_the_label_is_in_it() {
     // Into a group that begins with it, into one that is there already, and into none.
     for to in [Some("New"), Some("Mood"), None] {
         let b = two_teams();
-        let add = |group: &str, name: &str| {
-            let label = NewLabel {
-                team: Some("TST".into()),
-                group: Some(group.into()),
-                name: name.into(),
-                color: None,
-            };
-            let id = b.store.add_label_to_team(&owner_ctx(), label).unwrap();
-            What::Label(id)
-        };
         let [big, _, good] = [("Size", "Big"), ("Size", "Small"), ("Mood", "Good")]
-            .map(|(group, name)| add(group, name));
+            .map(|(group, name)| label_in(&b, group, name));
         let any = |what: &What| {
             let what = what.clone();
             change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap()[0]
@@ -2199,6 +2189,72 @@ fn what_a_group_allows_goes_back_only_while_the_label_is_in_it() {
             );
         }
     }
+}
+
+/// A label of the team TST, in a group.
+fn label_in(b: &Bench, group: &str, name: &str) -> What {
+    let label = NewLabel {
+        team: Some("TST".into()),
+        group: Some(group.into()),
+        name: name.into(),
+        color: None,
+    };
+    What::Label(b.store.add_label_to_team(&owner_ctx(), label).unwrap())
+}
+
+/// A whole group gets another name when all its labels go to a new one. Then nothing is left
+/// where a setting could be put back. If the new group allows what the old one did, the rest of
+/// the call goes back. If not, the owner hears that the old group is empty.
+#[test]
+fn a_call_goes_back_after_its_whole_group_got_another_name() {
+    for (allows_one, refused) in [(true, false), (false, true)] {
+        let b = two_teams();
+        let [big, small] = ["Big", "Small"].map(|name| label_in(&b, "Size", name));
+        let color = |b: &Bench| {
+            let mut labels = basics(b).labels.into_iter();
+            labels.find(|label| label.name == "Small").unwrap().color
+        };
+        let was = color(&b);
+        let call = [
+            edit(big.clone(), Field::PickOne, json!(true), json!(false)),
+            edit(small.clone(), Field::Color, json!(was), json!("plum")),
+        ];
+        let made = b.store.edit(&owner_ctx(), &call).unwrap();
+        for label in [&big, &small] {
+            let what = label.clone();
+            change_it(&b, what, Field::Group, json!("Size"), json!("Scale")).unwrap();
+        }
+        if !allows_one {
+            change_it(&b, big, Field::PickOne, json!(true), json!(false)).unwrap();
+        }
+
+        if refused {
+            let why = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, made[0], None));
+            assert_eq!(
+                why.to_string(),
+                "The group \"Size\" has no labels any more, so this can't be taken back. What \
+                 another group allows is set at any label that is in it."
+            );
+            continue;
+        }
+        let undone = undo(&b, made[0]).unwrap();
+        assert_eq!((undone.events.len(), undone.over), (1, vec![]));
+        assert_eq!(color(&b), was);
+    }
+}
+
+/// A group that is only written in other capitals by now is still the same one.
+#[test]
+fn a_group_in_other_capitals_is_the_same_group() {
+    let b = two_teams();
+    let big = label_in(&b, "Size", "Big");
+    let set =
+        |field, from: Value, to: Value| change_it(&b, big.clone(), field, from, to).unwrap()[0];
+    let event = set(Field::PickOne, json!(true), json!(false));
+    set(Field::Group, json!("Size"), json!("size"));
+    assert_eq!(basics(&b).labels[0].group.as_deref(), Some("size"));
+    assert_eq!(undo(&b, event).unwrap().events.len(), 1);
+    assert!(basics(&b).labels[0].pick_one);
 }
 
 /// An issue that is canceled goes to another team, is opened again there and gets stuck. Taking

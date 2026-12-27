@@ -696,10 +696,15 @@ fn set_pick_one(
 /// Refuses to take back what a group allows, by this event, once the label at which it was set
 /// is in another one. Else that other group would be changed, or nothing, and the owner would
 /// hear that all is as it was.
+///
+/// A whole group gets another name when its labels go to a new one. Then no label is left in the
+/// old one. If what holds for this one is what is wanted, `to`, there is nothing to take back
+/// here, and whatever else the same call did can go back.
 pub(crate) fn is_in_that_group(
     conn: &Connection,
     label: &Thing,
     event: i64,
+    to: &Value,
 ) -> Result<(), CoreError> {
     // Where it was then says the first event after that in which it went elsewhere.
     let sql = "SELECT before -> 'fields' ->> 'group' FROM events
@@ -714,6 +719,16 @@ pub(crate) fn is_in_that_group(
     let now = label.column(conn, "grp")?;
     if now.as_str().map(name_key) == Some(name_key(&then)) {
         return Ok(());
+    }
+    let known = Known::read(conn, label.team)?;
+    if !known.own().any(|one| one.is_in(&then)) {
+        if self::now(conn, label, Field::PickOne)? == *to {
+            return Ok(());
+        }
+        return Err(CoreError::Invalid(format!(
+            "The group \"{then}\" has no labels any more, so this can't be taken back. What \
+             another group allows is set at any label that is in it."
+        )));
     }
     Err(CoreError::Invalid(format!(
         "{} isn't in the group \"{then}\" any more, so this can't be taken back. What that group \

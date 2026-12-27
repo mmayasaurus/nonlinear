@@ -679,6 +679,7 @@ fn is_in_the_way(why: &str) -> bool {
         " Let the group allow more than one first, or take the other label off.",
         " and there it allows one label at most. Change it there first.",
         " What that group allows is set at any label that is in it.",
+        " What another group allows is set at any label that is in it.",
         // It is finished by now.
         " is finished, so it can't be stuck.",
     ];

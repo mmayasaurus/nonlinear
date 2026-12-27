@@ -189,7 +189,7 @@ fn compare(
         }
         (Kind::Label, Field::Group | Field::PickOne) => {
             if let (Field::PickOne, Purpose::TakeBack { event, .. }) = (field, purpose) {
-                label_settings::is_in_that_group(tx.conn, thing, event)?;
+                label_settings::is_in_that_group(tx.conn, thing, event, &change.to)?;
             }
             let now = label_settings::not_as_seen(tx, thing, change, comes)?;
             return now.map_or(Ok(()), |now| changed(thing, field, now, purpose));
