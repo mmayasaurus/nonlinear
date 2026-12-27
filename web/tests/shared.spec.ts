@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, openGallery, openStill, until } from './gallery.ts'
+import { expectNoBarriers, openGallery, openStill, palettes, pointAt, twice, until } from './gallery.ts'
 
 // What all screens share: the box of a question, the verdict, words whose place has gone,
 // where the focus goes when something goes away, keys of an input method, and smaller parts.
@@ -44,6 +44,10 @@ test.describe('an open question', () => {
   test('own words go with ⌘ Enter, and are put away once the server has them', async ({ page }) => {
     await open(page)
     await answerField(page).fill(' Only for an hour ')
+    // Enter alone begins a new line.
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveCount(0)
+    await page.keyboard.press('Backspace')
     await page.keyboard.press('Meta+Enter')
     await expect(sent(page)).toHaveText(['answer 12: Only for an hour'])
     await expect(answerField(page)).toHaveValue('')
@@ -421,7 +425,8 @@ test.describe('smaller parts', () => {
   })
 
   test('Tab gets to a list that scrolls below a line to search with, and a section has its mark', async ({ page }) => {
-    await open(page)
+    // With the clock of the Mac: WebKit scrolls in steps of its own.
+    await openGallery(page, { only: 'shared' })
     await button(page, 'Give it to…').click()
     await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
     await expect(page.locator('.pop-title svg')).toHaveCount(1)
@@ -429,8 +434,10 @@ test.describe('smaller parts', () => {
     const list = page.getByRole('group', { name: 'What “Find somebody” found' })
     await expect(list).toBeFocused()
     const before = await list.evaluate((one) => one.scrollTop)
-    await page.keyboard.press('ArrowDown')
-    await expect.poll(() => list.evaluate((one) => one.scrollTop)).toBeGreaterThan(before)
+    await expect(async () => {
+      await page.keyboard.press('ArrowDown')
+      expect(await list.evaluate((one) => one.scrollTop)).toBeGreaterThan(before)
+    }).toPass()
   })
 
   test('nothing about such a list is in anybody’s way', async ({ page }) => {
@@ -490,9 +497,116 @@ test.describe('smaller parts', () => {
   })
 })
 
-for (const mode of ['light', 'dark']) {
-  test(`nothing of it is hard to read or to reach, ${mode}`, async ({ page }) => {
-    await openGallery(page, { only: 'shared', lost: '1', mode })
+test.describe('pressed twice, as a hand does it', () => {
+  const gaps = [30, 200, 500, 1000]
+  const away = 'Remove them right away You can still find them on their issue.'
+
+  for (const slow of ['0', '300']) {
+    test(`a choice, Accept and "Stop" each take one press, with a server that takes ${slow} ms`, async ({ page }) => {
+      for (const gap of gaps) {
+        await open(page, { slow })
+        const each = async (name: string) => {
+          await pointAt(page, button(page, name))
+          await twice(page, gap)
+          await page.clock.runFor(Number(slow) + 10)
+        }
+        await each(away)
+        await expect(sent(page), `a choice, ${String(gap)} ms apart`).toHaveText(['answer 12: Remove them right away'])
+        await each('Accept')
+        await expect(sent(page), `Accept, ${String(gap)} ms apart`).toHaveText(['answer 12: Remove them right away', 'accept TST-14: Accepted.'])
+        // The line goes, and the next one moves up under the pointer.
+        await each('Stop notes.md')
+        await expect(sent(page), `Stop, ${String(gap)} ms apart`).toHaveText(['answer 12: Remove them right away', 'accept TST-14: Accepted.', 'stop notes.md'])
+      }
+    })
+
+    test(`"Send it back" takes one press, with a server that takes ${slow} ms`, async ({ page }) => {
+      for (const gap of gaps) {
+        await open(page, { slow })
+        await button(page, 'Send back…').click()
+        await verdict(page).getByRole('textbox', { name: 'What is missing?' }).fill('The board doesn’t say who has it')
+        await pointAt(page, button(page, 'Send it back'))
+        await twice(page, gap)
+        await page.clock.runFor(Number(slow) + 10)
+        await expect(sent(page), `${String(gap)} ms apart`).toHaveText(['send back TST-14: The board doesn’t say who has it'])
+      }
+    })
+  }
+
+  test('"Throw mine away" throws one away, and not the next one that moves up', async ({ page }) => {
+    for (const gap of gaps) {
+      await open(page, { lost: '1' })
+      const lines = wereWriting(page).getByRole('listitem')
+      await pointAt(page, lines.first().getByRole('button', { name: 'Throw mine away' }))
+      await twice(page, gap)
+      await expect(lines, `${String(gap)} ms apart`).toHaveText([/The undo works on both/])
+    }
+  })
+})
+
+test.describe('something else is looked at while an answer is on its way', () => {
+  test('what is written on after coming back to a question is kept', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await answerField(page).fill('first')
+    await page.keyboard.press('Meta+Enter')
+    await button(page, 'Look at something else').click()
+    await expect(question(page)).toHaveCount(0)
+    await button(page, 'Come back').click()
+    await expect(answerField(page)).toHaveValue('first')
+    await answerField(page).press('Meta+ArrowDown')
+    await answerField(page).pressSequentially(' and more')
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['answer 12: first'])
+    await expect(answerField(page)).toHaveValue('first and more')
+  })
+
+  test('and so is what is written on at a check', async ({ page }) => {
+    await open(page, { slow: '300' })
+    const saw = verdict(page).getByRole('textbox', { name: 'What you saw' })
+    await saw.fill('The undo works')
+    await button(page, 'Accept').click()
+    await button(page, 'Look at something else').click()
+    await expect(verdict(page)).toHaveCount(0)
+    await button(page, 'Come back').click()
+    await saw.press('Meta+ArrowRight')
+    await saw.pressSequentially(' on both')
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['accept TST-14: The undo works'])
+    await expect(saw).toHaveValue('The undo works on both')
+  })
+})
+
+test.describe('a list below a line to search with', () => {
+  /** Whether the line that the keys are at is in sight, in what scrolls around it. */
+  const isInSight = (page: Page) =>
+    page.locator('.pop-line[data-focused]').evaluate((line) => {
+      const [it, box] = [line.getBoundingClientRect(), line.closest('.pop-scroll')?.getBoundingClientRect()]
+      return box !== undefined && it.top >= box.top - 1 && it.bottom <= box.bottom + 1
+    })
+
+  for (const [what, name, line] of [['a menu', 'Give it to…', 'agent-25'], ['a picker', 'Nobody has it', 'agent-25']] as const) {
+    test(`the arrow keys take the list along in ${what}`, async ({ page }) => {
+      await openGallery(page, { only: 'shared' })
+      await page.getByRole('button', { name }).click()
+      await expect(page.getByRole('searchbox')).toBeFocused()
+      for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowDown')
+      await expect(page.locator('.pop-line[data-focused]')).toHaveText(line)
+      expect(await isInSight(page)).toBe(true)
+      for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp')
+      await expect(page.locator('.pop-line[data-focused]')).toHaveText('agent-5')
+      expect(await isInSight(page)).toBe(true)
+    })
+  }
+})
+
+for (const { theme, mode } of palettes) {
+  test(`nothing of it is hard to read or to reach, ${theme} ${mode}`, async ({ page }) => {
+    await openGallery(page, { only: 'shared', lost: '1', refuse: '1', theme, mode })
+    // With everything showing that can: a refusal in both boxes, and the field for what is missing.
+    await page.getByRole('textbox', { name: 'Or say it your way' }).fill('Only for an hour')
+    await page.keyboard.press('Meta+Enter')
+    await page.getByRole('button', { name: 'Accept' }).click()
+    await expect(page.getByText('Not sent.')).toHaveCount(2)
     await page.getByRole('button', { name: 'Send back…' }).click()
     await expectNoBarriers(page)
   })

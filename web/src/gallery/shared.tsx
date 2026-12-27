@@ -13,6 +13,7 @@ import { useNextLine } from '../parts/lines.ts'
 import { TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuSection } from '../parts/menu.tsx'
 import { PageHead } from '../parts/page-head.tsx'
+import { Picker } from '../parts/picker.tsx'
 import { askOfDraft, Question } from '../parts/question.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Title } from '../parts/title.tsx'
@@ -114,12 +115,14 @@ export function Shared() {
   const checking = useMadeUp(say)
 
   const [isAsked, setAsked] = useState(true)
+  const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
   const [left, setLeft] = useState(files)
   const [isWindow, setWindow] = useState(false)
   const [isBox, setBox] = useState(false)
   const [keys, setKeys] = useState<readonly string[]>([])
+  const [has, setHas] = useState<number | null>(null)
   const [due, setDue] = useState<string | null>(null)
   const [isDue, setIsDue] = useState(false)
   const dueLine = useRef<HTMLDivElement>(null)
@@ -190,7 +193,9 @@ export function Shared() {
       </Part>
 
       <Part name="An open question">
-        {isAsked ? (
+        {isElsewhere ? (
+          <p>Something else is looked at meanwhile.</p>
+        ) : isAsked ? (
           <div className="gallery-shared-box">
             <Question
               ask={again === null ? ask : { ...ask, answered_at: asked + 1 }}
@@ -216,11 +221,20 @@ export function Shared() {
           >
             Answer it again
           </Button>
+          <Button
+            onPress={() => {
+              setElsewhere(!isElsewhere)
+            }}
+          >
+            {isElsewhere ? 'Come back' : 'Look at something else'}
+          </Button>
         </Row>
       </Part>
 
       <Part name="A check">
-        {finishedAt === null ? (
+        {isElsewhere ? (
+          <p>Something else is looked at meanwhile.</p>
+        ) : finishedAt === null ? (
           <Empty title="This doesn’t wait for you any more." />
         ) : (
           <div className="gallery-shared-box">
@@ -296,6 +310,14 @@ export function Shared() {
               ))}
             </MenuSection>
           </Menu>
+          <Picker
+            label="Who has it"
+            none="Nobody has it"
+            search="Find an agent"
+            choices={Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `agent-${String(i + 1)}` }))}
+            value={has}
+            onChange={setHas}
+          />
         </Row>
         <Dialog
           title="A new project"

@@ -1,9 +1,9 @@
-import { use, useLayoutEffect, useRef, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import { Button } from './button.tsx'
-import { draftAfter, textOf, typing, type Sending, type Writing } from './drafts.ts'
+import { textOf, typing, useSettle, type Sending, type Writing } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -93,15 +93,11 @@ function Said({ issue, finishedAt, writing, sending, onAccept, onSendBack, off, 
   const box = useGoesAway<HTMLDivElement>(returnTo)
   const allOff = use(AllOff)
   const mayNot = off !== undefined || allOff !== undefined
-  const now = useRef(writing)
-  useLayoutEffect(() => {
-    now.current = writing
-  })
+  const settle = useSettle(writing)
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
     setTaken(true)
-    const { drafts, write } = now.current
-    write(name, draftAfter(drafts[name], text))
+    settle(name, text)
   }
 
   const accept = () => {

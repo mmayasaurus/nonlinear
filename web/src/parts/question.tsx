@@ -1,10 +1,10 @@
-import { use, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { use, useRef, useState, type ReactNode } from 'react'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
-import { draftAfter, textOf, typing, type Sending, type Writing } from './drafts.ts'
+import { textOf, typing, useSettle, type Sending, type Writing } from './drafts.ts'
 import { Field } from './field.tsx'
 import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -94,10 +94,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
   const isBusy = sending.isSaving || isTaken
-  const now = useRef(writing)
-  useLayoutEffect(() => {
-    now.current = writing
-  })
+  const settle = useSettle(writing)
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
@@ -115,8 +112,7 @@ function Asked({ ask, writing, sending, onAnswer, off, face, about, hideWho = fa
     if (mayNot || isBusy || text.trim() === '') return
     onAnswer(text.trim(), () => {
       setTaken(true)
-      const { drafts, write } = now.current
-      write(name, draftAfter(drafts[name], text))
+      settle(name, text)
     })
     // The button turns itself off once the field is empty, and would lose the focus.
     field.current?.focus()

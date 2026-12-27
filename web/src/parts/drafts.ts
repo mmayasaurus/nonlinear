@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react'
+
 // What somebody has written and the server doesn't have yet, as the parts take it. The store
 // of the window gives exactly this: `useDrafts(about)` is a `Writing`, and `useSend()` is a
 // `Sending`. So a screen hands both on as they are.
@@ -42,6 +44,26 @@ export interface Sending {
 export function draftAfter(now: Draft | undefined, sent: string): Draft | null {
   if (!now || now.text === sent) return null
   return { from: sent, text: now.text }
+}
+
+/** For a part that sends a draft: gives what to call in the `then` of the call. It puts the
+    draft away by the rule above, with the drafts as they are at that moment.
+
+    Only while the part is on the page. Once it is gone it can't know what the draft says by
+    now: somebody may have opened it again elsewhere and written on. So then it leaves the draft
+    alone. Nothing is lost that way, but a draft that was sent can stay behind. */
+export function useSettle(writing: Writing): (name: string, sent: string) => void {
+  const now = useRef<Writing | null>(null)
+  useLayoutEffect(() => {
+    now.current = writing
+    return () => {
+      now.current = null
+    }
+  })
+  return (name, sent) => {
+    const has = now.current
+    if (has) has.write(name, draftAfter(has.drafts[name], sent))
+  }
 }
 
 /** What a field shows: the draft, or what stands there. */
