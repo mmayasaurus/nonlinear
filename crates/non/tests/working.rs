@@ -469,6 +469,46 @@ fn an_agent_whose_issue_the_owner_finished_hears_it_when_it_comments() {
     assert!(!said.contains("Your claim"), "{said}");
 }
 
+/// An agent that the owner retired has to stop, whatever it asks for next. Its name is
+/// in no file any more, which looked like a name that was never in the crew, and it was
+/// told to check how the name is spelled.
+#[test]
+fn an_agent_that_was_retired_is_told_to_stand_down() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let name = nonlinear_wire::name_key(&team.real("agent-a"));
+    let crew = team.server.store.crew_keys_by_name().unwrap();
+    let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    team.owner(json!({ "owner": { "trash": [it] } }));
+    let stand_down = "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is \
+                      a mistake, tell the owner; they can bring \"agent-a\" back.\n";
+    for words in [
+        &["next"][..],
+        &["comment", &id, "More"],
+        &["list"],
+        &["whoami"],
+        &["sign-on"],
+    ] {
+        assert_eq!(a.fails(2, words), stand_down, "{words:?}");
+    }
+    let (code, said) = a.json(&["view", &id]);
+    assert_eq!((code, &said["error"]["stand_down"]), (2, &json!("retired")));
+    // Nothing is started for it either.
+    let said = a.fails(2, &["run", "--", "true"]);
+    assert_eq!(said, format!("{stand_down}Nothing was started.\n"));
+    // A name that the crew never had is still only a name that nobody knows.
+    let unknown = a.at(&a.folder);
+    let said = unknown.fails(1, &["--agent", "agent-x", "next"]);
+    assert!(said.contains("Check how it is spelled"), "{said}");
+    // Once the owner has brought it back, it goes on.
+    team.owner(json!({ "owner": { "put_back": [it] } }));
+    a.does(&["sign-on"]);
+    a.does(&["claim", &id]);
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();

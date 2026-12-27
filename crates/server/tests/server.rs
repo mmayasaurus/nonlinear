@@ -497,6 +497,12 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Run(Report::Working), false),
         (Op::WhoseRun, true),
+        (
+            Op::Retired {
+                name: "agent-b".into(),
+            },
+            true,
+        ),
     ]
 }
 
@@ -538,6 +544,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
         Op::WhoseRun => 33,
+        Op::Retired { .. } => 34,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }

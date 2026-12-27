@@ -21,7 +21,7 @@ use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
-    open_questions, summed_up, unknown, whoami, with_option,
+    open_questions, retired, summed_up, unknown, whoami, with_option,
 };
 use crate::{input, mcp, save};
 
@@ -235,6 +235,11 @@ impl Ready {
             .map_err(|error| failed(error, command))?;
         let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
+            // The name of somebody who was retired is in no file any more either. That one
+            // has to stop, whatever it asks for.
+            if let Some(name) = client.retired(&place, &named.name) {
+                return Err(retired(&name));
+            }
             let who = unknown(named);
             if needs_somebody(command) {
                 return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));

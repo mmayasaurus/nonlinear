@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use nonlinear_wire::{Me, Role};
 
-use super::{failed, for_a_shell, summed_up, whoami};
+use super::{failed, for_a_shell, hint, retired, summed_up, whoami};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
 use crate::show::Show;
@@ -101,5 +101,19 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
         said(&[], &["OTH"]),
         "You can't work anywhere now: OTH is in the trash, and you are in no other team. Ask the \
          owner for one."
+    );
+}
+
+/// The server says the same to a call that was on its way when the owner retired its agent.
+/// Nothing is added to that: there is nothing else for it to take.
+#[test]
+fn somebody_who_was_retired_is_offered_nothing_else() {
+    let stand_down = retired("agent-a");
+    assert_eq!(stand_down.code(), 2);
+    assert_eq!(hint(&stand_down, &Command::Mine), None);
+    assert_eq!(
+        stand_down.text(),
+        "\"agent-a\" was retired by the owner. STAND DOWN: stop working. If that is a mistake, \
+         tell the owner; they can bring \"agent-a\" back."
     );
 }

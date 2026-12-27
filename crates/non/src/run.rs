@@ -23,7 +23,9 @@ use crate::hook::{longest, within};
 use crate::identity::{self, Named};
 use crate::output::{To, What, print};
 use crate::place::{self, CLAUDE_RUN, CODEX_RUN, CODEX_THREAD, PROGRAM, RUN};
-use crate::words::{NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, unknown};
+use crate::words::{
+    NOT_RUNNING, SPELLING, WHO, before_the_start, failed, hint, nobody, retired, unknown,
+};
 
 /// What a shell says of a program that isn't there, and of one that can't be started.
 const NOT_THERE: u8 = 127;
@@ -293,11 +295,21 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
                 };
                 client.call(&place, on, Duration::ZERO)?;
             }
-            Ok(signed_in)
+            // The name of somebody who was retired is in no file any more.
+            let retired = match signed_in {
+                SignedIn::Crew => None,
+                SignedIn::Unknown | SignedIn::Nobody => client.retired(&place, &name),
+            };
+            Ok((signed_in, retired))
         });
         let error = match asked {
-            Some(Ok(SignedIn::Crew)) => return Ok(()),
-            Some(Ok(SignedIn::Unknown | SignedIn::Nobody)) => {
+            Some(Ok((SignedIn::Crew, _))) => return Ok(()),
+            Some(Ok((_, Some(name)))) => {
+                let mut failed = retired(&name);
+                failed.message.push_str("\nNothing was started.");
+                return Err(Trouble::Stop(failed.into()));
+            }
+            Some(Ok((SignedIn::Unknown | SignedIn::Nobody, None))) => {
                 let who = unknown(named);
                 let why = format!("{WHO}\n{who}\n{SPELLING}\nNothing was started.");
                 return Err(Trouble::Stop(why.into()));

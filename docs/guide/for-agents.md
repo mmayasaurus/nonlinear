@@ -86,6 +86,8 @@ non check --fail "What is wrong" ABC-12
   2. Take something else: `non next`. `non comment` still works here.
   3. If the message says that your claim ended and nobody has the issue, you may claim it
      again. If the owner ended it, ask them first.
+  4. If the message says that the owner retired you, stop all work. Only the owner can bring
+     you back.
 
 After a `claim` of several issues, read each line: you can have got some of them, whatever the
 code. After a `create`, 2 means that the issue seems to be there already. Comment on that one, or

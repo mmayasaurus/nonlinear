@@ -256,6 +256,14 @@ impl Client {
         })
     }
 
+    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
+    /// nobody was, or if that can't be found out now.
+    pub(crate) fn retired(&mut self, place: &Place, name: &str) -> Option<String> {
+        let op = Op::Retired { name: name.into() };
+        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        shaped::<Option<String>>(&reply.ok)?
+    }
+
     /// Says that a notice was read. It is tried once and briefly, and whatever comes
     /// of it stays here: the notice only comes again.
     pub(crate) fn told(&self, place: &Place, notice: &Notice) {

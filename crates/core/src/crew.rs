@@ -6,7 +6,9 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run};
+use nonlinear_wire::{
+    Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run, retired,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -263,6 +265,18 @@ impl Store {
     /// and what it asks for may have to wait after that.
     pub fn still_here(&self, actor: Actor) -> Result<(), CoreError> {
         self.read(|conn| still_here(conn, actor))
+    }
+
+    /// The name of whoever the owner has retired under this name, as it is kept. Nothing if
+    /// nobody was, also if the crew has somebody by that name now. Capitals make no
+    /// difference, as wherever a name is looked up.
+    pub fn retired_name(&self, name: &str) -> Result<Option<String>, CoreError> {
+        let sql = "SELECT name FROM crew WHERE name_key = ?1 AND trashed_at IS NOT NULL";
+        self.read(|conn| {
+            Ok(conn
+                .query_row(sql, [name_key(name)], |r| r.get(0))
+                .optional()?)
+        })
     }
 
     /// Whose key this is, if it still works. Every key that does is looked at, so
@@ -1259,14 +1273,23 @@ fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> 
 }
 
 /// Refuses whoever isn't in the crew any more. They asked while they still were, and had to
-/// wait for their turn.
+/// wait for their turn. So they are told that they were retired, and to stop: a word about
+/// their key would send them to look for one.
 pub(crate) fn still_here(conn: &Connection, actor: Actor) -> Result<(), CoreError> {
     let Actor::Crew(id) = actor else {
         return Ok(());
     };
-    let sql = "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)";
-    match conn.query_row(sql, [id], |r| r.get(0))? {
-        true => Ok(()),
-        false => Err(CoreError::UnknownKey),
+    let sql = "SELECT name, trashed_at IS NULL FROM crew WHERE id = ?1";
+    let found: Option<(String, bool)> = conn
+        .query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    match found {
+        Some((_, true)) => Ok(()),
+        Some((name, false)) => Err(CoreError::StandDown {
+            code: StandDownCode::Retired,
+            message: retired(&name),
+            detail: json!({ "name": name }),
+        }),
+        None => Err(CoreError::UnknownKey),
     }
 }

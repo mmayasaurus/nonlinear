@@ -102,6 +102,12 @@ pub enum Op {
     /// runs. Answers the name of the one crew member that has a shift of exactly this run,
     /// or `null`. The folder says nothing here.
     WhoseRun,
+    /// Whether the owner has retired somebody of this name. Answers their name as it is
+    /// kept, or `null`. An agent that was retired has no key to ask with, and its name is
+    /// in no file any more, so `non` asks this before it calls a name unknown.
+    Retired {
+        name: String,
+    },
     /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
     Next {
         area: Option<String>,

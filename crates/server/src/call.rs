@@ -74,6 +74,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Brief { .. } => ("brief", Looks),
         Op::AskList => ("ask list", Looks),
         Op::WhoseRun => ("whose run", Looks),
+        Op::Retired { .. } => ("retired", Looks),
         Op::SignOn { .. } => ("sign on", Shift),
         Op::SignOff => ("sign off", Shift),
         Op::Heard { .. } => ("heard", Shift),
@@ -513,6 +514,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Retired { name } => value(store.retired_name(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,

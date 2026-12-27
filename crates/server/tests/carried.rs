@@ -51,6 +51,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::WhoseRun => whose_run_it_is,
+        Op::Retired { .. } => who_was_retired,
         Op::Edit(_) => what_is_changed,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
@@ -708,6 +709,30 @@ async fn whose_run_it_is() {
     assert_eq!(whose(&reader.at(&a.folder).run("run-2")).await, None);
     assert_eq!(whose(&reader.at(&a.folder)).await, None);
     assert_eq!(s.one::<i64>("SELECT count(*) FROM sessions"), 1);
+}
+
+/// The key that only looks is enough to ask: whoever was retired has no other.
+#[tokio::test]
+async fn who_was_retired() {
+    let s = Server::new();
+    let (_, _) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let reader = s.reader();
+    let asks = async |name: &str| -> Option<String> {
+        let name = name.into();
+        ask(&s, &reader, Op::Retired { name }).await
+    };
+    assert_eq!(asks("agent-a").await, None);
+    let it = TrashId {
+        kind: TrashKind::Crew,
+        id: "1".into(),
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![it.clone().into()])).await;
+    // As it is kept, however it is written. Nobody else is, and nobody that never was.
+    assert_eq!(asks("AGENT-A").await.as_deref(), Some("agent-a"));
+    assert_eq!(asks("agent-b").await, None);
+    assert_eq!(asks("agent-x").await, None);
+    let _: Vec<i64> = owner(&s, OwnerOp::PutBack(vec![it])).await;
+    assert_eq!(asks("agent-a").await, None);
 }
 
 #[tokio::test]

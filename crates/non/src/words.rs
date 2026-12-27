@@ -44,6 +44,15 @@ pub(crate) fn unknown(named: &Named) -> String {
     }
 }
 
+/// What an agent reads that the owner has retired. It has to stop, whatever it asked for.
+pub(crate) fn retired(name: &str) -> Failed {
+    Failed {
+        stand_down: Some(nonlinear_wire::RETIRED.into()),
+        message: nonlinear_wire::retired(name),
+        ..Failed::default()
+    }
+}
+
 pub(crate) const SPELLING: &str =
     "Check how it is spelled, or ask the owner to add it to the crew.";
 
@@ -326,6 +335,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
     let others = "What else there is: non next";
     let hint = match (failed.stand_down.as_deref()?, command) {
         ("name_in_use", _) if failed.message.contains("--take-over") => return None,
+        // There is nothing else for it to do.
+        (nonlinear_wire::RETIRED, _) => return None,
         // What costs nothing first. An agent that is only in another folder shouldn't
         // take over from anybody.
         ("name_in_use", _) if failed.detail["started_this"] == true => {

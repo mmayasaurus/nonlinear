@@ -45,7 +45,7 @@ pub use views::{
     NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
-pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
+pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.
 pub type Ms = i64;
