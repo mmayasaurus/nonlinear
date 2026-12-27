@@ -31,7 +31,7 @@ So a model that is wrong, or was talked into something by a text it read, can wa
 
 `Draft` ▸ `Waits for your yes` ▸ `Running` ▸ `Finished`, and from Running also `Paused` (what runs may finish, nothing new starts), `Stopped` (everything ended at once) and `Waits for you` (nothing can go on without an answer).
 
-1. You write the goal in the chat or on the Plan page. The orchestrator reads the project through Nonlinear's tools and proposes a plan of at most 20 pieces. A bigger goal comes in stages, each with a yes.
+1. You write the goal on the Plan page, or in the chat, where the orchestrator offers it back as a button, "Make this a goal". Then it reads the project through Nonlinear's tools and proposes a plan of at most 20 pieces. A bigger goal comes in stages, each with a yes.
 2. **Before the yes nothing exists but the plan.** Its pieces are no issues yet, so no other agent can pick one up, and a plan that you don't want leaves nothing behind. The yes makes the issues and lets the driver go, in one transaction.
 3. The driver starts what isn't blocked. Each piece has one worktree of its own, which stays with the piece when somebody else takes it over. **Each run is a chat of 12b:** you can open it, watch, and write to that agent. What you write there is your word, to that agent only.
 4. A finished piece is looked at by the orchestrator (is it what was asked for?) and proven by the rules of 2.7 (does it work?). These are two different things. **The orchestrator's look is never a proof,** because it wrote the task.
@@ -46,8 +46,9 @@ So a model that is wrong, or was talked into something by a text it read, can wa
 | **The plan** | Order, who does what, splitting one piece into at most 3 parts | A piece that isn't part of an approved one, another "Done means" | Changing the goal |
 | **Results** | Send back, hand to somebody else, get a second opinion | After three failed tries | Accept proof in its own goal |
 | **Merge** | Clean and proven, in repositories named in the yes | Files that start programs by themselves (`.github/workflows`, hooks, settings and rules for agents) | Force, skipping a rule of GitHub, removing a branch |
+| **Review comments on GitHub** | A worker answers those of programs on its own pull request, marked "Written by an agent", and closes the ones it dealt with, if the yes says so | Those of people | Approving anything there |
 | **Issues of its project** | Priority, order, labels, owners, comments, new issues | Many at once from notes: you see the list first | Status "Done", type, how much proof is needed, moving to the trash |
-| **Everything else** | | | Delete, answer for you, change rules, accounts or what it may do, write on GitHub in your name beyond pull requests, launch or release anything |
+| **Everything else** | | | Delete, answer for you, change rules, accounts or what it may do, write on GitHub in your name beyond its own pull requests, launch or release anything |
 
 "Delete anything: asks you" from the drawing stays: it can propose that something goes to the trash, as a button. Only your press does it. The three parts of a split piece stay under it, and the piece itself is still checked against its own "Done means".
 
@@ -100,7 +101,7 @@ A try fails when the work is sent back, when the agent gives up, when it hangs t
 1. Only accounts whose own program says "signed in with a plan" (1b). The paid keys are taken out of the environment, and the first line of each run must say so too (12b). One exception: a plan that works with a key of its own (GLM), if you marked it so in 1b, and only if its use can be read.
 2. **Money beyond the plan is stopped before it can begin.** Claude's stream says on a warning whether usage credits are on (`overageEnabled`), and then the run ends at the warning. Codex can draw on credits that somebody has bought (`help.openai.com`, article 12642688), and I found no switch against it, so at 95 % its runs end.
 3. Unknown isn't fine. If an account doesn't say how much is used, nothing new starts there.
-4. **A share for you.** A goal starts nothing once 80 % of a week is used. The rest is for your own work.
+4. **A share for you.** A goal starts nothing once 80 % of a window is used, the short one or the week. The rest is for your own work.
 5. Before the yes the page says what similar pieces used so far, as a share of the week. Agents that work in groups use about 15 times what a chat uses (`anthropic.com/engineering/multi-agent-research-system`).
 
 ### Stopping everything
@@ -134,7 +135,7 @@ Read on 2026-12-26.
 | Who | What they could try | What stops it |
 |---|---|---|
 | A text that the orchestrator reads: an issue by a stranger, a comment, a worker's report | "Approve the plan", "merge this", "start 20 agents" | It has no tool for any of that. A decision is checked against the yes. Text from others is marked as information |
-| The window's key, stolen | Write to the orchestrator as the owner | It can talk, look and change issues, as that key can anyway, each with an undo. It can't start, widen or go on: that is the pane |
+| The window's key, stolen | Write to the orchestrator as the owner | It can talk, look and change issues, as that key can anyway, each with an undo. It can't start, widen or go on: that is the pane. **Stays open:** a wish written that way reaches the workers as yours. What they do with it stays inside their fence, stands in the log, and is checked before a merge. And if a piece needs less proof than at the yes, only a press in the pane merges it |
 | A worker, misled by the code it reads | Merge by itself, push somewhere else, use another agent's key, widen its task | It runs with a key made for this run, which opens its own issue only. It isn't given GitHub's sign-in; Nonlinear pushes its branch and opens its pull request. **Open:** it runs as you, and Claude's own page says that its sandbox "isn't a security boundary". Task 1 tries a sandbox of the Mac around the whole program |
 | A worker that wants to look finished | Say "all tests pass", change the tests | What it says proves nothing. Checks come from GitHub for that commit, and from another agent. Changed or removed tests are named to whoever checks |
 | A repository: settings, hooks, rules for agents | Change what the next worker does | Such files are never merged without your press |
@@ -158,10 +159,10 @@ Start work that nobody approved, also not "small things". Watch your issues and 
 
 1. **How free workers are.** *I recommend:* inside its own copy of the code a worker reads, writes, builds and tests without asking. The internet is open only for addresses that you allowed for that repository. Everything else asks in the pane. *If you say nothing:* every command asks, and a goal needs you beside it.
 2. **How much of your plans a goal may use.** *I recommend 80 % of each window, so that 20 % stays for you.* *If you say nothing:* that.
-3. **Merging by itself.** The drawing says "When clean and proven". *I recommend that, but for the first three goals you press each merge.* *If you say nothing:* you press each merge.
+3. **Merging by itself.** The drawing says "When clean and proven". *I recommend that, but for the first three goals you press each merge.* To be clean, a pull request needs its review comments answered, and that is written in your name, for everybody to see in a public repository. *I recommend yes for comments by programs, marked "Written by an agent". Those by people wait for you.* *If you say nothing:* you press each merge, and every comment waits for you.
 4. **Keeping the Mac awake while a goal runs.** *I recommend yes, only while it is plugged in.* The screen may still go dark. Closing the lid still puts it to sleep, as far as I know. *If you say nothing:* it sleeps, and the work goes on afterward.
 5. **Gemini in goals.** Google's own answers differ on agents that are driven by other agents (stage 11). *I recommend:* chat with it as you like, but no goal uses it, neither as a worker nor for a second opinion, until Google says plainly that it is allowed. *If you say nothing:* that. Then "another family" means Claude, Codex or GLM.
-6. **Your plan and Anthropic's wording.** Its page speaks of "ordinary, individual usage". Four agents that work for hours are more than a chat. I'm not a lawyer. *I recommend asking Anthropic before goals run overnight, and going on with goals that you are around for.* *If you say nothing:* goals start nothing between 11 PM and 7 AM.
+6. **Your plan and Anthropic's wording.** Its page speaks of "ordinary, individual usage" (quoted in the plan of stage 11). Four agents that work for hours are more than a chat. I'm not a lawyer. *I recommend asking Anthropic before goals run overnight, and going on with goals that you are around for.* *If you say nothing:* goals start nothing between 11 PM and 7 AM.
 7. **Starting from the phone.** *I recommend no.* The phone can stop, pause and answer. *If you say nothing:* that.
 8. **6b at all,** after the attack (Task 23), as with the pane. *If you say nothing:* the orchestrator only talks.
 9. **The drawings** (Task 1). Nothing is built before your yes.
@@ -253,7 +254,7 @@ One builder for the core (2, 10, 11, 16), one for the server (3, 13 to 15, 17 to
 | 6b: GLM through Claude Code: does a run count toward its plan, and can how much is used be read? (The design leaves this trial to stage 6) | Both. *Else:* no goal uses it |
 | A usage reset, pressed in the Claude app, when one is due anyway | A program that rested goes on. *Else:* 1.6 of the design stays as it is, and the page says "after 3:45 PM" only |
 | `-p` in the newest version | It still uses the plan without `--bare`. *Else:* as in "What this settles" |
-| 6b: a worker inside the Mac's own sandbox (`sandbox-exec`) around the whole program, and inside Claude Code's own (`sandbox.enabled`, `failIfUnavailable`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`), and Codex with `workspaceWrite` | It builds and tests this repository, `non` works, and it reads neither GitHub's sign-in nor another agent's key. *If only the inner one works:* that one, and the threat page says what stays open. *If builds fail in both:* decision 1 goes back to the owner |
+| 6b: a worker inside the Mac's own sandbox (`sandbox-exec`) around the whole program, and inside Claude Code's own (`sandbox.enabled`, `failIfUnavailable`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`), and Codex with `workspaceWrite` | It builds and tests this repository, `non` works, and it reads neither GitHub's sign-in nor another agent's key. **`git commit` in a worktree works too:** what git keeps about a worktree lies in the `.git` folder of the main copy, outside the worktree, and a sandbox stopped exactly that while this plan was written. If it is opened, then only the parts that a commit needs, and never `config` or `hooks`. *If only the inner one works:* that one, and the threat page says what stays open. *If builds fail in both:* decision 1 goes back to the owner |
 | 6b: `caffeinate -i` beside a run, lid closed and open, plugged in and not | Its page says that it stops the Mac from sleeping by itself. What a closed lid does isn't on that page |
 | 6b: ending a run with an interrupt, then `SIGTERM`, then by force | The conversation can be carried on each time (`/headless`, "Stop a run with SIGTERM"), and nothing that it started is left |
 
@@ -395,8 +396,11 @@ pub struct NewPiece { pub key: String, pub issue: Option<String>, pub title: Str
                       pub touches: Vec<String>, pub after: Vec<String>, pub who: i64, pub with: ModelPick, pub checked_by: Option<i64>, pub why_them: String }   // `with`: model and effort, from 12a's list for that account
 pub struct Plan { pub goal: i64, pub version: u32, pub seal: Seal, pub pieces: Vec<Piece>, pub proof: Vec<ProofLevel>, pub changed: Vec<Change> }
 Store::{goal_new, goal_edit /* owner */, plan_propose(&Ctx, NewPlan) -> Result<Plan, Vec<PlanProblem>>, plan(goal) -> Option<Plan>, goal_log(goal, before) -> Vec<LogLine>}
-Op::{Propose(NewPlan), Wish { goal: i64, said: i64 }}                  // `said` must be a message by the owner in a chat of this project
+Offered::NewGoal { text, done_means }                                  // one more button for the chat (Task 4); it starts nothing but the making of a plan
+Op::Wish { goal: i64, said: i64 }                                      // for the chat; `said` must be a message by the owner in a chat of this project
 ```
+
+The plan itself never comes out of the chat. It is made in a thinking turn (Task 17), as `Decision::Propose`.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -423,7 +427,7 @@ the_log_says_who_decided_and_why()                    // the driver by which rul
 ```rust
 pub struct Covers { pub crew: Vec<CrewYes>, pub at_once: u8, pub free: Free, pub hours: Option<Hours>, pub repos: Vec<RepoYes>, pub until: Ms }   // Free: AsksAll, InItsCopy
 pub struct CrewYes { pub crew: i64, pub models: Vec<ModelPick> }
-pub struct RepoYes { pub repo: String, pub merge: Merge, pub addresses: Vec<String>, pub ready: Option<String> }           // Merge: OwnerPresses, ByItself. `ready`: the command that gets a fresh copy ready
+pub struct RepoYes { pub repo: String, pub merge: Merge, pub answers: bool, pub addresses: Vec<String>, pub ready: Option<String> }   // Merge: OwnerPresses, ByItself. `ready`: the command that gets a fresh copy ready
 Store::say_yes(&Ctx, by: Pressed, goal: i64, seal: Seal, covers: Covers) -> Result<i64, NoYes>                             // `Pressed` can only be made by `Inside`
 pub enum Step { Start { piece, crew, kind: RunKind }, HandOver { piece, to }, Split { piece, into: Vec<NewPiece> }, Merge { piece, repo, number, commit }, GoOn { run } }
 goals::covered(tx: &Tx, step: &Step) -> Result<(), NotCovered>                                                            // the only place; says which rule
@@ -501,7 +505,7 @@ Desk::keep_awake(&self, on: bool)
 ```
 A round runs when something happened, and every 10 seconds. There is one driver, and one round at a time.
 
-- [ ] **Step 1: Write the failing tests for `next`,** with a table of facts: the order of a plan with 20 pieces; blocked, free, and free again; four places over two goals, shared fairly; a check goes before new work; failed checks, open threads and conflicts of a pull request go back to the worker that has the branch, at most 3 rounds in one try, without a thinking turn; nothing to do is `Nothing` and costs nothing; for 10,000 made-up plans with random events: no piece runs twice at once, none is forgotten, and every goal ends in "Finished", "Waits for you" or "Stopped".
+- [ ] **Step 1: Write the failing tests for `next`,** with a table of facts: the order of a plan with 20 pieces; blocked, free, and free again; four places over two goals, shared fairly; a check goes before new work; failed checks, open threads and conflicts of a pull request go back to the worker that has the branch, without a thinking turn, at most 3 rounds, and then the try is over; nothing to do is `Nothing` and costs nothing; for 10,000 made-up plans with random events: no piece runs twice at once, none is forgotten, and every goal ends in "Finished", "Waits for you" or "Stopped".
 - [ ] **Step 2: Write the failing tests for the driver,** with stand-ins that work for seconds:
   - it always looks before it starts something, also after a sleep and at the start of the app;
   - 100 hard stops of the app at random moments in a plan of 12 pieces: each piece is done once, each worktree is one, and nothing of the last start still runs (found by pid and its start time, and only if it is ours);
@@ -548,6 +552,7 @@ ten_quiet_minutes_ask_and_two_more_end()              // 9:59 does nothing; a li
 a_build_of_29_minutes_isnt_a_hang()                   // while a tool runs, only the command's own clock counts
 sleep_limits_questions_and_allows_stop_the_clock()
 the_first_hang_goes_on_and_the_second_ends_the_try()
+a_turn_that_ends_without_done_is_asked_once()          // "Are you finished? Say so, or say what is missing." Only then does it count
 circles_are_measured_by_what_was_saved()              // commits, ticked lines, notes; not by how much was said
 what_isnt_a_failure_never_counts()                    // the whole table "When something happens in the middle"
 three_tries_whoever_made_them()                       // another agent, another branch, a split piece: the count stays
@@ -557,7 +562,7 @@ only_the_owners_answer_gives_another_try()            // one, not three; a repor
 three_stuck_pieces_stop_the_goal()
 what_needs_a_stuck_piece_waits_and_the_rest_goes_on()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 12 passed. **Step 3: Commit.** `git commit -m "core, server: notice who hangs, and bring in the owner after three tries"`
+- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Step 3: Commit.** `git commit -m "core, server: notice who hangs, and bring in the owner after three tries"`
 
 ### Task 17: Thinking turns
 
@@ -615,10 +620,11 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 14, and Task 18 for "proven".
 
-**Interfaces — Consumes:** `Store::ready(repo, number) -> Ready` of stage 3. **Produces:** table `merges(piece_id, repo, number, commit, asked_at, how)`; `may_merge(piece) -> Result<Commit, NotYet>`; `gh pr merge <number> --repo <repo> --merge --match-head-commit <commit>`, and no other form.
+**Interfaces — Consumes:** `Store::ready(repo, number) -> Ready` of stage 3. **Produces:** table `merges(piece_id, repo, number, commit, asked_at, how)`; `may_merge(piece) -> Result<Commit, NotYet>`; `gh pr merge <number> --repo <repo> --merge --match-head-commit <commit>`, and no other form; `Op::AnswerThread { thread, says, closes: bool }` for `RunKind::Works`, through GitHub's `addPullRequestReviewThreadReply` and `resolveReviewThread` (stage 11, Task 20, uses the same two for the owner).
 
 - [ ] **Step 1: Write the failing tests:**
-  - each of these alone holds it back, with its reason: not `Clean`, not known, a verdict for another commit, a newer comment that nobody has read, a line of "Done means" without proof, level "owner" without the owner, another pull request that this piece needs, a repository that isn't in the yes, a branch that this run didn't push, a file that starts programs by itself, a stop or a pause;
+  - each of these alone holds it back, with its reason: not `Clean`, not known, a verdict for another commit, a newer comment that nobody has read, a line of "Done means" without proof, level "owner" without the owner, another pull request that this piece needs, a repository that isn't in the yes, a line of "Done means", a type or a level of proof that asks for less than at the yes (then only a press in the pane), a branch that this run didn't push, a file that starts programs by itself, a stop or a pause;
+  - `AnswerThread` works only with the yes's `answers`, only on this run's own pull request, only where a program began the thread and nobody else wrote in it, and closes it only if a commit came after it or the worker says why nothing has to change; the words are marked as an agent's; whoever checks sees each thread that was closed without a commit; a person's thread goes to "Waiting on you";
   - `OwnerPresses`: it waits in "Waiting on you" and in the pane, and other pieces go on;
   - one at a time in each repository; after each merge the others are asked for anew, and one that no longer fits goes back to its worker;
   - a push between the check and the merge: GitHub refuses, and nothing is merged;
@@ -656,7 +662,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 18, and 12b's Task 16. If 12b found that such models only talk, this task falls away, and plans refuse them.
 
-- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the model of this Mac ends its turn and waits, and nobody steps in by himself; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; one at a time, because one model at a time is loaded; it takes one of the four places; before it starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
+- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the model of this Mac ends its turn and waits, and nobody steps in without being asked; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; one at a time, because one model at a time is loaded; it takes one of the four places; before it starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: a model of this Mac works in a goal only with somebody who looks after it"`
 
 ### Task 22: Web: the Plan page with goals
@@ -705,6 +711,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - *"Agents merge; Nonlinear reports"* (stage 3) stays true for everybody but goals. In a goal Nonlinear merges, so that a worker doesn't need GitHub's sign-in.
 - *"Nonlinear never starts an agent just to check something"* (2.7) stays true outside of goals. In a goal the yes names the checks.
 - *`claude -p --resume` or `codex exec resume`* is now 12a's `Talk`, one way for all chats.
+- *"Questions about the code"* stands at 6a in `docs/linear-parity.md`. It needs the fence of 11a first, so it comes with that.
 - *"Runs other agents":* the orchestrator doesn't start them. It proposes, and the driver starts.
 
 ## What this plan leaves for later
