@@ -797,9 +797,12 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
         let both = add(json!(["owner", "agent-a", "agent-z"]));
         set(&b, &id, Field::Owners, json!(null), both).unwrap();
         if way == "a move is taken back" {
-            let moved =
-                b.store
-                    .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]));
+            let moved = b.store.move_to_team(
+                &owner_ctx(),
+                std::slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(std::slice::from_ref(&id)),
+            );
             id = moved.unwrap().issues.remove(0).to;
         }
         let team = &id[..3];
@@ -1152,9 +1155,12 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let back = back.events[0];
 
     let filed = file("Filed since");
-    let moved = b
-        .store
-        .move_to_team(&owner(), &[moves.clone()], "OTH", &b.shown_all(&[moves]));
+    let moved = b.store.move_to_team(
+        &owner(),
+        std::slice::from_ref(&moves),
+        "OTH",
+        &b.shown_all(std::slice::from_ref(&moves)),
+    );
     let moved = moved.unwrap().issues.remove(0).to;
     put_back(&b, TrashKind::Issue, &by_itself);
     let project = theirs("New");

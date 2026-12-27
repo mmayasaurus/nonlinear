@@ -2033,7 +2033,12 @@ fn an_issue_that_goes_to_another_team_changes_nothing_about_its_run() {
         let before = all_of(&b, &session);
         let moved = b
             .store
-            .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+            .move_to_team(
+                &owner_ctx(),
+                std::slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(std::slice::from_ref(&id)),
+            )
             .unwrap();
         assert_eq!(moved.issues.len(), 1, "{case}");
         assert_eq!(all_of(&b, &session), before, "{case}");
@@ -2066,7 +2071,12 @@ fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
     let before = all_of(&b, &session);
     assert!(row::<bool>(&b, "cleared_in IS NOT NULL", &session));
     b.store
-        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
         .unwrap();
     assert_eq!(all_of(&b, &session), before);
     b.clock.advance(200);
@@ -2084,7 +2094,12 @@ fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
     let before = all_of(&b, &new);
     assert!(row::<bool>(&b, "took_over", &new));
     b.store
-        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
         .unwrap();
     assert_eq!(all_of(&b, &new), before);
     let again = program.named("run-2");

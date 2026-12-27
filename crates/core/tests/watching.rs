@@ -346,7 +346,12 @@ fn an_issue_that_goes_to_another_team_is_still_watched() {
     let before = times();
     b.pass(MINUTE);
     b.store
-        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
         .unwrap();
     assert_eq!(times(), before);
     assert_eq!(to_watch(&b), [tree.as_path()]);
