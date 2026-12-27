@@ -61,6 +61,13 @@
     }
   }
 
+  .both-more {
+    margin-top: 10px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: normal;
+  }
+
   .both-third {
     display: flex;
     justify-content: center;
