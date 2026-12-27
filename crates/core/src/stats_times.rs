@@ -55,12 +55,13 @@ pub(crate) struct Answered {
 }
 
 /// Every question of an agent that the owner has answered, or whose answer an agent passed on.
+/// Nonlinear's own notices are about no issue, and aren't among them.
 /// The first answer counts, not a better one that came later. If the owner said that they never
 /// gave it, the question waited from then on.
 pub(crate) fn answered(conn: &Connection) -> Result<Vec<Answered>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, issue_id, asked_at, answered_at, reopened_at FROM asks
-         WHERE issue_id IS NOT NULL AND crew_id IS NOT NULL AND answered_at IS NOT NULL",
+         WHERE issue_id IS NOT NULL AND answered_at IS NOT NULL",
     )?;
     let mut opened = conn.prepare(
         "SELECT coalesce(max(id), 0) FROM events

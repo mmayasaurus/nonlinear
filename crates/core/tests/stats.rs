@@ -478,6 +478,26 @@ fn checks_that_passed_the_first_time_or_were_sent_back() {
 }
 
 #[test]
+fn one_that_passed_and_was_sent_back_later_stands_in_one_place_only() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    claim(&b, &a, &id);
+    done(&b, &a, &id);
+    b.store.check(&owner_ctx(), &id, true, "Yes.").unwrap();
+    just(&stats(&b).checks.passed, &[&id]);
+    status(&b, &id, "todo");
+    claim(&b, &a, &id);
+    done(&b, &a, &id);
+    b.store
+        .check(&owner_ctx(), &id, false, "After all, no.")
+        .unwrap();
+    let checks = stats(&b).checks;
+    just(&checks.passed, &[]);
+    just(&checks.sent_back, &[&id]);
+}
+
+#[test]
 fn whoever_took_it_after_it_was_sent_back_finished_it() {
     let b = Bench::quick();
     let (one, two) = two(&b);
@@ -531,8 +551,11 @@ fn how_long_the_owner_took_to_answer() {
     b.store
         .system_notice("Something of Nonlinear's own.")
         .unwrap();
+    let notices = b.store.open_asks().unwrap();
+    let notice = notices.iter().find(|ask| ask.issue.is_none()).unwrap();
     b.pass(35 * MINUTE);
     answer(first, "This one.");
+    answer(notice.id, "I have seen it.");
     b.pass(25 * MINUTE);
     answer(second, "That one.");
     // A better answer later doesn't make the first one late.
@@ -701,4 +724,16 @@ fn it_doesnt_read_the_whole_history() {
         seen += 1;
     }
     assert!(seen >= 5, "{asked:?}");
+}
+
+#[test]
+fn much_work_is_put_together_quickly() {
+    let b = Bench::quick();
+    b.fill(500);
+    let began = std::time::Instant::now();
+    let all = stats(&b);
+    let took = began.elapsed();
+    assert_eq!((all.opened.count, all.agents.len()), (600, 10));
+    // It is a few hundredths of a second, and the Mac may be busy.
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }

@@ -324,7 +324,6 @@ pub fn is_a_models_name(name: &str) -> bool {
         && name
             .split_once('@')
             .is_none_or(|(_, behind)| version(behind))
-        && !name.starts_with("arn:")
         && !name.contains(":/")
         && !name
             .split([':', '/'])

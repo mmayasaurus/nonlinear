@@ -460,6 +460,21 @@ fn adds_up(all: &Tokens) {
 }
 
 #[test]
+fn with_two_issues_at_once_it_is_the_one_that_was_taken_last() {
+    let b = counting();
+    let agent = agent_in(&b, "agent-a", "run-a");
+    let (first, second) = (b.issue("first"), b.issue("second"));
+    claim(&b, &agent, &first);
+    b.pass(MINUTE);
+    claim(&b, &agent, &second);
+    b.pass(MINUTE);
+    save(&b, "f", &[answer(1, "run-a", b.clock.now())]);
+    let issues = tokens(&b).issues;
+    let ids: Vec<&str> = issues.iter().map(|one| &*one.id).collect();
+    assert_eq!(ids, [&*second]);
+}
+
+#[test]
 fn a_name_that_a_session_has_forgotten_still_leads_to_it() {
     let b = counting();
     let one = agent_in(&b, "agent-a", "run-1");
