@@ -657,6 +657,21 @@ test('Home, where an agent has just put another card at the top: what is typed a
   await typesOn(page)
 })
 
+test('Home and End, where an agent has just finished the first or the last card: what is typed after them does nothing', async ({ page }) => {
+  for (const key of ['Home', 'End']) {
+    await still(page, { layout: 'board' })
+    const cards = await column(page, 'To do').locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue') ?? ''))
+    // The card at that end goes. The one beside it is the first or the last one now.
+    const [gone, now] = key === 'Home' ? [cards[0] ?? '', cards[1] ?? ''] : [cards.at(-1) ?? '', cards.at(-2) ?? '']
+    await row(page, cards[2] ?? '').focus()
+    await others(page, gone, 'status', 7)
+    await until(page, () => expect(row(page, gone)).toHaveCount(0, { timeout: 100 }))
+    await page.keyboard.press(key)
+    await isFocused(page, now)
+    await typesOn(page)
+  }
+})
+
 test('Shift and the arrow down choose what stands there now, and the key after them rests', async ({ page }) => {
   await still(page, { layout: 'board' })
   await row(page, 'TST-17').focus()
