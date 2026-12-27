@@ -155,6 +155,15 @@ impl Look {
         rows.collect::<Result<_, _>>().unwrap()
     }
 
+    /// Where the content of an attached file lies, by the name that it was attached under. No two
+    /// have the same name.
+    pub fn file(&self, name: &str) -> PathBuf {
+        let sql = "SELECT sha FROM attachments
+                   JOIN attachment_versions ON attachment_id = attachments.id WHERE name = ?1";
+        let sha: String = self.conn.query_row(sql, [name], |row| row.get(0)).unwrap();
+        self.data.join("files").join(&sha[..2]).join(sha)
+    }
+
     /// Whether SQLite finds the database whole, and nothing in it that points to nothing.
     pub fn is_sound(&self) {
         assert_eq!(self.texts("PRAGMA integrity_check"), ["ok"]);

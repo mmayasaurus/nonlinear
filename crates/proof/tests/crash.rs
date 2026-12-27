@@ -29,9 +29,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use common::between::{Answer, Asked, Between, Watch};
-use common::kept::{
-    Kept, Kind, files_are_whole, fits_together, kept, place_of, the_last_word_counts,
-};
+use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, the_last_word_counts};
 use common::running::{LONG, Place, Running, in_short, send};
 use common::{Agent, Look, SERVER, number};
 
@@ -916,7 +914,7 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
             }
             _ => words(*kind, *number),
         };
-        let there = kept.remove(&(*kind, words)).unwrap_or_default();
+        let there = kept.remove(&(*kind, words.clone())).unwrap_or_default();
         let times = there.len();
         let (may_be, column): (&[usize], _) = match change.came {
             Came::Yes(_) => (&[1], 0),
@@ -940,7 +938,8 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
         count.entry(*kind).or_default()[column] += 1;
         if *kind == Kind::Attach && times == 1 {
             let content = content(*number);
-            let kept = fs::read(place_of(&look.data, &content)).unwrap();
+            // Where the attachment says that it is, and not where it should be.
+            let kept = fs::read(look.file(&words)).unwrap();
             assert!(kept == content, "the file of change {number}");
         }
     }
