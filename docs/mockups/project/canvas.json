@@ -2844,6 +2844,155 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "RepoSync.dc.html": {
+   "x": 0,
+   "y": 70770,
+   "w": 1440,
+   "h": 900,
+   "title": "A repository, and its issues on GitHub",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RepoBoth.dc.html": {
+   "x": 1520,
+   "y": 70770,
+   "w": 1440,
+   "h": 900,
+   "title": "Before anything can go out to GitHub",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AlsoGitHub.dc.html": {
+   "x": 3040,
+   "y": 70770,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue that is also on GitHub",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Stranger.dc.html": {
+   "x": 0,
+   "y": 71900,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue from a stranger",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StrangerIn.dc.html": {
+   "x": 1520,
+   "y": 71900,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue from a stranger, after you let it in",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StrangerDark.dc.html": {
+   "x": 3040,
+   "y": 71900,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue from a stranger, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "MoveTry.dc.html": {
+   "x": 0,
+   "y": 73260,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: the rehearsal",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveReady.dc.html": {
+   "x": 1520,
+   "y": 73260,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: what has to be so first",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveReport.dc.html": {
+   "x": 3040,
+   "y": 73260,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: the report",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveYes.dc.html": {
+   "x": 4560,
+   "y": 73260,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: your yes",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveReportSmall.dc.html": {
+   "x": 6080,
+   "y": 73260,
+   "w": 960,
+   "h": 640,
+   "title": "The move from Linear: the report, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MovePause.dc.html": {
+   "x": 0,
+   "y": 74390,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: the last minutes",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveDone.dc.html": {
+   "x": 1520,
+   "y": 74390,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: done",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveStopped.dc.html": {
+   "x": 3040,
+   "y": 74390,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: it stopped by itself",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MoveBack.dc.html": {
+   "x": 4560,
+   "y": 74390,
+   "w": 1440,
+   "h": 900,
+   "title": "The move from Linear: the way back",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -3133,7 +3282,22 @@
   "GitHubLimit.dc.html",
   "GitHubEnded.dc.html",
   "PullMerge.dc.html",
-  "MergeWho.dc.html"
+  "MergeWho.dc.html",
+  "RepoSync.dc.html",
+  "RepoBoth.dc.html",
+  "AlsoGitHub.dc.html",
+  "Stranger.dc.html",
+  "StrangerIn.dc.html",
+  "StrangerDark.dc.html",
+  "MoveTry.dc.html",
+  "MoveReady.dc.html",
+  "MoveReport.dc.html",
+  "MoveYes.dc.html",
+  "MoveReportSmall.dc.html",
+  "MovePause.dc.html",
+  "MoveDone.dc.html",
+  "MoveStopped.dc.html",
+  "MoveBack.dc.html"
  ],
  "notes": {},
  "designSystems": []
