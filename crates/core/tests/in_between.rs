@@ -986,6 +986,37 @@ fn whoever_was_retired_by_hand_gets_no_issue_back() {
     assert_eq!(row(&b, &id).owners, [""; 0]);
 }
 
+/// A finished issue can go back to somebody who is retired. Then it is their own already, and not
+/// somebody else's.
+#[test]
+fn whoever_comes_back_can_own_an_issue_already() {
+    let b = Bench::quick();
+    let (a, id, other) = (b.agent("agent-a", "one"), b.issue("One"), b.issue("Two"));
+    let owners = |id: &str, on: &[&str], off: &[&str]| {
+        let to = json!({ "add": on, "remove": off });
+        set(&b, id, Field::Owners, json!(null), to).unwrap()[0]
+    };
+    trash(&b, TrashKind::Crew, a.id);
+    put_back(&b, TrashKind::Crew, a.id);
+    let back = newest_event(&b);
+    owners(&other, &["agent-a"], &[]);
+    owners(&id, &["agent-a"], &[]);
+    let taken_off = owners(&id, &[], &["agent-a"]);
+    owners(&id, &["agent-a"], &[]);
+    let retired = undo_anyway(&b, back).unwrap();
+    dragged(&b, &id, "done");
+    undo(&b, taken_off).unwrap();
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+
+    let again = undo(&b, retired.events[0]).unwrap();
+    assert_eq!(
+        again.message,
+        "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
+         went. Only this is its own again: TST-1, TST-2."
+    );
+    assert_eq!(row(&b, &id).owners, ["agent-a"]);
+}
+
 // ---- What came in since it is back ----
 
 /// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that
@@ -1102,6 +1133,8 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
         b.store.learn(&owner(), "rule", words, None, project)
     };
     let old_fact = learn("The old one").unwrap();
+    // This one is there already too, only in another team.
+    let moves = b.issue("Moves in");
     trash(&b, TrashKind::Team, "OTH");
     put_back(&b, TrashKind::Team, "OTH");
     let back = newest_event(&b);
@@ -1111,9 +1144,7 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let back = back.events[0];
 
     let filed = file("Filed since");
-    let moved = b
-        .store
-        .move_to_team(&owner(), &[b.issue("Moves in")], "OTH");
+    let moved = b.store.move_to_team(&owner(), &[moves], "OTH");
     let moved = moved.unwrap().issues.remove(0).to;
     put_back(&b, TrashKind::Issue, &by_itself);
     let project = theirs("New");
@@ -1147,7 +1178,7 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let before = all_there_is(&b);
     let (over, _) = asked(&b, back);
     let which = format!(
-        "{by_itself}, {filed}, {moved}, the project \"New\", the label \"Size › New\", \
+        "{by_itself}, {moved}, {filed}, the project \"New\", the label \"Size › New\", \
          fact number {fact}"
     );
     assert_eq!(over.len(), 1);
