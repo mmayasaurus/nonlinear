@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use nonlinear_wire::SignInTo;
-use serde::Serialize;
+use nonlinear_wire::{MacShows, Ms, SignInTo};
+use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
 use crate::downloaded::mark_as_downloaded;
@@ -45,8 +45,31 @@ pub trait Desk: Send + Sync {
     /// kind. It is marked as downloaded already, so the Mac asks before it runs something.
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
 
-    /// Shows a notice of the Mac's.
-    fn tell(&self, notice: &MacNotice) -> Result<(), String>;
+    /// Tells the owner that something happened: with a notice on the Mac, or in the page if
+    /// one of our windows is in front. Says what became of it. Call it once for each thing.
+    ///
+    /// This and the two below ask the Mac and the page, and can take many seconds. Call them on
+    /// a thread of its own, and never while the store is held.
+    fn tell(&self, notice: &MacNotice) -> Result<Told, String>;
+
+    /// The lines that a notice on the Mac still stands for, or will after a while. They can be
+    /// from before the last start.
+    fn notices_there(&self) -> Vec<i64>;
+
+    /// Takes the notices of these lines away from the Mac, because the owner has seen them in
+    /// the window, or they don't matter any more. One notice can stand for several lines, and
+    /// goes only with all of them. So name every line of `notices_there` that is over, and not
+    /// just the newest.
+    fn notices_over(&self, lines: &[i64]);
+
+    /// Whether the Mac shows notices of ours. It asks nobody.
+    fn mac_shows(&self) -> Result<MacShows, String>;
+
+    /// Has the Mac ask the owner, if it hasn't yet. Comes back when they have answered.
+    fn ask_for_notices(&self) -> Result<MacShows, String>;
+
+    /// Opens the Mac's own settings, at the page of this app.
+    fn open_notice_settings(&self) -> Result<(), String>;
 
     /// Puts the number of things that wait for the owner on the app's icon. 0 is none.
     fn badge(&self, waiting: u32);
@@ -68,13 +91,64 @@ pub trait Desk: Send + Sync {
     fn quit(&self);
 }
 
-/// A notice as the Mac shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Something that is worth a notice on the Mac. The app makes the words of it, and sees to it
+/// that they can stand on a locked screen: nothing but these ever gets there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacNotice {
-    pub title: String,
-    pub text: String,
-    /// The address in our own page that a click on it leads to.
-    pub address: Option<String>,
+    /// The number of its line in the Inbox. No two notices have the same.
+    pub line: i64,
+    pub at: Ms,
+    pub kind: NoticeKind,
+    /// The name of the agent who did it, if that is known.
+    pub by: Option<String>,
+    /// The issue, such as `ABC-12`.
+    pub issue: Option<String>,
+    /// The issue's title. Anybody may have written it.
+    pub title: Option<String>,
+}
+
+/// What a notice can be about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// An agent asked the owner something.
+    Asked,
+    /// An agent passed on what the owner said in chat.
+    Reported,
+    /// An agent said why an issue is stuck.
+    Stuck,
+    /// An agent's work is finished, and only the owner can accept it.
+    NeedsYourCheck,
+    /// Whoever had an issue has it no more, and it isn't finished.
+    NeedsSomebody,
+    /// Nonlinear itself has trouble.
+    FromNonlinear,
+    /// An agent checked the work and found that it isn't done.
+    SentBack,
+    /// An agent finished an issue.
+    Finished,
+    /// A pull request was merged.
+    PullMerged,
+}
+
+/// What became of a notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Told {
+    /// The Mac has it. While a Focus is on, it only stands in Notification Center.
+    Shown,
+    /// Another one came just before. One notice stands for both after 30 seconds, or after some
+    /// minutes if many came and nobody looked.
+    WithOthers,
+    /// A window of ours is in front and somebody uses the Mac, so the page says it.
+    InThePage,
+    /// The Mac hasn't asked the owner yet. Nobody was told, and the page offers it when a
+    /// window of ours is in front again.
+    Unasked,
+    /// The owner has turned notices off. Nobody was told.
+    Off,
+    /// This copy can't have any. Nobody was told.
+    Unable,
 }
 
 /// How long whoever only looks waits for the ones before.
@@ -160,15 +234,28 @@ pub struct StandIn {
 type Hear = dyn Fn(&AskedOfMac) + Send + Sync;
 
 /// What the stand-in answers.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Answers {
     /// The folder that is chosen, and in which copies are saved. None is a dialog that was
     /// closed again.
     pub folder: Option<PathBuf>,
     /// Whether the app starts when the owner logs in.
     pub at_login: bool,
+    /// What the Mac says about notices.
+    pub mac_shows: MacShows,
     /// What went wrong, for everything that can go wrong.
     pub fails: Option<String>,
+}
+
+impl Default for Answers {
+    fn default() -> Answers {
+        Answers {
+            folder: None,
+            at_login: false,
+            mac_shows: MacShows::Unasked,
+            fails: None,
+        }
+    }
 }
 
 /// What the stand-in was asked.
@@ -192,6 +279,13 @@ pub enum AskedOfMac {
         path: PathBuf,
     },
     Tell(MacNotice),
+    NoticesThere,
+    NoticesOver {
+        lines: Vec<i64>,
+    },
+    MacShows,
+    AskForNotices,
+    OpenNoticeSettings,
     Badge {
         waiting: u32,
     },
@@ -293,8 +387,42 @@ impl Desk for StandIn {
         self.done(AskedOfMac::ShowInFinder { path: path.into() })
     }
 
-    fn tell(&self, notice: &MacNotice) -> Result<(), String> {
-        self.done(AskedOfMac::Tell(notice.clone()))
+    fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
+        let answers = self.note(AskedOfMac::Tell(notice.clone()));
+        match answers.fails {
+            Some(why) => Err(why),
+            None => Ok(match answers.mac_shows {
+                MacShows::Allowed => Told::Shown,
+                MacShows::Unasked => Told::Unasked,
+                MacShows::Off => Told::Off,
+                MacShows::Unable => Told::Unable,
+            }),
+        }
+    }
+
+    fn notices_there(&self) -> Vec<i64> {
+        self.note(AskedOfMac::NoticesThere);
+        Vec::new()
+    }
+
+    fn notices_over(&self, lines: &[i64]) {
+        self.note(AskedOfMac::NoticesOver {
+            lines: lines.into(),
+        });
+    }
+
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        let answers = self.note(AskedOfMac::MacShows);
+        answers.fails.map_or(Ok(answers.mac_shows), Err)
+    }
+
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        let answers = self.note(AskedOfMac::AskForNotices);
+        answers.fails.map_or(Ok(answers.mac_shows), Err)
+    }
+
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.done(AskedOfMac::OpenNoticeSettings)
     }
 
     fn badge(&self, waiting: u32) {

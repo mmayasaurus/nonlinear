@@ -69,3 +69,16 @@ fn each_folder_is_an_app_of_its_own() {
     #[cfg(feature = "everyday")]
     assert_eq!(name(Data::Everyday), "org.example.app");
 }
+
+/// The Mac keeps the notices of all copies in one list. It stands in front of a number there.
+#[test]
+fn each_folder_has_a_sign_of_its_own() {
+    let test = |path: &str| Data::Test(path.into()).sign();
+    assert_eq!(test("/a/data"), test("/a/./data/"));
+    assert_ne!(test("/a/data"), test("/b/data"));
+    assert!(test("/a/data").bytes().all(|b| b.is_ascii_hexdigit()));
+    let name = Data::Test("/a/data".into()).identifier("org.example.app");
+    assert!(name.ends_with(&test("/a/data")), "{name}");
+    #[cfg(feature = "everyday")]
+    assert_eq!(Data::Everyday.sign(), "everyday");
+}

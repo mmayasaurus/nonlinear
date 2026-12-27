@@ -316,6 +316,7 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
 **Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`.
+**The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still finds the page.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_page_cant_lie_inside_itself()                  // also over five steps, and when two moves meet
@@ -330,8 +331,10 @@ a_brief_names_pages_and_their_state()            // linked with the issue, at mo
 a_private_page_is_nowhere_for_an_agent()         // list, search, link title, brief, count, history, error: the same as if it didn't exist
 trash_takes_the_pages_inside_along_and_back()   emptying_removes_texts_that_nothing_else_names()
 search_finds_a_piece_and_names_its_heading()   five_thousand_pages_list_in_under_100_ms()
+one_word_of_the_name_and_one_of_the_text_find_the_page()   // each word may stand in either
+a_new_name_doesnt_index_the_text_again()        // a page of 1 MB is renamed as quickly as one of 1 KB
 ```
-- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 15 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
+- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 17 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
 
 ### Task 6: `non` and MCP: agents read and write pages
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`

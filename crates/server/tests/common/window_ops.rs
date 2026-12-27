@@ -81,6 +81,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             kind: TrashKind::Issue,
             id: "TST-1".into(),
         }),
+        WindowOp::MacShows,
+        WindowOp::AskForNotices,
+        WindowOp::OpenNoticeSettings,
     ]
 }
 
@@ -116,6 +119,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         } => 21,
         WindowOp::Trash => 22,
         WindowOp::BeforeTrash(_) => 23,
+        WindowOp::MacShows => 24,
+        WindowOp::AskForNotices => 25,
+        WindowOp::OpenNoticeSettings => 26,
     }
 }
 

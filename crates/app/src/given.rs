@@ -149,13 +149,22 @@ impl Data {
         match self {
             #[cfg(feature = "everyday")]
             Data::Everyday => app.into(),
+            Data::Test(_) => format!("{app}.test-{}", self.sign()),
+        }
+    }
+
+    /// Stands for the folder wherever the copies of the app share something.
+    pub fn sign(&self) -> String {
+        match self {
+            #[cfg(feature = "everyday")]
+            Data::Everyday => "everyday".into(),
             Data::Test(folder) => {
                 let whole = path::absolute(folder).unwrap_or_else(|_| folder.clone());
                 let folder = Home::place(folder).unwrap_or(whole);
                 let mut hash = DefaultHasher::new();
                 // By its parts, so that a slash more makes no difference.
                 folder.components().collect::<PathBuf>().hash(&mut hash);
-                format!("{app}.test-{:016x}", hash.finish())
+                format!("{:016x}", hash.finish())
             }
         }
     }
