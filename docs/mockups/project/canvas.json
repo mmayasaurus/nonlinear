@@ -3732,8 +3732,28 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "WayCant.dc.html": {
+  "RuleStrongerSelf.dc.html": {
    "x": 10640,
+   "y": 28710,
+   "w": 1440,
+   "h": 900,
+   "title": "A rule got a stronger way by itself",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WishBox.dc.html": {
+   "x": 12160,
+   "y": 28710,
+   "w": 1440,
+   "h": 900,
+   "title": "One box for every wish",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WayCant.dc.html": {
+   "x": 13680,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3743,7 +3763,7 @@
    "is_interactive": true
   },
   "WayDark.dc.html": {
-   "x": 12160,
+   "x": 15200,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3752,7 +3772,7 @@
    "expand": "fill"
   },
   "WaySmall.dc.html": {
-   "x": 13680,
+   "x": 16720,
    "y": 28710,
    "w": 960,
    "h": 640,
@@ -5207,6 +5227,8 @@
   "RuleOwn.dc.html",
   "RuleOwnWays.dc.html",
   "RuleStronger.dc.html",
+  "RuleStrongerSelf.dc.html",
+  "WishBox.dc.html",
   "WayCant.dc.html",
   "WayDark.dc.html",
   "WaySmall.dc.html",
