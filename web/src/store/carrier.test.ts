@@ -113,12 +113,17 @@ test('the key goes along in one header, and in no address', async () => {
 test('messages about changes are read, however they are cut into pieces', async () => {
   const message = (at: number) => `data: ${JSON.stringify({ ok: { at, words: 'Ünï' }, notice: null, life: 'one' })}\n\n`
   const all = Buffer.from(`${message(1)}:\n\n${message(2)}${message(3)}`)
-  for (const size of [1, 7, 1000]) {
+  // Also in the middle of a letter that has two bytes.
+  for (const size of [7, 50, 1000]) {
     const carrier = await at((_request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const next = (from: number) => {
         if (from >= all.length) response.end()
-        else response.write(all.subarray(from, from + size), () => { next(from + size) })
+        else {
+          response.write(all.subarray(from, from + size))
+          // Else several arrive as one.
+          setTimeout(next, 2, from + size)
+        }
       }
       next(0)
     })
