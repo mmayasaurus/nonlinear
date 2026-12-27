@@ -191,8 +191,7 @@ impl Watches {
         }
         app.store.note_watched(&watched)?;
         for (worktree, watch) in signs {
-            app.store.note_change_in(worktree)?;
-            watch.passed_it_on(how);
+            watch.passes_it_on(how, || app.store.note_change_in(worktree))?;
         }
         // Only now is the longer limit noted for what they didn't see.
         for watch in self.all.values_mut() {
@@ -380,7 +379,8 @@ impl Watch {
     }
 
     /// Whether an agent can't have worked in here unseen, as far back as the shorter limit
-    /// goes. Only then is that one enough.
+    /// goes. Only then is that one enough. If macOS tells of a change many minutes late,
+    /// nothing here notices that, and the claim can end too early.
     fn sees_all(&self, how: &Watching, quiet: Duration) -> bool {
         let runs = self.runs(how);
         let state = self.shared.state();
@@ -413,13 +413,32 @@ impl Watch {
         state.sign && !state.stop
     }
 
-    fn passed_it_on(&mut self, how: &Watching) {
+    /// Has the sign noted. It goes first: what changes while that is saved can be later than
+    /// the time that is noted, so it has to become a sign of its own.
+    fn passes_it_on(
+        &mut self,
+        how: &Watching,
+        note: impl FnOnce() -> Result<(), CoreError>,
+    ) -> Result<(), CoreError> {
         self.shared.state().sign = false;
+        let owed = Owed(&self.shared);
+        note()?;
+        mem::forget(owed);
         self.passed_on = Some(Instant::now());
         // All is well again, so the next trouble is a new one.
         if self.runs(how) {
             self.said = None;
         }
+        Ok(())
+    }
+}
+
+/// Puts back a sign that couldn't be noted, when this goes.
+struct Owed<'a>(&'a Shared);
+
+impl Drop for Owed<'_> {
+    fn drop(&mut self) {
+        self.0.state().sign = true;
     }
 }
 
