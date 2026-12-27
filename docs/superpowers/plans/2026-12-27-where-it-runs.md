@@ -10,17 +10,17 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.2, 2.4, 2.8 to 2.10 and 2.13, and what the owner asked for on 2026-12-27. Its first task goes before [stage 2](2026-12-26-stage-2-the-phone.md) and changes that plan. [9f](2026-12-26-stage-9f-people-and-security.md), [10](2026-12-26-stage-10-cloud-agents.md) and stage 13 use it.
 
-**In plain words, for the owner:** nobody who uses Nonlinear needs you, your Cloudflare account or a server of yours. Each person picks where their own things pass through: their own free Cloudflare account, a small program on a computer of theirs, or straight to their Mac. Whoever only takes part just needs an invitation. All of these ways carry only locked pieces. Later the whole Nonlinear can also live on a server that is always awake.
+**In plain words, for the owner:** nobody who uses Nonlinear needs you, your Cloudflare account or a server of yours. Each person picks where their own things pass through: their own free Cloudflare account, a small program on a computer of theirs, or straight to their Mac. Whoever only takes part just needs an invitation. All of these ways carry only locked pieces. Later the whole Nonlinear can live on a server, too.
 
 # To read out
 
 | Question | Answer |
 |---|---|
 | **Who hosts what?** | Your board: your Mac. What goes to your phone and to other people: a carrier that you picked, in *your* account or on *your* computer. Their boards: theirs. Agents: on the computer and the plan of whoever owns them. Notices on an iPhone: Apple |
-| **What does it cost?** | Cloudflare: nothing on its free plan, and no card. By 9f's reckoning about 500 people who mostly read fit into a free day. A server: what the computer costs, and nothing if you have one. Straight to this Mac: nothing. Nonlinear itself: nothing |
+| **What does it cost?** | Cloudflare: nothing on its free plan, and no card. By 9f's reckoning about 500 people who mostly read fit into a free day. A server: what the computer costs, and nothing if you have one. For phones and browsers it also needs a domain, which costs money each year, or Tailscale. Straight to this Mac: nothing. Nonlinear itself: nothing |
 | **What does somebody need who only takes part?** | An invitation, and a Nonlinear or a browser. No account anywhere. One exception: if you chose "Straight to this Mac" through Tailscale, they have to be let into that network |
 | **Which three ways come first?** | **1.** Your Cloudflare account, with stage 2. **2.** A server of yours. **3.** Straight to this Mac. The last two are the same small program of ours, right after stage 2 |
-| **How big is the server without a window?** | Getting the core onto Linux is small: nine places in the code, and a check on Linux with every change. What is around it is big: who the owner is without a window, how windows get in, and that agents and folders are on another computer than the board. A stage of its own, about as much as the first half of 9f. Judged from reading only |
+| **How big is the server without a window?** | Getting the core onto Linux is small: nine places in the code, and a check on Linux with every change. What is around it is big: who the owner is without a window, how windows get in, and that agents and folders are on another computer than the board. A stage as big as the first half of 9f. Judged from reading only |
 | **What hangs on the makers?** | The download and new versions, Apple's signature, one small public file for signing in at some services, and where a report goes. Each has a way around it. The table is below |
 
 # The short design
@@ -35,13 +35,13 @@
 
 | | Your Cloudflare account | A server of yours | Straight to this Mac | Another one |
 |---|---|---|---|---|
-| **Costs** | Nothing on the free plan | What the computer costs | Nothing | Depends on it |
+| **Costs** | Nothing on the free plan | What the computer costs. For phones also a domain, or Tailscale | Nothing | Depends on it |
 | **Works** | Always | While it is on | While this Mac is awake | Depends on it |
 | **Who sees what** | Cloudflare: locked text, its size, when, and from which internet address. Not a word | Whoever runs that computer: the same | Nobody in between. With Tailscale, your Mac's name there gets into a public list | Whoever runs it: the same as Cloudflare |
 | **What they could still do** | Whoever has the account can put a false app in front of phones and browsers | The same | Only somebody on this Mac can | The same |
 | **If it is gone** | Your work is on your Mac. Phones keep what they had. You set up another one | The same | Phones keep what they had, until your Mac is awake | The same |
 
-**One project can have another one.** The owner's phones always use the main one. **All of it mixes:** Person A on a Cloudflare account, Person B on a server at home, each taking part in the other's things.
+**One project can have a way of its own.** The owner's phones always use the main one. **All of it mixes:** Person A on a Cloudflare account, Person B on a server at home, each taking part in the other's things.
 
 **It works when:**
 
@@ -95,7 +95,7 @@ So there are two programs, and the Rust one does three jobs. The kit holds both 
 
 | Service | What fits | What it lacks | Verdict |
 |---|---|---|---|
-| **Supabase** | 500 MB database, 200 connections at once, 2 million live messages a month | It can't hand out the phone's app: without a domain of one's own its functions send pages as plain text. Stage 2's day times 30 is 403,200 of its 500,000 function calls. A live piece has at most 256 KB, and two people who write live without a pause use up a month's messages in 14 hours. **What Supabase does:** it pauses free projects after a week without use | Best for the kit's first guest: people with a Nonlinear, no phones |
+| **Supabase** | 200 connections at once, 2 million live messages a month | Without a domain it can't hand out the phone's app. A month of stage 2 is 403,200 of its 500,000 function calls. Two people who write live without a pause use up a month's messages in 14 hours. **What Supabase does:** it pauses free projects after a week without use | A good first carrier by somebody else, without phones |
 | **Deno Deploy** | 1 million requests a month | **It closes six months after 9 October 2026,** by Deno's own post | Out |
 | **Firebase (Firestore)** | Its 20,000 writes a day are enough for two phones | Whether door keys can be checked there without a paid program: not looked at | For the kit |
 | **Render** | Runs our own program | Free, it sleeps after 15 minutes and its files don't stay | Only paid, as a server of yours |
@@ -142,7 +142,7 @@ So there are two programs, and the Rust one does three jobs. The kit holds both 
 
 ## What it won't do
 
-- **Run a carrier for others,** also not for trying.
+- **Run a carrier for others.**
 - **Keep a home at two places at once.**
 - **Take changes from the copy in a database.** They come through the API of 9e, where the rules are.
 
@@ -259,7 +259,7 @@ pub trait Carrier: Send + Sync {               // crates/server/src/carry/mod.rs
 pub enum CarryError { NotThere, NotOurs, UsedUp { until: Option<Ms> }, TooBig { most: u64 }, Full, NotACarrier(String), OtherVersion(Vec<u32>) }
 ```
 
-`Frame` is stage 2's (its Task 5). **Of the open head a carrier reads only place, series, number, piece and `fresh`,** and hands on whatever else stands there, so 9f can add its sender. In the kit a frame has random bytes in place of sealed text, because a carrier can't tell. `carry-kit <address>` runs everything that `about` names, over the address alone, so a carrier can be written in any language.
+`Frame` is stage 2's (its Task 5). **Of the open head a carrier reads version, place, direction (a log has none), series, number, piece and `fresh`,** and hands on the rest, so 9f can add its sender. In the kit a frame has random bytes in place of sealed text, because a carrier can't tell. `carry-kit <address>` runs everything that `about` names, over the address alone, so a carrier can be written in any language.
 
 - [ ] **Step 1: Write `docs/carrier.md`,** one page, from which alone somebody can build a carrier: the addresses, the head, the parts, what a carrier must do and never do.
 - [ ] **Step 2: Write the kit,** for `box`, `app` and `wait` in full. `log`, `line` and `room` come with Task 1b:
@@ -331,7 +331,7 @@ nothing_it_answers_says_what_kind_of_piece_it_was()
 
 - [ ] **Step 1: Write the failing tests:** the whole kit, on disk; killed 500 times in the middle of puts and exchanges, nothing that was answered is lost; the disk is full: refused in words, and it goes on when there is room; the clock jumps by a year; two homes on one carrier can't see, count or fill each other's places; the measure for each home is a setting, "none" at first; 10,000 wrong keys from one address don't slow the others down, and leave no row; it takes the caller's address only from the program in front; it calls nobody; an update keeps all places; it runs without rights, and only its folder can be written; its log has no place, address or size of a piece.
 - [ ] **Step 2: Run, implement, run.** SQLite as in the core: WAL, `synchronous=FULL`, one writer.
-- [ ] **Step 3: Three ways to start it,** each tried on a fresh Linux: the container with Caddy beside it (`compose.yml`, where one types only the domain and the fingerprint), one file with systemd (also on a NAS with an ARM chip), and behind Tailscale. Caddy's license and documentation are read first. **Commit:** `git commit -m "carrier: run on a server of one's own"`
+- [ ] **Step 3: Three ways to start it,** each tried on a fresh Linux: the container with Caddy beside it (`compose.yml`, where one types only the domain and the fingerprint; without a domain only Nonlinears can use it), one file with systemd (also on a NAS with an ARM chip), and behind Tailscale. Caddy's license and documentation are read first. **Commit:** `git commit -m "carrier: run on a server of one's own"`
 
 ### Task 6: Straight to this Mac
 
@@ -415,7 +415,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 | Place | What is made for the Mac |
 |---|---|
 | `core/src/home.rs`, `room.rs` | The everyday folder; the numbers for free room have other types on Linux |
-| `server/src/downloaded.rs` | Apple's mark for downloads. Linux doesn't allow such a name, so the call fails, and then no file is handed out |
+| `server/src/downloaded.rs` | Apple's mark for downloads. Its name lacks what Linux asks for, so the call should fail there, and then no file is handed out (not tried) |
 | `server/src/watch.rs` | One bit says whether a disk belongs to this Mac. **On Linux that bit means something else** (`relatime`), so a network drive would pass |
 | `server/src/git.rs`, `non/src/follow.rs` | Goes around Apple's stand-in for `git`; hears when a program ends (there is another way for Linux, which no test has ever run) |
 | `server/src/desk.rs`, the Keychain | 16 things that only a Mac can do, such as notices and the Finder; the keys. Tasks 15 and 16 |
@@ -425,7 +425,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 
 ### Task 13: The core on Linux *(with stage 10, which needs `non` there)*
 
-- [ ] **Step 1: Write the failing tests** for each row but the last three, each run on both systems, and turn on a job on Linux for `core`, `wire`, `server`, `non` and `proof`. **Step 2: Implement.** The proofs with the real programs run there too: one issue, 200 programs, one claim. `cargo test --workspace --exclude nonlinear-app --locked` passes on both. **Commit:** `git commit -m "core, server, non: build and pass on Linux"`
+- [ ] **Step 1: Write the failing tests** for each row but the last two, run on both systems, and turn on a job on Linux for `core`, `wire`, `server`, `non` and `proof`. **Step 2: Implement.** The proofs with the real programs run there too: one issue, 200 programs, one claim. `cargo test --workspace --exclude nonlinear-app --locked` passes on both. **Commit:** `git commit -m "core, server, non: build and pass on Linux"`
 
 ### Task 14: A design first
 
@@ -465,7 +465,7 @@ As 9f has it, with one more line before they join: "This board is on a server th
 
 ## The screens that have to be drawn
 
-"How it gets to your phone and to other people" in all its states, each way step by step, moving (also on the phone), "What hangs on the makers", the setup's two questions, the place for backups with the recovery page, another folder, the copy. Later the home on a server.
+"How it gets to your phone and to other people" in all its states, each way step by step, moving (also on the phone), "What hangs on the makers", the setup's two questions, the place for backups with the recovery page, another folder, the copy, later the home on a server.
 
 **For later:** a carrier for Supabase or Firebase; a home on Windows; changes that come back from the copy; a native app for the phone, which could keep its key through a move.
 
@@ -475,7 +475,7 @@ Pages were read through a tool that sums up, so **read again what a task rests o
 
 - **`workerd`:** `README.md` and `src/workerd/server/workerd.capnp` in `github.com/cloudflare/workerd`; `workerd.dev/docs/` with `limitations/`, `cloudflare-compat/`, `security/`, `services/durable-objects/`; `developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/`.
 - **Cloudflare,** `developers.cloudflare.com`: `/durable-objects/platform/pricing/`, `…/limits/`, `/durable-objects/best-practices/websockets/`; `/workers/static-assets/direct-upload/`, `/workers/configuration/multipart-upload-metadata/`, `/workers/platform/deploy-buttons/`; `/fundamentals/api/reference/permissions/`.
-- **Other services:** `supabase.com/pricing` and `supabase.com/docs/guides/` with `realtime/limits`, `functions/limits`, `platform/manage-your-usage/realtime-messages`; `deno.com/blog/cloudflare`, `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`; `docs.turso.tech/features/embedded-replicas/introduction`.
+- **Other services:** `supabase.com/pricing` and `supabase.com/docs/guides/` with `realtime/limits`, `functions/limits`; `deno.com/blog/cloudflare`, `deno.com/deploy/pricing`; `firebase.google.com/docs/firestore/quotas`; `render.com/docs/free`; `docs.turso.tech/features/embedded-replicas/introduction`.
 - **SQLite:** `sqlite.org/useovernet.html`, `/wal.html`, `/howtocorrupt.html`. **Litestream:** `litestream.io/how-it-works/`.
 - **The way in:** `tailscale.com/pricing`, `/kb/1312/serve`, `/kb/1153/enabling-https`; `caddyserver.com/docs/automatic-https`; `developer.mozilla.org` on secure addresses.
 - **Not found or not read:** the limits of Val Town, PartyKit and ntfy.sh; whether places for S3 want a card; Caddy's license; Apple's page on notices, whose text our tool didn't get.
