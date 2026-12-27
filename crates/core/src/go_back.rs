@@ -257,6 +257,18 @@ impl Store {
         // Before everything else. A change that is under way gets through first, so the
         // backup of now has it.
         let no_changes = self.take_no_changes()?;
+        // Before the backups are looked for: they are found by the path of the data folder,
+        // and that leads somewhere else by now.
+        if let Some(moved) = self.moved() {
+            return Err(CoreError::Internal(about_path(
+                &format!(
+                    "{} So Nonlinear didn't go back to the backup, and nothing was changed. {}",
+                    moved.what(),
+                    moved.advice()
+                ),
+                self.dir(),
+            )));
+        }
         let no_such = || {
             CoreError::NotFound(
                 "That isn't one of the backups in Nonlinear's data folder, so nothing was changed. \
@@ -280,13 +292,14 @@ impl Store {
             let is_there = listed.is_ok_and(|all| all.iter().any(|one| one.dir == snapshot));
             not_gone_back(why, is_there.then_some(snapshot))
         };
-        if let Some(moved) = self.moved() {
-            return Err(CoreError::Internal(about_path(
-                &format!(
-                    "{} So Nonlinear didn't go back to the backup, and nothing was changed. {}",
-                    moved.what(),
-                    moved.advice()
-                ),
+        // Said now, and not after everything was copied to another disk in vain: only a
+        // folder on the same disk can take the place of the data folder in one step.
+        if !has_room_beside(self.dir()) {
+            return Err(CoreError::Invalid(about_path(
+                "Nonlinear's data folder is the top folder of a disk, and going back needs a place \
+                 beside it on the same disk. So Nonlinear didn't go back to the backup, and nothing \
+                 was changed. Keep Nonlinear's data in a folder on that disk and not at its top, \
+                 then try again.",
                 self.dir(),
             )));
         }
@@ -304,7 +317,9 @@ impl Store {
         at(Step::BackedUp);
 
         let ending = self.free_ending()?;
-        let aside = format!("{BEFORE}{}", day_of(now));
+        // The name that is free at this moment, so that what is said now is what it gets. If
+        // something takes it before the change, the next free one is taken then.
+        let aside = self.would_be_kept_as();
         let mut note = Note {
             ending: ending.clone(),
             from: self.dir().to_string_lossy().into_owned(),
@@ -524,6 +539,11 @@ impl Store {
             if !named || !is_real_folder(&folder) || note_in(&folder).is_some() {
                 continue;
             }
+            // Another Nonlinear, with its data folder beside this one, may be making its
+            // own at this moment.
+            if !was_made_long_ago(&folder) {
+                continue;
+            }
             let Ok(inside) = fs::read_dir(&folder) else {
                 continue;
             };
@@ -704,9 +724,8 @@ fn name_what_was_before(data: &Path, above: &Path, note: &Note) -> Result<PathBu
             _ => format!("{base} ({number})"),
         };
         let to = above.join(&name);
-        if fs::symlink_metadata(&to).is_ok() {
-            continue;
-        }
+        // Nobody looks first whether the name is free: the disk says so when it is asked to
+        // give the name, and only then is that true.
         if name != note.aside {
             let note = Note {
                 aside: name,
@@ -852,6 +871,26 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
         serde_json::Value::String(words),
     )?;
     Ok(())
+}
+
+/// How long a folder that was cut off in its first moment is left alone.
+const FIRST_MOMENT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Whether a folder was last changed more than ten minutes ago, by the clock of this
+/// computer. If that can't be told, or the time is later than now, it wasn't.
+fn was_made_long_ago(folder: &Path) -> bool {
+    let changed = fs::symlink_metadata(folder).and_then(|found| found.modified());
+    let since = changed.ok().and_then(|at| at.elapsed().ok());
+    since.is_some_and(|since| since > FIRST_MOMENT)
+}
+
+/// Whether the folder that a data folder is in is on the same disk. If not, the data folder
+/// is the top of a disk, and nothing beside it can take its place in one step.
+fn has_room_beside(data: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let disk = |folder: &Path| fs::metadata(folder).ok().map(|found| found.dev());
+    let above = data.parent().and_then(disk);
+    above.is_some() && above == disk(data)
 }
 
 /// Which folder is at a path at this moment, as the disk tells its folders apart. Nothing if

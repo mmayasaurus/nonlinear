@@ -68,7 +68,10 @@ pub(crate) fn restore(
     if snapshot.ends_with(DATABASE) && snapshot.is_symlink() {
         // Given by its name alone, it is in the folder where this runs.
         let given = path::absolute(snapshot).unwrap_or_default();
-        return Err(not_ordinary(given.parent().unwrap_or(snapshot)));
+        return Err(not_ordinary(
+            given.parent().unwrap_or(snapshot),
+            For::Restoring,
+        ));
     }
     let mut snapshot = resolve(snapshot).map_err(|_| cant_look(snapshot))?;
     if snapshot.ends_with(DATABASE) && snapshot.is_file() {
@@ -86,9 +89,11 @@ pub(crate) fn restore(
         ));
     };
     let db = snapshot.join(DATABASE);
-    let copy = checked(&db, &snapshot)?;
+    let copy = checked(&db, &snapshot, For::Restoring)?;
     can_take_it(&target, top)?;
-    let files = copy.files().map_err(|_| damaged(&snapshot))?;
+    let files = copy
+        .files()
+        .map_err(|_| damaged(&snapshot, For::Restoring))?;
 
     // From here on something is made, all of it beside the target.
     let failed = |error| write_failed(above, error);
@@ -207,8 +212,10 @@ pub(crate) fn build_beside(
         ));
     };
     let db = snapshot.join(DATABASE);
-    let copy = checked(&db, snapshot)?;
-    let files = copy.files().map_err(|_| damaged(snapshot))?;
+    let copy = checked(&db, snapshot, For::GoingBack)?;
+    let files = copy
+        .files()
+        .map_err(|_| damaged(snapshot, For::GoingBack))?;
     let failed = |error| write_failed(above, error);
     let build = above.join(format!("{BUILD}{ending}"));
     // Fails if something has that name.
@@ -280,7 +287,7 @@ fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
 }
 
 /// The snapshot's database, if it can be restored.
-fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
+fn checked(db: &Path, snapshot: &Path, what_for: For) -> Result<Checked, CoreError> {
     let Some(found) = look(snapshot, db)? else {
         return Err(CoreError::NotFound(about_path(
             "There's no backup in the folder below. Give the folder of one backup, whose name is \
@@ -291,39 +298,79 @@ fn checked(db: &Path, snapshot: &Path) -> Result<Checked, CoreError> {
     // No link is followed, and a pipe could wait for ever. A second name does no
     // harm here: it is only read.
     if !found.is_file() {
-        return Err(not_ordinary(snapshot));
+        return Err(not_ordinary(snapshot, what_for));
     }
-    let copy = Checked::open(db).ok_or_else(|| damaged(snapshot))?;
+    let copy = Checked::open(db).ok_or_else(|| damaged(snapshot, what_for))?;
     if copy.version < 1 {
         return Err(CoreError::Invalid(about_path(
-            "The database in the folder below isn't one of Nonlinear's, so nothing was restored. \
-             Choose another backup.",
+            &format!(
+                "The database in the folder below isn't one of Nonlinear's, so nothing was {}. \
+                 Choose another backup.",
+                what_for.done()
+            ),
             snapshot,
         )));
     }
     if copy.version > newest_version() {
         return Err(CoreError::Invalid(about_path(
-            "The backup in the folder below was made by a newer version of Nonlinear. Update \
-             Nonlinear, then restore it.",
+            &format!(
+                "The backup in the folder below was made by a newer version of Nonlinear. Update \
+                 Nonlinear, then {}.",
+                what_for.to_do()
+            ),
             snapshot,
         )));
     }
     Ok(copy)
 }
 
+/// What a backup is read for. The words about what is wrong with it say that, and not the
+/// other: whoever goes back to a backup in the app restores nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum For {
+    /// It is restored into a folder that is given.
+    Restoring,
+    /// Nonlinear goes back to it.
+    GoingBack,
+}
+
+impl For {
+    /// What wasn't done, as in "so nothing was ...".
+    fn done(self) -> &'static str {
+        match self {
+            For::Restoring => "restored",
+            For::GoingBack => "changed",
+        }
+    }
+
+    /// What to do once it can be done.
+    fn to_do(self) -> &'static str {
+        match self {
+            For::Restoring => "restore it",
+            For::GoingBack => "go back to it",
+        }
+    }
+}
+
 /// The file is named in the sentence, because the end of a long path is cut.
-fn not_ordinary(snapshot: &Path) -> CoreError {
+fn not_ordinary(snapshot: &Path, what_for: For) -> CoreError {
     CoreError::Invalid(about_path(
-        "The database nonlinear.db in the folder below isn't an ordinary file, so nothing was \
-         restored. Choose another backup, or put the backup's own database in its place.",
+        &format!(
+            "The database nonlinear.db in the folder below isn't an ordinary file, so nothing \
+             was {}. Choose another backup, or put the backup's own database in its place.",
+            what_for.done()
+        ),
         snapshot,
     ))
 }
 
-fn damaged(snapshot: &Path) -> CoreError {
+fn damaged(snapshot: &Path, what_for: For) -> CoreError {
     CoreError::Invalid(about_path(
-        "The backup in the folder below is damaged or can't be read, so nothing was restored. \
-         Choose another backup.",
+        &format!(
+            "The backup in the folder below is damaged or can't be read, so nothing was {}. \
+             Choose another backup.",
+            what_for.done()
+        ),
         snapshot,
     ))
 }
