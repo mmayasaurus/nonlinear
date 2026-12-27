@@ -314,7 +314,7 @@ impl<'a> Look<'a> {
         let mut line = Vec::new();
         loop {
             let next = match next_line(&mut from, &mut line) {
-                Ok(next) if !next.is_whole() && !self.is_quiet_now(&from, file) => Ok(Next::End),
+                Ok(next) if !next.is_whole() && !self.is_quiet_now(&from) => Ok(Next::End),
                 next => next,
             };
             let last = self.parts.len() - 1;
@@ -376,12 +376,9 @@ impl<'a> Look<'a> {
     }
 
     /// The same at the end of a file, where somebody can have begun a line just now.
-    fn is_quiet_now(&self, from: &BufReader<File>, file: &Found) -> bool {
-        let is_same = |about: &Metadata| {
-            about.len() == file.about.len() && changed_at(about) == changed_at(&file.about)
-        };
+    fn is_quiet_now(&self, from: &BufReader<File>) -> bool {
         let about = from.get_ref().metadata();
-        about.is_ok_and(|about| is_same(&about) && self.is_quiet(&about))
+        about.is_ok_and(|about| self.is_quiet(&about))
     }
 
     fn goes_on(&mut self, long: u64) {
