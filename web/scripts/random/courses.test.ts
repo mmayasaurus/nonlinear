@@ -13,9 +13,11 @@ const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][]
   ['with cards that are dragged', { places: true }, 150, [10004, 10005, 10010, 10028, 10263]],
 ]
 
-/** What isn't mended yet, by the names of the rules: the two ways in which something can go by
-    itself to a server that came back with other data, when the window's key stays. In the app
-    each start has a new key. */
+/** What isn't mended yet, by the name of its rule: a window takes a server that came back with
+    older data for the one that it knew, because only the window's own last change is missing
+    there. Then it sends what waits by itself. In the app that can't be: each start has a new
+    key. A window that has noticed the other data and sends all the same breaks another rule,
+    and that one counts. */
 const known = new Set(['other data'])
 
 for (const [name, how, steps, seeds] of kinds) {

@@ -445,6 +445,41 @@ test('a backup that ends just before what this window has heard of is other data
   expect(await saved).toEqual(new Lost(words.otherData))
 })
 
+test('older data that has grown again past what this window had only heard of is other data too', async () => {
+  const server = one()
+  const store = await open(server)
+  // It hears of an event, and is cut off before it has read the line of the history about it.
+  server.byHand.add('history')
+  server.change('TST-2', { priority: 1 })
+  await until('the history to be asked for', () => server.held.length === 1)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1 })
+  // Up to there the backup is the same. And something else has happened in it since, so it has
+  // as many events as the window had heard of.
+  server.when -= 100_000
+  server.change('TST-2', { priority: 4 })
+  expect(await saved).toEqual(new Lost(words.otherData))
+  expect(server.rows.get('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('an event that changes nothing on a screen is no reason to take the same data for other data', async () => {
+  const server = one()
+  const store = await open(server)
+  const looks = () => server.names().filter((name) => name === 'history').length
+  const before = looks()
+  // Such as a sign that an agent was told something.
+  server.changePart('inbox', {})
+  await until('the window to look where it has got to', () => looks() > before)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two')
+  expect(await saved).toBe('kept')
+})
+
 test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
   const server = one()
   server.byHand.add('edit')

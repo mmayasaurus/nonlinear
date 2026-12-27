@@ -157,6 +157,8 @@ export class Store {
   /** The last event that this window has heard of. */
   #at = 0
   #landmark: Landmark | undefined
+  /** The event that the landmark was looked up for. Of a later one the window has only heard. */
+  #markedAt = -1
   #lastHeard = Date.now()
   /** Why the server couldn't give something, in its own words. */
   #trouble: string | undefined
@@ -513,7 +515,9 @@ export class Store {
       it works with the same data: `TST-14` can be another issue in an old backup. */
   async #anotherLife(life: string, { at }: Changes) {
     this.#sureUntil = -Infinity
-    const isSame = at >= this.#at && (await this.#isStillThere())
+    // If it has heard of events that it hasn't looked up yet, it can't tell: older data may have
+    // grown past them again, with events of its own.
+    const isSame = at >= this.#at && this.#markedAt === this.#at && (await this.#isStillThere())
     if (!isSame) {
       this.saveDrafts()
       this.#line.hold(words.otherData)
@@ -532,7 +536,9 @@ export class Store {
   }
 
   async #mark() {
-    this.#landmark = await this.#newest(this.#at)
+    const at = this.#at
+    this.#landmark = await this.#newest(at)
+    this.#markedAt = at
   }
 
   /** The newest line of the history up to an event. */
@@ -573,7 +579,9 @@ export class Store {
   #hasOld(): boolean {
     for (const [key, { isOld, watchers }] of this.#asked) if (isOld && watchers.size === 0) this.#asked.delete(key)
     const { all, basics, drafts, named, issues } = this.#old
-    return all || basics || drafts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
+    // Also when only the place in the history is: an event may change nothing that is shown.
+    const isBehind = this.#markedAt !== this.#at
+    return all || basics || drafts || named.size > 0 || issues.size > 0 || isBehind || [...this.#asked.values()].some(({ isOld }) => isOld)
   }
 
   async #loadOnce(): Promise<boolean> {
