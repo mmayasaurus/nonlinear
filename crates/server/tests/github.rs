@@ -771,7 +771,8 @@ fn link_to(page: usize, last: usize) -> String {
 /// GitHub gives for the others.
 fn on_pages(gh: &Gh, first: &str, all: &[Value]) {
     let pages: Vec<&[Value]> = all.chunks(50).collect();
-    for (at, page) in (1..).zip(&pages) {
+    // The first one last: whoever asks meanwhile must not get half of what is new.
+    for (at, page) in (1..=pages.len()).zip(&pages).rev() {
         let link = link_to(at + 1, pages.len());
         let printed = answer(200, &[("Link", &link)], &lines(page));
         let next = format!("repositories/1000/pulls?page={at}");
