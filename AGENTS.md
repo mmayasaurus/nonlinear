@@ -13,9 +13,10 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b). The program takes away
-  only copies that it made itself: old backups, and those in `before-start/`
-  beyond the newest 20.
+  owner empties the trash. By itself the program takes away only copies that it
+  made (old backups, copies of attached files that nobody changed, and those in
+  `before-start/` beyond the newest 20), and files that somebody sent and nobody
+  attached for a day.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -27,10 +28,11 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Two exceptions, because they would bury the real history:
-  "last heard from" times, and readings of usage (how much of an AI plan is
-  used, and tokens by day). They are saved in such a transaction too. Nobody
-  decides them, so there is nothing to undo.
+  an `events` row. Three exceptions, because they would bury the real history:
+  "last heard from" times, readings of usage (how much of an AI plan is used,
+  and tokens by day), and what the program notes for itself: which files were
+  sent, and how far the emptying of the trash has come. They are saved in such a
+  transaction too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
