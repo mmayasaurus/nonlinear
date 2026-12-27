@@ -581,21 +581,6 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
     // An agent that has the issue again knows how it went.
     claims(&b, &a, "TST-1");
     b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
-    // What it asks for next is refused in the same words. They aren't said twice in one
-    // answer, and what no notice had in it can't be marked, so it stays due.
-    let refused = b.store.unclaim(&a.ctx(), "TST-1", None).unwrap_err();
-    let refused = refused.to_string();
-    assert!(
-        refused.starts_with("Your claim on TST-1 ended"),
-        "{refused}"
-    );
-    assert_eq!(b.store.notice_after(a.id, Some(&refused)).unwrap(), None);
-    let other = "TST-2 is fine.";
-    assert_eq!(
-        b.store.notice_after(a.id, Some(other)).unwrap(),
-        due(&b, &a)
-    );
-    assert!(due(&b, &a).is_some());
     claims(&b, &a, "TST-1");
     assert_eq!(due(&b, &a), None);
     // Nothing was heard from it for too long: it hears that when it is back.
@@ -605,6 +590,53 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
         quiet.contains("nothing was heard from you for too long"),
         "{quiet}"
     );
+}
+
+/// What an agent asks for next is refused in the same words that the news has. They aren't
+/// said twice in one answer, and the refusal is the telling: the notice that goes with it
+/// has the news without words, so that it is marked like any other.
+#[test]
+fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    let refused = b.store.unclaim(&a.ctx(), "TST-1", None).unwrap_err();
+    let refused = refused.to_string();
+    assert!(
+        refused.starts_with("Your claim on TST-1 ended"),
+        "{refused}"
+    );
+    // An answer that says something else changes nothing in the notice.
+    let whole = due(&b, &a).unwrap();
+    let other = b.store.notice_after(a.id, Some("TST-2 is fine.")).unwrap();
+    assert_eq!(other.as_ref(), Some(&whole));
+
+    let with_it = b.store.notice_after(a.id, Some(&refused)).unwrap().unwrap();
+    assert_eq!(with_it.line, "");
+    assert_eq!(with_it.news, whole.news);
+    // If the answer is lost on its way, nobody marks it, and it comes again.
+    assert_eq!(due(&b, &a), Some(whole));
+    mark(&b, &a, &with_it);
+    assert_eq!(due(&b, &a), None);
+    assert_eq!(events(&b, "claim.told").len(), 1);
+
+    // Other news in the same answer keep their words.
+    b.issue("two");
+    claims(&b, &a, "TST-2");
+    b.store.end_claim(&owner_ctx(), "TST-2", None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), "TST-1", Some(a.id))
+        .unwrap();
+    let refused = b.store.unclaim(&a.ctx(), "TST-2", None).unwrap_err();
+    let both = b.store.notice_after(a.id, Some(&refused.to_string()));
+    let both = both.unwrap().unwrap();
+    assert_eq!(
+        both.line,
+        "The owner gave you TST-1. Run `non brief TST-1`, then work on it. Its title:\n> one"
+    );
+    assert_eq!(both.news.len(), 2);
+    mark(&b, &a, &both);
+    assert_eq!(due(&b, &a), None);
 }
 
 // ---- What somebody else did to an issue that an agent works on or checks ----

@@ -218,6 +218,8 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         Err(error) => (Some(refused(error, report)?), None),
     };
     let line = notice.as_ref().map(|notice| notice.line.clone());
+    // One without words is about what the answer has said already.
+    let line = line.filter(|line| !line.is_empty());
     let said: Vec<String> = text.into_iter().chain(line).collect();
     if said.is_empty() {
         return None;

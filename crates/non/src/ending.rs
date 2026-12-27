@@ -154,7 +154,8 @@ impl Ending {
             To::Errors
         };
         if let Some(notice) = notice {
-            if !self.json {
+            // One without words is only marked: the answer above has said it.
+            if !self.json && !notice.line.is_empty() {
                 self.print(to, What::Text(&format!("\n{}", notice.line)));
             }
             if let Some(ready) = ready

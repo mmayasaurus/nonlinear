@@ -36,9 +36,9 @@ impl Store {
     }
 
     /// The same for an answer that says `said` already. If that tells the agent of a claim
-    /// that it lost, the notice doesn't say it a second time. It stays due, because nobody
-    /// can mark what wasn't in a notice: so the agent may hear it once more with its next
-    /// answer, and never twice in one.
+    /// that it lost, the notice doesn't say it a second time, but it is about that claim
+    /// all the same: so whoever marks the notice marks this too, and the agent hears it
+    /// once. Such a notice can have an empty line.
     pub fn notice_after(&self, crew: i64, said: Option<&str>) -> Result<Option<Notice>, CoreError> {
         let when = (self.now(), self.limits());
         let (news, moves, claims) = self.read(|conn| {
@@ -54,8 +54,12 @@ impl Store {
         let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
         lines.extend((!news.is_empty()).then(|| line(&news)));
         lines.extend(commented(&claims));
+        // One that the answer tells of already has no words here.
         let lost = claims.iter().filter(|one| one.about.ended);
-        lines.extend(lost.map(|one| one.says.clone()));
+        lines.extend(
+            lost.map(|one| one.says.clone())
+                .filter(|says| !says.is_empty()),
+        );
         // A title never stands inside a sentence, so what has one comes last, each on
         // lines of its own.
         let mut parts = Vec::new();

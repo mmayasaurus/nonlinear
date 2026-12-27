@@ -9,7 +9,8 @@ import type { NoticeNews } from "./NoticeNews.ts";
  */
 export type Notice = { 
 /**
- * One line for the agent.
+ * One line for the agent. Empty if the answer that it comes with says all of it
+ * already: then it is only there to be marked as heard.
  */
 line: string, 
 /**

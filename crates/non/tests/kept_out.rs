@@ -378,6 +378,43 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
     assert_eq!(b.does(&["comment", &id, "Mine too"]), on_it);
 }
 
+/// The owner ended its claim, and nothing told it. Whatever tells it first is the telling:
+/// a refusal of what it asked for, or what it reads after a comment. What it does next
+/// says nothing more of it.
+#[test]
+fn an_agent_reads_once_that_it_lost_its_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let (one, two, three) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    let on = |id: &str| format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let why = |id: &str| {
+        format!(
+            "Your claim on {id} ended less than a minute ago: the owner ended it. Nobody has it \
+             now. If you're still working on it, claim it again"
+        )
+    };
+    let ends = |id: &str| {
+        team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    };
+    a.does(&["claim", &one]);
+    ends(&one);
+    let refused = a.fails(2, &["done", &one, "It works"]);
+    let whole = format!(
+        "{} first.\nTo claim it: non claim {one}\nWhat else there is: non next\n",
+        why(&one)
+    );
+    assert_eq!(refused, whole);
+    assert_eq!(a.does(&["comment", &three, "Hello"]), on(&three));
+
+    a.does(&["claim", &two]);
+    ends(&two);
+    assert_eq!(
+        a.does(&["comment", &two, "More"]),
+        format!("{}\n{}.\n", on(&two), why(&two))
+    );
+    assert_eq!(a.does(&["comment", &three, "Again"]), on(&three));
+}
+
 /// A run has ended and said so. The next one is a program whose commands name no run, and
 /// nobody hears it start. It looks at its issue and then works for a long time without
 /// another word. That look is all that shows it, and it could as well be somebody who

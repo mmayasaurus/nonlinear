@@ -1049,9 +1049,9 @@ impl Store {
 }
 
 /// What an agent is told about a claim that it lost, whatever it does next: when it ended
-/// and why, who has the issue now, and what to do to go on. Nothing if `said` has it
+/// and why, who has the issue now, and what to do to go on. No words if `said` has them
 /// already: a refusal of what it asked for, or what it heard after a comment, says the same
-/// in the same answer.
+/// in the same answer, and is the telling.
 pub(crate) fn how_it_was_lost(
     conn: &Connection,
     when: (Ms, Limits),
@@ -1060,9 +1060,13 @@ pub(crate) fn how_it_was_lost(
     said: Option<&str>,
 ) -> Result<Option<String>, CoreError> {
     let holder = holder(conn, issue)?;
-    let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-    let news = ended.filter(|ended| !said.is_some_and(|said| said.contains(&ended.message)));
-    Ok(news.map(Ended::into_news))
+    let Some(ended) = how_it_ended(conn, when, issue, crew, holder.as_ref())? else {
+        return Ok(None);
+    };
+    if said.is_some_and(|said| said.contains(&ended.message)) {
+        return Ok(Some(String::new()));
+    }
+    Ok(Some(ended.into_news()))
 }
 
 // ---- Starting and ending ----
