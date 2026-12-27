@@ -46,18 +46,6 @@ impl Card {
     }
 }
 
-/// The numbers of lines as one text, which the Mac keeps beside a notice.
-pub fn lines_out(lines: &[i64]) -> String {
-    let all: Vec<_> = lines.iter().map(i64::to_string).collect();
-    all.join(",")
-}
-
-/// The same numbers again. None if it isn't such a text.
-pub fn lines_in(text: &str) -> Vec<i64> {
-    let all: Option<Vec<i64>> = text.split(',').map(|one| one.parse().ok()).collect();
-    all.unwrap_or_default()
-}
-
 fn happened(one: &MacNotice) -> String {
     let who = one.by.as_deref().map(|by| clean(by, NAME));
     let who = who.filter(|who| !who.is_empty());

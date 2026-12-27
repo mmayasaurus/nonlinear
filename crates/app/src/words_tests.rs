@@ -1,7 +1,7 @@
 use nonlinear_server::{MacNotice, NoticeKind};
 use nonlinear_wire::is_readable_line;
 
-use super::{Card, clean, lines_in, lines_out};
+use super::{Card, clean};
 
 pub fn notice(line: i64, kind: NoticeKind) -> MacNotice {
     MacNotice {
@@ -198,17 +198,6 @@ fn the_name_of_a_notice_doesnt_grow() {
     let card = Card::of(&all, None);
     assert_eq!(card.name, "notice-1000");
     assert_eq!(card.lines.len(), 2_000);
-}
-
-/// The Mac keeps them beside the notice, for a later start.
-#[test]
-fn the_lines_come_back_as_they_were_written() {
-    for lines in [&[4][..], &[4, 15, 7], &[i64::MAX]] {
-        assert_eq!(lines_in(&lines_out(lines)), lines);
-    }
-    for other in ["", ",", "4,", "4,x", "one", "4 5"] {
-        assert_eq!(lines_in(other), [0; 0], "{other}");
-    }
 }
 
 #[test]

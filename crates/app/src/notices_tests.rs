@@ -282,6 +282,59 @@ fn as_long_as_more_come_there_is_one_for_all_of_them() {
     assert_eq!(b.how_often_shown(), 3);
 }
 
+/// Else a busy crew would alert somebody who sleeps every 30 seconds, all night.
+#[test]
+fn as_long_as_nobody_looks_the_next_one_takes_longer() {
+    let b = bench();
+    let minutes = |many: u64| Duration::from_secs(60 * many);
+    let mut line = 0;
+    let mut tell = || {
+        line += 1;
+        b.tell(line, NoticeKind::Asked)
+    };
+    tell();
+    for wait in [HALF_A_MINUTE, minutes(2), minutes(10), minutes(10)] {
+        assert_eq!(tell(), Told::WithOthers);
+        assert_eq!(b.time_goes_by(), wait);
+    }
+    assert_eq!(b.there(), ["5 things need you"]);
+    // A quiet time doesn't change that.
+    assert_eq!(b.time_goes_by(), minutes(10));
+    assert_eq!(tell(), Told::Shown);
+    tell();
+
+    // The owner clicks one, or comes to the window. What waits comes soon then, and the ten
+    // minutes don't count any more.
+    for there in [true, false] {
+        if there {
+            b.notices.was_clicked();
+        } else {
+            b.notices.came_to_the_front();
+        }
+        assert_eq!(b.time_goes_by(), minutes(10));
+        let shown = b.how_often_shown();
+        assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+        assert_eq!(b.how_often_shown(), shown + 1);
+        // Twice in a row makes nothing longer or shorter.
+        tell();
+        assert_eq!(b.time_goes_by(), minutes(2));
+        tell();
+    }
+    assert_eq!(b.later.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_wait_that_is_short_already_doesnt_begin_anew() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.notices.came_to_the_front();
+    b.notices.was_clicked();
+    assert_eq!(b.later.lock().unwrap().len(), 1);
+    assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+    assert_eq!(b.there(), ["2 things need you"]);
+}
+
 /// The Inbox puts the same thing about the same issue into one line.
 #[test]
 fn a_line_that_comes_again_counts_once() {

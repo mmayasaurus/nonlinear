@@ -27,6 +27,14 @@ use crate::words::{Card, NAME, clean};
 
 /// What comes within this time after a notice becomes one with it.
 const TOGETHER: Duration = Duration::from_secs(30);
+/// The same after the first one, the second one, and all that follow. Each one alerts anew, so
+/// they come slower as long as nobody looks. It begins from the front when the owner has clicked
+/// a notice, or comes to a window of ours.
+const WAITS: [Duration; 3] = [
+    TOGETHER,
+    Duration::from_secs(2 * 60),
+    Duration::from_secs(10 * 60),
+];
 /// How often what waits is tried, if the Mac doesn't take it.
 const TRIES: u32 = 10;
 /// How often the Mac is looked at after a no, and how many times: for two minutes.
@@ -124,6 +132,9 @@ pub struct Coming {
     since: Vec<MacNotice>,
     /// How often the Mac didn't take the next one.
     failed: u32,
+    /// How long what comes is kept, and the number of that time. Only the newest one counts.
+    wait: Duration,
+    turn: u64,
 }
 
 #[derive(Default)]
@@ -134,6 +145,10 @@ pub struct Known {
     missed: Option<MacNotice>,
     /// Of the two minutes that count. New ones end the ones before.
     round: u64,
+    /// How many notices came since the owner looked, as far as that counts for `WAITS`.
+    unseen: usize,
+    /// How often something was kept for a while.
+    turns: u64,
 }
 
 impl Notices {
@@ -165,21 +180,56 @@ impl Notices {
     fn show(self: &Arc<Self>, all: Vec<MacNotice>) -> Result<Coming, String> {
         let card = Card::of(&all, self.above);
         self.center.show(&card)?;
-        let me = Arc::clone(self);
-        (self.later)(TOGETHER, Box::new(move || me.put_together()));
+        let wait = {
+            let mut known = self.known();
+            let wait = WAITS[known.unseen];
+            known.unseen = (known.unseen + 1).min(WAITS.len() - 1);
+            wait
+        };
         Ok(Coming {
             name: card.name,
             shown: all,
             since: Vec::new(),
             failed: 0,
+            wait,
+            turn: self.keep_for(wait),
         })
+    }
+
+    /// Puts together what is there after this time.
+    fn keep_for(self: &Arc<Self>, wait: Duration) -> u64 {
+        let turn = {
+            let mut known = self.known();
+            known.turns += 1;
+            known.turns
+        };
+        let me = Arc::clone(self);
+        (self.later)(wait, Box::new(move || me.put_together(turn)));
+        turn
+    }
+
+    /// The owner has clicked a notice, or is at a window of ours.
+    fn somebody_looks(self: &Arc<Self>) {
+        let mut coming = self.coming();
+        self.known().unseen = usize::from(coming.is_some());
+        if let Some(coming) = coming.as_mut().filter(|coming| coming.wait > TOGETHER) {
+            coming.wait = TOGETHER;
+            coming.turn = self.keep_for(TOGETHER);
+        }
+    }
+
+    /// The owner has clicked a notice. Where that leads is up to `app.rs`.
+    pub fn was_clicked(self: &Arc<Self>) {
+        self.somebody_looks();
     }
 
     /// One notice takes the place of the last one, and stands for what came since too. If the
     /// owner has clicked the last one or thrown it away, it isn't in it any more.
-    fn put_together(self: &Arc<Self>) {
+    fn put_together(self: &Arc<Self>, turn: u64) {
         let mut coming = self.coming();
-        let Some(last) = coming.take() else { return };
+        let Some(last) = coming.take_if(|coming| coming.turn == turn) else {
+            return;
+        };
         if last.since.is_empty() {
             return;
         }
@@ -230,9 +280,8 @@ impl Notices {
                 "a notice couldn't be shown on the Mac, and is tried again: {why}"
             ));
         }
+        (last.wait, last.turn) = (TOGETHER, self.keep_for(TOGETHER));
         *coming = Some(last);
-        let me = Arc::clone(self);
-        (self.later)(TOGETHER, Box::new(move || me.put_together()));
     }
 
     /// True if the page took it.
@@ -340,7 +389,8 @@ impl Notices {
     }
 
     /// One of our windows is in front now.
-    pub fn came_to_the_front(&self) {
+    pub fn came_to_the_front(self: &Arc<Self>) {
+        self.somebody_looks();
         if self.look() != Ok(MacShows::Unasked) || self.offered.says_so() {
             return;
         }

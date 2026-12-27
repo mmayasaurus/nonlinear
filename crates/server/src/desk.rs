@@ -49,7 +49,7 @@ pub trait Desk: Send + Sync {
     /// one of our windows is in front. Says what became of it. Call it once for each thing.
     fn tell(&self, notice: &MacNotice) -> Result<Told, String>;
 
-    /// The lines that a notice on the Mac still stands for, or will in a moment. They can be
+    /// The lines that a notice on the Mac still stands for, or will after a while. They can be
     /// from before the last start.
     fn notices_there(&self) -> Vec<i64>;
 
@@ -133,7 +133,8 @@ pub enum NoticeKind {
 pub enum Told {
     /// The Mac has it. While a Focus is on, it only stands in Notification Center.
     Shown,
-    /// Another one came just before. In a moment, one notice stands for both.
+    /// Another one came just before. One notice stands for both after 30 seconds, or after some
+    /// minutes if many came and nobody looked.
     WithOthers,
     /// A window of ours is in front, so the page says it.
     InThePage,

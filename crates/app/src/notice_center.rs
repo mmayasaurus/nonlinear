@@ -28,7 +28,7 @@ use objc2_user_notifications::{
 
 use crate::bundle;
 use crate::notices::{Center, Standing};
-use crate::words::{Card, lines_in, lines_out};
+use crate::words::Card;
 
 /// The Mac's own interface for notices. Whoever holds this may use it. In a program that is no
 /// app, already the first call ends the program: Apple throws there from inside of a
@@ -49,6 +49,18 @@ fn kept(notice: &UNNotification, name: &str) -> Option<String> {
     let known = notice.request().content().userInfo();
     let text = known.objectForKey(&NSString::from_str(name))?;
     Some(text.downcast::<NSString>().ok()?.to_string())
+}
+
+/// The numbers of lines as one text, which the Mac keeps beside a notice.
+fn lines_out(lines: &[i64]) -> String {
+    let all: Vec<_> = lines.iter().map(i64::to_string).collect();
+    all.join(",")
+}
+
+/// The same numbers again. None if it isn't such a text.
+fn lines_in(text: &str) -> Vec<i64> {
+    let all: Option<Vec<i64>> = text.split(',').map(|one| one.parse().ok()).collect();
+    all.unwrap_or_default()
 }
 
 type Clicked = Box<dyn Fn(Option<String>)>;
