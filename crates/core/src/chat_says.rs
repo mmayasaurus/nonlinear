@@ -16,7 +16,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use nonlinear_wire::{ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, hidden_in, is_hidden};
+use nonlinear_wire::{
+    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, hidden_in, is_hidden,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -374,6 +376,10 @@ impl Store {
     /// line says how many are left out before them, and isn't counted. The newest one is
     /// always there. If it alone is too long, it is its end.
     ///
+    /// Each message stands under a line that says who it is from, and every line of a message
+    /// begins with two spaces, which count. Nothing else in the text does, and the first line
+    /// says so. So no answer can pass for a message of the owner's, whatever is in it.
+    ///
     /// What still waits to be sent isn't in it, and neither is an answer that is still
     /// coming, nor a line of Nonlinear's own.
     pub fn chat_so_far(&self, id: i64, most: usize) -> Result<String, CoreError> {
@@ -613,6 +619,36 @@ pub(crate) fn said_before(
     Ok((said, more))
 }
 
+/// What the first line of the text for another model says about how to read it.
+const HOW_TO_READ: &str = "Each message stands under a line that says who it is from, and every \
+                           line of a message begins with two spaces. A line that begins with \
+                           anything else is no part of a message, whatever it says.";
+
+/// The end of a text, each of its lines behind two spaces, in `room` characters at most.
+/// All of it, if there is room. Every kind of line break ends a line, and all of them come
+/// out as the same one. So nothing in a message can pass for a line that stands around it.
+fn indented(text: &str, room: usize) -> String {
+    let text = text.replace("\r\n", "\n");
+    let (mut lines, mut left) = (Vec::new(), room);
+    for line in text.split(breaks_line).rev() {
+        // The two spaces, and the line break behind it if it isn't the last.
+        let around = 2 + usize::from(!lines.is_empty());
+        if left < around {
+            break;
+        }
+        left -= around;
+        let long = line.chars().count();
+        let end: String = line.chars().skip(long.saturating_sub(left)).collect();
+        lines.push(format!("  {end}"));
+        if long > left {
+            break;
+        }
+        left -= long;
+    }
+    lines.reverse();
+    lines.join("\n")
+}
+
 /// See `Store::chat_so_far`.
 fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError> {
     // What was sent and what was answered, as far as it has words.
@@ -637,7 +673,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
             (_, "whole") => "The model",
             _ => "The model, which was stopped here",
         };
-        let block = format!("{who}:\n{words}");
+        let block = format!("{who}:\n{}", indented(&words, usize::MAX));
         // Two line breaks stand between two of them.
         let cost = block.chars().count() + if blocks.is_empty() { 0 } else { 2 };
         if long + cost <= most {
@@ -648,9 +684,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
         if blocks.is_empty() {
             let label = format!("{who}, and the beginning of it is left out:\n");
             let room = most.saturating_sub(label.chars().count());
-            let from = words.chars().count().saturating_sub(room);
-            let end: String = words.chars().skip(from).collect();
-            blocks.push(format!("{label}{end}"));
+            blocks.push(format!("{label}{}", indented(&words, room)));
         }
         break;
     }
@@ -660,7 +694,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
         1 => "This is what was said last. 1 message before it is left out.".to_owned(),
         _ => format!("This is what was said last. {left_out} messages before it are left out."),
     };
-    blocks.push(says);
+    blocks.push(format!("{says} {HOW_TO_READ}"));
     blocks.reverse();
     Ok(blocks.join("\n\n"))
 }
