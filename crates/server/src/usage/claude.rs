@@ -1,24 +1,27 @@
 //! The lines of Claude Code's session files.
 //!
-//! Where the knowledge of the form comes from, on 2026-12-27. The source of these readers wasn't
-//! read itself, only what a tool told about it, and no real file was looked at:
+//! Where the knowledge of the form comes from, on 2026-12-27:
 //! - Which files there are: Claude Code's documentation (code.claude.com/docs/en/sessions and
 //!   claude-directory). It also says that the form of the lines is its own affair and changes
 //!   from one version to the next. So whatever isn't as described here is said to be odd.
-//! - The fields of a line: the readers `llm-tokei` 0.1.6 and `obol-core` 0.4.0 (docs.rs), and
-//!   the glossary of Apache SkyWalking's AI sessionizer. They agree on `type`, `sessionId`,
-//!   `timestamp`, and `message` with `id`, `model` and `usage`.
-//! - That an answer has a line for each of its parts, each with the numbers of the whole answer:
-//!   the same glossary (2.09 lines for each on average, tied together by `message.id`), and
-//!   `obol-core`, which takes the last one. Later lines have as much or more, so the largest
-//!   number of each kind is the same.
-//! - That a line of a helper has the `sessionId` of the session that started it: the notes on
-//!   session files that come with `oh-my-opencode` 4.18.2, as a search showed them.
+//! - The fields of a line, and that an answer has a line for each thing that was said in it,
+//!   each with the numbers of the whole: two sessions of the build of this program, held
+//!   against the sums that Claude Code itself gave at their end. They came out the same to the
+//!   token, for the model that answered and for the one that it asked.
+//! - What the parts in `iterations` are, and which of them the numbers of the whole leave out:
+//!   the documentation of the API (platform.claude.com/docs, "Advisor tool" and "Compaction at
+//!   a token threshold").
+//! - The cases that these sessions didn't have, from the source and the tests of `ccusage`
+//!   (github.com/ccusage/ccusage, MIT): lines about a helper that is still at work, copies with
+//!   `forkedFrom`, a copy with zeros after a summary, the same answer again under another
+//!   request, and names that something in between gives to more than one answer. None of its
+//!   code is here.
 //!
-//! `ccusage` does the same job (ccusage.com). Its source wasn't looked at.
-//!
-//! Known to be missing, because the program itself writes it down like that: some versions
-//! write a small number for `input_tokens` before the real one is known.
+//! Known to be missing:
+//! - Small things that the program lets another model do beside the conversation. They stand in
+//!   no answer, only in a sum of the whole session (`cost-state`) without a day, and with what
+//!   its helpers used in it. In the two sessions that was less than one percent.
+//! - Some versions write a small number for `input_tokens` before the real one is known.
 
 use jiff::Timestamp;
 use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_models_name, is_a_runs_name};

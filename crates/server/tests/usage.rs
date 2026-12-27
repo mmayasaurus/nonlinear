@@ -716,6 +716,250 @@ fn a_copy_that_doesnt_show_where_it_ends_isnt_counted_and_says_so() {
     assert_eq!(w.not_understood(1), 3);
 }
 
+/// What newer versions of Codex write for each answer, before the sum: whose it is, its name,
+/// and what it took. `all` is the sum of the session with it.
+fn record(w: &World, thread: &str, answer: &str, all: [i64; 3], last: [i64; 3]) -> Value {
+    let count = w.count(all, last);
+    let info = &count["payload"]["info"];
+    json!({
+        "timestamp": w.time(), "type": "token_usage_record",
+        "payload": {
+            "thread_id": thread, "turn_id": T2, "session_id": thread, "root_turn_id": T2,
+            "response_id": answer, "model": "gpt-5.5-mini",
+            "usage": info["last_token_usage"], "turn_token_usage": info["last_token_usage"],
+            "thread_token_usage": info["total_token_usage"]
+        }
+    })
+}
+
+#[test]
+fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
+    let w = World::new();
+    let one = w.codex("one.jsonl");
+    write(
+        &one,
+        &[
+            meta(T1),
+            turn(Some(T2)),
+            // An older version wrote only the sum.
+            w.count([100, 0, 10], [100, 0, 10]),
+            record(&w, T1, "resp_1", [300, 50, 30], [200, 50, 20]),
+            w.count([300, 50, 30], [200, 50, 20]),
+            w.count([300, 50, 30], [200, 50, 20]),
+            // The summary of what came before stands in no sum of the session.
+            record(&w, T1, "resp_2", [5300, 50, 530], [5000, 0, 500]),
+            record(&w, T1, "resp_2", [5300, 50, 530], [5000, 0, 500]),
+            record(&w, T1, "resp_3", [5307, 50, 531], [7, 0, 1]),
+        ],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(5257, 531, 50, 1));
+    // Also if the sum comes only in the next look.
+    write(&one, &[w.count([307, 50, 31], [7, 0, 1])]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(5257, 531, 50, 1));
+    let mini = || ("gpt-5.5-mini".to_owned(), [5157, 521, 50]);
+    assert_eq!(by_model(&w), [("gpt-5.5".into(), [100, 10, 0]), mini()]);
+    // One without a name before it counts as it did.
+    write(&one, &[w.count([407, 50, 41], [100, 0, 10])]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(5357, 541, 50, 1));
+    assert_eq!(w.not_understood(1), 0);
+
+    let mut nobody = record(&w, T1, "resp_4", [1, 0, 1], [1, 0, 1]);
+    nobody["payload"]["thread_id"] = json!(null);
+    let nameless = record(&w, T1, "", [1, 0, 1], [1, 0, 1]);
+    let mut broken = record(&w, T1, "resp_5", [1, 0, 1], [1, 0, 1]);
+    broken["payload"]["usage"]["input_tokens"] = json!(-1);
+    let nothing = record(&w, T1, "resp_6", [0, 0, 0], [0, 0, 0]);
+    write(&one, &[nobody, nameless, broken, nothing]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(5357, 541, 50, 1));
+    assert_eq!(w.not_understood(1), 3);
+}
+
+#[test]
+fn a_copied_answer_of_codex_with_a_name_counts_where_it_was_given() {
+    let w = World::new();
+    let first = [
+        record(&w, T1, "resp_1", [100, 0, 10], [100, 0, 10]),
+        w.count([100, 0, 10], [100, 0, 10]),
+    ];
+    let copy = w.codex("copy.jsonl");
+    // Nothing shows where the copy ends but whose answers these are.
+    write(&copy, &[copied_from(T3, T1), turn(None)]);
+    write(&copy, &first);
+    write(
+        &copy,
+        &[
+            record(&w, T3, "resp_2", [103, 0, 13], [3, 0, 3]),
+            w.count([103, 0, 13], [3, 0, 3]),
+            // From here on it is its own, also by the sum alone.
+            w.count([107, 0, 17], [4, 0, 4]),
+        ],
+    );
+    w.look();
+    assert_eq!(per_run(&w), [(T1.into(), 100), (T3.into(), 7)]);
+    write(&w.codex("first.jsonl"), &[meta(T1), turn(Some(T2))]);
+    write(&w.codex("first.jsonl"), &first);
+    w.look();
+    assert_eq!(per_run(&w), [(T1.into(), 100), (T3.into(), 7)]);
+    assert_eq!(w.not_understood(1), 0);
+}
+
+#[test]
+fn a_copy_of_codex_ends_where_the_program_says_so() {
+    let settings = |thread: Value| {
+        json!({ "type": "event_msg", "payload": { "type": "thread_settings_applied",
+            "thread_id": thread, "thread_settings": { "model": "gpt-5.5", "cwd": SECRET } } })
+    };
+    let nr = |nr: u64, line: Value| {
+        let mut line = line;
+        line["ordinal"] = json!(nr);
+        line
+    };
+    let sums = |w: &World| {
+        [
+            w.count([100, 0, 10], [100, 0, 10]),
+            w.count([105, 0, 15], [5, 0, 5]),
+        ]
+    };
+    // By the settings that it begins with, which name it.
+    let w = World::new();
+    let [theirs, own] = sums(&w);
+    let begins = [copied_from(T3, T1), turn(None), settings(json!(T1)), theirs];
+    write(&w.codex("copy.jsonl"), &begins);
+    write(&w.codex("copy.jsonl"), &[settings(json!(T3)), own]);
+    w.look();
+    assert_eq!(per_run(&w), [(T3.into(), 5)]);
+    assert_eq!(w.not_understood(1), 1);
+
+    // By the number of the line.
+    for field in [
+        "subagent_history_start_ordinal",
+        "forked_from_ordinal_exclusive",
+    ] {
+        let w = World::new();
+        let [theirs, own] = sums(&w);
+        let mut meta = copied_from(T3, T1);
+        meta["payload"][field] = json!(7);
+        let lines = [
+            nr(0, meta),
+            nr(1, turn(None)),
+            nr(6, theirs),
+            nr(7, settings(json!(null))),
+            nr(8, own),
+        ];
+        write(&w.codex("copy.jsonl"), &lines);
+        w.look();
+        assert_eq!(per_run(&w), [(T3.into(), 5)], "{field}");
+        assert_eq!(w.not_understood(1), 0, "{field}");
+    }
+}
+
+#[test]
+fn what_a_helper_of_codex_did_belongs_to_the_session_that_it_worked_for() {
+    let w = World::new();
+    let mut helper = meta(T4);
+    helper["payload"]["session_id"] = json!(T1);
+    let mut answer = record(&w, T4, "resp_1", [10, 0, 1], [10, 0, 1]);
+    answer["payload"]["session_id"] = json!(T1);
+    write(
+        &w.codex("helper.jsonl"),
+        &[
+            helper,
+            turn(None),
+            answer,
+            w.count([10, 0, 1], [10, 0, 1]),
+            w.count([15, 0, 2], [5, 0, 1]),
+        ],
+    );
+    write(
+        &w.codex("first.jsonl"),
+        &[
+            meta(T1),
+            turn(None),
+            w.count([10, 0, 1], [10, 0, 1]),
+            w.count([15, 0, 2], [5, 0, 1]),
+        ],
+    );
+    w.look();
+    // The same sums in two threads are no copies of each other.
+    assert_eq!(per_run(&w), [(T1.into(), 30)]);
+    assert_eq!(w.not_understood(1), 0);
+}
+
+#[test]
+fn what_codex_keeps_for_later_is_a_part_of_what_was_new() {
+    let w = World::new();
+    let with = |kept: i64, line: Value| {
+        let mut line = line;
+        for usage in ["total_token_usage", "last_token_usage"] {
+            line["payload"]["info"][usage]["cache_write_input_tokens"] = json!(kept);
+        }
+        line
+    };
+    let mut named = record(&w, T1, "resp_1", [100, 60, 5], [100, 60, 5]);
+    named["payload"]["usage"]["cache_write_input_tokens"] = json!(30);
+    write(
+        &w.codex("one.jsonl"),
+        &[
+            meta(T1),
+            turn(None),
+            named,
+            with(30, w.count([100, 60, 5], [100, 60, 5])),
+        ],
+    );
+    write(
+        &w.codex("two.jsonl"),
+        &[
+            meta(T2),
+            turn(None),
+            with(30, w.count([100, 60, 5], [100, 60, 5])),
+            // More than was new.
+            with(41, w.count([200, 120, 10], [100, 60, 5])),
+        ],
+    );
+    w.look();
+    let split = "SELECT sum(input), sum(cache_read), sum(cache_write), sum(output) FROM token_days";
+    let split = w.b.store.read(|c| {
+        Ok(c.query_row(split, [], |r| {
+            Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)?])
+        })?)
+    });
+    assert_eq!(split.unwrap(), [20, 120, 60, 10]);
+    assert_eq!(w.not_understood(1), 1);
+}
+
+#[test]
+fn a_session_of_codex_goes_on_after_its_window_was_full() {
+    let w = World::new();
+    // The program then says how much fits, and nothing of what it read. Its sums begin anew.
+    let mut full = w.count([0, 0, 0], [0, 0, 0]);
+    full["payload"]["info"]["total_token_usage"]["total_tokens"] = json!(400_000);
+    full["payload"]["info"]["last_token_usage"]["total_tokens"] = json!(399_890);
+    let after = |all: [i64; 3], last| {
+        let mut line = w.count(all, last);
+        line["payload"]["info"]["total_token_usage"]["total_tokens"] =
+            json!(400_000 + all[0] + all[2]);
+        line
+    };
+    write(
+        &w.codex("one.jsonl"),
+        &[
+            meta(T1),
+            turn(None),
+            w.count([100, 0, 10], [100, 0, 10]),
+            full,
+            after([20, 0, 2], [20, 0, 2]),
+            after([25, 0, 3], [5, 0, 1]),
+        ],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(125, 13, 0, 1));
+    assert_eq!(w.not_understood(1), 0);
+}
+
 #[test]
 fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
     let w = World::new();
