@@ -46,6 +46,14 @@ fn checked_by(conn: &Connection, fact: &Thing) -> Result<Option<Person>, CoreErr
     person(conn, &kept).map(Some)
 }
 
+/// When the check was that an event replaced. A check is never without a time, so one from
+/// before that was kept counts from now.
+fn checked_before(tx: &Tx, event: i64) -> Result<Value, CoreError> {
+    let sql = "SELECT before ->> 'checked_at' FROM events WHERE id = ?1";
+    let at: Option<i64> = tx.conn.query_row(sql, [event], |r| r.get(0))?;
+    Ok(json!(at.unwrap_or(tx.now)))
+}
+
 /// Makes one change to an entry of the shared brain.
 pub(crate) fn set_fact(
     tx: &Tx,
@@ -72,9 +80,18 @@ pub(crate) fn set_fact(
             let author = |person: &Person| person.crew.map_or(Actor::Owner, Actor::Crew).author();
             let stored = after.as_ref().map(author).transpose()?;
             fact.store(tx, "checked_by", &json!(stored))?;
+            // When that was stands beside it in the history, so that a check which comes
+            // back has the day that it had.
+            let was = fact.column(tx.conn, "checked_at")?;
+            let at = match (&after, purpose) {
+                (None, _) => Value::Null,
+                (Some(_), Purpose::Change) => json!(tx.now),
+                (Some(_), Purpose::TakeBack { event, .. }) => checked_before(tx, event)?,
+            };
+            fact.store(tx, "checked_at", &at)?;
             let kept = |person: Option<Person>| json!(person.map(|person| person.kept()));
             let said = fact.said().field(*field, kept(before), kept(after));
-            said.save(tx, rule.event)?;
+            said.note("checked_at", was, at).save(tx, rule.event)?;
         }
         Field::CheckAgainOn => {
             fact.set_column(tx, rule.event, *field, "check_again_on", to.clone())?;

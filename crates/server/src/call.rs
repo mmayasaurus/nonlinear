@@ -118,6 +118,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         // ---- What the screens read beside the rows ----
+        Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),

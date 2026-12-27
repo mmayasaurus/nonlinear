@@ -4,14 +4,18 @@
 
 mod common;
 
+use std::cell::RefCell;
+use std::slice;
 use std::time::{Duration, Instant};
 
-use common::asked::lines_after;
+use common::asked::{lines_after, undo};
+use common::edits::{agent_in, change_it, new_project};
 use common::{DAY, MINUTE, create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, Field, HistoryBy, Part, QUIET,
-    QUIET_UNSEEN, Rows, Sign, SignOn, Spent, TrashKind, What,
+    Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, FactAsk, FactView, Field,
+    HistoryBy, Hit, NewProject, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn, Spent, TrashId,
+    TrashKind, What,
 };
 use nonlinear_wire::{OUTSIDE, Show};
 use serde_json::json;
@@ -601,4 +605,602 @@ fn what_an_issue_itself_says_names_it_when_it_changes() {
         assert_ne!(before, b.store.as_text(&id).unwrap(), "{what}");
         assert!(told.issues.contains(&id), "{what}: {told:?}");
     }
+}
+
+// ---- The shared brain ----
+
+fn brain(b: &Bench, project: Option<i64>) -> Vec<FactView> {
+    b.store.brain(project, None, 1000).unwrap()
+}
+
+/// The numbers of the lines, the newest first.
+fn lines_of(b: &Bench, project: Option<i64>) -> Vec<i64> {
+    brain(b, project).iter().map(|line| line.id).collect()
+}
+
+fn fact(b: &Bench, id: i64) -> FactView {
+    let found = brain(b, None).into_iter().find(|line| line.id == id);
+    found.unwrap_or_else(|| panic!("line {id} isn't there"))
+}
+
+fn owner_learns(b: &Bench, kind: &str, text: &str, project: Option<i64>) -> i64 {
+    let source = Some("The owner said so.");
+    b.store
+        .learn(&owner_ctx(), kind, text, source, project)
+        .unwrap()
+}
+
+/// A question on an issue and the owner's answer to it. Gives back the question's number.
+fn decided(b: &Bench, agent: &Agent, issue: &str, answer: &str) -> i64 {
+    let ask = b.store.ask(&agent.ctx(), common::question(issue)).unwrap();
+    b.store.answer(&owner_ctx(), ask, answer).unwrap();
+    ask
+}
+
+/// The page of a project shows all that counts there, and nothing of another project.
+#[test]
+fn the_shared_brain_of_a_project_is_what_counts_there() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();
+    let project = |name: &str, team: &str| {
+        let new = NewProject {
+            team: team.into(),
+            ..new_project(name)
+        };
+        b.store.add_project(&owner_ctx(), new).unwrap()
+    };
+    let (mine, beside, theirs) = (
+        project("Mine", "TST"),
+        project("Beside", "TST"),
+        project("Theirs", "OTH"),
+    );
+    let a = agent_in(&b, "agent-a", &["TST"]);
+
+    let in_mine = owner_learns(&b, "rule", "Be kind.", Some(mine));
+    let in_beside = owner_learns(&b, "rule", "Be quick.", Some(beside));
+    let in_theirs = owner_learns(&b, "rule", "Be loud.", Some(theirs));
+    let everywhere = owner_learns(&b, "rule", "Be honest.", None);
+    // An agent that works in one team adds to that team.
+    let of_team = b
+        .store
+        .learn(&a.ctx(), "learned", "Seals swim.", None, None)
+        .unwrap();
+    let mut new = new_issue("An issue of mine");
+    new.project = Some(mine);
+    let issue = create(&b, new);
+    let ask = decided(&b, &a, &issue, "The blue one.");
+    let in_trash = owner_learns(&b, "rule", "Be gone.", Some(mine));
+    b.store
+        .trash(&owner_ctx(), TrashKind::Fact, &in_trash.to_string())
+        .unwrap();
+
+    let lines = brain(&b, Some(mine));
+    let decision = lines[0].id;
+    assert_eq!(
+        lines_of(&b, Some(mine)),
+        [decision, of_team, everywhere, in_mine],
+        "the newest first"
+    );
+    assert_eq!(lines_of(&b, Some(beside)), [of_team, everywhere, in_beside]);
+    assert_eq!(lines_of(&b, Some(theirs)), [everywhere, in_theirs]);
+    // Without a project it is all of it, and never the trash.
+    let all = [decision, of_team, everywhere, in_theirs, in_beside, in_mine];
+    assert_eq!(lines_of(&b, None), all);
+
+    // Each line says where it counts.
+    let place = |id| {
+        let line = fact(&b, id);
+        (line.project, line.team)
+    };
+    assert_eq!(place(in_mine), (Some(mine), Some("TST".into())));
+    assert_eq!(place(of_team), (None, Some("TST".into())));
+    assert_eq!(place(everywhere), (None, None));
+    assert_eq!(place(in_theirs), (Some(theirs), Some("OTH".into())));
+
+    // All that the page shows of a line.
+    let rule = fact(&b, in_mine);
+    let written = FactView {
+        id: in_mine,
+        kind: "rule".into(),
+        text: "Be kind.".into(),
+        author: "owner".into(),
+        at: rule.at,
+        source: Some("The owner said so.".into()),
+        project: Some(mine),
+        team: Some("TST".into()),
+        asked: None,
+        reported: false,
+        checked_at: None,
+        checked_by: None,
+        check_again_on: None,
+        last_used_at: None,
+        last_used_by: None,
+    };
+    assert_eq!(rule, written);
+    assert_eq!(fact(&b, of_team).author, "agent-a");
+    // A decision has the question behind it, and where that was asked.
+    let line = fact(&b, decision);
+    assert_eq!(
+        (line.kind.as_str(), line.author.as_str()),
+        ("decision", "owner")
+    );
+    assert!(
+        line.text.starts_with("The blue one.\n\nThe question was:"),
+        "{}",
+        line.text
+    );
+    assert_eq!(line.source.as_deref(), Some(issue.as_str()));
+    let asked = FactAsk {
+        ask,
+        issue: Some(issue.clone()),
+        by: Some("agent-a".into()),
+    };
+    assert_eq!((line.asked, line.reported), (Some(asked), false));
+
+    // What an agent passed on isn't the owner's word yet.
+    let other = b.issue("Another");
+    let ask = b.store.ask(&a.ctx(), common::question(&other)).unwrap();
+    b.store
+        .report_answer(&a.ctx(), &other, Some("Green."))
+        .unwrap();
+    let reported = brain(&b, None).remove(0);
+    assert_eq!(
+        (reported.author.as_str(), reported.reported),
+        ("agent-a", true)
+    );
+    assert_eq!(reported.asked.unwrap().ask, ask);
+
+    // Who used it last, by the name of today.
+    let used = format!(
+        "UPDATE brain SET last_used_at = 5, last_used_by = 'crew:{}' WHERE id = {in_mine}",
+        a.id
+    );
+    common::seed(&b, "seed", &used);
+    let line = fact(&b, in_mine);
+    assert_eq!(
+        (line.last_used_at, line.last_used_by.as_deref()),
+        (Some(5), Some("agent-a"))
+    );
+    b.store.rename_crew(&owner_ctx(), a.id, "agent-z").unwrap();
+    assert_eq!(fact(&b, in_mine).last_used_by.as_deref(), Some("agent-z"));
+    assert_eq!(fact(&b, of_team).author, "agent-z");
+
+    // A page at a time.
+    let page = |before, limit| {
+        let lines = b.store.brain(Some(mine), before, limit).unwrap();
+        lines.iter().map(|line| line.id).collect::<Vec<i64>>()
+    };
+    let all = lines_of(&b, Some(mine));
+    assert_eq!(all.len(), 5);
+    assert_eq!(page(None, 2), all[..2]);
+    assert_eq!(page(Some(all[1]), 2), all[2..4]);
+    assert_eq!(page(Some(all[3]), 2), all[4..]);
+    assert_eq!(page(Some(all[4]), 2), [0; 0]);
+    let too_many = b.store.brain(None, None, 1001).unwrap_err();
+    assert!(matches!(too_many, CoreError::Invalid(_)), "{too_many:?}");
+}
+
+/// Nothing of the trash: not a line, not a project, and not the issue of a question.
+#[test]
+fn the_shared_brain_leaves_out_the_trash() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Mine"))
+        .unwrap();
+    let rule = owner_learns(&b, "rule", "Be kind.", Some(project));
+    let everywhere = owner_learns(&b, "rule", "Be honest.", None);
+    let issue = b.issue("An issue");
+    let ask = decided(&b, &a, &issue, "The blue one.");
+    let decision = brain(&b, None)[0].id;
+    let told = |change: &dyn Fn()| {
+        let at = newest_event(&b);
+        change();
+        let parts = b.store.changes_since(at).unwrap().parts;
+        assert!(parts.contains(&Part::Brain), "{parts:?}");
+    };
+    let trash = |kind, id: &str| b.store.trash(&owner_ctx(), kind, id).unwrap();
+    let put_back = |kind, id: &str| b.store.put_back(&owner_ctx(), kind, id).unwrap();
+
+    // A decision stays when its issue goes, but nothing leads into the trash.
+    let asked = || fact(&b, decision).asked.unwrap();
+    assert_eq!(asked().issue.as_deref(), Some(issue.as_str()));
+    told(&|| trash(TrashKind::Issue, &issue));
+    assert_eq!(
+        (asked().ask, asked().issue, asked().by),
+        (ask, None, Some("agent-a".into()))
+    );
+    told(&|| put_back(TrashKind::Issue, &issue));
+    assert_eq!(asked().issue.as_deref(), Some(issue.as_str()));
+    // In another team it has another ID.
+    b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();
+    let moved = RefCell::new(String::new());
+    told(&|| {
+        let to = b
+            .store
+            .move_to_team(&owner_ctx(), slice::from_ref(&issue), "OTH");
+        *moved.borrow_mut() = to.unwrap().issues[0].to.clone();
+    });
+    assert_eq!(asked().issue, Some(moved.into_inner()));
+
+    // A line in the trash.
+    told(&|| trash(TrashKind::Fact, &everywhere.to_string()));
+    assert_eq!(lines_of(&b, Some(project)), [decision, rule]);
+    told(&|| put_back(TrashKind::Fact, &everywhere.to_string()));
+    // A project in the trash has no page, and its lines are nowhere.
+    told(&|| trash(TrashKind::Project, &project.to_string()));
+    let gone = b.store.brain(Some(project), None, 10).unwrap_err();
+    assert_eq!(gone.to_string(), format!("There is no project {project}."));
+    assert_eq!(lines_of(&b, None), [decision, everywhere]);
+    told(&|| put_back(TrashKind::Project, &project.to_string()));
+    assert_eq!(lines_of(&b, Some(project)), [decision, everywhere, rule]);
+    // Nor those of a team that is there.
+    told(&|| trash(TrashKind::Team, "TST"));
+    assert_eq!(lines_of(&b, None), [everywhere]);
+    let unknown = b.store.brain(Some(99), None, 10).unwrap_err();
+    assert!(matches!(unknown, CoreError::NotFound(_)), "{unknown:?}");
+}
+
+/// "Checked by you, today" needs the day, and taking the check back needs the day before.
+#[test]
+fn a_check_of_a_line_has_its_time_and_goes_back_with_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = owner_learns(&b, "rule", "Be kind.", None);
+    let checked = || {
+        let line = fact(&b, id);
+        (line.checked_by, line.checked_at)
+    };
+    let check = |from: Option<&str>, to: Option<&str>| {
+        let events = change_it(&b, What::Fact(id), Field::CheckedBy, json!(from), json!(to));
+        events.unwrap()[0]
+    };
+    assert_eq!(checked(), (None, None));
+    let first = b.store.now();
+    let by_owner = check(None, Some("owner"));
+    assert_eq!(checked(), (Some("owner".into()), Some(first)));
+    // The same again changes nothing, and somebody else is a new check.
+    b.pass(DAY);
+    change_it(
+        &b,
+        What::Fact(id),
+        Field::CheckedBy,
+        json!("owner"),
+        json!("owner"),
+    )
+    .unwrap();
+    assert_eq!(checked(), (Some("owner".into()), Some(first)));
+    let second = b.store.now();
+    let by_agent = check(Some("owner"), Some("agent-a"));
+    assert_eq!(checked(), (Some("agent-a".into()), Some(second)));
+
+    // Taken back, it is the check that was there, with its own day. And there again.
+    b.pass(DAY);
+    let undone = undo(&b, by_agent).unwrap();
+    assert_eq!(checked(), (Some("owner".into()), Some(first)));
+    b.pass(DAY);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(checked(), (Some("agent-a".into()), Some(second)));
+    // No check has no time.
+    let cleared = check(Some("agent-a"), None);
+    assert_eq!(checked(), (None, None));
+    undo(&b, cleared).unwrap();
+    assert_eq!(checked(), (Some("agent-a".into()), Some(second)));
+    // The first one of all goes back to none.
+    let line = lines_after(&b, 0)
+        .into_iter()
+        .find(|line| line.event == by_owner);
+    assert!(line.unwrap().can_undo);
+    let _ = a;
+}
+
+/// The page of a project with a long past, a page at a time.
+#[test]
+fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
+    let b = Bench::quick();
+    b.fill(1000);
+    // Lines as people write them: a sentence or two, and where it is from.
+    let lines = "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999)
+        INSERT INTO brain(team_id, project_id, kind, text, source, author, at, checked_by,
+            checked_at, check_again_on, last_used_at, last_used_by)
+        SELECT 1, iif(i % 5 = 0, NULL, 1), CASE i % 3 WHEN 0 THEN 'rule' WHEN 1 THEN 'decision'
+                ELSE 'learned' END,
+            'Line ' || i || ': the answer that was given, in a sentence or two of ordinary '
+                || 'length, with enough words in it to say what was meant by it.',
+            'TST-' || (i % 1000 + 1), iif(i % 2, 'owner', 'crew:1'), 1700000000000 + i,
+            iif(i % 4, NULL, 'owner'), iif(i % 4, NULL, 1700000000000), '2027-01-31',
+            1700000000000, 'crew:2'
+        FROM n";
+    common::seed(&b, "seed", lines);
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        let page = b.store.brain(Some(1), None, 1000).unwrap();
+        let took = since.elapsed();
+        assert_eq!(page.len(), 1000);
+        let size = serde_json::to_string(&page).unwrap().len();
+        assert!(size < 500_000, "{size} bytes");
+        took
+    });
+    let took: Vec<Duration> = took.collect();
+    println!("a page of the shared brain: {took:?}");
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    // And all of them come, page by page.
+    let (mut before, mut all) = (None, 0);
+    loop {
+        let page = b.store.brain(Some(1), before, 1000).unwrap();
+        let Some(last) = page.last() else {
+            break;
+        };
+        (before, all) = (Some(last.id), all + page.len());
+    }
+    assert_eq!(all, 5000);
+}
+
+// ---- The search ----
+
+fn search(b: &Bench, words: &str) -> Vec<Hit> {
+    b.store.search(words, 0).unwrap()
+}
+
+fn one_hit(b: &Bench, words: &str) -> Hit {
+    let mut hits = search(b, words);
+    assert_eq!(hits.len(), 1, "{words}: {hits:?}");
+    hits.remove(0)
+}
+
+fn attach(b: &Bench, who: &Ctx, issue: &str, name: &str, bytes: &str) -> i64 {
+    let (sha, _) = b.store.save_blob(who, bytes.as_bytes()).unwrap();
+    b.store.attach(who, issue, name, &sha).unwrap().id
+}
+
+/// How many rows the search keeps for files.
+fn rows_of_files(b: &Bench) -> i64 {
+    let sql = "SELECT count(*) FROM search WHERE kind = 'file'";
+    let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+    read.unwrap()
+}
+
+/// A file is found by its name, with what the page shows of it.
+#[test]
+fn a_file_is_found_by_its_name() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Bring the issues over");
+    let first = b.store.now();
+    let file = attach(&b, &owner_ctx(), &id, "marker-test.csv", "one");
+    let hit = one_hit(&b, "marker");
+    let found = Hit {
+        kind: "file".into(),
+        id: id.clone(),
+        title: "Bring the issues over".into(),
+        snippet: "marker-test.csv".into(),
+        outside: false,
+        by: "owner".into(),
+        reported: false,
+        at: first,
+        place: "file".into(),
+        project: None,
+        comment: None,
+        file: Some(file),
+        versions: Some(1),
+    };
+    assert_eq!(hit, found);
+    // By any word of it, and by all of them.
+    assert_eq!(one_hit(&b, "csv test").file, Some(file));
+    assert_eq!(search(&b, "marker elsewhere"), []);
+
+    // A newer version is the same file: who added it, and when.
+    b.pass(MINUTE);
+    assert_eq!(attach(&b, &a.ctx(), &id, "MARKER-test.csv", "two"), file);
+    let hit = one_hit(&b, "marker");
+    assert_eq!(
+        (hit.versions, hit.at, hit.by.as_str()),
+        (Some(2), first + MINUTE, "agent-a")
+    );
+    assert_eq!(hit.snippet, "marker-test.csv", "as it was first spelled");
+    assert_eq!(rows_of_files(&b), 1);
+
+    // The name of a file on an issue from outside is from outside too.
+    let mut new = new_issue("From somewhere else");
+    new.outside = true;
+    let theirs = create(&b, new);
+    attach(&b, &owner_ctx(), &theirs, "ledger.txt", "three");
+    assert!(one_hit(&b, "ledger").outside);
+}
+
+/// Nothing of the trash is found, and what is removed for good leaves no name behind.
+#[test]
+fn a_file_in_the_trash_is_not_found_and_a_removed_one_leaves_no_row() {
+    let b = Bench::quick();
+    let id = b.issue("An issue");
+    let file = attach(&b, &owner_ctx(), &id, "marker.csv", "one").to_string();
+    let other = b.issue("Another");
+    attach(&b, &owner_ctx(), &other, "marker-two.csv", "two");
+    let found = || {
+        let hits = search(&b, "marker");
+        hits.into_iter()
+            .map(|hit| hit.snippet)
+            .collect::<Vec<String>>()
+    };
+    let trash = |kind, id: &str| b.store.trash(&owner_ctx(), kind, id).unwrap();
+    let put_back = |kind, id: &str| b.store.put_back(&owner_ctx(), kind, id).unwrap();
+    assert_eq!(found().len(), 2);
+    trash(TrashKind::File, &file);
+    assert_eq!(found(), ["marker-two.csv"]);
+    put_back(TrashKind::File, &file);
+    assert_eq!(found().len(), 2);
+    // With its issue, and with its team.
+    trash(TrashKind::Issue, &other);
+    assert_eq!(found(), ["marker.csv"]);
+    put_back(TrashKind::Issue, &other);
+    trash(TrashKind::Team, "TST");
+    assert_eq!(found(), [""; 0]);
+    put_back(TrashKind::Team, "TST");
+    assert_eq!(found().len(), 2);
+
+    // Removed for good: by itself, and along with its issue.
+    assert_eq!(rows_of_files(&b), 2);
+    let empty = |kind, id: &str| {
+        let one = TrashId {
+            kind,
+            id: id.into(),
+        };
+        let shown = nonlinear_core::testing::shown(&b.store, slice::from_ref(&one));
+        b.store.empty_trash(&owner_ctx(), &shown).unwrap();
+    };
+    trash(TrashKind::File, &file);
+    empty(TrashKind::File, &file);
+    assert_eq!(
+        (rows_of_files(&b), found()),
+        (1, vec!["marker-two.csv".to_owned()])
+    );
+    trash(TrashKind::Issue, &other);
+    empty(TrashKind::Issue, &other);
+    assert_eq!((rows_of_files(&b), found()), (0, Vec::new()));
+}
+
+/// Each hit says when it is from and where the words were found.
+#[test]
+fn a_hit_says_when_and_where_it_was_found() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Mine"))
+        .unwrap();
+    let mut new = new_issue("About alpha");
+    new.project = Some(project);
+    new.kind = Some("chore".into());
+    new.description = "It is all beta here.".into();
+    new.done_means = vec!["The gamma is right.".into(), "And the delta too.".into()];
+    let id = create(&b, new);
+    let place = |words: &str| one_hit(&b, words).place;
+    assert_eq!(place("alpha"), "title");
+    assert_eq!(place("beta"), "description");
+    assert_eq!(place("gamma"), "done_means");
+    assert_eq!(place("delta"), "done_means");
+    assert_eq!(place(&id), "id");
+    // Most of the words decide.
+    assert_eq!(place("alpha gamma right"), "done_means");
+    let hit = one_hit(&b, "beta");
+    assert_eq!(
+        (hit.project, hit.comment, hit.file),
+        (Some(project), None, None)
+    );
+    assert_eq!(hit.snippet, "It is all beta here.");
+    // The words around it are from where it was found.
+    assert_eq!(
+        one_hit(&b, "gamma").snippet,
+        "The gamma is right. And the delta too."
+    );
+
+    // An issue is as old as its last change.
+    b.pass(MINUTE);
+    let created = b.store.view_issue(&id).unwrap().created_at;
+    change_it(
+        &b,
+        What::Issue(id.clone()),
+        Field::Priority,
+        json!(0),
+        json!(1),
+    )
+    .unwrap();
+    assert_eq!(one_hit(&b, "alpha").at, created + MINUTE);
+    // Other lines are found once they are there, and the old ones aren't any more.
+    let lines = json!([{ "text": "The omega is right." }]);
+    let now = b.store.view_issue(&id).unwrap().done_means;
+    let from: Vec<serde_json::Value> = now
+        .iter()
+        .map(|line| json!({ "id": line.id, "text": line.text }))
+        .collect();
+    change_it(
+        &b,
+        What::Issue(id.clone()),
+        Field::DoneMeans,
+        json!(from),
+        lines,
+    )
+    .unwrap();
+    assert_eq!(place("omega"), "done_means");
+    assert_eq!(search(&b, "gamma"), []);
+
+    // A comment, how it was resolved, and a line of the shared brain.
+    b.pass(MINUTE);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let said = b.store.now();
+    let comment = b
+        .store
+        .comment(&a.ctx(), &id, "I tried the epsilon.")
+        .unwrap();
+    let hit = one_hit(&b, "epsilon");
+    assert_eq!(
+        (hit.kind.as_str(), hit.place.as_str()),
+        ("comment", "comment")
+    );
+    assert_eq!(
+        (hit.comment, hit.at, hit.project),
+        (Some(comment), said, Some(project))
+    );
+    assert_eq!((hit.id.as_str(), hit.by.as_str()), (id.as_str(), "agent-a"));
+    b.store.resolve(&a.ctx(), &id, "The zeta did it.").unwrap();
+    let hit = one_hit(&b, "zeta");
+    assert_eq!(
+        (hit.kind.as_str(), hit.place.as_str()),
+        ("comment", "resolution")
+    );
+    let learned = b.store.now();
+    let fact = b
+        .store
+        .learn(&a.ctx(), "learned", "Use the theta.", None, Some(project))
+        .unwrap();
+    let hit = one_hit(&b, "theta");
+    assert_eq!((hit.kind.as_str(), hit.place.as_str()), ("learned", "fact"));
+    assert_eq!(
+        (hit.id, hit.at, hit.project),
+        (fact.to_string(), learned, Some(project))
+    );
+}
+
+/// Asked while somebody types, among a thousand issues and five thousand comments.
+#[test]
+fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comments() {
+    let b = Bench::quick();
+    let mut ids = Vec::new();
+    for n in 0..1000 {
+        let mut new = new_issue(&format!("Issue number {n} about the marker"));
+        new.description = "Some words that somebody wrote about this. ".repeat(10);
+        new.done_means = vec![format!("Line {n} is met."), "The marker is kept.".into()];
+        ids.push(create(&b, new));
+    }
+    for n in 0..5000 {
+        let body = format!("Comment {n}: I looked at the marker again, and it holds.");
+        b.store
+            .comment(&owner_ctx(), &ids[n % 1000], &body)
+            .unwrap();
+    }
+    for n in 0..50 {
+        attach(
+            &b,
+            &owner_ctx(),
+            &ids[n],
+            &format!("marker-{n}.csv"),
+            &n.to_string(),
+        );
+    }
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 1500 } else { 50 });
+    // The best of a few, because whatever else this computer does takes time too.
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        let hits = b.store.search("marker", 50).unwrap();
+        let took = since.elapsed();
+        assert_eq!(hits.len(), 50);
+        let size = serde_json::to_string(&hits).unwrap().len();
+        assert!(size < 30_000, "{size} bytes");
+        took
+    });
+    let took: Vec<Duration> = took.collect();
+    println!("a search with 50 hits of 6,050: {took:?}");
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
 }

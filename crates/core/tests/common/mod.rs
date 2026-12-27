@@ -128,12 +128,15 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Prefs => format!("{:?}", basics.prefs),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
-            Part::Brain => rows(
-                "SELECT brain.*, writer.name, checker.name FROM brain
+            Part::Brain => {
+                whole_brain(b)
+                    + &rows(
+                        "SELECT brain.*, writer.name, checker.name FROM brain
                  LEFT JOIN crew writer ON author = 'crew:' || writer.id
                  LEFT JOIN crew checker ON checked_by = 'crew:' || checker.id
                  WHERE brain.trashed_at IS NULL ORDER BY brain.id",
-            ),
+                    )
+            }
             // A backup that is made is a file, and no event tells of it.
             Part::Backups => {
                 rows("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key")
@@ -148,6 +151,17 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
         }
     };
     Part::ALL.map(|part| (part, shown(part))).into()
+}
+
+/// What the window is given of the shared brain: all of it. What counts in one project is
+/// chosen from these lines by the project and the team that each of them names. Without who
+/// used a line last, which no event tells.
+fn whole_brain(b: &Bench) -> String {
+    let mut lines = b.store.brain(None, None, 1000).unwrap();
+    for line in &mut lines {
+        (line.last_used_at, line.last_used_by) = (None, None);
+    }
+    format!("{lines:?}")
 }
 
 /// A project that a crew member leads, by hand and by its role. No call makes one yet.

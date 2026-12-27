@@ -16,11 +16,12 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryBy, HistoryLine, Hit, IssueRow, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
-    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
-    Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
-    Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, FactView, Field,
+    HeldIssue, HistoryBy, HistoryLine, Hit, IssueRow, IssueView, ListFilter, Me, MovedToTeam,
+    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
+    Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash,
+    Sign, SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What,
+    WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -75,9 +76,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
-            WindowOp::Alike { .. } | WindowOp::TimeSpent { .. } | WindowOp::AsText { .. } => {
-                what_the_screens_read
-            }
+            WindowOp::Brain { .. }
+            | WindowOp::Alike { .. }
+            | WindowOp::TimeSpent { .. }
+            | WindowOp::AsText { .. } => what_the_screens_read,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1543,4 +1545,45 @@ async fn what_the_screens_read() {
     let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
     assert!(text.starts_with(&expected), "{text}");
     assert!(text.contains("\n> Fix the login page\n"), "{text}");
+
+    // The shared brain of a project, a page at a time.
+    let project = OwnerOp::AddProject(NewProject {
+        team: "TST".into(),
+        name: "A project".into(),
+        goal: String::new(),
+        color: None,
+        state: None,
+        priority: 0,
+        lead: None,
+        starts_on: None,
+        due_on: None,
+    });
+    let project: i64 = ask(&s, &window, Op::Owner(project)).await;
+    let mut facts = Vec::new();
+    for (text, project) in [("Be kind.", Some(project)), ("Be honest.", None)] {
+        let learn = Op::Learn {
+            kind: "rule".into(),
+            text: text.into(),
+            source: Some("The owner said so.".into()),
+            project,
+        };
+        let fact: i64 = ask(&s, &window, learn).await;
+        facts.push(fact);
+    }
+    let brain = async |project: Option<i64>, before: Option<i64>, limit: u32| -> Vec<FactView> {
+        let op = WindowOp::Brain {
+            project,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(op)).await
+    };
+    let lines = brain(Some(project), None, 10).await;
+    let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(texts, ["Be honest.", "Be kind."]);
+    assert_eq!(lines[1].project, Some(project));
+    assert_eq!(lines[1].source.as_deref(), Some("The owner said so."));
+    assert_eq!(brain(Some(project), None, 1).await, lines[..1]);
+    assert_eq!(brain(Some(project), Some(facts[1]), 10).await, lines[1..]);
+    assert_eq!(brain(None, None, 10).await, lines);
 }

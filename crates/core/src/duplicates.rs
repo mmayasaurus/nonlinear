@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 
 use crate::issues::quoted_from;
-use crate::search::{any_of_every, words};
+use crate::search::{WEIGHTS, any_of_every, words};
 use crate::{CoreError, Ms, StandDownCode};
 
 /// Work finished longer ago than this may well be wanted again.
@@ -83,7 +83,7 @@ fn likely(
     };
     // Every issue that shares a word is compared: any limit here could leave out
     // the original.
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside, i.id
          FROM search
          JOIN issues i ON search.kind = 'issue' AND i.id = search.ref
@@ -91,8 +91,8 @@ fn likely(
          JOIN statuses s ON s.id = i.status_id
          WHERE search MATCH ?1 AND i.team_id = ?2 AND i.trashed_at IS NULL
            AND (i.finished_at IS NULL OR i.finished_at >= ?3) AND i.id IS NOT ?4
-         ORDER BY bm25(search, 1.0, 1.0, 5.0, 1.0), i.id DESC",
-    )?;
+         ORDER BY bm25(search, {WEIGHTS}), i.id DESC"
+    ))?;
     let query = format!("title : ({any})");
     let mut rows = statement.query(params![query, team, now - FINISHED_COUNTS, parent])?;
     let mut likely = Vec::new();

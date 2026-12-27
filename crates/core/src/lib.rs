@@ -106,7 +106,7 @@ pub use nonlinear_wire::{
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens read beside the rows.
-pub use nonlinear_wire::{HistoryBy, Spent};
+pub use nonlinear_wire::{FactAsk, FactView, HistoryBy, Spent};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

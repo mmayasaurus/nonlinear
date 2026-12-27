@@ -374,19 +374,41 @@ pub struct Attached {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Hit {
-    /// `issue`, `comment`, `decision`, `learned` or `rule`.
+    /// `issue`, `comment`, `file`, `decision`, `learned` or `rule`.
     pub kind: String,
-    /// The issue's ID, also for a comment. The row's number for the others.
+    /// The issue's ID, also for a comment and for a file. The row's number for the others.
     pub id: String,
     /// The issue's title, or the start of the fact.
     pub title: String,
+    /// The words around what was found. For a file it is the file's name.
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
+    /// Who wrote it: the issue, the comment or the fact. For a file, who added its newest
+    /// version.
     pub by: String,
     /// A decision that an agent passed on, which the owner hasn't confirmed.
     pub reported: bool,
+    /// When: an issue was last changed, a comment or a fact was written, the newest version
+    /// of a file was added.
+    #[serde(default)]
+    pub at: Ms,
+    /// Where it was found. In an issue: `id` if the words were its ID, or `title`,
+    /// `description` or `done_means`, whichever has the most of the words. For the others
+    /// what they are: `comment`, `resolution`, `proof`, `file` or `fact`.
+    #[serde(default)]
+    pub place: String,
+    /// The number of the project: that of the issue, or the one in which a fact counts.
+    #[serde(default)]
+    pub project: Option<i64>,
+    /// The comment's number, to lead to it on its issue.
+    #[serde(default)]
+    pub comment: Option<i64>,
+    /// The file's number, as `open_file` takes it, and how many versions it has.
+    #[serde(default)]
+    pub file: Option<i64>,
+    #[serde(default)]
+    pub versions: Option<u32>,
 }
 
 /// A copy of the database that was checked when it was made.

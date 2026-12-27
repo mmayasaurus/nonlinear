@@ -594,6 +594,17 @@ fn what_was_found_says_what_it_is() {
             json!({ "kind": "learned", "id": "5", "snippet": "" }),
             "Fact 5, learned by \"agent-b\". It begins:\n> A title",
         ),
+        // A file is found by its name. An older server doesn't say which number it has.
+        (
+            json!({ "kind": "file", "file": 7, "snippet": "notes.txt" }),
+            "File number 7 on TST-1, added by \"agent-b\". The issue is called:\n> A title\n\
+             The file is called:\n> notes.txt",
+        ),
+        (
+            json!({ "kind": "file", "snippet": "notes.txt" }),
+            "File on TST-1, added by \"agent-b\". The issue is called:\n> A title\n\
+             The file is called:\n> notes.txt",
+        ),
     ] {
         assert_eq!(hit(with.clone()), expected, "{with}");
     }

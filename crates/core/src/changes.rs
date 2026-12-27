@@ -213,6 +213,9 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
         "claim.end" | "claim.start" => &[Part::Crew],
+        // A decision says on which issue its question was asked, by the ID of today, and not
+        // while that issue is in the trash.
+        "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],
         _ => &[],
     }
 }

@@ -82,6 +82,16 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }
         // ---- What the screens read beside the rows ----
+        WindowOp::Brain {
+            project,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.brain(project, before, limit))
+            })
+            .await
+        }
         WindowOp::Alike {
             team,
             title,

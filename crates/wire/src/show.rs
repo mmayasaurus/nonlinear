@@ -539,6 +539,11 @@ impl Show {
         let label = match hit.kind.as_str() {
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
+            "file" => {
+                let number = hit.file.map(|number| format!(" number {number}"));
+                let number = number.unwrap_or_default();
+                format!("File{number} on {id}, added by {by}. The issue is called")
+            }
             "decision" if hit.reported => format!(
                 "Decision {id}, as {by} reported it. The owner hasn't confirmed it. It begins"
             ),
@@ -548,7 +553,12 @@ impl Show {
         };
         let mut lines = field(&label, &hit.title, hit.outside);
         if !hit.snippet.trim().is_empty() && hit.snippet != hit.title {
-            lines = format!("{lines}\n{}", field("Found in", &hit.snippet, hit.outside));
+            let label = if hit.kind == "file" {
+                "The file is called"
+            } else {
+                "Found in"
+            };
+            lines = format!("{lines}\n{}", field(label, &hit.snippet, hit.outside));
         }
         lines
     }
