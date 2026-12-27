@@ -584,7 +584,7 @@ impl Ready {
                     format!(
                         "Question {number} waits for the owner. Don't wait for it: go on with \
                          what you can do. If you have {id} and claim something else meanwhile, \
-                         you let go of {id}. Once there is an answer, the last line of whatever \
+                         you let go of {id}. Once there is an answer, the end of whatever \
                          `non` says will tell you.\nIf the owner answers you in chat: non ask \
                          answered {number} ANSWER"
                     )

@@ -369,7 +369,7 @@ fn a_question_says_nothing_of_who_has_the_issue() {
         let expected = format!(
             "Question {number} waits for the owner. Don't wait for it: go on with what you can \
              do. If you have TST-1 and claim something else meanwhile, you let go of TST-1. Once \
-             there is an answer, the last line of whatever `non` says will tell you.\nIf the \
+             there is an answer, the end of whatever `non` says will tell you.\nIf the \
              owner answers you in chat: non ask answered {number} ANSWER\n"
         );
         assert_eq!(said, expected);
