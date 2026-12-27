@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{failed, for_a_shell, summed_up};
 use crate::args::Command;
 use crate::client::{ClientError, PATIENCE};
@@ -61,6 +63,12 @@ fn an_answer_that_never_comes_says_how_to_find_out() {
          before you repeat it: non view TST-1"
     );
     let view = Command::View { id: "TST-1".into() };
+    let briefly = ClientError::Late(Duration::from_millis(1_200));
+    let said = failed(briefly, &view).message;
+    assert!(
+        said.starts_with("Nonlinear hasn't answered for 1 second.\n"),
+        "{said}"
+    );
     assert_eq!(
         failed(ClientError::Late(PATIENCE), &view).message,
         "Nonlinear hasn't answered for 60 seconds.\nThis only looks, so nothing was changed. Try \

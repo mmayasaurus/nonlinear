@@ -184,8 +184,8 @@ impl Program {
                  see that it worked, type /mcp in a new conversation. \"{SERVER}\" has to be \
                  connected there.\n\nKeep the name \"{SERVER}\". The hook \
                  with \"mcp_tool\" goes by it: before each tool it says which conversation and \
-                 which folder the agent is in. Without that hook the tools only look, and change \
-                 nothing."
+                 which folder the agent is in. Without that hook they change nothing, and `next`, \
+                 `mine` and `whoami` don't work, unless `non run` has started Claude Code."
             ),
             Program::Codex => format!(
                 "Put this into the file below, in each settings folder:\n{}\n\n{mcp}\n\nKeep the \

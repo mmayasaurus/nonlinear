@@ -190,6 +190,8 @@ fn it_says_where_to_type_the_command_and_how_to_see_that_it_worked() {
     for part in [
         "in a terminal, not in a conversation",
         "/mcp in a new conversation",
+        "Without that hook they change nothing, and `next`, `mine` and `whoami` don't work",
+        "unless `non run` has started Claude Code",
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }

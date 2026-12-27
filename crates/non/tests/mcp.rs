@@ -321,6 +321,8 @@ fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     assert!(said.contains("which conversation"), "{said}");
     assert!(said.contains("\nnon claim TST-1\n"), "{said}");
     assert!(said.contains("non hooks show --program claude"), "{said}");
+    // Claude Code can have started a Codex, which has settings of its own.
+    assert!(said.contains("non hooks show --program codex"), "{said}");
     assert!(said.contains("called \"nonlinear\""), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
     assert!(mcp.does("list", json!({})).contains(&id));
