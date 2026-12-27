@@ -2716,6 +2716,134 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "PlanCalendar.dc.html": {
+   "x": 0,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Calendar: what is due, and dragging an issue onto a day",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanCalendarDark.dc.html": {
+   "x": 1520,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Calendar, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "PlanTable.dc.html": {
+   "x": 0,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "Table: a cell being changed, with fields of your own",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "FieldNew.dc.html": {
+   "x": 1520,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "Making a field of your own",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanTableSmall.dc.html": {
+   "x": 3040,
+   "y": 68280,
+   "w": 960,
+   "h": 640,
+   "title": "Table, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanTimeline.dc.html": {
+   "x": 0,
+   "y": 69410,
+   "w": 1440,
+   "h": 900,
+   "title": "Timeline: projects, with their issues inside",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanMap.dc.html": {
+   "x": 0,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Map: what waits for what, with the longest chain",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PlanMapDark.dc.html": {
+   "x": 1520,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Map, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "SavedView.dc.html": {
+   "x": 0,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "A saved view that was changed, and favorites in folders",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ViewNew.dc.html": {
+   "x": 1520,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Saving a view, with a picture and a color",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Tabs.dc.html": {
+   "x": 3040,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Tabs, two of them pinned",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MenuBarWaiting.dc.html": {
+   "x": 0,
+   "y": 72800,
+   "w": 960,
+   "h": 640,
+   "title": "The menu bar\u2019s list of what is waiting",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "QuickAdd.dc.html": {
+   "x": 1040,
+   "y": 72800,
+   "w": 960,
+   "h": 640,
+   "title": "A new issue, from any app on the Mac",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2992,7 +3120,20 @@
   "LookFonts.dc.html",
   "LookIcons.dc.html",
   "LookMarigold.dc.html",
-  "LookSeaGlass.dc.html"
+  "LookSeaGlass.dc.html",
+  "PlanCalendar.dc.html",
+  "PlanCalendarDark.dc.html",
+  "PlanTable.dc.html",
+  "FieldNew.dc.html",
+  "PlanTableSmall.dc.html",
+  "PlanTimeline.dc.html",
+  "PlanMap.dc.html",
+  "PlanMapDark.dc.html",
+  "SavedView.dc.html",
+  "ViewNew.dc.html",
+  "Tabs.dc.html",
+  "MenuBarWaiting.dc.html",
+  "QuickAdd.dc.html"
  ],
  "notes": {},
  "designSystems": []
