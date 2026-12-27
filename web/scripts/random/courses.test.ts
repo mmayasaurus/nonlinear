@@ -6,7 +6,10 @@ import { run, tapeOf, usual, type How } from './course.ts'
 
 /** Each kind of run, with seeds that once found something and some that never did. */
 const kinds: [name: string, how: Partial<How>, steps: number, seeds: number[]][] = [
+  ['as usual', {}, 150, [1, 37, 47, 131, 993, 1300]],
+  ['as in the app, where each start has a new key', { alwaysNewKey: true }, 150, [1, 2, 37, 47, 1001]],
   ['no window closes', { closes: false }, 200, [1, 2, 3, 525, 635, 3156]],
+  ['with cards that are dragged', { places: true }, 150, [10004, 10005, 10010, 10028, 10263]],
 ]
 
 /** What isn't mended yet, by the names of the rules: the two ways in which something can go by

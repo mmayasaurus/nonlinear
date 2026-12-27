@@ -416,6 +416,8 @@ export class Store {
 
   /** Hears what changes until the connection breaks. Gives back whether all was well before. */
   async #listen(): Promise<boolean> {
+    // The window was closed while everything was loaded for the first time.
+    if (this.#closed) return false
     const stream = new AbortController()
     this.#stream = stream
     this.#lastHeard = Date.now()

@@ -15,8 +15,12 @@ export type Tape = number[][]
 
 /** How a course is run. */
 export interface How {
-  /** Windows may be closed, with whatever is on its way. */
+  /** Windows may be closed. The app asks the page first, waits two seconds at most, and only
+      closes a window in which nothing is unsaved. */
   closes: boolean
+  /** A window is thrown away without being asked, as when its page crashes: whatever is on its
+      way goes once more, and nobody hears what becomes of it. */
+  thrownAway: boolean
   /** The server may come back with the data of an older day. */
   backups: boolean
   /** The server may come back with another key, as the app does it. */
@@ -31,7 +35,9 @@ export interface How {
   trace: boolean
 }
 
-export const usual: How = { closes: true, backups: true, newKeys: true, plainThen: false, alwaysNewKey: false, places: false, trace: false }
+export const usual: How = {
+  closes: true, thrownAway: false, backups: true, newKeys: true, plainThen: false, alwaysNewKey: false, places: false, trace: false,
+}
 
 export function tapeOf(seed: number, steps: number): Tape {
   let a = seed >>> 0
@@ -331,6 +337,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
     } else if (a < 0.92) {
       if (live.length < 3 && (d < 0.6 || !how.closes)) open()
       else if (win && how.closes && live.length > 1) {
+        if (!how.thrownAway && !(await mayGo(win, e))) return
         for (const one of typed.values()) {
           const says = one.win === win.name ? saysOf(win, one.token) : undefined
           if (says !== undefined) win.shownAtClose.set(one.token, says)
@@ -346,6 +353,24 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
       say(`${String(ms)} ms pass`)
       await advance(ms)
     }
+  }
+
+  /** What the app does before it closes a window: it asks, and asks again for two seconds while
+      the calls of that window arrive, or don't. Only a window that is done goes. */
+  const mayGo = async (win: Win, e: number): Promise<boolean> => {
+    let said = win.store.leave()
+    say(`somebody wants to close ${win.name}: ${said}`)
+    for (let i = 0; i < 8 && said === 'saving'; i++) {
+      world.pump()
+      // Now and then Nonlinear is too slow for it.
+      if (e > 0.2) for (const flight of world.flights.filter(({ net }) => net === win.net && !net.stalled)) world.deliver(flight)
+      await advance(250)
+      said = win.store.leave('ask')
+    }
+    if (said === 'done') return true
+    if (said === 'saving') win.store.leave('stayed')
+    say(`${win.name} stays: ${said}`)
+    return false
   }
 
   const decide = (win: Win, one: Unsaved, d: number, e: number) => {

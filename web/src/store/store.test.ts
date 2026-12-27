@@ -1163,3 +1163,19 @@ test('when the window is thrown away, of edits that were never sent one request 
     expect(server.rows.get('TST-1'), `arriving ${order}`).toMatchObject({ title: 'Third', priority: 1 })
   }
 })
+
+test('a window that goes before anything is loaded opens no stream after that', async () => {
+  const server = one()
+  server.byHand.add('basics')
+  const store = new Store(server, { first: 2, longest: 5 })
+  stores.push(store)
+  store.start()
+  await until('the first look', () => server.held.length === 1)
+  store.close()
+  held(server).answer()
+  await until('the rest of the first load', () => server.names().includes('history'))
+  // Whatever it does next, it has done by then.
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1))
+  expect(server.streams).toBe(0)
+  expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
+})

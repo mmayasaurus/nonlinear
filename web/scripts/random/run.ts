@@ -1,15 +1,16 @@
 // Runs random courses and says which rules broke.
 //
-//   node fuzz.ts                         seeds 1 to 200, 120 steps each
-//   node fuzz.ts --seeds 1-5000 --steps 200
-//   node fuzz.ts --seed 4711 --trace     one course, each step said
-//   node fuzz.ts --seed 4711 --small     makes that course as small as it gets, and says it
-//   node fuzz.ts --no-closes --no-backups --no-new-keys --plain-then
-//   node fuzz.ts --always-new-key        as in the app: a window never finds a server again that was started anew
-//   node fuzz.ts --places                cards are dragged too
-//   node fuzz.ts --rule lost             only this rule counts
+//   node scripts/random/run.ts                         seeds 1 to 200, 120 steps each
+//   node scripts/random/run.ts --seeds 1-5000 --steps 200
+//   node scripts/random/run.ts --seed 4711 --trace     one course, each step said
+//   node scripts/random/run.ts --seed 4711 --small     makes that course as small as it gets, and says it
+//   node scripts/random/run.ts --no-closes --no-backups --no-new-keys --plain-then
+//   node scripts/random/run.ts --always-new-key        as in the app: a window never finds a server again that was started anew
+//   node scripts/random/run.ts --thrown-away           windows go without being asked, as when a page crashes
+//   node scripts/random/run.ts --places                cards are dragged too
+//   node scripts/random/run.ts --rule lost             only this rule counts
 //
-// Run it from this folder. It needs nothing but Node 22.18 and the store beside it.
+// Run it in web/. It needs nothing but Node 22.18.
 
 import './clock.ts'
 import { run, tapeOf, usual, type Broken, type How, type Tape } from './course.ts'
@@ -24,6 +25,7 @@ const value = (name: string) => {
 const how: How = {
   ...usual,
   closes: !flag('no-closes'),
+  thrownAway: flag('thrown-away'),
   backups: !flag('no-backups'),
   newKeys: !flag('no-new-keys'),
   plainThen: flag('plain-then'),
