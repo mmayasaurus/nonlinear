@@ -165,7 +165,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
 - Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
   stands on a locked screen, so it never says more than what happened and which agent did it, the
   issue and its title.
-  Never call `src/notice_center.rs` from a test, and never start an app of your own to see a real
+  Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
+  itself), and never start an app of your own to see a real
   notice: the Mac would ask its owner, and a wrong answer stays. The tries have a made-up Mac.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.

@@ -492,8 +492,11 @@ fn apples_notices_are_in_one_file_that_no_try_has() {
     let center = &sources()["notice_center.rs"];
     let (_, new) = center.split_once("pub fn new(").unwrap();
     let (first, _) = new.split_once("guarded(").unwrap();
-    assert!(first.contains("bundle::identifier().ok_or("), "{first}");
-    assert!(first.contains("NSBundle::mainBundle().bundleIdentifier()"));
+    assert!(first.contains("may_ask_apple()?;"), "{first}");
+    let (_, look) = center.split_once("fn may_ask_apple(").unwrap();
+    let (look, _) = look.split_once("impl NoticeCenter").unwrap();
+    assert!(look.contains("bundle::identifier().ok_or("), "{look}");
+    assert!(look.contains("NSBundle::mainBundle().bundleIdentifier()"));
 }
 
 /// There is one way out that asks nobody, and it is for when nobody is there.

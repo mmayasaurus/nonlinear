@@ -114,6 +114,19 @@ thread_local! {
     static LISTENER: RefCell<Option<Retained<Listener>>> = const { RefCell::new(None) };
 }
 
+/// Whether this program may get to Apple's notices at all. It only reads what the program is, and
+/// touches nothing of them.
+fn may_ask_apple() -> Result<(), String> {
+    let me = bundle::identifier().ok_or("it isn't an app that is signed as a whole")?;
+    // Somebody may have started it through a link from another folder. Then the Mac takes that
+    // folder for the app.
+    let main = NSBundle::mainBundle().bundleIdentifier();
+    if main.is_none_or(|main| main.to_string() != me) {
+        return Err("it wasn't started as an app".into());
+    }
+    Ok(())
+}
+
 impl NoticeCenter {
     /// An error if this isn't an app that is signed as a whole, see `bundle.rs`. Only on the main
     /// thread, and before the app has finished starting: a click may be what started it, and the
@@ -122,13 +135,7 @@ impl NoticeCenter {
     pub fn new(
         clicked: impl Fn(Option<String>) + Send + Sync + 'static,
     ) -> Result<NoticeCenter, String> {
-        let me = bundle::identifier().ok_or("it isn't an app that is signed as a whole")?;
-        // Somebody may have started it through a link from another folder. Then the Mac takes that
-        // folder for the app.
-        let main = NSBundle::mainBundle().bundleIdentifier();
-        if main.is_none_or(|main| main.to_string() != me) {
-            return Err("it wasn't started as an app".into());
-        }
+        may_ask_apple()?;
         MainThreadMarker::new().ok_or("this isn't the main thread")?;
         let listener = Listener::alloc().set_ivars(Box::new(clicked) as Clicked);
         // SAFETY: this is how each `NSObject` is made.

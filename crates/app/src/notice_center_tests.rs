@@ -1,7 +1,7 @@
 use nonlinear_wire::MacShows;
 use objc2_user_notifications::{UNAlertStyle, UNAuthorizationStatus, UNNotificationSetting};
 
-use super::{NoticeCenter, lines_in, lines_out, shows};
+use super::{lines_in, lines_out, may_ask_apple, shows};
 
 /// What the owner can set. Nobody asks the real Mac here.
 #[test]
@@ -28,10 +28,10 @@ fn notices_that_nobody_can_see_are_off() {
     }
 }
 
-/// This program is no app. If `new` asked Apple all the same, all of these tests would end here.
+/// This program is no app. `new` begins with this look, so it never asks Apple from here.
 #[test]
 fn a_program_that_is_no_app_never_gets_to_apples_notices() {
-    let why = NoticeCenter::new(|_| ()).err();
+    let why = may_ask_apple().err();
     assert_eq!(
         why.as_deref(),
         Some("it isn't an app that is signed as a whole")
