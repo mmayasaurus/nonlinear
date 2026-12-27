@@ -1,4 +1,8 @@
-import { expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { expect, type Page, type Route } from '@playwright/test'
+import { kindOf } from '../src/store/calls.ts'
+import { isDraftKey, prefOf } from '../src/store/ops.ts'
+import type { Call } from '../src/wire/Call.ts'
 import { expectNoBarriers } from './gallery.ts'
 
 // What holds for every screen, whatever is on it.
@@ -68,4 +72,36 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
   }, inside)
   expect(found).toEqual([])
   return seen
+}
+
+/** Whatever a screen changes can be refused, and then somebody has to be able to read why. This
+    has the server say no to the next change that the window sends, with a sentence of its own,
+    and looks for that sentence: beside what was changed, in a message, or in the list behind
+    the bar at the bottom. `change` does in the screen what changes something. What is only kept
+    as a draft while somebody types doesn't count as the change.
+
+    Try each thing that a screen can change with it. A screen that shows by itself what isn't
+    saved (`useUnsavedHere`) and forgets one kind of it would be quiet otherwise, and nothing else
+    would notice. */
+export async function expectRefusalIsSaid(page: Page, change: () => Promise<unknown>, { timeout = 10_000 } = {}) {
+  const says = `The test said no to this, to see who says so (${randomUUID().slice(0, 8)}).`
+  let refused = 0
+  const refuse = async (route: Route) => {
+    const { op } = route.request().postDataJSON() as Call
+    if (refused > 0 || kindOf(op) !== 'changes' || isDraftKey(prefOf(op)?.key ?? '')) return route.fallback()
+    refused += 1
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: says, detail: null, notice: null }) })
+  }
+  await page.route('**/v1/call', refuse)
+  try {
+    await change()
+    await expect.poll(() => refused, { message: 'the window sent nothing that changes something', timeout }).toBe(1)
+    const sentence = page.getByText(says).first()
+    const look = page.locator('.not-saved-bar').getByRole('button', { name: /^Look at/ })
+    await expect(sentence.or(look).first(), 'nothing in the window says that this wasn’t saved').toBeVisible({ timeout })
+    if (!(await sentence.isVisible())) await look.click()
+    await expect(sentence, 'the window says that something isn’t saved, but not why').toBeVisible({ timeout })
+  } finally {
+    await page.unroute('**/v1/call', refuse)
+  }
 }

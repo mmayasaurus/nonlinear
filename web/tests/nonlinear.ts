@@ -234,4 +234,4 @@ export const test = base.extend<Tools>({
 
 export { expect }
 export { expectNoBarriers } from './gallery.ts'
-export { expectBigEnough, expectNothingCutOff, expectWellMade, looks } from './well-made.ts'
+export { expectBigEnough, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks } from './well-made.ts'
