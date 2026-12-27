@@ -168,7 +168,8 @@ function written({ key, metaKey, ctrlKey, altKey, shiftKey }: KeyPress): string 
     meant for. If it `does` or `took` something, call `preventDefault`, or the letter is
     written into what opens. */
 export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situation): KeyRead {
-  if (press.isComposing) return {}
+  // Tab always goes on through the page, also right after G.
+  if (press.isComposing || press.key === 'Tab') return {}
   const counts = areas[where]
   const mayGo = !isTyping && counts.includes('anywhere')
   if (onlyHeld.has(press.key)) return mayGo ? { begun } : {}

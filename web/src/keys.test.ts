@@ -90,6 +90,10 @@ test('G is forgotten after a while, and not when Shift or ⌘ is only held down'
   }
 })
 
+test('Tab goes on through the page, also right after G', () => {
+  for (const key of ['Tab', '⇧Tab']) expect(readKey(press(key), at('list', { begun: 900 })), key).toEqual({})
+})
+
 test('G is nothing while somebody types, also if it was pressed just before', () => {
   expect(readKey(press('g'), at('page', { isTyping: true }))).toEqual({})
   expect(readKey(press('w'), at('page', { isTyping: true, begun: 900 }))).toEqual({})
