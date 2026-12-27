@@ -253,32 +253,52 @@ When you build a screen:
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with. A focus that moves on by itself counts like something that closes by itself: if an
-  agent takes away the line that has it, the neighbor gets it, and the next key would change
-  that one. So the keys rest then too. `useLines` from `web/src/parts/lines.ts` sees to it
-  for every list and every board: give it what shows now, and nothing that is folded or
-  filtered away. The rule behind it: what a key means may change only by something that
-  was done here. While several are chosen, a key is for those, and when the last of them
-  goes by itself it would be for the line with the focus. So a screen with a bar for
-  several keeps what is chosen in `useChosen` from `web/src/parts/chosen.ts`, which gets
-  the same lines, lets go of what can't be seen, and rests the keys then. An arrow means
-  the line that stands there. If another one stood there up to 0.4 seconds ago, and
-  nobody here changed that, the arrow still goes, and the keys rest after it. `useLines`
-  sees to that too. For all of this, the `isOwn` that a screen gives has to say yes also
-  for what a filter, a fold or a search from here took out of sight or brought.
-- **While somebody types,** a menu or a small window can close by itself. After that all
-  keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. They don't rest if an answer inside of it took its card
-  away in the same moment: a press with the pointer, or Enter or Space on a button. A
-  letter is never an answer. A screen that closes something of its own while somebody may
-  be typing calls `restKeys` from `web/src/parts/hanging.ts` first. A key that only goes
-  along the lines of a list goes through meanwhile: the arrows, Home, End and the page
-  keys, with Shift too. It changes nothing, and whoever goes through a list while agents
-  work would lose keys all the time. The pause begins again with it, as with a key that
-  is held back. What is typed into a
-  field goes through as well, because it only writes there. Enter in a field of one line
-  still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
-  it is a new line, and goes through.
+  with.
+- **Agents change the lists while somebody uses the keyboard in them.** So the focus can
+  stand on another line than a moment ago, and the next key would change an issue that
+  nobody meant. One rule holds that: **a key that does something does nothing if the focus
+  came to this line less than 0.4 seconds ago, and somebody else changed the lists that
+  this is about less than 0.4 seconds before it came, or since.** Whoever has had the
+  focus on a line for longer has seen it, and every key goes through. `useLines` from
+  `web/src/parts/lines.ts` asks the rule when a key is pressed, for every list and every
+  board: give it what shows now, and nothing that is folded or filtered away. The rule
+  itself is `isUnseen` in `web/src/parts/seen.ts`. Don't add a way of your own for one
+  kind of arrival.
+  - *Came:* in any way. An arrow, Tab, Esc from a search or from a bar, the list itself
+    handing the focus on when a line goes. An arrow counts as coming anew also if it leads
+    nowhere. Only the line that had the focus and gets it back didn't come: a card that an
+    agent moved, or the way back from a menu. And a line that was pressed with the pointer
+    was seen.
+  - *The lists that this is about:* the one that the focus left, the one that it came to,
+    and those between them. From outside the lists, all of them.
+  - *Changed:* a line came, went or has another place. A board also says what each card
+    shows that can make it higher (`looks`), because the arrows to the left and right lead
+    to the card at the same height. No times and no signs of life. What was changed here
+    doesn't count: the `isOwn` that a screen gives has to say yes also for what a filter,
+    a fold or a search from here took out of sight or brought.
+  - Once a key was held back, what follows is held back too, until there is a pause of 0.4
+    seconds.
+  - **These always go through:** the arrows, Home, End and the page keys inside a list,
+    with Shift too; Tab and Esc; keys with ⌘ or Control; Shift, Alt and Caps Lock by
+    themselves; and what is typed into a field. Enter in a field of one line is the
+    exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`
+    in `web/src/parts/hanging.ts` is the one place that says which keys these are.
+  - A screen that leads to a line by something of its own, as the first hit of a search
+    or a column that opens, calls `focusOn` of `useLines`.
+  - What a key means can also change without the focus going anywhere. While several are
+    chosen, a key is for those, and when the last of them goes by itself it would be for
+    the line with the focus. So a screen with a bar for several keeps what is chosen in
+    `useChosen` from `web/src/parts/chosen.ts`, which gets the same lines, lets go of what
+    can't be seen, and rests the keys then.
+- **While somebody types,** a menu or a small window can close by itself. After that the
+  keys that do something rest until there is a pause of 0.4 seconds, or the rest of a
+  word would change the next card. The same keys go through as above. They don't rest if
+  an answer inside of it took its card away in the same moment: a press with the pointer,
+  or Enter or Space on a button. A letter is never an answer. A screen that closes
+  something of its own while somebody may be typing calls `restKeys` from
+  `web/src/parts/hanging.ts` first. A key that goes along the lines of a list changes
+  nothing, and whoever goes through a list while agents work would lose keys all the
+  time. But the pause begins again with it, as with a key that is held back.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay, and neither can it far
@@ -289,8 +309,8 @@ When you build a screen:
   the focus goes: a list of React Aria takes the focus that comes back from a menu for
   the line that had it last, and if an agent took that line away or moved it in the same
   moment, it hands the focus to the next one by itself. `useLines` sees that too: a line
-  that only moved gets the focus where it stands now, and for one that is gone the keys
-  rest. Tests with a clock that stands still never see this, because the page has always
+  that only moved gets the focus where it stands now. One that is gone leaves the focus on
+  the next one, and the keys rest at once: nobody pressed anything for that. Tests with a clock that stands still never see this, because the page has always
   drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race. For a
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
