@@ -59,8 +59,9 @@ fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
 /// since.
 ///
 /// They are only taken inside the change, when nobody else can save, so that the pieces stay
-/// in their order. And nothing waits for them while a change is saved or told: whoever hears
-/// of a change may add words in turn.
+/// in their order. And whoever takes them lets nobody else take any until they are saved or
+/// back: see `Store::saving_words`. Adding words never waits for that, nor for a change that is
+/// saved or told: whoever hears of a change may add words in turn.
 struct Taken<'a> {
     of: &'a Mutex<Waiting>,
     words: BTreeMap<i64, String>,
@@ -84,8 +85,6 @@ impl Taken<'_> {
         let mut waiting = lock(self.of);
         waiting.saved_at = Some(now);
         self.words = std::mem::take(&mut waiting.words);
-        // What came back after a save that failed, for an answer that takes nothing more.
-        self.words.retain(|said, _| !waiting.closed.contains(said));
         drop(waiting);
         self.refused = add_words(conn, &self.words)?;
         Ok(())
@@ -243,9 +242,42 @@ impl Store {
         if !also_without && lock(&self.chat_words).words.is_empty() {
             return Ok(Vec::new());
         }
+        self.saving_words(|taken| {
+            let saved = self.without_history_untold(|tx| taken.save(tx.conn, self.now()));
+            match saved {
+                Ok(((), news)) => (Ok(()), news),
+                Err(error) => (Err(error), None),
+            }
+        })
+        .map(|((), refused)| refused)
+    }
+
+    /// Makes a change that saves the words which wait: `change` makes it, and gives back what
+    /// came of it and what there is to tell. Gives back the answers that took none of the
+    /// words, too.
+    ///
+    /// One at a time. If the change isn't saved, the words go back before the next one can
+    /// take any, or newer words could be saved in front of them. Only then is anybody told,
+    /// because whoever is told may save words in turn.
+    fn saving_words<T>(
+        &self,
+        change: impl FnOnce(&mut Taken) -> (Result<T, CoreError>, Option<i64>),
+    ) -> Result<(T, Vec<i64>), CoreError> {
+        // Whoever failed with it has put the words back, or never took any.
+        let one_at_a_time = self.chat_saving.lock();
+        let one_at_a_time = one_at_a_time.unwrap_or_else(PoisonError::into_inner);
         let mut taken = Taken::of(&self.chat_words);
-        self.without_history(|tx| taken.save(tx.conn, self.now()))?;
-        Ok(taken.finish())
+        let (result, news) = change(&mut taken);
+        let result = match result {
+            Ok(value) => Ok((value, taken.finish())),
+            Err(error) => {
+                drop(taken);
+                Err(error)
+            }
+        };
+        drop(one_at_a_time);
+        self.news.tell(news);
+        result
     }
 
     /// Says how an answer ended: whole, stopped, or failed and why. What was still waiting
@@ -263,17 +295,18 @@ impl Store {
                 ));
             }
         };
-        let mut taken = Taken::of(&self.chat_words);
-        let ended = self.write(&SYSTEM, "chat_said", &(said, state, &why), |tx| {
-            let sql = "SELECT EXISTS(SELECT 1 FROM chat_said WHERE id = ?1 AND state = 'coming')";
-            // Before anything is changed: the history only has a line if it ends now.
-            if !tx.conn.query_row(sql, [said], |r| r.get(0))? {
-                return Ok(false);
-            }
-            taken.save(tx.conn, tx.now)?;
-            end_answer(tx, said, state, why.as_deref(), false)
+        let (ended, _) = self.saving_words(|taken| {
+            self.write_untold(&SYSTEM, "chat_said", &(said, state, &why), |tx| {
+                let sql =
+                    "SELECT EXISTS(SELECT 1 FROM chat_said WHERE id = ?1 AND state = 'coming')";
+                // Before anything is changed: the history only has a line if it ends now.
+                if !tx.conn.query_row(sql, [said], |r| r.get(0))? {
+                    return Ok(false);
+                }
+                taken.save(tx.conn, tx.now)?;
+                end_answer(tx, said, state, why.as_deref(), false)
+            })
         })?;
-        taken.finish();
         // Whoever wrote it has said how it ended, so nothing more of it comes.
         lock(&self.chat_words).closed.remove(&said);
         Ok(ended)
@@ -587,3 +620,7 @@ fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError
     blocks.reverse();
     Ok(blocks.join("\n\n"))
 }
+
+#[cfg(test)]
+#[path = "chat_says_tests.rs"]
+mod chat_says_tests;

@@ -76,6 +76,9 @@ pub struct Store {
     pub(crate) news: News,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
+    /// Held by whoever saves such words, from before they are taken until they are saved or
+    /// back. Always taken before the writer, and let go before anybody is told of a change.
+    pub(crate) chat_saving: Mutex<()>,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
     /// The owner has been told of that.
@@ -176,6 +179,7 @@ impl Store {
             running: Running::default(),
             news: News::since(newest),
             chat_words: Mutex::default(),
+            chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
             home,
@@ -458,17 +462,35 @@ impl Store {
         input: &impl Serialize,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let asked = Asked {
-            op,
-            // Refuses anyone who may only look.
-            actor: ctx.actor.author()?,
-            input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
-        };
-        let mut news = None;
-        let result = self.transact(ctx, &asked, f, &mut news);
+        let (result, news) = self.write_untold(ctx, op, input, f);
         // Here, where the writer is free again.
         self.news.tell(news);
-        result.map_err(|e| name_folder(e, &self.home.dir))
+        result
+    }
+
+    /// The same as `write`, but for the telling: whoever calls this gives what comes second
+    /// to `News::tell`, whatever comes first. For a caller that holds a lock of its own
+    /// around the change. Nobody who is told may have to wait for that one, so it is let go
+    /// first.
+    pub(crate) fn write_untold<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        input: &impl Serialize,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> (Result<T, CoreError>, Option<i64>) {
+        let mut news = None;
+        let run = || {
+            let asked = Asked {
+                op,
+                // Refuses anyone who may only look.
+                actor: ctx.actor.author()?,
+                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+            };
+            self.transact(ctx, &asked, f, &mut news)
+        };
+        let result = run().map_err(|e| name_folder(e, &self.home.dir));
+        (result, news)
     }
 
     /// The regular housekeeping, called every 30 seconds.
@@ -485,6 +507,16 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        let (value, news) = self.without_history_untold(f)?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
+    /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
+    pub(crate) fn without_history_untold<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<(T, Option<i64>), CoreError> {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -494,9 +526,7 @@ impl Store {
             let news = self.commit(transaction)?;
             Ok((value, news))
         };
-        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
-        self.news.tell(news);
-        Ok(value)
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// The only way anything is saved. Gives back the number of the newest event, if

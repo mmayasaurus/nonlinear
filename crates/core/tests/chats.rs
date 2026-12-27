@@ -6,17 +6,20 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::bin::{attach, empty, held, not_found, open, put_back, trash, trashed};
-use common::{DAY, new_issue, newest_event};
+use common::{DAY, MINUTE, new_issue, newest_event};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx, HistoryLine,
-    NewChat, NewChatFile, Part, SaidBy, SaidState, Store, TrashKind, Tuning, restore_into,
+    NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState, Store, TrashKind, Tuning, restore_into,
 };
+use rusqlite::Connection;
+use rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH as LENGTH;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -319,6 +322,170 @@ fn what_waits_is_saved_by_chat_save_alone_and_is_there_after_a_hard_stop() {
     assert_eq!(b.store.chat_save().unwrap(), [0; 0]);
     assert_eq!(saved.lock().unwrap().len(), 1);
     assert_eq!(said(&b.store, chat)[1].1, whole);
+}
+
+/// The database can't grow from now on, so a change that needs room for a lot of words
+/// fails, as with a full disk. Or it can grow again.
+fn no_room(store: &Store, on: bool) {
+    // It is never set below the size that the database has.
+    let most = if on { 1 } else { 1_073_741_823 };
+    let set = format!("PRAGMA max_page_count = {most}");
+    store
+        .with_writer(|c| Ok(c.query_row(&set, [], |r| r.get::<_, i64>(0))?))
+        .unwrap();
+}
+
+#[test]
+fn a_save_that_fails_loses_no_word_and_keeps_their_order() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One ")]);
+    // While the next words are on their way into the database, more come.
+    let (taken, is_taken) = mpsc::channel();
+    let (added, is_added) = mpsc::channel::<()>();
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().starts_with("UPDATE chat_said SET words")
+        {
+            // Only the first time somebody waits for it.
+            let _ = taken.send(());
+            let _ = is_added.recv();
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    no_room(&b.store, true);
+    b.clock.advance(500);
+    let two = "two ".repeat(100_000);
+    let failed = thread::scope(|scope| {
+        let saving = scope.spawn(|| b.store.chat_add(&[(coming, two.clone())]));
+        is_taken.recv_timeout(Duration::from_secs(60)).unwrap();
+        // This call saves nothing: the other one is at it.
+        assert_eq!(add(&b.store, &[(coming, "three ")]), [0; 0]);
+        added.send(()).unwrap();
+        saving.join().unwrap()
+    });
+    drop((is_taken, added));
+    // Whoever added them is told that they aren't saved, without a word of them.
+    let error = format!("{:?}", failed.unwrap_err());
+    assert!(!error.contains("two"), "{error}");
+    assert_eq!(said(&b.store, chat)[1].1, "One ");
+
+    no_room(&b.store, false);
+    assert_eq!(b.store.chat_save().unwrap(), [0; 0]);
+    let whole = format!("One {two}three ");
+    assert!(said(&b.store, chat)[1].1 == whole, "lost, or out of order");
+}
+
+/// Runs something that would wait for itself for ever if it went wrong.
+fn within_a_minute(run: impl FnOnce() + Send + 'static) {
+    let (send, done) = mpsc::channel();
+    thread::spawn(move || {
+        run();
+        send.send(()).unwrap();
+    });
+    let waited = done.recv_timeout(Duration::from_secs(60));
+    assert!(waited.is_ok(), "it waits for itself, or it failed");
+}
+
+/// A change that takes the words and then fails gives them back before anybody else can save,
+/// and so before anybody is told of anything. Otherwise newer words could be saved in front
+/// of them, for good.
+#[test]
+fn words_of_a_change_that_failed_are_back_before_anybody_is_told() {
+    within_a_minute(|| {
+        let b = Bench::quick();
+        let (one, other) = (new_chat(&b), new_chat(&b));
+        let ending = take(&b, say(&b, one, "Go."));
+        let coming = take(&b, say(&b, other, "Go."));
+        // A claim that runs out with the next change. That is told, even if the rest of the
+        // change fails.
+        let agent = b.agent("agent-a", "one");
+        let issue = b.issue("Held");
+        b.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+        b.pass(QUIET - MINUTE);
+        b.clock.advance(500);
+        let long = "x".repeat(600);
+        add(&b.store, &[(coming, "One "), (ending, &long)]);
+        add(&b.store, &[(coming, "two "), (ending, &long)]);
+        assert_eq!(said(&b.store, other)[1].1, "One ");
+        b.clock.advance(MINUTE + 30_000);
+        // The words of the answer that ends are too long for a row now, so they can't be
+        // saved, and its end can't either.
+        let longest = |bytes: i32| move |c: &mut Connection| Ok(c.set_limit(LENGTH, bytes)?);
+        let usual = b.store.with_writer(longest(1000)).unwrap();
+
+        let Bench {
+            store, dir: _dir, ..
+        } = b;
+        let store = Arc::new(store);
+        let (adds, told) = (Arc::downgrade(&store), Arc::new(AtomicUsize::new(0)));
+        let count = Arc::clone(&told);
+        store.when_changed(Box::new(move |_| {
+            if count.fetch_add(1, Ordering::SeqCst) > 0 {
+                return;
+            }
+            // Whoever hears that the claim ended adds to the other answer and saves.
+            let store = adds.upgrade().unwrap();
+            store.with_writer(longest(usual)).unwrap();
+            store.chat_add(&[(coming, "three ".to_owned())]).unwrap();
+            store.chat_save().unwrap();
+        }));
+        assert!(store.chat_said(ending, SaidState::Whole).is_err());
+        assert_eq!(told.load(Ordering::SeqCst), 1);
+        store.chat_save().unwrap();
+        assert_eq!(said(&store, other)[1].1, "One two three ");
+        // And the answer that couldn't end got its words, and ends now.
+        assert!(store.chat_said(ending, SaidState::Whole).unwrap());
+        assert_eq!(said(&store, one)[1].1, long.repeat(2));
+    });
+}
+
+/// Nothing of the store's is held while it tells of a change, also not what keeps the words
+/// of answers in their order. So whoever hears of the end of one answer can add to another.
+#[test]
+fn whoever_is_told_of_an_answer_may_add_words_and_save_them() {
+    within_a_minute(|| {
+        let b = Bench::quick();
+        let (one, other) = (new_chat(&b), new_chat(&b));
+        let first = take(&b, say(&b, one, "Go."));
+        let second = take(&b, say(&b, other, "Go."));
+        let Bench {
+            store, dir: _dir, ..
+        } = b;
+        let store = Arc::new(store);
+        let adds = Arc::downgrade(&store);
+        store.when_changed(Box::new(move |_| {
+            let store = adds.upgrade().unwrap();
+            store.chat_add(&[(second, "more ".to_owned())]).unwrap();
+            store.chat_save().unwrap();
+        }));
+        add(&store, &[(first, "Done.")]);
+        assert!(store.chat_said(first, SaidState::Whole).unwrap());
+        assert_eq!(said(&store, one)[1].1, "Done.");
+        assert_eq!(said(&store, other)[1].1, "more ");
+    });
+}
+
+#[test]
+fn words_are_saved_at_once_when_the_clock_went_back() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    // Somebody set the Mac's clock back by an hour.
+    b.clock.advance(-3_600_000);
+    add(&b.store, &[(coming, " two")]);
+    assert_eq!(said(&b.store, chat)[1].1, "One two");
+    // And from there on it is half a second again.
+    b.clock.advance(499);
+    add(&b.store, &[(coming, " three")]);
+    assert_eq!(said(&b.store, chat)[1].1, "One two");
+    b.clock.advance(1);
+    add(&b.store, &[(coming, " four")]);
+    assert_eq!(said(&b.store, chat)[1].1, "One two three four");
 }
 
 #[test]
