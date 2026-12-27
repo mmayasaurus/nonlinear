@@ -378,11 +378,12 @@ fn from_the_second_folder(remains: &Remains) -> Line {
 /// or than all of them. Only after Nonlinear has started can somebody see it, so this comes after
 /// "try again".
 fn once_it_runs(remains: &Remains) -> &'static str {
-    if remains.files == 0 {
+    if has_no_files(remains) {
         ""
     } else if by_hand(remains).is_none() {
         " If an attached file is missing once Nonlinear runs again, quit it, move the folder “files” \
-         out of its folder, keep it, and copy the one from the second folder into its place."
+         out of its folder, keep it (what you attached after that backup is only in there), and copy \
+         the one from the second folder into its place."
     } else if remains.only_in_backups == 0 || is_sent_to_a_backup(remains) {
         ""
     } else if is_sent_to_the_text(remains) {
@@ -392,6 +393,11 @@ fn once_it_runs(remains: &Remains) -> &'static str {
         " If an attached file is missing once Nonlinear runs again, “backups” may have it. Leave the \
          folder “files” where it is all the same: it may have newer ones."
     }
+}
+
+/// A folder that can't be read isn't an empty one.
+fn has_no_files(remains: &Remains) -> bool {
+    remains.files == 0 && !remains.cant_look_into_files
 }
 
 /// The text beside the copies from before a start says what to do with one, or with a backup.
@@ -407,9 +413,9 @@ fn is_sent_to_a_backup(remains: &Remains) -> bool {
 
 fn out_of_the_second_folder(remains: &Remains) -> String {
     let mut in_the_way = remains.of_a_database.clone();
-    let has_none = remains.files == 0;
-    if has_none && remains.has_files_folder {
-        in_the_way.push(THE_FILES.into());
+    let has_none = has_no_files(remains);
+    if has_none && remains.something_is_called_files {
+        in_the_way.push("“files”".into());
     }
     let copy = match moved_out(&in_the_way) {
         nothing if nothing.is_empty() => "Copy".into(),
@@ -433,20 +439,22 @@ fn attached_files(remains: &Remains) -> String {
     if remains.only_in_backups == 0 || may_be_newer {
         return String::new();
     }
-    if !remains.has_files_folder {
+    if !remains.something_is_called_files {
         return format!(
             " Copy {THE_FILES} from “backups” into Nonlinear’s folder too: your attached files are \
              in it."
         );
     }
-    let some = if remains.files > 0 {
-        "Some of your"
+    // It may be a link or a file with that name, if none is in it.
+    let (some, why) = if remains.files > 0 {
+        let newer = " (what you attached after that backup is only in there)";
+        ("Some of your", newer)
     } else {
-        "Your"
+        ("Your", "")
     };
     format!(
-        " {some} attached files are only in “backups” now. So move {THE_FILES} out of Nonlinear’s \
-         folder too, keep it, and copy the one from “backups” into its place."
+        " {some} attached files are only in “backups” now. So move “files” out of Nonlinear’s \
+         folder too, keep it{why}, and copy {THE_FILES} from “backups” into its place."
     )
 }
 

@@ -39,8 +39,12 @@ const ONCE_THERE_IS_ONE: [&str; 8] = [
 pub struct Remains {
     /// How many attached files are kept there. The same content counts once.
     pub files: usize,
-    /// The folder for them is there, also if none is in it.
-    pub has_files_folder: bool,
+    /// Something has the name of the folder for them: the folder, also if none is in it, or a link
+    /// or a file.
+    pub something_is_called_files: bool,
+    /// Nobody may look into that folder, or into one in it. Then nothing is counted there or beside
+    /// the backups: there may be files in it that no backup has.
+    pub cant_look_into_files: bool,
     /// How many are only beside the backups any more. A database that comes back from there needs
     /// them.
     pub only_in_backups: usize,
@@ -69,11 +73,13 @@ pub fn what_remains(dir: &Path) -> Remains {
     let mut of_a_database = names_with(dir, DATABASE);
     of_a_database.sort_unstable();
     let files = files_in(&dir.join(FILES));
-    let beside_the_backups = files_in(&dir.join(BACKUPS).join(FILES));
+    let beside_the_backups = files_in(&dir.join(BACKUPS).join(FILES)).unwrap_or_default();
+    let only_in_backups = |files| beside_the_backups.difference(files).count();
     Remains {
-        files: files.len(),
-        has_files_folder: dir.join(FILES).is_dir(),
-        only_in_backups: beside_the_backups.difference(&files).count(),
+        files: files.as_ref().map_or(0, BTreeSet::len),
+        something_is_called_files: fs::symlink_metadata(dir.join(FILES)).is_ok(),
+        cant_look_into_files: files.is_none(),
+        only_in_backups: files.as_ref().map_or(0, only_in_backups),
         backups: backups.len(),
         newest_backup: backups.into_iter().next(),
         has_a_copy: has_a_copy(dir),
@@ -123,20 +129,28 @@ fn holds_anything(folder: &Path) -> bool {
     })
 }
 
-/// The names of the attached files in there. Each is in a folder that is named by the first two of the
-/// 64 letters and digits of its name.
-fn files_in(folder: &Path) -> BTreeSet<OsString> {
-    let in_there = |folder: &Path| fs::read_dir(folder).into_iter().flatten().flatten();
+/// The names of the attached files in there, or nothing if nobody may look. Each is in a folder that is
+/// named by the first two of the 64 letters and digits of its name.
+fn files_in(folder: &Path) -> Option<BTreeSet<OsString>> {
+    let in_there = |folder: &Path| match fs::read_dir(folder) {
+        Ok(entries) => entries.collect::<Result<Vec<_>, _>>().ok(),
+        // A link that leads nowhere, or a file, has none in it.
+        Err(error) => {
+            let is_none = matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory);
+            is_none.then(Vec::new)
+        }
+    };
     let is_hex = |name: &str| name.bytes().all(|b| b.is_ascii_hexdigit());
     let has_name = |entry: &fs::DirEntry, long: usize| {
         let name = entry.file_name();
         let name = name.to_str();
         name.is_some_and(|name| name.len() == long && is_hex(name))
     };
-    in_there(folder)
-        .filter(|entry| has_name(entry, 2))
-        .flat_map(|entry| in_there(&entry.path()))
-        .filter(|entry| has_name(entry, 64))
-        .map(|entry| entry.file_name())
-        .collect()
+    let mut files = BTreeSet::new();
+    for entry in in_there(folder)?.iter().filter(|entry| has_name(entry, 2)) {
+        let entries = in_there(&entry.path())?;
+        let named = entries.iter().filter(|entry| has_name(entry, 64));
+        files.extend(named.map(fs::DirEntry::file_name));
+    }
+    Some(files)
 }

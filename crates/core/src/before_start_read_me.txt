@@ -96,8 +96,9 @@ that, look into the folder "backups": the folder "files" in there has the
 attached files. If you took it from a second backup folder, the folder "files"
 is beside the backups there too, in the folder whose name begins with
 nonlinear-backup-. Stop Nonlinear. Move the folder "files" out of the data
-folder, if it is there, and keep it. Copy the one from there into its place, and
-start Nonlinear again.
+folder, if it is there, and keep it: what was attached after that backup may be
+only in there. Copy the one from "backups", or from the second folder, into its
+place, and start Nonlinear again.
 
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it

@@ -825,7 +825,10 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     server.stops();
     let files = content(&place.takes_away("files"));
     assert_eq!(files.len(), 1);
-    says("Copy the one from there into its place, and start Nonlinear again.");
+    says(
+        "and keep it: what was attached after that backup may be only in there. Copy the one from \
+         \"backups\", or from the second folder, into its place, and start Nonlinear again.",
+    );
     copy_folder(&place.data.join("backups/files"), &place.data.join("files"));
     assert_eq!(content(&place.data.join("files")), files);
     // A copy from before a start can be newer than every backup, and so can the files that are there.

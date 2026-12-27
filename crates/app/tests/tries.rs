@@ -2395,8 +2395,11 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
         "the folder",
         "all that is in it",
         "the database and the files",
+        "the same, and a link is in the way",
     ] {
         let mac = Mac::new();
+        let has_backups = !["the folder", "all that is in it"].contains(&what);
+        let is_in_the_way = what == "the same, and a link is in the way";
         let (data, second) = (mac.data(), mac.dir.path().join("second"));
         fs::create_dir(&second).unwrap();
         let (mut issue, mut number) = (String::new(), 0);
@@ -2415,10 +2418,13 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
             bench.store.back_up().unwrap();
         });
         let away = mac.dir.path().join("away");
-        if what == "the database and the files" {
+        if has_backups {
             fs::create_dir(&away).unwrap();
             for name in ["nonlinear.db", "files"] {
                 fs::rename(data.join(name), away.join(name)).unwrap();
+            }
+            if is_in_the_way {
+                symlink("/nowhere", data.join("files")).unwrap();
             }
         } else {
             // Nothing but the note can say then that there was one.
@@ -2438,8 +2444,16 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
         let shown = app.text(&problem);
         let says = |words: &str| assert!(shown.contains(words), "{what}: {words}: {shown}");
         // From here on only what the page says.
-        let backups = if what == "the database and the files" {
-            says("Copy the folder “files” from “backups” into Nonlinear’s folder too");
+        let backups = if has_backups {
+            if is_in_the_way {
+                says(
+                    "So move “files” out of Nonlinear’s folder too, keep it, and copy the folder \
+                     “files” from “backups” into its place.",
+                );
+                fs::rename(data.join("files"), away.join("link")).unwrap();
+            } else {
+                says("Copy the folder “files” from “backups” into Nonlinear’s folder too");
+            }
             data.join("backups")
         } else {
             says("In it is a folder whose name begins with “nonlinear-backup-”");

@@ -453,33 +453,32 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
         backups: 1,
         newest_backup: backup,
         files: 3,
-        has_files_folder: true,
+        something_is_called_files: true,
         is_something: true,
         ..Remains::default()
     };
     assert!(!page(&all_there).contains("“files”"));
     let gone_too = Remains {
         files: 0,
-        has_files_folder: false,
+        something_is_called_files: false,
         only_in_backups: 3,
         ..all_there.clone()
     };
     let copy = "Copy the folder “files” from “backups” into Nonlinear’s folder too";
     assert!(page(&gone_too).contains(copy), "{}", page(&gone_too));
     // The Finder would replace the one that is there, with everything in it.
-    let out = "attached files are only in “backups” now. So move the folder “files” out of \
-               Nonlinear’s folder too, keep it, and copy the one from “backups” into its place";
-    for (files, begins) in [(2, "Some of your "), (0, " Your ")] {
+    let out = "attached files are only in “backups” now. So move “files” out of Nonlinear’s folder \
+               too, keep it";
+    let into = ", and copy the folder “files” from “backups” into its place.";
+    let newer = " (what you attached after that backup is only in there)";
+    for (files, begins, why) in [(2, "Some of your ", newer), (0, " Your ", "")] {
         let some = Remains {
             files,
             only_in_backups: 1,
             ..all_there.clone()
         };
-        assert!(
-            page(&some).contains(&format!("{begins}{out}")),
-            "{}",
-            page(&some)
-        );
+        let all = page(&some);
+        assert!(all.contains(&format!("{begins}{out}{why}{into}")), "{all}");
     }
     // The same for whoever goes back to something else.
     for explained in [true, false] {
@@ -558,8 +557,8 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
     assert!(all.contains(second), "{all}");
     // That can only be seen once it runs again. So it comes after "try again".
     let later = "If an attached file is missing once Nonlinear runs again, quit it, move the \
-                 folder “files” out of its folder, keep it, and copy the one from the second folder \
-                 into its place.";
+                 folder “files” out of its folder, keep it (what you attached after that backup is \
+                 only in there), and copy the one from the second folder into its place.";
     let second_line = all.lines().find(|line| line.contains(second)).unwrap();
     let (_, after) = second_line.split_once("Then try again").unwrap();
     assert!(after.contains(later), "{second_line}");
@@ -579,10 +578,23 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
         ..without_backups.clone()
     };
     let all = page(&empty);
-    let first = "First move the folder “files” out of Nonlinear’s folder, and keep it. Then copy \
+    let first = "First move “files” out of Nonlinear’s folder, and keep it. Then copy \
                  nonlinear.db from the newest backup in there into Nonlinear’s folder, and the \
                  folder “files” too, if there is one";
     assert!(all.contains(first), "{all}");
+    // Nobody knows what is in a folder that can't be read, so it isn't called empty.
+    let closed = Remains {
+        cant_look_into_files: true,
+        ..empty.clone()
+    };
+    let all = page(&closed);
+    assert!(!all.contains("your attached files are in it"), "{all}");
+    assert!(all.contains(later), "{all}");
+    let with_a_backup = Remains {
+        newest_backup: all_there.newest_backup.clone(),
+        ..closed
+    };
+    assert!(!page(&with_a_backup).contains("“files”"));
     // And if the database is damaged, and nothing is there to go back to.
     let damaged = CantUse::Damaged.because(String::new());
     let nothing = Remains::default();

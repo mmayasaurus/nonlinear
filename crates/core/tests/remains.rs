@@ -94,7 +94,7 @@ fn what_a_first_start_leaves_is_nothing() {
     }
     let nothing = Remains {
         of_a_database: of_a_database.map(Into::into).into(),
-        has_files_folder: true,
+        something_is_called_files: true,
         ..Remains::default()
     };
     assert_eq!(what_remains(&folder), nothing);
@@ -108,7 +108,9 @@ fn it_knows_which_files_only_the_backups_have() {
     let files = folder.path().join("files");
     let seen = || {
         let there = what_remains(folder.path());
-        (there.files, there.has_files_folder, there.only_in_backups)
+        assert!(!there.cant_look_into_files);
+        let is_in_the_way = there.something_is_called_files;
+        (there.files, is_in_the_way, there.only_in_backups)
     };
     assert_eq!(seen(), (2, true, 0));
     let mut all = fs::read_dir(&files).unwrap().map(|one| one.unwrap());
@@ -120,6 +122,31 @@ fn it_knows_which_files_only_the_backups_have() {
     // Such as somebody makes it who has taken out what was in it.
     fs::create_dir(&files).unwrap();
     assert_eq!(seen(), (0, true, 2));
+    fs::remove_dir(&files).unwrap();
+    // Nothing is in one of these, and still it has the name.
+    symlink("/nowhere", &files).unwrap();
+    assert_eq!(seen(), (0, true, 2));
+    fs::remove_file(&files).unwrap();
+    fs::write(&files, "an alias").unwrap();
+    assert_eq!(seen(), (0, true, 2));
+}
+
+/// A folder that can't be read isn't an empty one. There can be files in it that no backup has.
+#[test]
+fn it_says_so_if_nobody_may_look_into_the_attached_files() {
+    let (folder, _bench) = used();
+    let files = folder.path().join("files");
+    let mut all = fs::read_dir(&files).unwrap().map(|one| one.unwrap());
+    let one = all.find(|entry| entry.file_name().len() == 2).unwrap();
+    for closed in [files.clone(), one.path()] {
+        fs::set_permissions(&closed, Permissions::from_mode(0o000)).unwrap();
+        let there = what_remains(folder.path());
+        fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+        assert!(there.cant_look_into_files, "{closed:?}: {there:?}");
+        assert_eq!((there.files, there.only_in_backups), (0, 0), "{closed:?}");
+        assert!(there.something_is_called_files && there.is_something);
+    }
+    assert!(!what_remains(folder.path()).cant_look_into_files);
 }
 
 /// The one from the newest version is the one to go back to, and of two from the same version the
