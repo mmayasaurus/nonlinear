@@ -11,9 +11,9 @@
 //! answer says which text has none. Only that one can be lost, if its program has read ours by
 //! then and writes that back.
 //!
-//! Two things stay as they are. Whoever has opened our file in that moment, and writes into it
-//! once it is out again, writes into a file that is gone: nobody can know of that. And a disk
-//! that can't let two files change places has no such exchange: see `write_over`.
+//! One thing stays as it is. Whoever has opened our file in that moment, and writes into it once
+//! it is out again, writes into a file that is gone: nobody can know of that. On a disk that
+//! can't let two files change places nothing is written at all.
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -92,6 +92,8 @@ pub(crate) fn read(name: &Path) -> Result<Seen, Unread> {
 pub(crate) enum NotWritten {
     /// It isn't the file any more that was seen.
     Changed,
+    /// This disk can't let two files change places.
+    CantSwap,
     Failed(io::Error),
     /// Its program wrote at the same moment. What is in the settings now has to be looked up.
     BothWrote(Kept),
@@ -175,7 +177,7 @@ impl Seen {
         match swap(new.path(), &self.file) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Err(NotWritten::Changed),
-            Err(error) if cant_swap(&error) => return self.write_over(new, before),
+            Err(error) if cant_swap(&error) => return Err(NotWritten::CantSwap),
             Err(error) => return Err(error.into()),
         }
         // From here on the old file is where the new one was, and goes away with it. So on
@@ -291,21 +293,6 @@ impl Seen {
     /// Keeps a file, under the name that it has if it can't have a better one.
     fn keep_anyhow(&self, file: NamedTempFile) -> PathBuf {
         self.keep(file).unwrap_or_else(|(file, _)| stays(file))
-    }
-
-    /// For a disk that can't let two files change places. What is written between the last look
-    /// and the next step is lost there.
-    fn write_over(&self, new: NamedTempFile, before: &str) -> Result<(), NotWritten> {
-        let old = beside(&self.name)?;
-        old.as_file().write_all(before.as_bytes())?;
-        old.as_file().set_permissions(self.who_may()?)?;
-        old.as_file().sync_all()?;
-        self.last_look(before)?;
-        new.persist(&self.file).map_err(|error| error.error)?;
-        // It is done by now. If the copy can't have its name, it keeps the one that it has.
-        self.keep_anyhow(old);
-        self.settle();
-        Ok(())
     }
 
     /// Keeps a file beside the settings, under a name that nothing has yet, and says which.

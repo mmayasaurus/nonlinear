@@ -2,10 +2,10 @@ use std::fs;
 use std::io::ErrorKind;
 
 use axum::http::StatusCode;
-use nonlinear_wire::{AiProgram, HookedPart, hook_groups};
+use nonlinear_wire::{AiProgram, HookDoes, HookedPart, hook_groups};
 use tempfile::TempDir;
 
-use super::{Hooks, Place, is_sure};
+use super::{Hooks, Place, cant_swap, is_sure};
 use crate::programs::Places;
 use crate::settings_file::{Kept, NoCopy};
 use crate::splice::{self, Changed};
@@ -38,6 +38,29 @@ fn nothing_goes_in_that_isnt_sure() {
         let why = is_sure(program, Some(before), &changed, &groups).expect_err(what);
         assert_eq!(why.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert!(why.message.contains("left it alone"), "{}", why.message);
+    }
+}
+
+#[test]
+fn on_a_disk_that_cant_swap_it_is_said_how_to_do_it_by_hand() {
+    for (does, by_hand) in [
+        (
+            HookDoes::Add,
+            "You can put the hooks in yourself: `non hooks show` prints them.",
+        ),
+        (
+            HookDoes::TakeAway,
+            "You can take the hooks out yourself: `non hooks show` prints them.",
+        ),
+    ] {
+        let refusal = cant_swap(does);
+        assert_eq!(refusal.status, StatusCode::CONFLICT);
+        let why = &refusal.message;
+        assert!(
+            why.contains("this disk") && why.contains("Nothing was changed."),
+            "{why}"
+        );
+        assert!(why.ends_with(by_hand), "{why}");
     }
 }
 
