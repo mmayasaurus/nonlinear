@@ -79,7 +79,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 **This stays, and why:**
 
 - **Four things always take one press of yours each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are your own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
-- **A company that you didn't tick hears nothing.** What it has read can't be taken back.
+- **A company that you neither ticked nor named in a yes hears nothing.** What it has read can't be taken back.
 - **Words give nobody more rights.** Otherwise a stranger's text could do it. Rights are what you set.
 - **Nobody is changed in the middle of a piece of work by itself.** Another program begins a new conversation and has to read everything again. "Go on with somebody else now" is a button.
 - **"Stop" always works.** It is a button, too.
@@ -147,7 +147,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 | Line | On a plan |
 |---|---|
 | 1 | Your choice for this job, in your order |
-| 2 | How such work went before, in three steps: *well* (80 % or more passed the first check), *badly* (under 50 %), *mixed* (all others, and everybody with fewer than 10 finished) |
+| 2 | How such work went before, in three steps: *well* (80 % or more passed the first check, with at most 1.5 tries for each), *badly* (under 50 %, or more than 2 tries for each), *mixed* (all others, and everybody with fewer than 10 finished). For a reviewer it counts how many of their important findings were right |
 | 3 | What the model is made for: just as strong as the job needs, then stronger, then weaker |
 | 4 | Knows these files already, because its conversation about them goes on (only for building) |
 | 5 | Whose plan is full again first. What comes back tomorrow is used before what has to last until Tuesday |
@@ -273,7 +273,7 @@ For both files. Those of stage 6, 9c and 12, and:
 - **One place picks:** `suits::rank`. **One place puts together what an agent is told:** `told::put_together`. **One place says what comes next in a way:** `way_next::next`. All three are pure, take the time as an argument, and read nothing by themselves.
 - **A pick is no permission.** Whoever was picked still has to pass `covered`.
 - **A pick is written down before it is used,** with its reason and with who else could and couldn't. "Why?" shows that row and works nothing out anew.
-- **A company that isn't ticked never gets a word:** not for judging what kind of question it is, not for a review, not for a small task.
+- **A company that is neither ticked nor named in a yes never gets a word:** not for judging what kind of question it is, not for a review, not for a small task.
 - **A company's rule is never enforced by us, and never a reason to leave somebody out.** Those are a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and `company-says.tsx` alone shows a sentence about a rule: only where the account is at risk or that isn't clear, only when that choice is picked, afterwards behind the "i". All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else.
 - **Words give no rights.** No instruction and no rule changes what a run may touch. That is the fence and the yes.
 - **By itself nothing changes a file of a repository or a settings file of the owner's** to tell an agent something.
@@ -364,7 +364,7 @@ The numbers go on from stage 6, so "Task 18" is always that of stage 6. They beg
 
 **Waits for:** Task 25.
 
-**Interfaces. Consumes:** `ChatPlace`, `Tuning` (12a), `Account` (1b). **Produces:** tables `jobs(id AUTOINCREMENT, kind, name, about, needs, who, firmly, position, hidden_at)` and `may_work(place UNIQUE, jobs, private, first_of_company, at)`; the settings `routing` and `routing.on`; and
+**Interfaces. Consumes:** `ChatPlace`, `Tuning` (12a), `Account` (1b). **Produces:** tables `jobs(id AUTOINCREMENT, kind, name, about, needs, who, firmly, position, hidden_at)` and `may_work(place UNIQUE, jobs, private, first_of_company, at, less_at)`, where an account without a tick any more keeps its row, with no job in it, and `less_at` is when something was last taken away; the settings `routing` and `routing.on`; and
 ```rust
 pub struct ModelPick { pub place: ChatPlace, pub model: String, pub tuning: Tuning }        // stage 6 uses this name in its Tasks 10 and 11 and leaves it open
 pub enum JobKind { Lead, Plan, Build, Adversarial, Check, Opinion, LookUp, Docs, Design, Small, Own }
@@ -386,7 +386,7 @@ leaving_i_choose_needs_ticks_and_a_main_agent()       // refused with the one th
 an_account_that_isnt_ticked_cant_be_named_for_a_job() // the refusal names it, so that the page can show the ticks right there
 two_accounts_of_one_company_in_one_job_can_be_set()    // for every company; "Moves by itself" is off: saved, and the page is told that the second one waits for a press; no refusal
 the_first_ticked_account_of_a_company_is_marked_and_the_owner_can_change_which()
-unticking_names_what_still_runs_there()               // `LetFinish { yes: false }`: they rest with a note; nothing new goes there in either case
+unticking_names_what_still_runs_there()               // `LetFinish { yes: false }`: they rest with a note; nothing new goes there in either case, also not by a yes from before that names it
 only_the_owner_changes_any_of_it()                    // every call, by an agent, by the main agent, by `non`; a backup that is put back has the ticks but `routing.on` is off
 all_of_it_has_history_and_undo()
 two_windows_change_different_things_and_both_stay()   // a job and its neighbour, two ticks, `routing`; the same one: refused, with what is new. Task 29 does the same with its texts, 6d's Task 45 with its numbers
@@ -423,7 +423,7 @@ pub enum Because { OnlyOne, YourChoice(u32), LooksForTheFirstTime, WentWell, Mad
 pub struct Ranked { pub can: Vec<(Candidate, Because)>, pub cant: Vec<(Candidate, OutWhy)>, pub as_today: bool }
 pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub struct CountsAs { pub enough: u32, pub well: u8, pub well_tries: f32, pub badly: u8, pub badly_tries: f32 }     // 10, 80, 1.5, 50, 2 at first
-pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each
+pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each. For a reviewer: findings that were right, important ones, and no tries
 ```
 A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` are the owner's choices at the account (`WorksByItself` with "Also at night", and `MovesByItself`), `private_too` the one at the key (`PrivateProjects`). `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` or `StaysOnItsAccount` can be taken by a press of the owner's.
 
@@ -459,6 +459,7 @@ A choice with several names keeps their order. `Because` is the line in which th
 | a second account of b's company, which isn't the first one; b rests | a, c | `StaysOnItsAccount` |
 | the same, "Moves by itself" is on and both are ticked; once for each company | a, c, the second one | |
 | c passed 14 of 17, a passed 5 of 17 | c, b, a | `WentWell` |
+| c passed 9 of 10, with 30 tries | a, b, c | c is `Badly` and comes last |
 | a passed 9 of 9 | a, b, c | too few to count: `CrewOrder` |
 | needs strong; b strong, c quick | b, a, c | `MadeForIt` |
 | needs quick; c quick, b strong | c, a, b | `MadeForIt` |
@@ -546,7 +547,7 @@ the_nearest_in_place_counts_and_the_others_still_add()
 revise_and_in_place_are_saved_in_the_pane_only()      // each `OwnerOp`, `WindowOp`, `Op`, `PhoneOp`: refused with the sentence that says where
 revise_needs_one_company()                            // for everybody: refused, "Each company has its own text. Choose one first."
 two_thousand_words_and_ten_rules_are_said_and_not_refused()
-what_looks_like_a_key_is_refused()                    // 30 forms: known beginnings, PRIVATE KEY blocks, 32 random letters behind "key" or "password"; the refusal names the line and not the words; "It isn't a key" saves it after all
+what_looks_like_a_key_is_refused()                    // 30 forms: known beginnings, PRIVATE KEY blocks, 32 random letters behind "key" or "password"; the refusal names the line and not the words; "It isn't a key" saves it after all, and beside it stands "If it is one, it stands in your database and your backups then"; that is the owner's press, an agent has none
 forty_pages_are_said_and_can_be_saved()               // over 60,000 letters: "Make a page of it that agents look up", or save it; where a program takes less, that account says so
 only_the_owner_writes_them()                          // and each change has its history, its undo, and the trash
 ```
@@ -733,8 +734,9 @@ nobody_can_waits_once_and_says_until_when()           // one line in "Waiting on
 always_waits_five_days_and_usually_doesnt()           // with two buttons: "Take somebody else this once", "Leave it waiting"
 a_yes_from_before_still_holds()                       // `Named` reads as stage 6 wrote it
 the_named_ones_need_no_tick()                         // as in 6b: the yes itself names them
+what_is_unticked_after_the_yes_ends_there()           // the account, the job or private projects: `covered` looks at `less_at`, no new run begins there, and the piece says why; a new yes or the tick, and it goes on
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 11 passed, and stage 6's 12 in `yes.rs`. **Step 3: Commit.** `git commit -m "core, server: a yes for whoever suits, out of the accounts it names"`
+- [ ] **Step 2: Run, implement, run.** Expected: 12 passed, and stage 6's 12 in `yes.rs`. **Step 3: Commit.** `git commit -m "core, server: a yes for whoever suits, out of the accounts it names"`
 
 ### Task 39: The plan first, then a key, over all accounts
 
