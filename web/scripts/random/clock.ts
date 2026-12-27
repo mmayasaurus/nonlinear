@@ -54,4 +54,11 @@ export async function advance(ms: number) {
   await settle()
 }
 
+/** The Mac's clock is set to another time. Whatever waits goes on waiting for as long as it had
+    left: a timer doesn't go by the time of day. */
+export function jump(ms: number) {
+  now += ms
+  for (const timer of timers.values()) timer.at += ms
+}
+
 export const clock = { now: () => now, timers: () => timers.size }

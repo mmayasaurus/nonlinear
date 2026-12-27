@@ -53,6 +53,17 @@ pub enum CoreError {
     Invalid(String),
     #[error("{0}")]
     Forbidden(String),
+    /// Another window has written something else into a draft, so nothing was saved.
+    #[error(
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    )]
+    OtherDraft {
+        /// The name that it is kept under.
+        key: String,
+        /// The draft that is there, or `null` if none is.
+        now: Value,
+    },
     /// Somebody changed it since the asker looked, so nothing was saved.
     #[error("{}", changed_words(what, *field, now))]
     Changed {

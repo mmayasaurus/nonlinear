@@ -31,9 +31,20 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
-    /// Keeps what the owner chose, or with `null` nothing any more. What is kept under a name
-    /// that begins with `draft.` is a draft, and `Drafts` has it. `Basics` has all the others.
+    /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
+    /// draft: that is kept with `SetDraft`.
     SetPref { key: String, value: Value },
+    /// Keeps a draft: a text that the owner has begun, under a name that begins with `draft.`.
+    /// With `null` it is put away. `there` is the text of the draft that the window believes
+    /// is kept under that name by now, or `null` for none, as an edit says `from`. If
+    /// something else is there, another window has written it, and nothing is saved: the
+    /// answer is a 409 with `{ "draft": key, "now": the draft that is there, or null }` in
+    /// `detail`. `Drafts` has all of them.
+    SetDraft {
+        key: String,
+        there: Option<String>,
+        value: Value,
+    },
     /// Answers a list of `DraftView`, the one that was saved last at the top.
     Drafts,
     /// The same of the drafts with these names, as `Changes` gives them. One that isn't in

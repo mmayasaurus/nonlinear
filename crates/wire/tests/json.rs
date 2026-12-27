@@ -25,6 +25,10 @@ fn a_call_reads_as_it_is_written() {
         json!({ "owner": "back_up_now" }),
         json!({ "window": "drafts" }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
+        json!({ "window": { "set_draft": {
+            "key": "draft.TST-1.comment", "there": "Half", "value": { "from": "", "text": "Half a" },
+        } } }),
+        json!({ "window": { "set_draft": { "key": "draft.TST-1.comment", "there": null, "value": null } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [

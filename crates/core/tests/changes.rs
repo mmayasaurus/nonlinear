@@ -411,7 +411,7 @@ fn changes_name_each_part_once() {
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
-    let draft = |value| b.store.set_pref(&owner_ctx(), "draft.TST-1.comment", value);
+    let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
     let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
     assert_eq!(written, part(&[Part::Drafts]));
     let away = parts(&|| draft(json!(null)).unwrap());
@@ -1045,7 +1045,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         says(
             &|| {
                 let key = "draft.TST-1.comment";
-                b.store.set_pref(&owner(), key, value.clone()).unwrap();
+                common::keep(b, key, value.clone()).unwrap();
             },
             &[("owner", "draft.set", "", "draft.TST-1.comment")],
         );
@@ -1640,7 +1640,7 @@ proptest! {
 #[test]
 fn the_drafts_that_changed_are_named() {
     let b = Bench::quick();
-    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    let set = |key: &str, value| common::keep(&b, key, value).unwrap();
     let text = |text: &str| json!({ "from": "", "text": text });
     set("draft.TST-1.comment", text("One"));
     let at = newest_event(&b);

@@ -618,7 +618,7 @@ fn draft(from: &str, text: &str) -> serde_json::Value {
 }
 
 fn set_draft(b: &Bench, key: &str, value: serde_json::Value) {
-    b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    common::keep(b, key, value).unwrap();
 }
 
 /// Each draft by its name, in the order of the names.

@@ -34,6 +34,17 @@ pub fn seed(b: &Bench, kind: &str, sql: &str) {
         .unwrap();
 }
 
+/// Keeps a choice, or a draft over whatever is there by then: for tests that aren't about
+/// two windows with the same draft.
+pub fn keep(b: &Bench, key: &str, value: serde_json::Value) -> Result<(), CoreError> {
+    if !key.starts_with("draft.") {
+        return b.store.set_pref(&owner_ctx(), key, value);
+    }
+    let there = b.store.drafts_named(&[key.to_owned()])?;
+    let text = there.first().and_then(|draft| draft.value["text"].as_str());
+    b.store.set_draft(&owner_ctx(), key, text, value)
+}
+
 pub fn new_issue(title: &str) -> NewIssue {
     NewIssue {
         team: Some("TST".into()),

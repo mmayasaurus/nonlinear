@@ -19,7 +19,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
+import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same } from './shown.ts'
 import { words } from './words.ts'
@@ -194,6 +194,12 @@ export class Store {
       last sent, or a question about it answered. Only those are sent when the field is left: a
       draft of yesterday isn't saved because somebody clicked through its field. */
   readonly #typedHere = new Set<string>()
+  /** The text that this window believes the server keeps as a draft, for each draft that it
+      is writing itself: what its own text was written over, moved on with each of its own
+      saves. A draft says that when it is saved, so that it never goes over what another window
+      wrote meanwhile. Without an entry it is what the server said last. Not the newest text
+      that the window has heard of: it may show its own on top of that. */
+  readonly #over = new Map<string, string | null>()
   /** Who hears of a text that was put away, and those that nobody has heard of yet. */
   readonly #hearers = new Set<(one: PutAway) => void>()
   #unheard: PutAway[] = []
@@ -247,6 +253,11 @@ export class Store {
         isAnswered: this.#isAnswered,
         saved: this.#fieldSaved,
         putAway: this.putAway,
+        believed: this.#believed,
+        draftKept: (key, value) => {
+          this.#over.set(key, textOf(value))
+        },
+        isOtherDraft: this.#isOtherDraft,
         draw: () => {
           this.#draw()
         },
@@ -686,6 +697,10 @@ export class Store {
       return false
     }
     this.#line.loaded(number)
+    // Where this window writes nothing of its own any more, what the server says counts again.
+    for (const key of [...this.#over.keys()]) {
+      if (!this.#typing.has(key) && this.#line.newestOf(key) === undefined) this.#over.delete(key)
+    }
     this.#draw()
     return true
   }
@@ -1021,9 +1036,46 @@ export class Store {
   // ---- Choices and drafts ----
 
   readonly setPref = (key: string, value: JsonValue) => {
-    this.#line.add({ window: { set_pref: { key, value } } }).answer.catch(() => {
+    this.#line.add(keeps(key, value, this.#believed(key))).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
+  }
+
+  readonly #saidDraft = (key: string): JsonValue | undefined => this.#draftsSaid.find((one) => one.key === key)?.value
+
+  readonly #believed = (key: string): string | null => {
+    const over = this.#over.get(key)
+    return over === undefined ? textOf(this.#saidDraft(key)) : over
+  }
+
+  /** Another window wrote something else into a draft before this one's text got there, so
+      this one wasn't saved. Nothing is written over and nobody is asked: theirs stays, and
+      what this window has by now comes below it, as one draft. If this window wanted to put
+      the draft away, it stays as the other window left it. */
+  readonly #isOtherDraft = (key: string, mine: JsonValue, now: JsonValue) => {
+    // What the server says is there is newer than anything that was loaded.
+    const at = this.#draftsSaid.find((one) => one.key === key)?.at ?? Date.now()
+    const others = this.#draftsSaid.filter((one) => one.key !== key)
+    this.#draftsSaid = now === null ? others : [{ key, value: now, at }, ...others]
+    this.#over.set(key, textOf(now))
+    this.#old.named.add(key)
+    this.#reloadSoon()
+    // What this window has by now: the last letter, or a newer text that waits to be sent.
+    const typing = this.#typing.get(key)
+    const [here, theirs] = [asDraft(typing ? typing.value : mine), asDraft(now)]
+    const both = (): Draft | undefined => {
+      if (!here || !theirs || theirs.text.trim() === '') return here
+      if (theirs.text.includes(here.text)) return undefined
+      if (here.text.includes(theirs.text)) return here
+      return { from: theirs.from, text: bothTexts(theirs.text, here.text, key.slice(key.lastIndexOf('.') + 1)) }
+    }
+    const kept = both()
+    clearTimeout(typing?.timer)
+    this.#typing.delete(key)
+    this.#line.passed(key)
+    if (!kept) return
+    this.#setDraft(key, kept)
+    this.#saveDraft(key)
   }
 
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
@@ -1085,6 +1137,8 @@ export class Store {
     const save = () => {
       this.#saveDraft(key)
     }
+    // What this text is written over, as far as this window knows.
+    if (!this.#over.has(key)) this.#over.set(key, textOf(this.#saidDraft(key)))
     // Not the object itself: the next letter would change what a screen holds.
     this.#typing.set(key, { value: value && { from: value.from, text: value.text }, timer: setTimeout(save, this.#patience.typing) })
     this.#draw()

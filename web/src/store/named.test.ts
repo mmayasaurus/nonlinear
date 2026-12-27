@@ -34,11 +34,11 @@ test('what a change is about, in words', () => {
   expect(name({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: null } } })).toBe('The status of TST-3')
   expect(name({ comment: { id: 'TST-1', body: 'x' } })).toBe('A comment on TST-1')
   expect(name({ owner: { move_to_team: { ids: ['TST-1'], team: 'ABC' } } })).toBe('The move to ABC')
-  expect(name({ window: { set_pref: { key: 'draft.TST-1.comment', value: { from: '', text: 'x' } } } })).toBe(
+  expect(name({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: '', text: 'x' } } } })).toBe(
     'What you began to write for TST-1',
   )
   // A draft that is put away has no words to show, so its name says what it is.
-  expect(name({ window: { set_pref: { key: 'draft.TST-1.comment', value: null } } })).toBe(
+  expect(name({ window: { set_draft: { key: 'draft.TST-1.comment', there: 'x', value: null } } })).toBe(
     'Putting away what you began to write for TST-1',
   )
   expect(name({ edit: [{ what: { issue: 'TST-14' }, changes: [{ field: 'not_stuck', from: false, to: true }] }] })).toBe(
@@ -74,7 +74,7 @@ test('whatever somebody wrote is found in a call, and nothing else is', () => {
   expect(texts({ relate: { from: 'TST-1', kind: 'blocks', to: 'TST-2' } })).toEqual([])
   expect(texts({ owner: { place: { id: 'TST-3', from: 1, status: 2, after: 'TST-4' } } })).toEqual([])
   expect(texts({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toEqual([])
-  expect(texts({ window: { set_pref: { key: 'draft.TST-1.comment', value: { from: 'a', text: 'b' } } } })).toEqual([
+  expect(texts({ window: { set_draft: { key: 'draft.TST-1.comment', there: null, value: { from: 'a', text: 'b' } } } })).toEqual([
     ['text', 'b'],
   ])
   expect(

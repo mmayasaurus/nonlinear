@@ -17,9 +17,50 @@ const DRAFT: &str = "draft.";
 const DRAFTS: &str = "key >= 'draft.' AND key < 'draft/'";
 
 impl Store {
-    /// Keeps what the owner chose, or a draft of theirs. `null` is nothing, so it takes away
-    /// what was there. Owner only.
+    /// Keeps what the owner chose. `null` is nothing, so it takes away what was there. Owner
+    /// only. Not a draft: see `set_draft`.
     pub fn set_pref(&self, ctx: &Ctx, key: &str, value: Value) -> Result<(), CoreError> {
+        if key.starts_with(DRAFT) {
+            return Err(CoreError::Invalid(
+                "A draft is kept with `set_draft`, which says what its window believes is \
+                 there."
+                    .into(),
+            ));
+        }
+        self.keep(ctx, key, None, value)
+    }
+
+    /// Keeps a draft of the owner's, or with `null` puts it away. `there` is the text of the
+    /// draft that whoever asks believes is kept under that name, or nothing if none. Two
+    /// windows can show the same draft: if another text is there by now, nothing is saved,
+    /// and `CoreError::OtherDraft` says what is there. So no window writes over what another
+    /// one wrote without knowing of it. A value that is there already is no change, whatever
+    /// anybody believes. Owner only.
+    pub fn set_draft(
+        &self,
+        ctx: &Ctx,
+        key: &str,
+        there: Option<&str>,
+        value: Value,
+    ) -> Result<(), CoreError> {
+        if !key.starts_with(DRAFT) {
+            return Err(CoreError::Invalid(
+                "The name of a draft begins with `draft.`. Anything else is kept with \
+                 `set_pref`."
+                    .into(),
+            ));
+        }
+        self.keep(ctx, key, Some(there), value)
+    }
+
+    /// `believed`: only of a draft, what is said to be there.
+    fn keep(
+        &self,
+        ctx: &Ctx,
+        key: &str,
+        believed: Option<Option<&str>>,
+        value: Value,
+    ) -> Result<(), CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
@@ -28,16 +69,38 @@ impl Store {
         }
         let text = value.to_string();
         let fits = fits(key, &value, &text);
-        self.write(ctx, "set_pref", &(key, &value), |tx| {
+        let op = if believed.is_some() {
+            "set_draft"
+        } else {
+            "set_pref"
+        };
+        // A choice is remembered as it was before drafts said what is there.
+        let asked = match believed {
+            Some(there) => json!([key, there, value]),
+            None => json!([key, value]),
+        };
+        self.write(ctx, op, &asked, |tx| {
             fits?;
-            let is_there = tx
-                .conn
-                .prepare("SELECT 1 FROM prefs WHERE key = ?1")?
-                .exists([key])?;
+            let sql = "SELECT value FROM prefs WHERE key = ?1";
+            let stored: Option<String> = tx.conn.query_row(sql, [key], |r| r.get(0)).optional()?;
+            let is_there = stored.is_some();
             // What is there and can't be read is another value than any.
-            let there = pref(tx.conn, key)?;
+            let there = stored
+                .as_deref()
+                .and_then(|stored| serde_json::from_str::<Value>(stored).ok());
             if is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
+            }
+            if let Some(believed) = believed {
+                // As a window is shown it.
+                let now = stored.map(stored_draft);
+                let text_now = now.as_ref().and_then(as_draft).map(|(_, text)| text);
+                if text_now != believed {
+                    return Err(CoreError::OtherDraft {
+                        key: key.to_owned(),
+                        now: now.unwrap_or(Value::Null),
+                    });
+                }
             }
             if !is_there && key.starts_with(DRAFT) {
                 let count = format!("SELECT count(*) FROM prefs WHERE {DRAFTS}");

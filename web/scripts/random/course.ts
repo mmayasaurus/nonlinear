@@ -5,7 +5,7 @@
 // A course is made of a tape of numbers, so the same seed gives the same course, and a course
 // can be made smaller by leaving steps out.
 
-import { advance, clock, settle } from './clock.ts'
+import { advance, clock, jump, settle } from './clock.ts'
 import { kindOf } from '../../src/store/calls.ts'
 import { Store, type Unsaved } from '../../src/store/store.ts'
 import { words } from '../../src/store/words.ts'
@@ -114,7 +114,7 @@ interface Win {
 }
 
 export interface Broken {
-  rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw'
+  rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw' | 'gone from a draft'
   what: string
 }
 
@@ -128,6 +128,8 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   const sentAsComment = new Set<string>()
   let tokens = 0
   let step = 0
+  /** The last step at which the server came back with older data. */
+  let olderAt = 0
   const say = (text: string) => {
     if (how.trace) console.log(`${String(step).padStart(4)} ${String(clock.now() % 10_000_000).padStart(8)} ${text}`)
   }
@@ -168,10 +170,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   }
   const hasDraft = (win: Win, token: string) => win.store.allDrafts().some(({ text }) => text.includes(token))
 
-  const type = (win: Win, kind: Typed['how'], place: string): string => {
+  /** `replaces`: it takes the place of what the same window typed there before. Not if somebody
+      writes on in what is there. */
+  const type = (win: Win, kind: Typed['how'], place: string, replaces = true): string => {
     const token = `tok${String(++tokens)}x`
     for (const old of typed.values()) {
-      if (place !== '' && old.win === win.name && old.place === place && old.letGo === undefined) old.letGo = `replaced by ${token}`
+      if (replaces && place !== '' && old.win === win.name && old.place === place && old.letGo === undefined) old.letGo = `replaced by ${token}`
     }
     typed.set(token, { token, win: win.name, how: kind, place, step, losses: win.lost.length })
     return token
@@ -326,8 +330,19 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     } else if (a < 0.44) {
       if (!win || id === undefined) return
       const name = d < 0.7 ? 'comment' : 'description'
-      const text = type(win, 'draft', `draft.${id}.${name}`)
-      say(`${win.name} writes the draft ${id}.${name}: ${text}`)
+      // Half of the time somebody writes on in what the field shows, whichever window wrote
+      // that. Else they begin anew, and see what they take out of the field.
+      const shown = win.store.drafts(id).drafts[name]?.text ?? ''
+      const writesOn = e < 0.5 && shown !== ''
+      for (const old of tokensIn(shown).map((token) => typed.get(token))) {
+        if (!old) continue
+        // Whoever writes on sees what the window shows now, and sends the older words into that.
+        if (writesOn) old.anew = true
+        else if (old.letGo === undefined) old.letGo = `taken out of its field by ${win.name}`
+      }
+      const token = type(win, 'draft', `draft.${id}.${name}`, !writesOn)
+      const text = writesOn ? `${shown} ${token}` : token
+      say(`${win.name} ${writesOn ? 'writes on in' : 'writes'} the draft ${id}.${name}: ${text}`)
       win.store.write(id, name, text)
     } else if (a < 0.48) {
       if (!win) return
@@ -426,6 +441,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       // Nobody puts a backup back within a millisecond.
       await advance(1_500)
       world.start({ ...(backup !== undefined && { backup }), newKey })
+      if (backup !== undefined) olderAt = step
       for (const one of wins) {
         const waits = (about: string, name: string) => {
           const state = one.store.drafts(about).states[name]
@@ -454,6 +470,11 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         win.store.close()
         win.isOpen = false
       }
+    } else if (c > 0.85) {
+      // The Mac's clock is set to another time: by the owner, or by the net after a long sleep.
+      const by = (b < 0.5 ? -1 : 1) * (e < 0.5 ? 3_600_000 : 90_000)
+      say(`the clock is set ${by < 0 ? 'back' : 'on'} by ${String(Math.abs(by) / 1_000)} s`)
+      jump(by)
     } else {
       const ms = d < 0.5 ? 1 + Math.floor(e * 60) : d < 0.9 ? 300 + Math.floor(e * 3_000) : 50_000 + Math.floor(e * 80_000)
       say(`${String(ms)} ms pass`)
@@ -571,6 +592,19 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         else if (said === 'saving' && win.closedHere && fates.length === 0) breaks('lost at closing', `${about}: it was "saving" when the window closed, and nothing was sent for it`)
         else if (said === 'saving' && win.closedHere && refused) breaks('refused at closing', `${about}: it was "saving" when the window closed, was sent, and was refused with nobody there to hear: ${refused.says ?? ''}`)
       }
+    }
+
+    // What somebody wrote into a draft is still in a draft, or was sent as a comment, or a window
+    // says that it isn't saved. That the server had it once is not enough: another window may
+    // have saved its own text over it since, and nobody took this one out of a field.
+    const kept = JSON.stringify([[...world.data.drafts.values()], world.data.comments])
+    for (const one of typed.values()) {
+      // What older data doesn't have went with the backup, and whoever went back knows that.
+      if (one.how !== 'draft' || one.letGo !== undefined || one.step <= olderAt || kept.includes(one.token)) continue
+      if (wins.some((win) => win.isOpen && shows(win, one.token))) continue
+      // Of a window that is gone and never got it to the server, the rules about closing judge.
+      if (!heldBy(world, one.token) && wins.find(({ name }) => name === one.win)?.isOpen !== true) continue
+      breaks('gone from a draft', `${one.token} (${one.win}, step ${String(one.step)}, ${one.place}): in no draft, in no comment, and no window says so`)
     }
 
     for (const win of wins.filter(({ isOpen }) => isOpen)) {

@@ -53,6 +53,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::DraftsNamed {
             keys: vec!["draft.TST-1.comment".into()],
         },
+        WindowOp::SetDraft {
+            key: format!("draft.{word}"),
+            there: None,
+            value: json!({ "from": word, "text": word }),
+        },
     ]
 }
 
@@ -81,5 +86,6 @@ pub fn window_place(op: &WindowOp) -> usize {
         } => 14,
         WindowOp::Drafts => 15,
         WindowOp::DraftsNamed { .. } => 16,
+        WindowOp::SetDraft { .. } => 17,
     }
 }

@@ -297,7 +297,7 @@ for (const saves of ['Enter', 'leaving'] as const) {
 
 test('a draft of another day isn’t saved because somebody clicks through its field, and Enter saves it', async ({ nonlinear, openWindow }) => {
   const before = await savedTitle(nonlinear)
-  await nonlinear.call({ window: { set_pref: { key: 'draft.TST-1.title', value: { from: before, text: 'Begun yesterday' } } } })
+  await nonlinear.call({ window: { set_draft: { key: 'draft.TST-1.title', there: null, value: { from: before, text: 'Begun yesterday' } } } })
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
   const field = titleField(page)

@@ -711,6 +711,54 @@ fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
     );
 }
 
+/// Two windows with the same draft: the one that doesn't know of the other's text is told
+/// what is there, and nothing is written over.
+#[test]
+fn a_window_that_saves_a_draft_over_another_windows_text_is_told_what_is_there() {
+    let s = open();
+    let key = "draft.TST-1.comment";
+    let set = |there: Value, text: &str| {
+        let value = json!({ "from": "", "text": text });
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": value } }))
+    };
+    assert_eq!(set(json!(null), "Begun in one window").status, 200);
+    let refused = set(json!(null), "Begun in another");
+    assert_eq!(refused.status, 409, "{}", refused.json());
+    assert_eq!(
+        refused.json()["message"],
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    );
+    assert_eq!(
+        refused.json()["detail"],
+        json!({ "draft": key, "now": { "from": "", "text": "Begun in one window" } })
+    );
+    // It is told with the life of the server, as every answer to the window.
+    assert!(refused.json()["life"].is_string(), "{}", refused.json());
+    assert_eq!(
+        set(json!("Begun in one window"), "Both of them").status,
+        200
+    );
+    assert_eq!(
+        s.asks(&json!("drafts")).ok()[0]["value"]["text"],
+        "Both of them"
+    );
+    // Putting it away says which text is meant, and a no means that it stays.
+    let away = |there: &str| {
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": null } }))
+    };
+    assert_eq!(
+        away("Begun in one window").json()["detail"]["now"]["text"],
+        "Both of them"
+    );
+    assert_eq!(away("Both of them").status, 200);
+    let late = set(json!("Both of them"), "Written on");
+    assert_eq!(late.json()["detail"], json!({ "draft": key, "now": null }));
+    // A draft isn't kept as a choice, where nobody would say what is there.
+    let unasked = json!({ "set_pref": { "key": key, "value": { "from": "", "text": "x" } } });
+    assert_eq!(s.asks(&unasked).status, 400);
+}
+
 #[test]
 fn a_number_from_before_a_backup_came_back_is_known_by_its_life() {
     let s = open();

@@ -2,7 +2,8 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { Lost, Refused } from './carrier.ts'
+import type { Reply } from '../wire/Reply.ts'
+import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Listed, row, type Held } from './listed.ts'
 import { asKept } from './ops.ts'
 import { same } from './shown.ts'
@@ -22,9 +23,10 @@ const stores: Store[] = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
-async function open(server: Listed, patience: Partial<Patience> = {}) {
+async function open(server: Carrier, patience: Partial<Patience> = {}) {
   const store = new Store(server, { first: 2, longest: 5, typing: 5, ...patience })
   stores.push(store)
   store.start()
@@ -33,6 +35,46 @@ async function open(server: Listed, patience: Partial<Patience> = {}) {
 }
 
 const one = () => new Listed([row('TST-1'), row('TST-2')])
+
+/** One window's own way to the server. It can be cut for this window alone, and its stream can
+    be held up, as when the news of a change is still on its way to it. */
+function wayOf(server: Listed) {
+  let isGone = false
+  let isDeaf = false
+  const waiting: (() => void)[] = []
+  const streams = new Set<AbortController>()
+  const carrier: Carrier = {
+    call: (call, ends) => (isGone ? Promise.reject(new Lost('gone')) : server.call(call, ends)),
+    changes: (at, heard, ends) => {
+      if (isGone) return Promise.reject(new Lost('gone'))
+      const mine = new AbortController()
+      ends.addEventListener('abort', () => { mine.abort() })
+      streams.add(mine)
+      const hears = (said: Reply | null) => {
+        if (isDeaf) waiting.push(() => { heard(said) })
+        else heard(said)
+      }
+      return server.changes(at, hears, mine.signal)
+    },
+    file: server.file,
+  }
+  return {
+    carrier,
+    away: () => {
+      isGone = true
+      for (const stream of streams) stream.abort()
+      streams.clear()
+    },
+    back: () => { isGone = false },
+    deaf: () => { isDeaf = true },
+    hears: () => {
+      isDeaf = false
+      for (const tell of waiting.splice(0)) tell()
+    },
+  }
+}
+
+const draftOn = (server: Listed, key: string) => (server.drafts.get(key)?.value as { text?: string } | undefined)?.text
 
 const edit = (id: string, field: Field, from: JsonValue, to: JsonValue): Edit[] => [
   { what: { issue: id }, changes: [{ field, from, to }] },
@@ -385,7 +427,7 @@ test('a choice shows at once, and the last one counts', async () => {
 test('a draft that is refused stays in its field', async () => {
   const server = one()
   const store = await open(server)
-  server.byHand.add('set_pref')
+  server.byHand.add('set_draft')
   store.write('TST-1', 'description', 'Much too long')
   await until('it to be sent', () => server.held.length === 1)
   held(server).refuse(400, 'Make it shorter.')
@@ -1215,7 +1257,7 @@ test('what somebody wrote and then let the other one win: a text is put away wit
 
 test('when the window goes, all that has no answer is sent once more, and nothing waits', async () => {
   const server = one()
-  server.byHand.add('set_pref').add('edit')
+  server.byHand.add('set_draft').add('edit')
   const store = await open(server)
   store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
   store.write('TST-1', 'comment', 'Half a')
@@ -1246,7 +1288,7 @@ test('when the window goes, it is no reason to wait that the connection has just
     store.close()
     return server.names().slice(before)
   }
-  expect(await saved(one(), { later: 0 })).toEqual(['set_pref'])
+  expect(await saved(one(), { later: 0 })).toEqual(['set_draft'])
   // After a longer time it may be another server, with other data.
   expect(await saved(one(), { later: 60_000 })).toEqual([])
 })
@@ -1320,7 +1362,7 @@ test('what was typed after the text that was asked about stays, and the text tha
 test('a newer text of a draft takes out an older one that is held back, so nobody can save the older one over it', async () => {
   const server = one()
   const store = await open(server)
-  server.byHand.add('set_pref')
+  server.byHand.add('set_draft')
   store.write('TST-1', 'comment', 'The older text')
   await until('it to be on its way', () => server.held.length === 1)
   // Nobody knows whether the server got it.
@@ -1803,6 +1845,223 @@ test('what was typed for an issue is still sent when the field is left after the
   expect(store.saveField({ issue: 'TST-1' }, 'title', 'typed')).toBeDefined()
 })
 
+test('two windows begin the same draft while Nonlinear is away: both texts are in it afterwards', async () => {
+  const server = one()
+  const [wayA, wayB] = [wayOf(server), wayOf(server)]
+  const [a, b] = [await open(wayA.carrier), await open(wayB.carrier)]
+  wayA.away()
+  wayB.away()
+  await until('both to be away', () => a.standing().is === 'away' && b.standing().is === 'away')
+  a.write('TST-1', 'comment', 'Begun in the first window')
+  b.write('TST-1', 'comment', 'Begun in the second window')
+  a.saveDrafts()
+  b.saveDrafts()
+  // The first one's text gets there first.
+  wayA.back()
+  a.tryNow()
+  await until('the first draft', () => draftOn(server, 'draft.TST-1.comment') === 'Begun in the first window')
+  wayB.back()
+  b.tryNow()
+  const both = 'Begun in the first window\n\nBegun in the second window'
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === both)
+  await until('both windows to show it', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === both && !store.hasUnsaved()))
+  // Nobody was asked anything, and nothing is left to decide: either window may close.
+  expect([a.unsaved(), b.unsaved()]).toEqual([[], []])
+  expect([a.leave(), b.leave()]).toEqual(['done', 'done'])
+  // And it goes on as one draft: whoever writes on next is not refused again.
+  const before = server.names().length
+  b.write('TST-1', 'comment', `${both}, and more`)
+  await until('the longer text', () => draftOn(server, 'draft.TST-1.comment') === `${both}, and more`)
+  expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
+})
+
+test('a draft that one window puts away after its send stays if another window has written on in it', async () => {
+  const server = one()
+  const [wayA, wayB] = [wayOf(server), wayOf(server)]
+  const [a, b] = [await open(wayA.carrier), await open(wayB.carrier)]
+  a.write('TST-1', 'comment', 'The first comment')
+  await until('both to have the draft', () => b.drafts('TST-1').drafts['comment']?.text === 'The first comment' && a.drafts('TST-1').states['comment']?.state === 'saved')
+  // The first window sends it. The news of what happens next is still on its way to it.
+  wayA.deaf()
+  const longer = 'The first comment, and the next one that I began here'
+  b.write('TST-1', 'comment', longer)
+  await until('the server to have it', () => draftOn(server, 'draft.TST-1.comment') === longer)
+  await a.call({ comment: { id: 'TST-1', body: 'The first comment' } })
+  a.putAway('TST-1', 'comment', 'The first comment')
+  await until('the first window to be told what is there', () => a.drafts('TST-1').drafts['comment']?.text === longer && !a.hasUnsaved())
+  wayA.hears()
+  await until('nothing on its way', () => !a.hasUnsaved() && !b.hasUnsaved())
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe(longer)
+  expect(b.drafts('TST-1').drafts['comment']?.text).toBe(longer)
+  expect(a.unsaved()).toEqual([])
+  // Once it knows of that text, the same window can put it away.
+  a.putAway('TST-1', 'comment', longer)
+  await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
+})
+
+test('a window that shows its own typing on top of another window’s newer text doesn’t save over that text', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  a.write('TST-1', 'comment', 'One')
+  a.saveDrafts()
+  await until('both to have the draft', () => b.drafts('TST-1').drafts['comment']?.text === 'One' && a.drafts('TST-1').states['comment']?.state === 'saved')
+  // The owner types on in the first window, and before its pause ends, in the second one too.
+  a.write('TST-1', 'comment', 'One, and what I add here')
+  b.write('TST-1', 'comment', 'One, and what I add over there')
+  await until('the second window’s text', () => draftOn(server, 'draft.TST-1.comment') === 'One, and what I add over there')
+  // The first window has heard of it, and still shows what is typed in it.
+  await until('the news of it', () => server.names().filter((name) => name === 'drafts_named').length >= 3)
+  expect(a.drafts('TST-1').drafts['comment']?.text).toBe('One, and what I add here')
+  a.saveDrafts()
+  const both = 'One, and what I add over there\n\nOne, and what I add here'
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === both)
+  await until('both windows to show it', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === both))
+})
+
+test('what somebody types on while their draft is refused comes into the draft with the other window’s text', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  server.byHand.add('set_draft')
+  a.write('TST-1', 'comment', 'Mine')
+  a.saveDrafts()
+  await until('it to be on its way', () => server.held.length === 1)
+  const [mine] = server.held
+  // Another window's text gets there first, and the owner types on in this one meanwhile.
+  b.write('TST-1', 'comment', 'Theirs')
+  await until('the other one to be on its way', () => server.held.length === 2)
+  server.held[1]?.answer()
+  a.write('TST-1', 'comment', 'Mine, and more')
+  server.byHand.clear()
+  mine?.answer()
+  await until('both in one draft', () => draftOn(server, 'draft.TST-1.comment') === 'Theirs\n\nMine, and more')
+  expect(a.drafts('TST-1').drafts['comment']?.text).toBe('Theirs\n\nMine, and more')
+  // The older text of this window was never asked about and never listed: the newer one has it.
+  await until('nothing on its way', () => !a.hasUnsaved())
+  expect(a.unsaved()).toEqual([])
+  expect(a.leave()).toBe('done')
+})
+
+test('what the other window wrote is not there twice, and a draft that says the same is left alone', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server, { typing: 60_000 })]
+  const meet = async (first: string, second: string) => {
+    a.write('TST-1', 'comment', first)
+    b.write('TST-1', 'comment', second)
+    a.saveDrafts()
+    await until('the first one', () => draftOn(server, 'draft.TST-1.comment') === first)
+    b.saveDrafts()
+    await until('nothing on its way', () => !a.hasUnsaved() && !b.hasUnsaved())
+    const kept = draftOn(server, 'draft.TST-1.comment')
+    await until('both windows to show what is kept', () => [a, b].every((store) => store.drafts('TST-1').drafts['comment']?.text === kept))
+    // Both begin anew.
+    a.putAway('TST-1', 'comment', kept ?? '')
+    await until('no draft', () => !server.drafts.has('draft.TST-1.comment') && [a, b].every((store) => store.drafts('TST-1').drafts['comment'] === undefined && !store.hasUnsaved()))
+    return kept
+  }
+  // Theirs has mine in it: nothing is added. Mine has theirs in it: mine is kept.
+  expect(await meet('A sentence, and more', 'A sentence')).toBe('A sentence, and more')
+  expect(await meet('A sentence', 'A sentence, and more')).toBe('A sentence, and more')
+  expect(await meet('The same', 'The same')).toBe('The same')
+  // A title stays one line.
+  a.write('TST-1', 'title', 'One', 'As it was')
+  b.write('TST-1', 'title', 'Two', 'As it was')
+  a.saveDrafts()
+  await until('the first one', () => draftOn(server, 'draft.TST-1.title') === 'One')
+  b.saveDrafts()
+  await until('both in the title', () => draftOn(server, 'draft.TST-1.title') === 'One Two')
+  expect(server.drafts.get('draft.TST-1.title')?.value).toEqual({ from: 'As it was', text: 'One Two' })
+})
+
+test('a draft that goes again after a lost answer is the same request, and says the same as before', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a')
+  await until('it to be on its way', () => server.held.length === 1)
+  // The server keeps it, and its answer gets lost.
+  held(server).lose({ done: true })
+  server.byHand.clear()
+  await until('it to be saved', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  const sent = server.sent.filter(({ op }) => JSON.stringify(op).includes('Half a'))
+  expect(sent.length).toBeGreaterThan(1)
+  expect(new Set(sent.map((call) => JSON.stringify(call))).size).toBe(1)
+  // And what is written next goes over that text.
+  store.write('TST-1', 'comment', 'Half a sentence')
+  await until('the longer one', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  expect(JSON.stringify(server.sent.at(-1)?.op ?? server.sent)).toBeDefined()
+  expect(server.sent.findLast(({ op }) => JSON.stringify(op).includes('Half a sentence'))?.op).toEqual({
+    window: { set_draft: { key: 'draft.TST-1.comment', there: 'Half a', value: { from: '', text: 'Half a sentence' } } },
+  })
+})
+
+test('a window that is about to close while its draft meets another window’s text may go once both are saved', async () => {
+  const server = one()
+  const [a, b] = [await open(server, { typing: 60_000 }), await open(server)]
+  server.byHand.add('set_draft')
+  a.write('TST-1', 'comment', 'Mine')
+  // Somebody closes the window. It saves its last letters first.
+  expect(a.leave()).toBe('saving')
+  await until('it to be on its way', () => server.held.length === 1)
+  const [mine] = server.held
+  b.write('TST-1', 'comment', 'Theirs')
+  await until('the other one to be on its way', () => server.held.length === 2)
+  server.held[1]?.answer()
+  server.byHand.clear()
+  mine?.answer()
+  await until('an answer for the app', () => a.leave('ask') !== 'saving')
+  // That was no no to anybody: nothing is left to read or to decide.
+  expect(a.leave('ask')).toBe('done')
+  expect(draftOn(server, 'draft.TST-1.comment')).toBe('Theirs\n\nMine')
+})
+
+test('whoever types on while their draft is saved writes over that text, also once the window has loaded it', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'Half a')
+  // The window asks for the draft anew after it is saved. That answer takes its time.
+  server.byHand.add('drafts_named')
+  store.saveDrafts()
+  await until('the server to have it, and the window to ask', () => server.held.length === 1)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  server.byHand.clear()
+  held(server).answer()
+  await until('the first text to be loaded', () => store.unsaved().length === 0 && server.names().filter((name) => name === 'drafts_named').length >= 1 && server.held.length === 0)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  store.saveDrafts()
+  await until('the longer one', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  // It said at once what was there, and wasn't refused for a text of its own.
+  const sent = server.sent.filter(({ op }) => JSON.stringify(op).includes('Half a sentence')).map(({ op }) => op)
+  expect(sent).toEqual([{ window: { set_draft: { key: 'draft.TST-1.comment', there: 'Half a', value: { from: '', text: 'Half a sentence' } } } }])
+})
+
+test('a draft that went out when its page was about to go says the same if the window stays after all', async () => {
+  // A page to stand in, as far as the store listens to one: these tests have none.
+  const page = new EventTarget()
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { documentElement: new EventTarget(), visibilityState: 'visible' }))
+  vi.stubGlobal('window', page)
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Half a')
+  store.saveDrafts()
+  await until('it to be on its way', () => server.held.length === 1)
+  store.write('TST-1', 'comment', 'Half a sentence')
+  // The page is told that it goes: the last letters go at once, over the text that is on its way.
+  page.dispatchEvent(new Event('pagehide'))
+  await until('the last letters to go too', () => server.held.length === 2)
+  const [first, last] = server.held
+  // It stays after all. The first text is refused, and the last one never got there.
+  server.byHand.clear()
+  last?.lose()
+  first?.refuse(400, 'Not now.')
+  await until('the last letters to be saved', () => draftOn(server, 'draft.TST-1.comment') === 'Half a sentence')
+  // Under one request ID the same thing was said each time. Else the server refuses it.
+  const byId = new Map<string, Set<string>>()
+  for (const { request_id, op } of server.sent) byId.set(request_id, (byId.get(request_id) ?? new Set()).add(JSON.stringify(op)))
+  expect([...byId.values()].filter((said) => said.size > 1)).toEqual([])
+  expect([...byId.values()].some((said) => [...said].some((op) => op.includes('"there":"Half a"')))).toBe(true)
+})
+
 test('what a screen asked for before the window had loaded is asked again, so it misses no change from that time', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   server.answers['view'] = () => ({ id: 'TST-1', title: server.rows.get('TST-1')?.title ?? '' })
@@ -1883,10 +2142,10 @@ test('a draft that is held back for other data stays held when the field is save
   await until('it to be here', () => store.row('TST-1')?.title === 'Another title' && store.unsaved().length === 1)
   // Nothing of the draft went there by itself.
   expect(server.drafts.size).toBe(0)
-  expect(server.names().filter((name) => name === 'set_pref')).toEqual([])
+  expect(server.names().filter((name) => name === 'set_draft')).toEqual([])
   expect(store.drafts('TST-1').states['title']).toEqual({ state: 'only_here', says: words.otherData })
   // And it is as it was written, with what the field showed then.
   expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'Written for the data of before' })
   for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 2))
-  expect(server.names().filter((name) => name === 'set_pref')).toEqual([])
+  expect(server.names().filter((name) => name === 'set_draft')).toEqual([])
 })
