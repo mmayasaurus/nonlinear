@@ -1061,3 +1061,34 @@ fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
     assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
     assert_eq!(who_has(&a, &id)["crew"], "agent-a");
 }
+
+/// The same with something unread: the owner has answered the agent's question since its
+/// run ended. A look by hand prints that, and `non` then says by itself that it was read.
+/// That says as little about who is there as the look that it came with, so the next
+/// program still starts.
+#[test]
+fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
+    first.does(&["claim", &id]);
+    let ask = first.ok(&["ask", &id, "Which?"]);
+    hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let as_it_is = "external_id, run_ended_at IS NULL, last_heard, hooked, wrapped, by_itself";
+    let before = sessions(&a, as_it_is);
+    // The answer is told with the first look, and only with that one.
+    let answered = format!("Answered: {id}.");
+    assert!(a.does(&["view", &id]).contains(&answered));
+    assert!(!a.does(&["mine"]).contains(&answered));
+    assert_eq!(sessions(&a, as_it_is), before);
+    let (script, mark) = called_claude(&a);
+    let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(mark.exists());
+    all_over(&a);
+    assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
+    assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}

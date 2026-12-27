@@ -430,6 +430,9 @@ impl Asked<'_> {
             // said about a run may be about none that is known, and then it is no
             // sign of life for the one that is here.
             (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_)), _) => Ok(None),
+            // That a notice was read says as little about who is there as the look that
+            // it came with: `non` says so by itself after it has printed one.
+            (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
             // That it is there is all that is asked for, so it is noted later.
             (Ok(Op::Heard { .. }), Some(who)) => Ok(store.session_for(who.crew, &who.spot)?),
             (_, Some(who)) => visit(store, needs, who),
