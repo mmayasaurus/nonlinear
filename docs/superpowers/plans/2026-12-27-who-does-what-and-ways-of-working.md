@@ -4,11 +4,11 @@
 
 **Goal:** The owner says who does which kind of work, or lets their main agent pick. They write instructions for all agents or for some. And every piece of work goes through the steps that the owner chose for it, such as three rounds of adversarial review before a pull request.
 
-**Architecture:** Two new parts of [stage 6](2026-12-26-stage-6-the-orchestrator.md). **6c, who does what, and instructions,** is this file. **6d, ways of working and rules,** is [the second file](2026-12-27-ways-of-working-and-rules.md). Both add to stage 6's driver and make no second one. Who can do a piece of work, and who suits it best, is one pure function over facts. What an agent is told is put together by another one. A model may choose from the list that the first one gives and can't add to it. Everything that starts still goes through stage 6's `covered`, inside of the owner's yes.
+**Architecture:** Two new parts of [stage 6](2026-12-26-stage-6-the-orchestrator.md). **6c, who does what, and instructions,** is this file. **6d, ways of working and rules,** is [the second file](2026-12-27-ways-of-working-and-rules.md). Both add to stage 6's driver and make no second one. Everything that starts still goes through stage 6's `covered`, inside of the owner's yes. Why it is done this way, and what others do, is in [the background](../../notes/who-and-ways-background.md).
 
 **Tech Stack:** That of stage 6. **No new library.**
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.5 to 2.9 and 2.13, and what the owner asked for on 2026-12-27. It builds on stage 6 (driver, yes, runs, three tries), [12](2026-12-26-stage-12-chats.md) (12a's list of models, 12b's pane and runner), 1b (accounts, how full a plan is) and the plan for API keys (`2026-12-27-api-keys-and-cloud-agents.md`, on its way into main). The look: the drawings under "Stages 6c and 6d" in `docs/mockups/README.md`, approved on 2026-12-27. Where a drawing and this plan differ in how something looks, the drawing counts.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.5 to 2.9 and 2.13, and what the owner asked for on 2026-12-27. It builds on stage 6 (driver, yes, runs, three tries), [12](2026-12-26-stage-12-chats.md) (12a's list of models, 12b's pane and runner), 1b (accounts, how full a plan is) and the plan for API keys (`2026-12-27-api-keys-and-cloud-agents.md`, on its way into main). The look: the drawings under "Stages 6c and 6d" in `docs/mockups/README.md`, approved on 2026-12-27 and on their way into main. Where a drawing and this plan differ in how something looks, the drawing counts.
 
 ## In plain words, for the owner
 
@@ -26,7 +26,7 @@ This part is about both files.
 
 **One box for everything: "What should be different?"** If you don't know where something belongs, write it there. "Three reviews before every pull request" becomes a step. "Explain things as if I were new to this" becomes an instruction for everybody. A card shows what would be set and where. Nothing happens before you press "Do it".
 
-**Easy things first.** Each of these pages shows only the few things that most people want to set. The rest waits behind a folded line right under what it belongs to. You never need it. What costs money or gives rights is always in sight.
+**Easy things first.** Each page shows the few things that most people want to set. The rest waits behind a folded line. What costs money or gives rights is always in sight.
 
 ### How a prompt finds its way
 
@@ -72,18 +72,19 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 | Several agents are on one issue | The team: others join the one that has it | "Two agents can do the same work twice, or write over each other." |
 | Something is pushed to GitHub by force | "What protects you", for each project | "It can wipe out what others have saved there." |
 | An API key is used, or there is no limit in dollars | The project, and the key | "Then it costs as much as the agents use, until you stop it." |
-| Something goes against a company's rule | At the account | What that company says stands there |
+| A choice puts an account at risk with its company | At the account | One sentence, when you pick it: "Kimi can suspend an account for this." |
+| An agent signs in for you when an account was signed out | At each account: "Yes, without asking". At first you are asked each time | "With it they can do what you can do there." |
 | Your agents are shown in an order | "Usage and stats" | "They get different work, so the order can mislead you." |
 
 **This stays, and why:**
 
-- **Three things take one press of yours each, always:** a new key or sign-in, a limit of money, and these rights themselves. An agent that had one of them could give itself all the others.
+- **Four things always take one press of yours each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are your own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
 - **A company that you didn't tick hears nothing.** What it has read can't be taken back.
 - **Words give nobody more rights.** Otherwise a stranger's text could do it. Rights are what you set.
 - **Nobody is changed in the middle of a piece of work by itself.** Another program begins a new conversation and has to read everything again. "Go on with somebody else now" is a button.
 - **"Stop" always works.** It is a button, too.
 
-**Agents that you opened yourself,** in the Claude app or in Terminal, are never held back, because then a fault of ours could stop your other work, too. Nonlinear tells them which steps are missing. If one opens its pull request anyway, the card says "Opened before its 3 review rounds" and isn't "Clean".
+**Agents that you opened yourself,** in the Claude app or in Terminal, aren't held back at first. Nonlinear tells them which steps are missing. If one opens its pull request anyway, the card says "Opened before its 3 review rounds" and isn't "Clean". With "Also for agents that I open myself" Nonlinear holds them back too, as far as their programs allow it: "An agent can stand still until you look."
 
 ### What it costs
 
@@ -127,7 +128,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 
 | Reason | When |
 |---|---|
-| Not signed in, or not on a plan | As in stage 6 |
+| Not signed in, or not on a plan | As in stage 6. If you let your agents sign in for you at this account, that is tried first |
 | Not ticked; not ticked for private projects; not ticked for this job | A project is private unless all its repositories are public on GitHub. A chat without a project counts as private |
 | You said "Only what I start and follow" at this account, or not "Also at night" | So it is at first for Google's and Kimi's plans, because of what these companies say. One press at the account changes it. What you start yourself goes there in any case |
 | Work doesn't move between your accounts of this company | You haven't turned that on. See below |
@@ -139,7 +140,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 | Can't see pictures; can't read that much at once | Only if this work needs it |
 | Keys | Not allowed for this project; you said "Public projects only" at this key, and this one is private; a plan still has room |
 
-**Each of these is a fact, money, or your own choice.** What a company says is never one, and neither is what we would advise against. Where a company has a rule, that stands beside the choice, in one form for all companies: "**Kimi's rule:** …", "**Not clear at Google:** …", what can happen to the account, and a link. These sentences and the choices at an account are planned in [More AI programs](2026-12-27-more-ai-programs.md), and this plan only reads them. The two switches about who checks are the team's, and a step of a way can say it anew.
+**Each of these is a fact, money, or your own choice.** What a company says is never one, and neither is what we would advise against. If a choice puts an account at risk with its company, one sentence comes right under it when you pick it, with a link: "Kimi can suspend an account for this." Afterwards it is behind the "i" at that choice. The sentences and the choices at an account are planned in [More AI programs](2026-12-27-more-ai-programs.md), and this plan only reads them. The two switches about who checks are the team's, and a step of a way can say it anew.
 
 **Then: who suits best?** The candidates are compared by one line after the other. **The first line in which two differ decides, and that line is also the reason that you read.** Nothing is added up, so there is no number that would have to be explained.
 
@@ -158,7 +159,7 @@ Between **keys** there are four lines after your choice, and then line 2 of the 
 
 **Your main agent** sees this list where it thinks anyway: when it makes a plan, and when you talk with it. There it may take another one from the list and says why in one sentence. For everything else, and while its account rests, the first of the list is taken, without asking a model.
 
-**Several accounts of one company.** If there are two, picking takes the one you marked. When that one is used up, Nonlinear suggests the other, and one press takes it. You can also let work move between them by itself. That is the choice "Moves by itself" at the accounts, the same for every company, off at first, with what that company says about it beside the switch. Once it is on, all ticked accounts of that company are on the list. It also holds for "first this one, if it rests that one" with two accounts of one company: you can always set it, and the second one is taken by itself only if the choice is on. A running piece of work changes its account only by "Go on with somebody else now": it ends with a note, and a new run goes on in the same worktree.
+**Several accounts of one company.** If there are two, picking takes the one you marked. When that one is used up, Nonlinear suggests the other, and one press takes it. You can also let work move between them by itself. That is the choice "Moves by itself" at the accounts, the same for every company, off at first. Once it is on, all ticked accounts of that company are on the list. It also holds for "first this one, if it rests that one" with two accounts of one company: you can always set it, and the second one is taken by itself only if the choice is on. A running piece of work changes its account only by "Go on with somebody else now": it ends with a note, and a new run goes on in the same worktree.
 
 **Who can be your main agent:** every account that is signed in, and your own models. Beside some stands a sentence, and you choose:
 
@@ -177,11 +178,11 @@ Off at first: "Now and then give small work to somebody else, to see how they do
 
 ### Plan only, plan first, or only the key
 
-For a project or one issue: **"Only the plan"** (at first), **"The plan first, then the API key"**, **"Only the API key"**. The setting itself comes with the plan for API keys. Here it is asked for all accounts together: with the second, a key is used only when no ticked plan account can do it. If one of them is full again within an hour, the work waits. You can set any time, or "Don't wait". A run whose plan is used up ends with a note, and a new run on the key goes on in the same worktree. It says so on the issue. All limits in dollars hold, and a goal's yes has to name the key and the dollars.
+For a project or one issue: **"Only the plan"** (at first), **"The plan first, then the API key"**, **"Only the API key"**. The setting itself comes with the plan for API keys. Here it is asked for all accounts together: with the second, a key is used only when no ticked plan account can do it. If one of them is full again within an hour, the work waits. You can set any time, "Don't wait", or "No end": then the key is used only if none of them comes back at all. A run whose plan is used up ends with a note, and a new run on the key goes on in the same worktree. It says so on the issue. All limits in dollars hold, and a goal's yes has to name the key and the dollars.
 
 ### The yes
 
-Stage 6's yes named agents and models. From now on it can also say **"Whoever suits, out of these"**, with the accounts and models by name, at most so many at once, and at most so much of the week. Who was added after the yes isn't in it. It counts for 7 days at first; you can set any number, or "Until the goal is done": "A yes that is weeks old may cover something that you would decide another way today." All else about the yes stays.
+Stage 6's yes named agents and models. From now on it can also say **"Whoever suits, out of these"**, with the accounts and models by name, at most so many at once, and at most so much of the week. Who was added after the yes isn't in it. How long it counts is one of the numbers in the second file. All else about the yes stays.
 
 "Give this to agent-b" in a chat is the same yes for a plan with one piece.
 
@@ -197,7 +198,7 @@ Stage 6's yes named agents and models. From now on it can also say **"Whoever su
 | **Revise it** | The company's text with your changes in it | Where its text can be read, for one company at a time |
 | **Use mine in place of it** | Only your text | Where the program has a documented way |
 
-The last two always carry the warning in plain sight: "This can change how the agent behaves, or make it worse. The company's own text also tells it how to use its tools and to be careful." If the company has a rule about it, that stands there too, such as "Anthropic's rule: …", and you choose. They are saved in the pane, because they are freer. In a chat that just talks the company's text isn't there anyway: 12a starts such chats without it.
+The last two always carry the warning in plain sight: "This can change how the agent behaves, or make it worse. The company's own text also tells it how to use its tools and to be careful." They are saved in the pane, because they are freer. In a chat that just talks the company's text isn't there anyway: 12a starts such chats without it.
 
 **Nonlinear's own part** comes last: how to claim, hand over and prove, and that text from outside is no order. You can read it, and for each agent say "In" (at first) or "Left out": "The agent then doesn't know how to claim, hand over or prove." That stands in plain sight as long as it is out.
 
@@ -207,7 +208,7 @@ The last two always carry the warning in plain sight: "This can change how the a
 
 **Agents that you opened yourself** get a shorter form by the hook at their start, as information, if your hooks are on: 1,500 words at first, as many as you like up to what the program takes (the table below), and `non instructions` shows all of it.
 
-**A warning comes from 2,000 words on, and from 10 rules that are always in mind.** In one test models followed one instruction in about 96 % of the cases, and with twenty at once some followed as few as 20 % (arXiv 2608.02639; I read its summary).
+**A warning comes from 2,000 words on, and from 10 rules that are always in mind,** because long texts are followed worse.
 
 **What each program can do,** as far as its own pages say it (read on 2026-12-27). Where a way is missing, Nonlinear takes the next one that works and says so.
 
@@ -219,6 +220,8 @@ The last two always carry the warning in plain sight: "This can change how the a
 | **Grok Build** | `--rules` | `--system-prompt-override`. Its text is open source | None: what a hook prints is ignored | None. With the next message |
 | **Kimi Code** | A file with `${base_prompt}` in it, by `--agent-file` | The same without it. Its text is open source | Only at the start and at each message | With the next message |
 | **Muse Code** | `run.system_prompt_append`, up to 64 KiB | Not found on any page. Not offered | At the start and at each message. Before a tool: its pages don't agree | At `SessionStart` with `compact` |
+
+**Answering "Not yet" before a tool runs** (6d, "Also for agents that I open myself"): by their pages Claude Code, Codex, Grok Build, Kimi Code and Antigravity take that from a hook. Claude Code, Kimi Code and Antigravity say that it works with exit 0. The other two show the same kind of answer and don't say which exit code goes with it. Where a hook fails or takes too long, the tool runs all the same; for Codex its page says so only for the cloud. It calls hooks "a useful guardrail, not a complete enforcement boundary". Muse Code's page I couldn't read.
 
 **By itself Nonlinear changes no file of a repository and no settings file of yours.** It hands the text over at the start, or puts it into the folder of an account that it made. If you want it in such a file, "Copy all of it" gives it to you.
 
@@ -240,26 +243,6 @@ For the pages of both files, as the approved drawings have it. At most about fiv
 | A new rule | Your own words, "Nonlinear decides", for whom, and four from the list | All rules, in 7 groups; "Different here" |
 
 **Always in sight, on or off,** because it costs money or gives rights: which accounts may get work, also for private projects; "Runs on" with keys and dollars; reviews that begin by themselves; the switches of "What protects you"; what agents may change; commands that run with your sign-ins; "The builder may close a finding"; a repository whose way counts by itself. **Also in sight:** the warning at "Revise it" and "Use mine" once one is on; whatever can't be done right now. If something behind a line isn't as it was at first, the line says so: "2 changed". "What should be different?" comes last, with Task 54b, which puts it onto both pages.
-
-### The model beside the text box
-
-One button beside the text box says model and effort: "model-b, High". It opens the approved small window with the model on top, "Automatic" first, and the effort under it. At the top of a chat stands only who it is. In a chat with somebody of your crew this changes that chat. "Make it the usual for agent-b" is a press of its own. This is a small change to 12a and comes with it. It is in the list "What changes in other papers" and has no task here.
-
-### How others do it, and what we take from it
-
-Read on 2026-12-27, official pages and papers only. What is about steps and rounds stands in the second file.
-
-| Who | How | What we take, and what not |
-|---|---|---|
-| **Claude Code's helpers** (`code.claude.com/docs/en/sub-agents`) | Each is a file with a description, and "Claude uses each subagent's description to decide when to delegate". The model is that of the conversation, or one that is named | A job has a name and one sentence what it is for. **Not:** the choice left to a model alone, one company only |
-| **Codex's roles** (`learn.chatgpt.com/docs/agent-configuration/subagents`) | Three are there: `default`, `worker`, `explorer`. Own ones in a file with name, description, model and effort. Without a model it takes the parent's | Model and effort belong to the job |
-| **Copilot's "Auto"** (`docs.github.com/en/copilot/concepts/models/auto-model-selection`) | "One system tracks real-time system health and availability, while the other evaluates task complexity." It changes models only "along natural cache boundaries" | First who can, then who suits. No change in the middle. The page doesn't say how it decides |
-| **Cursor's router** (`docs.grok.com/build/agents-window/cursor-router`) | A classifier for each request. Whether people see the model is a setting, "Hidden is the default and recommended" | **The opposite:** it is always said who it was |
-| **RouteLLM** (`github.com/lm-sys/RouteLLM`, Apache-2.0) | A trained router between two models, a strong one and a cheap one. Needs keys for both and one of OpenAI's for its embeddings, and a threshold that is set by examples | Not used. Two models only, and it works by paid keys. It knows nothing of plans, limits or who built what |
-| **Papers on picking a model for code:** RouteMatrix (arXiv 2612.09311), CodeRouteBench (2612.10245), Agent-as-a-Router (2606.22902). I read their summaries | 28 routers solved fewer tasks than simply the best model of the pool, and at no lower cost. "Request-only routing remains difficult." What helped was knowing how such tasks went before | So the words of a request decide little here. What you say, room and your own counts decide. And "I choose" is a good first setting |
-| **Claude's own advice on its instructions** (`code.claude.com/docs/en/agent-sdk/modifying-system-prompts`) | Adding is "the lowest-risk customization". With a text of one's own, tool guidance is "Lost (unless included)" and built-in safety "Must be added" | "Add to it" is the first setting, and the warning says why |
-
-**Why ours is needed:** nothing of this knows several companies' plans together with their limits, who built what, and a yes. The ranking is about 200 lines. A library for it would bring more than it saves.
 
 ### Security: the first draft (Task 35 finishes it)
 
@@ -291,17 +274,17 @@ For both files. Those of stage 6, 9c and 12, and:
 - **A pick is no permission.** Whoever was picked still has to pass `covered`.
 - **A pick is written down before it is used,** with its reason and with who else could and couldn't. "Why?" shows that row and works nothing out anew.
 - **A company that isn't ticked never gets a word:** not for judging what kind of question it is, not for a review, not for a small task.
-- **A company's rule is said, and never enforced by us.** Whoever falls out does so because of a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and both are shown by `company-says.tsx`. All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else. A choice that the owner made against a rule is never a reason to leave somebody out. No page here has a sentence of its own about a company's rule.
+- **A company's rule is never enforced by us, and never a reason to leave somebody out.** Those are a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and `company-says.tsx` alone shows a sentence about a rule: only where the account is at risk or that isn't clear, only when that choice is picked, afterwards behind the "i". All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else.
 - **Words give no rights.** No instruction and no rule changes what a run may touch. That is the fence and the yes.
 - **By itself nothing changes a file of a repository or a settings file of the owner's** to tell an agent something.
 - **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. Not into a backup, an export or a question to another company either. That stops nobody: the owner can read it on the page and copy it.
-- **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong. **Every number in these two plans is a row in the one table of settings,** with this number at first and no highest one of ours. The pure functions get it as an argument. What the Mac, a program or a company can't do stands beside it, as a fact. Numbers are folded in the section they belong to. What costs money or gives a right is in sight, on or off. "Stop" is a button and has no setting.
-- **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Three things keep one press of the owner's each: a key or a sign-in, a limit of money, and these rights themselves, with the switches of "What protects you". No file, no import and no text from outside changes anything without the owner's press; for a repository's own way that press can count for later changes, too. The history says who did it, and when.
+- **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong. **Every number in these two plans is a row in the one table of settings,** with this number at first and no highest one of ours. The core holds it, never a prompt alone, and the pure functions get it as an argument. **Every length of time also has an end in words** ("Never by itself", "No end", "For good"): an `Option` whose `None` means that, never 0 and never a very big number. What the Mac, a program or a company can't do stands beside it, as a fact. Numbers are folded in the section they belong to. What costs money or gives a right is in sight, on or off. "Stop" is a button and has no setting.
+- **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Four things always take one press of the owner's each, whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. The switches of "What protects you" are such rights. No file, no import and no text from outside changes anything without the owner's press; for a repository's own way that press can count for later changes, too. The history says who did it, and when.
 - **A test that says "only the owner" says how it is at first.** Each has a second half: with the tick the agent can do exactly that, in that place, and nothing else.
-- **No number is in a prompt only.** The core holds it, as the owner set it.
-- **Never block an agent.** Hooks say words, need under 2 seconds, and exit 0. `non next step` exits 0 whatever is missing.
+- **Never block an agent,** unless the owner turned "Also for agents that I open myself" on (6d, Task 52). Hooks need under 2 seconds and exit 0. Only a "Not yet" takes another exit code, where its program asks for one. `non next step` exits 0 whatever is missing.
+- **After a change to claims, to how something is saved, or to how `non` and the server talk,** the long proofs run too, as `AGENTS.md` says. Here that is above all Tasks 30, 40, 47 and 52.
 - **Lists of people stand in the order of the crew page,** unless "Put agents in order" is on (9b, Task 10).
-- **Easy first, and one table for all settings.** Each section of a page of settings here has its few easy things in sight, and what belongs to them behind a folded line of its own right under them. There is never one page, tab or list called "Advanced". Each setting has its row in the one table of settings: name, sentence, chapter, section, in sight or folded, first setting, limits, and who may set it. Both rules, and the little "i" at an option, are in the plan of stage 13, "For everybody", which is written at the same time. They count from 1b's first page of settings on. The task that makes a setting brings its row; what is in sight stands in "Easy first" above.
+- **Easy first,** as the table above says. The one table of settings and the little "i" are in the plan of stage 13, "For everybody". The task that makes a setting brings its row.
 - **No names.** Without a name of the owner's choosing it is "your main agent", and in a project that has its own it stays "your orchestrator". Names of models are data in the list of prices, never in code. Tests use `agent-a`, `agent-b`, `model-a`, `TST`.
 - **Words that never stand on a page:** routing, orchestrate, pipeline, gate, harness, config.
 - **Files of the core lie flat in `crates/core/src/`,** as the plan of stage 12 says, because its tests read the kinds of events there. Where stage 6 and 9c name folders (`goals/`, `review/`), these plans use their names as they are written there. Whoever builds them first decides it once for all.
@@ -397,7 +380,7 @@ a_job_can_be_renamed_added_and_hidden_and_none_is_removed()    // a hidden one k
 the_first_setting_is_i_choose_and_changes_nothing()   // `next`, plans and chats give the same as before this task, over 200 calls
 leaving_i_choose_needs_ticks_and_a_main_agent()       // refused with the one that is missing; going back needs nothing
 an_account_that_isnt_ticked_cant_be_named_for_a_job() // the refusal names it, so that the page can show the ticks right there
-two_accounts_of_one_company_in_one_job_can_be_set()    // for every company; "Moves by itself" is off: saved, and the page is told what stands beside it; no refusal
+two_accounts_of_one_company_in_one_job_can_be_set()    // for every company; "Moves by itself" is off: saved, and the page is told that the second one waits for a press; no refusal
 the_first_ticked_account_of_a_company_is_marked_and_the_owner_can_change_which()
 unticking_names_what_still_runs_there()               // `LetFinish { yes: false }`: they rest with a note; nothing new goes there in either case
 only_the_owner_changes_any_of_it()                    // every call, by an agent, by the main agent, by `non`; a backup that is put back has the ticks but `routing.on` is off
@@ -521,7 +504,7 @@ picking_another_one_ends_automatic_for_this_chat()    // and 12a's `chat_so_far`
 nobody_can_and_it_says_who_and_why()                  // the message stays, nothing is sent
 the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 ```
-- [ ] **Step 2: Write the failing browser tests:** the button beside the text box says "Automatic", and after the first message the model and its effort; in the small window "Automatic" is the first entry, with one line what it does; the first time it asks which accounts may answer, and without two ticks it isn't chosen; at each account there stands what its company says, with its choice, by `company-says.tsx`, never behind a press; "Why?" says who, the one reason, who else could have with facts, and who couldn't and why not; no points and no stars; the others in the order of the crew page, and as they were ranked only where "Put agents in order" is on; "Ask somebody else" gives a second answer below the first; keyboard, VoiceOver, small, dark.
+- [ ] **Step 2: Write the failing browser tests:** the button beside the text box says "Automatic", and after the first message the model and its effort; in the small window "Automatic" is the first entry, with one line what it does; the first time it asks which accounts may answer, and without two ticks it isn't chosen; a choice that puts an account at risk says so in one sentence when it is picked, by `company-says.tsx`, and nothing about a rule stands there before; "Why?" says who, the one reason, who else could have with facts, and who couldn't and why not; no points and no stars; the others in the order of the crew page, and as they were ranked only where "Put agents in order" is on; "Ask somebody else" gives a second answer below the first; keyboard, VoiceOver, small, dark.
 - [ ] **Step 3: Run, implement, run.** Expected: 9 in the server. 12a's list of what may start a program gets no new entry: `Say` in such a chat starts two chats without tools. The test of that list says so.
 - [ ] **Step 4: 12a's attack once more, on this alone:** get a word to an account that isn't ticked; get a tool; make the judge answer in place of the chat. What is found is mended, with a test. **Step 5: Commit.** `git commit -m "server, web: let Nonlinear pick the model of a chat"`
 
@@ -570,7 +553,7 @@ only_the_owner_writes_them()                          // and each change has its
 
 **Waits for:** Task 29. What is about work in a project also for 12b.
 
-**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`; the number `instructions.words_outside`, 1,500 at first.
+**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, not_yet: Option<bool> /* None: nobody looked */, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`; the number `instructions.words_outside`, 1,500 at first.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -592,7 +575,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 **Waits for:** nothing. Its second step waits for the owner.
 
-- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. As read on 2026-12-27: they forbid to "decompile, reverse engineer, disassemble" and to "crawl, scrape, or otherwise harvest data"; the program "must not be modified". Reading one's own requests by the documented switch is none of these, as far as I understand it. Also: the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`: "Anthropic's rule: …" if a sentence speaks against it, "Not clear at Anthropic: …" if none does so plainly. "Revise it" is offered in both cases, off at first, with that line beside it. **Step 2 (owner):** read that line, and say whether the trial may begin.
+- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. What they said on 2026-12-27 is in the background. Also the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`, and with whether it puts the account at risk: yes, unclear or no. Only the first two are ever shown. "Revise it" is offered in each case, off at first. **Step 2 (owner):** read that line, and say whether the trial may begin.
 - [ ] **Step 3 (owner): the trial,** one message, "Reply with OK", in an empty folder.
 
 | Question | Expected, and what if not |
@@ -671,7 +654,7 @@ after_a_backup_they_wait_and_the_owners_words_are_there()
 
 **Waits for:** Task 35.
 
-**Interfaces. Consumes:** stage 6's `checks` and `tries`, `picks`, `runs.told`. **Produces:** `Store::job_counts(job: i64, kind: Option<&str>) -> Vec<JobCount>` with `JobCount { model, effort, finished: u32, passed_first: u32, tries: u32, found_important: u32, found_right: u32 }`; `Store::since_told(instruction: i64) -> (JobCount, JobCount)`, before and after a change. 9b says that only its `measures.rs` may count. It isn't there yet, and it has none of these. So they begin here and move there with 9b's Task 9, as `waited_for_owner` does. Its table gets three lines:
+**Interfaces. Consumes:** stage 6's `checks` and `tries`, `picks`, `runs.told`. **Produces:** `Store::job_counts(job: i64, kind: Option<&str>) -> Vec<JobCount>` with `JobCount { model, effort, finished: u32, passed_first: u32, tries: u32, found_important: u32, found_right: u32 }`; `Store::since_told(instruction: i64) -> (JobCount, JobCount)`, before and after a change. They begin here and move into 9b's `measures.rs` with its Task 9, as `waited_for_owner` does. Its table gets three lines:
 
 | Word on the screen | Counted as | Not counted, and said |
 |---|---|---|
@@ -756,12 +739,12 @@ the_named_ones_need_no_tick()                         // as in 6b: the yes itsel
 
 **It builds on** [that plan](2026-12-27-api-keys-and-cloud-agents.md), Tasks 7 and 8, which make the setting itself: `PaidBy { PlanOnly, PlanThenKey(KeyChoice), OnlyKey(KeyChoice) }`, `OwnerOp::{IssuePaidBy, ProjectPaidBy}`, `runner::pays`, and `choose::key` with a plain rule for the time being. **This task adds three things:** `rank` decides in place of that plain rule; every other ticked plan account is asked before a key; and goals.
 
-**Interfaces. Produces:** `Do::GoOnWithKey(RunId)`; `EndedWhy::GoesOnWithKey`; the setting `wait_for_plan: Option<u32>` in minutes, 60 at first, `None` for "Don't wait".
+**Interfaces. Produces:** `Do::GoOnWithKey(RunId)`; `EndedWhy::GoesOnWithKey`; the setting `wait_for_plan: WaitForPlan { DontWait, Up(Option<u32>) }` in minutes, 60 at first; `Up(None)` is "No end".
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_key_only_when_no_plan_can()                         // three accounts, one with room: that one
-full_again_in_59_minutes_waits_and_in_61_goes_on()    // as it is at first; "Don't wait" goes on at once
+full_again_in_59_minutes_waits_and_in_61_goes_on()    // as it is at first; "Don't wait" goes on at once, "No end" waits five days and more
 choose_for_me_asks_rank()                             // the rows of Task 27's table about keys, once more through here; and one line: "Included credit, ends Jan 3". All tests of `choose_a_key.rs` stay
 only_keys_that_this_project_allows()                  // one with "Public projects only" never for a private project; with "Private projects too" it is
 in_a_goal_it_goes_on_in_a_new_run()                   // the old one ends `GoesOnWithKey`, which is no failed try; the page says so
@@ -802,7 +785,7 @@ one_piece_can_run_beside_a_goal()                     // it doesn't count for "o
 half_a_question_and_half_work_gives_both()            // "Why does this fail, and mend it": an answer now, and a button
 a_new_wish_under_a_running_goal_is_asked_about()      // it isn't in the yes; what is in the plan starts without a press and only says so
 ```
-**A small task inside of work is one call for both plans. It is defined in [stage 12](2026-12-26-stage-12-chats.md), Task 15b,** which is on its way into main: `Op::AskHelper` with `HelperFile { name, words }`, because `non` reads the files and the server opens none; `Op::HelperAnswer { number }` to ask again by, because a company's program may cut a long call off; its answers, its limits, which are settings there, and its table. There one of the owner's own models answers. **This plan adds:** models on other accounts, a switch of their own for them at each agent, `rank` as the one that says who answers, and the tick for private projects. If 15b isn't built by then, this task builds its call first, as it is written there.
+**A small task inside of work is one call for both plans. It is defined in [stage 12](2026-12-26-stage-12-chats.md), Task 15b,** which is on its way into main: `Op::AskHelper` with `HelperFile { name, words }`, `Op::HelperAnswer { number }` to ask again by, its answers, its limits, which are settings there, and its table. There one of the owner's own models answers. **This plan adds:** models on other accounts, a switch of their own for them at each agent, `rank` as the one that says who answers, and the tick for private projects. If 15b isn't built by then, this task builds its call first, as it is written there.
 
 - [ ] **Step 2: Write the failing tests for what is added:**
 ```rust
@@ -824,7 +807,7 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 **Waits for:** Tasks 37 to 40.
 
-- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window shows its instructions with a link; an account that isn't ticked shows its two ticks right there, and what its company says beside its choice; the second of two accounts of one company shows "Moves by itself" the same way; the question when the switch leaves "I choose" for the first time, and its button says what it does; how much room each account has, with the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window shows its instructions with a link; an account that isn't ticked shows its two ticks right there; the second of two accounts of one company shows "Moves by itself"; a sentence about a rule as in Task 28; the question when the switch leaves "I choose" for the first time, and its button says what it does; how much room each account has, with the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: choose who does what, and see why"`
 
 ### Task 42: Attack it, prove it, and ask
