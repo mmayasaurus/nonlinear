@@ -1,3 +1,4 @@
+import type { Route } from '@playwright/test'
 import { expect, test, type Asks } from './nonlinear.ts'
 
 const title = (id: string) => ({ name: `The title of ${id}`, exact: true })
@@ -108,4 +109,38 @@ test('a file goes there and says how far it is, and only the beginning of it com
     return { size: size / MB, got: got.blob.size / MB, of: got.size / MB, isWhole: got.isWhole, there: there.at(-1), back: back.at(-1) }
   })
   expect(found).toEqual({ size: 3, got: 1, of: 3, isWhole: false, there: 1, back: 1 })
+})
+
+test('the page has the owner’s colors before anything of it runs, and no others after that', async ({ nonlinear, openWindow }) => {
+  const choose = (key: string, value: string) => nonlinear.call({ window: { set_pref: { key, value } } })
+  await choose('look.theme', 'indigo')
+  await choose('look.font', 'lexend')
+  for (const [mode, colorScheme, theme] of [
+    ['mac', 'dark', 'indigo-dark'],
+    ['mac', 'light', 'indigo-light'],
+    ['dark', 'light', 'indigo-dark'],
+    ['light', 'dark', 'indigo-light'],
+  ] as const) {
+    await choose('look.mode', mode)
+    // It is loaded twice, and the second time breaks off what was on its way.
+    const page = await openWindow({ colorScheme, mayComplain: true })
+    const held: Route[] = []
+    await page.route(/\/assets\/index-[^/]*\.js$/, (route) => held.push(route))
+    await page.reload({ waitUntil: 'commit' })
+    await expect.poll(() => held.length).toBe(1)
+    const html = page.locator('html')
+    await expect(html).toHaveAttribute('data-theme', theme)
+    await expect(html).toHaveAttribute('data-font', 'lexend')
+    await page.evaluate(() => {
+      const seen: (string | undefined)[] = []
+      const { dataset } = document.documentElement
+      new MutationObserver(() => seen.push(`${String(dataset['theme'])} ${String(dataset['font'])}`)).observe(document.documentElement, { attributes: true })
+      Object.assign(window, { seen })
+    })
+    await held[0]?.continue()
+    await expect(page.locator('main')).not.toHaveAttribute('aria-busy')
+    await expect(page.getByRole('heading', { name: 'Nonlinear' })).toBeVisible()
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+    expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
+  }
 })

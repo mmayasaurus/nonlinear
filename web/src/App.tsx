@@ -4,7 +4,7 @@ import { NotSaved } from './not-saved.tsx'
 import { Toasts } from './parts/toast.tsx'
 import { StoreProvider, usePref, useStore } from './store/hooks.tsx'
 import type { Store } from './store/store.ts'
-import { usualLook, useLook, type Look } from './theme/look.ts'
+import { firstLook, isMode, lookPrefs, usualLook, useLook } from './theme/look.ts'
 
 /** The whole page. `store` is missing if it was opened without a key. */
 export function App({ store, locale }: { store: Store | undefined; locale: string }) {
@@ -23,7 +23,7 @@ export function App({ store, locale }: { store: Store | undefined; locale: strin
 
 /** Somebody opened the address in a browser, or loaded the page again there. */
 function NoKey() {
-  useLook(usualLook)
+  useLook(firstLook)
   return (
     <main>
       <h1>Nonlinear</h1>
@@ -37,7 +37,7 @@ function NoKey() {
 }
 
 function Starting({ problem }: { problem: string | undefined }) {
-  useLook(usualLook)
+  useLook(firstLook)
   return (
     <main tabIndex={-1} aria-busy={problem === undefined}>
       <h1>Nonlinear</h1>
@@ -48,10 +48,9 @@ function Starting({ problem }: { problem: string | undefined }) {
 
 /** What the owner chose for the whole window. */
 function useChosenLook() {
-  const [theme] = usePref<string>('look.theme', usualLook.theme)
-  const [mode] = usePref<string>('look.mode', usualLook.mode)
-  const [font] = usePref<string>('look.font', usualLook.font)
-  const isMode = (one: string): one is Look['mode'] => one === 'light' || one === 'dark' || one === 'mac'
+  const [theme] = usePref<string>(lookPrefs.theme, usualLook.theme)
+  const [mode] = usePref<string>(lookPrefs.mode, usualLook.mode)
+  const [font] = usePref<string>(lookPrefs.font, usualLook.font)
   useLook({ theme, mode: isMode(mode) ? mode : usualLook.mode, font })
 }
 

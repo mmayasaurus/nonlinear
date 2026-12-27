@@ -361,6 +361,9 @@ be sent again when its answer got lost. It doesn't compile without one.
 - Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
   in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
   refuses any other way.
+- The server writes the owner's theme and font into `<html>`, so that no other colors flash up
+  first. It writes only names that it knows. So a new theme or font goes into
+  `crates/server/src/look.rs` too, and a test says so if you forget it.
 - For something to press or to write in, take one of the parts. WebKit's Tab key
   passes by a plain `<button>` and `<a>`. `check` refuses those too.
 - Put a new part into the gallery, `web/src/gallery/`. The tests in

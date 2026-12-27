@@ -884,6 +884,12 @@ fn what_the_owner_chose_is_kept_and_said_once() {
     }
     assert_eq!(kept()["a plan"], "Something else");
 
+    assert_eq!(
+        b.store.pref("a plan").unwrap(),
+        Some(json!("Something else"))
+    );
+    assert_eq!(b.store.pref("a pla").unwrap(), None);
+
     // Nothing is no choice any more, and saying so twice is no change.
     set(json!(null));
     assert!(kept().is_empty());

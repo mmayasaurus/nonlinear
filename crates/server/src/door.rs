@@ -35,6 +35,7 @@ use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
 use crate::log::Log;
+use crate::look::Look;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
 use crate::watch::Watching;
@@ -305,7 +306,11 @@ impl App {
                 let health = self.health(headers)?;
                 Ok(Good::Whole(json(StatusCode::OK, &health)))
             }
-            (Address::Page, _) => Ok(Good::Whole(pages::page())),
+            (Address::Page, _) => {
+                let store = Arc::clone(&self.store);
+                let look = blocking(move || Look::chosen(&store)).await?;
+                Ok(Good::Whole(pages::page(look)))
+            }
             (Address::Asset(name), _) => pages::asset(name).map(Good::Whole),
             (Address::Call, Some(caller)) => {
                 let bytes = self.whole_call(headers, body).await?;

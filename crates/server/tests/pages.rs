@@ -205,7 +205,12 @@ fn the_page_is_what_was_built() {
     let s = open();
     let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/dist");
     let page = get(&s, "/");
-    assert_eq!(page.body, fs::read(dist.join("index.html")).unwrap());
+    // Only how it looks is written into it.
+    let built = fs::read_to_string(dist.join("index.html")).unwrap();
+    let look = r#"<html data-theme="fleece-light" data-mode="mac" data-font="atkinson" lang="en">"#;
+    let worn = built.replacen(r#"<html lang="en">"#, look, 1);
+    assert_ne!(worn, built);
+    assert_eq!(page.body, worn.as_bytes());
     let mut count = 0;
     for (path, bytes) in common::open::files_in(&dist.join("assets")) {
         let name = path.strip_prefix(&dist).unwrap().to_str().unwrap();
@@ -213,4 +218,52 @@ fn the_page_is_what_was_built() {
         count += 1;
     }
     assert!(count > 0);
+}
+
+/// Or the usual colors would flash up before the page has asked for the owner's.
+#[cfg(feature = "pages")]
+#[test]
+fn the_page_wears_what_the_owner_chose() {
+    let s = open();
+    let worn = || {
+        let page = String::from_utf8(get(&s, "/issues/TST-1").body).unwrap();
+        let (_, rest) = page.split_once("<html ").unwrap();
+        rest.split_once(" lang=").unwrap().0.to_owned()
+    };
+    let choose = |key: &str, value: serde_json::Value| {
+        s.asks(&json!({ "set_pref": { "key": key, "value": value } }))
+            .ok();
+    };
+    choose("look.theme", json!("black-sheep"));
+    choose("look.font", json!("lexend"));
+    assert_eq!(
+        worn(),
+        r#"data-theme="black-sheep-light" data-mode="mac" data-font="lexend""#
+    );
+    choose("look.mode", json!("dark"));
+    assert_eq!(
+        worn(),
+        r#"data-theme="black-sheep-dark" data-mode="dark" data-font="lexend""#
+    );
+    choose("look.mode", json!("light"));
+    assert_eq!(
+        worn(),
+        r#"data-theme="black-sheep-light" data-mode="light" data-font="lexend""#
+    );
+    // Whatever isn't one of ours never gets into the page. It wears the usual look then.
+    let usual = r#"data-theme="fleece-light" data-mode="mac" data-font="atkinson""#;
+    for odd in [
+        json!("\"><script>alert(1)</script>"),
+        json!("Indigo"),
+        json!("indigo-dark"),
+        json!(""),
+        json!(7),
+        json!({ "theme": "indigo" }),
+        json!(null),
+    ] {
+        for key in ["look.theme", "look.mode", "look.font"] {
+            choose(key, odd.clone());
+        }
+        assert_eq!(worn(), usual, "{odd}");
+    }
 }

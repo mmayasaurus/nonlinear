@@ -29,13 +29,7 @@ impl Store {
         let fits = fits(key, &text);
         self.write(ctx, "set_pref", &(key, &value), |tx| {
             fits?;
-            let there: Option<String> = tx
-                .conn
-                .query_row("SELECT value FROM prefs WHERE key = ?1", [key], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            let there: Option<Value> = there.as_deref().map(serde_json::from_str).transpose()?;
+            let there = pref(tx.conn, key)?;
             if there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
             }
@@ -60,6 +54,11 @@ impl Store {
         })
     }
 
+    /// One of the things that the owner chose, if they did.
+    pub fn pref(&self, key: &str) -> Result<Option<Value>, CoreError> {
+        self.read(|conn| pref(conn, key))
+    }
+
     /// What the owner has begun to write and not sent, the one that was saved last first.
     pub fn drafts(&self) -> Result<Vec<DraftView>, CoreError> {
         self.read(|conn| {
@@ -79,6 +78,12 @@ impl Store {
             Ok(drafts)
         })
     }
+}
+
+fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
+    let sql = "SELECT value FROM prefs WHERE key = ?1";
+    let text: Option<String> = conn.query_row(sql, [key], |r| r.get(0)).optional()?;
+    Ok(text.as_deref().map(serde_json::from_str).transpose()?)
 }
 
 fn fits(key: &str, text: &str) -> Result<(), CoreError> {
