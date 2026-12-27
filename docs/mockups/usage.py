@@ -113,13 +113,15 @@ def byissue(p):
     name = lambda n: f'<a {issue_link(n)} style="display: flex; align-items: center; gap: 8px">{p.st(ISS[n][0], 16)}<span style="{MUT}; font-size: 13px">NON-{n}</span><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600">{ISS[n][2]}</span></a>'
     rows = [(name(n), f'<span style="display: flex">{p.av(w, 20)}</span>', much(v), s) for n, w, v, s in ISSUES] + [(f'<span style="{MUT}">{t}</span>', "", much(v, ""), s) for t, v, s in REST]
     return table([("Issue", "auto", 0), ("Who", "42px", 0), ("Read and written", "120px", 0), ("Sessions", "62px", 1)], rows, 26)
-def spent(p, small, by="By agent", tip=None, trouble=False):
-    chart, tab = tokens(p, 124 if small else 206, tip), byissue(p) if by == "By issue" else byagent(p)
-    both = f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, "By agent", "By program", "By model", "By issue")}</div>{tab}<p style="margin: 4px 0 0; font-size: 13px; line-height: 18px; {MUT}">Not counted: only the files of Claude and Codex are read. Niddy’s plan is shown above.</p></div></div>'
+def spent(p, small, by="By agent", tip=None, trouble=False, accounts=None):
+    """`accounts`: the table by account. If it is given, "By account" is one of the choices."""
+    chart, tab = tokens(p, 124 if small else 206, tip), byissue(p) if by == "By issue" else accounts if by == "By account" else byagent(p)
+    ways = ["By agent", "By program", *(["By account"] if accounts is not None else []), "By model", "By issue"]
+    both = f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, *ways)}</div>{tab}<p style="margin: 4px 0 0; font-size: 13px; line-height: 18px; {MUT}">Not counted: only the files of Claude and Codex are read. {"Gemini" if by == "By account" else "Niddy"}’s plan is shown above.</p></div></div>'
     foot = f'<p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; {MUT}">Read again is text kept from a moment before. The days leave it out. At the prices for paid keys this would have been $198. {"Only Codex is paid for that way now. The rest is in your plans." if trouble else "You didn’t pay that: it is in your plans."}</p>'
     return f'<section aria-label="Tokens">{head("Tokens", "" if small else "Pieces of words that your agents on Claude and Codex read and wrote: 16.6 million in 30 days", span(p))}{both}{foot}</section>'
-def screen(p, tab, body, small, title):
-    return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small)
+def screen(p, tab, body, small, title, **more):
+    return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small, **more)
 def Usage(small=False, trouble=False, by="By agent", tip=None, down=False):
     """`down`: the small window, scrolled down to the tokens."""
     p = Page()
