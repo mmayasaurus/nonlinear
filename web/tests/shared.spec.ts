@@ -382,6 +382,15 @@ test.describe('a check', () => {
     await page.mouse.move(5, 5)
     await button(page, 'Send back…').click()
     await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering.')
+    // It is about the field that shows: words in the other one are kept too, but not here.
+    await page.keyboard.press('Escape')
+    await page.clock.runFor(50)
+    // The button has come up under the pointer again, so the hand aims anew.
+    await page.mouse.move(5, 5)
+    await saw(page).fill('Both work')
+    await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering. What you wrote is still here.')
+    await button(page, 'Send back…').click()
+    await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering.')
   })
 
   test('if everything around it goes off while somebody writes what is missing, ⌘ Enter sends nothing back', async ({ page }) => {
