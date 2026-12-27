@@ -2651,7 +2651,8 @@ fn beginning_anew_takes_a_second_yes() {
         assert!(texts.contains("look there first"), "{texts}");
         // Return presses neither of them. The Mac gives a button of this name Escape instead.
         assert_eq!(alert["return_presses"], Value::Null, "{alert}");
-        assert_eq!(app.does("return"), false);
+        let pressed = app.does("return");
+        assert_eq!(pressed, "no button of the question has that key");
         // Nothing happens before the answer.
         thread::sleep(A_MOMENT);
         assert!(app.does("alert").is_object());
