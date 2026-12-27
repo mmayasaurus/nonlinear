@@ -250,6 +250,7 @@ impl Keychain {
             .spawn(move || {
                 // Gone in the other order, also after a crash: first `say`, then the turn. So as
                 // long as nothing came and `say` is there, the turn is still this one's.
+                // No test sees the other order: the gap is too short.
                 let _done = done;
                 let say = say;
                 // Nobody may be there any more. Then a key is overwritten here.

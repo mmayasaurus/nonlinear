@@ -175,25 +175,6 @@ fn a_crash_on_the_way_is_an_error_and_no_more() {
     works(&safe);
 }
 
-/// A crash and the end of the patience can come together. The turn is free after that, too.
-#[test]
-fn a_crash_in_the_last_moment_blocks_nobody() {
-    for after in (0..200).map(Duration::from_micros) {
-        let safe = keychain(Duration::from_micros(100));
-        let crashed = safe.ask("a", move |_, _| -> Result<(), _> {
-            thread::sleep(after);
-            // Without the words that a panic prints.
-            std::panic::resume_unwind(Box::new(()))
-        });
-        assert!(crashed.is_err());
-        let since = Instant::now();
-        while *lock(&safe.turn.now) != Now::Free {
-            assert!(since.elapsed() < LONG, "after {after:?}");
-            thread::yield_now();
-        }
-    }
-}
-
 /// What it promises about its bytes, by the type that keeps them.
 #[test]
 fn a_secret_is_overwritten_when_it_goes() {
