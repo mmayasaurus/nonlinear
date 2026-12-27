@@ -34,14 +34,13 @@ use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::backup_keep::OF_THE_MAC;
 use crate::backup_make::{Checked, DATABASE, new_file, random_ending};
 use crate::backup_notices::{About, no_longer_applies, raise};
-use crate::backup_opened::{is_plain_file, is_real_folder, take_file, take_kept_files};
+use crate::backup_opened::{is_plain_file, is_real_folder, take_file, take_what_nonlinear_put};
 use crate::claims::end_all_after_going_back;
 use crate::cut_off::from_when;
 use crate::error::about_path;
-use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same};
+use crate::home::is_same;
 use crate::left_out::{AsItIs, NAMED, Untold, carry_over, words_for_the_owner};
 use crate::restore::{BUILD, Extra, build_beside};
 use crate::store::{NoChanges, SYSTEM, sync_folder};
@@ -666,11 +665,7 @@ pub fn take_away_leftover(folder: &Path) -> Result<bool, CoreError> {
         )));
     }
     // The note goes last. Until then the folder is known for what it is.
-    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
-    for name in of_the_database.iter().chain(&OF_THE_MAC) {
-        take_file(&folder.join(name));
-    }
-    take_kept_files(folder);
+    take_what_nonlinear_put(folder);
     take_file(&folder.join(format!("{NOTE}-new")));
     take_file(&folder.join(NOTE));
     match fs::remove_dir(folder) {

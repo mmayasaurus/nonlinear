@@ -103,26 +103,17 @@ pub(crate) fn restore(
         .mode(0o700)
         .create(&build)
         .map_err(failed)?;
+    let filling = Filling {
+        build: &build,
+        above,
+        db: &db,
+        copy: &copy,
+        top,
+        files: &files,
+        failed_check: "The restored copy didn't pass its check, so nothing was restored.",
+    };
     let fill = || {
-        // First, so that a folder that is cut off here says what it was for.
-        if let Some(extra) = extra {
-            let mut file = new_file(&build.join(extra.name)).map_err(failed)?;
-            file.write_all(extra.bytes).map_err(failed)?;
-            file.sync_all().map_err(failed)?;
-        }
-        let new = build.join(DATABASE);
-        new_file(&new).map_err(failed)?;
-        copy_file(&db, &new, above)?;
-        copied(&build);
-        if Checked::open(&new).is_none_or(|new| new.version != copy.version) {
-            return Err(CoreError::Internal(about_path(
-                "The restored copy didn't pass its check, so nothing was restored. The backup \
-                 itself is fine. Check that the disk with the folder below works, then try again.",
-                above,
-            )));
-        }
-        let missing = copy_files(&files, top, &build)?;
-        sync_folder(&build).map_err(failed)?;
+        let missing = filling.fill(extra, copied)?;
         // Takes the place of an empty folder, and fails if it isn't empty.
         fs::rename(&build, &target).map_err(failed)?;
         Ok(Restored { missing })
@@ -139,6 +130,60 @@ pub(crate) fn restore(
         let _ = sync_folder(above);
     }
     restored
+}
+
+/// What a new folder is filled from, and where it is. The one way in which all of a data
+/// folder is made out of a snapshot, for restoring into a folder and for going back.
+struct Filling<'a> {
+    /// The folder that is filled, which is new and empty, and the folder that it is in.
+    build: &'a Path,
+    above: &'a Path,
+    /// The snapshot's database, and what its check found.
+    db: &'a Path,
+    copy: &'a Checked,
+    /// The folder with all the backups, where the attached files are.
+    top: &'a Path,
+    files: &'a [StoredFile],
+    /// What is said if the new database doesn't pass its check: what it is, and that nothing
+    /// came of it, in a sentence.
+    failed_check: &'a str,
+}
+
+impl Filling<'_> {
+    /// Puts everything into the folder: `first` before anything else, so that a folder that
+    /// is cut off here says what it was for. Then the database, which is checked, then the
+    /// attached files. `copied` is given the folder once the database is in it, before that
+    /// is checked. Gives back the names of the attachments that have a file missing or
+    /// damaged in the backup.
+    fn fill(
+        &self,
+        first: Option<&Extra>,
+        copied: &dyn Fn(&Path),
+    ) -> Result<Vec<String>, CoreError> {
+        let failed = |error| write_failed(self.above, error);
+        if let Some(first) = first {
+            let mut file = new_file(&self.build.join(first.name)).map_err(failed)?;
+            file.write_all(first.bytes).map_err(failed)?;
+            file.sync_all().map_err(failed)?;
+        }
+        let new = self.build.join(DATABASE);
+        new_file(&new).map_err(failed)?;
+        copy_file(self.db, &new, self.above)?;
+        copied(self.build);
+        if Checked::open(&new).is_none_or(|new| new.version != self.copy.version) {
+            return Err(CoreError::Internal(about_path(
+                &format!(
+                    "{} The backup itself is fine. Check that the disk with the folder below \
+                     works, then try again.",
+                    self.failed_check
+                ),
+                self.above,
+            )));
+        }
+        let missing = copy_files(self.files, self.top, self.build)?;
+        sync_folder(self.build).map_err(failed)?;
+        Ok(missing)
+    }
 }
 
 /// How the name of a folder begins that a backup is being copied into. It is beside the
@@ -171,22 +216,17 @@ pub(crate) fn build_beside(
         .mode(0o700)
         .create(&build)
         .map_err(failed)?;
+    let filling = Filling {
+        build: &build,
+        above,
+        db: &db,
+        copy: &copy,
+        top,
+        files: &files,
+        failed_check: "The copy of the backup didn't pass its check, so nothing was changed.",
+    };
     let fill = || {
-        let mut file = new_file(&build.join(first.name)).map_err(failed)?;
-        file.write_all(first.bytes).map_err(failed)?;
-        file.sync_all().map_err(failed)?;
-        let new = build.join(DATABASE);
-        new_file(&new).map_err(failed)?;
-        copy_file(&db, &new, above)?;
-        if Checked::open(&new).is_none_or(|new| new.version != copy.version) {
-            return Err(CoreError::Internal(about_path(
-                "The copy of the backup didn't pass its check, so nothing was changed. The backup \
-                 itself is fine. Check that the disk with the folder below works, then try again.",
-                above,
-            )));
-        }
-        let missing = copy_files(&files, top, &build)?;
-        sync_folder(&build).map_err(failed)?;
+        let missing = filling.fill(Some(first), &|_| ())?;
         sync_folder(above).map_err(failed)?;
         Ok(Restored { missing })
     };

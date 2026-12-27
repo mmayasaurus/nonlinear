@@ -208,6 +208,38 @@ fn what_the_owner_put_there_stays_and_so_does_the_folder() {
     assert_eq!(names(&opened.folder), ["copies", "notes.txt"]);
 }
 
+/// Opening a database from before an upgrade writes a copy of it beside it first. That one is
+/// Nonlinear's too, and a copy of a backup would stay for good because of it.
+#[test]
+fn what_an_upgrade_put_beside_the_database_goes_with_the_copy() {
+    let p = place();
+    let snapshot = backed_up(&p);
+    let opened = p.store.open_backup(&snapshot.dir).unwrap();
+    let from_upgrades = [
+        "before-upgrade-1.db",
+        "before-upgrade-1-2.db",
+        "before-upgrade.partial",
+    ];
+    for name in from_upgrades {
+        fs::write(opened.folder.join(name), "a copy").unwrap();
+    }
+    assert!(close_backup(&opened.folder).unwrap().is_none());
+    assert!(!opened.folder.exists());
+
+    // What is only named alike is somebody's, and stays.
+    let opened = p.store.open_backup(&snapshot.dir).unwrap();
+    let alike = [
+        "before-upgrade-1.db.txt",
+        "before-upgrade-notes.txt",
+        "before-upgrade-x.db",
+    ];
+    for name in alike {
+        fs::write(opened.folder.join(name), "mine").unwrap();
+    }
+    close_backup(&opened.folder).unwrap().expect("it stays");
+    assert_eq!(names(&opened.folder), alike);
+}
+
 #[test]
 fn nothing_but_a_copy_that_was_made_to_look_into_is_ever_taken_away() {
     let p = place();

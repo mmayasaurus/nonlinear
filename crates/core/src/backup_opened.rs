@@ -16,7 +16,7 @@ use crate::backup_make::{DATABASE, random_ending};
 use crate::error::about_path;
 use crate::files::remove_unfinished;
 use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same, real_data_folder};
-use crate::remains::FOR_OTHERS;
+use crate::remains::{BEFORE_UPGRADE, FOR_OTHERS};
 use crate::restore::{BUILD, Extra, restore};
 use crate::{CoreError, Ms, Store};
 
@@ -190,11 +190,7 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
         )));
     }
     // The note goes last. Until then a start that finds the folder goes on with it.
-    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
-    for name in of_the_database.iter().chain(&OF_THE_MAC) {
-        take_file(&folder.join(name));
-    }
-    take_kept_files(folder);
+    take_what_nonlinear_put(folder);
     take_if_only_the_macs(&folder.join(FOR_OTHERS));
     let files = kept_in_copies(folder);
     take_file(&folder.join(NOTE));
@@ -207,6 +203,48 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
             files,
         })),
     }
+}
+
+/// Takes away from a copy of a backup what Nonlinear puts into every one, each thing by its
+/// name and nothing else: the database with what SQLite and the Mac put beside it, what an
+/// upgrade wrote beside it, and the attached files. This is the one list of it, for a copy
+/// that was made to look into and for one that was made to go back to.
+///
+/// Not the note that says what the folder is: whoever calls this takes that last, so that
+/// the folder is known for what it is until then.
+pub(crate) fn take_what_nonlinear_put(folder: &Path) {
+    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
+    for name in of_the_database.iter().chain(&OF_THE_MAC) {
+        take_file(&folder.join(name));
+    }
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_str().is_some_and(is_from_an_upgrade) {
+            take_file(&entry.path());
+        }
+    }
+    take_kept_files(folder);
+}
+
+/// Whether a file is named as the copy of a database that an upgrade makes first: see
+/// `copy_aside` in `store.rs`. That is `before-upgrade-1.db`, `before-upgrade-1-2.db` for a
+/// second one of the same version, and `before-upgrade.partial` for one that isn't whole.
+fn is_from_an_upgrade(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(BEFORE_UPGRADE) else {
+        return false;
+    };
+    if rest == ".partial" {
+        return true;
+    }
+    let is_number = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    let numbers = rest
+        .strip_prefix('-')
+        .and_then(|rest| rest.strip_suffix(".db"));
+    numbers.is_some_and(|numbers| {
+        let mut parts = numbers.split('-');
+        let (version, number) = (parts.next(), parts.next());
+        parts.next().is_none() && version.is_some_and(is_number) && number.is_none_or(is_number)
+    })
 }
 
 /// Takes away the attached files of a copy: only files that are named as Nonlinear names

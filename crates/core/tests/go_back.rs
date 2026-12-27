@@ -435,6 +435,20 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     assert_eq!(all_in(&p.data), whole);
 }
 
+/// The copy is opened to end its claims. If it is from before an upgrade, that writes a copy of
+/// its database beside it, which is Nonlinear's too.
+#[test]
+fn what_an_upgrade_put_into_what_was_prepared_goes_with_it() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    fs::write(left.join("before-upgrade-1.db"), "a copy").unwrap();
+    fs::write(left.join("before-upgrade.partial"), "half a copy").unwrap();
+    assert!(take_away_leftover(&left).unwrap());
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+}
+
 /// What only a moment in the middle shows: the folder from before, under the name that a copy
 /// has while it waits.
 #[test]
