@@ -145,6 +145,33 @@ async fn read(from: &mut Watched) -> io::Result<usize> {
     Ok(into.filled().len())
 }
 
+/// What the server needs for an answer counts for nobody, and forgets nothing either: how long
+/// it had waited before that stays as it was, also if it looks for more meanwhile.
+#[tokio::test]
+async fn the_time_that_the_server_works_changes_nothing_about_how_long_it_has_waited() {
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut few = Few::new(listener, PATIENCE);
+    let _other_end = TcpStream::connect(address).unwrap();
+    let (mut here, _) = few.accept().await;
+    let waited = |here: &Watched| {
+        let facts = here.link.facts();
+        facts.waited.checked_duration_since(facts.came)
+    };
+    assert!(timeout(SILENT, read(&mut here)).await.is_err());
+    let before = waited(&here);
+    assert!(before.is_some_and(|waited| !waited.is_zero()));
+    for looks_meanwhile in [false, true] {
+        let working = here.link.working();
+        sleep(SILENT).await;
+        if looks_meanwhile {
+            assert!(timeout(SILENT, read(&mut here)).await.is_err());
+        }
+        drop(working);
+        assert_eq!(waited(&here), before, "looks meanwhile: {looks_meanwhile}");
+    }
+}
+
 #[tokio::test]
 async fn whoever_is_told_to_go_stays_if_something_comes_in_after_all() {
     let patience = Patience {

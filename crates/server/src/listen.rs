@@ -332,7 +332,10 @@ impl Drop for Working {
             facts.strange = facts.strange.saturating_add(1);
         }
         if let Some(since) = facts.working.take() {
-            facts.came += since.elapsed();
+            // Both, so that how long the server had waited before stays what it was.
+            let took = since.elapsed();
+            facts.came += took;
+            facts.waited += took;
         }
     }
 }
@@ -363,7 +366,11 @@ impl Watched {
         if tried.is_ready() {
             self.link.facts().moved = Instant::now();
         } else if !writing {
-            self.link.facts().waited = Instant::now();
+            let mut facts = self.link.facts();
+            // While it works, it is the other end that waits.
+            if facts.working.is_none() {
+                facts.waited = Instant::now();
+            }
         }
         self.writing = tried.is_pending() && (writing || self.writing);
         self.goes_on(context)?;
