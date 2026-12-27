@@ -89,8 +89,7 @@ def LookColors(state="good"):
     was = dict(zip(KEYS, FAINT.split()))
     least = min(contrast(pal["acc"], pal[g]) for g in ("side", "panel", "card", "well"))  # 4.5 is needed
     tiles = [("Fleece", "fleece"), ("Black Sheep", "sheep"), ("Indigo", "indigo"), ("Madder", "madder"), ("Marigold", "gold"), ("Sea Glass", "sea"), ("Rainy Sunday", "own")]
-    new = f'<button style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 2px dashed var(--line); border-radius: 11px; background: none; font-weight: 600; {MUT}">{p.ic("plus")}From these colors</button>'
-    themes = f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px">{"".join(tile(p, n, k, k == "own", k == "own") for n, k in tiles)}{new}</div>'
+    themes = f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px">{"".join(tile(p, n, k, k == "own", k == "own") for n, k in tiles)}</div>'
     bad = ("acc", "prog", "done") if state == "faint" else ()
     def well(k, t):
         on = k == "acc"

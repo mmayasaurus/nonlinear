@@ -263,7 +263,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 | Writing by hand while an agent writes too: joined, the same lines, lines that were taken out | `CodeEdit`, `CodeBoth`, `CodeGone` |
 | Finding a file or a word; an error, explained | `CodeFind`, `CodeError` |
 | The terminal; the running app; tests in plain words | `CodeTerminal`, `CodeApp`, `CodeTests` |
-| Before a command runs: it only reads, it sends something out, Nonlinear can't explain it, it isn't what it was | `AskLook`, `AskSend`, `AskUnknown`, `AskChanged`, `AskSendDark`, `AskSendSmall` |
+| Before a command runs: it only reads, it sends something out, Nonlinear can't explain it, it isn't what it was; small: after the owner has set the tick | `AskLook`, `AskSend`, `AskUnknown`, `AskChanged`, `AskSendDark`, `AskSendSmall` |
 | The main copy; reviewing a pull request, and before the review is sent | `CodeMain`, `CodeReview`, `CodeReviewSend` |
 | On the phone: what changed, one file with a note, writing a note, a project whose code stays on the Mac | `PhoneCode`, `PhoneFile`, `PhoneNote`, `PhoneCodeOff`, `PhoneCodeDark` |
 
@@ -273,4 +273,6 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - A fixed list explains a command, never an AI.
 - GitHub's comments show inside Nonlinear once this part is built, and strangers are marked.
 - Code on the phone is off for each project until it is turned on.
+- **No yes is chosen beforehand.** `AskSend` is how the question begins, and `AskSendSmall` is the same one after the owner has set the tick. Only then can "Allow once" be pressed.
+- **These are drawn by the app itself and not by the page,** as the plan of stage 11 says, although a drawing can't show the difference: the question before a command, the question before a review goes to GitHub (`CodeReviewSend`), and the bar with "Stop" over the running app (`CodeApp`). Whether the Mac's own question can hold every word of a review has to be tried first.
 - **Not drawn yet:** the question before a command that deletes something.

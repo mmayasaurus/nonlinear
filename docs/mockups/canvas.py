@@ -143,7 +143,7 @@ def toolbar(p, on="Select", marks="", zoom="80%", tight=False):
     """The tools below. `marks`: how a spot is marked, while the tool Note is on."""
     size = 34 if tight else 40
     b = lambda ic, l: f'<button aria-label="{l}" title="{l}" {"aria-pressed=\"true\"" if l == on else ""} style="width: {size}px; height: {size}px; display: grid; place-items: center; border: 0; border-radius: 9px; background: {"var(--acc); --ko: var(--acc); color: var(--onacc)" if l == on else "none"}">{p.ic(ic, 18 if tight else 21)}</button>'
-    float_ = "--ko: var(--card); display: flex; align-items: center; gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .14)"
+    float_ = "pointer-events: auto; --ko: var(--card); display: flex; align-items: center; gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .14)"
     how = ""
     if marks:
         m = lambda t: f'<button aria-pressed="{"true" if t == marks else "false"}" style="height: 28px; padding: 0 11px; border: 0; border-radius: 7px; background: {"var(--sel)" if t == marks else "none"}; {SMALL}; font-weight: {700 if t == marks else 500}">{t}</button>'
