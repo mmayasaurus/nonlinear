@@ -31,8 +31,9 @@ Read these before you change anything. The project owner is "the owner".
   an `events` row. Three exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
-  sent, how far the emptying of the trash has come, and that the name of a folder
-  goes with that once its agent has left. They are saved in such a transaction
+  sent, how far the emptying of the trash has come, that the name of a folder
+  goes with that once its agent has left, and what is left of the folder of an account
+  that was removed. They are saved in such a transaction
   too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
@@ -120,6 +121,20 @@ beside them for the hooks. It refuses your real home folder. If you changed some
 - Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
   in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
   asked through `ask` in `programs.rs`, or it could outlive the server.
+- The crew points to an account by its name. So whatever renames one or takes one out changes the
+  crew in the same step, those who are retired too, and the history of somebody's account has the
+  account's number as well: taking something back leads to the account, whatever it is called by
+  now. Compare names with `name_key`, never in SQL. A number never comes a second time.
+- A program stays on the account that it was started on, whatever its agent is given meanwhile. So a
+  session notes the account when its run begins (`sessions.account`), and an account can't be
+  removed while a run is on it.
+- The folder of an account has its sign-in and its old conversations. It is never deleted.
+  `crates/server/src/removed.rs` is the only code that takes one away: first the list changes, then
+  the program itself signs out in that folder, then the Mac puts it into its Trash. The store
+  remembers it until then, and the next start goes on. A usual sign-in only goes out of the list:
+  nobody signs out of it, and its folder isn't touched.
+- Whoever starts a program in the folder of an account holds `Asked::alone`, or does it in `ask` of
+  `accounts.rs`. Otherwise it could write into a folder that has just gone, and make a new one.
 - The settings of these programs hold other things of the owner's. Only lines of our own
   ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
   those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
