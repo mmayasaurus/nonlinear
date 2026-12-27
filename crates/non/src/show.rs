@@ -280,6 +280,8 @@ impl Show {
                 self.who(by),
                 since.unwrap_or_default()
             );
+            // Nobody can say of an unknown one whether it is an agent.
+            let by = issue.stuck_by.as_deref().unwrap_or("system");
             lines.push(self.said(&label, why, false, by));
         }
         for (label, text) in [("Type", &issue.kind), ("Area", &issue.area)] {

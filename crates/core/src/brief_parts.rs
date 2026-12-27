@@ -207,7 +207,9 @@ impl About<'_> {
         if let Some(why) = &view.stuck {
             let by = view.stuck_by.as_deref().unwrap_or("someone");
             let label = format!("Why it is stuck, as said by {}", who(by));
-            lines.push(field_by(&label, why, false, self.another(by)));
+            // Nobody can say of an unknown one whether it is an agent.
+            let by = view.stuck_by.as_deref().and_then(|by| self.another(by));
+            lines.push(field_by(&label, why, false, by));
         }
         if !view.description.trim().is_empty() {
             let by = view.described_by.as_ref().unwrap_or(&view.created_by);

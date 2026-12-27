@@ -246,6 +246,13 @@ With file number 3, version 1, and version 2 is newer. It is called:
     assert_eq!(view, expected);
 }
 
+#[test]
+fn nobody_is_made_an_agent_who_isnt_known() {
+    let shown = view_of(issue(json!({ "stuck": "No key", "stuck_at": NOW })));
+    let said = "Why it is stuck, as \"somebody\" said, 5:30 PM:\n> No key\n";
+    assert!(shown.contains(said), "{shown}");
+}
+
 /// Whoever filed an issue may not be who wrote what is in it now.
 #[test]
 fn a_description_and_its_lines_say_which_agent_wrote_them_last() {
