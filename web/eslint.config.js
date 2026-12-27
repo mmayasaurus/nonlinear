@@ -32,6 +32,22 @@ const bareTitle = {
   message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
 }
 
+// Everything goes to the server and comes from it through one object, which is also the only
+// one that has the key. The phone gets another one later, and every screen stays as it is.
+const network = ['fetch', 'EventSource', 'XMLHttpRequest', 'WebSocket', 'WebTransport']
+const throughTheCarrier = 'Ask through the store: useStore() from src/store/hooks.tsx. See AGENTS.md.'
+/** @type {import('eslint').Linter.RulesRecord} */
+const noNetwork = {
+  'no-restricted-globals': ['error', ...network.map((name) => ({ name, message: throughTheCarrier }))],
+  'no-restricted-properties': [
+    'error',
+    ...network.flatMap((property) =>
+      ['window', 'globalThis', 'self'].map((object) => ({ object, property, message: throughTheCarrier })),
+    ),
+    { property: 'sendBeacon', message: throughTheCarrier },
+  ],
+}
+
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -53,6 +69,11 @@ export default defineConfig(
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
     rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
+  },
+  {
+    files: ['src/**'],
+    ignores: ['src/store/carrier.ts', 'src/**/*.test.{ts,tsx}'],
+    rules: noNetwork,
   },
   {
     files: ['src/gallery/**'],
