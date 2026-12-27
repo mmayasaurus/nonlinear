@@ -26,6 +26,8 @@ interface Event {
   part: Part | null
   /** The name of the draft that it changed. */
   draft?: string
+  /** The window that did it. Nothing if an agent did. */
+  by?: string
 }
 
 interface Comment {
@@ -142,7 +144,7 @@ export class World {
       this.#fate(flight, 'done')
       if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number') {
         flight.net.shownAt = ok['at']
-        flight.net.shown = this.data.events[ok['at'] - 1]
+        flight.net.shown = this.data.events.slice(0, ok['at'])
       }
       if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}` })
       flight.waits = false
@@ -219,10 +221,17 @@ export class World {
     for (const stream of [...this.streams]) stream.end()
   }
 
-  /** Whether this data, or that of a backup, has the event that a window got rows of. */
-  has({ shownAt, shown }: { shownAt: number; shown: object | undefined }, backup?: number): boolean {
+  /** Who did those of the events that a window got rows of which this data lacks, or that of a
+      backup: a window by its name. */
+  lacking({ shown }: { shown: readonly object[] }, backup?: number): string[] {
     const { events } = backup === undefined ? this.data : (this.backups[backup] ?? this.data)
-    return shownAt === 0 || events[shownAt - 1] === shown
+    return shown.flatMap((event, i) => (events[i] === event ? [] : [(event as Event).by ?? 'an agent']))
+  }
+
+  /** Whether it has the newest of them. */
+  has({ shown }: { shown: readonly object[] }, backup?: number): boolean {
+    const { events } = backup === undefined ? this.data : (this.backups[backup] ?? this.data)
+    return shown.length === 0 || events[shown.length - 1] === shown.at(-1)
   }
 
   backUp() {
@@ -299,6 +308,7 @@ export class World {
     }
     const before = this.at
     const reply = this.#change(op)
+    for (const event of this.data.events.slice(before)) event.by = net.name
     this.data.replies.set(request_id, { asked, reply })
     const done = { request: request_id, net: net.name, op, life: this.life, before, sent: flight.n }
     this.done.push(done)
@@ -493,10 +503,10 @@ export class Net implements Carrier {
   stalled = false
   /** The last event that its stream told it of. */
   heardAt = 0
-  /** The newest event of which it got rows, which is what it can show. And that event itself:
-      another one can have the same number in other data. */
+  /** The newest event of which it got rows, which is what it can show. And all events up to
+      that one, themselves: other data can have another event under the same number. */
   shownAt = 0
-  shown: object | undefined
+  shown: readonly object[] = []
   /** Each time that it asked for the changes: of which start, since which event, and how many
       events that start had when it answered first, and how many calls the world had seen by
       then. `from` is all that the store knew of. */

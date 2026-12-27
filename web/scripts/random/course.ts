@@ -102,9 +102,9 @@ interface Win {
   saidAfter: Set<number>
   /** Each start of the server with data that lacks the newest event of which this window had got
       rows: the number of that start, the event that its stream had told it of, where the older
-      data ends, and the event that it had rows of. Not by counting: older data can have grown
+      data ends, the event that it had rows of, and who did what is missing. Not by counting: older data can have grown
       again to the same number, and a later start can bring the event back. */
-  lost: { start: number; heard: number; ends: number; shownAt: number; shown: object | undefined }[]
+  lost: { start: number; heard: number; ends: number; shown: readonly object[]; by: string[] }[]
 }
 
 export interface Broken {
@@ -194,12 +194,14 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
         // took the data for what it had seen. Or it had noticed, said so, and sent it anyway.
         if (win.heldBack.has(token)) breaks('held back and sent all the same', `${about}: the window had said that Nonlinear has other data, and it went there by itself (${where})`)
         else {
-          // The last start that took something away from this window which is still missing.
-          const { start: took = 0, heard = 0, ends = 0, shownAt: shown = 0 } = lost.at(-1) ?? {}
+          // The first start that took something away from this window which is still missing.
+          const { start: took = 0, heard = 0, ends = 0, shown: { length: shown } = [], by = [] } = lost[0] ?? {}
+          const own = by.filter((who) => who === win.name).length
+          const whose = `${String(own)} of the ${String(by.length)} events that it lacks were the window's own`
           // What it can't tell from: all that is missing in the older data is what it did itself
           // last. Its stream may have been given word of that already. Whether the store had
           // taken that in before the stream ended can't be seen from here.
-          const numbers = `its stream had been given event ${String(heard)}, the older data ends at ${String(ends)}, and it had rows of event ${String(shown)}`
+          const numbers = `its stream had been given event ${String(heard)}, the older data ends at ${String(ends)}, and it had rows of event ${String(shown)}: ${whose}`
           // What the store itself knew of is what it asked for when it first found the older data.
           const asked = win.net.follows.find((one) => one.life >= took && one.life <= life && one.there !== undefined)
           const knew = !asked || sent <= (asked.calls ?? 0)
@@ -388,7 +390,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const before = backup === undefined ? undefined : world.backups[backup]?.events.length
       for (const one of wins) {
         if (before === undefined || world.has(one.net, backup)) continue
-        one.lost.push({ start: world.life + 1, heard: one.net.heardAt, ends: before, shownAt: one.net.shownAt, shown: one.net.shown })
+        one.lost.push({ start: world.life + 1, heard: one.net.heardAt, ends: before, shown: one.net.shown, by: world.lacking(one.net, backup) })
       }
       // Nobody puts a backup back within a millisecond.
       await advance(1_500)
