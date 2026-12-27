@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
-use common::fake::{Answer::Silence, Fake};
+use common::fake::{Answer as Says, Fake, Seen};
 use common::mcp::{Answer, Mcp};
 use common::{Agent, NOT_RUNNING, Server, Team, run, until_read};
 use serde_json::{Value, json};
@@ -571,8 +571,8 @@ fn it_ends_when_its_input_ends_even_while_it_waits() {
 }
 
 /// A data folder with the keys of the real one, in which something listens that shows who it
-/// is and then says nothing.
-fn hanging(agent: &Agent) -> (PathBuf, Fake) {
+/// is and then does this.
+fn with_fake(agent: &Agent, answer: impl FnMut(&Seen) -> Says + Send + 'static) -> (PathBuf, Fake) {
     let home = agent
         .team
         .server
@@ -582,8 +582,33 @@ fn hanging(agent: &Agent) -> (PathBuf, Fake) {
     for file in ["keys.json", "read.key"] {
         fs::copy(agent.team.server.home.join(file), home.join(file)).unwrap();
     }
-    let fake = Fake::on(&home, |_| Silence);
+    let fake = Fake::on(&home, answer);
     (home, fake)
+}
+
+/// The same, and it never says anything.
+fn hanging(agent: &Agent) -> (PathBuf, Fake) {
+    with_fake(agent, |_| Says::Silence)
+}
+
+/// Each answer comes in time, and all of them together don't.
+#[test]
+fn many_claims_at_a_slow_server_end_in_time_too() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "3");
+    let (home, fake) = with_fake(&a, |_| {
+        std::thread::sleep(Duration::from_millis(500));
+        Says::Json(400, json!({ "message": "Not now.", "detail": null }))
+    });
+    let mut command = a.command(&["mcp"]);
+    command.env("NONLINEAR_HOME", home);
+    let mut mcp = Mcp::of(&team, command);
+    mcp.begin("2025-11-25");
+    let ids: Vec<String> = (1..=20).map(|number| format!("TST-{number}")).collect();
+    let said = mcp.fails("claim", json!({ "ids": ids, "folder": here(&a) }));
+    assert!(said.contains("These weren't tried: "), "{said}");
+    assert!(said.contains("TST-20"), "{said}");
+    assert!(fake.asked().len() < ids.len(), "{said}");
 }
 
 /// The program would stop waiting by itself, and its agent would only read that a tool took
