@@ -26,10 +26,10 @@ const plain = {
 }
 
 // WebKit takes seconds for a few hundred titles of odd letters, and anybody can write a title.
-const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found)$/])`
+const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found|Title)$/])`
 const bareTitle = {
   selector: `:matches(JSXElement${inWords}, JSXFragment) > JSXExpressionContainer > :matches(Identifier[name=title], MemberExpression[property.name=title], ChainExpression[expression.property.name=title])`,
-  message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
+  message: 'Show a title in <Title>, from src/parts/title.tsx, or in <Words> or <Found>.',
 }
 
 // So a part shows nothing that it is given without it, not even a label: a field can have a

@@ -10,6 +10,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { TickBox } from '../../parts/tick.tsx'
+import { Title } from '../../parts/title.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { toFlagged } from './edits.ts'
@@ -64,7 +65,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
       {show.includes('number') && <span className="issue-number"><Key row={row} /></span>}
       <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
       <span className="issue-row-title">
-        <Title row={row} />
+        <TitleOf row={row} />
       </span>
       <span className="issue-row-facts">
         <Facts row={row} />
@@ -101,7 +102,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
         </span>
       )}
       <span className="issue-card-title">
-        <Title row={row} />
+        <TitleOf row={row} lines={3} />
       </span>
       {project && (
         <span className="issue-fact"><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></span>
@@ -119,31 +120,14 @@ export function CardInside({ row, isChosen }: InsideProps) {
   )
 }
 
-/** At most two lines, or three on a card. VoiceOver reads all of it, with the row, and a small
-    label shows it to whoever points at it. */
-function Title({ row: { title } }: { row: IssueRow }) {
+/** At most two lines, or three on a card. */
+function TitleOf({ row: { title }, lines = 2 }: { row: IssueRow; lines?: 2 | 3 }) {
   const { words = '' } = use(Look)
   return (
-    <span
-      className="issue-title"
-      onPointerEnter={({ currentTarget: one }) => {
-        if (isCut(one)) one.title = title
-        else one.removeAttribute('title')
-      }}
-    >
-      <Found words={marksIn(title, words)}>{title}</Found>
-    </span>
+    <Title lines={lines} found={marksIn(title, words)}>
+      {title}
+    </Title>
   )
-}
-
-/** WebKit says the same height for all of it and for what shows. So this asks without the limit,
-    and nothing of that is ever drawn. */
-function isCut(one: HTMLElement): boolean {
-  const { clientHeight } = one
-  one.style.webkitLineClamp = 'none'
-  const isMore = one.clientHeight > clientHeight
-  one.style.webkitLineClamp = ''
-  return isMore
 }
 
 /** The key, with what was searched for in it. */
