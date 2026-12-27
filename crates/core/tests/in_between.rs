@@ -2240,3 +2240,42 @@ fn a_yes_is_a_yes_to_one_undo() {
     assert_eq!(undone.over, two);
     assert_eq!(b.store.view_issue(&id).unwrap().title, "One");
 }
+
+/// Where an issue stands is said in words that name its neighbour. If the neighbour goes
+/// elsewhere, the words are others, and nobody has touched the issue. Nothing is lost when it
+/// goes back from wherever it stands, so the yes still counts.
+#[test]
+fn a_yes_counts_wherever_the_issue_stands_by_then() {
+    let b = Bench::quick();
+    let ids = ["One", "Two", "Three", "Four", "Five"].map(|title| b.issue(title));
+    let todo = status(&b, "TST", "todo");
+    let below = |one: usize, other: usize| {
+        let events = drag(&b, &ids[one], todo, Some(&ids[other])).unwrap();
+        *events.last().unwrap()
+    };
+    let event = below(0, 2);
+    below(0, 3);
+    let (first, mark) = question(&b, event, None);
+    assert_eq!(first[0].field, Some(Field::Order));
+    assert_eq!(first[0].now.as_deref(), Some("below TST-4"));
+
+    // The neighbour goes to another column.
+    drag(&b, &ids[3], status(&b, "TST", "progress"), None).unwrap();
+    let (second, same) = question(&b, event, None);
+    assert_eq!(second[0].now.as_deref(), Some("below TST-5"));
+    assert_eq!(mark, same);
+    // And the issue itself is put elsewhere in its column.
+    drag(&b, &ids[0], todo, None).unwrap();
+    let (third, same) = question(&b, event, None);
+    assert_eq!(third[0].now.as_deref(), Some("at the top"));
+    assert_eq!(mark, same);
+
+    // Where it would go is asked about again.
+    assert_eq!(third[0].back.as_deref(), Some("below TST-2"));
+    drag(&b, &ids[1], status(&b, "TST", "progress"), None).unwrap();
+    let (fourth, other) = question(&b, event, Some(&mark));
+    assert_ne!(third[0].back, fourth[0].back);
+    assert_ne!(mark, other);
+    let undone = b.store.undo(&owner_ctx(), event, Some(&other)).unwrap();
+    assert_eq!(undone.over, fourth);
+}
