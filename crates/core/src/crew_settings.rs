@@ -128,13 +128,11 @@ fn set_teams(
     let shown = teams(tx.conn, crew.id, false)?;
     let unseen = teams(tx.conn, crew.id, true)?;
     let stay = match purpose {
-        Purpose::TakeBack { event, .. } => were_in_the_trash(tx.conn, event)?,
-        Purpose::Change => None,
+        // As it was then. One that this change has given goes, although nobody sees it there.
+        Purpose::TakeBack { event, .. } => were_in_the_trash(tx.conn, event)?.unwrap_or_default(),
+        Purpose::Change if wanted.is_empty() => Vec::new(),
+        Purpose::Change => unseen.clone(),
     };
-    let stay = stay.unwrap_or_else(|| match wanted.is_empty() {
-        true => Vec::new(),
-        false => unseen.clone(),
-    });
     if shown.iter().eq(wanted.keys()) && stay == unseen {
         return Ok(());
     }

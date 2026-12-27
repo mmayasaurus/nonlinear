@@ -1300,6 +1300,24 @@ fn a_team_that_went_into_the_trash_since_is_no_change_of_an_agent() {
     same(&before, &b, &undone.message);
 }
 
+/// It doesn't show there, but it would be the agent's again as soon as it came back.
+#[test]
+fn a_team_that_went_into_the_trash_since_is_taken_off_an_agent_too() {
+    let b = two_teams();
+    let a = agent_in(&b, "agent-a", &["TST"]);
+    let teams = || basics(&b).crew[0].teams.clone();
+    let what = What::Crew(a.id);
+    let events = change_it(&b, what, Field::Teams, json!(["TST"]), json!(["OTH"])).unwrap();
+    trash(&b, TrashKind::Team, "OTH");
+    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    assert_eq!(teams(), ["TST"]);
+    put_back(&b, TrashKind::Team, "OTH");
+    assert_eq!(teams(), ["TST"]);
+    // And there again.
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    assert_eq!(teams(), ["OTH"]);
+}
+
 /// A label that comes back takes over what its group allows by now. Once that is taken back,
 /// it has again in the trash what it had there, and so it does whatever it would have done.
 #[test]
