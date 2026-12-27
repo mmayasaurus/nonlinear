@@ -1,0 +1,345 @@
+# More AI programs: Kimi, Grok, Muse, GLM, DeepSeek. Implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** The owner can add accounts of eight companies in place of three, and for each of them choose between signing in and an API key, as far as the company offers both.
+
+**Architecture:** What Nonlinear knows about an AI program stands today in about ten places of the code, each with the same three names. It moves into one table with one entry for each program. A second, small table says which company can be used in which program and how it is paid. Then each new program is one entry, its answers read in one place, and a trial. Nonlinear goes on starting the company's own, unchanged program with the company's own sign-in.
+
+**Tech Stack:** That of 1b, 12a and 12b. One new package: `toml_edit` (MIT or Apache-2.0), for a settings file that may have the owner's own words in it. Look at its page and its licence before it goes in.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 1.7 and 2.1. **Keys are in [their own plan](2026-12-27-api-keys-and-cloud-agents.md):** how one is kept, the meter, limits, and for each company what a key costs and whether it fits. This plan has the programs, the sign-ins, and the form that leads to both.
+
+**In plain words, for the owner:** today you can add accounts of Claude, Codex, GLM and Gemini. After this you also see Kimi, Grok, Muse and DeepSeek. You pick a company, then "Sign in" or "API key". If a company doesn't offer one of the two, it is gray and says why. Whoever adds none of the new ones sees no difference.
+
+## What you get
+
+| | Program that does the work | Sign in | API key |
+|---|---|---|---|
+| Claude (Anthropic) | Claude Code | yes, as today | yes |
+| Codex (OpenAI) | Codex | yes, as today: "included in your plan" | yes: "always real money" |
+| Gemini (Google) | Antigravity | yes, one for the whole Mac | yes |
+| Kimi (Moonshot) | Kimi Code | yes, but only for work where you are there (decision 1) | yes |
+| Grok (xAI) | Grok Build | yes | yes, with a larger limit |
+| Muse (Meta) | Muse Code | yes, one for the whole Mac until a second one was tried | only after its trial |
+| GLM (Z.ai) | Claude Code as today, or Codex | no sign-in: the plan has a key of its own | yes, a key of another kind |
+| DeepSeek | Codex | **no: DeepSeek sells no plan** | yes, the only way |
+
+**It works when:**
+
+1. Nothing on the screen has changed after the first two tasks, and every account, reading and hook that was there still is.
+2. You add a Kimi and a Grok account, each signed in on the company's own page, and an agent in Terminal claims an issue on each.
+3. A run on a plan has no key in its environment and none in its settings folder that we know of. A run on a key has no sign-in. For a program where that can't be told, the form offers one way only.
+4. What isn't known says "Not known": who is signed in, how much is used. Nowhere stands a guess.
+5. Another program can be added later by one entry, its reader and its trial, without touching a screen.
+
+## What was found, and what it changes
+
+All of it is from the companies' own pages on 2026-12-27. Nothing was tried. The addresses are at the end.
+
+| | Kimi Code, `kimi` | Grok Build, `grok` | Muse Code, `muse` |
+|---|---|---|---|
+| Sign in | `kimi login`, a code in the browser | `grok login`, in the browser | `muse login`, in the browser |
+| Sign out | only inside of the program (`/logout`), or over ACP | `grok logout` | `muse logout`, which also takes away a stored key |
+| Who is signed in, without a chat | no command found | no command found | no command found |
+| Folder of its own | `KIMI_CODE_HOME`. The sign-in goes with it | `GROK_HOME`. The sign-in goes with it | Two general variables, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. Other programs go by them too |
+| What goes first | A model names its own source: the sign-in's models are called `kimi-code/…` | A key in its settings, then the sign-in, then a key in the environment | A key in the environment, then a stored key, then the sign-in |
+| Without a window | `kimi -p`, `--output-format stream-json` | `grok -p`, `--output-format streaming-json` | `muse exec --json` |
+| ACP | `kimi acp` | `grok agent stdio` | `muse acp`, "no compatibility promise", takes no key |
+| Hooks | `[[hooks]]` in `config.toml` | files of their own in `hooks/` | `hooks` in `settings.json` |
+| How much of the plan is used | `/usage`, inside only | `/usage`, inside only | `muse usage`, without asking a model |
+
+ACP is the Agent Client Protocol, one shared way for an app to talk with an agent's program.
+
+**Five things follow from it:**
+
+- **Kimi's plan is for a person who is there.** Moonshot's guidelines say "personal interactive use only", and that "scripted batch execution" goes beyond it. So what Nonlinear starts by itself doesn't run on that plan (decision 1).
+- **Muse sends more than one expects.** With a plan, "Contributor mode" is on from the start: Meta may train its models with prompts, code and files. The form says so before the sign-in, and Nonlinear turns it off for each run that it starts (decision 2).
+- **A second Muse account waits for a trial.** `XDG_CONFIG_HOME` also moves the settings of `git` and `gh` for everything that Muse starts, and Muse seems to keep its sign-in in the Mac's Keychain. Until both were tried: one account.
+- **Grok reads Claude Code's hooks, on from the start.** So whoever has our hooks in Claude Code gets them in Grok too, and they would report a Grok session as one of Claude. Task 1 mends that, because it can happen today.
+- **ZCode and DeepSeek Harness aren't offered.** Z.ai documents no way to run ZCode without its window. DeepSeek calls its Harness a preview with changes that break things, and its pages don't say how it takes a key. Both companies document Codex as a way.
+
+## How it works
+
+### One table of programs
+
+`AiProgram` stays the short name of a program in calls, saved accounts and settings files. Its words never change: `claude`, `codex`, `antigravity`, and now `kimi`, `grok`, `muse`. All else about a program is one entry:
+
+| In the entry | Today it is in |
+|---|---|
+| its name for people, its command, its company | `name_of`, `command_of`, `run.rs` twice, `desk.rs`, `words.ts` |
+| the words that ask who is signed in, or "nobody can tell" | `command_of` |
+| the words that sign in and out | three small scripts in `crates/app/src/sign_in/` |
+| the variable for a folder of its own, or "one for the whole Mac" | `folder_variable` |
+| what costs money in its environment, and what goes before the folder's sign-in | `PAID`, `before_the_folder` |
+| where its hooks go, in which form, and which events it knows | `hooks.rs` in `wire` and in `server` |
+| how its plan's usage is asked, and whether its tokens are counted | `usage/` (18b) |
+| how it talks: its own way, or ACP, and how it runs without a window | `talk/` (12a, 12b) |
+| which switches every run gets, such as "no Contributor mode" | nowhere yet |
+| whether it was tried with a real account, and when | the notes |
+
+The table is part of the program and not a file. Commands are started from it, so nobody may be able to add one from outside. A program that we don't know can't be put in by hand.
+
+### Company, program, and who pays
+
+They aren't the same. GLM works inside Claude Code, DeepSeek inside Codex. So an account says three things: **the company, the program, and how it is paid:** by signing in, by a plan's own key (GLM only), or by an API key. A second table has the combinations that exist, each with its sentence for the form. What isn't in it can't be added.
+
+Accounts that are saved already say only the program and "has a key of its own". They are read as before: with such a key it is GLM, else the program's company.
+
+**The new programs have no "usual sign-in".** For Claude, Codex and Antigravity the sign-in that is on the Mac anyway is always in the list. With six programs that list would be full of things that nobody has. And in the usual folder of Grok or Kimi there may be a key in the settings, which goes before the sign-in, and which Nonlinear neither reads nor sees. So their accounts are always added, and each gets a folder of its own, also the first. That costs one more sign-in, and is what makes point 3 above true. Muse has one sign-in for the Mac, so its account uses that.
+
+### Which way is used, and how it is checked
+
+| | Signed in | On a key |
+|---|---|---|
+| All | The names in `PAID` are taken out of the environment | An environment made from a short list, a settings folder without a sign-in, the meter's address and a pass |
+| Kimi | Started with a model called `kimi-code/…`, which only the sign-in has | `api_key_env` names a variable with the pass |
+| Grok | Our folder has no `[model.…]` with a key | The pass is in `XAI_API_KEY`. No `auth.json` is in the folder, or the sign-in would go first |
+| Muse | `muse usage` has to show the plan's share first, else nothing starts. A stored key would go first, and nobody would see it | A command that prints the pass, in the folder's settings (`endpoint_transport`) |
+| GLM | The plan's key is in the account's folder, put there by you. It works only with the plan | Codex with a folder of its own |
+| DeepSeek | - | Codex with a folder of its own |
+
+If a program changed one of these, the run ends before its first step, with a sentence.
+
+### What can cost money although you are signed in
+
+Beside each account stands one line, if there is something to know. Nonlinear can't see these switches.
+
+- **Kimi:** "Leave Extra Usage off in your Kimi settings. If it is on, Kimi goes on with paid balance when your plan is used up."
+- **Grok:** "Grok uses credit that you bought once your week is used up. Leave Auto Top-up off." Models of other companies inside Grok cost credit from the first request, so Nonlinear offers only xAI's own there.
+- **GLM:** "If you bought a Credits Pack, Z.ai uses it by itself when your plan is used up." And at the field: "Make this key under your plan, and make a new one. Keys from before 16 October 2026 can also take money from your balance."
+- **Muse:** nothing. It waits until its limit is over.
+
+### Where each one shows
+
+| Place | What happens there |
+|---|---|
+| The form to add an account | Eight companies, then two ways. See Task 3 |
+| "AI accounts" | One line for each account, as today. "Not known" where the program can't say who is signed in, with "Ask again" only where asking helps |
+| Crew, and the form for an agent | The list "Runs on" has them. A program whose hooks weren't seen to work says "Can talk, but takes no issues that change files" |
+| Usage and stats | Muse by `muse usage`. Kimi, Grok and GLM: "Kimi doesn't tell other programs how much is used", with a link to the company's page. Tokens: not counted at first, and it says so |
+| Chats that just talk (12a) | Only where it was shown that the program has no tool then. Grok has a switch for its list of tools; for Kimi and Muse none was found, so they wait for 12b |
+| Chats that work in a project (12b) | Over ACP, as Antigravity does |
+| Runs by themselves (6b) | Only programs with working hooks. Kimi only on a key (decision 1). Muse by `muse exec`, because ACP takes neither a key nor a promise |
+| An agent on one of them that asks a model of this Mac | Works like for everybody else, through `non` |
+| Moving to another account when one is full | By hand. The suggestion and the switch stay with Claude alone |
+
+## Choices made in this plan
+
+- **`AiProgram` stays a closed list.** Free words from a file would let somebody else decide what is started.
+- **GLM stays in Claude Code** for the accounts that are there. New ones may also take Codex, because Z.ai documents both. Anthropic says that it doesn't support Claude Code with models of others, so the form says that in one line. DeepSeek is offered in Codex only: OpenAI allows other companies there, and DeepSeek's own page shows how.
+- **No made-up "signed in".** One could look for the file with the sign-in in Kimi's or Grok's folder. That it is there doesn't say that it is good, and we never look at sign-ins. The line says "Signed in on 3 January, as far as Nonlinear knows" from the day of a run that worked, and "Not known" before that.
+- **Muse and Kimi over ACP for talking, not for running alone.** `muse acp` may change in any release. It is tried again with every new version, and if it breaks, only that chat isn't offered.
+- **Hooks don't stop anybody.** Kimi's, Grok's and Muse's could refuse a command. Ours still never block, as `AGENTS.md` says. What must not happen is held by the run's own fence.
+
+## For the owner to decide
+
+| | My pick | If you say nothing |
+|---|---|---|
+| 1. **Kimi's plan and work without you.** Moonshot's guidelines allow only interactive use. Runs that Nonlinear starts by itself could get your membership limited | On the plan: chats and work that you start and follow yourself. Everything by itself (goals, the clock, automatic choice): on a Kimi key only | As I recommend |
+| 2. **Muse's "Contributor mode".** Off means a little less use of your plan. On means that Meta may train with your code | Off for everything that Nonlinear starts. The form says how to turn it off in Muse itself, too | Off |
+| 3. **xAI's terms.** Their page doesn't let programs read it, so nobody here has read what they say about another app that starts Grok | You open the page once and send its text, before Task 5 begins | Grok waits |
+| 4. **Which one first?** Each needs one real account of yours for about ten minutes. Buy nothing for this | Whichever of the five you have already. If you have none: Kimi, Grok, Muse, in this order, and each says "Not tried yet" until then | That order, without the trials nothing is offered |
+
+# The build plan
+
+## Global Constraints
+
+Those of 1b hold, those of 12a and 12b where a chat or a run is built, and:
+
+- **Only the company's own program, unchanged, with its own sign-in.** No form of ours for a sign-in, and none is copied, read or moved.
+- **Nothing of a name in a program's answer** is shown, logged or kept: no address, no account number.
+- **"Not known" is an answer.** No number is guessed, and none is taken from another program.
+- **Every run on a plan goes through `non run`,** which takes out what costs money. Every new program brings its names for that list, in the same pull request.
+- **No agent starts one of these programs** while building. The tests use small stand-ins. A real one is started only in a trial, by the owner or by a command that stands there word by word.
+- **No name of a model in the code.** Families ("Kimi", "Grok") are names of programs, as "Claude" is today.
+- **One entry, one reader, one trial.** A `match` over all programs outside of the table and the readers is a mistake, and a test looks for it.
+
+## Review Focus
+
+1. **An account from before, a hook from before.** The words in saved settings, readings and other people's files are the old ones. All three have to go on. Pinned in Task 2.
+2. **A Grok session with Claude's hooks.** It must not show up as a session of Claude. Pinned in Task 1.
+3. **A key that nobody sees:** stored in Muse, or in the settings of Kimi or Grok. Either it can't be there, or nothing starts. Pinned in Tasks 4 to 6.
+4. **A program that isn't there, hangs, or answers in a new form.** One line says so, and the other accounts don't wait for it. Pinned in Tasks 2 and 4 to 6.
+5. **Muse's two general variables.** `git` and `gh` have to find their settings in a Muse run. Pinned in Task 6.
+
+## File Structure
+
+```
+crates/wire/src/programs.rs          AiProgram with its entry (Facts), Company, Pays, WAYS. No reading, no starting
+crates/wire/src/{window,paid,hooks}.rs   what was there about programs goes; the forms of hooks stay in hooks.rs
+crates/core/src/accounts.rs          company and way of an account; old ones are read as before
+crates/server/src/programs/          mod.rs (looking, asking), answers.rs (what each says, one function each)
+crates/server/src/hooks/             mod.rs, json.rs, toml.rs, own_file.rs: one for each form of file
+crates/server/src/usage/muse.rs      `muse usage`
+crates/app/src/sign_in.sh            one script for all, with the command from the table
+web/src/screens/crew/account-add/    the form in two steps
+docs/mockups/more_programs.py        the drawings
+docs/notes/programs/                 kimi.md, grok.md, muse.md, glm.md, deepseek.md: each trial
+```
+
+## What can run side by side
+
+```
+1 Grok and Claude's hooks (now)
+2 the table ─┬─ 3 the form ─────────────┬─ 4 Kimi ─┐
+  drawings ──┘                          ├─ 5 Grok ─┼─ 9 prove it
+                                        ├─ 6 Muse ─┤
+                                        ├─ 7 GLM ──┤
+        the keys' plan, part A ─────────┴─ 8 DeepSeek ┘
+```
+
+**What it needs from others.** Task 1: nothing. Task 2: 1b's accounts (its Task 16 and what came after it) in main. The step "in chats" of Tasks 4 to 7 needs 12a or 12b. Everything on a key needs part A of the plan for keys.
+
+**What changes in other plans,** by whoever builds them: stage 12's table of what each program can and its ACP task get the three new ones; stage 6 asks the table which programs may run alone, and never takes a Kimi plan for it (decision 1); 1b's "Usage and stats" gets `muse usage` and three times "doesn't tell". The plan for [who does what](2026-12-27-who-does-what-and-ways-of-working.md) already asks which companies may see private projects; the sentences about training in the form are the same as there.
+
+---
+
+### Task 1: A Grok session isn't one of Claude
+**Files:** Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hooks.rs`
+
+It can come before everything else, because it can happen on any Mac with Grok Build and our hooks in Claude Code. Grok gives each hook the variables `GROK_HOOK_EVENT` and `GROK_SESSION_ID`.
+
+- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from a Grok session, whose environment still has it, is heard: what the program says on standard input decides, if Claude's own `transcript_path` is in it.
+- [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
+
+### Task 2: One table, and nothing looks different
+**Files:** Create: `crates/wire/src/programs.rs`, `crates/server/src/programs/answers.rs`. Modify: every file named under "Today it is in". Test: `crates/wire/tests/programs.rs`, and all tests that are there
+
+**Interfaces. Produces:**
+```rust
+pub enum AiProgram { Claude, Codex, Antigravity }                     // Kimi, Grok, Muse come with their tasks
+pub enum Company { Anthropic, OpenAi, Google, Moonshot, XAi, Meta, ZAi, DeepSeek }    // used by the plan for keys too
+pub enum Pays { SignIn, PlanKey, ApiKey }
+pub struct Facts {
+    pub word: &'static str, pub name: &'static str, pub command: &'static str, pub company: Company, pub family: &'static str,
+    pub who: Option<&'static [&'static str]>,                         // None: no way to ask
+    pub sign_in: &'static [&'static str], pub sign_out: Option<&'static [&'static str]>,
+    pub folder: Folder, pub paid: &'static [&'static str], pub before_the_folder: &'static [&'static str],
+    pub hooks: Option<HooksIn>, pub usage: UsageBy, pub talks: Talks, pub alone: Option<Alone>, pub usual: bool,
+}
+pub enum Folder { Own(&'static str), OnePerMac { why: &'static str } }
+pub enum HooksIn { Json { file: &'static str }, Toml { file: &'static str }, OwnFile { folder: &'static str } }
+pub enum UsageBy { Asking, NotToldTo { page: &'static str } }
+impl AiProgram { pub const ALL: …; pub const fn facts(self) -> &'static Facts; }      // the only `match` over all of them
+pub struct Offer { pub company: Company, pub program: AiProgram, pub pays: Pays, pub sentence: &'static str, pub not_offered: Option<&'static str> }
+pub const OFFERS: &[Offer];
+```
+`Account` and `NewAccount` get `company` and `pays` in place of `own_key`. An account without them is read by the old rule. `AccountView` and the page's types follow. The page gets `OFFERS` and the names from the server, so `words.ts` and `account-add.tsx` have no list of their own.
+
+- [ ] **Step 1: Write the failing tests:** a settings row, a folder name, a limit reading and a hook command as they are written today, byte for byte in the test: all are read, shown and found again; `every_program_has_its_own_word_and_command`; `every_variable_that_costs_is_taken_out` goes by the table; `no_file_but_these_names_a_program`: a search through `crates/` for `AiProgram::` with a short list of files that may; what `non run --help` and the four pages of Settings say is as before, compared with a copy taken beforehand; the script that signs in is made from the table and starts with exactly today's words for the three; a command in the table has only letters, digits and `-`.
+- [ ] **Step 2: Run, implement, run.** One pull request that moves and changes nothing. *If the page looks different anywhere, it isn't done.* **Commit:** `git commit -m "wire, server: keep what is known about each AI program in one table"`
+
+### Task 3: The form for eight companies
+**Files:** Create: `docs/mockups/more_programs.py`, `web/src/screens/crew/account-add/`. Modify: `accounts-page.tsx`. Test: `web/tests/account-add.spec.ts`
+
+- [ ] **Step 1: The drawings,** light and dark, at 1440 × 900 and 960 × 640, with the pieces in `kit.py`:
+  - `AddCompany`: the first step. "Whose AI?" Eight tiles in two columns, each one line high: name, and in gray what is there ("2 accounts", "not on this Mac"). Those you have come first. No text else.
+  - `AddWay`: the second step, one company. Two choices beside each other: "Sign in. Included in your plan" and "API key. Always real money, inside your limit". Under the picked one at most two sentences: what is special about this company. Then the name. The button says what it does: "Add and sign in…", "Next: the key…".
+  - `AddWayOne`: DeepSeek. "Sign in" is gray: "DeepSeek sells no plan, so there is nothing to sign in to."
+  - `AddWayMuse`: with the sentence about Contributor mode. `AddWayKimi`: with that about interactive use. `AddWayGlm`: "Key of your plan" stands in the place of "Sign in", with the program under it ("Works in Claude Code. Use Codex").
+  - `AddNotThere`: the program isn't on this Mac: one sentence, a link to the company's own page, no button of ours that installs.
+  - `AccountsMany`: the accounts page with nine accounts of six companies, with "Not known", with the line about money, with one that says "Not tried yet".
+  - `HooksMany`: the hooks page with six programs. `AgentRunsOn`: the list "Runs on", grouped by company once there are more than six. `UsageNotTold`: a program that doesn't tell.
+- [ ] **Step 2 (owner):** yes or no.
+- [ ] **Step 3: Write the failing browser tests:** two steps, "Back" keeps what was picked; by keyboard alone, with VoiceOver, small and dark; a gray way can be reached and reads its reason; "API key" leads to the form of the plan for keys, and until that is built it isn't there at all; what an account costs beside its plan is always visible, not behind a press; one Muse account, then a second: gray with its reason; the names that are offered are free ones.
+- [ ] **Step 4: Run, implement as drawn, run. Commit.** `git commit -m "web: add accounts of more companies in two steps"`
+
+### Tasks 4, 5 and 6: Kimi, Grok, Muse
+Each is a pull request of its own, with the same steps. What differs is in the tables below.
+
+- [ ] **Step 1: Read the company's pages again,** and its terms on starting the program from another app. Correct this plan. For Grok not before decision 3.
+- [ ] **Step 2: The entry, the stand-in, the failing tests:** the stand-in is a small program that answers as the pages say. Signed in, signed out, hanging (3 seconds), not there, a new form of answer; its folder is in the environment, and nothing else of ours; each name of its list is gone from the environment, also when the owner's shell has it; hooks go into a file with other things in it and come out again to the byte; a file that can't be read is left alone, with a word; the hook hears a start, a tool, a stop and an end, and always exits 0.
+- [ ] **Step 3: Implement. Step 4 (owner): the trial,** with a real account, the questions below, and commands that stand in the notes word by word beforehand.
+- [ ] **Step 5: With 12a and 12b: talking.** The tests of those plans run for it as for the others.
+- [ ] **Step 6: The page about it in the guide, its row in the notes. Commit** as named below.
+
+**Task 4: Kimi.** `git commit -m "Kimi Code: accounts, hooks and work"`
+
+| | |
+|---|---|
+| Taken out | `KIMI_MODEL_NAME`, `KIMI_MODEL_API_KEY`, `KIMI_MODEL_BASE_URL`, `KIMI_MODEL_PROVIDER_TYPE`, `KIMI_CODE_BASE_URL`, `KIMI_CODE_CUSTOM_HEADERS`, `KIMI_API_KEY`, `KIMI_BASE_URL`; before the folder: `KIMI_CODE_OAUTH_HOST`, `KIMI_OAUTH_HOST` |
+| Hooks | `[[hooks]]` in `config.toml` of the account's folder. That file can hold a key in plain words. So our code keeps every other line as it is, and shows, logs and compares only our own lines |
+| Extra tests | A model that isn't `kimi-code/…` isn't started on a plan; what Nonlinear starts by itself is refused on a plan, with the sentence of decision 1; who we are stays as it is: no header is changed, because Moonshot forbids that |
+
+| Question for the trial | If not |
+|---|---|
+| Does `KIMI_CODE_HOME` keep two accounts apart? | One account |
+| Do hooks run in `kimi -p` and in `kimi acp`? No page says it | It talks, and takes no issues that change files |
+| Does `kimi acp` say at the start whether somebody is signed in (`authRequired`), without a model being asked? | "Not known" |
+| Does an answer of the model carry its tokens anywhere? | Not counted |
+
+**Task 5: Grok.** `git commit -m "Grok Build: accounts, hooks and work"`
+
+| | |
+|---|---|
+| Taken out | `XAI_API_KEY`, `GROK_XAI_API_BASE_URL`, `GROK_MODELS_BASE_URL`, `GROK_MODELS_LIST_URL`, `GROK_CLI_CHAT_PROXY_BASE_URL`; before the folder: `GROK_AUTH_PROVIDER_COMMAND` |
+| In its folder | The scanning of Claude's, Codex's and Cursor's hooks off (`[compat.…] hooks = false`), so that ours comes once |
+| Hooks | A file of our own in `hooks/`. The page names `~/.grok/hooks/` and doesn't say whether `GROK_HOME` moves it |
+| Extra tests | A model of another company isn't offered; the line about `/privacy`, where one chooses whether xAI keeps code and trains with it, stands in the form |
+
+| Question for the trial | If not |
+|---|---|
+| Does `GROK_HOME` move the hooks and the sign-in, both? | Without the hooks: talks only. Without the sign-in: one account |
+| Does `grok models` or `grok inspect --json` say whether somebody is signed in, and how, without asking a model? | "Not known" |
+| Does `--tools ""` leave no tool at all? | It comes with 12b and not with 12a |
+| Does `grok usage <session>` give tokens by day? | Not counted |
+| Does it send traces home from our folder, and does `trace_upload = false` end that? | The form says what it sends |
+
+**Task 6: Muse.** `git commit -m "Muse Code: one account, hooks and work"`
+
+| | |
+|---|---|
+| Taken out | `META_API_KEY`, `MODEL_API_KEY` |
+| Every run gets | `--contributor-mode off`. Over ACP that switch isn't described: then the setting in Muse has to be off, or the run doesn't start |
+| Hooks | `hooks` in `settings.json`, whose first field has to be `"schema_version": 1`. An unknown key in our answer makes Muse throw the answer away, so ours has exactly the names of its page |
+| Usage | `muse usage`, asked as rarely as the others. Its form isn't documented: the trial writes it down |
+| Extra tests | `muse usage` shows no plan: nothing starts, and the sentence says "Muse may be using a stored key. Run `muse logout`, then sign in again." |
+
+| Question for the trial | If not |
+|---|---|
+| Do `XDG_CONFIG_HOME` and `XDG_DATA_HOME` keep two sign-ins apart, although Muse uses the Keychain? | One account stays the rule |
+| In such a run: do `git` and `gh`, started by Muse, still find their settings and sign-in? With `GH_CONFIG_DIR` and `GIT_CONFIG_GLOBAL` set to the usual places? | One account, and no key through Muse (Meta's page shows Codex as another way) |
+| Does `muse usage` tell a plan from a stored key? | Then the two can't be told apart, and Muse isn't offered for runs at all |
+| Do hooks run over ACP? | It talks, and takes no issues that change files |
+| Which lines does `muse exec --json` print? | Without a documented form it isn't used for runs by themselves |
+
+### Task 7: GLM, both kinds of key
+**Files:** Modify: the table, `accounts.rs`, the form. Create: `docs/notes/programs/glm.md`
+
+What is there stays: an account in Claude Code, whose folder has the plan's key, put there by the owner after Z.ai's guide. **This key doesn't go through the meter:** Z.ai allows the plan only inside of the tools on its list, and it costs nothing by use.
+
+- [ ] **Step 1: Write the failing tests:** an account from before is GLM in Claude Code, as it was; a new one can take Codex, with Z.ai's own address and settings from its page; the two sentences about old keys and the Credits Pack stand where the key is spoken of; "API key" leads to the plan for keys and asks for a key of the kind "Standard".
+- [ ] **Step 2: Run, implement, run. Step 3 (owner):** one message on each. **Commit:** `git commit -m "GLM: work in Codex too, and tell its two kinds of key apart"`
+- [ ] **Step 4: ZCode is looked at again** when Z.ai answers its open issue about ACP. Not before.
+
+### Task 8: DeepSeek, on a key
+**Needs:** part A of the plan for keys. **Files:** Modify: the table. Create: `docs/notes/programs/deepseek.md`
+
+- [ ] **Step 1: Write the failing tests:** there is no sign-in, by no call; the folder for Codex has DeepSeek as its only company, with the meter's address and `wire_api = "responses"`; the list of models that Codex wants as a file is made from DeepSeek's own answer and not written into our code; a model whose price isn't known doesn't start. The sentence about training and China is in the plan for keys, and stands in the form.
+- [ ] **Step 2: Run, implement, run. Step 3 (owner):** the trial of the plan for keys, with the least that DeepSeek lets you pay in. **Commit:** `git commit -m "DeepSeek: work in Codex on a key"`
+
+### Task 9: Prove it, and the owner's yes
+- [ ] **Step 1: A fresh agent,** who built nothing here, on a test copy with stand-ins: get a run on a plan to use a key that lies in the shell, in the program's settings or in its store; get a sign-in, a mail address or a key into a page, a log or an error; make a session of one program pass for another; make Nonlinear start a command that isn't in the table; start a Kimi run on a plan by the clock. What is found gets a failing test, a repair, and the attack again.
+- [ ] **Step 2: The six programs beside each other,** with stand-ins: the accounts page answers within 4 seconds when three of them hang.
+- [ ] **Step 3 (owner):** one page: which were tried with a real account and when, which weren't ("Not tried yet" stands beside those), what isn't known of each. Then yes or no, for each program by itself. `docs/linear-parity.md` and the guide get the new names. **Commit:** `git commit -m "docs: record which AI programs were tried and how"`
+
+---
+
+## What this plan leaves for later
+
+- **Counting the tokens of Kimi and Grok.** Both keep files of their sessions. Grok's page names token counts there, Kimi's doesn't describe the form. First it has to be known that a number there is right.
+- **ZCode's own sign-in, and DeepSeek Harness,** once their makers describe a steady way in.
+- **Muse on Google's or Microsoft's cloud,** and other companies through one of these programs. Nobody asked for it.
+- **Other companies.** Each is one entry, one reader, one trial.
+
+## Read for this plan, on 2026-12-27
+
+Pages of the companies and their own repositories only. No account, no key, no program started.
+
+- **Kimi:** `moonshotai.github.io/kimi-code/en/` with `reference/kimi-command`, `reference/kimi-acp`, `reference/slash-commands`, `configuration/providers`, `configuration/data-locations`, `customization/hooks`, `customization/ides`, `guides/sessions`; `www.kimi.com/code/docs/en/` with `kimi-code-cli/configuration/config-files.html`, `kimi-code-cli/configuration/env-vars.html` and **`kimi-code/community-guidelines.html`** (interactive use); `www.kimi.com/en/help/kimi-code/benefits` (Extra Usage).
+- **Grok:** `docs.grok.com/build/` with `overview`, `cli/reference`, `cli/headless-scripting`, `features/hooks`, `settings/reference`, `enterprise`; `github.com/xai-org/grok-build`, folder `crates/codegen/xai-grok-pager/docs/user-guide`; `grok.com/help/account-and-billing/overages`. **Not read:** xAI's terms. The page refuses programs.
+- **Muse:** `dev.meta.ai/docs/muse-code/` with `auth`, `subscriptions` (Contributor mode), `configuration`, `extending`, `permissions`, `cloud-providers`; `changelog` in parts; `dev.meta.ai/legal/terms-of-service`; `meta-models.github.io/muse-code-sdk/1.5/guides/` with `editors-acp` and `extend/hooks`.
+- **GLM:** `docs.z.ai/devpack/` with `overview`, `faq`, `usage-policy`, `credits-pack`, `notice/api-key-management`, `tool/claude`, `tool/codex`; `docs.z.ai/legal-agreement/subscription-terms`; `zcode.z.ai/en/docs/` with `install`, `configuration`, `hooks`, `qa`, `usage-stats`; `zcode.z.ai/en/terms`; `github.com/zai-org/feedback/issues/286`.
+- **DeepSeek:** `api-docs.deepseek.com/quick_start/agent_integrations/codex` and `/claude_code`; `github.com/deepseek-ai/deepseek-harness` with `docs/cli-help.md`.
+- **Not found on any page:** a command of Kimi, Grok or Muse that says who is signed in; whether hooks run over ACP in Kimi and Muse; the form of `muse usage` and of `muse exec --json`; whether Muse keeps two sign-ins apart by folder.
