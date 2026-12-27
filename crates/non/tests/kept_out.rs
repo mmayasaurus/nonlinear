@@ -396,8 +396,10 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
          it. If something is still missing, say so on the issue, or file a new one.\n"
     );
     // What it adds to its work goes through.
+    fs::write(a.folder.join("log.txt"), "All is well").unwrap();
     for more in [
         &["comment", &id, "One thing is missing"][..],
+        &["attach", &id, "log.txt"],
         &prove,
         &["handoff", &id, "--tried", "All of it"],
         &["resolve", &id, "Like this"],
