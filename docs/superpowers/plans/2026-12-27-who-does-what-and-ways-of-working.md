@@ -508,7 +508,7 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 - [ ] **Step 3: Run, implement, run.** Expected: 9 in the server. 12a's list of what may start a program gets no new entry: `Say` in such a chat starts two chats without tools. The test of that list says so.
 - [ ] **Step 4: 12a's attack once more, on this alone:** get a word to an account that isn't ticked; get a tool; make the judge answer in place of the chat. What is found is mended, with a test. **Step 5: Commit.** `git commit -m "server, web: let Nonlinear pick the model of a chat"`
 
-## Instructions
+## Writing instructions, and handing them over
 
 ### Task 29: Core: instructions, and what an agent is told
 
