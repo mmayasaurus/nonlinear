@@ -3672,8 +3672,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "Way.dc.html": {
+  "WaysMore.dc.html": {
    "x": 1520,
+   "y": 28710,
+   "w": 1440,
+   "h": 900,
+   "title": "Ways of working, with everything open",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Way.dc.html": {
+   "x": 3040,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3682,8 +3692,18 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "WayMore.dc.html": {
+   "x": 4560,
+   "y": 28710,
+   "w": 1440,
+   "h": 900,
+   "title": "A way of working, with all options",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "WayStep.dc.html": {
-   "x": 3040,
+   "x": 6080,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3693,7 +3713,7 @@
    "is_interactive": true
   },
   "RuleNew.dc.html": {
-   "x": 4560,
+   "x": 7600,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3702,8 +3722,18 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "RuleNewAll.dc.html": {
+   "x": 9120,
+   "y": 28710,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding a rule, with all rules to choose from",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "RuleOwn.dc.html": {
-   "x": 6080,
+   "x": 10640,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3713,7 +3743,7 @@
    "is_interactive": true
   },
   "RuleOwnWays.dc.html": {
-   "x": 7600,
+   "x": 12160,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3723,7 +3753,7 @@
    "is_interactive": true
   },
   "RuleStronger.dc.html": {
-   "x": 9120,
+   "x": 13680,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3733,7 +3763,7 @@
    "is_interactive": true
   },
   "RuleStrongerSelf.dc.html": {
-   "x": 10640,
+   "x": 15200,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3743,7 +3773,7 @@
    "is_interactive": true
   },
   "WishBox.dc.html": {
-   "x": 12160,
+   "x": 16720,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3753,7 +3783,7 @@
    "is_interactive": true
   },
   "WayCant.dc.html": {
-   "x": 13680,
+   "x": 18240,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3763,7 +3793,7 @@
    "is_interactive": true
   },
   "WayDark.dc.html": {
-   "x": 15200,
+   "x": 19760,
    "y": 28710,
    "w": 1440,
    "h": 900,
@@ -3772,7 +3802,7 @@
    "expand": "fill"
   },
   "WaySmall.dc.html": {
-   "x": 16720,
+   "x": 21280,
    "y": 28710,
    "w": 960,
    "h": 640,
@@ -3791,8 +3821,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "InstructionsEdit.dc.html": {
+  "InstructionsFirst.dc.html": {
    "x": 1520,
+   "y": 29840,
+   "w": 1440,
+   "h": 900,
+   "title": "Instructions, as they are at first",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "InstructionsEdit.dc.html": {
+   "x": 3040,
    "y": 29840,
    "w": 1440,
    "h": 900,
@@ -3801,8 +3841,18 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "InstructionsEditMore.dc.html": {
+   "x": 4560,
+   "y": 29840,
+   "w": 1440,
+   "h": 900,
+   "title": "Writing instructions, with all options",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "InstructionsSeen.dc.html": {
-   "x": 3040,
+   "x": 6080,
    "y": 29840,
    "w": 1440,
    "h": 900,
@@ -3812,7 +3862,7 @@
    "is_interactive": true
   },
   "InstructionsRevise.dc.html": {
-   "x": 4560,
+   "x": 7600,
    "y": 29840,
    "w": 1440,
    "h": 900,
@@ -3822,7 +3872,7 @@
    "is_interactive": true
   },
   "InstructionsChanged.dc.html": {
-   "x": 6080,
+   "x": 9120,
    "y": 29840,
    "w": 1440,
    "h": 900,
@@ -3832,7 +3882,7 @@
    "is_interactive": true
   },
   "PreferencesInfo.dc.html": {
-   "x": 7600,
+   "x": 10640,
    "y": 29840,
    "w": 1440,
    "h": 900,
@@ -5221,9 +5271,12 @@
   "HandedWhy.dc.html",
   "ChatAutomatic.dc.html",
   "Ways.dc.html",
+  "WaysMore.dc.html",
   "Way.dc.html",
+  "WayMore.dc.html",
   "WayStep.dc.html",
   "RuleNew.dc.html",
+  "RuleNewAll.dc.html",
   "RuleOwn.dc.html",
   "RuleOwnWays.dc.html",
   "RuleStronger.dc.html",
@@ -5233,7 +5286,9 @@
   "WayDark.dc.html",
   "WaySmall.dc.html",
   "Instructions.dc.html",
+  "InstructionsFirst.dc.html",
   "InstructionsEdit.dc.html",
+  "InstructionsEditMore.dc.html",
   "InstructionsSeen.dc.html",
   "InstructionsRevise.dc.html",
   "InstructionsChanged.dc.html",

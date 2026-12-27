@@ -246,10 +246,10 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 |---|---|
 | Who does which kind of work; who does one job; choosing the main agent; the question before it picks for the first time | `Jobs`, `JobWho`, `MainAgent`, `JobsTurnOn`, `JobsSmall` |
 | The main agent hands something on; why this one; a chat that picks its model itself | `HandedOn`, `HandedWhy`, `ChatAutomatic` |
-| Ways of working and the rules; one way, opened; adding a step; a step that can't be done | `Ways`, `Way`, `WayStep`, `WayCant`, `WayDark`, `WaySmall` |
-| Adding a rule; one in the owner's own words, where Nonlinear decides how agents hear of it; the same, where the owner chooses; a rule that was broken; the same, where Nonlinear has already given it a stronger way | `RuleNew`, `RuleOwn`, `RuleOwnWays`, `RuleStronger`, `RuleStrongerSelf` |
+| Ways of working and the rules; one way, opened; the same two with everything unfolded; adding a step; a step that can't be done | `Ways`, `Way`, `WaysMore`, `WayMore`, `WayStep`, `WayCant`, `WayDark`, `WaySmall` |
+| Adding a rule; the same with all rules to choose from; one in the owner's own words, where Nonlinear decides how agents hear of it; the same, where the owner chooses; a rule that was broken; the same, where Nonlinear has already given it a stronger way | `RuleNew`, `RuleNewAll`, `RuleOwn`, `RuleOwnWays`, `RuleStronger`, `RuleStrongerSelf` |
 | One box for every wish: what should be different? | `WishBox` |
-| Instructions for everybody, a company, a kind of work, a project, an agent; writing some; what one agent really gets; revising what the company wrote, and after the company has changed it | `Instructions`, `InstructionsEdit`, `InstructionsSeen`, `InstructionsRevise`, `InstructionsChanged` |
+| Instructions for everybody, a company, a kind of work, a project, an agent; as they are at first; writing some; the same with all options; what one agent really gets; revising what the company wrote, and after the company has changed it | `Instructions`, `InstructionsFirst`, `InstructionsEdit`, `InstructionsEditMore`, `InstructionsSeen`, `InstructionsRevise`, `InstructionsChanged` |
 | The little i, in the settings that are there already | `PreferencesInfo` |
 | An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
 
@@ -257,6 +257,8 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
 - The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, each at most 240 characters. Warnings and money never hide in it.
+- Easy first: at most about five things are in sight on a page of settings. The rest is behind one folded line (`fold` in `routing.py`) that says how many there are, that nobody needs them, and how many are changed. What costs money, gives rights or is wrong right now is never folded. The steps of a way and the rules that are on always stay in sight.
+- The box "What should be different?" is on top of Ways of working and Instructions.
 - The text in `InstructionsRevise` was written for the drawing. It is not the text of Codex.
 - NON-38 is only in these drawings: the main agent files it in `HandedOn`, and `IssueSteps` shows it 48 minutes later.
 
