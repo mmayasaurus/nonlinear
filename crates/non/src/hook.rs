@@ -200,10 +200,18 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
         once(false).forget();
     }
     let mut client = Client::hurried(home, most);
-    let signed_in = client.sign_in(named.as_deref(), Duration::ZERO).ok()?;
-    let name = match named {
-        Some(name) if signed_in == SignedIn::Crew => name,
-        _ => by_its_run(&mut client, &place)?,
+    // That somebody signed on from this very run is known. A name that a folder says is
+    // only what is usual there. So the run is asked about first, and the place counts if
+    // the run is nobody's.
+    let looks = client.sign_in(None, Duration::ZERO).is_ok();
+    let by_run = looks.then(|| by_its_run(&mut client, &place)).flatten();
+    let name = match (by_run, named) {
+        (Some(name), _) => name,
+        (None, named) => {
+            let name = named?;
+            let signed_in = client.sign_in(Some(&name), Duration::ZERO).ok()?;
+            (signed_in == SignedIn::Crew).then_some(name)?
+        }
     };
     let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
         Ok(reply) => {
@@ -237,11 +245,11 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     Some(())
 }
 
-/// The agent whose run this is, where no place says a name that the crew has. The owner may
-/// only have told the agent its name, and then the agent says it with `--agent` in its
-/// commands. Those come from inside its program, so its shift knows which run it belongs
-/// to, and the server says whose shift that is. It never goes by the folder: several
-/// sessions can stand in one. Whoever it finds is signed in.
+/// The agent whose run this is, whatever name the place says. The owner may only have told
+/// the agent its name, and then the agent says it with `--agent` in its commands. Those
+/// come from inside its program, so its shift knows which run it belongs to, and the
+/// server says whose shift that is. It never goes by the folder: several sessions can
+/// stand in one. Whoever it finds is signed in.
 fn by_its_run(client: &mut Client, place: &Place) -> Option<String> {
     let whose = client.call(place, Op::WhoseRun, Duration::ZERO).ok()?;
     let name = shaped::<Option<String>>(&whose.ok)??;
@@ -249,7 +257,8 @@ fn by_its_run(client: &mut Client, place: &Place) -> Option<String> {
     (signed_in == SignedIn::Crew).then_some(name)
 }
 
-/// The name of the agent, and the folder that says it. An agent can go to a folder
+/// The name of the agent that a place says, and the folder that says it. It counts if the
+/// run is nobody's. An agent can go to a folder
 /// without a name in the middle of its work, or to one that is nobody's. Claude Code
 /// says where it was started, and that is where the agent is at work then. A name in the
 /// folder itself goes before that.

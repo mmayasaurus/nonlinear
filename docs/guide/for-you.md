@@ -58,7 +58,8 @@ Two things that help, once it runs:
 - **Hooks,** under "Crew and accounts", can wait. A hook is a small command that Claude or Codex
   runs by itself, so that Nonlinear knows sooner when an agent has stopped. In Claude it works
   from the moment that the agent has signed on, also if the agent knows its name only from the
-  text that you pasted. After `/clear` the agent doesn't know its name any more: paste the text
+  text that you pasted. Who signed on from a conversation counts before a name that its folder
+  says. After `/clear` the agent doesn't know its name any more: paste the text
   again. In Codex a hook does nothing yet for an agent that knows its name only from that text.
   Codex also wants you to approve its hooks, and doesn't tell you that it waits.
 

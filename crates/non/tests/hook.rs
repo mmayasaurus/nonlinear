@@ -404,20 +404,73 @@ fn an_agent_in_a_folder_without_a_name_is_still_heard() {
     assert!(starts(&a, last).contains("You have:\nTST-1:\n"));
 }
 
+/// That an agent signed on from this very conversation is known. A name in a folder is
+/// only what is usual there. So a hook asks by its run first, and goes by the folder if the
+/// run is nobody's.
 #[test]
-fn a_name_in_the_folder_goes_before_the_one_where_the_program_was_started() {
+fn a_shift_of_the_run_goes_before_a_name_in_the_folder() {
     let team = Team::new();
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
     let session = claude("run-1");
     starts(&a, session);
     away(&b, &b.folder);
+    // The agent goes into the other one's folder, and is still heard as itself.
     let hooks = away(&a, &b.folder);
     let before: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, session), None);
-    assert_eq!(about::<i64>(&a, "last_heard"), before);
-    // It is the other agent that starts there.
+    assert!(about::<i64>(&a, "last_heard") > before);
+    // A conversation that nobody signed on from is the other agent's there.
     let other = claude("run-2");
     assert!(starts(&hooks, other).contains("on shift there as \"agent-b\""));
+}
+
+/// The file in a folder names one agent, and a conversation there is told to be another
+/// one: it signs on with `--agent`. Its hooks are its own then, and the agent of the folder
+/// isn't put on shift in somebody else's conversation.
+#[test]
+fn a_conversation_that_signed_on_under_another_name_than_the_folders_has_its_own_hooks() {
+    for folders_agent_is_at_work in [false, true] {
+        let team = Team::new();
+        let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+        let id = team.issue("One");
+        let elsewhere = team.server.folder(&team.real("elsewhere for TST"));
+        if folders_agent_is_at_work {
+            b.at(&elsewhere).with(CLAUDE, "run-9").does(&["sign-on"]);
+        }
+        // The folder is agent-b's, by its file. Nothing else names anybody.
+        fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+        let hooks = nameless(&b);
+        let session = claude("run-1");
+        let typed = hooks.with(CLAUDE, "run-1");
+        typed.does(&["--agent", "agent-a", "sign-on"]);
+        typed.does(&["--agent", "agent-a", "claim", &id]);
+        let sessions_of_b = || -> i64 {
+            let name = team.real("agent-b");
+            let sql = "SELECT count(*) FROM sessions JOIN crew ON crew.id = crew_id
+                       WHERE crew.name = ?1 AND ended_at IS NULL";
+            let store = &team.server.store;
+            store
+                .read(|c| Ok(c.query_row(sql, [&name], |r| r.get(0))?))
+                .unwrap()
+        };
+        let before = sessions_of_b();
+        // When its conversation goes on, it reads its own name and what it has.
+        let said = context(hook(&hooks, session, &session.starts(&b.folder, "compact")));
+        assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+        assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+        assert_eq!(sessions_of_b(), before);
+        // Its tools are signs of it, and it is asked for a handoff.
+        let heard: i64 = about(&a, "last_heard");
+        assert_eq!(uses_a_tool(&hooks, session), None);
+        assert!(about::<i64>(&a, "last_heard") > heard);
+        assert!(about::<bool>(&a, "iif(hooked, 'true', 'false')"));
+        let said = context(hook(&hooks, session, &session.stops(&b.folder, false)));
+        assert!(said.contains("non handoff TST-1"), "{said}");
+        // The agent of the folder can still sign on where it is.
+        if !folders_agent_is_at_work {
+            b.at(&elsewhere).with(CLAUDE, "run-9").does(&["sign-on"]);
+        }
+    }
 }
 
 /// A program can name the folder by a link. The name is looked for above the real folder,
