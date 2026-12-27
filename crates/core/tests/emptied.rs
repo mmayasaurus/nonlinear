@@ -261,7 +261,7 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
     let a = b.agent("agent-a", "one");
     let make = |title: &str| {
         let mut new = new_issue(title);
-        new.done_means = ["One", "Two", "Three"].map(Into::into).into();
+        new.done_means = ["One", "Two", "Three", "Four"].map(Into::into).into();
         let id = create(&b, new);
         b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
         b.store.prove(&a.ctx(), &id, Some(2), SAID, None).unwrap();
@@ -276,7 +276,7 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
         lines.into_iter().map(|line| line.proof).collect()
     };
     let said = || Some(SAID.to_owned());
-    assert_eq!(proofs(&ids[0]), [said(), said(), said()]);
+    assert_eq!(proofs(&ids[0]), [said(), said(), said(), said()]);
     let id = &ids[0];
     let comment = |id: &str| {
         let comments = b.store.view_issue(id).unwrap().comments;
@@ -285,7 +285,8 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
     let comment = comment(id);
 
     // The first line is taken away, so only the history has it. The third one is proven anew,
-    // and its event has what was there before. The second one is no copy.
+    // and its event has what was there before. So is the fourth one, by the same person and
+    // with the same words, later. Those are no copy, and neither is the second one.
     let lines = b.store.view_issue(id).unwrap().done_means;
     let given = |lines: &[DoneMeans]| -> Value {
         lines.iter().map(|line| json!({ "id": line.id })).collect()
@@ -304,7 +305,11 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
     b.store
         .prove(&owner_ctx(), id, Some(2), "Look again.", None)
         .unwrap();
-    let moved = given(&[lines[2].clone(), lines[1].clone()]);
+    b.clock.advance(1);
+    b.store
+        .prove(&owner_ctx(), id, Some(3), SAID, None)
+        .unwrap();
+    let moved = given(&[lines[2].clone(), lines[1].clone(), lines[3].clone()]);
     set(&b, id, Field::DoneMeans, given(&lines[1..]), moved).unwrap();
     // And it says something else by now.
     let what = What::Comment(comment);
@@ -314,7 +319,7 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
 
     trash(&b, TrashKind::Comment, comment);
     empty(&b, &[(TrashKind::Comment, &comment)]);
-    assert_eq!(proofs(id), [Some("Look again.".into()), said()]);
+    assert_eq!(proofs(id), [Some("Look again.".into()), said(), said()]);
     assert_eq!(proofs(&ids[1]), other);
     let after = events_after(&b, 0);
     let mut blank: Vec<_> = before
@@ -334,6 +339,8 @@ fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
         // The one that took the first line away. The one that only moved two says nothing of
         // what is under them.
         ("issue.done_means", true),
+        // Both have what was under their line before.
+        ("proof.add", true),
         ("proof.add", true),
     ];
     assert_eq!(blank, gone);
