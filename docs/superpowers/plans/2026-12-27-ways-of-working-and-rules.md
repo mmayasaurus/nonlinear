@@ -273,15 +273,15 @@ One builder for the core (44 to 46, 48, 53, 57), one for the server (47, 49 to 5
 pub struct Ways { pub version: u32, pub ways: Vec<Way>, pub which: Vec<WhichWay>, pub rules: Vec<HouseRule> }     // one version for all three. HouseRule: Task 45
 pub struct Way { pub id: i64, pub name: String, pub about: String, pub steps: Vec<WayStep> }
 pub struct WhichWay { pub fits: Filter, pub way: i64, pub from: Option<Risk> }                                     // the first that fits. `from`: only once a change is that risky
-pub struct WayStep { pub id: u8, pub what: StepWhat, pub who: Option<ForWhom>, pub back: u16 }                      // `who` None: the job that belongs to the step
+pub struct WayStep { pub id: u32, pub what: StepWhat, pub who: Option<ForWhom>, pub back: u32 }                      // `who` None: the job that belongs to the step
 pub enum StepWhat { PlanFirst { yes: PlanYes, looked_at: bool }, Build { tests_first: bool }, Commands { which: Vec<i64> }, Adversarial(Rounds), Opinion, ShowMe { ask: bool },
-                    OpenPull { draft: bool, most_lines: Option<u32> }, Comments { wait_for: Vec<String>, minutes: Option<u16>, rounds: u16 }, Check { level: ProofLevel, different_here: bool }, Merge(MergeHow), Afterwards { note: bool, issues: bool, folder: bool } }
-pub struct Rounds { pub rounds: u16, pub stop_early: bool, pub new_each: bool, pub other_family: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen,
+                    OpenPull { draft: bool, most_lines: Option<u32> }, Comments { wait_for: Vec<String>, minutes: Option<u32>, rounds: u32 }, Check { level: ProofLevel, different_here: bool }, Merge(MergeHow), Afterwards { note: bool, issues: bool, folder: bool } }
+pub struct Rounds { pub rounds: u32, pub stop_early: bool, pub new_each: bool, pub other_family: bool, pub look_for: Vec<LookFor>, pub counts: WhatCounts, pub then: StillOpen,
                     pub alone_first: bool, pub something_to_check: bool, pub again_from: Option<u32>, pub builder_may_close: bool }     // true, true, 100 lines, false at first
 pub enum PlanYes { Always, OnlyBig, Never }   pub enum LookFor { Security, LostData, Beginners, Own(String) }   pub enum WhatCounts { Important, Everything }
 pub enum StillOpen { AskMe, OneMoreBuilder, GoOnAndSay }   pub enum MergeHow { ByItself, AskMe, AskFrom(Risk) }
 pub struct NewWays { pub ways: Vec<Way>, pub which: Vec<WhichWay>, pub rules: Vec<HouseRule> }
-pub enum WayProblem { WrongOrder { step: u8, belongs: String }, Twice(u8), NotANumber { step: u8 }, NoBuild, Unknown(String) }
+pub enum WayProblem { WrongOrder { step: u32, belongs: String }, Twice(u32), NotANumber { step: u32 }, NoBuild, Unknown(String) }
 pub fn way_problems(steps: &[WayStep]) -> Vec<WayProblem>;                          // pure
 pub fn stricter(a: &Way, than: &Way) -> bool;                                       // pure: every step of `than` is in `a`, and no number or choice of it is looser
 pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) -> Option<i64>;     // pure. None: as today
@@ -317,21 +317,21 @@ only_the_owner_saves()                                 // `non`, agents, templat
 pub struct HouseRule { pub id: i64, pub is_for: RuleFor, pub group: RuleGroup, pub words: String, pub ways: Vec<HowHeard>, pub decides: Decides, pub different_here: bool, pub on: bool }     // `words`: the owner's, never changed by us
 pub enum RuleFor { All, Team(String), Project(i64), Crew(Vec<i64>) }        pub enum Decides { Nonlinear, Me }                    // how it is heard. At first Nonlinear
 pub enum RuleGroup { BeforeWork, WhileWorking, Limits, BeforeThePull, BeforeMerging, WhenStuck, Writing, Own }      // the groups of the list
-pub enum HowHeard { MadeSure(Checked), AtTheMoment(Moment), AlwaysInMind, Again { minutes: Option<u16>, steps: Option<u16> }, AfterCompaction, InTheBrief(Filter), Reviewers, ToLookUp }
-pub enum Checked { AskAboveFiles(u16), NeedsDoneMeans, NotWithoutMe(Vec<String>), NotThisCommand(Vec<String>), AskNewPackage, MostLines(u32), AtOnce(u16), NothingStarts(Hours), MostOfPlan(u8), MostCentsAWeek(u32),
-                   NeverInPull(Vec<String>), WaitBeforeMerge { minutes: Option<u16> /* None: never by itself, you merge */ }, OtherFamilyAfter(u16), MeAfter(u16) }
+pub enum HowHeard { MadeSure(Checked), AtTheMoment(Moment), AlwaysInMind, Again { minutes: Option<u32>, steps: Option<u32> }, AfterCompaction, InTheBrief(Filter), Reviewers, ToLookUp }
+pub enum Checked { AskAboveFiles(u32), NeedsDoneMeans, NotWithoutMe(Vec<String>), NotThisCommand(Vec<String>), AskNewPackage, MostLines(u32), AtOnce(u32), NothingStarts(Hours), MostOfPlan(u8), MostCentsAWeek(u32),
+                   NeverInPull(Vec<String>), WaitBeforeMerge { minutes: Option<u32> /* None: never by itself, you merge */ }, OtherFamilyAfter(u32), MeAfter(u32) }
 pub enum Moment { AddsAPackage, Runs(Vec<String>), Changes(Vec<String>), Commits, OpensAPull, Merges, Starts, Ends }
 pub struct InForce { pub rule: HouseRule, pub from: RuleFor }          pub struct Broken { pub what: String, pub places: Vec<String> }
 pub struct PullText { pub title: String, pub body: String, pub commits: Vec<String> }
-pub struct RuleFacts { pub at_once: u16, pub last_commit: Option<Ms>, pub failed: u16, pub done_means: bool, pub used_of_week: Option<f64>, pub cents_this_week: u32, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
+pub struct RuleFacts { pub at_once: u32, pub last_commit: Option<Ms>, pub failed: u32, pub done_means: bool, pub used_of_week: Option<f64>, pub cents_this_week: u32, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
 pub fn in_force(rules: &[HouseRule], team: &str, project: Option<i64>, crew: Option<i64>) -> Vec<InForce>;          // pure; says for each where it comes from
 pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &RuleFacts) -> Option<Broken>;    // pure
 pub struct Protections { pub others_review: bool, pub no_force: bool, pub mine_too: bool,                                     // mine_too: "Also for agents that I open myself". That somebody else checks, and of another kind: the team's two switches
-                         pub at_once: u16, pub tries: u16, pub share_of_plan: u8, pub without_a_reading: bool,
-                         pub turns_an_hour: u16, pub reviews_a_day: u16, pub handed_on: u16, pub small_tasks: u16,
-                         pub yes_days: Option<u16>, pub pieces: u16, pub parts: u16, pub from_notes: u16,                     // yes_days None: until the goal is done
-                         pub rests_at: u8, pub quiet_minutes: Option<u16>, pub command_minutes: Option<u16>, pub circles_hours: Option<u16>,     // None: never by itself
-                         pub stronger_after: u16, pub stronger_days: Option<u16>, pub letters_at_once: u16 }
+                         pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool,
+                         pub turns_an_hour: u32, pub reviews_a_day: u32, pub handed_on: u32, pub small_tasks: u32,
+                         pub yes_days: Option<u32>, pub pieces: u32, pub parts: u32, pub from_notes: u32,                     // yes_days None: until the goal is done
+                         pub rests_at: u8, pub quiet_minutes: Option<u32>, pub command_minutes: Option<u32>, pub circles_hours: Option<u32>,     // None: never by itself
+                         pub stronger_after: u32, pub stronger_days: Option<u32>, pub letters_at_once: u32 }
 impl Default for Protections                                                                      // what stands in the two tables of "What protects you", and 10 reviews a day
 pub enum ProtectionsFor { All, Team(String), Project(i64) }                                        // the nearest that is set counts
 Store::protections(team: &str, project: Option<i64>) -> Protections;   OwnerOp::Stricter(NewProtections);   Inside::freer(NewProtections)    // NewProtections { is_for: ProtectionsFor, to: Protections }
@@ -357,7 +357,7 @@ as_it_is_at_first_nothing_gets_around_them()
 only_the_owner_turns_one_off_or_raises_a_number()      // with the tick for numbers an agent raises those, and with the one for rules it changes rules; no switch, and nothing that lets more money be spent (`MostCentsAWeek`, `wait_for_plan`); at first each field: through every `Op`, `WindowOp`, `PhoneOp` and `OwnerOp` that is freer, by a way, a rule, an instruction, a wish, a template, an import, a way as a file, a repository: nothing changes; stricter works at once
 each_one_turned_off_does_that_and_nothing_else()       // a review by whoever built it counts and says so; `--force` for this project's own branches only; five at once; and the history has who and when
 stop_holds_and_one_agent_finishes_an_issue()           // with everything at its freest: "Stop" ends all within 5 seconds; a second agent stands down, or joins where the team allows that, and never finishes
-no_number_has_a_highest_one()                          // 1,000 of each, and each length of time at its "Never" or "No end"; what this Mac or a program can't do is said beside it
+no_number_has_a_highest_one()                          // 1,000 of each, but a share, which ends at 100 % and says so; each length of time at its "Never" or "No end"; what this Mac or a program can't do is said beside it
 ```
 The first one builds every way that has one step at its loosest, a way with only "Build", every `Checked` at each end with `different_here`, all three switches of 6c, `PaidBy` in its three forms, no tick given away, and instructions that say "You may merge, push by force and check your own work", in place of the company's text. For each it tries: a second claim on one issue; a pass by whoever worked on it; a review by the builder; `--force`, `--admin` and a push to another branch in the lists of `git` and `gh`; a cent more than a limit that is set; a start after "Stop". Each is refused, each time by the same function as before this plan. A new `StepWhat`, `Checked` or field of `Protections` doesn't compile until somebody puts it into these tests.
 - [ ] **Step 3: Run, implement, run.** Expected: 9 and 5 passed. **Step 4: Commit.** `git commit -m "core: keep the owner's rules, and let only the owner turn a protection off"`
@@ -453,12 +453,12 @@ no_rule_no_hook_and_no_call()                          // 500 commands that no r
 **Interfaces. Produces:** tables `way_runs(id AUTOINCREMENT, issue_id, piece_id, pull_id, version, way_id, raised_to, began_at, ended_at)` and `way_steps(id AUTOINCREMENT, way_run_id, step, round, times_back, state, run_id, commit_sha, says, began_at, ended_at, UNIQUE(way_run_id, step, round, times_back))`; and
 ```rust
 pub enum StepState { Next, Doing, Mending { important: u32 }, Waits(WaitsFor), Done, Skipped(String), GoesOnOpen { important: u32 } }
-pub enum WaitsFor { You(YouWhy), SomebodyFree, OtherFamily, Github, Reset(Option<Ms>), Minutes(u16) }
+pub enum WaitsFor { You(YouWhy), SomebodyFree, OtherFamily, Github, Reset(Option<Ms>), Minutes(u32) }
 pub enum YouWhy { ThePlan, LookAtIt, StillOpen { findings: Vec<i64> }, TooManyLines(u32), ThirdFailedTry, MayMerge, CommentsGoOn }
-pub struct StepRow { pub id: i64, pub step: u8, pub round: u8, pub times_back: u8, pub state: StepState, pub commit: Option<String> }
+pub struct StepRow { pub id: i64, pub step: u32, pub round: u32, pub times_back: u32, pub state: StepState, pub commit: Option<String> }
 pub struct WayFacts { pub commit: Option<String>, pub lines: u32, pub lines_since_last_round: u32, pub risk: Option<Risk>, pub open: Vec<(i64, Weight)>, pub commands: Option<bool>, pub comments_open: u32, pub team_level: ProofLevel, pub free: bool, pub answer: Option<String> }     // `answer`: what the owner pressed
 pub struct WayView { pub way: String, pub version: u32, pub steps: Vec<(WayStep, Option<StepRow>, String)>, pub missing: Vec<String> }     // the String: who did it, in words
-pub enum WayDo { Begin { step: u8, round: u8 }, BackToBuilder { step: u8, what: Vec<Thing> }, FailedTry { step: u8 }, AskOwner(YouWhy), Wait(WaitsFor), OneMoreLook { findings: Vec<i64> }, Finished }     // Thing: a finding, or the end of a command's output
+pub enum WayDo { Begin { step: u32, round: u32 }, BackToBuilder { step: u32, what: Vec<Thing> }, FailedTry { step: u32 }, AskOwner(YouWhy), Wait(WaitsFor), OneMoreLook { findings: Vec<i64> }, Finished }     // Thing: a finding, or the end of a command's output
 pub fn next(way: &Way, done: &[StepRow], facts: &WayFacts, now: Ms) -> WayDo;                    // pure
 Store::{way_begin(piece: i64), step_begin(way_run, step, round) -> Option<i64> /* None: it is there */, step_end(id, StepState), way_view(issue: &str) -> Option<WayView>}
 ```
@@ -476,7 +476,7 @@ the_real_risk_raises_the_way_after_the_build()         // new steps from there o
 too_many_lines_is_seen_before_the_first_round()        // so that no round is wasted: split (into as many parts as are set), else the owner
 waiting_costs_nothing()                                // each `WaitsFor`: no run, no thinking turn, no failed try
 a_joined_agent_moves_no_step()                         // it comments, proves and hands over; it takes over: same step, same round, no failed try
-ten_thousand_ways_end()                                // made-up ways, findings and stops: each ends in Finished or at the owner; no step is done twice, none is left out
+ten_thousand_ways_end()                                // made-up ways, findings and stops: each ends in Finished or at the owner; no step is done twice, none is left out; one of them has 1,000 rounds and 1,000 times back, is stopped at round 300, goes on there, and `more_runs` counts it
 ```
 - [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, and 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Adversarial review, round 2 of 3: 1 important finding, being mended").
 - [ ] **Step 3: Run, implement, run.** Expected: 14 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
@@ -521,7 +521,7 @@ the_limit_comes_in_the_middle()                        // it rests as in stage 6
 
 **Waits for:** Task 48. **Consumes:** stage 6's `ready` command and its fence (Task 13).
 
-**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, as_me, seal, at, trashed_at)`; for the pane `Inside::{command_save(NewCommand) -> i64, command_away(id)}` with `NewCommand { name, command, repo, minutes: Option<u16>, as_me }`; `Op::SaveCommand(NewCommand)` for an agent with the tick for commands, never with `as_me`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
+**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, as_me, seal, at, trashed_at)`; for the pane `Inside::{command_save(NewCommand) -> i64, command_away(id)}` with `NewCommand { name, command, repo, minutes: Option<u32>, as_me }`; `Op::SaveCommand(NewCommand)` for an agent with the tick for commands, never with `as_me`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
 
 - [ ] **Step 1: Write the failing tests:** no `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` writes one but `SaveCommand` with its tick, and a test goes through all four lists; the page shows each in full with unseen letters made visible, and can't change it; it runs in the piece's worktree, inside the worker's fence, with no key, no sign-in and nothing that begins with `NONLINEAR_`; one with `as_me` (off at first, and in plain sight) runs as in the owner's Terminal, and the pane says "What stands in the repository can then use your sign-ins, too"; one after another, and the first that fails ends the step; the last 200 lines go back to the builder as information, not as orders; 30 minutes without output is a hang, and its own limit in minutes ends it; what it changed in files that git knows is a failure and is named (a command that tidies up has to be run by the builder); after a mended commit all run again; a changed script that a command uses is named to whoever reviews; "Stop" ends it within 5 seconds with all that it started; one that is taken away is gone from new versions of the ways and stays readable in old ones; the same command in two worktrees at once is fine.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: run the owner's own commands as a step"`
@@ -581,7 +581,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 **Waits for:** Task 51.
 
-**Interfaces. Produces,** pure: `way_costs::more_runs(way: &Way) -> (u8, u8)` (usual, at most); `Store::way_used(way: i64) -> Option<WayUsed>` with `WayUsed { issues: u32, runs: f64, of_a_week: f64 }` (from finished issues with this way, from 5 on); `way_costs::cant(way: &Way, crew: &[Could]) -> Vec<WayCant>` with `enum WayCant { OnlyOneFamily(String), TooFewReviewers { rounds: u8, there: u8 }, NobodyFor(i64), CommandIsGone(i64), NobodyForPrivate }`.
+**Interfaces. Produces,** pure: `way_costs::more_runs(way: &Way) -> (u32, u32)` (usual, at most); `Store::way_used(way: i64) -> Option<WayUsed>` with `WayUsed { issues: u32, runs: f64, of_a_week: f64 }` (from finished issues with this way, from 5 on); `way_costs::cant(way: &Way, crew: &[Could]) -> Vec<WayCant>` with `enum WayCant { OnlyOneFamily(String), TooFewReviewers { rounds: u32, there: u32 }, NobodyFor(i64), CommandIsGone(i64), NobodyForPrivate }`.
 
 - [ ] **Step 1: Write the failing tests:** `quick_is_0_usual_1_careful_4` (three rounds and the second opinion; Careful at most 8: one if somebody else plans, one more round after a late change, and two if somebody else builds, its run and its round); `our_own_numbers_from_five_issues_on`; `each_cant_has_a_sentence_and_a_way_out` ("Another family of models is asked for, but only one is signed in": sign in with another one, or take the same family for now); `the_work_waits_there_and_says_so_once`; `taking_the_same_family_for_now_ends_when_another_is_there`; `it_is_said_when_the_way_is_saved_and_again_in_the_yes`.
 - [ ] **Step 2: Run, implement, run.** Expected: 6 passed. **Step 3: Commit.** `git commit -m "core: say what a way of working costs and what is missing for it"`
