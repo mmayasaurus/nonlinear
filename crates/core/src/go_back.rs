@@ -43,7 +43,7 @@ use crate::cut_off::from_when;
 use crate::error::about_path;
 use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same};
 use crate::restore::{BUILD, Extra, build_beside};
-use crate::store::{SYSTEM, sync_folder};
+use crate::store::{NoChanges, SYSTEM, sync_folder};
 use crate::{CoreError, Home, Ms, Snapshot, Store};
 
 /// The file that says what a copy is for. See the top of this file.
@@ -119,11 +119,13 @@ pub struct GoingBack {
     copy: PathBuf,
     data: PathBuf,
     ending: String,
+    /// Until this is gone, the store that it came from takes no changes.
+    _no_changes: NoChanges,
 }
 
 impl GoingBack {
     /// Takes away what was prepared, because nothing comes of it. The data folder is as it
-    /// was.
+    /// was, and changes go on.
     pub fn give_up(self) {
         // It is ours, and nobody else knows of it.
         let _ = take_away_leftover(&self.copy);
@@ -158,6 +160,10 @@ impl Store {
     /// nothing in the data folder but for one new backup of how it is now. `snapshot` is the
     /// folder of a backup, exactly as `snapshots` gives it.
     ///
+    /// From its first moment this store takes no changes from anybody: what was done after
+    /// the backup of now would be gone without a word. It does again when this is refused,
+    /// or when what it gives back is given up or dropped. Only one at a time.
+    ///
     /// Whoever has this stops the server, closes this store, and calls `go_back`. If they
     /// don't, what was prepared stays beside the data folder: `left_by_going_back` finds it.
     pub fn get_ready_to_go_back(&self, snapshot: &Path) -> Result<GoingBack, CoreError> {
@@ -175,6 +181,9 @@ impl Store {
     }
 
     fn ready_in_steps(&self, snapshot: &Path, at: &dyn Fn(Step)) -> Result<GoingBack, CoreError> {
+        // Before everything else. A change that is under way gets through first, so the
+        // backup of now has it.
+        let no_changes = self.take_no_changes()?;
         let no_such = || {
             CoreError::NotFound(
                 "That isn't one of the backups in Nonlinear's data folder, so nothing was changed. \
@@ -253,6 +262,7 @@ impl Store {
             copy,
             data: self.dir().to_owned(),
             ending,
+            _no_changes: no_changes,
         })
     }
 
@@ -395,6 +405,10 @@ impl Store {
     /// The copies that going back had prepared for this data folder when it was cut off,
     /// before anything was changed. Each can be taken away.
     pub fn left_by_going_back(&self) -> Vec<Leftover> {
+        // What is beside the data folder at this moment is being made, or about to be used.
+        if self.is_going_back() {
+            return Vec::new();
+        }
         let Some(above) = self.dir().parent() else {
             return Vec::new();
         };
@@ -422,6 +436,7 @@ impl Store {
     /// Takes away what going back had prepared when it was cut off, and closes the notice
     /// about it. Gives back the folders that stay because something else is in them.
     pub fn take_away_what_going_back_left(&self) -> Result<Vec<PathBuf>, CoreError> {
+        self.takes_changes()?;
         self.sweep();
         let mut stay = Vec::new();
         for left in self.left_by_going_back() {

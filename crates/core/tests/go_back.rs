@@ -16,6 +16,7 @@ use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
     SystemClock, go_back, go_back_with, take_away_leftover,
 };
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -187,6 +188,18 @@ fn beside(top: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// The copy that going back has prepared and still needs. While it does, nothing offers it
+/// as something that was left.
+fn the_copy_that_waits(top: &Path) -> PathBuf {
+    let waiting: Vec<String> = beside(top)
+        .into_iter()
+        .filter(|name| name.starts_with(".restoring-"))
+        .collect();
+    assert_eq!(waiting.len(), 1, "{waiting:?}");
+    // As the store names it, whichever way the temporary folder was given.
+    top.canonicalize().unwrap().join(&waiting[0])
 }
 
 fn holds_what_was_before(folder: &Path) {
@@ -388,7 +401,8 @@ fn what_was_cut_off_in_its_first_moment_goes_at_the_next_start() {
 fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     let p = place();
     let snapshot = worked(&p.store, p.top.path());
-    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    // Cut off there, as far as this store knows.
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
     let left = p.store.left_by_going_back().remove(0).folder;
     let whole = all_in(&p.data);
     let refuse = |folder: &Path| {
@@ -419,7 +433,6 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     assert!(!take_away_leftover(&left).unwrap());
     assert_eq!(fs::read_dir(&left).unwrap().count(), 1);
     assert_eq!(all_in(&p.data), whole);
-    drop(ready);
 }
 
 /// What only a moment in the middle shows: the folder from before, under the name that a copy
@@ -429,7 +442,7 @@ fn in_the_moment_after_the_change_the_folder_from_before_is_nobodys_to_take_away
     let p = place();
     let snapshot = worked(&p.store, p.top.path());
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
-    let waiting = p.store.left_by_going_back().remove(0).folder;
+    let waiting = the_copy_that_waits(p.top.path());
     let (top, data, clock) = (p.top.path().to_owned(), p.data.clone(), p.clock.clone());
     let Place {
         store, top: _keep, ..
@@ -512,7 +525,7 @@ fn a_folder_from_before_that_cant_get_its_name_is_still_told_and_named_later() {
     let snapshot = worked(&p.store, p.top.path());
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
     let above = p.data.parent().unwrap().to_owned();
-    let waiting = p.store.left_by_going_back().remove(0).folder;
+    let waiting = the_copy_that_waits(p.top.path());
     let wanted = ready.kept_as.clone();
     // A hundred names are tried.
     fs::create_dir(above.join(&wanted)).unwrap();
@@ -600,7 +613,7 @@ fn what_isnt_as_it_was_prepared_changes_nothing() {
 
     // The copy is gone by the time of the change.
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
-    let copy = p.store.left_by_going_back().remove(0).folder;
+    let copy = the_copy_that_waits(p.top.path());
     fs::rename(&copy, p.top.path().join("moved away")).unwrap();
     let Place {
         store, data, top, ..
@@ -794,6 +807,155 @@ fn nothing_was_changed_is_never_said_when_the_chosen_backup_is_gone() {
         "{failed}"
     );
     assert_eq!(beside(p.top.path()), ["gone"]);
+}
+
+/// What the words of a refused change say while Nonlinear goes back.
+fn is_told_to_wait<T: std::fmt::Debug>(refused: Result<T, CoreError>, what: &str) {
+    let refused = refused.expect_err(what);
+    assert!(
+        matches!(refused, CoreError::GoingBack),
+        "{what}: {refused:?}"
+    );
+    assert_eq!(
+        refused.to_string(),
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute."
+    );
+}
+
+/// What somebody did between the press and the stop would be gone without a word. So nobody
+/// can do anything then, and everybody can still look.
+#[test]
+fn from_the_press_to_the_stop_nonlinear_takes_no_changes() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let a = Ctx {
+        actor: Actor::Crew(1),
+        session: None,
+        request_id: None,
+    };
+    p.clock.advance(61_000);
+    let events = || {
+        one::<i64>(
+            &p.store,
+            "SELECT count(*) FROM events WHERE actor <> 'system'",
+        )
+    };
+    let before = events();
+
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert!(p.store.is_going_back());
+    is_told_to_wait(p.store.comment(&again(&a), "TST-1", "more"), "an agent");
+    is_told_to_wait(
+        p.store.claim(&again(&a), "TST-2", false, &[]),
+        "an agent's claim",
+    );
+    is_told_to_wait(p.store.add_team(&owner_ctx(), "NEW", "New"), "the owner");
+    is_told_to_wait(
+        p.store.save_blob(&owner_ctx(), &b"a file"[..]),
+        "a file that is sent",
+    );
+    // Neither a second going back, nor taking away what the first one needs.
+    is_told_to_wait(p.store.get_ready_to_go_back(&snapshot.dir), "a second one");
+    is_told_to_wait(p.store.take_away_what_going_back_left(), "taking away");
+    assert_eq!(p.store.left_by_going_back(), []);
+    assert_eq!(events(), before);
+    // Looking goes on.
+    assert_eq!(titles(&p.store), "one, two");
+    assert_eq!(p.store.view_issue("TST-1").unwrap().comments.len(), 1);
+    // And what Nonlinear notes by itself, such as a backup.
+    p.clock.advance(3_600_000);
+    p.store.back_up().unwrap();
+    p.store.tick().unwrap();
+
+    // Given up: changes go on at once.
+    ready.give_up();
+    assert!(!p.store.is_going_back());
+    p.store.comment(&again(&a), "TST-1", "more").unwrap();
+    assert_eq!(events(), before + 1);
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+}
+
+/// Refused at any step, changes go on at once too.
+#[test]
+fn going_back_that_is_refused_lets_changes_go_on() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    // No such backup.
+    p.store
+        .get_ready_to_go_back(&snapshot.dir.join("no"))
+        .unwrap_err();
+    assert!(!p.store.is_going_back());
+    issue(&p.store, "three");
+    // Nothing can be made beside the data folder.
+    let no_room = NoRoom(p.top.path());
+    let seen = std::cell::Cell::new(false);
+    p.store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::BackedUp {
+                no_room.set(0o555);
+                // Until here it took none.
+                seen.set(p.store.is_going_back());
+            }
+        })
+        .unwrap_err();
+    drop(no_room);
+    assert!(seen.get());
+    assert!(!p.store.is_going_back());
+    issue(&p.store, "four");
+    assert_eq!(titles(&p.store), "one, two, three, four");
+}
+
+/// A change that has begun gets through, and is in the backup of now. One that only waits
+/// for its turn is refused.
+#[test]
+fn a_change_that_is_under_way_is_in_the_backup_of_now() {
+    use std::sync::mpsc;
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    let store = &p.store;
+    let ready = thread::scope(|s| {
+        let (tell, begun) = mpsc::channel();
+        let (go_on, goes_on) = mpsc::channel::<()>();
+        let (said, is_said) = mpsc::channel();
+        let under_way = s.spawn(move || {
+            store.write(&owner_ctx(), "note", &(), |tx| {
+                tell.send(()).unwrap();
+                goes_on.recv().unwrap();
+                tx.conn.execute(
+                    "INSERT INTO brain(kind, text, author, at) VALUES('learned', 'under way', \
+                     'owner', ?1)",
+                    [tx.now],
+                )?;
+                let id = tx.conn.last_insert_rowid();
+                tx.event("brain.add", None, Value::Null, json!({ "id": id }))
+            })
+        });
+        begun.recv().unwrap();
+        let dir = snapshot.dir.clone();
+        let going = s.spawn(move || {
+            let ready = store.get_ready_to_go_back(&dir);
+            said.send(()).unwrap();
+            ready
+        });
+        let soon = Duration::from_millis(300);
+        assert!(is_said.recv_timeout(soon).is_err(), "it didn't wait");
+        // It waits for its turn, and going back has asked first.
+        let waits = s.spawn(|| store.add_team(&owner_ctx(), "LATE", "Late"));
+        thread::sleep(soon);
+        go_on.send(()).unwrap();
+        under_way.join().unwrap().unwrap();
+        is_told_to_wait(waits.join().unwrap(), "one that waited for its turn");
+        going.join().unwrap().unwrap()
+    });
+    let of_now = ready.backed_up.as_ref().unwrap().dir.join("nonlinear.db");
+    let of_now = rusqlite::Connection::open(of_now).unwrap();
+    let notes: String = of_now
+        .query_row("SELECT group_concat(text) FROM brain", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(notes, "under way");
+    ready.give_up();
 }
 
 #[test]

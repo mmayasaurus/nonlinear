@@ -31,6 +31,8 @@ impl Store {
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
+        // It would be in the folder from before alone.
+        self.takes_changes()?;
         save(self.dir(), from, MAX_FILE)
     }
 

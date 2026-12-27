@@ -312,6 +312,84 @@ fn going_back_stops_the_server_and_the_next_start_has_the_backup_and_says_so() {
     );
 }
 
+/// What somebody did between the press and the stop would be gone without a word. So nobody
+/// can change anything then, neither an agent nor a window, and everybody can look.
+#[test]
+fn from_the_press_to_the_stop_nobody_changes_anything_and_everybody_hears_why() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    let s = open();
+    let snapshot = worked(&s);
+    let events = "SELECT count(*) FROM events WHERE actor <> 'system'";
+    let before = common::one::<i64>(&s.store, events);
+    let gone = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
+    assert_eq!(gone.ok(), Value::Null);
+
+    let comment = json!({ "comment": { "id": "TST-1", "body": "more" } });
+    let changes = [
+        (s.crew_key(), comment.clone()),
+        (s.crew_key(), json!({ "claim": { "id": "TST-2" } })),
+        (s.owner_key(), comment.clone()),
+        (s.owner_key(), json!({ "owner": "back_up_now" })),
+    ];
+    for (key, op) in &changes {
+        let got = s.call(key, op);
+        assert_eq!(got.refused(503), WAIT, "{op}");
+    }
+    let made = s.window(&json!({ "owner": "back_up_now" }));
+    assert_eq!(made.refused(503), WAIT);
+    let of_the_window = [
+        json!({ "set_pref": { "key": "list", "value": 1 } }),
+        json!({ "look_inside": { "backup": snapshot.dir } }),
+        json!("take_away_leftover"),
+        // A second one, while the first is ready.
+        json!({ "go_back": { "backup": snapshot.dir } }),
+    ];
+    for op in &of_the_window {
+        assert_eq!(s.asks(op).refused(503), WAIT, "{op}");
+    }
+    let sent = s.page_sends("PUT /v1/blobs", b"a file");
+    assert_eq!(sent.refused(503), WAIT);
+    assert_eq!(common::one::<i64>(&s.store, events), before);
+    assert_eq!(s.desk.asked().len(), 1, "the Mac was asked once");
+
+    // Looking goes on, for all of them. What is ready isn't offered to be taken away.
+    assert_eq!(titles(&s), ["one", "two"]);
+    assert_eq!(s.call(&s.crew_key(), &json!("mine")).status, 200);
+    assert_eq!(s.call(&s.reader_key(), &json!("mine")).status, 200);
+    let view = backups(&s);
+    assert_eq!(view["leftover"], Value::Null);
+    assert_eq!(beside(&s).len(), 1);
+    let before_it = s.asks(&json!({ "before_going_back": { "backup": snapshot.dir } }));
+    assert_eq!(before_it.status, 200);
+
+    // Nothing comes of it: changes go on at once.
+    s.desk.ready_to_go_back().expect("it is ready").give_up();
+    for (key, op) in &changes[..3] {
+        let got = s.call(key, op);
+        assert_eq!(got.status, 200, "{op}: {}", got.all());
+    }
+    assert_eq!(beside(&s), [] as [&str; 0]);
+}
+
+/// The same when the Mac can't even begin.
+#[test]
+fn going_back_that_the_mac_refuses_lets_changes_go_on() {
+    let s = open();
+    let snapshot = worked(&s);
+    s.desk.prepare(Answers {
+        fails: Some("The app is quitting.".into()),
+        ..Answers::default()
+    });
+    let why = s.asks(&json!({ "go_back": { "backup": snapshot.dir } }));
+    assert_eq!(why.refused(502), "The app is quitting.");
+    let comment = json!({ "comment": { "id": "TST-1", "body": "more" } });
+    assert_eq!(s.call(&s.crew_key(), &comment).status, 200);
+    let no_backup = s.asks(&json!({ "go_back": { "backup": s.store.dir() } }));
+    no_backup.refused(404);
+    assert_eq!(s.call(&s.crew_key(), &comment).status, 200);
+}
+
 #[test]
 fn going_back_that_is_refused_changes_nothing() {
     let s = open();

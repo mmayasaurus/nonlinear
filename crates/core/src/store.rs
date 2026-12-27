@@ -59,6 +59,9 @@ pub struct Store {
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
     stopping: AtomicBool,
+    /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
+    /// whoever has just got the writer, too.
+    no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
     /// What the start found before it opened the database.
@@ -68,6 +71,22 @@ pub struct Store {
     pub(crate) home: Home,
     clock: Arc<dyn Clock>,
     limits: Limits,
+}
+
+/// While this is there, the store that gave it takes no changes. See
+/// `Store::take_no_changes`.
+pub(crate) struct NoChanges(Arc<AtomicBool>);
+
+impl Drop for NoChanges {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl std::fmt::Debug for NoChanges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NoChanges")
+    }
 }
 
 /// What makes a request the one it was, so that a saved reply is only ever
@@ -144,6 +163,7 @@ impl Store {
             writer: Mutex::new(writer),
             may_commit,
             stopping: AtomicBool::new(false),
+            no_changes: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
             found: found.unwrap_or_default(),
@@ -191,6 +211,41 @@ impl Store {
     pub fn stop_saving(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
+    }
+
+    /// From here on nothing that anybody asks for is saved, until what this gives back is
+    /// dropped. For going back to a backup: what somebody did after the backup of now was
+    /// made would be gone without a word. What Nonlinear notes by itself is still saved, and
+    /// everybody can still look.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Refused if it is
+    /// so already.
+    pub(crate) fn take_no_changes(&self) -> Result<NoChanges, CoreError> {
+        let (no, yes) = (Ordering::SeqCst, Ordering::SeqCst);
+        if self
+            .no_changes
+            .compare_exchange(false, true, yes, no)
+            .is_err()
+        {
+            return Err(CoreError::GoingBack);
+        }
+        let taken = NoChanges(Arc::clone(&self.no_changes));
+        drop(lock(&self.writer));
+        Ok(taken)
+    }
+
+    /// Whether Nonlinear is going back to a backup at this moment, and so takes no changes.
+    pub fn is_going_back(&self) -> bool {
+        self.no_changes.load(Ordering::SeqCst)
+    }
+
+    /// Refuses while Nonlinear goes back to a backup. For what changes something without the
+    /// writer.
+    pub fn takes_changes(&self) -> Result<(), CoreError> {
+        match self.is_going_back() {
+            true => Err(CoreError::GoingBack),
+            false => Ok(()),
+        }
     }
 
     /// The writer, for a change.
@@ -442,6 +497,10 @@ impl Store {
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
+        }
+        // After that: whoever asks again for what was done hears what came of it.
+        if ctx.actor != Actor::System {
+            self.takes_changes()?;
         }
         let now = self.now();
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.

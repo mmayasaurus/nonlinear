@@ -1050,6 +1050,49 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     assert!(!server.home.join("server.json").exists());
 }
 
+/// From the press on "Go back" to the stop, Nonlinear takes no changes: they would be gone
+/// without a word. A command says so, and when to try again. A hook says nothing and holds
+/// nobody up. Looking goes on.
+#[test]
+fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothing() {
+    const WAIT: &str =
+        "Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.";
+    // A server of its own: nobody else's test may meet this.
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let session = claude("run-1");
+    starts(&a, session);
+    a.does(&["claim", &id]);
+    let snapshot = server.store.back_up().unwrap();
+    let ready = server.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+
+    // An error like any other: nobody has to stand down, and nothing is unsure.
+    assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WAIT}\n"));
+    let (code, value) = a.json(&["done", &id, "--summary", "It is done."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["error"]["stand_down"], Value::Null);
+    assert_eq!(value["error"]["message"], WAIT);
+    let events = [
+        session.starts_a_command(&a.folder),
+        session.used_a_tool(&a.folder),
+        session.ends(&a.folder, "other"),
+        session.starts(&a.folder, "resume"),
+    ];
+    for event in &events {
+        // `hook` holds that it ends with 0 and writes no error.
+        hook(&a, session, event);
+    }
+    // Looking still works, and the claim is as it was.
+    assert_eq!(a.ok(&["view", &id])["comments"], json!([]));
+    assert_ne!(who_has(&a, &id), Value::Null);
+
+    // Nothing comes of it: changes go on at once.
+    ready.give_up();
+    a.does(&["comment", &id, "Hello"]);
+}
+
 #[test]
 fn what_is_shown_for_the_settings_runs_this_non_and_no_other() {
     let (dir, _) = stand_in();

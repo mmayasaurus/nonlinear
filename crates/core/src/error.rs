@@ -72,6 +72,10 @@ pub enum CoreError {
     /// The server is at its last step. See `Store::stop_saving`.
     #[error("Nonlinear is stopping, so nothing was saved. Try again once it runs again.")]
     Stopping,
+    /// Nonlinear takes no changes while it goes back to a backup. See
+    /// `Store::get_ready_to_go_back`.
+    #[error("Nonlinear is going back to a backup, so nothing was saved. Try again in a minute.")]
+    GoingBack,
 }
 
 impl CoreError {

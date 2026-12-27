@@ -162,15 +162,21 @@ pub(crate) fn only_the_window() -> Refusal {
     Refusal::forbidden("Only Nonlinear's own window can do that. If you need it, ask the owner.")
 }
 
-/// Refuses every change to a backup that was opened to look into, whoever asks.
+/// Refuses every change to a backup that was opened to look into, whoever asks. And every
+/// change while Nonlinear goes back to a backup: it would be gone without a word. The store
+/// refuses those too. Here it is for what changes something without it, and so that nobody
+/// waits for a turn first.
 pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
-    if app.is_only_looked_at() && needs.changes_something() {
+    if !needs.changes_something() {
+        return Ok(());
+    }
+    if app.is_only_looked_at() {
         return Err(Refusal::forbidden(
             "This is a backup that was opened to look into, so nothing in it can be changed. Make \
              the change in the Nonlinear that is used every day.",
         ));
     }
-    Ok(())
+    Ok(app.store.takes_changes()?)
 }
 
 /// A call as it arrived.
