@@ -97,7 +97,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 
 **How many people.** By the table of stage 2, with steps at most every 15 seconds for people who aren't the owner: 8 hours looked at and 16 not make 1,920 + 960 = 2,880 steps, each written twice: 5,760 rows a day for one person. Five people: 28,800. With the owner's two phones (17,760): **46,560 of 100,000 rows, 47%**. Requests: 5 × 1,920 + 13,440 = **23,040 of 100,000**. With eight people it would be 64%, above the mark where the Mac slows down. So the page stops at five, and says why.
 
-**Company sign-in by SAML,** the older standard, which Linear offers. Its answers are signed XML, and mistakes in checking those have opened many programs. The library for Rust needs two C libraries. *My pick:* no SAML of our own. A group that has only SAML puts a free program such as Keycloak in between, which turns it into OpenID Connect. The page says so.
+**Company sign-in by SAML,** the older standard, which Linear offers. Its answers are signed XML, and mistakes in checking those have opened many programs. The library for Rust, `samael` (MIT), is at version 0.1.0 of 21 December 2026. *My pick:* no SAML of our own. A group that has only SAML puts a free program such as Keycloak in between, which turns it into OpenID Connect. The page says so.
 
 **Accounts from outside by SCIM,** the standard by which a company's service *pushes* people into programs. It needs an address on the internet that answers at once, in readable text, with the names and mail addresses of everybody. That breaks two promises of stage 2, and with the Mac asleep nobody could answer. *My pick:* asking every hour does the part that matters, which is that somebody who has left is out. SCIM is Task 16 and has a decision of its own.
 
@@ -131,7 +131,7 @@ Those of 1b, 2 and 9e, with these additions:
 - **Names and mail addresses of people** are only in the database and its backups. Not in the log file of the server, not in the online copy, not in a webhook without words.
 - **Tests use** `person-a`, `person-b` and the team prefix `TST`.
 - **The log has no switch.** Nobody can turn it off, also not the owner, because an agent could be talked into asking for that.
-- New package, part three only: `openidconnect`, MIT. Its version, and what comes with it, are looked up at Task 14. It speaks through `ureq` as set up in stage 2, not through a client of its own.
+- New package, part three only: `openidconnect` (4.1.0 of 31 October 2026, MIT). What comes with it is looked up at Task 14. It speaks through `ureq` as set up in stage 2, not through a client of its own.
 
 ## Review Focus
 
