@@ -51,7 +51,7 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         let named = file_name(name);
-        self.write(ctx, "attach", &(issue, name, sha), |tx| {
+        let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_issue(tx.conn, issue)?;
             let name = named?;
             let saved = saved(self.dir(), sha)?;
@@ -64,7 +64,10 @@ impl Store {
                 ));
             }
             add_version(tx, issue.id, &name, &saved)
-        })
+        })?;
+        // Whoever attaches the newest version once more changes nothing, but has sent it again.
+        self.without_history(|tx| is_attached(tx, sha))?;
+        Ok(attached)
     }
 
     /// Unless what was written down before already bears out a stored file's

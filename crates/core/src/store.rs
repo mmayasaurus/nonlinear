@@ -460,8 +460,9 @@ impl Store {
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
-    /// says what it changed in the history, so this is only for signs of life,
-    /// which would bury the rest. Every other change goes through `write`.
+    /// says what it changed in the history, so this is only for signs of life, which
+    /// would bury the rest, and for notes that Nonlinear keeps for itself, such as which
+    /// files were sent. Every other change goes through `write`.
     pub(crate) fn without_history<T>(
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,

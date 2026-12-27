@@ -64,9 +64,10 @@ impl Store {
     }
 }
 
-/// The note goes, because the file is attached now.
+/// The note goes, if the file is attached now.
 pub(crate) fn is_attached(tx: &Tx, sha: &str) -> Result<(), CoreError> {
-    let sql = "DELETE FROM sent_files WHERE sha = ?1";
+    let sql = "DELETE FROM sent_files
+               WHERE sha = ?1 AND EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)";
     tx.conn.execute(sql, [sha])?;
     Ok(())
 }

@@ -592,6 +592,33 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     assert_eq!(files(b.dir.path()), ["The same"]);
 }
 
+/// An agent sends its log again and attaches it under the same name. It is the newest version
+/// already, so nothing changes, but it isn't one that was only sent.
+#[test]
+fn a_file_that_is_attached_twice_goes_with_its_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let first = attach(&b, &owner_ctx(), &id, "a.txt", b"The log");
+    let again = attach(&b, &owner_ctx(), &id, "a.txt", b"The log");
+    assert_eq!(first, again);
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(files(b.dir.path()), [""; 0]);
+
+    // Somebody asks again for what was done long ago. That says nothing about a file that
+    // was sent since.
+    let (id, ctx) = (b.issue("Two"), owner_ctx());
+    let (sha, _) = b.store.save_blob(&ctx, &b"The log"[..]).unwrap();
+    b.store.attach(&ctx, &id, "a.txt", &sha).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.save_blob(&owner_ctx(), &b"The log"[..]).unwrap();
+    let _ = b.store.attach(&ctx, &id, "a.txt", &sha);
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), [""; 0]);
+}
+
 /// Whoever can't attach it has sent it already, and nothing shows it anywhere.
 #[test]
 fn a_file_that_couldnt_be_attached_goes_a_day_later() {
