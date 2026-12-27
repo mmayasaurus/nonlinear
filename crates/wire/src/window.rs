@@ -241,6 +241,9 @@ pub struct KeptCopies {
     pub folder: PathBuf,
     /// How many files in it aren't as Nonlinear made them. 10,000 at most are counted.
     pub files: u32,
+    /// How many other things the owner put into the folder of the copy, beside `copies`.
+    /// They keep the folder too.
+    pub others: u32,
 }
 
 /// Which sign-in the Mac opens.

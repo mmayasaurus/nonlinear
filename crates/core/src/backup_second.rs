@@ -112,6 +112,13 @@ impl Store {
         Ok([self.dir().to_owned()].into_iter().chain(second).collect())
     }
 
+    /// Why a folder can't be the one for second copies, if it can't: it is the data folder,
+    /// in it or around it, the owner's real one, or no folder at all. For whoever shows a
+    /// folder before it is chosen. Nothing is made or changed.
+    pub fn cant_be_second_folder(&self, folder: &Path) -> Option<CoreError> {
+        self.can_serve(folder).err()
+    }
+
     /// Where a folder really is, if backups can be copied into it.
     fn can_serve(&self, folder: &Path) -> Result<PathBuf, CoreError> {
         let real = real_data_folder()?;

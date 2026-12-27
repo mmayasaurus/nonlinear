@@ -14,13 +14,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Home, Store, SystemClock, close_backup, without_path};
+use nonlinear_core::{CoreError, FOR_OTHERS, Home, Store, SystemClock, close_backup, without_path};
 use nonlinear_wire::CopyKind;
 use tokio::net::TcpStream;
 use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
+use crate::copies::{Copies, When};
 use crate::desk::{Desk, Opened};
 use crate::door::{App, Settings};
 use crate::listen::listen;
@@ -57,6 +58,18 @@ pub fn open(
     desk: Arc<dyn Desk>,
     log: &Log,
 ) -> Result<Looked, CoreError> {
+    open_told(folder, copy, desk, log, Settings::default().cloud)
+}
+
+/// `open`, by a server that was told where iCloud Drive is, or that it isn't known. The
+/// server of the copy is told the same, and never looks for it by itself.
+fn open_told(
+    folder: &Path,
+    copy: CopyKind,
+    desk: Arc<dyn Desk>,
+    log: &Log,
+    cloud: Option<PathBuf>,
+) -> Result<Looked, CoreError> {
     let home = Home::open(folder)?.only_what_is_there();
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
     let window = Window::new(desk, copy)?;
@@ -65,6 +78,7 @@ pub fn open(
     let settings = Settings {
         log: log.clone(),
         window: Some(window),
+        cloud,
         ..Settings::default()
     };
 
@@ -291,7 +305,14 @@ impl Inside {
         app.in_place()?;
         let made = app.store.open_backup(backup)?;
         let copy = CopyKind::Backup { of: made.of };
-        let looked = open(&made.folder, copy, Arc::clone(desk), &app.settings.log);
+        let told = app.settings.cloud.clone();
+        let looked = open_told(
+            &made.folder,
+            copy,
+            Arc::clone(desk),
+            &app.settings.log,
+            told,
+        );
         let looked = looked.inspect_err(|_| take_away(&made.folder, &app.settings.log))?;
         let (port, of_app) = (looked.port, Arc::downgrade(app));
         let closed = move || {
@@ -386,16 +407,37 @@ fn take_away(folder: &Path, log: &Log) {
         Ok(None) => {}
         Ok(Some(stayed)) => log.line(format!(
             "the copy of a backup that was looked into is closed. Its folder stays, because \
-             there is something in it that Nonlinear didn't put there ({} in \"copies\")",
+             there is something in it that Nonlinear didn't put there ({} in \"copies\", {} \
+             beside \"copies\")",
             match stayed.files {
                 1 => "1 file".to_owned(),
                 many => format!("{many} files"),
+            },
+            match stayed.others {
+                1 => "1 thing".to_owned(),
+                many => format!("{many} things"),
             }
         )),
         Err(_) => log.line(
             "the folder of a copy of a backup that was looked into isn't as Nonlinear made it \
              any more, so all of it stays",
         ),
+    }
+}
+
+/// In a copy that a hard stop left: the copies of attached files that Nonlinear itself made
+/// there for another program, and that nobody touched since, go first, as the copy's own
+/// server takes them away at its end. Left there, they would keep the folder for good, as if
+/// they were the owner's. For that the copy is opened once more, as it was while it was
+/// looked into. If it can't be, nothing is taken, and the folder stays with what is in it.
+fn clear_what_nobody_touched(folder: &Path) {
+    if !folder.join(FOR_OTHERS).is_dir() {
+        return;
+    }
+    let opened = Home::open(folder).map(Home::only_what_is_there);
+    let opened = opened.and_then(|home| Store::open(home, Arc::new(SystemClock)));
+    if let Ok(store) = opened {
+        Copies::default().clear(&store, When::Start);
     }
 }
 
@@ -416,6 +458,7 @@ pub(crate) fn take_away_what_was_left(app: &App) {
         *now = Now::Closing(over);
     }
     for folder in app.store.opened_backups() {
+        clear_what_nobody_touched(&folder);
         take_away(&folder, &app.settings.log);
     }
     drop(say_over);

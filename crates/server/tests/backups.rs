@@ -154,6 +154,24 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     assert_eq!(in_the_cloud["kind"], json!("cloud"));
     assert_eq!(in_the_cloud["name"], json!("iCloud Drive"));
     assert_eq!(look_at(&top.join("nothing there"))["state"], json!("away"));
+    // What can't be chosen says so, and why, before anybody chooses it: the data folder
+    // itself, a folder in it or around it, and what isn't a folder.
+    let file = top.join("a file");
+    fs::write(&file, "not a folder").unwrap();
+    for (place, why) in [
+        (
+            s.store.dir(),
+            "has to be apart from Nonlinear's data folder",
+        ),
+        (&s.store.dir().join("backups"), "has to be apart from"),
+        (top.as_path(), "has to be apart from"),
+        (file.as_path(), "There's no folder at the path below"),
+    ] {
+        let looked = look_at(place);
+        assert_eq!(looked["state"], json!("failed"), "{looked}");
+        let said = looked["why"].as_str().expect("words");
+        assert!(said.contains(why), "{said}");
+    }
     let disk = look_at(Path::new("/Volumes/A disk that isn't there/backups"));
     assert_eq!(disk["kind"], json!("disk"));
     assert_eq!(disk["name"], json!("A disk that isn't there"));
@@ -400,6 +418,31 @@ fn from_the_press_to_the_stop_nobody_changes_anything_and_everybody_hears_why() 
         let got = s.call(key, op);
         assert_eq!(got.status, 200, "{op}: {}", got.all());
     }
+    assert_eq!(beside(&s), [] as [&str; 0]);
+}
+
+/// Two can never go back at once. Whoever comes second is refused: with 429 if it meets the
+/// first one at work and has to wait for its turn, with 503 once Nonlinear takes no changes.
+/// Either of the two alone holds this. The Mac is asked once, and one copy is made.
+#[test]
+fn of_several_that_want_to_go_back_at_once_one_does() {
+    let s = open();
+    let snapshot = worked(&s);
+    let go = json!({ "go_back": { "backup": snapshot.dir } });
+    let answers: Vec<u16> = std::thread::scope(|scope| {
+        let asking: Vec<_> = (0..4).map(|_| scope.spawn(|| s.asks(&go).status)).collect();
+        asking.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    assert_eq!(answers.iter().filter(|status| **status == 200).count(), 1);
+    assert!(
+        answers
+            .iter()
+            .all(|status| [200, 429, 503].contains(status)),
+        "{answers:?}"
+    );
+    assert_eq!(s.desk.asked().len(), 1);
+    assert_eq!(beside(&s).len(), 1);
+    s.desk.ready_to_go_back().expect("it is ready").give_up();
     assert_eq!(beside(&s), [] as [&str; 0]);
 }
 

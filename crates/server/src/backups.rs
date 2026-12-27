@@ -131,10 +131,22 @@ fn second_place(second: SecondFolder, data: PathBuf, cloud: Option<PathBuf>) -> 
 pub(crate) fn look_at(app: &App, folder: &Path) -> SecondPlace {
     let (asked, data) = (folder.to_owned(), app.store.dir().to_owned());
     let cloud = app.settings.cloud.clone();
-    let known = cloud.clone();
-    let placed = within(move || look_at_place(&asked, None, &data, known.as_deref()));
+    let (known, store) = (cloud.clone(), Arc::clone(&app.store));
+    let looked = within(move || {
+        // Something is there and can't be chosen: said now, and not only when it is chosen.
+        let is_something = asked.symlink_metadata().is_ok();
+        let cant = Some(is_something).filter(|is| *is);
+        let cant = cant.and_then(|_| store.cant_be_second_folder(&asked));
+        let placed = look_at_place(&asked, None, &data, known.as_deref());
+        (placed, cant.map(|why| why.to_string()))
+    });
+    let (placed, why) = match looked {
+        Some((placed, why)) => (Some(placed), why),
+        None => (None, None),
+    };
     let (kind, name) = name_of_place(folder, cloud.as_deref());
     let state = match placed {
+        _ if why.is_some() => PlaceState::Failed,
         Some(Placed {
             is_there: true,
             is_same_disk: true,
@@ -149,7 +161,7 @@ pub(crate) fn look_at(app: &App, folder: &Path) -> SecondPlace {
         folder: folder.to_owned(),
         last_copy: None,
         state,
-        why: None,
+        why,
     }
 }
 
@@ -164,6 +176,10 @@ fn kind_of(kind: Kind) -> PlaceKind {
 /// What the owner has to know before Nonlinear goes back to a backup.
 pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingBack, Refusal> {
     let store = &app.store;
+    // First, so that a backup that goes at this moment is refused and never told as from
+    // the year 1970.
+    let all = store.snapshots()?;
+    let to = all.iter().find(|one| one.dir == backup).map(|one| one.at);
     // Refuses what is no backup of this folder.
     let since = match store.not_in_backup(backup)? {
         Some(counted) => Since::Counted {
@@ -173,10 +189,15 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
         },
         None => Since::Unknown,
     };
-    let all = store.snapshots()?;
-    let to = all.iter().find(|one| one.dir == backup).map(|one| one.at);
+    let Some(to) = to else {
+        return Err(Refusal::new(
+            StatusCode::NOT_FOUND,
+            "That isn't one of the backups in Nonlinear's data folder. Choose one from the list \
+             of backups.",
+        ));
+    };
     Ok(BeforeGoingBack {
-        to: to.unwrap_or_default(),
+        to,
         since,
         kept_as: store.would_be_kept_as(),
         working: store.agents_at_work()?,

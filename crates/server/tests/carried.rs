@@ -1375,6 +1375,7 @@ fn a_backup_that_is_looked_into() {
     let expected = KeptCopies {
         folder: folder.join("copies"),
         files: 1,
+        others: 0,
     };
     assert_eq!(kept, expected);
 

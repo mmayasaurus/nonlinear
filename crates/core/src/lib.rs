@@ -80,7 +80,7 @@ pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use backup_known::{
     PlaceKind, Placed, SecondFolder, cloud_folder, look_at_place, name_of_place,
 };
-pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies};
+pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};

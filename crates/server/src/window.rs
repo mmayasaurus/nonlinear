@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key};
+use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
 use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
@@ -188,9 +188,11 @@ pub(crate) async fn answer(
             at_the_store(app, |app| {
                 let folder = app.store.dir().join(FOR_OTHERS);
                 let files = app.copies.changed_by_the_owner(&app.store);
+                let others = others_in_copy(app.store.dir());
                 Ok(json!(KeptCopies {
                     folder,
                     files: u32::try_from(files).unwrap_or(u32::MAX),
+                    others: u32::try_from(others).unwrap_or(u32::MAX),
                 }))
             })
             .await

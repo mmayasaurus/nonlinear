@@ -11,4 +11,9 @@ folder: string,
 /**
  * How many files in it aren't as Nonlinear made them. 10,000 at most are counted.
  */
-files: number, };
+files: number, 
+/**
+ * How many other things the owner put into the folder of the copy, beside `copies`.
+ * They keep the folder too.
+ */
+others: number, };

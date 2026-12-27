@@ -56,6 +56,8 @@ pub struct Stayed {
     pub folder: PathBuf,
     /// How many files are in its folder `copies`.
     pub files: usize,
+    /// How many other things are in it, beside `copies`.
+    pub others: usize,
 }
 
 impl Store {
@@ -175,6 +177,23 @@ pub fn kept_in_copies(folder: &Path) -> usize {
     files
 }
 
+/// How many things are in the folder of a copy that is looked into, beside its folder
+/// `copies`, that Nonlinear doesn't put into one: what the owner put there. They keep the
+/// folder when its window is closed, as what is in `copies` does. A folder counts as one
+/// thing, whatever is in it.
+pub fn others_in_copy(folder: &Path) -> usize {
+    let of_the_database = [DATABASE, LOG, INDEX, JOURNAL, LOCK];
+    let ours = [NOTE, "files", FOR_OTHERS];
+    let known = |name: &str| {
+        let listed = of_the_database.iter().chain(&ours).chain(&OF_THE_MAC);
+        listed.into_iter().any(|one| *one == name) || is_from_an_upgrade(name)
+    };
+    let all = fs::read_dir(folder).into_iter().flatten().flatten();
+    all.take(MANY)
+        .filter(|entry| !entry.file_name().to_str().is_some_and(known))
+        .count()
+}
+
 /// Takes away a copy that was made to look into, once nobody has it open any more:
 /// everything that Nonlinear put there, and then the folder if nothing else is in it. If
 /// something else is, it stays with the folder, and this says where that is and how many files
@@ -192,7 +211,7 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
     // The note goes last. Until then a start that finds the folder goes on with it.
     take_what_nonlinear_put(folder);
     take_if_only_the_macs(&folder.join(FOR_OTHERS));
-    let files = kept_in_copies(folder);
+    let (files, others) = (kept_in_copies(folder), others_in_copy(folder));
     take_file(&folder.join(NOTE));
     match fs::remove_dir(folder) {
         Ok(()) => Ok(None),
@@ -201,6 +220,7 @@ pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
         Err(_) => Ok(Some(Stayed {
             folder: folder.to_owned(),
             files,
+            others,
         })),
     }
 }

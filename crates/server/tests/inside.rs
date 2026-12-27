@@ -246,7 +246,7 @@ fn what_the_owner_changed_in_copies_stays_and_the_window_says_where_it_is() {
     let (copy, folder) = looked_into(&s);
     let page = page(&copy);
     let copies = folder.join("copies");
-    let none = json!({ "folder": copies, "files": 0 });
+    let none = json!({ "folder": copies, "files": 0, "others": 0 });
     assert_eq!(page.asks(&json!("kept_in_copies")).ok(), none);
 
     // A copy of an attachment that nobody touched is Nonlinear's, and doesn't count.
@@ -262,7 +262,7 @@ fn what_the_owner_changed_in_copies_stays_and_the_window_says_where_it_is() {
     fs::write(&path, "changed by the owner").unwrap();
     fs::create_dir(copies.join("unpacked")).unwrap();
     fs::write(copies.join("unpacked/b.txt"), "theirs").unwrap();
-    let kept = json!({ "folder": copies, "files": 2 });
+    let kept = json!({ "folder": copies, "files": 2, "others": 0 });
     assert_eq!(page.asks(&json!("kept_in_copies")).ok(), kept);
 
     s.desk.close_window_of(copy.port);
@@ -285,6 +285,108 @@ fn what_the_owner_changed_in_copies_stays_and_the_window_says_where_it_is() {
     assert_eq!(look_inside(&s, &snapshot).ok(), Value::Null);
     assert_eq!(folders_beside(&s).len(), 2);
     assert_eq!(fs::read(&path).unwrap(), b"changed by the owner");
+}
+
+/// What the owner puts into the folder of the copy, and not into `copies`, keeps the folder
+/// too. The window is told how much that is before it closes, and the log says it after.
+#[test]
+fn what_the_owner_put_beside_copies_keeps_the_folder_and_the_window_is_told() {
+    let s = open();
+    let (copy, folder) = looked_into(&s);
+    let page = page(&copy);
+    let copies = folder.join("copies");
+    // As Nonlinear made it and uses it, nothing in it is anybody else's.
+    let none = json!({ "folder": copies, "files": 0, "others": 0 });
+    assert_eq!(page.asks(&json!("kept_in_copies")).ok(), none);
+
+    fs::write(folder.join("notes.txt"), "mine").unwrap();
+    fs::create_dir(folder.join("more")).unwrap();
+    fs::write(folder.join("more/a.txt"), "mine too").unwrap();
+    let kept = json!({ "folder": copies, "files": 0, "others": 2 });
+    assert_eq!(page.asks(&json!("kept_in_copies")).ok(), kept);
+
+    s.desk.close_window_of(copy.port);
+    until("the copy of the database to go", || {
+        !folder.join("nonlinear.db").exists() && !folder.join(".opened-by-nonlinear").exists()
+    });
+    until("the log to say so", || {
+        let lines = s.lines.all();
+        lines.iter().any(|line| {
+            line.contains("Its folder stays")
+                && line.contains("2 things beside \"copies\"")
+                && line.contains("0 files in \"copies\"")
+        })
+    });
+    let left: Vec<PathBuf> = all_in(&folder).into_keys().collect();
+    assert_eq!(left, [folder.join("more/a.txt"), folder.join("notes.txt")]);
+}
+
+/// The server of the copy is told what the server of every day was told: here, where iCloud
+/// Drive is. It never looks anywhere else for it.
+#[test]
+fn the_server_of_a_copy_is_told_what_the_everyday_one_was_told() {
+    let cloud_of = |copy: &Opened| page(copy).asks(&json!("backups")).ok()["cloud"].clone();
+    // Told nothing: not known, and nobody looks into the home folder for it.
+    let s = open();
+    let (copy, _) = looked_into(&s);
+    assert_eq!(cloud_of(&copy), json!("unknown"));
+    drop(s);
+    // Told a folder: the copy says the same of it as the everyday one.
+    let dir = tempfile::TempDir::new().unwrap();
+    let cloud = dir.path().canonicalize().unwrap().join("cloud");
+    fs::create_dir(&cloud).unwrap();
+    let known = cloud.clone();
+    let s = Open::with(move |settings| settings.cloud = Some(known));
+    let (copy, _) = looked_into(&s);
+    assert_eq!(cloud_of(&copy), json!({ "on": cloud }));
+    assert_eq!(
+        s.asks(&json!("backups")).ok()["cloud"],
+        json!({ "on": cloud })
+    );
+}
+
+/// After a hard stop, a copy of an attached file that Nonlinear itself made in the copy for
+/// another program, and that nobody touched, is Nonlinear's still. It goes with the rest,
+/// as it does when the window is closed in order.
+#[test]
+fn a_copy_of_a_file_that_nobody_touched_doesnt_keep_what_a_hard_stop_left() {
+    let s = open();
+    let (copy, folder) = looked_into(&s);
+    let shown = page(&copy).asks(&json!({ "show_in_finder": { "id": 1, "version": null } }));
+    assert_eq!(shown.ok(), Value::Null);
+    let Some(AskedOfMac::ShowInFinder { path }) = s.desk.asked().pop() else {
+        panic!("no file was shown");
+    };
+    // The same in a copy that no server has: that is what a hard stop leaves.
+    let snapshot = s.store.snapshots().unwrap().remove(0);
+    let left = s.store.open_backup(&snapshot.dir).unwrap().folder;
+    let inside = path.strip_prefix(&folder).unwrap();
+    fs::create_dir_all(left.join(inside).parent().unwrap()).unwrap();
+    fs::copy(&path, left.join(inside)).unwrap();
+    fs::write(left.join("nonlinear.lock"), "").unwrap();
+    // And one in which the owner changed that file.
+    let kept = s.store.open_backup(&snapshot.dir).unwrap().folder;
+    fs::create_dir_all(kept.join(inside).parent().unwrap()).unwrap();
+    fs::write(kept.join(inside), "changed by the owner").unwrap();
+
+    let desk = Arc::new(StandIn::default());
+    let s = Open::at(
+        s.leave(),
+        "data",
+        CopyKind::Test,
+        desk.clone(),
+        desk,
+        |_| (),
+    );
+    until("what was left to go", || !left.exists());
+    until("the other one to be the owner's", || {
+        !kept.join("nonlinear.db").exists() && !kept.join(".opened-by-nonlinear").exists()
+    });
+    assert_eq!(
+        fs::read(kept.join(inside)).unwrap(),
+        b"changed by the owner"
+    );
+    assert_eq!(s.asks(&json!("basics")).status, 200);
 }
 
 #[test]
