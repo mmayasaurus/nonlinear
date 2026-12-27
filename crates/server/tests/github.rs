@@ -12,6 +12,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::slice;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use common::open::{LONG, Open, until};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Change, Edit, Field, NewIssue, What};
 use nonlinear_server::{Asking, Settings};
-use nonlinear_wire::CopyKind;
+use nonlinear_wire::{CopyKind, PullState};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -48,6 +49,7 @@ mv "$d/call" "$d/calls/$n"
 if [ -p "$d/hangs" ]; then
     cat "$d/hangs" > /dev/null &
     waits=$!
+    echo one >> "$d/waiting"
     trap 'echo TERM > "$d/term"; kill $waits; exit 1' TERM
     wait $waits
 fi
@@ -978,6 +980,35 @@ fn what_came_first_is_told_by_the_time_of_the_same_answer() {
     assert_eq!(status(&s, &ids[2]), "todo");
 }
 
+/// The Mac is closed while `gh` waits, and opened in the morning. Then nobody can tell when
+/// GitHub gave this answer, so it is asked again.
+#[test]
+fn an_answer_with_a_sleep_of_the_mac_in_it_is_none() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let id = s.issue("One");
+    s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+    s.clock.advance(10 * 60_000);
+    let one = pull(1, "tst-1", BEFORE);
+    gh.has(REPO, slice::from_ref(&one));
+    link(&s, &[], &[REPO]);
+    until("it to be in review", || status(&s, &id) == "review");
+    gh.hangs();
+    until("one to wait", || gh.dir.path().join("waiting").exists());
+    let asked = gh.calls().len();
+    let merged = merged(one, "2026-12-27T05:00:00Z");
+    let date = [("Date", "Sun, 27 Dec 2026 09:00:00 GMT")];
+    gh.prints(&all_of(REPO), 0, &answer(200, &date, &lines(&[merged])));
+    s.clock.advance(8 * 60 * 60_000);
+    assert!(gh.goes_on());
+    until("it to be merged", || {
+        s.store.view_issue(&id).unwrap().pulls[0].state == PullState::Merged
+    });
+    assert_eq!(status(&s, &id), "needs_check");
+    assert!(gh.calls().len() > asked);
+    assert_eq!(now(&s)["gh"], "fine");
+}
+
 /// GitHub doesn't say when a draft became ready. The last look saw that it wasn't.
 #[test]
 fn a_draft_that_becomes_ready_counts_from_the_last_look() {
@@ -1013,7 +1044,7 @@ fn a_draft_that_becomes_ready_counts_from_the_last_look() {
         gh.prints(&all_of(REPO), 0, &answer(200, &date, &lines(&[one])));
         until("it to be open", || {
             let pulls = s.store.view_issue(&id).unwrap().pulls;
-            pulls[0].state == nonlinear_wire::PullState::Open
+            pulls[0].state == PullState::Open
         });
         assert_eq!(status(&s, &id), wanted, "{what}");
     }

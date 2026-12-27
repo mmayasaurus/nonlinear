@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use nonlinear_core::Ms;
 
-use super::{DAY, Limits, MINUTE};
+use super::{DAY, HOUR, Limits, MINUTE, is_stale};
 use crate::gh::Answer;
 
 const NOW: Ms = 100 * DAY;
@@ -28,6 +30,22 @@ fn a_wait_never_outlives_a_clock_that_was_set_back() {
     limits.note(&refusal(used_up), NOW);
     assert_eq!(limits.until(NOW), Some(NOW + 10 * MINUTE + 1000));
     assert_eq!(limits.until(NOW - 3 * DAY), None);
+}
+
+/// Its times go by when it was asked for. If the Mac slept since then, that is hours too early.
+#[test]
+fn an_answer_is_worth_something_only_right_after_it_was_asked_for() {
+    let second = Duration::from_secs(1);
+    let is_stale = |passed: Ms, worked: Duration| is_stale(passed, worked, 30 * second);
+    assert!(!is_stale(1_000, second));
+    assert!(!is_stale(29_000, 28 * second));
+    // The Mac slept, also if that was short.
+    assert!(is_stale(8 * HOUR, second));
+    assert!(is_stale(6_000, second));
+    // Nobody waits longer, whatever took so long.
+    assert!(is_stale(31_000, 31 * second));
+    // A clock that was set back is another matter.
+    assert!(!is_stale(-HOUR, second));
 }
 
 #[test]

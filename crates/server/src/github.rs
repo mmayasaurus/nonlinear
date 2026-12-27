@@ -52,6 +52,9 @@ const PAGES_TO_CHOOSE: usize = 10;
 const GATHERING: Duration = Duration::from_millis(100);
 /// The shortest time between two rounds.
 const LEAST: Duration = Duration::from_millis(5);
+/// How far the Mac's clock can get away from the time that work took before the Mac has slept
+/// meanwhile, or somebody has set its clock.
+const NAP: Ms = 2_000;
 /// The first wait if GitHub says that there were too many questions, but not how long to wait.
 /// It gets longer each time. That is what GitHub's page about its limits asks for.
 const MINUTE: Ms = 60_000;
@@ -300,8 +303,9 @@ impl GitHub {
         app.live.name(Part::Teams);
     }
 
-    /// Asks GitHub something. Everything goes through this, one thing after the other.
-    async fn ask(&self, app: &App, question: &Question) -> Result<Answer, No> {
+    /// Asks GitHub something. Everything goes through this, one thing after the other. The answer
+    /// comes with when it was asked for, by the Mac's clock.
+    async fn ask(&self, app: &App, question: &Question) -> Result<(Answer, Ms), No> {
         // Before anything is started, and again by whoever has waited for their turn.
         let mut gate = self.gate.lock().await;
         if self.is_off || lock(&self.limits).until(app.store.now()).is_some() {
@@ -311,9 +315,15 @@ impl GitHub {
             waits: self.asking.patience,
             gives_up: self.asking.gives_up,
         };
+        let (asked_at, began) = (app.store.now(), Instant::now());
         let asked = gate.ask(&self.asking.gh, question, patience).await;
+        let worked = began.elapsed();
         drop(gate);
         let now = app.store.now();
+        if asked.is_ok() && is_stale(now - asked_at, worked, patience.waits) {
+            // Its turn is again at once. That says nothing about how GitHub is.
+            return Err(No::Answer);
+        }
         let away = Went::Away { since: now };
         let answer = match asked {
             Ok(answer) => answer,
@@ -365,7 +375,7 @@ impl GitHub {
                 .line("GitHub wants to be left alone for a while");
             app.live.name(Part::Teams);
         }
-        no.map_or(Ok(answer), Err)
+        no.map_or(Ok((answer, asked_at)), Err)
     }
 
     // ---- For the window ----
@@ -459,7 +469,7 @@ impl GitHub {
             };
             question.only = Some(REPOS);
             let asked = self.ask(app, &question).await;
-            let answer = asked.map_err(|_| self.why_not(app))?;
+            let (answer, _) = asked.map_err(|_| self.why_not(app))?;
             let (lines, _) = lines_of::<Line>(&answer.body);
             for line in lines {
                 let fits = !line.archived && is_repo_name(&line.full_name);
@@ -746,8 +756,7 @@ impl GitHub {
             };
             question.only = Some(PULLS);
             question.unless = tag.clone().filter(|_| page == 0);
-            let asked_at = app.store.now();
-            let answer = self.ask(app, &question).await?;
+            let (answer, asked_at) = self.ask(app, &question).await?;
             if answer.status == 304 {
                 return Ok(false);
             }
@@ -841,6 +850,13 @@ impl GitHub {
         let why = without_folder(&app.store, &error.to_string());
         app.settings.log.line(format!("{name} failed: {why}"));
     }
+}
+
+/// Whether too much time has passed since GitHub was asked to tell when it answered. The Mac's
+/// clock goes on while the Mac sleeps, and the one that counts the work stands still.
+fn is_stale(passed: Ms, worked: Duration, patience: Duration) -> bool {
+    let in_ms = |time: Duration| Ms::try_from(time.as_millis()).unwrap_or(Ms::MAX);
+    passed > in_ms(patience) || passed.saturating_sub(in_ms(worked)) > NAP
 }
 
 /// Follows the linked repositories until the server stops. If `gh` is at work then, nobody
