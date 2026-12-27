@@ -161,6 +161,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("run_ended", Err(OWN)),
     ("run_heard", Err(OWN)),
     ("run_started", Err(OWN)),
+    ("run_wrapped", Err(OWN)),
     ("session_run", Err(OWN)),
     ("sign_off", Err(OWN)),
     ("sign_on", Err(OWN)),

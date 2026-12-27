@@ -165,7 +165,7 @@ impl Store {
     /// Only a sign of life, of the program itself or of the companion of `non run`. But
     /// the first hook of a run that a command made known shows more than that: its hooks
     /// can be heard. That is saved as what the agent's program said, with its line in the
-    /// history.
+    /// history. The same for the first word of a companion that nobody knew of.
     fn is_there(&self, ctx: &Ctx, crew: i64, at: &Spot, sign: Sign) -> Result<Reported, CoreError> {
         let is_news = |conn: &Connection| match known_run(conn, crew, at)? {
             Some(session) => shows_hooks(conn, &session.id),
@@ -186,17 +186,40 @@ impl Store {
                 });
             }
         }
+        // Whoever signed on in this run didn't have to know that it has a companion. The
+        // first word of one shows it, which changes the limit as hooks do. So it is saved
+        // in the same way.
+        let has_none = |conn: &Connection| {
+            let session = known_run(conn, crew, at)?;
+            Ok(session.filter(|session| !session.wrapped))
+        };
+        if sign == Sign::Running && self.read(has_none)?.is_some() {
+            let run = (&at.run, &at.program_run);
+            let first = self.write(ctx, "run_wrapped", &run, |tx| {
+                let Some(session) = has_none(tx.conn)? else {
+                    return Ok(false);
+                };
+                tx.conn.execute(
+                    "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
+                    [&session.id],
+                )?;
+                goes_on_with(tx, &session.id, "wrapped")?;
+                refresh(tx, &session.id, sign)?;
+                Ok(true)
+            })?;
+            if first {
+                return Ok(Reported {
+                    known: true,
+                    issues: Vec::new(),
+                });
+            }
+        }
         let known = self.without_history(|tx| {
             if sign == Sign::Hook {
                 return Ok(heard(tx, crew, at)?.is_some());
             }
             let session = known_run(tx.conn, crew, at)?;
             if let Some(session) = &session {
-                // Whoever signed on here didn't have to know that there is one.
-                tx.conn.execute(
-                    "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
-                    [&session.id],
-                )?;
                 refresh(tx, &session.id, sign)?;
             }
             Ok(session.is_some())
@@ -440,7 +463,7 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
     if tie(tx, &session.id, at)? && shows == Shows::Known {
-        goes_on_with_hooks(tx, &session.id)?;
+        goes_on_with(tx, &session.id, "hooked")?;
     }
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
@@ -453,9 +476,10 @@ fn shows_hooks(conn: &Connection, session: &str) -> Result<bool, CoreError> {
     Ok(conn.query_row(untied, [session], |r| r.get(0))?)
 }
 
-/// Says in the history that a session goes on with a program whose hooks are heard. That
-/// changes its limit and how long it is on shift, so it is no mere sign of life.
-fn goes_on_with_hooks(tx: &Tx, session: &str) -> Result<(), CoreError> {
+/// Says in the history that a session goes on with a program whose hooks are heard
+/// (`hooked`), or in a run whose companion is (`wrapped`). That changes its limit and how
+/// long it is on shift, so it is no mere sign of life.
+fn goes_on_with(tx: &Tx, session: &str, shown: &str) -> Result<(), CoreError> {
     let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
         "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
         [session],
@@ -466,7 +490,7 @@ fn goes_on_with_hooks(tx: &Tx, session: &str) -> Result<(), CoreError> {
         None,
         Value::Null,
         json!({ "session": session, "program": program, "folder": folder,
-            "worktree": worktree, "hooked": true }),
+            "worktree": worktree, shown: true }),
     )
 }
 

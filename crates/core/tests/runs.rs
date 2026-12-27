@@ -2223,3 +2223,44 @@ fn a_stop_that_was_the_first_hook_of_its_run_can_come_again() {
         }
     }
 }
+
+/// The companion of `non run` says that the run goes on. Whoever signed on in that run
+/// didn't have to know that there is one. So the first such word changes the limit and how
+/// long the agent is on shift, and that has a line in the history, once.
+#[test]
+fn a_run_that_turns_out_to_have_a_companion_has_one_line_in_the_history() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    let session = run.signs_on(false, false).unwrap();
+    assert!(!row::<bool>(&b, "wrapped", &session));
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&told);
+    b.store
+        .when_changed(Box::new(move |at| list.lock().unwrap().push(at)));
+    let take = || std::mem::take(&mut *told.lock().unwrap());
+    let before = newest(&b);
+    assert!(run.known(Report::Running));
+    assert!(row::<bool>(&b, "wrapped", &session));
+    let place = format!(
+        "{} in {}",
+        row::<String>(&b, "program", &session),
+        row::<String>(&b, "folder", &session)
+    );
+    let goes_on = ("agent-a".to_owned(), "session.continue".to_owned(), place);
+    assert_eq!(said_since(&b, before), [goes_on]);
+    assert_eq!(take(), [newest(&b)]);
+    assert_eq!(b.store.changes_since(before).unwrap().parts, [Part::Crew]);
+    // After that it is a sign of life and nothing else.
+    let after = newest(&b);
+    let heard: Ms = row(&b, "last_heard", &session);
+    for _ in 0..3 {
+        b.pass(MINUTE);
+        assert!(run.known(Report::Running));
+    }
+    assert_eq!((newest(&b), take()), (after, Vec::new()));
+    assert!(row::<Ms>(&b, "last_heard", &session) > heard);
+    // A run that nobody knows gets nothing.
+    assert!(!run.named("run-2").known(Report::Running));
+    assert_eq!(newest(&b), after);
+}
