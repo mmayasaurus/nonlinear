@@ -385,7 +385,8 @@ fn changes_name_each_part_once() {
     });
     assert_eq!(status, part(&[Part::Teams]));
     let label = parts(&|| b.store.add_label(&owner_ctx(), &id, "New").unwrap());
-    assert_eq!(label, with(&[Part::Labels]));
+    // A label can say that only the owner accepts the work, which is counted with the inbox.
+    assert_eq!(label, with(&[Part::Labels, Part::Inbox]));
     let session = parts(&|| b.store.sign_off(&a.ctx()).unwrap());
     assert_eq!(session, part(&[Part::Crew]));
     let fact = parts(&|| {

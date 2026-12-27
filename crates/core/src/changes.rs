@@ -124,11 +124,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label" | "issue.order"
-        | "issue.owners" | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "proof.add" => (&[], Others::None),
-        // What a line of the inbox says, and whether only the owner can accept the work.
-        "comment.body" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+        // What a line of the inbox says, and whether only the owner can accept the work: a
+        // label can say that too.
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
             (&[Part::Inbox], Others::None)
         }
         "issue.create" => (&[], Others::Tied),
