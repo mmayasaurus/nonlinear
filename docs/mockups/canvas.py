@@ -1,10 +1,9 @@
 """The canvas: a page where the owner and the agents sketch, mark spots, write notes and talk."""
-import random
+import math, random
 from kit import *
 from accounts import LINK, QUIET, footer, title
-from board import issue_link
 from chats import SMALL, gridtool, said, step, tool
-from daily import CARET, DOWN, dark, page, seg, switch
+from daily import CARET, DOWN, dark, page, seg
 from needs_you import WORK, work
 from screens import MUT
 
@@ -22,21 +21,21 @@ def at(x, y, inner, w="", h="", more=""):
 # ------------------------------------------------ Drawn by hand
 class Hand:
     """Strokes that shake a little, the same way each time."""
-    def __init__(s, w, h, seed=1): s.w, s.h, s.r, s.out, s.seed = w, h, random.Random(seed), [], seed
+    def __init__(s, w, h, seed=1): s.w, s.h, s.r, s.out = w, h, random.Random(seed), []
     def n(s, a): return s.r.uniform(-a, a)
     def path(s, d, c="--ink", w=1.9, fill="none"):
         s.out.append(f'<path d="{d}" fill="{fill}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round" style="stroke: var({c})"></path>'); return s
     def line(s, x1, y1, x2, y2, c="--ink", w=1.9, a=1.5):
         mx, my = (x1 + x2) / 2 + s.n(a * 1.6), (y1 + y2) / 2 + s.n(a * 1.6)
         return s.path(f"M{x1 + s.n(a):.1f} {y1 + s.n(a):.1f}Q{mx:.1f} {my:.1f} {x2 + s.n(a):.1f} {y2 + s.n(a):.1f}", c, w)
-    def box(s, x, y, w, h, r=10, c="--ink", sw=1.9, hatch=False, twice=True):
+    def box(s, x, y, w, h, r=10, c="--ink", sw=1.9, hatch=False):
         if hatch:
             i = 7
             while i < w + h - 6:
                 a, b = (i, 0) if i <= w - 4 else (w - 4, i - w + 4)
                 e, f = (0, i) if i <= h - 4 else (i - h + 4, h - 4)
                 s.line(x + max(a, 3), y + max(b, 3), x + max(e, 3), y + max(f, 3), "--acc", 1.2, .7); i += 9
-        for _ in range(2 if twice else 1):
+        for _ in range(2):  # twice, as a hand does
             q = lambda v: v + s.n(1.3)
             s.path(f"M{q(x + r):.1f} {q(y):.1f}L{q(x + w - r):.1f} {q(y):.1f}Q{x + w:.1f} {y:.1f} {q(x + w):.1f} {q(y + r):.1f}L{q(x + w):.1f} {q(y + h - r):.1f}Q{x + w:.1f} {y + h:.1f} {q(x + w - r):.1f} {q(y + h):.1f}L{q(x + r):.1f} {q(y + h):.1f}Q{x:.1f} {y + h:.1f} {q(x):.1f} {q(y + h - r):.1f}L{q(x):.1f} {q(y + r):.1f}Q{x:.1f} {y:.1f} {q(x + r + 3):.1f} {q(y):.1f}", c, sw)
         return s
@@ -46,7 +45,6 @@ class Hand:
         k = .5523; j = lambda v: v + s.n(3)
         return s.path(f"M{cx - rx * .35:.1f} {cy - ry * 1.04:.1f}C{j(cx + rx * .5):.1f} {j(cy - ry * 1.1):.1f} {j(cx + rx):.1f} {j(cy - ry * k):.1f} {cx + rx:.1f} {cy + 2:.1f}S{j(cx + rx * k):.1f} {j(cy + ry):.1f} {cx:.1f} {cy + ry:.1f}S{j(cx - rx):.1f} {j(cy + ry * k):.1f} {cx - rx:.1f} {cy:.1f}S{j(cx - rx * .6):.1f} {cy - ry * .98:.1f} {cx + rx * .12:.1f} {cy - ry * .9:.1f}", c, sw)
     def arrow(s, x1, y1, x2, y2, bend=0, c="--ink", w=1.9):
-        import math
         mx, my = (x1 + x2) / 2 - (y2 - y1) * bend, (y1 + y2) / 2 + (x2 - x1) * bend
         s.path(f"M{x1} {y1}Q{mx:.1f} {my:.1f} {x2} {y2}", c, w)
         g = math.atan2(y2 - my, x2 - mx)
@@ -62,7 +60,7 @@ class Hand:
     def svg(s, label="", scale=1):
         return f'<svg width="{s.w * scale:g}" height="{s.h * scale:g}" viewBox="0 0 {s.w} {s.h}" {f"role=\"img\" aria-label=\"{label}\"" if label else "aria-hidden=\"true\""} style="display: block; overflow: visible">{"".join(s.out)}</svg>'
 
-def sketch(scale=1, words=True):
+def sketch(scale=1):
     """What the owner drew: a phone, a question, two big buttons."""
     h = Hand(230, 440, 4)
     h.box(4, 4, 222, 432, 30, sw=2.3).line(92, 20, 138, 20)
@@ -203,7 +201,7 @@ def CanvasAll():
     k = .36
     three = small(sketch(), 230, 440, k) + small(buttons(p, True), 240, 484, k) + small(swipe(p), 240, 484, k)
     flow = Hand(330, 190, 9)
-    flow.box(6, 48, 84, 58, 12).text(48, 83, "Phone", 17, mid=True).box(124, 48, 84, 58, 12, hatch=False).text(166, 83, "Mac", 17, mid=True).box(242, 48, 84, 58, 12).text(284, 83, "Agent", 17, mid=True)
+    flow.box(6, 48, 84, 58, 12).text(48, 83, "Phone", 17, mid=True).box(124, 48, 84, 58, 12).text(166, 83, "Mac", 17, mid=True).box(242, 48, 84, 58, 12).text(284, 83, "Agent", 17, mid=True)
     flow.arrow(93, 72, 120, 72).arrow(211, 72, 238, 72).arrow(280, 112, 52, 112, -.16, "--acc").text(166, 172, "and back again", 15, "--acc", mid=True)
     first = Hand(300, 180, 12)
     first.box(20, 14, 88, 156, 16).box(32, 34, 64, 26, 6, hatch=True).words(34, 78, 56).words(34, 94, 44).words(34, 110, 60).box(172, 14, 88, 156, 16).words(186, 40, 56).box(184, 56, 64, 44, 6).box(184, 110, 64, 44, 6).text(140, 100, "or", 20, "--stuck", mid=True)
@@ -228,7 +226,7 @@ def CanvasEmpty():
     pickone = lambda lead, t: f'<button style="{SEC}; flex: 1; font-weight: 500">{lead}<span style="flex: 1; text-align: left">{t}</span>{DOWN(p, 12)}</button>'
     ask = card_(h2("Ask an agent", "Say what you want to see. You can change it together afterward.") + words("A lock screen where I can answer Jacob with one thumb, half asleep.", 84) + f'<div style="display: flex; gap: 8px">{pickone(p.av("Shetland", 22), "Shetland")}{pickone(p.ic("mock", 17, MUT), "3 versions")}</div><p style="margin: 0; {SMALL}; {MUT}">Shetland is working. It sees this at its next step, and uses your Claude plan.</p><button style="{PRIM}; justify-content: center; height: 36px">Ask Shetland</button>')
     b = lambda ic, t: f'<button style="{SEC}; font-weight: 500">{p.ic(ic, 16, MUT)}{t}</button>'
-    middle = f'<div style="position: absolute; left: 50%; top: 96px; width: 800px; transform: translateX(-50%)"><p style="margin: 0 0 20px; text-align: center; {HAND}; font-size: 30px">What should it look like?</p><div style="display: flex; gap: 20px; align-items: stretch">{draw}{ask}</div><div style="display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 24px"><span style="{MUT}">Or begin with</span>{b("proof", "A picture")}{b("mock", "A screen of the app")}{b("todo" if "todo" in I else "mine", "An issue")}</div><p style="margin: 15px 0 0; text-align: center; {SMALL}; {MUT}">You can also drop a picture anywhere on this page.</p></div>'
+    middle = f'<div style="position: absolute; left: 50%; top: 96px; width: 800px; transform: translateX(-50%)"><p style="margin: 0 0 20px; text-align: center; {HAND}; font-size: 30px">What should it look like?</p><div style="display: flex; gap: 20px; align-items: stretch">{draw}{ask}</div><div style="display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 24px"><span style="{MUT}">Or begin with</span>{b("proof", "A picture")}{b("mock", "A screen of the app")}{b("todo", "An issue")}</div><p style="margin: 15px 0 0; text-align: center; {SMALL}; {MUT}">You can also drop a picture anywhere on this page.</p></div>'
     name = f'<span style="color: var(--mut); font-weight: 600">Name this canvas</span>'
     return canvas("An empty canvas", p, chead(p, name, right="", saved=""), [middle, toolbar(p, zoom="100%")])
 
@@ -355,7 +353,7 @@ def CanvasIssues():
     def row(on, pic, t, n, chips, more=""):
         return f'<li style="display: flex; gap: 14px; padding: 15px 20px; border-top: 1px solid var(--line)"><span style="flex: none; align-self: flex-start; display: flex; padding-top: 3px">{tick(p, on, 18)}</span>{pic}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px"><span role="textbox" aria-label="Title" style="font-size: 15px; font-weight: 600">{t}</span><span style="{SMALL}; {MUT}">{n}</span><span style="display: flex; flex-wrap: wrap; gap: 6px">{chips}</span>{more}</div></li>'
     phone_ = chipb(wave("--rev", 15), "Phone app"); todo = chipb(p.st("todo", 15), "To do")
-    same = f'<div style="display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft); {SMALL}">{p.ic("same", 16, "color: var(--prog)") if "same" in I else p.ic("mine", 16)}<span style="flex: 1">Looks like <strong>NON-18</strong>, Answer a question from the lock screen</span><button style="{LINK}">Add it there</button></div>'
+    same = f'<div style="display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 9px; background: var(--soft); --ko: var(--soft); {SMALL}">{p.ic("same", 16, "color: var(--prog)")}<span style="flex: 1">Looks like <strong>NON-18</strong>, Answer a question from the lock screen</span><button style="{LINK}">Add it there</button></div>'
     rows = ul(row(True, crop(-2, -128, art), "Build the lock screen with two big buttons", "From the screen you picked, version 3", phone_ + todo + chipb(p.av("Shetland", 18), "Shetland"), same),
               row(True, crop(-2, -62, art), "Show who asks first when two agents ask at once", "From note 5, with its 2 answers", phone_ + todo + chipb(p.ic("person", 15, MUT), "Nobody yet")),
               row(False, crop(-2, -220, art), "Keep the lower part of the screen free", "From note 2", phone_ + todo))
@@ -367,11 +365,11 @@ def CanvasTry():
     p = Page()
     X, Y = 74, 92
     behind = [thing(p, X, Y, "Shetland", "Two big buttons", "Version 3, picked", buttons(p, True, True, clock=30), tail=p.ic("check", 18, "color: var(--done)")), ring(X - 6, Y + 40, 248, 492, r=38, fill=False),
-              bar(p, X - 34, Y - 52, act(p, "start", "Try it", bold=True), act(p, "", "Phone", True), act(p, "", "Version 3", True), act(p, "same" if "same" in I else "undo", "What changed"), act(p, "more", "")), toolbar(p)]
+              bar(p, X - 34, Y - 52, act(p, "start", "Try it", bold=True), act(p, "", "Phone", True), act(p, "", "Version 3", True), act(p, "same", "What changed"), act(p, "more", "")), toolbar(p)]
     side = panel(p, "Notes", ul(note(p, 1, "You", "on Two big buttons", "I like this one. It’s hard to get wrong.", "Settled", "settled"), note(p, 2, "You", "on an area", NOTE2, "Shetland has seen it")), notes=1)
     dots = "".join(f'<span style="width: 12px; height: 12px; border-radius: 6px; background: {c}"></span>' for c in ("#FF5F57", "#FEBC2E", "#28C840"))
     finger = '<span aria-hidden="true" style="position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -15px 0 0 56px; border-radius: 23px; background: rgba(255, 255, 255, .42); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .85), 0 0 0 9px rgba(255, 255, 255, .16)"></span>'
-    phone_ = lock(p, asks(p, key("Keep them", 66, True, "filter: brightness(.88)", ).replace("Keep them", "Keep them" + finger), key("Remove them", 66), when="8 min ago"), "dusk", 300, 560, 46, 24)
+    phone_ = lock(p, asks(p, key("Keep them", 66, True, "filter: brightness(.88)").replace("Keep them", "Keep them" + finger), key("Remove them", 66), when="8 min ago"), "dusk", 300, 560, 46, 24)
     win = f'<section role="dialog" aria-label="Try it: Two big buttons" style="position: absolute; left: 742px; top: 58px; z-index: 3; width: 440px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); --ko: var(--panel); box-shadow: 0 30px 80px rgba(10, 14, 20, .42); overflow: hidden"><div style="position: relative; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--side)">{dots}<span style="position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; pointer-events: none">Two big buttons, version 3</span></div><div style="display: flex; align-items: center; gap: 8px; padding: 9px 12px"><button style="{SEC}; height: 30px; font-weight: 500">Phone{DOWN(p, 12)}</button>{seg(p, "Light", "Light", "Dark")}<span style="flex: 1"></span><button style="{SEC}; height: 30px">{p.ic("undo", 15)}Start over</button></div><div style="display: grid; place-items: center; padding: 14px 0 20px; background: var(--well)">{phone_}</div><div style="display: flex; gap: 10px; padding: 12px 16px 14px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.45">{p.ic("key", 17, "color: var(--done)")}<span>Shetland wrote this page, and it runs shut in. <span style="{MUT}">It can’t reach the internet, your files or your issues. Close it whenever you like.</span></span></div></section>'
     return canvas("Try it, in a window of its own", p, chead(p, "Answer from the lock screen"), behind, side, over=win)
 
