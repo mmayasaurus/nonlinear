@@ -286,6 +286,42 @@ fn a_program_that_carries_work_over_holds_up_nothing() {
     assert_eq!(look(&b, &[now(&own, Merged, 4)]), moved);
 }
 
+/// The same for one that somebody has tied as something else.
+#[test]
+fn one_that_doesnt_finish_the_issue_makes_no_other_one_newer() {
+    let b = bench();
+    let id = b.issue("One");
+    let (own, other) = (pull(1, &id, 1), pull(2, &id, 1));
+    look(&b, &[now(&own, Open, 1), now(&other, Draft, 1)]);
+    let related = "UPDATE issue_pulls SET kind = 'related'
+                   WHERE pull_id = (SELECT id FROM pull_requests WHERE number = 2)";
+    seed(&b, "seed", related);
+    second_at(&b, 10);
+    set_status(&b, &id, "progress");
+    look_after(&b, 15, &[now(&other, Draft, 15)]);
+    assert_eq!(look_after(&b, 15, &[now(&other, Open, 20)]), []);
+    assert_eq!(status(&b, &id), "progress");
+}
+
+/// Only a change moves an issue. Other words are none.
+#[test]
+fn a_new_title_moves_nothing() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    look(&b, &[now(&one, Draft, 1)]);
+    // Nothing moves what is in the trash.
+    trash(&b, TrashKind::Issue, &id);
+    assert_eq!(look(&b, &[now(&one, Open, 2)]), []);
+    put_back(&b, TrashKind::Issue, &id);
+    one.title = "Other words".into();
+    assert_eq!(look(&b, &[now(&one, Open, 3)]), []);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("todo".into(), vec![(1, Open)])
+    );
+}
+
 /// The time of its own is what counts. A program that comes later doesn't make that any newer.
 #[test]
 fn what_a_program_opens_makes_no_other_one_newer() {
@@ -1597,6 +1633,11 @@ fn without_a_time_nothing_moves_and_all_is_shown() {
     look(&b, &[now(&one, Open, 4)]);
     assert_eq!(status(&b, &ids[0]), "review");
     assert_eq!(without(&[now(&one, Closed, 5)]), []);
+    assert_eq!(status(&b, &ids[0]), "review");
+    // Not later either, when a draft goes that had nothing to do with that.
+    let draft = pull(4, &ids[0], 5);
+    look(&b, &[now(&draft, Draft, 5)]);
+    assert_eq!(look(&b, &[now(&draft, Closed, 5)]), []);
     assert_eq!(status(&b, &ids[0]), "review");
     // What was merged then never counts, whatever else happens to the issue.
     let three = pull(3, &ids[1], 6);
