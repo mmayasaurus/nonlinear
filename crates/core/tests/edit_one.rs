@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::edits::{change, kinds, left, new_project, nothing_changes};
+use common::edits::{all_there_is, change, difference, kinds, left, new_project, nothing_changes};
 use common::{new_issue, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{Change, CoreError, Ctx, Field, IssueView};
@@ -267,6 +267,28 @@ fn a_new_issue_says_what_it_waits_for_or_isnt_filed() {
     assert_eq!(next, "TST-4");
 }
 
+/// Whichever line of the history the owner points at, all that the command did goes back.
+#[test]
+fn a_step_with_fields_and_ties_goes_back_whole_and_there_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (mine, one, two) = (b.issue("Mine"), b.issue("One"), b.issue("Two"));
+    claim(&b, &a, &mine);
+    b.store.relate(&owner_ctx(), &one, "blocks", &mine).unwrap();
+    let before = all_there_is(&b);
+    let ties = [&[two.as_str()][..], &[&one]];
+    let (said, events) = left(&b, || waits(&b, &a.ctx(), &mine, &urgent(), ties).unwrap());
+    assert_eq!(said.len(), 3, "{events:?}");
+    let after = all_there_is(&b);
+    for event in said {
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+        let again = undone.events[0];
+        b.store.undo(&owner_ctx(), again, None).unwrap();
+        assert_eq!(difference(&after, &all_there_is(&b)), [""; 0]);
+    }
+}
+
 /// A request that comes again gets its first answer, but only if it is the same one.
 #[test]
 fn what_blocks_an_issue_belongs_to_the_request() {
@@ -340,6 +362,14 @@ fn a_list_of_projects_leaves_out_the_trash() {
         "two",
         "UPDATE issues SET trashed_at = 1 WHERE title = 'Trashed'",
     );
+    // Nor does a project show whose whole team is there.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut other = new_project("Elsewhere");
+    other.team = "OTH".into();
+    b.store.add_project(&owner_ctx(), other).unwrap();
+    assert_eq!(b.store.projects(&owner_ctx()).unwrap().len(), 2);
+    let gone = "UPDATE teams SET trashed_at = 1 WHERE prefix = 'OTH'";
+    seed(&b, "three", gone);
     let there = b.store.projects(&owner_ctx()).unwrap();
     let lines: Vec<(i64, u32)> = there.iter().map(|line| (line.id, line.open)).collect();
     assert_eq!(lines, [(here, 1)]);

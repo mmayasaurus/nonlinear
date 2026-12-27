@@ -17,13 +17,16 @@ const DASH: &str = "-";
 /// for itself.
 pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
     let written = from_file(command)?;
+    let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
+    let describes =
+        written.is_some() || description(command).is_some_and(|(_, desc)| is_dash(desc));
     let read = from_input(command, dash_is_text, quietly)?;
     // A program that failed leaves nothing too, and a pipe that somebody forgot. Then a text
     // that is there would be gone.
     let nothing = |text: &String| text.trim().is_empty();
     if written.iter().chain(&read).any(nothing) {
         let mut why = "There was no text to read, so nothing was done.".to_owned();
-        if matches!(command, Command::Edit { .. }) {
+        if describes && matches!(command, Command::Edit { .. }) {
             why.push_str(" To leave the description empty: --desc \"\"");
         }
         return Err(why);

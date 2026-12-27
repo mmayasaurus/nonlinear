@@ -731,6 +731,9 @@ fn nothing_to_read_is_no_text() {
         let said = a.fails(1, &["create", "A new one", text[0], text[1]]);
         assert_eq!(said, format!("{nothing}\n"));
     }
+    // It was about the title, so nobody is told how to empty the description.
+    let said = a.fails(1, &["edit", &id, "--seen", &number, "--title", "-"]);
+    assert_eq!(said, format!("{nothing}\n"));
     // Whatever command it is that reads one.
     for words in [
         &["comment", &id, "-"][..],
