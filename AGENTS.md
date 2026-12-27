@@ -160,7 +160,11 @@ The app gives the page two things: the window's key as `window.givenKey`, and th
 and is gone then. So the page's own first script reads both before anything else runs, and keeps
 them. No frame gets them, and no other page. `givenRegion` isn't there if the Mac names no region,
 and in a browser neither is. Then take `en-US`, and otherwise `en-` with the region behind it. Two
-letters or three digits are all that ever comes.
+letters or three digits are all that ever comes. A build for tries notes down what the page took,
+as `window.keptKey` and `window.keptRegion`, because by then nobody else can get at it.
+
+When one of the app's windows closes, nothing of its page runs any more, not even `pagehide`. So
+nothing may wait for that to be saved.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
@@ -287,8 +291,8 @@ if that takes an hour because the server is away. If the server says no, it brea
 **What somebody types.** Nothing of it may be lost without a word.
 
 - `useDrafts`: texts that aren't sent yet, by a name for each place. Give it each letter. It is
-  saved half a second after the last one, and at once when the window goes out of sight. `null`
-  puts a draft away. `states` says for each whether the server has it: `saved`, `saving`, or
+  saved half a second after the last one, and at once when somebody turns away: to another field
+  or window, or with ⌘. `null` puts a draft away. `states` says for each whether the server has it: `saved`, `saving`, or
   `only_here` with a sentence to show beside the text.
   ```tsx
   const { drafts, write, states } = useDrafts('TST-14')

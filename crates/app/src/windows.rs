@@ -164,8 +164,10 @@ pub fn build(
         // Without an answer of ours, the camera and the microphone are allowed.
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .on_download(|_, _| false)
-        .on_navigation(move |url| shows.may_go(url))
-        .build()?;
+        .on_navigation(move |url| shows.may_go(url));
+    #[cfg(feature = "trial")]
+    let window = window.initialization_script(crate::trial::WHAT_THE_PAGE_TAKES);
+    let window = window.build()?;
     mac::close_off(&window, log.clone())?;
     Ok(window)
 }

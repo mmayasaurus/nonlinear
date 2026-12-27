@@ -315,16 +315,31 @@ impl App {
     }
 
     /// Takes the key out of a page that nobody has taken it from, for calls of the test.
+    /// The key that the page has taken. A build for tries notes it down for us.
     fn key(&self, window: &str) -> String {
-        let key = self.js(window, "window.keptKey ??= window.givenKey");
+        let key = self.js(window, "window.keptKey");
         key.as_str().expect("a key").to_owned()
     }
 
     /// A call of the page to the server.
     fn call(&self, window: &str, op: &Value) -> Value {
+        let answer = self.ask(window, op);
+        assert!(answer["value"].is_object(), "{answer}");
+        answer["value"].clone()
+    }
+
+    /// Asks for something, so that the app notices that its data folder is gone. The page may
+    /// have asked for something itself just before. Then nobody is there to answer any more.
+    fn notices(&self, window: &str) {
+        let answer = self.ask(window, &json!({ "window": "basics" }));
+        assert_ne!(answer["value"]["status"], 200, "{answer}");
+    }
+
+    /// `value` is what came back, and `error` why nothing did.
+    fn ask(&self, window: &str, op: &Value) -> Value {
         self.key(window);
         let op = op.to_string();
-        let answer = self.js_later(
+        self.js_later(
             window,
             &format!(
                 "const answer = await fetch('/v1/call', {{
@@ -335,9 +350,7 @@ impl App {
                         place: {{ program: 'window', folder: '/' }}, op: {op} }}) }});
                   return {{ status: answer.status, body: await answer.json() }}"
             ),
-        );
-        assert!(answer["value"].is_object(), "{answer}");
-        answer["value"].clone()
+        )
     }
 
     /// The question that comes next, when it is on the screen.
@@ -569,18 +582,30 @@ fn the_page_gets_the_key_once_for_each_load_and_it_works() {
     let page = app.page();
     let key = app.key(&page);
     assert!(key.starts_with("nlw_") && key.len() > 40, "{}", key.len());
-    // Whoever comes later finds nothing.
+    // It was the page itself that took it. Whoever comes later finds nothing.
+    assert_eq!(app.js(&page, "window.taken.givenKey"), 1);
     assert_eq!(app.js(&page, "String(window.givenKey)"), "undefined");
     assert_eq!(app.js(&page, "'givenKey' in window"), false);
+    // With it the page gets all that it needs, and shows itself.
+    let shows_itself = || {
+        until("all of the page", || {
+            let there = "document.querySelector('main:not([aria-busy])') !== null";
+            app.js(&page, there).as_bool().filter(|there| *there)
+        });
+        let words = app.text(&page);
+        assert!(!words.contains("Open the app"), "{words}");
+    };
+    shows_itself();
     let basics = app.call(&page, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200, "{basics}");
     assert_eq!(basics["body"]["ok"]["copy"], "test");
     // It is there again after the page was loaded again, and in no address or store.
-    app.js(&page, "location.reload()");
+    app.js(&page, "window.old = true; location.reload()");
     until("the page again", || {
-        (app.js(&page, "typeof window.keptKey") == "undefined").then_some(())
+        (app.js(&page, "typeof window.old") == "undefined").then_some(())
     });
     app.loaded(&page);
+    shows_itself();
     let stored = app.js(
         &page,
         "location.href + document.cookie + JSON.stringify(localStorage) + JSON.stringify(sessionStorage)",
@@ -638,7 +663,9 @@ fn no_frame_gets_the_key() {
             || seen["value"] == json!(["undefined", "closed"]),
         "{seen}"
     );
-    assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+    // Nor has a frame taken it away from the page.
+    assert_eq!(app.js(&page, "window.taken.givenKey"), 1);
+    assert_eq!(app.js(&page, "typeof window.keptKey"), "string");
 }
 
 /// The Mac itself says it, so this has the Mac read another setting for this one start. Whatever
@@ -658,8 +685,10 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
     ] {
         let app = with(set);
         let page = app.page();
-        let take = || app.js(&page, "String(window.givenRegion)");
-        assert_eq!(take(), region, "{set}");
+        // The page took it, as it takes the key.
+        let taken = || app.js(&page, "String(window.keptRegion)");
+        assert_eq!(taken(), region, "{set}");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 1);
         // Whoever comes later finds nothing.
         assert_eq!(app.js(&page, "'givenRegion' in window"), false);
         if region != "AT" {
@@ -678,10 +707,11 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
              return typeof frame.contentWindow.givenRegion",
         );
         assert_eq!(seen["value"], "undefined", "{seen}");
-        assert_eq!(take(), "AT");
+        assert_eq!(taken(), "AT");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 1);
         // Nor does the page about a problem.
         fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         assert_eq!(app.js(&problem, "'givenRegion' in window"), false);
@@ -692,7 +722,8 @@ fn the_page_gets_the_region_as_it_gets_the_key() {
         let app = with(set);
         let page = app.page();
         assert_eq!(app.js(&page, "'givenRegion' in window"), false, "{set}");
-        assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+        assert_eq!(app.js(&page, "window.taken.givenRegion"), 0, "{set}");
+        assert_eq!(app.js(&page, "typeof window.keptKey"), "string");
     }
 }
 
@@ -1095,7 +1126,7 @@ fn a_page_has_no_entrance_to_the_app() {
         windows.push(app.window("licenses"));
     }
     fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     windows.push(app.window("problem-"));
     for window in &windows {
         app.loaded(window);
@@ -1719,8 +1750,7 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
     // Anything that the page asks for notices it.
-    let answer = app.call(&page, &json!({ "window": "basics" }));
-    assert_ne!(answer["status"], 200, "{answer}");
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     let shown = app.js(&problem, "document.body.innerText");
@@ -1765,7 +1795,7 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     assert!(app.is_running());
     // `Quit` on the page about a problem ends it.
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&new, &json!({ "window": "basics" }));
+    app.notices(&new);
     let problem = app.window("problem-");
     app.loaded(&problem);
     app.js(
@@ -1787,7 +1817,7 @@ fn trying_again_waits_for_what_the_old_server_still_does() {
     assert_eq!(hold(true), true);
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let first = app.window("problem-");
     app.loaded(&first);
     fs::rename(&away, mac.data()).unwrap();
@@ -1855,7 +1885,7 @@ fn trying_again_without_the_log_says_that_work_may_be_missing() {
     assert_eq!(app.send(json!({ "hold_the_store": true })), true);
     let (away, aside) = (mac.dir.path().join("away"), mac.dir.path().join("aside"));
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     fs::create_dir(&aside).unwrap();
@@ -1890,7 +1920,7 @@ fn quitting_waits_for_what_the_old_server_still_does() {
     assert_eq!(app.send(json!({ "hold_the_store": true })), true);
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     fs::rename(&away, mac.data()).unwrap();
@@ -1916,7 +1946,7 @@ fn quitting_while_it_tries_again_waits_as_well() {
         assert_eq!(app.send(json!({ "hold_the_store": true })), true);
         let away = mac.dir.path().join("away");
         fs::rename(mac.data(), &away).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         fs::rename(&away, mac.data()).unwrap();
@@ -1994,7 +2024,7 @@ fn a_disk_that_takes_long_holds_nobody_up() {
     app.send(json!({ "do": "slow_disk", "ms": 8000 }));
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     fs::rename(&away, mac.data()).unwrap();
     // It has stopped, and asks for its folder now. The red button works all the same.
     app.with(&page, "red");
@@ -2036,7 +2066,7 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
             }
         };
         move_it(&data, away);
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let mut problem = app.window("problem-");
         app.loaded(&problem);
         // As often as somebody presses it.
@@ -2635,7 +2665,7 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     shows("4");
     let away = mac.dir.path().join("away");
     fs::rename(mac.data(), &away).unwrap();
-    app.call(&page, &json!({ "window": "basics" }));
+    app.notices(&page);
     let problem = app.window("problem-");
     app.loaded(&problem);
     shows("");
@@ -2684,7 +2714,7 @@ fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
         app.press("Keep it open");
         let away = mac.dir.path().join("away");
         fs::rename(mac.data(), &away).unwrap();
-        app.call(&page, &json!({ "window": "basics" }));
+        app.notices(&page);
         let problem = app.window("problem-");
         app.loaded(&problem);
         let shown = app.js(&problem, "document.body.innerText");
