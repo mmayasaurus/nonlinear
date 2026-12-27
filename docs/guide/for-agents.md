@@ -102,7 +102,8 @@ repeat the command with `--anyway` if yours is different work.
 - Open Nonlinear's data folder.
 - Take a line that starts with `>` for words of Nonlinear. Somebody wrote it.
 
-`non` never touches git. Commit and branch as your project does it.
+`non` never touches git. Commit and branch as your project does it. If you open a pull request, put
+the ID into the name of the branch or into the title.
 
 ## For a project's AGENTS.md
 

@@ -134,112 +134,269 @@ fn what_a_stranger_or_a_program_writes_below_the_title_names_nothing() {
     }
 }
 
+/// Nobody writes a description for a program that reads it.
+#[test]
+fn whatever_way_somebody_writes_it_a_description_counts() {
+    for (what, shown) in [
+        ("alone", "Fixes TST-1"),
+        ("after a sentence", "It says hello now. Fixes TST-1."),
+        (
+            "bold, in a paragraph of its own",
+            "## Summary\n\nIt says hello.\n\n**Fixes TST-1**\n",
+        ),
+        ("in a list", "- Says hello\n- Fixes TST-1"),
+        (
+            "in a list with boxes",
+            "## Done\n\n- [x] Tests pass\n- [x] Closes TST-1",
+        ),
+        (
+            "in the line after one with a link",
+            "See [the notes](https://example.com/a).\nCloses TST-1",
+        ),
+        (
+            "in the line after one with a stroke",
+            "Uses a | b.\nCloses TST-1",
+        ),
+        (
+            "in the line after one with a tilde",
+            "It takes ~5 ms.\nCloses TST-1",
+        ),
+        (
+            "in the line after one with a dollar",
+            "It reads $HOME.\nCloses TST-1",
+        ),
+        (
+            "in a list after a point with a link",
+            "- See [this](https://a.b)\n- Closes TST-1",
+        ),
+        (
+            "after a picture",
+            "<img width=\"400\" alt=\"A window\" src=\"https://a.b/c\" />\n\nCloses TST-1",
+        ),
+        (
+            "after what is folded",
+            "<details>\n<summary>Log</summary>\n\n```\nok\n```\n\n</details>\n\nCloses TST-1",
+        ),
+        (
+            "after what is folded, all in HTML",
+            "<details><summary>Log</summary>\n<pre>\nok\n\nok\n</pre>\n</details>\n\nCloses TST-1",
+        ),
+        ("after a type", "It gives a Vec<String> back. Closes TST-1"),
+        ("with a bold word", "**Closes:** TST-1"),
+        ("with the ID in code", "Closes `TST-1`"),
+        (
+            "with the ID as a link",
+            "Closes [TST-1](https://example.com/TST-1)",
+        ),
+        (
+            "below a comment",
+            "<!-- What does it do? -->\n\nFixes TST-1",
+        ),
+        (
+            "below a long one",
+            "<!--\nWhat\n\ndoes <details> do?\n-->\nFixes TST-1",
+        ),
+        (
+            "after one in the line",
+            "One <!-- two --> three. Fixes TST-1",
+        ),
+        ("after code", "Renames `a` to ``b`c``. Fixes TST-1."),
+        (
+            "after a tag in code",
+            "It is about `<details>`. Fixes TST-1",
+        ),
+        ("after a comment in code", "It is about `<!--`. Fixes TST-1"),
+        (
+            "after a block of code",
+            "```html\n<details>\n<!--\n```\nFixes TST-1",
+        ),
+        (
+            "after one in a list",
+            "1. Run it:\n   ```sh\n   cargo test\n   ```\n2. Fixes TST-1",
+        ),
+        ("after a quote", "> Somebody said so.\n\nFixes TST-1"),
+        (
+            "after a definition",
+            "[a]: https://example.com\nFixes TST-1",
+        ),
+        ("after one with a title", "[a]: /b \"c\"\nFixes TST-1"),
+        ("after a footnote", "[^1]: See there.\n\nFixes TST-1"),
+        ("deep in a list", "- One\n  - Two\n    - Fixes TST-1"),
+        ("in a cell", "| What | |\n|---|---|\n| Closes TST-1 | yes |"),
+        ("less than", "2 < 3, and a <b. Fixes TST-1"),
+        ("with a line break", "Hello.<br>Fixes TST-1"),
+        ("with other ends of lines", "Hello.\r\n\r\nFixes TST-1\r\n"),
+        ("with a character that nobody sees", "Fixes T\u{200b}ST-1"),
+    ] {
+        assert_eq!(named("", "", shown), ["TST-1"], "{what}: {shown:?}");
+    }
+}
+
+/// As an agent writes them. Only the first has the ID in the name of its branch.
+#[test]
+fn three_ordinary_pull_requests_each_name_their_issue() {
+    let summary = "## Summary\n\n- Adds a button, see [the plan](docs/plan.md)\n- `cargo test` \
+                   passes\n\n";
+    let end = "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n";
+    for (branch, says) in [
+        ("tst-1-add-a-button", ""),
+        ("claude/happy-name", "**Fixes TST-1**"),
+        (
+            "claude/happy-name",
+            "## Checks\n\n- [x] Tests pass\n- [x] Closes TST-1",
+        ),
+    ] {
+        let body = format!("{summary}{says}{end}");
+        assert_eq!(named(branch, "Add a button", &body), ["TST-1"], "{says}");
+    }
+}
+
+/// What GitHub's page doesn't show, folds away, or shows as somebody else's words.
 #[test]
 fn a_description_only_counts_where_it_is_in_sight() {
-    for shown in [
-        "Fixes TST-1",
-        "Hello.\r\n\r\nFixes TST-1\r\n",
-        "<!-- What does it do? -->\n\nFixes TST-1",
-        "<!--\nWhat\n\ndoes it do?\n-->\nFixes TST-1",
-        "One <!-- two --> three. Fixes TST-1",
-        "Renames `a` to ``b`c``. Fixes TST-1.",
-        "It is about `<details>`. Fixes TST-1",
-        "```rust\nlet a = 1;\n```\nFixes TST-1",
-        "~~~\na\n~~~~\n\nFixes TST-1",
-        "> Somebody said so.\n\nFixes TST-1",
-        "[a]: https://example.com\n\nFixes TST-1",
-        "## Fixes TST-1",
-        "- One\n  - Fixes TST-1",
-        "1. Fixes TST-1",
-        "2 < 3, and Fixes TST-1",
-        "Fixes TST-1, see [there](https://example.com \"a title\")",
-        "Fixes TST-1 | `a",
-        "T\u{200b}ST-9. Fixes TST-1",
-    ] {
-        assert_eq!(named("", "", shown), ["TST-1"], "{shown}");
-    }
     for (what, hidden) in [
         ("a comment", "<!-- fixes TST-1 fixes TST-2 -->"),
-        ("one that ends on another line", "<!--\n\nfixes TST-1\n-->"),
-        ("what stands behind one", "<!--\n--> fixes TST-1"),
+        ("one on some lines", "<!--\n\nfixes TST-1\n-->"),
         ("one in a line", "Hello <!-- fixes TST-1 --> there"),
         ("one that never ends", "Hello.\n\n<!-- one\n\nfixes TST-1"),
         (
             "one that begins in a line",
-            "Hello <!-- one\n\nfixes TST-1 -->",
+            "Hello <!-- one\nfixes TST-1 -->",
         ),
         ("one in a list", "- a\n  <!--\n-->\nfixes TST-1"),
-        (
-            "the end of one in code",
-            "`<!--`\n```\n-->\nfixes TST-1\n```",
-        ),
-        ("a tag behind one", "<!-- a --> <details>\n\nfixes TST-1"),
-        ("a tag behind the end", "<!--\n--> <details>\n\nfixes TST-1"),
+        ("one that ends in code", "<!--\n`-->` <!--\nfixes TST-1"),
         ("another behind it", "<!-- a --> <!--\n\nfixes TST-1"),
-        (
-            "one that ends at once",
-            "<!--> <details> -->\n\nfixes TST-1",
-        ),
-        (
-            "the same with a dash",
-            "<!---> <details> -->\n\nfixes TST-1",
-        ),
-        ("the same in a line", "a <!--> <details> -->\n\nfixes TST-1"),
-        ("another end", "<!--\n--!> <details>\n-->\nfixes TST-1"),
+        ("one in a quote", "> <!--\n\nfixes TST-1"),
+        ("a sign for programs", "<?\nfixes TST-1\n?>"),
         ("a definition", "[//]: # (fixes TST-1)"),
         ("one on three lines", "[a]:\n/b\n\"fixes TST-1\""),
+        ("a title on two", "[a]: /b \"one\nfixes TST-1\""),
+        ("a name on two", "[a\nb]: /b \"fixes TST-1\""),
         ("one in a list", "- [a]: /b\n  'fixes TST-1'"),
         ("a footnote", "[^1]: fixes TST-1"),
         ("the rest of one", "[^1]: one\n\n    fixes TST-1"),
+        ("the next line of one", "[^1]: one\nfixes TST-1"),
         ("folded away", "<details>\n\nfixes TST-1\n\n</details>"),
         (
             "in capitals",
             "<DETAILS open=''><summary>a</summary>\n\nfixes TST-1",
         ),
         (
+            "one in another",
+            "<details>\n<details>\n</details>\n\nfixes TST-1\n</details>",
+        ),
+        (
             "the end in code",
             "<details>\n\n`</details>`\n\nfixes TST-1",
         ),
+        (
+            "the end in a block of code",
+            "<details>\n\n```\n</details>\n```\n\nfixes TST-1",
+        ),
+        (
+            "the end in one in a list",
+            "<details>\n\n- ```\n  </details>\n  ```\n\nfixes TST-1",
+        ),
+        (
+            "the end behind half of code",
+            "<details>\n\na ` b </details>\n`\n\nfixes TST-1",
+        ),
+        (
+            "the end by spaces",
+            "<details>\n\n    </details>\n\nfixes TST-1",
+        ),
+        (
+            "the end in a comment",
+            "<details>\n\n<!-- </details> -->\n\nfixes TST-1",
+        ),
+        (
+            "the end in a quote",
+            "<details>\n\n> </details>\n\nfixes TST-1",
+        ),
+        (
+            "the end in a tag",
+            "<details>\n\n<a title=\"</details>\">a</a>\n\nfixes TST-1",
+        ),
+        (
+            "the end behind a stroke",
+            "<details>\n\n\\</details>\n\nfixes TST-1",
+        ),
         ("behind half of code", "a ` b <details>\n\nfixes TST-1"),
+        ("behind a stroke", "\\` a ` <details> ` b `\n\nfixes TST-1"),
         ("behind a quote", "> a\n<details>\n\nfixes TST-1"),
-        ("in a list", "- <details>\n\nfixes TST-1"),
+        ("behind a comment", "<!-- a --> <details>\n\nfixes TST-1"),
+        (
+            "behind the end of one",
+            "<!--\n--> <details>\n\nfixes TST-1",
+        ),
+        (
+            "behind one that ends at once",
+            "<!--> <details> -->\n\nfixes TST-1",
+        ),
+        (
+            "behind another end",
+            "<!--\n--!> <details>\n-->\nfixes TST-1",
+        ),
+        (
+            "in HTML that looks like code",
+            "<div>\n```\n<details>\n```\n</div>\n\nfixes TST-1",
+        ),
+        (
+            "in HTML with a sign of code",
+            "<div>\n`<details>`\n</div>\n\nfixes TST-1",
+        ),
+        (
+            "in no block of code",
+            "``` a`b\n<details>\n```\n\nfixes TST-1",
+        ),
+        (
+            "where a list has ended",
+            "- ```\n<details>\n```\n\nfixes TST-1",
+        ),
         (
             "a quote in HTML",
             "<blockquote>\n\nfixes TST-1\n\n</blockquote>",
         ),
-        ("a tag", "<a title=\"fixes TST-1\">a</a>"),
-        ("a tag on two lines", "Hello <img alt=\"\nfixes TST-1\">"),
-        ("a picture", "![fixes TST-1](/a.png)"),
-        ("the title of a link", "[a](/b \"fixes TST-1\")"),
-        ("the same on two lines", "[a](/b\n\"fixes TST-1\")"),
         ("a quote", "> fixes TST-1"),
         ("a quote in a quote", ">> fixes TST-1"),
         ("a quote in a list", "- > fixes TST-1"),
         ("a quote that goes on", "> a\nfixes TST-1"),
         ("behind a line that isn't empty", "> a\n\u{a0}\nfixes TST-1"),
+        ("with single ends of lines", "> a\rfixes TST-1"),
+        ("behind one", "a\r> fixes TST-1"),
+        ("a tag for one in a quote", "> <blockquote>\n\nfixes TST-1"),
+        ("with a far comment", "> a\n    <!-- b -->\nfixes TST-1"),
+        ("with no definition", "> a\n[b]: /c\nfixes TST-1"),
+        (
+            "with half a tag",
+            "> <a title=\"\n<pre title=\"b\">fixes TST-1",
+        ),
+        ("behind half a tag", "<a title=\"\n> b\"> fixes TST-1"),
+        ("behind HTML", "<pre>\n</pre>\n> fixes TST-1"),
+        ("behind HTML in other HTML", "<div>\n<pre>\n\n> fixes TST-1"),
+        (
+            "the end in a cell",
+            "<details>\n\na | </details>\n\nfixes TST-1",
+        ),
+        (
+            "the end far in a list",
+            "<details>\n\n-     </details>\n\nfixes TST-1",
+        ),
+        (
+            "the end of what is around it",
+            "<blockquote>\n<details>\n</blockquote>\n\nfixes TST-1",
+        ),
         ("code", "```\nfixes TST-1\n```"),
         ("code that never ends", "~~~\n\nfixes TST-1"),
-        ("code below a quote", "> a\n```\n\nfixes TST-1"),
         ("a shorter end", "````\n```\nfixes TST-1"),
         ("another end", "```\n~~~\nfixes TST-1"),
         ("an end with words", "```\n``` a\nfixes TST-1"),
-        ("no beginning of code", "``` a`b\n```\nfixes TST-1"),
-        ("code in a list", "- a\n  ```\n```\nfixes TST-1"),
-        ("the same", "- ```\n  fixes TST-1\n  ```"),
-        ("code by spaces", "    fixes TST-1"),
+        ("code in a list", "- ```\n  fixes TST-1\n  ```"),
+        ("code by spaces", "a\n\n    fixes TST-1"),
         ("code by a tab", "a\n\n\tfixes TST-1"),
-        ("code by spaces in a list", "-      fixes TST-1"),
         ("code in a line", "Hello `fixes TST-1`"),
         ("code with two", "Hello ``fixes TST-1 ` a``"),
-        ("half of it in another line", "- a `\n- ` fixes TST-1 `"),
-        ("half of it behind spaces", "a\n\t` b\nfixes TST-1 `"),
-        ("behind a stroke", "\\` a ` fixes TST-1 `"),
-        ("a formula", "$\\phantom{fixes TST-1}$"),
-        ("a formula in plain words", "$fixes TST-1$"),
-        ("struck out", "~~fixes TST-1~~"),
-        ("too many cells", "| a |\n|---|\n| a | fixes TST-1 |"),
-        ("with single ends of lines", "> a\rfixes TST-1"),
-        ("behind one", "a\r> fixes TST-1"),
+        ("words with code between them", "Fixes `one` TST-1"),
     ] {
         assert_eq!(named("", "", hidden), [""; 0], "{what}: {hidden:?}");
     }

@@ -1,172 +1,407 @@
-//! What of a description counts as said by whoever wrote it. GitHub shows a description as
-//! Markdown and HTML, so much can stand in it that nobody sees: comments, definitions, words
-//! that are folded away. And much is somebody else's: quotes, code, the notes of a package.
+//! What of a description counts as said by whoever wrote it: all of it but comments, what is
+//! folded away, quotes, code, footnotes and the definitions of links. GitHub's page doesn't show
+//! those, or shows them as somebody else's words, such as the notes of a package.
 //!
-//! This is no reader of Markdown. It names what is surely in sight, and lets go of the rest:
-//! plain words, up to the first sign in their paragraph that could mean something else. What
-//! it can't tell for sure takes everything after it along. Then a tie is missing, and the ID can go
-//! into the title. The other way round, somebody would finish an issue with words that whoever
-//! merged them never saw.
+//! This is no reader of Markdown, and it doesn't always know whether a sign means what it looks
+//! like: a tag can stand in code, and code in a comment. So it goes by one rule. What begins
+//! something hidden counts wherever it stands, unless that is surely code. What ends it counts
+//! only where it surely does. If even that can't be told, the rest doesn't count.
 //!
-//! The rules are those of CommonMark (<https://spec.commonmark.org/0.31.2/>), and GitHub's own
-//! on top of them (<https://github.github.com/gfm/>).
+//! The words come out one line on a line. The rules are those of CommonMark
+//! (<https://spec.commonmark.org/0.31.2/>), and GitHub's own on top of them
+//! (<https://github.github.com/gfm/>).
 
-/// The pieces of a description that are in sight, one on a line.
-pub(crate) fn in_sight(body: &str) -> String {
-    let body = body.replace("\r\n", "\n").replace('\r', "\n");
-    let mut shown = String::new();
-    let mut within = Within::Text;
-    for line in body.split('\n') {
-        match &within {
-            Within::Code(fence) => {
-                if ends(line, fence) {
-                    within = Within::Text;
-                }
-                continue;
-            }
-            Within::Comment => {
-                match end_of_comment(line) {
-                    End::Here(behind) if has_tag(behind) => return shown,
-                    // What else stands behind the end on this line isn't for certain.
-                    End::Here(_) => within = Within::Text,
-                    End::Later => {}
-                    End::Unsure => return shown,
-                }
-                continue;
-            }
-            Within::Text | Within::Lost => {}
-        }
-        let words = behind_markers(line);
-        if is_fence(words) {
-            let Some(fence) = fence_of(line) else {
-                // Nobody can tell where this one ends without knowing all lists around it.
-                return shown;
-            };
-            within = Within::Code(fence);
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix(COMMENT) {
-            within = match end_of_comment(rest) {
-                End::Here(behind) if has_tag(behind) => return shown,
-                End::Here(_) => Within::Text,
-                End::Later => Within::Comment,
-                End::Unsure => return shown,
-            };
-            continue;
-        }
-        if is_blank(line) {
-            within = Within::Text;
-            continue;
-        }
-        let is_code = is_indented(line);
-        // All of it can go on for some lines without another sign, and so can half a piece of code.
-        let is_quote = words.starts_with('>');
-        if matches!(within, Within::Lost) || is_code || is_quote {
-            if has_tag(line) {
-                return shown;
-            }
-            within = Within::Lost;
-            continue;
-        }
-        let (all_of_it, ends) = plain(words, &mut shown);
-        shown.push('\n');
-        if !all_of_it {
-            within = Within::Lost;
-        }
-        if ends {
-            return shown;
-        }
-    }
-    shown
-}
-
+/// The tags around what is folded away or somebody else's.
+const HIDING: [&str; 2] = ["details", "blockquote"];
+/// Those that are HTML up to the next empty line, if a line begins with one.
+const BLOCKS: [&str; 5] = ["details", "summary", "blockquote", "div", "p"];
+/// And those that go on until their own end.
+const LONG: [&str; 4] = ["pre", "script", "style", "textarea"];
+/// Stands for what was taken out, so that the words around it are no sentence.
+const GAP: &str = "\u{fffd}";
 const COMMENT: &str = "<!--";
 
-/// Where a comment ends.
-enum End<'a> {
-    /// On this line, and this stands behind it.
-    Here(&'a str),
-    Later,
-    /// Browsers know other ends as well, and then not all of it is a comment.
-    Unsure,
+pub(crate) fn in_sight(body: &str) -> String {
+    let body = body.replace("\r\n", "\n").replace('\r', "\n");
+    let mut reader = Reader {
+        text: &body,
+        at: 0,
+        shown: String::new(),
+        folded: Vec::new(),
+        html: Html::No,
+        long: false,
+        lost: Lost::No,
+        ticks: false,
+        far: false,
+        code: false,
+        footnote: false,
+        list: false,
+        after_blank: true,
+    };
+    while reader.at < body.len() && reader.line().is_some() {}
+    reader.shown
 }
 
-/// `text` is what stands on a line after the beginning of a comment.
-fn end_of_comment(text: &str) -> End<'_> {
-    let is_odd = text.starts_with('>') || text.starts_with("->") || text.contains("--!>");
-    match text.split_once("-->") {
-        _ if is_odd => End::Unsure,
-        Some((_, behind)) => End::Here(behind),
-        None => End::Later,
+/// Whether the lines up to the next empty one are HTML. There a sign of code is just a sign.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Html {
+    No,
+    Maybe,
+    Surely,
+}
+
+/// What the lines up to the next empty one belong to, if they don't count.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lost {
+    No,
+    Quote,
+    /// With where it begins.
+    Definition(usize),
+}
+
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+    shown: String,
+    /// The tags that are open and hide what is in them.
+    folded: Vec<&'static str>,
+    html: Html,
+    /// The HTML goes on over empty lines.
+    long: bool,
+    lost: Lost,
+    /// A sign of code has no other half on its line. So from there up to the next empty line
+    /// nobody can tell what is code.
+    ticks: bool,
+    /// So many spaces stand before the line that it can be code.
+    far: bool,
+    /// And it is, as far as anybody can tell.
+    code: bool,
+    footnote: bool,
+    /// The last line without spaces before it was a part of a list.
+    list: bool,
+    after_blank: bool,
+}
+
+/// Nothing if the rest doesn't count.
+type Goes = Option<()>;
+
+impl<'a> Reader<'a> {
+    fn rest(&self) -> &'a str {
+        &self.text[self.at..]
     }
-}
 
-/// Where a line is.
-enum Within {
-    Text,
-    /// In a paragraph of which the rest doesn't count.
-    Lost,
-    /// Between two lines like this one.
-    Code(String),
-    Comment,
-}
-
-/// Adds the plain words at the beginning of a line. Says whether that was all of it, and
-/// whether nothing after it can count.
-fn plain(line: &str, into: &mut String) -> (bool, bool) {
-    let mut rest = line;
-    loop {
-        // A stroke takes away the meaning of what comes next. The others begin a link, a
-        // picture, a formula, a cell of a table, or something that is struck out.
-        let Some(at) = rest.find(['<', '`', '\\', '[', '$', '|', '~']) else {
-            into.push_str(rest);
-            return (true, false);
-        };
-        let (before, from) = rest.split_at(at);
-        into.push_str(before);
-        let behind = match from.as_bytes()[0] {
-            b'`' => behind_code(from),
-            b'<' if from.starts_with(COMMENT) => match end_of_comment(&from[COMMENT.len()..]) {
-                End::Here(behind) => Some(behind),
-                End::Later | End::Unsure => None,
-            },
-            // A sign for "less than".
-            b'<' if !has_tag(from) => {
-                into.push('<');
-                rest = &from[1..];
-                continue;
+    /// Reads one line, or as many as something on it goes on for.
+    fn line(&mut self) -> Goes {
+        let line = first_line(self.rest());
+        if is_blank(line) {
+            self.at = (self.at + line.len() + 1).min(self.text.len());
+            (self.lost, self.ticks, self.after_blank) = (Lost::No, false, true);
+            if !self.long {
+                self.html = Html::No;
             }
-            _ => None,
-        };
-        let Some(behind) = behind else {
-            return (false, has_tag(from));
-        };
-        // So that the words before it and after it are no sentence.
-        into.push('`');
-        rest = behind;
+            return Some(());
+        }
+        let after_blank = std::mem::take(&mut self.after_blank);
+        let words = behind_markers(line);
+        let before = line.len() - words.len();
+        let unmarked = line.trim_start_matches(SPACES);
+        let spaces = width(&line[..line.len() - unmarked.len()]);
+        self.footnote &= !(after_blank && spaces < 4);
+        self.far = spaces >= 4 || line[..before].contains("     ") || line[..before].contains('\t');
+        self.code = self.far && !self.list && (after_blank || self.code);
+        if spaces == 0 && (before > 0 || after_blank) {
+            self.list = before > 0;
+        }
+        if self.html != Html::Surely && is_fence(words) {
+            return self.block_of_code(line, words, before);
+        }
+        let begins = self.at;
+        self.at += before;
+        self.begins(words, before);
+        self.scan()?;
+        if self.long && has_an_end(&self.text[begins..self.at]) {
+            (self.long, self.html) = (false, Html::Maybe);
+        }
+        self.shown.push('\n');
+        Some(())
     }
-}
 
-/// What comes after a piece of code that begins here, if it ends on the same line.
-fn behind_code(from: &str) -> Option<&str> {
-    let ticks = |text: &str| text.len() - text.trim_start_matches('`').len();
-    let long = ticks(from);
-    let mut rest = &from[long..];
-    while let Some(at) = rest.find('`') {
-        let count = ticks(&rest[at..]);
-        rest = &rest[at + count..];
-        if count == long {
-            return Some(rest);
+    /// What the beginning of a line says about it and the next ones.
+    fn begins(&mut self, words: &str, before: usize) {
+        if let Some(name) = tag_name(words) {
+            let is_long = is_in(name, &LONG) && !words.starts_with("</");
+            // In other HTML it is one more tag, and ends with that.
+            self.long |= is_long && self.html != Html::Surely;
+            if is_long || is_in(name, &BLOCKS) {
+                self.ends_what_is_above();
+                if before == 0 && !(is_long && self.html == Html::Maybe) {
+                    self.html = Html::Surely;
+                }
+            }
+            self.maybe_html();
+        } else if words.starts_with("<!") || words.starts_with("<?") {
+            if words.starts_with(COMMENT) {
+                self.ends_what_is_above();
+            }
+            self.maybe_html();
+        } else if self.html == Html::Surely {
+            // A sign there is just a sign.
+        } else if words.starts_with('>') {
+            self.lost = Lost::Quote;
+        } else if self.lost != Lost::Quote && is_definition(self.rest()) {
+            self.lost = Lost::Definition(self.at);
+            self.footnote |= words.starts_with("[^");
+        } else if let Lost::Definition(begins) = self.lost {
+            let above = &self.text[begins..self.at];
+            if !goes_on(above, words) {
+                self.lost = Lost::No;
+            }
         }
     }
-    None
+
+    /// Some lines belong to no quote, whatever stands above them.
+    fn ends_what_is_above(&mut self) {
+        if !self.far {
+            self.lost = Lost::No;
+        }
+    }
+
+    fn maybe_html(&mut self) {
+        if self.html == Html::No {
+            self.html = Html::Maybe;
+        }
+    }
+
+    fn say(&mut self, words: &str) {
+        let shows = self.lost == Lost::No && !self.footnote && !self.code;
+        if shows && self.folded.is_empty() {
+            self.shown.push_str(words);
+        }
+    }
+
+    /// Reads up to the end of a line.
+    fn scan(&mut self) -> Goes {
+        while let Some(next) = self.rest().chars().next() {
+            match next {
+                '\n' => {
+                    self.at += 1;
+                    return Some(());
+                }
+                '`' if self.html != Html::Surely => self.code_in_a_line()?,
+                '\\' => {
+                    // Whatever this does to a sign of code: it is safer not to know.
+                    self.ticks |= self.rest()[1..].starts_with('`');
+                    self.at += 1;
+                }
+                '<' => self.sign()?,
+                _ => {
+                    let rest = self.rest();
+                    let end = rest[next.len_utf8()..].find(['\n', '`', '\\', '<']);
+                    let end = end.map_or(rest.len(), |end| end + next.len_utf8());
+                    self.say(&rest[..end]);
+                    self.at += end;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Goes behind a block of code.
+    fn block_of_code(&mut self, line: &str, words: &str, before: usize) -> Goes {
+        let sign = words.chars().next().unwrap_or_default();
+        let behind = words.trim_start_matches(sign);
+        let fence = &words[..words.len() - behind.len()];
+        let is_one = sign != '`' || !behind.contains('`');
+        // One in a list ends with the list too, and then the next fence isn't its end.
+        let surely = is_one && before == 0 && self.html == Html::No;
+        let rest = self.rest();
+        let mut end = line.len() + 1;
+        let is_over = loop {
+            let Some(next) = rest.get(end..).filter(|rest| !rest.is_empty()) else {
+                break false;
+            };
+            let next = first_line(next);
+            end += next.len() + 1;
+            if ends(next, fence) {
+                break true;
+            }
+        };
+        let end = end.min(rest.len());
+        if !is_over || (!surely && has_signs(&rest[..end])) {
+            return None;
+        }
+        self.at += end;
+        (self.lost, self.ticks) = (Lost::No, false);
+        Some(())
+    }
+
+    fn code_in_a_line(&mut self) -> Goes {
+        let rest = self.rest();
+        let long = rest.len() - rest.trim_start_matches('`').len();
+        let half = match self.ticks {
+            true => None,
+            false => other_half(&first_line(rest)[long..], long),
+        };
+        let Some(code) = half else {
+            self.ticks = true;
+            self.at += long;
+            return Some(());
+        };
+        self.at += long + code.len() + long;
+        // Somebody writes a name or an ID like that, and means it.
+        match code.contains(char::is_whitespace) {
+            true => self.say(GAP),
+            false => self.say(code),
+        }
+        match self.html {
+            Html::No => Some(()),
+            _ => self.opens(code),
+        }
+    }
+
+    /// A tag, a comment, or just a sign.
+    fn sign(&mut self) -> Goes {
+        let rest = self.rest();
+        if let Some(behind) = rest.strip_prefix(COMMENT) {
+            return self.comment(behind);
+        }
+        if let Some(name) = tag_name(rest) {
+            return self.tag(name);
+        }
+        if !rest[1..].starts_with(['!', '?', '/']) {
+            self.say("<");
+            self.at += 1;
+            return Some(());
+        }
+        // A comment too, to a browser, and it ends with the first of these.
+        let end = first_line(rest).find('>')?;
+        self.at += end + 1;
+        self.say(GAP);
+        self.opens(&rest[1..end])
+    }
+
+    fn tag(&mut self, name: &str) -> Goes {
+        let rest = self.rest();
+        let hides = HIDING.iter().find(|one| name.eq_ignore_ascii_case(one));
+        let Some(end) = end_of_tag(up_to_an_empty_line(rest)) else {
+            // Half a tag can take the rest with it where HTML is.
+            if self.html != Html::No || self.lost == Lost::Quote || hides.is_some() {
+                return None;
+            }
+            self.say("<");
+            self.at += 1;
+            return Some(());
+        };
+        let inner = &rest[1..end];
+        // The next lines may be something of their own, and then this is no tag.
+        let mut more = rest[..=end].lines().skip(1);
+        let is_none = match self.lost {
+            Lost::Quote => more.next().is_some(),
+            _ => self.html != Html::Surely && more.any(begins_anew),
+        };
+        if is_none {
+            return None;
+        }
+        let is_end = inner.starts_with('/');
+        // What a table has too much of on a line is gone, and its tags too.
+        let above = self.text[..self.at].rsplit('\n').next().unwrap_or_default();
+        let is_behind_a_sign = above.ends_with('\\') || above.contains('|');
+        self.at += end + 1;
+        if name.eq_ignore_ascii_case("br") {
+            self.say("\n");
+        }
+        match hides {
+            // What is folded in a quote ends with that. A quote in it ends instead of it.
+            Some(name) if !is_end => {
+                let ends_with_it = self.lost == Lost::Quote && self.html == Html::No;
+                if !ends_with_it || *name == "blockquote" {
+                    self.folded.push(name);
+                }
+            }
+            Some(name) if is_end => {
+                let is_plain = inner[1..].trim_end().len() == name.len();
+                let is_text = self.ticks || self.far || is_behind_a_sign;
+                let surely = self.html == Html::Surely || !is_text;
+                let last = self.folded.iter().rposition(|open| open == name);
+                if let Some(last) = last.filter(|_| is_plain && surely && self.lost == Lost::No) {
+                    // Only this one. Who knows what became of those that begin in it.
+                    self.folded.remove(last);
+                }
+            }
+            _ => {}
+        }
+        self.opens(inner)
+    }
+
+    /// `behind` is what stands behind the beginning of a comment.
+    fn comment(&mut self, behind: &str) -> Goes {
+        let before = &self.text[..self.at];
+        let is_sure = (before.is_empty() || before.ends_with('\n')) && !self.ticks;
+        self.say(GAP);
+        self.at += COMMENT.len();
+        // A browser ends these at once.
+        for short in [">", "->"] {
+            if behind.starts_with(short) {
+                self.at += short.len();
+                return Some(());
+            }
+        }
+        let ends = ["-->", "--!>"].map(|end| behind.find(end).map(|at| at + end.len()));
+        let end = ends.into_iter().flatten().min()?;
+        self.at += end;
+        let comment = &behind[..end];
+        if is_sure {
+            return Some(());
+        }
+        // In a list or a quote only a part of it can be a comment.
+        if comment.contains('\n') {
+            return None;
+        }
+        self.opens(comment)
+    }
+
+    /// Whatever begins something hidden in a piece that may have been taken for the wrong thing.
+    fn opens(&mut self, piece: &str) -> Goes {
+        for (at, _) in piece.match_indices('<') {
+            let piece = &piece[at..];
+            if piece.starts_with(COMMENT) {
+                return None;
+            }
+            if let Some(name) = tag_name(piece).filter(|_| !piece.starts_with("</")) {
+                let hides = HIDING.iter().find(|one| name.eq_ignore_ascii_case(one));
+                self.folded.extend(hides);
+            }
+        }
+        Some(())
+    }
 }
 
-/// Something in it could be a tag of HTML or the beginning of a comment. What comes after such
-/// a tag can be folded away, until another one that can stand anywhere.
-fn has_tag(text: &str) -> bool {
-    let mut behind = text.split('<').skip(1);
-    behind.any(|behind| behind.starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c)))
+const SPACES: [char; 2] = [' ', '\t'];
+
+fn first_line(text: &str) -> &str {
+    text.split('\n').next().unwrap_or_default()
+}
+
+/// Other characters that nobody sees make no empty line.
+fn is_blank(line: &str) -> bool {
+    line.trim_matches(SPACES).is_empty()
+}
+
+/// How far spaces and tabs go.
+fn width(spaces: &str) -> usize {
+    let step = |at, c| if c == '\t' { at / 4 * 4 + 4 } else { at + 1 };
+    spaces.chars().fold(0, step)
+}
+
+fn up_to_an_empty_line(text: &str) -> &str {
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        if is_blank(line.trim_end_matches('\n')) {
+            break;
+        }
+        end += line.len();
+    }
+    &text[..end]
 }
 
 /// Without the signs that make a line a part of a list, and the spaces around them.
@@ -185,37 +420,114 @@ fn behind_markers(line: &str) -> &str {
     }
 }
 
-const SPACES: [char; 2] = [' ', '\t'];
-
-/// Other characters that nobody sees make no empty line.
-fn is_blank(line: &str) -> bool {
-    line.trim_matches(SPACES).is_empty()
+/// A quote or a part of a list begins with this line, whatever stands above it.
+fn begins_anew(line: &str) -> bool {
+    let words = line.trim_start_matches(SPACES);
+    words.starts_with('>') || behind_markers(words).len() < words.len()
 }
 
-/// It can be code because of the spaces before it, or behind the sign of a list.
-fn is_indented(line: &str) -> bool {
-    let words = behind_markers(line);
-    let before = &line[..line.len() - words.len()];
-    before.contains('\t') || before.contains("    ")
+/// Whether HTML that goes on over empty lines ends in it.
+fn has_an_end(text: &str) -> bool {
+    text.split("</")
+        .skip(1)
+        .any(|behind| is_in(name_at(behind), &LONG))
 }
 
 fn is_fence(words: &str) -> bool {
     words.starts_with("```") || words.starts_with("~~~")
 }
 
-/// The signs that begin a block of code, if they stand at the very beginning of the line.
-fn fence_of(line: &str) -> Option<String> {
-    let sign = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let behind = line.trim_start_matches(sign);
-    let fence = &line[..line.len() - behind.len()];
-    // Those would make it code in a line.
-    (fence.len() >= 3 && !behind.contains('`')).then(|| fence.to_owned())
+fn ends(line: &str, fence: &str) -> bool {
+    let words = line.trim_start_matches(SPACES);
+    let sign = fence.chars().next().unwrap_or_default();
+    let behind = words.strip_prefix(fence);
+    behind.is_some_and(|behind| is_blank(behind.trim_start_matches(sign)))
 }
 
-fn ends(line: &str, fence: &str) -> bool {
-    let words = line.trim_start_matches(' ');
-    let is_near = line.len() - words.len() < 4;
-    let behind = words.strip_prefix(fence);
-    let sign = fence.chars().next().unwrap_or_default();
-    is_near && behind.is_some_and(|behind| is_blank(behind.trim_start_matches(sign)))
+/// Something in it could begin or end what is hidden.
+fn has_signs(text: &str) -> bool {
+    text.split('<').skip(1).any(|behind| {
+        let name = name_at(behind.strip_prefix('/').unwrap_or(behind));
+        behind.starts_with(['!', '?']) || is_in(name, &HIDING) || is_in(name, &LONG)
+    })
+}
+
+fn is_in(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|one| name.eq_ignore_ascii_case(one))
+}
+
+/// The name of the tag that a text begins with, if that is what it looks like.
+fn tag_name(text: &str) -> Option<&str> {
+    let behind = text.strip_prefix('<')?;
+    let name = name_at(behind.strip_prefix('/').unwrap_or(behind));
+    (!name.is_empty()).then_some(name)
+}
+
+fn name_at(text: &str) -> &str {
+    if !text.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return "";
+    }
+    let end = text.find(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+    &text[..end.unwrap_or(text.len())]
+}
+
+/// Where the sign is that ends a tag. One in quotes doesn't.
+fn end_of_tag(text: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut last = ' ';
+    for (at, c) in text.char_indices() {
+        match quote {
+            Some(open) if open == c => quote = None,
+            Some(_) => {}
+            None if c == '>' => return Some(at),
+            None if last == '=' && matches!(c, '"' | '\'') => quote = Some(c),
+            None => {}
+        }
+        if !c.is_whitespace() {
+            last = c;
+        }
+    }
+    None
+}
+
+/// What stands before the next so many signs of code.
+fn other_half(text: &str, long: usize) -> Option<&str> {
+    let mut at = 0;
+    while let Some(found) = text[at..].find('`') {
+        at += found;
+        let count = text[at..].len() - text[at..].trim_start_matches('`').len();
+        if count == long {
+            return Some(&text[..at]);
+        }
+        at += count;
+    }
+    None
+}
+
+/// A definition of a link or a footnote begins here: a name in brackets, and a colon.
+fn is_definition(text: &str) -> bool {
+    let Some(name) = up_to_an_empty_line(text).strip_prefix('[') else {
+        return false;
+    };
+    let mut is_escaped = false;
+    for (at, c) in name.char_indices() {
+        match c {
+            _ if is_escaped => is_escaped = false,
+            '\\' => is_escaped = true,
+            '[' => return false,
+            ']' => return name[at + 1..].starts_with(':'),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether a line can still belong to the definition above it: its name, address or title.
+fn goes_on(above: &str, line: &str) -> bool {
+    let signs = ['"', '\'', '('];
+    let is_open = !above.contains("]:") || above.trim_end().ends_with(':');
+    let last = above.trim_end().rsplit('\n').next().unwrap_or_default();
+    let has_title = last.ends_with('"') && last.matches('"').count() == 2;
+    let is_title = above.contains(signs) && !(has_title && !last.contains(['\'', '(']));
+    is_open || is_title || line.starts_with(signs)
 }

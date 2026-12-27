@@ -87,9 +87,9 @@ fn ids(text: &str) -> impl Iterator<Item = (usize, Named)> {
 
 /// Whether what comes next is what a pull request says that it finishes.
 fn ends_with_fixes(before: &str) -> bool {
-    let words = before.trim_end_matches([' ', '\t']);
-    let word = words.strip_suffix(':').unwrap_or(words);
-    if word.len() == before.len() {
+    // It can be bold or in code, and so can the ID, or that is a link.
+    let word = before.trim_end_matches([' ', '\t', ':', '*', '_', '`', '[']);
+    if !before[word.len()..].contains([' ', '\t', ':']) {
         return false;
     }
     let last = word.rsplit(|c: char| !c.is_alphanumeric()).next();
