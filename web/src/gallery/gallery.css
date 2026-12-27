@@ -147,4 +147,38 @@
     gap: 8px;
     width: 420px;
   }
+
+  .gallery-shared-box {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+    padding: 16px 18px;
+    border-radius: 10px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
+  .gallery-shared-line {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .gallery-shared-narrow {
+    width: 200px;
+  }
+
+  .gallery-shared-settings {
+    display: flex;
+    height: 360px;
+  }
+
+  /* As high as one line, whatever it says: nothing below may move. */
+  .gallery-heard {
+    overflow: hidden;
+    height: 20px;
+    color: var(--mut);
+    white-space: nowrap;
+  }
 }

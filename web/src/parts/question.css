@@ -1,0 +1,60 @@
+@layer parts {
+  .question {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-wrap: anywhere;
+
+    h2 {
+      font-size: 19px;
+      line-height: 1.3;
+      text-wrap: pretty;
+    }
+  }
+
+  .question-who {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    line-height: 1.35;
+
+    .question-note {
+      display: block;
+    }
+  }
+
+  .question-note {
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.45;
+  }
+
+  .question-ways {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    max-width: 640px;
+
+    > .choice {
+      align-items: flex-start;
+    }
+  }
+  .question-ways-beside {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    max-width: none;
+  }
+
+  /* Without words it takes no room, but it is there: VoiceOver only reads words that come
+     into something that it knows already. */
+  .question-said {
+    color: var(--stuck);
+    font-size: 13px;
+    line-height: 1.4;
+
+    &:empty {
+      position: absolute;
+    }
+  }
+}

@@ -1,0 +1,499 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expectNoBarriers, openGallery, openStill, until } from './gallery.ts'
+
+// What all screens share: the box of a question, the verdict, words whose place has gone,
+// where the focus goes when something goes away, keys of an input method, and smaller parts.
+// The server is made up: `slow` makes it take that long, and `refuse` makes it say no.
+
+test.use({ viewport: { width: 1280, height: 1000 } })
+
+const open = (page: Page, more: Record<string, string> = {}) => openStill(page, { only: 'shared', ...more })
+const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
+const heard = (page: Page) => page.getByLabel('Keys that the page heard')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const question = (page: Page) => page.getByRole('region', { name: 'agent-a is asking' })
+const answerField = (page: Page) => question(page).getByRole('textbox', { name: 'Or say it your way' })
+const verdict = (page: Page) => page.locator('.verdict')
+const wereWriting = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+const agent = (page: Page, what: string, detail?: string) =>
+  page.evaluate(([name, said]) => window.dispatchEvent(new CustomEvent(name, { detail: said })), [`gallery-${what}`, detail] as const)
+
+/** A key as an input method leaves it, or as the keyboard sends it. Both are played back, so
+    that one shows that the other would have been heard. */
+interface Played {
+  keyCode: number
+  metaKey?: boolean
+  isComposing?: boolean
+}
+const key = (one: Locator, name: string, more: Played) =>
+  one.evaluate((at, [key, more]) => at.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })), [name, more] as const)
+const TAKEN = 229
+
+test.describe('an open question', () => {
+  test('says what is asked, and a choice sends its first line', async ({ page }) => {
+    await open(page)
+    await expect(question(page).getByRole('heading', { level: 2 })).toHaveText('What should happen to finished issues?')
+    // What comes after the first line is text, with its list as a list.
+    await expect(question(page).getByRole('listitem')).toHaveText(['They stay for a day.', 'They go at once.'])
+    const pick = button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick')
+    await expect(pick).toBeVisible()
+    await button(page, 'Remove them right away You can still find them on their issue.').click()
+    await expect(sent(page)).toHaveText(['answer 12: Remove them right away'])
+  })
+
+  test('own words go with ⌘ Enter, and are put away once the server has them', async ({ page }) => {
+    await open(page)
+    await answerField(page).fill(' Only for an hour ')
+    await page.keyboard.press('Meta+Enter')
+    await expect(sent(page)).toHaveText(['answer 12: Only for an hour'])
+    await expect(answerField(page)).toHaveValue('')
+    // Until the page shows that it is answered, nothing can be sent again.
+    await answerField(page).fill('Once more')
+    await page.keyboard.press('Meta+Enter')
+    await question(page).getByRole('button', { name: 'Answer' }).click({ force: true })
+    await expect(sent(page)).toHaveCount(1)
+  })
+
+  test('a refusal keeps what was written, says so, and can be tried again', async ({ page }) => {
+    await open(page, { refuse: '1' })
+    await answerField(page).fill('Only for an hour')
+    await question(page).getByRole('button', { name: 'Answer' }).click()
+    await expect(question(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering. What you wrote is still here.')
+    await expect(answerField(page)).toHaveValue('Only for an hour')
+    await expect(sent(page)).toHaveCount(0)
+    await expect(question(page).getByRole('button', { name: 'Answer' })).toBeEnabled()
+  })
+
+  test('what is written while an answer is on its way stays, and goes on from what was sent', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await answerField(page).fill('first')
+    await page.keyboard.press('Meta+Enter')
+    // The field takes letters meanwhile, and nothing is sent a second time.
+    await answerField(page).pressSequentially(' and more')
+    await page.keyboard.press('Meta+Enter')
+    await page.mouse.move(0, 0)
+    await button(page, 'Remove them right away You can still find them on their issue.').click({ force: true })
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['answer 12: first'])
+    await expect(answerField(page)).toHaveValue('first and more')
+  })
+
+  test('words written beside a choice are not sent with it, and show when the question is over', async ({ page }) => {
+    await open(page)
+    await answerField(page).fill('Only for an hour')
+    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick').click()
+    await expect(sent(page)).toHaveText(['answer 12: Keep them for a day'])
+    await expect(answerField(page)).toHaveValue('Only for an hour')
+    await expect(wereWriting(page)).toHaveCount(0)
+    await agent(page, 'ask-over')
+    await expect(wereWriting(page).getByRole('listitem')).toHaveText([/^as an answer to a question that is over\s*Only for an hour/])
+  })
+
+  test('an Enter that an input method took sends nothing', async ({ page }) => {
+    await open(page)
+    await answerField(page).fill('夜の')
+    await key(answerField(page), 'Enter', { keyCode: TAKEN, metaKey: true })
+    await expect(sent(page)).toHaveCount(0)
+    await key(answerField(page), 'Enter', { keyCode: 13, metaKey: true })
+    await expect(sent(page)).toHaveText(['answer 12: 夜の'])
+  })
+
+  test('while Nonlinear doesn’t answer, nothing is sent, and the field takes letters', async ({ page }) => {
+    await open(page, { off: '1' })
+    await answerField(page).fill('Only for an hour')
+    await page.keyboard.press('Meta+Enter')
+    await question(page).getByRole('button', { name: 'Answer' }).click({ force: true })
+    await button(page, 'Remove them right away You can still find them on their issue.').click({ force: true })
+    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(sent(page)).toHaveCount(0)
+    await expect(answerField(page)).toHaveValue('Only for an hour')
+  })
+
+  test('if it goes away while somebody writes in it, the keys rest and the page has the focus', async ({ page }) => {
+    await open(page)
+    await answerField(page).pressSequentially('Only f')
+    const before = await heard(page).innerText()
+    await agent(page, 'ask-over')
+    await until(page, () => expect(page.getByRole('main')).toBeFocused({ timeout: 100 }))
+    // The rest of the word isn't keys of the page.
+    await page.keyboard.type('or an hour')
+    expect(await heard(page).innerText()).toBe(before)
+    await page.clock.runFor(500)
+    await page.keyboard.press('c')
+    await expect(heard(page)).toHaveText(`${before} c`)
+    // And the words are not lost.
+    await expect(wereWriting(page)).toContainText('Only f')
+  })
+
+  test('to answer it again, the answer so far is marked', async ({ page }) => {
+    await open(page)
+    await button(page, 'Answer it again').click()
+    await expect(button(page, 'Remove them right away You can still find them on their issue. Your answer so far')).toBeVisible()
+    await expect(question(page)).toContainText('It takes the place of your answer so far')
+  })
+})
+
+test.describe('a check', () => {
+  const saw = (page: Page) => verdict(page).getByRole('textbox', { name: 'What you saw' })
+  const missing = (page: Page) => verdict(page).getByRole('textbox', { name: 'What is missing?' })
+
+  test('Accept needs no words, and says which lines it counts although nobody showed them', async ({ page }) => {
+    await open(page)
+    await expect(verdict(page)).toContainText('Accept puts it in Done, with or without words from you. 2 of 3 lines were shown. Accepting counts the other one too.')
+    await button(page, 'Accept').click()
+    await expect(sent(page)).toHaveText(['accept TST-14: Accepted.'])
+  })
+
+  test('what was seen goes along, and is put away once the server has it', async ({ page }) => {
+    await open(page)
+    await saw(page).fill(' The undo works on both ')
+    await button(page, 'Accept').click()
+    await expect(sent(page)).toHaveText(['accept TST-14: The undo works on both'])
+    await expect(saw(page)).toHaveValue('')
+    // Until the page shows that it is accepted, nothing can be sent again.
+    await button(page, 'Accept').click({ force: true })
+    await expect(sent(page)).toHaveCount(1)
+  })
+
+  test('sending back needs words, Cancel keeps them, and the button says so', async ({ page }) => {
+    await open(page)
+    await button(page, 'Send back…').click()
+    await expect(missing(page)).toBeFocused()
+    await expect(button(page, 'Send it back')).toBeDisabled()
+    await page.keyboard.press('Meta+Enter')
+    await missing(page).fill('The board doesn’t say who has it')
+    await button(page, 'Cancel').click()
+    await expect(sent(page)).toHaveCount(0)
+    const again = button(page, 'Go on writing what is missing')
+    await expect(again).toHaveText('Go on writing')
+    await until(page, () => expect(again).toBeFocused({ timeout: 100 }))
+    // Accept would send what was seen, not the reason that was kept.
+    await page.keyboard.press('Enter')
+    await expect(missing(page)).toHaveValue('The board doesn’t say who has it')
+    await page.keyboard.press('Meta+Enter')
+    await expect(sent(page)).toHaveText(['send back TST-14: The board doesn’t say who has it'])
+  })
+
+  test('Esc cancels, but not the Esc that an input method took', async ({ page }) => {
+    await open(page)
+    await button(page, 'Send back…').click()
+    await missing(page).fill('夜の')
+    await key(missing(page), 'Escape', { keyCode: TAKEN })
+    await key(missing(page), 'Enter', { keyCode: TAKEN, metaKey: true })
+    await expect(missing(page)).toBeVisible()
+    await expect(sent(page)).toHaveCount(0)
+    await key(missing(page), 'Escape', { keyCode: 27 })
+    await expect(missing(page)).toHaveCount(0)
+    await expect(button(page, 'Go on writing what is missing')).toBeVisible()
+  })
+
+  test('a refusal keeps both texts and says so', async ({ page }) => {
+    await open(page, { refuse: '1' })
+    await saw(page).fill('The undo works on both')
+    await button(page, 'Accept').click()
+    await expect(verdict(page).getByRole('status')).toHaveText('Not sent. Nonlinear stopped answering. What you wrote is still here.')
+    await expect(saw(page)).toHaveValue('The undo works on both')
+    await expect(sent(page)).toHaveCount(0)
+  })
+
+  test('while it is on its way, Cancel and a second press do nothing', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await button(page, 'Send back…').click()
+    await missing(page).fill('The board doesn’t say who has it')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.press('Escape')
+    await button(page, 'Cancel').click({ force: true })
+    await expect(missing(page)).toBeVisible()
+    await page.clock.runFor(310)
+    await expect(sent(page)).toHaveText(['send back TST-14: The board doesn’t say who has it'])
+  })
+
+  test('words that were not sent stay when the check is over, and never come up at the next one', async ({ page }) => {
+    await open(page)
+    await saw(page).fill('The undo works on both')
+    await button(page, 'Send back…').click()
+    await missing(page).fill('The board doesn’t say who has it')
+    await button(page, 'Cancel').click()
+    // The same issue is finished once more.
+    await agent(page, 'check-anew')
+    await expect(saw(page)).toHaveValue('')
+    await expect(button(page, 'Send back…')).toBeVisible()
+    await expect(wereWriting(page).getByRole('listitem')).toHaveText([
+      /^what you saw, at a check that is over\s*The undo works on both/,
+      /^what is missing, at a check that is over\s*The board doesn’t say who has it/,
+    ])
+    await button(page, 'Accept').click()
+    await expect(sent(page)).toHaveText(['accept TST-14: Accepted.'])
+  })
+
+  test('while Nonlinear doesn’t answer, nothing is sent', async ({ page }) => {
+    await open(page, { off: '1' })
+    await saw(page).fill('The undo works on both')
+    await button(page, 'Accept').click({ force: true })
+    await button(page, 'Send back…').click()
+    await missing(page).fill('Nothing')
+    await page.keyboard.press('Meta+Enter')
+    await button(page, 'Send it back').click({ force: true })
+    await expect(sent(page)).toHaveCount(0)
+    await expect(missing(page)).toHaveValue('Nothing')
+  })
+})
+
+test.describe('words whose place has gone', () => {
+  const lines = (page: Page) => wereWriting(page).getByRole('listitem')
+
+  test('say where they were written, and can be copied', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await expect(lines(page)).toHaveCount(2)
+    await expect(lines(page).first()).toContainText('as an answer to a question that is over')
+    // It begins a sentence of its own, so it is shown with a big letter.
+    expect(await lines(page).first().locator('.were-writing-where').evaluate((one) => getComputedStyle(one, '::first-letter').textTransform)).toBe('uppercase')
+    // Line by line, as they were written.
+    expect(await lines(page).first().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.')
+    await lines(page).first().getByRole('button', { name: 'Copy it' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible()
+  })
+
+  test('"Throw mine away" is one press, with a way back', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lines(page)).toHaveText([/The undo works on both/])
+    await button(page, 'Undo that').click()
+    await expect(lines(page)).toHaveCount(2)
+    await expect(lines(page).filter({ hasText: 'Only for an hour,' })).toHaveCount(1)
+  })
+
+  test('by keyboard the focus goes to the next one, never to its button, and at last to the page', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(lines(page)).toHaveCount(1)
+    await expect(lines(page).first()).toBeFocused()
+    // A second Enter throws nothing away.
+    await page.keyboard.press('Enter')
+    await expect(lines(page)).toHaveCount(1)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(lines(page).first().getByRole('button', { name: 'Throw mine away' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(wereWriting(page)).toHaveCount(0)
+    await expect(page.getByRole('main')).toBeFocused()
+  })
+})
+
+test.describe('a line that goes', () => {
+  const files = (page: Page) => page.getByRole('list', { name: 'Files on their way' })
+  const file = (page: Page, name: string) => files(page).getByRole('listitem', { name, exact: true })
+
+  test('by a press in it: the next line has the focus, and the keys go on at once', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop notes.md').focus()
+    await page.keyboard.press('Enter')
+    await expect(file(page, 'board.png')).toBeFocused()
+    // Enter twice doesn't stop two.
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['stop notes.md'])
+    // That Enter was heard at once: nothing rests after one's own press.
+    await expect(heard(page)).toHaveText('Enter')
+    // The last one goes: the one before it. The only one goes: the page.
+    await button(page, 'Stop film.mov').focus()
+    await page.keyboard.press('Enter')
+    await expect(file(page, 'claims.rs')).toBeFocused()
+    await button(page, 'Stop claims.rs').focus()
+    await page.keyboard.press('Enter')
+    await expect(file(page, 'board.png')).toBeFocused()
+    await button(page, 'Stop board.png').focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('No file is on its way.')).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+  })
+
+  test('by an agent: the next line has the focus, and the keys rest', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop board.png').focus()
+    const before = await heard(page).innerText()
+    await agent(page, 'file-goes', 'board.png')
+    await expect(file(page, 'claims.rs')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('s')
+    expect(await heard(page).innerText()).toBe(before)
+    await page.clock.runFor(500)
+    await page.keyboard.press('s')
+    await expect(heard(page)).toHaveText(`${before} s`.trim())
+    await expect(sent(page)).toHaveCount(0)
+  })
+
+  test('another line than the one with the focus: nothing moves', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop board.png').focus()
+    await agent(page, 'file-goes', 'notes.md')
+    await agent(page, 'file-goes', 'film.mov')
+    await expect(button(page, 'Stop board.png')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['stop board.png'])
+  })
+
+  test('whoever went somewhere else meanwhile isn’t called back', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop board.png').focus()
+    await page.getByRole('textbox', { name: 'A name' }).focus()
+    await agent(page, 'file-goes', 'board.png')
+    await expect(file(page, 'board.png')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'A name' })).toBeFocused()
+  })
+})
+
+test.describe('something that closes with the focus in it', () => {
+  const words = (page: Page) => page.getByRole('textbox', { name: 'Words that close' })
+
+  test('by a press in it: the button that opens it again has the focus, and the keys go on', async ({ page }) => {
+    await open(page)
+    await button(page, 'Write something').click()
+    await expect(words(page)).toBeFocused()
+    await button(page, 'Cancel').focus()
+    await page.keyboard.press('Enter')
+    await until(page, () => expect(button(page, 'Write something')).toBeFocused({ timeout: 100 }))
+    await page.keyboard.press('Enter')
+    await expect(words(page)).toBeFocused()
+  })
+
+  test('by itself, while somebody writes: the same button, and the keys rest', async ({ page }) => {
+    await open(page)
+    await button(page, 'Write something').click()
+    await words(page).pressSequentially('half a wo')
+    await agent(page, 'box-goes')
+    await until(page, () => expect(button(page, 'Write something')).toBeFocused({ timeout: 100 }))
+    // The rest of the word, and the Enter after it, would open it again.
+    await page.keyboard.type('rd')
+    await page.keyboard.press('Enter')
+    await expect(words(page)).toHaveCount(0)
+    await page.clock.runFor(500)
+    await page.keyboard.press('Enter')
+    await expect(words(page)).toBeFocused()
+  })
+})
+
+test.describe('keys of an input method', () => {
+  test('never reach the page', async ({ page }) => {
+    await open(page)
+    const name = page.getByRole('textbox', { name: 'A name' })
+    await name.focus()
+    for (const one of ['Enter', 'Escape', 'Tab', 'ArrowDown']) await key(name, one, { keyCode: TAKEN })
+    await key(name, 'Enter', { keyCode: 13, isComposing: true })
+    await expect(heard(page)).toHaveText('')
+    await key(name, 'Enter', { keyCode: 13 })
+    await expect(heard(page)).toHaveText('Enter')
+  })
+
+  test('Esc doesn’t close a window, and Enter picks no line of a menu', async ({ page }) => {
+    await open(page)
+    await button(page, 'Open a window').click()
+    const its = page.getByRole('textbox', { name: 'Its name' })
+    await expect(its).toBeFocused()
+    await its.fill('夜の')
+    await key(its, 'Escape', { keyCode: TAKEN })
+    await expect(page.getByRole('dialog', { name: 'A new project' })).toBeVisible()
+    await key(its, 'Escape', { keyCode: 27 })
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    await page.mouse.move(0, 0)
+    await button(page, 'Give it to…').click()
+    const search = page.getByRole('searchbox', { name: 'Find somebody' })
+    await search.fill('agent-2')
+    // The arrow goes through what the input method proposes, and not through the lines.
+    await key(search, 'ArrowDown', { keyCode: TAKEN })
+    await key(search, 'Enter', { keyCode: TAKEN })
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expect(sent(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveText(['give it to agent-2'])
+  })
+})
+
+test.describe('smaller parts', () => {
+  test('the head of a screen says which of its pages is open', async ({ page }) => {
+    await open(page)
+    const tabs = page.getByRole('navigation', { name: 'Pages of Usage and stats' })
+    await expect(tabs.getByRole('link', { name: 'Work' })).toHaveAttribute('aria-current', 'page')
+    await expect(tabs.getByRole('link', { name: 'AI plans' })).not.toHaveAttribute('aria-current')
+    await expect(page.getByRole('heading', { level: 1, name: 'Usage and stats' })).toBeVisible()
+  })
+
+  test('Tab gets to a list that scrolls below a line to search with, and a section has its mark', async ({ page }) => {
+    await open(page)
+    await button(page, 'Give it to…').click()
+    await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
+    await expect(page.locator('.pop-title svg')).toHaveCount(1)
+    await page.keyboard.press('Tab')
+    const list = page.getByRole('group', { name: 'What “Find somebody” found' })
+    await expect(list).toBeFocused()
+    const before = await list.evaluate((one) => one.scrollTop)
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => list.evaluate((one) => one.scrollTop)).toBeGreaterThan(before)
+  })
+
+  test('nothing about such a list is in anybody’s way', async ({ page }) => {
+    await openGallery(page, { only: 'shared' })
+    await button(page, 'Give it to…').click()
+    await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
+    await expectNoBarriers(page, '.pop')
+  })
+
+  test('a long title ends after as many lines as it may have, and shows all of it when pointed at', async ({ page }) => {
+    await open(page)
+    const titles = page.locator('.gallery-shared-narrow .title')
+    for (const [i, lines] of [[0, 1], [1, 2], [2, 3], [3, 1]] as const) {
+      const tall = await titles.nth(i).evaluate((one) => one.clientHeight / parseFloat(getComputedStyle(one).lineHeight))
+      expect(Math.round(tall), `the ${String(i + 1)}. one`).toBe(lines)
+    }
+    await titles.nth(1).hover()
+    await expect(titles.nth(1)).toHaveAttribute('title', /^Nobody can say in one line.*went on and on\.$/)
+    await titles.nth(3).hover()
+    await expect(titles.nth(3)).not.toHaveAttribute('title')
+    // Nothing is taken out of the page: VoiceOver reads all of it.
+    await expect(titles.nth(0)).toHaveText(/went on and on\.$/)
+  })
+
+  test('a flag about other issues names one of them, and counts more', async ({ page }) => {
+    await open(page)
+    await expect(page.getByRole('list', { name: 'What a flag says' }).getByRole('listitem')).toHaveText([
+      'Stuck', 'Blocked by TST-21', 'Blocked by 3 issues', 'Same files as TST-3',
+    ])
+  })
+
+  test('a day window that hangs on a line closes after a choice', async ({ page }) => {
+    await open(page)
+    await button(page, 'Choose a day').click()
+    const days = page.getByRole('dialog', { name: 'Check it again by' })
+    await expect(days).toBeVisible()
+    await days.getByRole('menuitemradio', { name: 'Tomorrow' }).click()
+    await expect(days).toHaveCount(0)
+    await expect(page.getByText('Check it again by 2026-12-27')).toBeVisible()
+  })
+
+  test('an empty place can have the color of something done, and settings are a list', async ({ page }) => {
+    await open(page)
+    const [icon, done] = await page.locator('.empty svg').evaluate((one) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--done)'
+      document.body.append(probe)
+      const colors = [getComputedStyle(one).color, getComputedStyle(probe).color]
+      probe.remove()
+      return colors
+    })
+    expect(icon).toBe(done)
+    const hooks = page.getByRole('list', { name: 'Hooks' })
+    await expect(hooks.getByRole('listitem')).toHaveCount(2)
+    await expect(hooks.getByRole('heading', { level: 2 })).toHaveText(['Claude Code', 'Codex'])
+    await expect(hooks.getByRole('button', { name: 'Add them…' })).toBeVisible()
+  })
+})
+
+for (const mode of ['light', 'dark']) {
+  test(`nothing of it is hard to read or to reach, ${mode}`, async ({ page }) => {
+    await openGallery(page, { only: 'shared', lost: '1', mode })
+    await page.getByRole('button', { name: 'Send back…' }).click()
+    await expectNoBarriers(page)
+  })
+}

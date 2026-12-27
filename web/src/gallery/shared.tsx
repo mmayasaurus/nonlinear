@@ -1,0 +1,399 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { StatusMark } from '../icons/marks.tsx'
+import { Portrait } from '../icons/portraits.tsx'
+import { Button } from '../parts/button.tsx'
+import { DayPick } from '../parts/day-pick.tsx'
+import { Dialog } from '../parts/dialog.tsx'
+import type { Draft, Sending, Writing } from '../parts/drafts.ts'
+import { Empty } from '../parts/empty.tsx'
+import { Field } from '../parts/field.tsx'
+import { flagWords } from '../parts/flag-words.ts'
+import { useGoesAway } from '../parts/hanging.ts'
+import { useNextLine } from '../parts/lines.ts'
+import { TextLink } from '../parts/link.tsx'
+import { Menu, MenuItem, MenuSection } from '../parts/menu.tsx'
+import { PageHead } from '../parts/page-head.tsx'
+import { askOfDraft, Question } from '../parts/question.tsx'
+import { Settings, SettingsLine } from '../parts/settings.tsx'
+import { Title } from '../parts/title.tsx'
+import { Toasts } from '../parts/toast.tsx'
+import { checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
+import { YouWereWriting } from '../parts/you-were-writing.tsx'
+import { usualLook, useLook } from '../theme/look.ts'
+import type { AskView } from '../wire/AskView.ts'
+import type { DoneMeans } from '../wire/DoneMeans.ts'
+import type { Flag } from '../wire/Flag.ts'
+import { Part, Row } from './part.tsx'
+import './gallery.css'
+
+const asked = Date.UTC(2026, 11, 26, 14, 0)
+const ask: AskView = {
+  id: 12,
+  issue: 'TST-14',
+  crew: 'agent-a',
+  question: 'What should happen to finished issues?\n\nThere are two ways:\n\n1. They stay for a day.\n2. They go at once.',
+  choices: ['Keep them for a day\nGreyed out at the bottom, then gone.', 'Remove them right away\nYou can still find them on their issue.'],
+  pick: 'Keep them for a day',
+  reason: 'Keeping them makes it easy to change your mind.',
+  meanwhile: 'I go on with the board.',
+  asked_at: asked,
+  answer: null,
+  answered_at: null,
+  reported_by: null,
+  reopened_at: null,
+}
+const line = (id: number, text: string, isShown: boolean): DoneMeans => ({
+  id,
+  text,
+  met_at: isShown ? asked : null,
+  proof: null,
+  by: isShown ? 'agent-a' : null,
+  attachment: null,
+})
+const means = [line(1, 'Two agents can’t claim the same issue', true), line(2, 'A claim ends by itself', true), line(3, 'The board says who has it', false)]
+const files = ['notes.md', 'board.png', 'claims.rs', 'film.mov']
+const flags: Flag[] = ['stuck', { blocked: { by: ['TST-21'] } }, { blocked: { by: ['TST-21', 'TST-3', 'TST-9'] } }, { same_files: { with: ['TST-3'] } }]
+const long = 'Nobody can say in one line what this is about, so they went on and on. '.repeat(8).trim()
+const tabs = [
+  { id: 'plans', name: 'AI plans', href: '#plans' },
+  { id: 'work', name: 'Work', href: '#work' },
+] as const
+
+/** A server that is made up, with what `useSend` of the store gives. `?slow=300` makes it take
+    that long, and `?refuse=1` makes it say no. */
+function useMadeUp(say: (what: string) => void): Sending & { send: (what: string, then?: () => void) => void } {
+  const asked = new URLSearchParams(window.location.search)
+  const [slow, refuses] = [Number(asked.get('slow') ?? 0), asked.has('refuse')]
+  const [state, setState] = useState<Sending>({ isSaving: false, refused: undefined })
+  return {
+    ...state,
+    send: (what, then) => {
+      setState({ isSaving: true, refused: undefined })
+      const answer = () => {
+        if (refuses) {
+          setState({ isSaving: false, refused: 'Nonlinear stopped answering.' })
+          return
+        }
+        say(what)
+        setState({ isSaving: false, refused: undefined })
+        then?.()
+      }
+      if (slow === 0) answer()
+      else setTimeout(answer, slow)
+    },
+  }
+}
+
+/** What all screens share: `gallery.html?only=shared`. The question box and the verdict with a
+    made-up server, words whose place has gone, where the focus goes when a line goes, keys of
+    an input method, and the smaller parts.
+
+    The tests say what an agent does with events: `gallery-ask-over`, `gallery-check-over`,
+    `gallery-check-anew`, `gallery-file-goes` with the name of a file, and `gallery-box-goes`. */
+export function Shared() {
+  useLook({ ...usualLook, mode: 'light' })
+  const [did, setDid] = useState<readonly string[]>([])
+  const say = (what: string) => {
+    setDid((now) => [...now, what])
+  }
+  const given = new URLSearchParams(window.location.search)
+  const lost = given.has('lost')
+  const off = given.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(
+    lost
+      ? { 'answer 7': { from: '', text: 'Only for an hour,\nand then for a day.' }, 'check 1766000000000': { from: '', text: 'The undo works on both' } }
+      : {},
+  )
+  const writing: Writing = {
+    drafts,
+    write: (name, draft) => {
+      setDrafts((now) => ({ ...Object.fromEntries(Object.entries(now).filter(([key]) => key !== name)), ...(draft && { [name]: draft }) }))
+    },
+  }
+  const answering = useMadeUp(say)
+  const checking = useMadeUp(say)
+
+  const [isAsked, setAsked] = useState(true)
+  const [again, setAgain] = useState<string | null>(null)
+  const [finishedAt, setFinishedAt] = useState<number | null>(asked)
+  const [left, setLeft] = useState(files)
+  const [isWindow, setWindow] = useState(false)
+  const [isBox, setBox] = useState(false)
+  const [keys, setKeys] = useState<readonly string[]>([])
+  const [due, setDue] = useState<string | null>(null)
+  const [isDue, setIsDue] = useState(false)
+  const dueLine = useRef<HTMLDivElement>(null)
+  const boxButton = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const listening = new AbortController()
+    const on = (name: string, then: (detail: string) => void) => {
+      window.addEventListener(name, (event) => {
+        then((event as CustomEvent<string>).detail)
+      }, listening)
+    }
+    on('gallery-ask-over', () => {
+      setAsked(false)
+    })
+    on('gallery-check-over', () => {
+      setFinishedAt(null)
+    })
+    on('gallery-check-anew', () => {
+      setFinishedAt(asked + 500_000_000)
+    })
+    on('gallery-file-goes', (name) => {
+      setLeft((now) => now.filter((one) => one !== name))
+    })
+    on('gallery-box-goes', () => {
+      setBox(false)
+    })
+    return () => {
+      listening.abort()
+    }
+  }, [])
+
+  const gone = (name: string) => {
+    const question = askOfDraft(name)
+    if (question !== null) return question === ask.id && isAsked ? null : 'as an answer to a question that is over'
+    const check = checkOfDraft(name)
+    if (check === null || check.finishedAt === finishedAt) return null
+    return check.kind === 'check' ? 'what you saw, at a check that is over' : 'what is missing, at a check that is over'
+  }
+
+  return (
+    <main
+      className="gallery"
+      tabIndex={-1}
+      onKeyDown={({ key }) => {
+        setKeys((now) => [...now, key])
+      }}
+    >
+      <h1>Gallery: what all screens share</h1>
+      <p role="log" aria-label="Keys that the page heard" className="gallery-heard">
+        {keys.join(' ')}
+      </p>
+      <Part name="What was sent">
+        <ol aria-label="What was sent" className="gallery-pressed">
+          {did.map((what, i) => (
+            // They only ever get more, so each stays where it is.
+            <li key={i}>{what}</li>
+          ))}
+        </ol>
+      </Part>
+
+      <Part name="The head of a screen">
+        <PageHead title="Usage and stats" tabs={tabs} page="work">
+          <Button look="primary" icon="plus">
+            New issue
+          </Button>
+        </PageHead>
+      </Part>
+
+      <Part name="An open question">
+        {isAsked ? (
+          <div className="gallery-shared-box">
+            <Question
+              ask={again === null ? ask : { ...ask, answered_at: asked + 1 }}
+              was={again}
+              writing={writing}
+              sending={answering}
+              off={off}
+              face={<Portrait name="agent-a" size={32} silent />}
+              about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
+              onAnswer={(answer, then) => {
+                answering.send(`answer 12: ${answer}`, then)
+              }}
+            />
+          </div>
+        ) : (
+          <Empty title="This doesn’t wait for you any more." />
+        )}
+        <Row name="Otherwise">
+          <Button
+            onPress={() => {
+              setAgain('Remove them right away')
+            }}
+          >
+            Answer it again
+          </Button>
+        </Row>
+      </Part>
+
+      <Part name="A check">
+        {finishedAt === null ? (
+          <Empty title="This doesn’t wait for you any more." />
+        ) : (
+          <div className="gallery-shared-box">
+            <OnlyYou issue={{ owner_accepts: true, own_proof_level: 'owner' }} />
+            <Verdict
+              issue={{ id: 'TST-14', done_means: means }}
+              finishedAt={finishedAt}
+              writing={writing}
+              sending={checking}
+              off={off}
+              onAccept={(text, then) => {
+                checking.send(`accept TST-14: ${text}`, then)
+              }}
+              onSendBack={(text, then) => {
+                checking.send(`send back TST-14: ${text}`, then)
+              }}
+            />
+          </div>
+        )}
+      </Part>
+
+      <Part name="Words whose place has gone">
+        <YouWereWriting {...writing} gone={gone} />
+      </Part>
+
+      <Part name="A line goes, and the focus goes on">
+        <FileLines left={left} onStop={(name) => {
+          say(`stop ${name}`)
+          setLeft((now) => now.filter((one) => one !== name))
+        }} />
+        <Row name="Something that closes">
+          {isBox ? (
+            <Closes
+              returnTo={() => boxButton.current}
+              onCancel={() => {
+                setBox(false)
+              }}
+            />
+          ) : (
+            <Button
+              ref={boxButton}
+              onPress={() => {
+                setBox(true)
+              }}
+            >
+              Write something
+            </Button>
+          )}
+        </Row>
+      </Part>
+
+      <Part name="Keys of an input method">
+        <Field label="A name" width={260} />
+        <Row name="A window and a menu">
+          <Button
+            onPress={() => {
+              setWindow(true)
+            }}
+          >
+            Open a window
+          </Button>
+          <Menu label="Give it to" search="Find somebody" width={260} button={<Button>Give it to…</Button>}>
+            <MenuSection title="TST-14, Two agents can’t claim the same issue" icon={<StatusMark kind="progress" size={15} silent />}>
+              {Array.from({ length: 30 }, (_, i) => (
+                <MenuItem
+                  key={i}
+                  onAction={() => {
+                    say(`give it to agent-${String(i + 1)}`)
+                  }}
+                >
+                  {`agent-${String(i + 1)}`}
+                </MenuItem>
+              ))}
+            </MenuSection>
+          </Menu>
+        </Row>
+        <Dialog
+          title="A new project"
+          isOpen={isWindow}
+          close="Close it"
+          onClose={() => {
+            setWindow(false)
+          }}
+        >
+          <Field label="Its name" autoFocus />
+        </Dialog>
+      </Part>
+
+      <Part name="Smaller parts">
+        <div ref={dueLine} className="gallery-shared-line">
+          <span>Check it again by {due ?? 'no day yet'}</span>
+          <Button
+            onPress={() => {
+              setIsDue(true)
+            }}
+          >
+            Choose a day
+          </Button>
+        </div>
+        <DayPick
+          label="Check it again by"
+          value={due}
+          onChange={setDue}
+          today="2026-12-26"
+          anchor={dueLine}
+          isOpen={isDue}
+          onOpenChange={setIsDue}
+        />
+        <Row name="A long title, in one, two and three lines">
+          <Narrow><Title lines={1}>{long}</Title></Narrow>
+          <Narrow><Title>{long}</Title></Narrow>
+          <Narrow><Title lines={3}>{long}</Title></Narrow>
+          <Narrow><Title>A short one</Title></Narrow>
+        </Row>
+        <Row name="What a flag says">
+          <ul aria-label="What a flag says">
+            {flags.map((flag) => (
+              <li key={JSON.stringify(flag)}>{flagWords(flag)}</li>
+            ))}
+          </ul>
+        </Row>
+        <Empty icon="check" color="done" title="Nothing waits for you">
+          When an agent has a question, it stands here.
+        </Empty>
+        <div className="gallery-shared-settings">
+          <Settings intro="Where each program keeps its hooks, and whether Nonlinear is in there." label="Hooks" foot="Nonlinear changes nothing here without asking.">
+            <SettingsLine mark={<StatusMark kind="done" size={18} silent />} name="Claude Code" state="Its hooks are in place" action={<Button size="small">Look again</Button>}>
+              <p>Four lines in its settings.</p>
+            </SettingsLine>
+            <SettingsLine mark={<StatusMark kind="stuck" size={18} silent />} name="Codex" state="It has no hooks yet" tone="stuck" isNow action={<Button size="small">Add them…</Button>} />
+          </Settings>
+        </div>
+      </Part>
+      <Toasts />
+    </main>
+  )
+}
+
+function Narrow({ children }: { children: ReactNode }) {
+  return <div className="gallery-shared-narrow">{children}</div>
+}
+
+/** A plain list whose lines go: by a press in the line, or because an agent took one. */
+function FileLines({ left, onStop }: { left: readonly string[]; onStop: (name: string) => void }) {
+  const list = useNextLine()
+  if (left.length === 0) return <p>No file is on its way.</p>
+  return (
+    <ul ref={list} className="gallery-press-lines" aria-label="Files on their way">
+      {left.map((name) => (
+        <li key={name} data-key={name} aria-label={name}>
+          <span>{name}</span>
+          <Button
+            size="small"
+            label={`Stop ${name}`}
+            onPress={() => {
+              onStop(name)
+            }}
+          >
+            Stop
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Something with a field in it that goes away: by "Cancel", or by itself. */
+function Closes({ returnTo, onCancel }: { returnTo: () => HTMLElement | null; onCancel: () => void }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="gallery-press-step">
+      <Field label="Words that close" hideLabel autoFocus width={220} />
+      <Button onPress={onCancel}>Cancel</Button>
+    </div>
+  )
+}

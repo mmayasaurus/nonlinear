@@ -45,6 +45,20 @@
     overflow: auto;
     outline: none;
   }
+  /* Below a line to search with, what is around the list scrolls: Tab gets to that. */
+  .pop-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    .pop-lines {
+      overflow: visible;
+    }
+  }
 
   /* What it is at: the pointer, or the keys. */
   .pop-line {
@@ -110,6 +124,11 @@
     border-top: 1px solid var(--line);
   }
 
+  .pop-title-marked {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
   .pop-title {
     padding: 8px 9px 5px;
     color: var(--mut);

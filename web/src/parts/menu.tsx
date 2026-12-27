@@ -31,7 +31,9 @@ import { reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
+import { Scroller } from './scroller.tsx'
 import { TickBox } from './tick.tsx'
+import './press.ts'
 import './pop.css'
 
 interface Place {
@@ -181,7 +183,11 @@ export function Searched({
       {search ? (
         <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
           <SearchLine words={search} note={searchNote} />
-          {children}
+          {/* The keys stay in the line above, so no line of the list ever has the focus. If the
+              list scrolls, Tab has to get to it all the same, and the arrows scroll it then. */}
+          <Scroller label={`What “${search}” found`} className="pop-scroll">
+            {children}
+          </Scroller>
         </Autocomplete>
       ) : (
         children
@@ -282,6 +288,8 @@ export function Chosen() {
 interface SectionBase {
   children: ReactNode
   title?: string
+  /** Before the title: the mark of the issue that the lines are about, for example. */
+  icon?: IconName | ReactElement
   /** For VoiceOver, if it has no title. */
   label?: string
 }
@@ -311,6 +319,7 @@ export function MenuSection(props: SectionBase): ReactElement
 export function MenuSection({
   children,
   title,
+  icon,
   label,
   ...chosen
 }: SomeOf<Id> | OneOf<Id> | (SectionBase & { value?: undefined })) {
@@ -332,7 +341,12 @@ export function MenuSection({
   }
   return (
     <Section {...chooses} aria-label={title ? undefined : label}>
-      {title && <Header className="pop-title"><Words>{title}</Words></Header>}
+      {title && (
+        <Header className={icon ? 'pop-title pop-title-marked' : 'pop-title'}>
+          <Lead icon={icon} size={15} />
+          <span><Words>{title}</Words></span>
+        </Header>
+      )}
       {children}
     </Section>
   )
