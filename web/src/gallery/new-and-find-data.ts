@@ -1,5 +1,6 @@
 // Made-up issues for the gallery part of New issue, the command menu and search.
 import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import type { SearchHit } from '../screens/find/hits.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 
@@ -78,4 +79,19 @@ export const made: readonly KeptDraft[] = [
     savedAt: opened - 4 * MINUTE,
     lost: { issue: 'TST-14', keptBy: 'agent-a' },
   },
+]
+
+const hit = (kind: string, id: string, title: string, snippet: string, by: string, ago: number, more: Partial<SearchHit> = {}): SearchHit => ({
+  kind, id, title, snippet, by, at: opened - ago * MINUTE, outside: false, reported: false,
+  row: kind === 'issue' ? rows.find((one) => one.id === id) : undefined, ...more,
+})
+export const hits: readonly SearchHit[] = [
+  hit('issue', 'TST-21', 'Bring issues over from another tracker', '…ask for the next page with the marker from the last reply…', 'owner', 40, { where: 'Description' }),
+  hit('issue', 'TST-35', 'Compare both sides and list anything missing', 'every marker is followed to the last page', 'agent-b', 50, { where: 'Done means' }),
+  hit('issue', 'TST-32', 'Save a full copy of the old tracker first', '…kept the marker of each page, so that it can go on…', 'agent-a', 90, { where: 'How it was resolved' }),
+  hit('comment', 'TST-21', 'Bring issues over from another tracker', 'I was counting rows. Trying the marker now.', 'agent-b', 20),
+  hit('comment', 'TST-21', 'Bring issues over from another tracker', 'Are you asking for the next page with the marker from the last reply?', 'agent-a', 21),
+  hit('comment', 'TST-35', 'Compare both sides and list anything missing', 'Does the marker ever run out?', 'someone', 30, { outside: true }),
+  hit('file', '9', 'marker-test.csv', 'File on TST-21, 2 versions', 'agent-b', 27),
+  hit('learned', '4', 'The other tracker sends issues one page at a time. Use the marker, not a row count.', 'Use the marker, not a row count.', 'agent-a', 17),
 ]

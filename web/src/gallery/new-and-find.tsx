@@ -5,15 +5,17 @@ import { MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
 import { anywhere, hasWords, onIssue } from '../screens/command/commands.tsx'
+import { titleOf } from '../screens/find/hits.ts'
+import { Search } from '../screens/find/search.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
 import { NewIssue } from '../screens/new/new-issue.tsx'
 import { Shortcuts } from '../screens/shortcuts/shortcuts.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
-import { basics, made, rows, type KeptDraft } from './new-and-find-data.ts'
+import { basics, hits, made, rows, type KeptDraft } from './new-and-find-data.ts'
 import { Part, Row } from './part.tsx'
 
-type Open = 'shortcuts' | 'new' | 'command' | null
+type Open = 'shortcuts' | 'new' | 'command' | 'search' | null
 
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const wouldOpen = (id: string) => {
@@ -102,6 +104,7 @@ export function NewAndFind() {
   const [number, setNumber] = useState(37)
   const drafts = useDrafts()
   const { found, ask } = useFound()
+  const [asked, setAsked] = useState('')
   const off = isAway ? AWAY : undefined
   const close = () => {
     setOpen(null)
@@ -148,6 +151,13 @@ export function NewAndFind() {
         </Button>
         <Button
           onPress={() => {
+            setOpen('search')
+          }}
+        >
+          Go to the search page
+        </Button>
+        <Button
+          onPress={() => {
             setOpen('shortcuts')
           }}
         >
@@ -161,7 +171,8 @@ export function NewAndFind() {
         >
           {listens ? 'Shortcuts count here' : 'Let shortcuts count'}
         </Button>
-        <output aria-label="The last shortcut">{last}</output>
+        {/* No `<output>`: that is a status, and other tests look for the only one here. */}
+        <span id="last-shortcut">{last}</span>
       </Row>
       <Shortcuts isOpen={open === 'shortcuts'} onClose={close} />
       <NewIssue
@@ -220,8 +231,9 @@ export function NewAndFind() {
         onSearch={ask}
         crew={basics.crew}
         onOpenIssue={wouldOpen}
-        onSearchEverything={(words) => {
-          toast({ text: `It would search for ${words}` })
+        onSearchEverything={(typed) => {
+          setAsked(typed)
+          setOpen('search')
         }}
         onNewIssue={(title) => {
           drafts.begin(title)
@@ -231,6 +243,26 @@ export function NewAndFind() {
           setOpen('shortcuts')
         }}
       />
+      {open === 'search' && (
+        // Where the page stands in the window, beside the bar at its left.
+        <div style={{ position: 'fixed', inset: 0, zIndex: 50, padding: '8px 8px 8px 238px', background: 'var(--side)' }}>
+          <Search
+            words={asked}
+            onWords={setAsked}
+            hits={hits.filter((hit) => hasWords(`${titleOf(hit)} ${hit.snippet}`, asked))}
+            isSearching={false}
+            crew={basics.crew}
+            onOpen={(hit) => {
+              wouldOpen(titleOf(hit))
+            }}
+            onNewIssue={(title) => {
+              drafts.begin(title)
+              setOpen('new')
+            }}
+            onLeave={close}
+          />
+        </div>
+      )}
     </Part>
   )
 }

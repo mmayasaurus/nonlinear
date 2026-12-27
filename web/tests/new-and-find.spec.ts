@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
 
 const BIG = { width: 1440, height: 900 }
 const SMALL = { width: 960, height: 640 }
@@ -13,7 +13,7 @@ async function picture(page: Page, name: string) {
   if (folder) await page.screenshot({ path: `${folder}/${name}.png` })
 }
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
-const lastDone = (page: Page) => page.getByRole('status', { name: 'The last shortcut' })
+const lastDone = (page: Page) => page.locator('#last-shortcut')
 
 for (const [size, name] of [[BIG, 'Shortcuts'], [SMALL, 'ShortcutsSmall']] as const) {
   test(`${name}: every shortcut stands there with its keys, and all of it fits`, async ({ page }) => {
@@ -59,6 +59,9 @@ test('keys do what the list says, and nothing while somebody types or something 
   await expect(last).toHaveText('priority')
   await page.keyboard.press('Meta+k')
   await expect(last).toHaveText('command')
+  await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.veil')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Shortcuts count here' }).focus()
   await page.keyboard.press('?')
@@ -254,7 +257,8 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
   test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
-    await press(page, 'Find or do something')
+    // By keyboard. After a click the line under the mouse is the one that it is at.
+    await enter(page, 'Find or do something')
     await expect(menu(page).getByRole('searchbox')).toBeFocused()
     for (const words of ['Change the status', 'Show the history', 'Put it in the trash', 'New issue', 'Trash', 'Inbox']) {
       await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
@@ -349,4 +353,82 @@ test('while the server is away the menu says what can’t be done, and does the 
   await expect(menu(page).getByRole('menuitem')).toHaveCount(3)
   await line(page, 'Show the history').click()
   await expect(page.getByText('It would do this with TST-14: history')).toBeVisible()
+})
+
+const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
+const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' }).getByRole('option')
+
+for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'light', 'SearchSmall'], [BIG, 'dark', 'Search-dark']] as const) {
+  test(`${name}: everything that has the word, and where it was found`, async ({ page }) => {
+    await page.setViewportSize(size)
+    const said = await openGallery(page, { mode })
+    await press(page, 'Go to the search page')
+    await expect(search(page)).toBeFocused()
+    await page.keyboard.type('marker')
+    await expect(hits(page)).toHaveCount(8)
+    await expect(page.getByRole('status').getByText('8 found')).toHaveCount(1)
+    await expect(hits(page).first()).toContainText('TST-21, Bring issues over from another trackerDescription: …ask for the next page')
+    await expect(hits(page).first().locator('mark')).toHaveText('marker')
+    await page.setViewportSize({ width: size.width, height: 900 })
+    await expectNoBarriers(page, '.search')
+    await page.setViewportSize(size)
+    expect(said).toEqual([])
+    await picture(page, name)
+  })
+}
+
+test('Search by keyboard alone: the arrows go through what was found, and Esc goes back', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Go to the search page')
+  await page.keyboard.type('marker')
+  await expect(hits(page)).toHaveCount(8)
+  await page.keyboard.press('ArrowUp')
+  await expect(hits(page).last()).toHaveAttribute('data-focused', 'true')
+  await expect(hits(page).last()).toBeInViewport({ ratio: 0.95 })
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('This would open The other tracker sends issues')).toBeVisible()
+  // Only the comments.
+  await page.getByRole('radio', { name: 'Comments 3' }).click()
+  await expect(hits(page)).toHaveCount(3)
+  await expect(hits(page).nth(2)).toContainText('From outside')
+  await page.getByRole('radio', { name: 'Everything 8' }).click()
+  await search(page).focus()
+  await page.keyboard.press('Escape')
+  await expect(search(page)).toHaveCount(0)
+  // What was typed is still there.
+  await press(page, 'Go to the search page')
+  await expect(search(page)).toHaveValue('marker')
+})
+
+for (const [size, name] of [[BIG, 'SearchEmpty'], [SMALL, 'SearchEmptySmall']] as const) {
+  test(`${name}: nothing was found, and the words can become an issue`, async ({ page }) => {
+    await page.setViewportSize(size)
+    const said = await openGallery(page)
+    await press(page, 'Go to the search page')
+    await expect(page.getByText('Search looks in issues, comments, the names of files and the shared brain.')).toBeVisible()
+    await page.keyboard.type('markr')
+    await expect(page.getByRole('heading', { name: 'Nothing found for “markr”' })).toBeVisible()
+    await expectNoBarriers(page, '.search')
+    expect(said).toEqual([])
+    await picture(page, name)
+    await page.getByRole('button', { name: 'New issue called “markr”' }).click()
+    await expect(titleOf(page)).toHaveValue('markr')
+  })
+}
+
+test('the command menu goes on to Search with the same words', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('marker')
+  await line(page, /^Search everything for/).click()
+  await expect(search(page)).toHaveValue('marker')
+  await expect(hits(page)).toHaveCount(8)
+})
+
+test('while nothing of it is open, the rest of the gallery is as it was', async ({ page }) => {
+  await openGallery(page)
+  // Other tests look for the only status, and for the only search page or dialog.
+  await expect(page.getByRole('status')).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.search, .new-issue, .command, .shortcuts')).toHaveCount(0)
 })
