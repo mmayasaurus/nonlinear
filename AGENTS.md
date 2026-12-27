@@ -159,8 +159,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
-- `licenses` can't see a file that was copied into `web/` by hand. Look at the
-  license of such a file yourself.
+- `licenses` can't see what was copied into `web/` by hand. Look at its license
+  yourself. If you copied something into a file of ours, such as numbers from a list, put
+  the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
+  that in a comment beside what you copied. The app's page "Licenses" goes by that comment.
 - There are two TypeScripts. `@typescript/native` is version 7 and checks the
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
