@@ -329,7 +329,7 @@ else wrote meanwhile may be written over without a question.
   store.call({ comment: { id, body } }).then(() => putAway('comment', body), () => {})
   ```
   An issue that goes to another team gets another ID, and its drafts go with it. A screen that
-  still has the old ID reads and writes the same drafts: the store knows both.
+  still has the old ID gets the same drafts.
 - `useAllDrafts`: every draft there is, for a list of them, the one that was saved last first.
   `about` and `name` are what it was written under. `at` is `null` while the server doesn't have it.
   ```tsx
@@ -337,12 +337,11 @@ else wrote meanwhile may be written over without a question.
   ```
 - **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
   window, inside `Toasts`. It says a short value that was refused, in red, with the server's
-  sentence, until somebody closes that. It asks which of two values stays, with what is there
-  at that moment and who put it there. And as long as anything else isn't saved, a bar at the
-  bottom says so, with a list of all of it. That goes for a change that Nonlinear hasn't
-  answered after 5 seconds too. So an `edit` can end in `.catch(() => {})`, with a word in it
-  that says so. A dialog ends above the bar by itself. A list that goes down to the edge of the
-  window has to leave room for it.
+  sentence, until somebody closes that. It asks which of two values stays, and shows what is
+  there at that moment. As long as anything else isn't saved, or has no answer after 5 seconds,
+  a bar at the bottom says so, with a list of all of it. So an `edit` can end in
+  `.catch(() => {})`, with a word in it that says so. A dialog ends above the bar by itself. A
+  list that reaches the edge of the window has to leave room for it.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
   leaves those out as long as the screen is there. **So show every one of them, not only the
   first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()` and
@@ -350,14 +349,13 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
-  If somebody else changed the field meanwhile it is `changed`, and `both.mine` is what the
-  owner wanted. **`both.now` is what was there when the server said no, which can be long ago.
-  Show beside it what is there now,** from `useIssue` or `useRow`, **and hand what you showed
-  to the answer:** `answer('mine', shown)` or `answer('theirs', shown)`. The edit expects to
-  find that value, so no answer goes to a text that wasn't on the screen. A text that loses
-  becomes the draft of that field, below what is written there already. Of an issue it is under
-  its ID, and of anything else under `project-7`. For two texts there is `answer('both', shown)`:
-  what is there, and mine below it.
+  If somebody else changed the field first it is `changed`, and `both.mine` is the owner's
+  value. **`both.now` is from the moment of the refusal and can be old. Show what is there now,**
+  from `useIssue` or `useRow`, **and hand it to the answer:** `answer('mine', shown)`,
+  `answer('theirs', shown)`, or for two texts `answer('both', shown)`: what is there, and mine
+  below it. The edit expects to find what was shown. A text that loses becomes the draft of that
+  field, below what is written there already: of an issue under its ID, of anything else under
+  `project-7`.
 - `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
   goes on showing them.
 - Sentences that the window says by itself about all this are in `web/src/store/words.ts`. Put
@@ -392,18 +390,17 @@ test('an agent takes an issue', async ({ nonlinear, openWindow }, testInfo) => {
 ```
 
 **Whatever a window writes into its console fails the test,** and so does an error in it.
-The pages are built as they ship, so React's own warnings, such as a missing `key`, are never
-there: an empty console says less than it seems.
+The pages are built as they ship, so React's own warnings are never there: an empty console
+says less than it seems.
 
-- A test in which the server says no, or is gone (`nonlinear.kill()`, `stop()`, and
-  `startAgain()`, also with what `copyData()` gave: a backup), opens its window with
-  `mayComplain: true`. Then the browser's own lines for an answer that is a no, and for a
-  request that failed, pass. Nothing else does.
-- What a test causes by its own doing, such as cutting an answer off, it names:
+- If the server says no or is gone in a test (`nonlinear.kill()`, `stop()`, `startAgain()`,
+  also with what `copyData()` gave: a backup), open the window with `mayComplain: true`. Only
+  the browser's own lines for an answer that is a no, and for a request that failed, pass then.
+- What a test causes itself, such as an answer that it cuts off, it names:
   `causes: [/^info: Web Inspector blocked /]`.
-- **Take a picture with `picture(page, path)`, never with `page.screenshot()`.** It asks first
-  that the window has said nothing. And WebKit writes a line because of the picture itself,
-  which only `picture` leaves out.
+- **A picture is taken with `picture(page, path)`, never with `page.screenshot()`.** It asks
+  first that the window said nothing, and leaves out the line that WebKit writes for the
+  picture.
 
 Each screen is looked at in the three `looks`: a light and a dark one, and Lexend in the smallest
 window. `expectWellMade` finds what keeps somebody out, words that are cut off or stand outside
