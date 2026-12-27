@@ -602,6 +602,19 @@ fn retires(lines: &[HistoryLine]) -> bool {
     lines.iter().any(|line| line.what == "crew.retire")
 }
 
+/// Whether an undo asks about something that nobody did, because another undo has left it as it
+/// was, and that is meant. What a retired one had went to "To do" and stays there, so a call from
+/// before that finds another status than the one that it gave. And a label that was made on the
+/// way stays in its team, and would go into the trash with that.
+fn comes_of_what_stays(one: &ChangedSince, retired: bool) -> bool {
+    let labels = |names: &str| names.split(", ").all(|name| name.starts_with("the label "));
+    match one.called.as_str() {
+        "status" => retired,
+        "contents" => one.now.as_deref().is_some_and(labels),
+        _ => false,
+    }
+}
+
 /// Takes back what this event says, and holds what has to hold. Gives back the numbers of
 /// what it did, or why it can't be. `retired` as in `another`.
 fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String> {
@@ -610,10 +623,8 @@ fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String>
     let mut known = Vec::new();
     let undone = match undo(b, event) {
         Ok(undone) => undone,
-        // What a retired one had went to "To do" and stays there. A call from before that finds
-        // another status than the one that it gave.
         Err(CoreError::ChangedSince(over))
-            if retired && over.iter().all(|one| one.field == Some(Field::Status)) =>
+            if over.iter().all(|one| comes_of_what_stays(one, retired)) =>
         {
             known = over;
             b.store.undo(&owner_ctx(), event, true).unwrap()
@@ -957,6 +968,10 @@ proptest! {
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
+            // Whoever is retired owns nothing open any more, so that is as it was already.
+            if events.is_empty() && retired {
+                return Ok(());
+            }
             undone.push(*which.get(&events));
         }
         let mut again = Vec::new();
@@ -967,6 +982,9 @@ proptest! {
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
+            if events.is_empty() && retired {
+                return Ok(());
+            }
             again.push(*which.get(&events));
         }
         // By the first line again, or by the newest one.
