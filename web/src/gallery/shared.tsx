@@ -10,6 +10,7 @@ import { Field } from '../parts/field.tsx'
 import { flagWords } from '../parts/flag-words.ts'
 import { useGoesAway } from '../parts/hanging.ts'
 import { useNextLine } from '../parts/lines.ts'
+import { AllOff } from '../parts/off.tsx'
 import { TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuSection } from '../parts/menu.tsx'
 import { PageHead } from '../parts/page-head.tsx'
@@ -135,6 +136,7 @@ function Asking({ ask, was, writing, off, say, onGone, ofThePage }: BoxProps & {
     <Question
       ask={ask}
       was={was}
+      kept={new URLSearchParams(window.location.search).get('kept') === 'team' ? 'team' : 'project'}
       writing={writing}
       sending={sending}
       off={off}
@@ -175,7 +177,10 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
     A question and a check each stand in a component of their own, with their own made-up
     server and a `key`, as a screen does it. `?two=1` puts a second question beside the first.
     `?plain=1` is a page that does it wrong, with one server and no `key`: the parts still
-    begin anew by themselves.
+    begin anew by themselves. `gallery-all-off` turns everything off around both, as a window
+    does that has lost Nonlinear. `?kept=team` is a question about an issue without a project.
+    `?lines=never` is a list whose screen says that nobody here took a line away, and
+    `?lines=stay` one that stays when its last line has gone.
 
     The tests say what an agent does with events: `gallery-ask-over`, `gallery-ask-next`
     (another question takes its place), `gallery-ask-again` (the same one is open again),
@@ -214,6 +219,7 @@ export function Shared() {
   const [asking, setAsking] = useState(ask)
   const [checked, setChecked] = useState('TST-14')
   const isPlain = given.has('plain')
+  const [isAllOff, setAllOff] = useState(false)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
@@ -240,6 +246,9 @@ export function Shared() {
     }
     on('gallery-ask-over', () => {
       setAsked(false)
+    })
+    on('gallery-all-off', () => {
+      setAllOff(true)
     })
     on('gallery-ask-next', () => {
       setAsking(next)
@@ -311,6 +320,7 @@ export function Shared() {
         </PageHead>
       </Part>
 
+      <AllOff value={isAllOff ? 'Not while this window has lost Nonlinear' : undefined}>
       <Part name="An open question">
         {isElsewhere ? (
           <p>Something else is looked at meanwhile.</p>
@@ -341,6 +351,13 @@ export function Shared() {
             }}
           >
             Answer it again
+          </Button>
+          <Button
+            onPress={() => {
+              setAgain('Only for an hour')
+            }}
+          >
+            Answer it again, after own words
           </Button>
           <Button
             onPress={() => {
@@ -375,13 +392,14 @@ export function Shared() {
           </div>
         )}
       </Part>
+      </AllOff>
 
       <Part name="Words whose place has gone">
         {isElsewhere ? <p>Something else is looked at meanwhile.</p> : <YouWereWriting {...writing} gone={gone} />}
       </Part>
 
       <Part name="A line goes, and the focus goes on">
-        <FileLines left={left} onStop={(name) => {
+        <FileLines left={left} how={given.get('lines')} onStop={(name) => {
           stopping.send(`stop ${name}`, () => {
             setLeft((now) => now.filter((one) => one !== name))
           })
@@ -508,9 +526,9 @@ function Narrow({ children }: { children: ReactNode }) {
 }
 
 /** A plain list whose lines go: by a press in the line, or because an agent took one. */
-function FileLines({ left, onStop }: { left: readonly string[]; onStop: (name: string) => void }) {
-  const list = useNextLine()
-  if (left.length === 0) return <p>No file is on its way.</p>
+function FileLines({ left, how, onStop }: { left: readonly string[]; how: string | null; onStop: (name: string) => void }) {
+  const list = useNextLine(how === 'never' ? () => false : undefined)
+  if (left.length === 0 && how !== 'stay') return <p>No file is on its way.</p>
   return (
     <ul ref={list} className="gallery-press-lines" aria-label="Files on their way">
       {left.map((name) => (

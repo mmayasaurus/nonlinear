@@ -22,7 +22,9 @@ const steps = ['Your name', 'Your team', 'Backups', 'Ready'] as const
     `?slow=300` makes the made-up server take that long. The tests say what an agent does with
     the events `gallery-agent-answers`, `gallery-agent-words`, `gallery-agent-asks` (a question
     comes by itself, over the whole screen), `gallery-agent-counts` (one more waits) and
-    `gallery-agent-leads` (the link with the number leads somewhere else). */
+    `gallery-agent-leads` (the link with the number leads somewhere else) and
+    `gallery-agent-takes` (the first line goes from a list that draws its lines anew: from the
+    one with buttons if it says `buttons`). */
 export function Presses() {
   useLook({ ...usualLook, mode: 'light' })
   const slow = Number(new URLSearchParams(window.location.search).get('slow') ?? 0)
@@ -49,6 +51,8 @@ export function Presses() {
   const [note, setNote] = useState('')
   const [waiting, setWaiting] = useState(3)
   const [leadsTo, setLeadsTo] = useState('#waiting')
+  const [anew, setAnew] = useState(['one', 'two', 'three'])
+  const [anewWithButtons, setAnewWithButtons] = useState(['one', 'two', 'three'])
 
   useEffect(() => {
     const listening = new AbortController()
@@ -63,6 +67,11 @@ export function Presses() {
     }, listening)
     window.addEventListener('gallery-agent-counts', () => {
       setWaiting((now) => now + 1)
+    }, listening)
+    // One list at a time, or the other one would move under the pointer.
+    window.addEventListener('gallery-agent-takes', (event) => {
+      if ((event as CustomEvent<string>).detail === 'buttons') setAnewWithButtons((now) => now.slice(1))
+      else setAnew((now) => now.slice(1))
     }, listening)
     window.addEventListener('gallery-agent-leads', () => {
       setLeadsTo('#elsewhere')
@@ -94,6 +103,8 @@ export function Presses() {
               setPassedOn(false)
               setCount(0)
               setOpened(null)
+              setAnew(['one', 'two', 'three'])
+              setAnewWithButtons(['one', 'two', 'three'])
             }}
           >
             Begin anew
@@ -285,6 +296,49 @@ export function Presses() {
         >
           It closes by a press beside it.
         </Dialog>
+      </Part>
+
+      <Part name="The same element is another line now">
+        {/* As a list does that draws only what is in sight: the element stays, and is the next
+            line. Only `data-key` says so. */}
+        <Row name="The line takes the press">
+          <div role="listbox" aria-label="Lines that are drawn anew" className="gallery-press-lines">
+            {anew.map((name, i) => (
+              <div
+                // By its place on purpose: the element stays when the line before it goes.
+                key={i}
+                role="option"
+                aria-selected={false}
+                tabIndex={0}
+                data-key={name}
+                onClick={() => {
+                  say(`took ${name}`)
+                }}
+                onKeyDown={({ key }) => {
+                  if (key === 'Enter') say(`took ${name}`)
+                }}
+              >
+                A line
+              </div>
+            ))}
+          </div>
+        </Row>
+        <Row name="A button in the line does">
+          <ul className="gallery-press-lines" aria-label="Lines with a button that are drawn anew">
+            {anewWithButtons.map((name, i) => (
+              <li key={i} data-key={name}>
+                <span>A line</span>
+                <Button
+                  onPress={() => {
+                    say(`took ${name} by its button`)
+                  }}
+                >
+                  Take
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Row>
       </Part>
 
       <Part name="A number that changes by itself">

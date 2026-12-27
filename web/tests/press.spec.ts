@@ -323,6 +323,20 @@ test.describe('with a finger', () => {
   // So high that nothing has to scroll: the places stay the same.
   test.use({ hasTouch: true, viewport: { width: 1280, height: 2400 } })
 
+  test('a tap on the same buttons that mean something else now does nothing at first', async ({ page }) => {
+    await openStill(page, { only: 'press' })
+    const at = await middle(button(page, 'Go on'))
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(pressed(page)).toHaveText(['go on from 0'])
+    await page.clock.runFor(300)
+    await page.touchscreen.tap(at.x, at.y)
+    await page.clock.runFor(100)
+    await expect(pressed(page)).toHaveCount(1)
+    await page.clock.runFor(1500)
+    await page.touchscreen.tap(at.x, at.y)
+    await expect(pressed(page)).toHaveText(['go on from 0', 'go on from 1'])
+  })
+
   test('the second tap at the same place does nothing, one somewhere else does', async ({ page }) => {
     const said = await openStill(page, { only: 'press' })
     const at = await middle(button(page, 'Bring back agent-b'))
@@ -474,6 +488,64 @@ test('a press with ⌘ on the place where a line has just gone is held back like
   await page.clock.runFor(100)
   await expect(pressed(page)).toHaveText(['bring back agent-a'])
   expect(heldIn(said)).toEqual(['came up: Bring back agent-b', 'came up: Bring back agent-b', 'came up: Bring back agent-b'])
+})
+
+test.describe('the same element is another line now', () => {
+  const scenes = [
+    ['the line itself takes the press', 'lines', (page: Page) => page.getByRole('listbox', { name: 'Lines that are drawn anew' }).getByRole('option').first(), 'took two'],
+    ['a button in the line does', 'buttons', (page: Page) => page.getByRole('list', { name: 'Lines with a button that are drawn anew' }).getByRole('button').first(), 'took two by its button'],
+  ] as const
+
+  for (const [what, list, first, took] of scenes) {
+    const takes = (page: Page) => page.evaluate((from) => window.dispatchEvent(new CustomEvent('gallery-agent-takes', { detail: from })), list)
+
+    test(`${what}: it takes no press at first`, async ({ page }) => {
+      const said = await openStill(page, { only: 'press' })
+      await pointAt(page, first(page))
+      await takes(page)
+      await page.clock.runFor(300)
+      await press(page)
+      await page.clock.runFor(100)
+      await expect(pressed(page)).toHaveCount(0)
+      expect(heldIn(said)).toHaveLength(1)
+    })
+
+    test(`${what}: ten seconds later it takes the first press`, async ({ page }) => {
+      const said = await openStill(page, { only: 'press' })
+      await pointAt(page, first(page))
+      await takes(page)
+      await page.clock.runFor(10_000)
+      await press(page)
+      await expect(pressed(page)).toHaveText([took])
+      expect(heldIn(said)).toEqual([])
+    })
+  }
+})
+
+test('where a press was is where the pointer is, also if nothing else has said so', async ({ page }) => {
+  await openStill(page, { only: 'press' })
+  // Far from where the pointer of the test is, with events that are made up: a press without
+  // a move before it, as a trackpad can send it.
+  const taken = await page.evaluate(() => {
+    const put = (words: string) => {
+      const one = document.createElement('button')
+      one.textContent = words
+      one.style.cssText = 'position: fixed; left: 900px; top: 40px; width: 80px; height: 20px; z-index: 9999'
+      document.body.append(one)
+      return one
+    }
+    const down = (one: Element) =>
+      one.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 940, clientY: 50, button: 0, isPrimary: true, pointerType: 'mouse', detail: 1 }))
+    const first = put('It was there')
+    const both = [down(first)]
+    const second = put('It came up')
+    both.push(down(second))
+    first.remove()
+    second.remove()
+    return both
+  })
+  // The first press counts, and the one on what came up at the same place is held back.
+  expect(taken).toEqual([true, false])
 })
 
 test.describe('a number that changes by itself', () => {
