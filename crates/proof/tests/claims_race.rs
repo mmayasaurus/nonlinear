@@ -29,9 +29,10 @@ use common::timed::Timed;
 use common::{Agent, Look, NON, for_each, number};
 
 /// How many claim at once in the ordinary run and in the long one. The server lets 100 in at a
-/// time, and `non` waits 5 seconds at its door. So a Mac that needs more than about 7 seconds for
-/// all of them is too slow for this many.
-const ORDINARY: usize = 200;
+/// time, and `non` waits 5 seconds at its door. A Mac that needs more than about 7 seconds for 200
+/// turns some of them away, and says nothing about claims then. So the run with every check has
+/// fewer. A fault that only shows with more of them is for the long run to find.
+const ORDINARY: usize = 60;
 const LONG_RUN: usize = 200;
 
 /// What `non` says when it had asked, and never heard whether that was done.
@@ -248,7 +249,7 @@ impl Race {
              where 100 get in at a time. {unsure} had got in, and their connection ended before \
              there was an answer: while others wait, whoever has shown no key yet has to make way \
              after 0.1 seconds of silence, or after one second in all. The last of all ended \
-             after {:.1} s, and a quiet Mac needs about 2. So if it was much more, this Mac is too \
+             after {:.1} s, and a quiet Mac needs about 2 for 200. So if it was much more, this Mac is too \
              slow just now: run it again when it has less to do. One of them said: {}",
             never_there.len(),
             ran.last.as_secs_f64(),
