@@ -141,6 +141,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
   const { items, in_backups_until: until, other_copies: copies } = trash
   // Something can be put back meanwhile, in another window. Then it isn't among them any more.
   const chosen = items.filter((item) => ticked.has(keyOf(item)))
+  const hasFiles = items.some(({ kind, holds }) => kind === 'file' || holds.files > 0)
   const isAll = chosen.length === items.length
   const isSure = typed.trim().toLowerCase() === WORD
   const close = () => {
@@ -242,7 +243,9 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
             Backups made up to now still have them, the last one until <When at={until} form="plain" />.
           </>
         )}
-        {copies > 0 && ` So ${copies === 1 ? 'does' : 'do'} ${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade.`}
+        {copies > 0 &&
+          ` ${counted(copies, 'other copy', 'other copies')} of the database, from before a start or an upgrade, still ${copies === 1 ? 'has' : 'have'} them too.`}
+        {until !== null && hasFiles && ' What was in files stays in the backup folder for as long as that is there.'}
       </p>
     </Dialog>
   )

@@ -1,0 +1,259 @@
+import { useState } from 'react'
+import { CheckboxButton, CheckboxField } from 'react-aria-components/Checkbox'
+import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Choices, Swatches } from '../../parts/choices.tsx'
+import { Field } from '../../parts/field.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { TickBox } from '../../parts/tick.tsx'
+import type { AiProgram } from '../../wire/AiProgram.ts'
+import { isPrefix, prefixFrom } from './prefix.ts'
+import { Step, type StepProps } from './step.tsx'
+
+// The first start, one component for each step. What is written stays in the step until its
+// button is pressed. Every step but the first can be left for later.
+
+export interface StartYouProps extends StepProps {
+  onGo: (name: string) => void
+}
+
+export function StartYou({ onGo, ...rest }: StartYouProps) {
+  const [name, setName] = useState('')
+  return (
+    <Step
+      {...rest}
+      at={0}
+      title="Welcome to Nonlinear"
+      text="It keeps track of what you and your agents are working on, so that no two of them do the same work. It costs nothing, and everything stays on this Mac unless you say otherwise."
+      go="Continue"
+      isWaiting={name.trim() === ''}
+      onGo={() => {
+        onGo(name.trim())
+      }}
+    >
+      <Field label="What should your agents call you?" width={300} value={name} onChange={setName} autoFocus />
+    </Step>
+  )
+}
+
+export interface StartTeamProps extends StepProps {
+  onGo: (team: { name: string; prefix: string }) => void
+  onLater: () => void
+}
+
+export function StartTeam({ onGo, ...rest }: StartTeamProps) {
+  const [name, setName] = useState('')
+  // Until the owner writes one, it goes by the name.
+  const [own, setOwn] = useState<string | null>(null)
+  const prefix = own ?? prefixFrom(name)
+  const isOdd = prefix !== '' && !isPrefix(prefix)
+  const rule = 'It takes 1 to 7 letters or digits, and starts with a letter.'
+  return (
+    <Step
+      {...rest}
+      at={1}
+      title="Your first team"
+      text="A team holds projects and issues that belong together. One is enough to start with."
+      go="Continue"
+      isWaiting={name.trim() === '' || !isPrefix(prefix)}
+      onGo={() => {
+        onGo({ name: name.trim(), prefix: prefix.toUpperCase() })
+      }}
+    >
+      <div className="start-fields">
+        <Field label="What is it called?" width={300} value={name} onChange={setName} autoFocus />
+        <Field
+          label="What do its issues begin with?"
+          width={300}
+          value={prefix}
+          onChange={(typed) => {
+            setOwn(typed.trim().toUpperCase())
+          }}
+          autoComplete="off"
+          spellCheck="false"
+          hint={isPrefix(prefix) ? `The first one will be called ${prefix}-1. ${rule}` : rule}
+          error={isOdd ? `That can’t be used. ${rule}` : undefined}
+        />
+      </div>
+    </Step>
+  )
+}
+
+/** A folder that the owner has chosen in the Mac's window. */
+export interface ChosenFolder {
+  path: string
+  /** It is on the disk where Nonlinear's own backups are. */
+  isSameDisk: boolean
+}
+
+export interface StartBackupProps extends StepProps {
+  /** Whether iCloud Drive is on. If nobody can tell, "Another folder" is picked beforehand. */
+  cloud: 'on' | 'off' | 'unknown'
+  folder: ChosenFolder | null
+  /** Opens the Mac's window to choose a folder. It comes back as `folder`. */
+  onChooseFolder: () => void
+  onGo: (where: { cloud: true } | { folder: string }) => void
+  onLater: () => void
+}
+
+export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: StartBackupProps) {
+  const [place, setPlace] = useState<'cloud' | 'folder'>(cloud === 'on' ? 'cloud' : 'folder')
+  const isCloud = place === 'cloud'
+  return (
+    <Step
+      {...rest}
+      at={2}
+      title="A second backup folder"
+      text="Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost."
+      go={isCloud ? 'Use iCloud Drive' : folder ? 'Use this folder' : 'Choose a folder…'}
+      onGo={() => {
+        if (isCloud) onGo({ cloud: true })
+        else if (folder) onGo({ folder: folder.path })
+        else onChooseFolder()
+      }}
+    >
+      <Choices
+        label="A second backup folder"
+        hideLabel
+        value={place}
+        onChange={setPlace}
+        choices={[
+          {
+            id: 'cloud',
+            name: 'iCloud Drive',
+            note: cloud === 'off' ? 'It is turned off on this Mac' : 'Copied to the internet by itself',
+            icon: 'cloud',
+            isDisabled: cloud === 'off',
+          },
+          {
+            id: 'folder',
+            name: 'Another folder',
+            note: folder ? <Words>{folder.path}</Words> : 'Best on another disk. You choose it.',
+            icon: 'folder',
+          },
+        ]}
+      />
+      {!isCloud && folder?.isSameDisk && (
+        <p className="start-note start-note-soon" role="status">
+          This folder is on the same disk as the first one. If that disk breaks, both are gone.
+        </p>
+      )}
+      <p className="start-note">
+        Nonlinear makes a folder of its own there and touches nothing else. The copies aren’t locked: whoever can open
+        that folder can read them.
+      </p>
+      {!isCloud && folder && (
+        <Button look="text" onPress={onChooseFolder}>
+          Choose another folder…
+        </Button>
+      )}
+    </Step>
+  )
+}
+
+/** An AI program, as it was found on this Mac. */
+export interface FoundProgram {
+  id: AiProgram
+  name: string
+  state: 'plan' | 'signed_out' | 'paid_key' | 'missing'
+}
+
+const states: Record<FoundProgram['state'], string> = {
+  plan: 'Found on this Mac, signed in with a plan.',
+  signed_out: 'Found on this Mac, but not signed in. You can do that later, under Crew and accounts.',
+  paid_key: 'Found on this Mac, on a paid key. Each request costs money. You can change that under Crew and accounts.',
+  missing: 'Not found on this Mac. You can add the agent now, and put the program on later.',
+}
+
+export interface NewAgent {
+  name: string
+  face: FaceName
+  program: AiProgram
+  /** Puts the link to the command `non` where agents find it. */
+  linkNon: boolean
+}
+
+export interface StartAgentProps extends StepProps {
+  /** At least one, the best first: found, and signed in with a plan. */
+  programs: readonly FoundProgram[]
+  /** Where the link to the command `non` would go. `null` if it is there already. */
+  nonAt: string | null
+  onGo: (agent: NewAgent) => void
+  onLater: () => void
+}
+
+/** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
+export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) {
+  const [face, setFace] = useState<FaceName>('sheep-white')
+  const [name, setName] = useState('')
+  const [program, setProgram] = useState<AiProgram | null>(programs[0]?.id ?? null)
+  const [linksNon, setLinksNon] = useState(true)
+  const called = name.trim()
+  const found = programs.find(({ id }) => id === program)
+  return (
+    <Step
+      {...rest}
+      at={3}
+      title="Your first agent"
+      text="An agent is an AI that works for you, such as Claude or Codex. Give it a name, and you always see who did what."
+      go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
+      isWaiting={called === '' || program === null}
+      onGo={() => {
+        if (program !== null) onGo({ name: called, face, program, linkNon: nonAt !== null && linksNon })
+      }}
+    >
+      <div className="start-fields">
+        <Swatches
+          label="Pick a face"
+          value={face}
+          onChange={setFace}
+          choices={faceNames.slice(0, 8).map((id) => ({
+            id,
+            name: faceName(id),
+            show: <Portrait name={faceName(id)} face={id} size={44} silent />,
+          }))}
+        />
+        <Field
+          label="And a name"
+          width={300}
+          value={name}
+          onChange={setName}
+          autoComplete="off"
+          spellCheck="false"
+          autoFocus
+        />
+        <div className="start-program">
+          <Picker
+            label="Which AI is it?"
+            showLabel
+            look="field"
+            none="Choose one"
+            value={program}
+            onChange={setProgram}
+            choices={programs.map(({ id, name: its }) => ({ id, name: its }))}
+            hint={found && states[found.state]}
+          />
+        </div>
+      </div>
+      {nonAt !== null && (
+        <CheckboxField isSelected={linksNon} onChange={setLinksNon} className="start-offer-field">
+          <CheckboxButton className="start-offer">
+            {({ isSelected }) => (
+              <>
+                <TickBox on={isSelected} />
+                <span>
+                  <strong>Let your agents find Nonlinear</strong>
+                  <span>
+                    They talk to it with the command <b>non</b>. This puts a link to it at <code>{nonAt}</code>, and
+                    changes nothing else.
+                  </span>
+                </span>
+              </>
+            )}
+          </CheckboxButton>
+        </CheckboxField>
+      )}
+    </Step>
+  )
+}

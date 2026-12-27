@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
@@ -248,9 +248,13 @@ function LongText({ before, after }: { before: string | null; after: string }) {
     <p className="past-text">
       {pieces.map(({ text, differs }, i) =>
         differs ? (
-          <ins key={i}>
-            <Words>{text}</Words>
-          </ins>
+          <Fragment key={i}>
+            {/* The space before it isn't new to anybody. */}
+            {text.slice(0, text.length - text.trimStart().length)}
+            <ins>
+              <Words>{text.trimStart()}</Words>
+            </ins>
+          </Fragment>
         ) : (
           <Words key={i}>{text}</Words>
         ),

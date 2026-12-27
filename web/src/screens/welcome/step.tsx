@@ -1,0 +1,86 @@
+import type { ReactNode } from 'react'
+import { Logo, StatusMark } from '../../icons/marks.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import './welcome.css'
+
+const steps = ['You', 'Your first team', 'A second backup folder', 'Your first agent'] as const
+
+/** What every step of the first start has. */
+export interface StepProps {
+  /** It is being saved now. */
+  isGoing: boolean
+  /** Why it couldn't be saved and what to do, in the server's words. */
+  error: string | null
+}
+
+interface AroundProps extends StepProps {
+  /** Which one of the four, from 0. */
+  at: 0 | 1 | 2 | 3
+  title: string
+  text: string
+  children: ReactNode
+  /** What the main button says. */
+  go: string
+  /** Something here is still missing. */
+  isWaiting?: boolean
+  onGo: () => void
+  /** Leaves this step for later. Without it there is no such button. */
+  onLater?: () => void
+}
+
+/** One step of the first start, alone in the window. The four of them stand at the left, with
+    the marks that issues have too. */
+export function Step({ at, title: head, text, children, go, isWaiting = false, isGoing, error, onGo, onLater }: AroundProps) {
+  return (
+    <div className="start">
+      <nav aria-label="Setting up">
+        <div className="start-name">
+          <Logo />
+          <strong>Nonlinear</strong>
+        </div>
+        <ol>
+          {steps.map((name, i) => (
+            <li key={name} aria-current={i === at ? 'step' : undefined}>
+              <StatusMark kind={i < at ? 'done' : i === at ? 'progress' : 'todo'} silent={i >= at} />
+              {name}
+            </li>
+          ))}
+        </ol>
+        <p>You can change all of this later.</p>
+      </nav>
+      <main tabIndex={-1}>
+        <Scroller label={head} className="start-scroll">
+          <form
+            className="start-step"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!isWaiting && !isGoing) onGo()
+            }}
+          >
+            <h1>{head}</h1>
+            <p className="start-text">{text}</p>
+            {children}
+            {error !== null && (
+              <p className="start-error" role="alert">
+                <StatusMark kind="stuck" silent />
+                <Words>{error}</Words>
+              </p>
+            )}
+            <div className="start-go">
+              <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing}>
+                {go}
+              </Button>
+              {onLater && (
+                <Button look="quiet" onPress={onLater} isDisabled={isGoing}>
+                  Do this later
+                </Button>
+              )}
+            </div>
+          </form>
+        </Scroller>
+      </main>
+    </div>
+  )
+}

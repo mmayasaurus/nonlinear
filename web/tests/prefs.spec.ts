@@ -18,6 +18,7 @@ const pages = [
   'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'LookInside', 'BarTest', 'BarPractice',
   'History', 'HistoryAll', 'Trash', 'TrashNothing',
+  'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
 const dialogs = [
   'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed',
@@ -35,7 +36,7 @@ for (const mode of ['light', 'dark'] as const) {
           await expectNoBarriers(page, dialogs.includes(show) ? '.dialog-frame' : undefined)
           // Nothing stands out at the right, where nobody would find it.
           const wide = await page.evaluate(() =>
-            [...document.querySelectorAll('main, .prefs-scroll, .past-scroll, .thrown-scroll, .empty-scroll, .dialog-body')].filter(
+            [...document.querySelectorAll('main, .prefs-scroll, .past-scroll, .thrown-scroll, .empty-scroll, .start-scroll, .dialog-body')].filter(
               (one) => one.scrollWidth > one.clientWidth,
             ).length,
           )
@@ -192,4 +193,55 @@ test('nothing in the trash is ticked at first, and only what is ticked goes, aft
   await page.getByRole('button', { name: 'Empty the trash' }).click()
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(word).toHaveValue('')
+})
+
+test('the first start goes on by Enter, and only the first step can’t be left for later', async ({ page }) => {
+  await open(page, 'StartYou')
+  await expect(page.getByRole('textbox', { name: 'What should your agents call you?' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Do this later' })).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/^It would go on with/)).toHaveCount(0)
+  await page.keyboard.type(' Sam ')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('It would go on with "Sam"')).toBeVisible()
+  for (const show of ['StartTeam', 'StartBackup', 'StartAgent']) {
+    await open(page, show)
+    await page.getByRole('button', { name: 'Do this later' }).click()
+    await expect(page.getByText('It would go on without this.')).toBeVisible()
+  }
+})
+
+test('what the issues of a team begin with goes by its name, until somebody writes something else', async ({ page }) => {
+  await open(page, 'StartTeam')
+  const begins = page.getByRole('textbox', { name: 'What do its issues begin with?' })
+  await page.keyboard.type('Recipe book')
+  await expect(begins).toHaveValue('REC')
+  await expect(page.getByText('The first one will be called REC-1.')).toBeVisible()
+  await begins.fill('1st')
+  await expect(page.getByText('That can’t be used.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  await begins.fill('tst')
+  await page.getByRole('textbox', { name: 'What is it called?' }).fill('Another name')
+  await expect(begins).toHaveValue('TST')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('{"name":"Another name","prefix":"TST"}')).toBeVisible()
+})
+
+test('a second folder is chosen before it is used, and one on the same disk is warned about', async ({ page }) => {
+  await open(page, 'StartBackupFolder')
+  await expect(page.getByRole('radio', { name: /^Another folder/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
+  await expect(page.getByText('This folder is on the same disk as the first one. If that disk breaks, both are gone.')).toBeVisible()
+  await page.getByRole('button', { name: 'Use this folder' }).click()
+  await expect(page.getByText('{"folder":"/Volumes/Copies/Nonlinear"}')).toBeVisible()
+})
+
+test('the first agent has a name before it is added, and the link for non can be left out', async ({ page }) => {
+  await open(page, 'StartNon')
+  await expect(page.getByRole('button', { name: 'Add this agent' })).toBeDisabled()
+  await page.keyboard.type('agent-a')
+  await page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ }).press('Space')
+  await page.getByRole('button', { name: 'Add agent-a' }).click()
+  await expect(page.getByText('"program":"claude","linkNon":false')).toBeVisible()
 })

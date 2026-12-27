@@ -14,6 +14,14 @@ import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
 import type { Holds, Trash as InTrash, TrashItem } from '../screens/trash/thrown.ts'
 import { Trash, TrashEmpty } from '../screens/trash/trash.tsx'
+import {
+  StartAgent,
+  StartBackup,
+  StartTeam,
+  StartYou,
+  type ChosenFolder,
+  type FoundProgram,
+} from '../screens/welcome/welcome.tsx'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
@@ -100,6 +108,17 @@ const inTrash: InTrash = {
   unfinished: false,
 }
 
+const programs: FoundProgram[] = [
+  { id: 'claude', name: 'Claude', state: 'plan' },
+  { id: 'codex', name: 'Codex', state: 'signed_out' },
+  { id: 'antigravity', name: 'Gemini', state: 'missing' },
+]
+const quiet = { isGoing: false, error: null }
+const goesOn = (what: unknown) => {
+  say(`It would go on with ${JSON.stringify(what)}`)()
+}
+const later = say('It would go on without this.')
+
 const screens: Record<string, () => ReactElement> = {
   Preferences: () => <General mac="allowed" />,
   PreferencesOff: () => <General mac="off" />,
@@ -178,6 +197,20 @@ const screens: Record<string, () => ReactElement> = {
   Trash: () => <Bin />,
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
+  StartYou: () => <StartYou {...quiet} onGo={goesOn} />,
+  StartTeam: () => <StartTeam {...quiet} onGo={goesOn} onLater={later} />,
+  StartTeamRefused: () => (
+    <StartTeam
+      isGoing={false}
+      error="There is a team called that already. Take another name."
+      onGo={goesOn}
+      onLater={later}
+    />
+  ),
+  StartBackup: () => <Second cloud="on" />,
+  StartBackupFolder: () => <Second cloud="unknown" />,
+  StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={later} />,
+  StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={later} />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
@@ -257,6 +290,22 @@ function Kept(props: Partial<BackupsProps>) {
         {...props}
       />
     </Around>
+  )
+}
+
+function Second({ cloud }: { cloud: 'on' | 'unknown' }) {
+  const [folder, setFolder] = useState<ChosenFolder | null>(null)
+  return (
+    <StartBackup
+      {...quiet}
+      cloud={cloud}
+      folder={folder}
+      onChooseFolder={() => {
+        setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
+      }}
+      onGo={goesOn}
+      onLater={later}
+    />
   )
 }
 
