@@ -57,7 +57,8 @@ const COPY: usize = "/2026-12-25T07-00-00Z-999.partial/nonlinear.db".len();
 /// How many bytes the path of a folder can have, so that everything in it can be
 /// opened: a data folder, one that backups are copied into, and one backup.
 pub(crate) const DATA_FOLDER: usize = DATABASE_PATH - "/backups".len() - COPY;
-pub(crate) const SECOND_FOLDER: usize = DATABASE_PATH - "/nonlinear-backup-0123abcd".len() - COPY;
+pub(crate) const SECOND_FOLDER: usize =
+    DATABASE_PATH - "/nonlinear-backup-2026-12-25-0123abcd".len() - COPY;
 pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 
 /// How many bytes the name of something that the owner chose can have, and what is kept

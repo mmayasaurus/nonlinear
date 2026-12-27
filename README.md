@@ -46,12 +46,16 @@ no button for this yet, so it is done in the Finder.
 2. In `~/Library/Application Support`, give the folder `Nonlinear` another name and keep it,
    if there is one. Then make a new, empty folder `Nonlinear`. (A test copy has its data where
    `NONLINEAR_HOME` says.)
-3. Find the backups. They are in the second backup folder, in the folder whose name begins
-   with `nonlinear-backup-`, or in the folder `backups` of the old data folder. Copy
-   `nonlinear.db` out of the newest one into the new folder. The newest is the last one when
-   they are sorted by name. Leave out any whose name ends in `.partial`: it was cut off.
-4. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
-5. Start Nonlinear, and look whether everything is there. If it says that there is no second
+3. Find the backups. They are in the folder `backups` of the old data folder, and in the
+   second backup folder, in the folder whose name begins with `nonlinear-backup-`. If there is
+   more than one of those, each has the day in its name on which it was made, and one without
+   a day is older. Take the newest one that has a backup in it. These steps are in there too,
+   in `READ ME.txt`.
+4. Copy `nonlinear.db` out of the newest one into the new folder. When they are sorted by name,
+   the newest is the last one whose name begins with a year. Leave out any whose name ends in
+   `.partial`: it was cut off.
+5. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
+6. Start Nonlinear, and look whether everything is there. If it says that there is no second
    backup folder, choose it again.
 
 Leave the backups where they are.

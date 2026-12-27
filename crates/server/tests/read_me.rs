@@ -868,29 +868,51 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     server.say(&id, "after the backup", 10);
     server.stops();
 
-    says("in the folder whose name begins with nonlinear-backup-. Each one is a folder that is");
+    says("in the folder whose name begins with nonlinear-backup-.");
     let backups = fs::read_dir(&second)
         .unwrap()
         .map(|one| one.unwrap().path());
-    let mut backups = backups.filter(|path| {
+    let backups = backups.filter(|path| {
         let name = path.file_name().unwrap().to_str().unwrap();
         name.starts_with("nonlinear-backup-")
     });
-    let (backups, None) = (backups.next().unwrap(), backups.next()) else {
-        panic!("there is more than one");
+    let mut backups: Vec<_> = backups.collect();
+    assert_eq!(backups.len(), 1);
+    // One from another year, and one that was chosen last and has no backup yet.
+    for day in ["2020-01-01", "9999-01-01"] {
+        backups.push(second.join(format!("nonlinear-backup-{day}-0123abcd")));
+        fs::create_dir(backups.last().unwrap()).unwrap();
+    }
+    fs::create_dir(backups[1].join("2020-01-01T00-00-00Z")).unwrap();
+    says(
+        "If there is more than one of those, each has the day in its name on which it was made, and \
+         one without a day is older. Take the newest one that has a backup in it. Each backup is a folder that is named after its time.",
+    );
+    let year = |name: &str| {
+        name.split_once('-')
+            .is_some_and(|(year, _)| year.parse::<u32>().is_ok())
     };
+    let names = |folder: &Path| -> Vec<String> {
+        let all = fs::read_dir(folder).unwrap().map(|one| one.unwrap());
+        let names = all.map(|one| one.file_name().into_string().unwrap());
+        names.collect()
+    };
+    backups.retain(|folder| names(folder).iter().any(|name| year(name)));
+    let backups = backups.into_iter().max().unwrap();
+    // Whoever has only this folder finds the steps in it.
+    let steps = fs::read_to_string(backups.join("READ ME.txt")).unwrap();
+    let (_, section) = TEXT.split_once("IN A NEW FOLDER\n\n").unwrap();
+    assert!(steps.ends_with(section), "{steps}");
     // One that was cut off, and is later than every whole one.
     let cut_off = backups.join("9999-01-01T00-00-00Z.partial");
     fs::create_dir(&cut_off).unwrap();
     fs::write(cut_off.join(DATABASE), "half of it").unwrap();
     let before = content(&backups);
-    says("The newest is the last one when they are sorted by name.");
-    let folders = fs::read_dir(&backups).unwrap().map(|one| one.unwrap());
-    let names = folders.map(|one| one.file_name().into_string().unwrap());
+    says("When they are sorted by name, the newest is the last one whose name begins with a year.");
     says("Leave out any whose name ends in .partial: it was cut off.");
-    let whole = |name: &String| name != "files" && !name.ends_with(".partial");
-    let newest = names.filter(|name| whole(name) && !name.starts_with('.'));
-    let newest = backups.join(newest.max().unwrap());
+    let mut newest = names(&backups);
+    newest.retain(|name| year(name) && !name.ends_with(".partial"));
+    let newest = backups.join(newest.into_iter().max().unwrap());
 
     let new = Place::new();
     says("Then make a new, empty folder that is called Nonlinear.");
@@ -930,7 +952,9 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
     for both in [
         "~/library/application support",
         "in the folder whose name begins with nonlinear-backup-",
-        "the newest is the last one when they are sorted by name.",
+        "if there is more than one of those, each has the day in its name on which it was made, and \
+         one without a day is older. take the newest one that has a backup in it.",
+        "when they are sorted by name, the newest is the last one whose name begins with a year.",
         "leave out any whose name ends in .partial: it was cut off.",
         "make a new, empty folder",
         "copy the whole folder files too, which is beside the backups.",
@@ -1063,7 +1087,7 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
             let backups = fs::read_dir(&own)
                 .unwrap()
                 .map(|entry| entry.unwrap().path());
-            let newest = backups.filter(|path| !path.ends_with("files")).max();
+            let newest = backups.filter(|path| path.join(DATABASE).exists()).max();
             fs::copy(newest.unwrap().join(DATABASE), place.data.join(DATABASE)).unwrap();
             copy_folder(&own.join("files"), &place.data.join("files"));
         }

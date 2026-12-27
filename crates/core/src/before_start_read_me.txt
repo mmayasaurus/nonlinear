@@ -127,11 +127,17 @@ This is for another Mac, or for when the data folder is gone. It takes nothing
 but a backup, so what was done after that isn't in it.
 
 The backups are in the folder "backups" of the data folder, and in the second
-backup folder, in the folder whose name begins with nonlinear-backup-. Each one
-is a folder that is named after its time. The newest is the last one when they
-are sorted by name. Leave out any whose name ends in .partial: it was cut off.
+backup folder, in the folder whose name begins with nonlinear-backup-. If there
+is more than one of those, each has the day in its name on which it was made,
+and one without a day is older. Take the newest one that has a backup in it.
 
-1. Stop Nonlinear, as in step 1 above.
+Each backup is a folder that is named after its time. When they are sorted by
+name, the newest is the last one whose name begins with a year. Leave out any
+whose name ends in .partial: it was cut off.
+
+1. Quit Nonlinear, if it runs. Click its icon in the menu bar, which looks like
+   an N, choose "Quit Nonlinear", and wait until the icon is gone. If it runs in
+   a Terminal window, press Control-C there, and wait until it has ended.
 2. The data folder of the app is called Nonlinear. To see where it belongs,
    press Shift-Command-G in the Finder and enter:
    ~/Library/Application Support
@@ -144,5 +150,6 @@ are sorted by name. Leave out any whose name ends in .partial: it was cut off.
 5. Start Nonlinear. Look whether your issues are there, and open an attached
    file. If one is missing, stop Nonlinear and do step 4 again.
 6. If Nonlinear says that there is no second backup folder, choose it again.
+   That makes a new folder beside the old one.
 
 Leave the backups where they are. Each agent gets a new key by itself.

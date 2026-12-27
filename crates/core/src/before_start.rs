@@ -39,8 +39,8 @@ pub(crate) const COPIES: &str = "before-start";
 /// The text beside the copies, which says for people how to use them, and its name. It names
 /// steps and files, so whoever changes what a copy has or what a start does changes it too. A
 /// test follows it.
-const TEXT: &str = include_str!("before_start_read_me.txt");
-const TEXT_NAME: &str = "READ ME.txt";
+pub(crate) const TEXT: &str = include_str!("before_start_read_me.txt");
+pub(crate) const TEXT_NAME: &str = "READ ME.txt";
 /// How many copies stay.
 const STAY: usize = 20;
 /// How often both files are copied at most until nobody has changed them meanwhile, and how
@@ -311,7 +311,7 @@ fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
 
 /// Takes away what a start has left that was itself cut off, which can be a copy or a file.
 /// If anything else is in such a folder, it stays.
-fn take_away_unfinished(copies: &Path) {
+pub(crate) fn take_away_unfinished(copies: &Path) {
     let begun = |name: &str| {
         let random = name.strip_prefix(BEGUN);
         random.is_some_and(|random| {
