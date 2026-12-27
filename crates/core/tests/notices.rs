@@ -378,6 +378,29 @@ fn an_agent_hears_once_that_the_owner_gave_it_an_issue() {
     assert_eq!(due(&b, &z), None);
 }
 
+/// The owner gives an agent an issue and takes it away again before the agent's next
+/// command. The agent never knew that it had it, so there is nothing to tell: not that it
+/// was given the issue, and not that it lost it.
+#[test]
+fn an_issue_that_was_given_and_taken_away_unheard_is_no_news() {
+    let (b, a, z) = two();
+    let give = |to| b.store.end_claim(&owner_ctx(), "TST-1", to).unwrap();
+    give(Some(a.id));
+    give(None);
+    assert_eq!(due(&b, &a), None);
+    // The same if it went to somebody else.
+    give(Some(a.id));
+    give(Some(z.id));
+    assert_eq!(due(&b, &a), None);
+    assert!(hears(&b, &z).unwrap().starts_with("The owner gave you"));
+    // Once it has heard that it has the issue, losing it is news.
+    give(Some(a.id));
+    assert!(hears(&b, &a).unwrap().starts_with("The owner gave you"));
+    give(None);
+    let lost = hears(&b, &a).unwrap();
+    assert!(lost.starts_with("Your claim on TST-1 ended"), "{lost}");
+}
+
 /// A title is never part of a sentence, and one from outside is marked.
 #[test]
 fn the_title_of_an_issue_that_was_given_stands_on_lines_of_its_own() {
