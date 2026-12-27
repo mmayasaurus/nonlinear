@@ -31,4 +31,9 @@ reported_by: string | null,
 /**
  * When the owner last rejected a reported answer to it.
  */
-reopened_at: number | null, };
+reopened_at: number | null, 
+/**
+ * Nonlinear closed it itself, because what it was about is over. Then `answer` is
+ * what Nonlinear says to that, and nothing that the owner said.
+ */
+closed_itself: boolean, };
