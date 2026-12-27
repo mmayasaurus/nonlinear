@@ -3546,6 +3546,53 @@ fn a_window_whose_page_says_nothing_closes_at_the_second_try() {
     });
 }
 
+/// A page that was busy once has something unsaved much later. Its window is asked again then,
+/// and doesn't go on the word of an old silence.
+#[test]
+fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    let asked = || hows(&app, "more-0").len();
+    let stops_asking = || {
+        until("the app to stop asking", || {
+            let before = asked();
+            thread::sleep(A_MOMENT);
+            (before > 0 && asked() == before).then_some(())
+        });
+    };
+    // The page is busy for a moment: nothing that the app can read.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    stops_asking();
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    // The owner goes on working in it, and by now something in it isn't saved.
+    answers(&app, "more-0", "needs_you");
+    let before = asked();
+    app.red("more-0");
+    until("the page to be asked, or its window to be gone", || {
+        (app.windows().get("more-0").is_none() || asked() > before).then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(
+        app.windows().get("more-0").is_some(),
+        "the window was closed without its page being asked again"
+    );
+    assert!(asked() > before, "the page wasn't asked again");
+    // Silent once more: that is once in a row, so the window stays. At the next try it goes.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    stops_asking();
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+}
+
 /// The Mac must be able to shut down, and the owner to get out.
 #[test]
 fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {

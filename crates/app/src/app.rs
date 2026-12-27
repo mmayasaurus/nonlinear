@@ -92,8 +92,9 @@ pub struct Nonlinear {
     about_to_hide: Mutex<BTreeSet<String>>,
     /// The labels of windows whose pages are asked whether they may go.
     asked: Mutex<BTreeSet<String>>,
-    /// Those whose pages said nothing at all when they were asked. Such a window closes when
-    /// somebody tries again: a page that doesn't answer can't show what it has either.
+    /// Those whose pages said nothing at all when they were asked last. Such a window closes
+    /// when somebody tries again and it says nothing once more: a page that doesn't answer
+    /// can't show what it has either.
     silent: Mutex<BTreeSet<String>>,
     /// When the windows last held up a Quit.
     held_up: Mutex<HeldUp>,
@@ -787,7 +788,7 @@ impl Nonlinear {
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
-        if !is_page(label) || lock(&self.silent).remove(label) {
+        if !is_page(label) {
             self.let_go(window, hides);
         } else if lock(&self.asked).insert(label.to_owned()) {
             let (me, label) = (Arc::clone(self), label.to_owned());
@@ -839,7 +840,12 @@ impl Nonlinear {
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
+        // A page that said nothing the last time is asked again all the same: it may have been
+        // busy then, and have something unsaved by now. Only one that says nothing twice in a
+        // row goes without an answer.
+        let was_silent = lock(&self.silent).remove(label);
         match left {
+            Left::Silent if was_silent => self.let_go(window, hides),
             Left::Done => self.let_go(window, hides),
             Left::NeedsYou => {
                 let _ = self.bring_into_sight(&window);
