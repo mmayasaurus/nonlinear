@@ -1220,6 +1220,18 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
         look(&b, &[now(&one, before, base + 6)]);
         look(&b, &[now(&one, Open, base + 9)]);
         assert_eq!(status(&b, &id), "review", "{before:?}");
+        // It is older than the move by hand, but it still wasn't ready after that.
+        number += 1;
+        let base = Ms::from(number) * 100;
+        let id = b.issue("One");
+        let mut one = pull(number, &id, base);
+        look(&b, &[now(&one, before, base + 1)]);
+        second_at(&b, base + 20);
+        set_status(&b, &id, "progress");
+        one.title = "Other words".into();
+        look(&b, &[now(&one, before, base + 25)]);
+        look(&b, &[now(&one, Open, base + 29)]);
+        assert_eq!(status(&b, &id), "review", "{before:?}");
     }
 }
 
@@ -1696,6 +1708,33 @@ fn whoever_had_it_while_new_commits_came_may_not_check_it() {
         b.store.check(&owner_ctx(), &id, true, "Good.").unwrap();
         assert_eq!(status(&b, &id), "done");
     }
+}
+
+/// Its claim was over by then. And whoever did more than that hears the usual words.
+#[test]
+fn new_commits_count_only_while_somebody_had_the_issue() {
+    let b = bench();
+    let (id, _, second) = taken_over(&b, 1);
+    claim(&b, &second, &id);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+    let mut two = pull(2, &id, later(&b));
+    look(&b, slice::from_ref(&two));
+    let last = later(&b);
+    two.commit = "new".into();
+    second_at(&b, last + 10);
+    look_after(&b, last, &[now(&two, Open, last + 9)]);
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 1);
+    assert!(may_check(&b, &second, &id));
+
+    let (id, _, second) = taken_over(&b, 3);
+    claim(&b, &second, &id);
+    let prove = b.store.prove(&second.ctx(), &id, Some(1), "Seen.", None);
+    prove.unwrap();
+    let mut merged = now(&pull(3, &id, 1), Merged, later(&b));
+    merged.commit = "new".into();
+    look(&b, &[merged]);
+    let e = b.store.claim(&second.ctx(), &id, false, &[]).unwrap_err();
+    assert!(e.to_string().starts_with("You worked on"), "{e}");
 }
 
 /// A commit that came to a pull request before it named the issue is no less somebody's work.

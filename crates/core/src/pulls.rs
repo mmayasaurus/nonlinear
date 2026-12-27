@@ -787,7 +787,7 @@ impl Pull<'_> {
                 continue;
             }
             let ready = Some(Counts::Ready);
-            let (is_ready, was_ready) = (is == ready && was != ready, was == ready && is != ready);
+            let (is_ready, was_ready) = (is == ready, was == ready && is != ready);
             let ready_at = self.times.ready.filter(|_| is_ready);
             let left_at = self.times.left.filter(|_| was_ready);
             match changed.iter_mut().find(|one| one.issue == issue) {
