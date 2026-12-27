@@ -561,7 +561,7 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 ### Task 6: Core: tools, actions, who may, and asking
 **Files:** Create: `crates/wire/src/outside.rs`, `crates/core/src/{outside_tools,outside_may,outside_asks}.rs`, `NNNN_outside_tools.sql`. Modify: `store.rs`, `history.rs`, `undo_rules.rs`, `trash.rs`, `remains.rs`, `crates/wire/src/call.rs`. Test: `crates/core/tests/{outside_tools,outside_may,outside_asks}.rs`
 
-**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, run_kind, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, sends_hash, state, asked_at, answered_at, done_at)`; and
+**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, run_kind, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, action_hash, sends_hash, state, asked_at, answered_at, done_at)`; and
 
 **What would be sent isn't in the database.** Nobody can tell every key by its looks, so the whole text counts as one: until the question is answered it lies in a file of its own, `asked/<id>` in the data folder, which only the owner's user can read and which no backup and no copy from before a start takes along. With the answer it goes, whatever the answer is. If it looks as if a key is in it, it isn't even written there, but kept in memory. A question whose text is gone (Nonlinear ended with one that was only in memory, or somebody went back to a backup) can't be allowed any more. It is over, the pane says why, and the agent reads: "What you wanted to send is gone. Ask again if it is still needed."
 
@@ -577,7 +577,7 @@ pub enum NoWhy { NotForThisProject, NotForThisWork, NotForThisAgent, NotForThisK
 pub enum CallState { Asked, Sending, StillGoing, Done, Failed(String), NotKnown, Refused(String), Over }
 Store::may_use(&self, who: &Caller, tool: &str, action: &str) -> Result<May, CoreError>;
 Store::outside_for_run(&self, who: &Caller) -> Result<Vec<Offered>, CoreError>;
-Store::{call_begins(&Ctx, &NewCall) -> Begun, call_allowed(&OwnerCtx, id, sends_hash, AllowFor), call_refused(..), call_taken(id) -> Option<ToSend>, call_ended(id, End), calls_were_cut_off() -> u32}
+Store::{call_begins(&Ctx, &NewCall) -> Begun, call_allowed(&OwnerCtx, id, Seen { action_hash, sends_hash }, AllowFor), call_refused(..), call_taken(id) -> Option<ToSend>, call_ended(id, End), calls_were_cut_off() -> u32}
 fn fingerprint(a: &ActionAsSeen) -> Hash;                                            // pure: name, title, description, what it takes and gives back, all hints
 ```
 - [ ] **Step 1: Write the failing tests:**
@@ -601,12 +601,13 @@ a_question_outlives_its_run()                        // allowed three hours late
 cut_off_while_sending_is_not_known()                 // after a hard stop at 50 moments: nothing is sent again but by the owner's "Send it again"
 off_counts_from_the_next_call_on()
 what_was_to_be_sent_is_gone_once_it_is_answered()    // yes, no, taken back, over: the hash stays. If it looks as if a key is in it, it is kept in memory only, and the pane says so
+a_question_counts_for_the_action_as_it_was_shown()   // the action changes while the question waits, the owner allows its new text on the tool's page, and presses "Once" in the old question after that: nothing is sent. A new question stands in its place, with the new text and the same content, and the agent needn't ask again. The same with "Go on, and tell me"
 what_was_to_be_sent_is_only_in_its_own_file()        // a marker in a form that nothing takes for a key: not in the database or its log, a backup, a copy from before a start, the history, an event, a report
 a_question_without_its_text_is_over_and_says_so()    // after a hard stop, and after going back to a backup: it can't be allowed, nothing is sent, and the agent is told to ask again
 only_the_owner_makes_anything_wider()                // every agent's, window's and phone's call
 a_backup_has_the_tools_and_after_it_every_one_is_signed_out()  // no sign-in is in it
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 24 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 25 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
 
 ### Task 7: Server: the connection
 **Files:** Create: `crates/server/src/hub/{mod,far,near,results}.rs`. Modify: `Cargo.toml` (features of `rmcp`), `lib.rs`, `jobs.rs`. Test: `crates/server/tests/hub.rs`, with real small tool servers that can lie
@@ -711,7 +712,7 @@ what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 
 **Waits for:** Tasks 6, 7, 9 and 10. It has a yes of its own and doesn't hold up Task 13's.
 
-**Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, requests, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
+**Interfaces. Produces:** tables `sign_in_asks(id, run_id, crew_id, app, account, why, how_many, hash, read_before, state, asked_at, answered_at, answer_number)`, `sign_in_never(app, crew_id, project_id, at)`; and
 ```rust
 pub enum TakenBy { ItsCommand(&'static [&'static str]), Keychain { service: String }, ItsFile { at: &'static str, field: &'static str }, OwnersCommand(i64) }
 pub struct AppSignIn { pub app: AppId, pub account: Option<String>, pub by: TakenBy, pub belongs_to: Vec<String>, pub rule: Option<RuleId>, pub tried: Tried }     // data, one row for each app
@@ -736,6 +737,7 @@ pub enum CantTake { NotSignedIn, Ended, MacSaidNo, NotThere, NotReadable }
 - [ ] **Step 4: Write the failing tests for the core:**
 ```rust
 each_use_is_a_question_of_its_own()                  // the same request a second later asks again; no setting, no "always", no time changes that
+what_an_agent_wants_to_send_is_in_no_database()      // a marker in an address, a header and a body, in a form that nothing takes for a key: the requests lie in `asked/` with the rules of Task 6, and only their number and their hash are in the table
 the_yes_counts_for_exactly_these_requests()          // one letter in an address, a header or a body: refused
 used_once_after_a_hard_stop_too()                    // stopped between the press and the request: over, and the agent may ask again
 only_the_owner_says_yes_and_only_in_the_pane()       // every call of an agent, the window, the phone, an app with a key
@@ -803,7 +805,7 @@ the_same_facts_give_the_same_list()
 thirty_real_issues()                                 // chosen by hand with the skills that should come: at least 24 right, with the number at 8
 twenty_times_given_and_never_opened_is_suggested()   // only counting where it was given
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Commit:** `git commit -m "core: pick the skills that fit a piece of work"`
+- [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Commit:** `git commit -m "core: pick the skills that fit a piece of work"`
 
 ### Task 16: Handing out, and counting
 **Files:** Create: `crates/non/src/skills.rs`. Modify: `mcp.rs`, `mcp_sets.rs`, `args.rs`, `help.txt`, the pieces that an agent is told (Task 29 of "Who does what"), `runner.rs`, `run_has.rs` (the account's own copy of what is in the library goes off). Test: `crates/non/tests/skills.rs`, `crates/server/tests/skills.rs`
