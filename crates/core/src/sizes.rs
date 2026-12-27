@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::path::Path;
 
+use nonlinear_wire::MAX_TEXT;
+
 use crate::CoreError;
 use crate::error::{about_path, given_back};
 use crate::issues::{optional, quoted};
@@ -46,9 +48,8 @@ pub(crate) const PATH: usize = 1024;
 /// a reason, a crew member's strengths, and what shows that a line is met. What a
 /// check found is as long: it goes on each line, or into a handoff.
 pub(crate) const LONG: usize = 100_000;
-/// For a description and a comment, which are kept as they are given, a log of
-/// 1 MB included.
-pub(crate) const WHOLE: usize = 2_000_000;
+/// For a description and a comment, which are kept as they are given.
+pub(crate) const WHOLE: usize = MAX_TEXT;
 
 /// How many bytes the path of a database can have. SQLite takes 512 and keeps 8 of
 /// them for the "-journal" that it puts after the name.

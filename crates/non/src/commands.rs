@@ -6,13 +6,14 @@ use std::path::Path;
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Notice, Op, Place, ProofFile, Reply, Saved, quoted,
+    NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
+use crate::edit::{number_of, was_read};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
 use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
@@ -114,6 +115,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Projects
         | Command::Mine
         | Command::View { .. }
         | Command::Comments { .. }
@@ -139,6 +141,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Create { .. }
+        | Command::Edit { .. }
         | Command::Learn { .. } => true,
     }
 }
@@ -296,7 +299,7 @@ impl Ready {
         }
     }
 
-    fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
+    pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
         reply.map_err(|error| failed(error, command))
     }
@@ -355,7 +358,7 @@ impl Ready {
     }
 
     /// Asks for a change, and says what came of it.
-    fn change<T: DeserializeOwned>(
+    pub(crate) fn change<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -452,6 +455,18 @@ impl Ready {
                     )
                 })
             }
+            Command::Projects => {
+                self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
+                    if projects.is_empty() {
+                        return "There is no project in your teams. Only the owner adds one."
+                            .into();
+                    }
+                    format!(
+                        "{}\n\nTo put an issue into one: non edit ID --project NUMBER",
+                        show.projects(&projects)
+                    )
+                })
+            }
             Command::Mine => self.look(command, Op::Mine, |show, issues: Vec<IssueView>| {
                 if issues.is_empty() {
                     return "You have claimed nothing and own nothing. What you could do now: \
@@ -462,7 +477,13 @@ impl Ready {
             }),
             Command::View { id } => {
                 let op = Op::View { id: id.clone() };
-                self.look(command, op, |show, issue: IssueView| show.view(&issue))
+                let mut seen = 0;
+                let mut done = self.look(command, op, |show, issue: IssueView| {
+                    seen = number_of(&issue.title, &issue.description);
+                    show.view(&issue)
+                })?;
+                done.ok["seen"] = json!(seen);
+                Ok(done)
             }
             Command::Comments { id } => {
                 let op = Op::Comments { id: id.clone() };
@@ -680,6 +701,7 @@ impl Ready {
                 })
             }
             Command::Create { .. } => self.create(command),
+            Command::Edit { id, edits } => self.edit(command, id, edits),
             // These need nobody to be signed in, and were done before.
             Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } | Command::Mcp => {
                 Err(Failed::new("That isn't something to ask Nonlinear for."))
@@ -728,12 +750,15 @@ impl Ready {
             title,
             team,
             desc,
+            description_file,
             kind,
             area,
             platform,
             priority,
             labels,
             parent,
+            project,
+            blocked_by,
             done_means,
             touches,
             anyway,
@@ -741,6 +766,7 @@ impl Ready {
         else {
             return Err(Failed::new("That isn't a new issue."));
         };
+        was_read(description_file.as_deref())?;
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
@@ -752,7 +778,7 @@ impl Ready {
                 kind: kind.clone(),
                 area: area.clone(),
                 priority: priority.unwrap_or_default(),
-                project: None,
+                project: *project,
                 parent: parent.clone(),
                 labels,
                 done_means: done_means.clone(),
@@ -764,9 +790,15 @@ impl Ready {
                 files: Vec::new(),
             },
             anyway: *anyway,
+            blocked_by: blocked_by.clone(),
         };
         self.change(command, op, |_, id: String| {
-            format!("{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}")
+            if blocked_by.is_empty() {
+                return format!(
+                    "{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
+                );
+            }
+            format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
         })
     }
 
@@ -937,7 +969,7 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
-fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
+pub(crate) fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
     // Without the notice, which comes again then.
     shaped(ok).ok_or_else(|| {
         Failed::new(

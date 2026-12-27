@@ -74,6 +74,15 @@ pub(crate) enum ClientError {
 }
 
 impl ClientError {
+    /// What the server said if it said no, also at a later try.
+    pub(crate) fn refusal(self) -> Option<ClientError> {
+        match self {
+            ClientError::Refused(_) => Some(self),
+            ClientError::Later(why) => why.refusal(),
+            _ => None,
+        }
+    }
+
     /// Whether what was asked for may have been done.
     pub(crate) fn is_unsure(&self) -> bool {
         matches!(

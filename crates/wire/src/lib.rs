@@ -4,6 +4,7 @@
 mod asked;
 mod call;
 mod edit;
+mod path;
 mod quote;
 mod rows;
 mod server_file;
@@ -20,10 +21,11 @@ pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
 };
 pub use call::{
-    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
-    names_its_run,
+    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Op, OwnerOp, PLACE_HEADER, Place,
+    Reply, Saved, names_its_run,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use path::plain;
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
@@ -42,9 +44,9 @@ pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
+    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
-pub use window::{AiProgram, SignInTo, WindowOp};
+pub use window::{AiProgram, MacShows, SignInTo, ToldInPage, WindowOp};
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};

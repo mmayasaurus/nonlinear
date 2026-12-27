@@ -13,7 +13,7 @@ use nonlinear_server::{Desk, Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Held, Hold, Running, answers, at_work, begin, close_last};
+use super::{Begun, Held, Hold, Running, answers, at_work, begin, close_last, has_issue};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -445,4 +445,18 @@ fn nothing_new_begins_unless_it_may() {
     assert!(!begun.is_new);
     assert!(begun.running.stop());
     assert!(hold.end(LONG));
+}
+
+/// Nobody can say it once the server is gone. Then the page finds out.
+#[test]
+fn an_issue_is_there_or_it_isnt_or_nobody_can_say() {
+    let bench = nonlinear_core::testing::Bench::new();
+    let id = bench.issue("one");
+    let store = Arc::new(bench.store);
+    let weak = Arc::downgrade(&store);
+    assert_eq!(has_issue(&weak, &id), Some(true));
+    assert_eq!(has_issue(&weak, "TST-99"), Some(false));
+    assert_eq!(has_issue(&weak, "nothing"), Some(false));
+    close_last(store, drop);
+    assert_eq!(has_issue(&weak, &id), None);
 }

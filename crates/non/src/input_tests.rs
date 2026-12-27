@@ -36,6 +36,8 @@ fn a_dash_stands_for_standard_input_wherever_text_is_kept() {
         &["handoff", "TST-1", "--works", "-"],
         &["handoff", "TST-1", "--next", "-"],
         &["learn", "-", "--source", "TST-1"],
+        &["edit", "TST-1", "--title", "-"],
+        &["edit", "TST-1", "--desc", "-"],
     ] {
         assert_eq!(filled(words), 1, "{words:?}");
     }

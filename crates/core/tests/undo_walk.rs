@@ -434,7 +434,7 @@ impl Walk {
                     ..new_issue(&word)
                 };
                 // As the window files it: with the event to take back.
-                if let Ok(filed) = b.store.file(&owner, new, false) {
+                if let Ok(filed) = b.store.file(&owner, new, false, &[]) {
                     self.answered = filed.events;
                     self.world.issues.push(filed.id);
                 }

@@ -398,7 +398,7 @@ fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
     let a = b.agent("agent-a", "one");
     let at = newest_event(&b);
     let new = with_everything(&b, &a);
-    let filed = b.store.file(&owner_ctx(), new, false).unwrap();
+    let filed = b.store.file(&owner_ctx(), new, false, &[]).unwrap();
     let id = filed.id;
     let lines = lines_after(&b, at);
     // The others only came with it.
@@ -486,7 +486,7 @@ fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
         let b = Bench::quick();
         let a = b.agent("agent-a", "one");
         let new = new_issue("Soon changed");
-        let filed = b.store.file(&owner_ctx(), new, false).unwrap();
+        let filed = b.store.file(&owner_ctx(), new, false, &[]).unwrap();
         happens(&b, &a, &filed.id);
         let after = (common::asked::all(&b), newest_event(&b));
         assert_eq!(invalid(undo(&b, filed.events[0])), HAPPENED, "{what}");
@@ -497,7 +497,9 @@ fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
     }
     // One that went into the trash by hand is there already, and that is all there is to say.
     let b = Bench::quick();
-    let filed = b.store.file(&owner_ctx(), new_issue("Soon gone"), false);
+    let filed = b
+        .store
+        .file(&owner_ctx(), new_issue("Soon gone"), false, &[]);
     let filed = filed.unwrap();
     b.store
         .trash(&owner_ctx(), TrashKind::Issue, &filed.id)
@@ -516,7 +518,7 @@ fn what_an_agent_filed_cant_be_taken_back() {
         files: vec![sent(&b, &a.ctx(), "notes.txt", b"Notes.")],
         ..new_issue("By an agent")
     };
-    let filed = b.store.file(&a.ctx(), new, false).unwrap();
+    let filed = b.store.file(&a.ctx(), new, false, &[]).unwrap();
     assert_eq!((filed.id.as_str(), filed.events.len()), ("TST-1", 0));
     let made = events_after(&b, at);
     assert_eq!(made[0].kind, "issue.create");
@@ -541,7 +543,7 @@ fn whoever_files_for_the_window_hears_the_event_too() {
     let new = with_everything(&b, &a);
     let at = newest_event(&b);
     let ctx = owner_ctx();
-    let filed = b.store.file(&ctx, new.clone(), false).unwrap();
+    let filed = b.store.file(&ctx, new.clone(), false, &[]).unwrap();
     let made = events_after(&b, at);
     assert_eq!(made[0].kind, "issue.create");
     assert_eq!(
@@ -550,7 +552,7 @@ fn whoever_files_for_the_window_hears_the_event_too() {
     );
     // The same request once more hears the same, and nothing is there twice.
     let after = counts(&b);
-    let again = b.store.file(&ctx, new.clone(), false).unwrap();
+    let again = b.store.file(&ctx, new.clone(), false, &[]).unwrap();
     assert_eq!((again, counts(&b)), (filed.clone(), after));
     // Whoever only asks for the ID gets the same issue for the same request.
     assert_eq!(b.store.create_issue(&ctx, new, false).unwrap(), filed.id);

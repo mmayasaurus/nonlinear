@@ -117,6 +117,14 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
     let mut named = HashSet::new();
     for edit in edits {
         let kind = Kind::of(&edit.what);
+        if let What::Issue(id) = &edit.what {
+            find_to_change(tx, id)?;
+        }
+        let thing = Thing::find(tx.conn, &edit.what)?;
+        // Before a word about its fields: whoever has to stay away hears that first.
+        if kind == Kind::Issue && !is_new {
+            may_change(tx, &thing.as_issue())?;
+        }
         let mut changes = Vec::new();
         for change in &edit.changes {
             let rule = rule_for(kind, change.field).ok_or_else(|| {
@@ -134,13 +142,6 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>
             fits(change.field, &change.from, Side::From)?;
             fits(change.field, &change.to, Side::To)?;
             changes.push((rule, Cow::Borrowed(change)));
-        }
-        if let What::Issue(id) = &edit.what {
-            find_to_change(tx, id)?;
-        }
-        let thing = Thing::find(tx.conn, &edit.what)?;
-        if kind == Kind::Issue && !is_new {
-            may_change(tx, &thing.as_issue())?;
         }
         for (_, change) in &mut changes {
             if let Some(tidy) = tidied(kind, change.field, &change.to)? {

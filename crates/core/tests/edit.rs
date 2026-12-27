@@ -287,6 +287,8 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
 fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
     let (b, a, cases) = every_field_of_an_issue();
     let of_issues: Vec<Field> = cases.iter().map(|case| case.0).collect();
+    // Whoever may not change the issue at all hears that first.
+    claim(&b, &a, "TST-1").unwrap();
     for field in Field::ALL.iter().filter(|field| !of_issues.contains(field)) {
         for ctx in [owner_ctx(), a.ctx()] {
             let what = What::Issue("TST-1".into());
@@ -1229,7 +1231,7 @@ fn a_parent_cant_be_its_own_child() {
 // ---- Who may ----
 
 /// The fields that an agent may change on an issue of its own.
-const FOR_AGENTS: [Field; 9] = [
+const FOR_AGENTS: [Field; 10] = [
     Field::Title,
     Field::Description,
     Field::Area,
@@ -1238,6 +1240,7 @@ const FOR_AGENTS: [Field; 9] = [
     Field::DueOn,
     Field::Labels,
     Field::Touches,
+    Field::Project,
     Field::Parent,
 ];
 
@@ -1308,7 +1311,8 @@ fn agents_change_only_what_they_may() {
             }
             let error = nothing_changes(&b, &who.ctx(), |ctx| b.store.edit(ctx, &edit));
             let words = error.to_string();
-            if FOR_AGENTS.contains(field) {
+            // Whose issue it is goes before whose field it is.
+            if !refusal.is_empty() {
                 assert_eq!(words, refusal, "{why}: {field:?}");
                 assert_eq!(
                     matches!(error, CoreError::StandDown { .. }),
@@ -1327,7 +1331,8 @@ fn agents_change_only_what_they_may() {
             b.store.unclaim(&holder.ctx(), "TST-1", None).unwrap();
         }
     }
-    assert_eq!(said, 5 * 9);
+    // By the two that may change the issue.
+    assert_eq!(said, 2 * 8);
     let line = cases
         .iter()
         .find(|case| case.0 == Field::DoneMeans)
