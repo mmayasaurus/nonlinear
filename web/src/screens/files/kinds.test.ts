@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from 'vitest'
+import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
+
+const MB = 1024 * 1024
+
+test('a file is shown by its ending', () => {
+  const kinds = Object.fromEntries(['a.PNG', 'a.heic', 'a.pdf', 'a.m4a', 'a.mov', 'a.mkv', 'a.csv', 'a.b.log', 'a.html', 'a.svg', 'a.zip', 'a', '.png', 'a.', 'a.constructor'].map((name) => [name, fileKind(name)]))
+  expect(kinds).toEqual({
+    'a.PNG': 'picture', 'a.heic': 'picture', 'a.pdf': 'pdf', 'a.m4a': 'sound', 'a.mov': 'film', 'a.mkv': 'film', 'a.csv': 'text',
+    'a.b.log': 'text', 'a.html': 'page', 'a.svg': 'page', 'a.zip': 'other', a: 'other', '.png': 'other', 'a.': 'other', 'a.constructor': 'other',
+  })
+})
+
+test('what was said about a file doesn’t count, only its name', () => {
+  const page = new Blob(['<script></script>'], { type: 'text/html' })
+  expect(typed(page, 'a.png').type).toBe('image/png')
+  expect(typed(page, 'a.html').type).toBe('application/octet-stream')
+  expect(typed(page, 'a.mov').type).toBe('video/quicktime')
+})
+
+test('"Open" is there for exactly what the server opens', () => {
+  const kinds = readFileSync(new URL('../../../../crates/server/src/kinds.rs', import.meta.url), 'utf8')
+  const table = kinds.slice(kinds.indexOf('const OPENED'), kinds.indexOf('type Begins'))
+  const endings = [...table.matchAll(/\(\s*&\[([^\]]+)\]/g)].flatMap(([, list = '']) => [...list.matchAll(/"(\w+)"/g)].map(([, ending = '']) => ending))
+  expect(endings.length).toBeGreaterThan(20)
+  for (const ending of endings) expect(opensOnMac(`a.${ending}`), ending).toBe(true)
+  for (const ending of ['webm', 'mkv', 'csv', 'md', 'html', 'svg', 'zip', 'command', 'app', 'webloc']) {
+    expect(endings).not.toContain(ending)
+    expect(opensOnMac(`a.${ending}`), ending).toBe(false)
+  }
+})
+
+test('sizes, as the server says them', () => {
+  expect([0, 1, 1023, 1024, 84 * 1024, 2.4 * MB, 120 * MB, 1023.99 * MB, 3 * 1024 * MB].map(plainSize)).toEqual(
+    ['0 bytes', '1 byte', '1023 bytes', '1 KB', '84 KB', '2.4 MB', '120 MB', '1 GB', '3 GB'])
+  expect(sentOf(31 * MB, 120 * MB)).toBe('31 of 120 MB')
+  expect(sentOf(300 * 1024, 120 * MB)).toBe('300 KB of 120 MB')
+  expect(sentOf(130 * MB, 120 * MB)).toBe('120 of 120 MB')
+})
+
+test('too big says how big, and never that 500 MB is more than 500 MB', () => {
+  expect(tooBig(620 * MB)).toMatch(/^620 MB is too big, so it wasn’t sent\. A file can have 500 MB at most\./)
+  expect(tooBig(MOST + 1)).toMatch(/^A little more than 500 MB is too big/)
+})
+
+test('two pictures that are pasted don’t become versions of each other', () => {
+  const at = new Date(2026, 11, 26, 14, 46, 5).getTime()
+  expect(pastedName('image.png', at, 0)).toBe('Pasted 2026-12-26 at 14.46.05.png')
+  expect(pastedName('image.PNG', at, 1)).toBe('Pasted 2026-12-26 at 14.46.05 (2).png')
+  expect(pastedName('my image.png', at, 0)).toBe('my image.png')
+})
+
+test('how long it plays', () => {
+  expect([0.2, 14.3, 60, 125, 3725, NaN, Infinity, 0].map(playsFor)).toEqual(['1 second', '14 seconds', '1 min', '2 min 5 sec', '1 hr 2 min', undefined, undefined, undefined])
+})
+
+test('a text in parts keeps every line, and says if one is cut', () => {
+  const { parts, isCut } = textParts(Array.from({ length: 401 }, (_, i) => `line ${String(i + 1)}`).join('\r\n') + '\n')
+  expect(parts.map(({ from, lines }) => [from, lines.length])).toEqual([[1, 200], [201, 200], [401, 1]])
+  expect(parts[2]?.lines).toEqual(['line 401'])
+  expect(isCut).toBe(false)
+  expect(textParts('')).toEqual({ parts: [{ from: 1, lines: [''] }], isCut: false })
+  const long = textParts('a'.repeat(LONGEST_LINE + 1))
+  expect(long.isCut).toBe(true)
+  expect(long.parts[0]?.lines[0]).toHaveLength(LONGEST_LINE + 1)
+})

@@ -1,0 +1,531 @@
+@layer screens {
+  /* The files of an issue. */
+  .files {
+    h2 {
+      font-size: 15px;
+    }
+  }
+
+  .files-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 28px;
+
+    > span {
+      flex: 1;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    > .button {
+      margin-right: -8px;
+    }
+  }
+
+  .files-none {
+    margin-top: 3px;
+    color: var(--mut);
+  }
+
+  .files-going {
+    margin: 3px 0 10px;
+
+    > li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 48px;
+      padding: 6px 4px 7px 2px;
+      border-top: 1px solid var(--line);
+      line-height: 1.4;
+    }
+  }
+
+  .going-says {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    strong {
+      font-weight: 600;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+
+      :is([data-state='too_big'], [data-state='refused']) > & {
+        color: var(--ink);
+      }
+    }
+  }
+
+  .going-bar {
+    flex: none;
+    width: 190px;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--sel);
+
+    > span {
+      display: block;
+      height: 100%;
+      border-radius: 4px;
+      background: var(--acc);
+    }
+
+    .files-going & {
+      @media (width < 1100px) {
+        width: 90px;
+      }
+    }
+  }
+
+  .files-there {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-top: 5px;
+
+    > li {
+      min-width: 0;
+      max-width: 100%;
+    }
+  }
+
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    padding: 8px 13px 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--card);
+    --ko: var(--card);
+    line-height: 1.25;
+
+    svg {
+      flex: none;
+    }
+    > span {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 600;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+
+  /* Files that are held over the page. */
+  .drop-files {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .drop-over {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border: 2px dashed var(--acc);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--soft) 96%, transparent);
+    --ko: var(--soft);
+
+    > div {
+      width: 420px;
+      max-width: 90%;
+      text-align: center;
+      pointer-events: none;
+    }
+    svg {
+      display: inline-block;
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: 22px;
+    }
+    p {
+      margin-top: 8px;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+  }
+
+  /* A line of "done means" whose proof is in the trash. */
+  .proof-gone {
+    display: flex;
+    gap: 11px;
+    padding: 7px 0 8px;
+    border-top: 1px solid var(--line);
+    line-height: 1.4;
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    > .button {
+      align-self: center;
+    }
+    strong {
+      font-weight: 600;
+    }
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    p > span {
+      color: var(--prog);
+      font-weight: 600;
+
+      svg {
+        vertical-align: -3px;
+      }
+    }
+  }
+
+  /* A file on a page of its own. How wide the page is counts, not how wide the window is. */
+  .file-page {
+    container: file-page / inline-size;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .file-top {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 10px 0 18px;
+    border-bottom: 1px solid var(--line);
+
+    nav,
+    .file-project,
+    .file-does {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .file-does {
+      gap: 6px;
+    }
+    .file-does .button {
+      padding: 0 10px;
+    }
+    h1 {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      font-size: 14px;
+      font-weight: 600;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .file-way {
+    color: var(--mut);
+    line-height: 24px;
+
+    &[data-hovered] {
+      color: var(--ink);
+    }
+  }
+
+  .file-both {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  .file-shown {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .file-note {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--soft);
+    --ko: var(--soft);
+
+    svg {
+      flex: none;
+    }
+    p {
+      flex: 1;
+    }
+    strong {
+      font-weight: 600;
+    }
+  }
+
+  .file-about {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 42px;
+    padding: 5px 14px 5px 18px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+
+    > span {
+      flex: 1;
+    }
+  }
+
+  .file-view {
+    flex: 1;
+    min-height: 0;
+    background: var(--well);
+    --ko: var(--well);
+
+    > * {
+      height: 100%;
+    }
+  }
+
+  .picture {
+    display: grid;
+    place-items: center;
+    padding: 20px;
+
+    img {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      min-width: 0;
+      min-height: 0;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--card);
+    }
+    /* What is behind it says how high it may be. */
+    &:not([data-real]) {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    }
+    &[data-real] {
+      overflow: auto;
+      place-items: safe center;
+
+      img {
+        max-width: none;
+        max-height: none;
+      }
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .play {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    padding: 20px;
+
+    video {
+      display: block;
+      max-width: min(100%, 780px);
+      max-height: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--card);
+    }
+    audio {
+      width: 400px;
+      max-width: 100%;
+    }
+  }
+
+  .text-view {
+    overflow: auto;
+    background: var(--card);
+    --ko: var(--card);
+
+    code {
+      display: block;
+      width: max-content;
+      min-width: 100%;
+      padding: 14px 18px 14px 0;
+      line-height: 21px;
+      tab-size: 4;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .text-cut {
+    position: sticky;
+    left: 0;
+    padding: 9px 18px 0;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .text-part {
+    display: block;
+    content-visibility: auto;
+
+    > span {
+      display: block;
+      padding-left: 60px;
+      white-space: pre;
+
+      /* The number isn't a part of the text: it isn't copied, and VoiceOver doesn't say it. */
+      &::before {
+        content: attr(data-line) / '';
+        display: inline-block;
+        width: 44px;
+        margin: 0 16px 0 -60px;
+        color: var(--mut);
+        text-align: right;
+      }
+    }
+  }
+
+  .file-instead {
+    display: flex;
+    justify-content: center;
+    overflow-y: auto;
+    padding: clamp(24px, 16cqh, 150px) 24px 24px;
+
+    .empty {
+      width: 420px;
+    }
+    .fetching {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--mut);
+    }
+  }
+
+  .file-beside {
+    flex: 0 0 280px;
+    min-width: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 20px 10px;
+    border-left: 1px solid var(--line);
+
+    h2 {
+      padding: 0 10px;
+      font-size: 15px;
+    }
+    ul {
+      margin: 6px 0 4px;
+    }
+    section > .button {
+      margin-left: 2px;
+    }
+  }
+
+  .file-version {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    line-height: 1.35;
+
+    > span {
+      min-width: 0;
+    }
+    strong {
+      font-weight: 600;
+    }
+    small {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-current] {
+      background: var(--sel);
+      --ko: var(--sel);
+
+      small {
+        color: var(--ink);
+      }
+    }
+  }
+
+  .file-proves h2 {
+    margin-bottom: 6px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .file-line {
+    display: flex;
+    gap: 9px;
+    padding: 0 10px;
+    line-height: 1.4;
+
+    svg {
+      flex: none;
+    }
+    strong {
+      min-width: 0;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .file-outside {
+    padding: 0 10px;
+    line-height: 1.45;
+  }
+
+  .file-copy {
+    margin-top: auto;
+    padding: 0 10px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* The smallest window. */
+  @container file-page (width < 900px) {
+    .file-project {
+      display: none;
+    }
+    .file-beside {
+      flex-basis: 212px;
+      padding: 16px 6px;
+    }
+  }
+}

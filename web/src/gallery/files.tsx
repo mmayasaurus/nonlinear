@@ -1,0 +1,185 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { MenuItem } from '../parts/menu.tsx'
+import { toast } from '../parts/toast.tsx'
+import { DropFiles } from '../screens/files/drop.tsx'
+import { FilePage, type FilePageProps } from '../screens/files/file-page.tsx'
+import { Files } from '../screens/files/files.tsx'
+import { MOST } from '../screens/files/kinds.ts'
+import { ProofInTrash } from '../screens/files/trashed.tsx'
+import type { FileContent, Going } from '../screens/usage-and-files.ts'
+import type { FileView } from '../wire/FileView.ts'
+import film from './film.mp4?url'
+
+// The files of an issue, with made-up ones. The picture, the sound and the film are real, so
+// that the web view has something to do.
+
+const KB = 1024
+const MB = 1024 * KB
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const now = Date.now()
+const say = (text: string) => { toast({ text }) }
+const faces: Record<string, string> = { 'agent-b': 'sheep-white', 'agent-c': 'sheep-brown', 'agent-e': 'skein-yellow' }
+
+let next = 1
+/** The newest version first: who, how long ago, how big. */
+const file = (name: string, ...versions: [author: string, ago: number, size: number][]): FileView => ({
+  id: next++, name, outside: false,
+  versions: versions.map(([author, ago, size], i) => ({ version: versions.length - i, sha: '', size, author, at: now - ago })),
+})
+const csv = file('claim-test.csv', ['agent-b', 9 * MINUTE, 12 * KB], ['agent-b', 11 * MINUTE, 9 * KB])
+const picture = file('who-has-it.png', ['owner', HOUR, 84 * KB], ['owner', 24 * HOUR, 79 * KB])
+const movie = file('app-closes-mid-claim.mp4', ['agent-b', 6 * MINUTE, 2.4 * MB])
+
+const goingNow: Going[] = [
+  { key: '1', name: 'claims-at-once.csv', size: 38 * KB, state: 'attached' },
+  { key: '2', name: 'two-agents.mov', size: 120 * MB, state: 'going', sent: 31 * MB },
+  { key: '3', name: 'who-has-it.png', size: 90 * KB, state: 'next', version: 3 },
+  { key: '4', name: 'whole-afternoon.mov', size: 620 * MB, state: 'too_big' },
+]
+
+function OnAnIssue({ files, going: first, trashed = false, off }: { files: FileView[]; going: Going[]; trashed?: boolean; off?: string }) {
+  const [going, setGoing] = useState(first)
+  const attach = (chosen: File[]) => {
+    say(`Attached ${chosen.map(({ name }) => name).join(', ')}`)
+    setGoing(chosen.map(({ name, size }, i) => ({ key: `new ${String(i)}`, name, size, state: size > MOST ? 'too_big' : 'attached' })))
+  }
+  const without = (key: string) => { setGoing(going.filter((one) => one.key !== key)) }
+  return (
+    <DropFiles issue="TST-14" onAttach={attach} off={off}>
+      <div className="gallery-issue">
+        <h1>Two agents can’t claim the same issue</h1>
+        {trashed && (
+          <ul>
+            <ProofInTrash
+              line={{ id: 2, text: 'A claim is saved even if the app closes mid-way', met_at: now - 6 * MINUTE, proof: null, by: 'agent-b', attachment: null }}
+              onPutBack={() => { say('Put back') }}
+              off={off}
+            />
+          </ul>
+        )}
+        <Files files={files} going={going} fileHref={({ name }) => `#${name}`} onAttach={attach} onStop={without} onStopAll={() => { setGoing([]) }} onTakeAway={without} off={off} />
+      </div>
+    </DropFiles>
+  )
+}
+
+function OneFile({ of, ...more }: { of: FileView; content: FileContent } & Partial<FilePageProps>) {
+  const [version, setVersion] = useState(more.version ?? of.versions[0]?.version ?? 1)
+  useEffect(() => {
+    const go = () => { setVersion(Number(/version-(\d+)/.exec(window.location.hash)?.[1] ?? version)) }
+    window.addEventListener('hashchange', go)
+    return () => { window.removeEventListener('hashchange', go) }
+  }, [version])
+  return (
+    <FilePage
+      issue={{ id: 'TST-14', href: '#TST-14' }}
+      project={{ name: 'Project A', href: '#project' }}
+      file={of}
+      versionHref={(one) => `#version-${String(one)}`}
+      proves={[]}
+      faceOf={(name) => faces[name]}
+      onSave={() => { say('Save as…') }}
+      onOpen={() => { say('Open') }}
+      onShowInFinder={() => { say('Show in Finder') }}
+      onAddVersion={({ name }) => { say(`Added ${name} as a new version`) }}
+      more={<MenuItem icon="trash" onAction={() => { say('In the trash') }}>Put it in the trash</MenuItem>}
+      {...more}
+      version={version}
+    />
+  )
+}
+
+/** Shows a file once it is there, as the window does after it was fetched. */
+function Made({ of, make, ...more }: { of: FileView; make: () => Promise<Blob> } & Partial<FilePageProps>) {
+  const [content, setContent] = useState<FileContent>({ state: 'fetching', got: null })
+  useEffect(() => {
+    let isOver = false
+    const come = async () => {
+      try {
+        const blob = await make()
+        if (!isOver) setContent({ state: 'here', blob })
+      } catch (error) {
+        if (!isOver) setContent({ state: 'refused', why: String(error) })
+      }
+    }
+    come().catch(() => undefined)
+    return () => { isOver = true }
+  }, [make])
+  return <OneFile of={of} content={content} {...more} />
+}
+
+const color = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`)
+
+function sketch(): Promise<Blob> {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1120, height: 700 })
+  const pen = canvas.getContext('2d')
+  if (!pen) return Promise.reject(new Error('There is nothing to draw with.'))
+  pen.fillStyle = color('card')
+  pen.fillRect(0, 0, 1120, 700)
+  pen.lineWidth = 5
+  pen.strokeStyle = color('ink')
+  pen.strokeRect(124, 124, 870, 276)
+  pen.fillStyle = color('ink')
+  pen.font = '600 46px sans-serif'
+  pen.fillText('TST-14 is taken', 300, 224)
+  pen.font = '38px sans-serif'
+  pen.fillText('agent-b has it. Pick something else.', 300, 292)
+  return new Promise((take, fail) => { canvas.toBlob((blob) => { if (blob) take(blob); else fail(new Error('No picture came.')) }) })
+}
+
+/** Half a second of one tone, as a .wav. */
+function tone(): Promise<Blob> {
+  const rate = 8_000
+  const long = rate / 2
+  const data = new DataView(new ArrayBuffer(44 + long))
+  const word = (at: number, text: string) => { for (let i = 0; i < 4; i++) data.setUint8(at + i, text.charCodeAt(i)) }
+  word(0, 'RIFF'); data.setUint32(4, 36 + long, true); word(8, 'WAVE'); word(12, 'fmt ')
+  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true)
+  data.setUint32(24, rate, true); data.setUint32(28, rate, true); data.setUint16(32, 1, true); data.setUint16(34, 8, true)
+  word(36, 'data'); data.setUint32(40, long, true)
+  for (let i = 0; i < long; i++) data.setUint8(44 + i, 128 + Math.round(40 * Math.sin((i / rate) * 440 * 2 * Math.PI)))
+  return Promise.resolve(new Blob([data.buffer]))
+}
+
+const fetched = async () => (await fetch(film)).blob()
+const broken = () => Promise.resolve(new Blob(['This is no film.']))
+
+const tries = ['agent,try,issue,answer,who_has_it,ms', ...Array.from({ length: 400 }, (_, i) => `agent-${i % 2 ? 'b' : 'a'},${String(Math.floor(i / 2) + 1)},TST-14,${i % 2 ? 'refused,agent-a,' : 'has it,,'}${String(((i + 1) * 7) % 5 + 3)}`)].join('\n')
+const page = `<!doctype html>
+<html lang="en">
+<head>
+  <title>200 claims at once</title>
+  <script>document.title = 'It ran'; window.itRan = true</script>
+</head>
+<body>
+  <h1>200 claims at once</h1>
+  <p>One agent got the issue. 199 were told who has it.</p>
+  <img src="nothing" onerror="window.itRan = true">
+</body>
+</html>
+`
+const log = Array.from({ length: 2_000 }, (_, i) => `2:${String(41 + Math.floor(i / 120)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} PM  page 1, row ${String(i * 25 + 1).padStart(6)}  ok`).join('\n')
+const proof = { version: 2, line: 1, text: 'The second agent is refused, with the owner’s name' }
+
+/** By the names of the drawings. Those with others have no drawing. */
+export const fileStates: Record<string, ReactNode> = {
+  Files: <OnAnIssue files={[csv, movie, picture]} going={[]} />,
+  FilesNone: <OnAnIssue files={[]} going={[]} />,
+  FilesOff: <OnAnIssue files={[csv]} going={[]} trashed off="Not while Nonlinear doesn’t answer" />,
+  FilesSending: <OnAnIssue files={[csv, movie]} going={goingNow} />,
+  FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
+  FilePicture: <Made of={picture} make={sketch} />,
+  FileText: <OneFile of={csv} version={1} content={{ state: 'text', text: tries, whole: true, lines: 401 }} proves={[proof]} />,
+  FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: 13 }} />,
+  FileLong: <OneFile of={file('import-log.txt', ['agent-e', 4 * MINUTE, 50 * MB])} content={{ state: 'text', text: log, whole: false, lines: null }} />,
+  FileSound: <Made of={file('idea-for-the-inbox.wav', ['owner', 24 * HOUR, 0.4 * MB])} make={tone} />,
+  FileFilm: <Made of={movie} make={fetched} proves={[{ version: 1, line: 2, text: 'A claim is saved even if the app closes mid-way' }]} />,
+  FilmOdd: <Made of={file('stops-after-page-1.mov', ['agent-e', 30 * MINUTE, 46 * MB])} make={broken} />,
+  FilmOddWebm: <Made of={file('stops-after-page-1.webm', ['agent-e', 30 * MINUTE, 46 * MB])} make={broken} />,
+  FilmBig: <OneFile of={file('whole-morning.mov', ['agent-c', HOUR, 340 * MB])} content={{ state: 'left' }} />,
+  FileOther: <OneFile of={{ ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }} content={{ state: 'left' }} />,
+  FilePdf: <OneFile of={file('How claims work.pdf', ['owner', 5 * 24 * HOUR, 310 * KB])} content={{ state: 'left' }} />,
+  FileFetching: <OneFile of={file('two-agents.mov', ['agent-b', MINUTE, 120 * MB])} content={{ state: 'fetching', got: 31 * MB }} />,
+  FileRefused: <OneFile of={picture} content={{ state: 'refused', why: 'Nonlinear isn’t running. Try again later.' }} />,
+}

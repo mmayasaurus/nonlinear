@@ -6,6 +6,7 @@ import type { Agent, Behind, NotCounting, PlanAccount, Span, Tokens, WorkStats }
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
 import { todayIs } from '../screens/usage/days.ts'
+import { fileStates } from './files.tsx'
 import './usage.css'
 
 // "Usage and stats" with made-up numbers. They are those of the drawings, so that the two can
@@ -179,6 +180,7 @@ const states: Record<string, ReactNode> = {
   UsageNobody: <Plans of={[]} with={null} />,
   UsageWork: <Work of={stats} waiting={4} />,
   UsageWorkNothing: <Work of={noStats} waiting={0} />,
+  ...fileStates,
 }
 
 const PAGE = '/gallery.html?only=usage&show='
