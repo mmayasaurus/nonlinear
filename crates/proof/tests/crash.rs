@@ -6,6 +6,14 @@
 //!
 //! Trash and put back have their place in `common/kept.rs`, and in `Worker::works` and
 //! `owner_works` here, once they can be asked for.
+//!
+//! Between `non` and the server stands somebody who only hands on whole answers. So `non` never
+//! gets half of one here. That it doesn't take one for a yes is tried in its own tests, in
+//! `crates/non/src/client_tests.rs`.
+//!
+//! If this is itself stopped hard, its server stays and has to be stopped by hand: it is called
+//! `proof-server`. So does its folder, in the folder for temporary files, a few MB with a name
+//! that begins with `.tmp`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
 mod common;
@@ -140,8 +148,8 @@ enum Way {
     /// The server was stopped before its answer was out. That was seen at this time, when no
     /// other one had begun yet.
     CutOff(i64),
-    /// The server had answered this, and nobody ever got it.
-    Lost(Value),
+    /// The server had answered this by then, and nobody ever got it.
+    Lost(Value, i64),
     Answered,
 }
 
@@ -206,6 +214,7 @@ impl Watch for Passing {
             && asked.call["place"]["program"] == "non";
         let mut trap = self.trap.lock().unwrap();
         if is_done && *trap == Trap::Set {
+            let caught = now();
             *trap = Trap::Caught;
             self.moved.notify_all();
             drop(
@@ -213,7 +222,7 @@ impl Watch for Passing {
                     .wait_while(trap, |trap| *trap == Trap::Caught)
                     .unwrap(),
             );
-            self.note(asked, Way::Lost(answer.body["ok"].clone()));
+            self.note(asked, Way::Lost(answer.body["ok"].clone(), caught));
             return false;
         }
         drop(trap);
@@ -681,7 +690,7 @@ fn as_the_owner(work: &Work, op: &Value) -> (Came, Value) {
     })
     .to_string();
     let since = Instant::now();
-    while since.elapsed() < LONG {
+    while since.elapsed() < LONG && !work.over.load(Ordering::SeqCst) {
         match send(work.between.port(), &key, &call) {
             Ok((200, answer)) => return (Came::Yes(answer["ok"].clone()), answer),
             Ok((_, answer)) => return (Came::No, answer),
@@ -725,6 +734,9 @@ fn owner_works(work: &Work, mut dice: StdRng) {
         let since = Instant::now();
         let (came, answer) = as_the_owner(work, &op);
         let took = since.elapsed();
+        if work.over.load(Ordering::SeqCst) {
+            return;
+        }
         assert!(matches!(came, Came::Yes(_)), "{op}: {answer}");
         work.came(Change {
             number,
@@ -1058,7 +1070,12 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
         let by_non = change.who != "owner";
         match &sent.first {
             Way::Answered => continue,
-            Way::Lost(answer) => {
+            Way::Lost(answer, caught) => {
+                assert!(
+                    at <= caught,
+                    "change {} was answered before it was saved",
+                    sent.number
+                );
                 assert_eq!(
                     told, answer,
                     "change {} got another answer than the first",
