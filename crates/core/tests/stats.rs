@@ -584,6 +584,24 @@ fn a_clock_that_was_wrong_for_a_while_takes_no_time_from_anybody() {
     claim(&b, &a, &other);
     b.pass(5 * MINUTE);
     assert_eq!(of(&stats(&b), "agent-a").at_work, 55 * MINUTE);
+
+    // What the clock did before somebody came doesn't count for them, nor between two times.
+    let z = b.agent("agent-z", "two");
+    let third = b.issue("third");
+    let its = |minutes: Ms| {
+        let at_work = of(&stats(&b), "agent-z").at_work;
+        assert_eq!(at_work, minutes * MINUTE);
+        assert_eq!(b.store.time_spent(&third).unwrap(), at_work);
+    };
+    claim(&b, &z, &third);
+    b.pass(5 * MINUTE);
+    its(5);
+    b.store.unclaim(&z.ctx(), &third, None).unwrap();
+    set(3 * HOUR);
+    b.pass(10 * MINUTE);
+    claim(&b, &z, &third);
+    b.pass(5 * MINUTE);
+    its(10);
 }
 
 #[test]
