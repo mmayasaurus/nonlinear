@@ -299,6 +299,8 @@ const TWICE = 400
 function usePress() {
   /** The press that is on now. */
   const press = useRef<{ began: number }>(null)
+  /** When the last one began. */
+  const began = useRef(0)
   const rests = useRef(0)
   const isSecond = () => press.current !== null && press.current.began < rests.current
   return {
@@ -315,6 +317,12 @@ function usePress() {
         })
       },
       onMouseDownCapture: (event: MouseEvent) => {
+        // The second press of a double one is a part of the first, however long the page was
+        // busy between them. The Mac counts them, so it goes by what is set there.
+        if (press.current) {
+          if (event.detail > 1) press.current.began = began.current
+          began.current = press.current.began
+        }
         // Nor does it take the keys away from where they are now.
         if (isSecond()) event.preventDefault()
       },

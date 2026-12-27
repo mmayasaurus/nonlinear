@@ -854,6 +854,62 @@ test('the second press of a double one can begin before the page is done with th
   await expect(to(page)).toHaveValue('')
 })
 
+/** Keeps the page really busy for so many milliseconds as soon as the button says another day. */
+async function busyWithTheNext(page: Page, range: string, howLong: number) {
+  await page.getByRole('button', { name: range }).evaluate((button, howLong) => {
+    const seen = new MutationObserver(() => {
+      seen.disconnect()
+      const until = performance.now() + howLong
+      while (performance.now() < until);
+    })
+    seen.observe(button, { childList: true, characterData: true, subtree: true })
+  }, howLong)
+}
+
+for (const [what, press, then] of [
+  ['no beginning', (page: Page) => choices(page).last(), 'Until 2027-01-08'],
+  ['a day', (page: Page) => day(page, 'Tuesday, December 15, 2026'), '2026-12-15 to 2027-01-08'],
+] as const) {
+  test(`a double press takes no end either if the page is busy for long: ${what}`, async ({ page }) => {
+    await openGallery(page)
+    await busyWithTheNext(page, '2026-12-01 to 2027-01-08', 800)
+    await open(page, '2026-12-01 to 2027-01-08')
+    await from(page).focus()
+    await expect(choices(page).last()).toHaveText('No start yet')
+    await press(page).click({ clickCount: 2 })
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(to(page)).toBeFocused()
+    await keys(page, 'Escape')
+    await expect(picked(page, then)).toBeFocused()
+  })
+}
+
+test('one press after another takes the end, also on the same day', async ({ page }) => {
+  await openGallery(page)
+  // Longer than a second press counts as part of the first.
+  await busyWithTheNext(page, '2026-12-01 to 2027-01-08', 800)
+  await open(page, '2026-12-01 to 2027-01-08')
+  await from(page).focus()
+  const { x = 0, y = 0 } = (await day(page, 'Tuesday, December 15, 2026').boundingBox()) ?? {}
+  await page.mouse.click(x + 5, y + 5)
+  await expect(from(page)).toHaveValue('December 15')
+  await page.mouse.click(x + 5, y + 5)
+  await expect(picked(page, '2026-12-15 to 2026-12-15')).toBeFocused()
+})
+
+test('a double press in what is typed takes a word, also after a beginning was pressed', async ({ page }) => {
+  await openGallery(page)
+  await busyWithTheNext(page, '2026-12-01 to 2027-01-08', 800)
+  await open(page, '2026-12-01 to 2027-01-08')
+  await from(page).focus()
+  await day(page, 'Tuesday, December 15, 2026').click()
+  await expect(to(page)).toBeFocused()
+  await page.keyboard.type('december 20')
+  await to(page).click({ clickCount: 2, position: { x: 20, y: 10 } })
+  await page.keyboard.type('dec')
+  await expect(to(page)).toHaveValue('dec 20')
+})
+
 test('a press without a pointer, as VoiceOver makes it, is never the second one of a mouse', async ({ page }) => {
   await openGallery(page)
   await open(page, 'From, to')
