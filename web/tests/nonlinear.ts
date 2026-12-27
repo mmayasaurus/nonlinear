@@ -150,15 +150,15 @@ async function run(scratch: string, words: string[]): Promise<{ process: ChildPr
 
 const kinds: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.ttf': 'font/ttf', '.woff2': 'font/woff2' }
 
-/** The page for development comes from its own folder, but at the server's address and under
+/** A page for development comes from its own folder, but at the server's address and under
     the server's rules. */
-async function takeDevPage(page: Page, address: string) {
-  const folder = join(web, 'node_modules/.dev')
+async function takeDevPage(page: Page, address: string, shows: 'dev' | 'shell') {
+  const folder = join(web, `node_modules/.${shows}`)
   await page.route(
     (url) => url.origin === address && !url.pathname.startsWith('/v1/'),
     async (route) => {
       const { pathname } = new URL(route.request().url())
-      const file = pathname.startsWith('/assets/') ? pathname.slice(1) : 'dev.html'
+      const file = pathname.startsWith('/assets/') ? pathname.slice(1) : `${shows}.html`
       const ending = /\.\w+$/.exec(file)?.[0] ?? ''
       if (!existsSync(join(folder, file))) return route.fulfill({ status: 404, headers: { 'Content-Security-Policy': POLICY } })
       await route.fulfill({
@@ -171,8 +171,9 @@ async function takeDevPage(page: Page, address: string) {
 
 interface OpenWindow {
   path?: string
-  /** `dev`: the page that tries out the store. Else it is the one that ships. */
-  shows?: 'window' | 'dev'
+  /** `dev`: the page that tries out the store. `shell`: the window around screens that are
+      made up. Else it is the one that ships. */
+  shows?: 'window' | 'dev' | 'shell'
   /** The size of the page: the usual one, or the smallest that a window can have. */
   size?: 'usual' | 'least'
   /** Light or dark, as the Mac is. */
@@ -270,7 +271,7 @@ export const test = base.extend<Tools>({
       page.on('pageerror', (error) => {
         says(`error: ${error.message}`)
       })
-      if (shows === 'dev') await takeDevPage(page, nonlinear.address)
+      if (shows !== 'window') await takeDevPage(page, nonlinear.address, shows)
       await page.goto(nonlinear.address + path)
       open.push(page)
       return page

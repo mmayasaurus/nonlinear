@@ -1,0 +1,40 @@
+@layer screens {
+  .made-up {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-items: flex-start;
+    max-width: 560px;
+    padding: 18px;
+  }
+  .made-up-line {
+    flex: none;
+    padding: 10px 18px;
+    color: var(--mut);
+  }
+  .made-up-list {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .made-up-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    height: 34px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .made-up-id {
+    flex: none;
+    width: 70px;
+    color: var(--mut);
+  }
+}

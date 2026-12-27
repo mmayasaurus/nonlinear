@@ -1,0 +1,822 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test } from './nonlinear.ts'
+
+// The window around every screen, tried with screens that are made up:
+// src/screens/shell/made-up/screens.tsx. "My issues" and "Usage and stats" have no screen
+// there, as most have none in the page that ships.
+
+test.use({ issues: 60 })
+
+const shell = { shows: 'shell' } as const
+const path = (page: Page) => new URL(page.url()).pathname + new URL(page.url()).search
+const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { name, level: 1 })
+const entry = (page: Page, name: string | RegExp) => page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name })
+/** What has the focus, by what it is known by. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement
+    return at?.id === 'content' ? 'the screen' : (at?.getAttribute('data-key') ?? at?.getAttribute('aria-label') ?? at?.textContent ?? '')
+  })
+const keys = async (page: Page, ...all: string[]) => {
+  for (const key of all) await page.keyboard.press(key)
+}
+
+// ---- How it looks, and what is in it ----
+
+for (const { name, ...look } of looks) {
+  test(`the window around a screen: ${name}`, async ({ openWindow }) => {
+    const page = await openWindow({ ...shell, path: '/waiting', ...look })
+    await expect(heading(page, 'Waiting on you')).toBeVisible()
+    await expectWellMade(page)
+    // What somebody hears who can't see it: the landmarks with their names.
+    await expect(page.locator('body')).toMatchAriaSnapshot(`
+      - button "Skip to the screen"
+      - status "About this copy":
+        - paragraph:
+          - strong: Test copy
+          - text: Nothing in here is real. Try anything you like.
+      - navigation "Main":
+        - button "Test, go to another team": Test
+        - link "New issue"
+        - list:
+          - listitem:
+            - link /Waiting on you \\d+/
+          - listitem:
+            - link "Inbox 12"
+        - list:
+          - listitem:
+            - link "All issues"
+        - region "Projects":
+          - heading "Projects" [level=2]
+          - list:
+            - listitem:
+              - link "project 0"
+            - listitem:
+              - link "project 1"
+            - listitem:
+              - link "project 2"
+        - list:
+          - listitem:
+            - link "Crew and accounts"
+          - listitem:
+            - link "Preferences"
+        - separator "Width of the sidebar"
+      - main "Waiting on you":
+        - heading "Waiting on you" [level=1]
+        - button "Change something"
+        - text: A note
+        - textbox "A note"
+        - paragraph:
+          - button "Do something"
+          - button "Say something"
+          - button "Break this screen"
+        - status "Taken back": 0 taken back
+      - region "Messages":
+        - status
+    `)
+    await expect(entry(page, /Waiting on you/)).toHaveAttribute('aria-current', 'page')
+  })
+}
+
+test('the sidebar has an entry only for a screen that is built, and no key and no address lead to another', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  await expect(entry(page, 'Inbox')).toBeVisible()
+  // These two have a line in the list and no screen.
+  await expect(entry(page, 'My issues')).toHaveCount(0)
+  await expect(entry(page, 'Usage and stats')).toHaveCount(0)
+  // There never is a trash in the sidebar.
+  await expect(entry(page, /trash/i)).toHaveCount(0)
+  await page.getByRole('main').focus()
+  await keys(page, 'g', 'm')
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+
+  const other = await openWindow({ ...shell, path: '/mine' })
+  await expect(other.getByRole('heading', { name: 'Nothing is at this address' })).toBeVisible()
+  await expect(other.getByText('Nonlinear has no screen at /mine.')).toBeVisible()
+})
+
+test('the page that ships has no screen yet, and says so', async ({ openWindow }) => {
+  for (const address of ['/', '/waiting']) {
+    const page = await openWindow({ path: address })
+    await expect(heading(page, address === '/' ? 'Nonlinear' : 'Nothing here')).toBeVisible()
+    await expect(page.getByRole('heading', { name: address === '/' ? 'This copy of Nonlinear has no screens yet' : 'Nothing is at this address' })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('link')).toHaveCount(0)
+    await expectWellMade(page)
+  }
+})
+
+// ---- Addresses ----
+
+test('each screen has an address and a title, and the focus is where it begins', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/' })
+  // The window begins at the first entry of the sidebar.
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+  await expect(page).toHaveTitle('Waiting on you')
+
+  await entry(page, 'Inbox').click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+  await expect(page).toHaveTitle('Inbox')
+  expect(await focused(page)).toBe('the screen')
+  await expect(page.getByRole('main')).toHaveAccessibleName('Inbox')
+  await expect(entry(page, 'Inbox')).toHaveAttribute('aria-current', 'page')
+  await expect(entry(page, /Waiting on you/)).not.toHaveAttribute('aria-current')
+
+  // A page of a screen, a place of the team, a project, an issue.
+  await entry(page, 'Crew and accounts').click()
+  await page.getByRole('navigation', { name: 'Pages of Crew and accounts' }).getByRole('link', { name: 'AI accounts' }).click()
+  await expect(page.getByText('The page “AI accounts”.')).toBeVisible()
+  expect(path(page)).toBe('/crew/accounts')
+  await expect(page).toHaveTitle('Crew and accounts: AI accounts')
+  await expect(entry(page, 'Crew and accounts')).toHaveAttribute('aria-current', 'page')
+  expect(await focused(page)).toBe('the screen')
+
+  await entry(page, 'project 1').click()
+  await expect(heading(page, 'project 1')).toBeVisible()
+  expect(path(page)).toMatch(/^\/project\/\d+$/)
+  await expect(page).toHaveTitle('project 1')
+  await expect(entry(page, 'project 1')).toHaveAttribute('aria-current', 'page')
+  await expect(entry(page, 'project 0')).not.toHaveAttribute('aria-current')
+
+  await entry(page, 'All issues').click()
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues')
+  await page.getByRole('row', { name: /^TST-3 / }).click()
+  await expect(heading(page, 'TST-3')).toBeVisible()
+  expect(path(page)).toBe('/issue/TST-3')
+  await expect(page).toHaveTitle(/^TST-3, /)
+})
+
+test('going back and forward, by the keys and by the buttons of a mouse', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  await entry(page, 'Inbox').click()
+  await entry(page, 'Preferences').click()
+  await expect(heading(page, 'Preferences')).toBeVisible()
+  await keys(page, 'Meta+[')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await keys(page, 'Meta+[')
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  await keys(page, 'Meta+]')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+  // In a field too, as in every browser.
+  await keys(page, 'Meta+[')
+  await page.getByRole('textbox', { name: 'A note' }).focus()
+  await keys(page, 'Meta+]')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+
+  const button = (which: number) => page.evaluate((number) => document.body.dispatchEvent(new MouseEvent('mouseup', { button: number, bubbles: true, cancelable: true })), which)
+  await button(4)
+  await expect(heading(page, 'Preferences')).toBeVisible()
+  await button(3)
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  // The other buttons lead nowhere.
+  for (const other of [0, 1, 2]) await button(other)
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+})
+
+for (const size of ['usual', 'least'] as const) {
+  test(`whoever goes back is where they were, in a long list: ${size}`, async ({ openWindow }) => {
+    const page = await openWindow({ ...shell, path: '/team/TST/issues', size })
+    const list = page.locator('[data-place=issues]')
+    await expect(page.getByRole('row').first()).toBeVisible()
+    // Only the lines in sight are drawn, as in the real lists.
+    expect(await page.getByRole('row').count()).toBeLessThan(45)
+    await list.evaluate((box) => {
+      box.scrollTo(0, 1_000)
+    })
+    // By the keyboard: right after a scroll a long list takes no press of the pointer.
+    const row = page.getByRole('row', { name: /^TST-36 / })
+    await row.focus()
+    await keys(page, 'Enter')
+    await expect(heading(page, 'TST-36')).toBeVisible()
+    expect(await focused(page)).toBe('the screen')
+
+    await page.goBack()
+    await expect(heading(page, 'All issues of Test')).toBeVisible()
+    await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(1_000)
+    await expect.poll(() => focused(page)).toBe('TST-36')
+    // And forward again, to a screen that had no line with the focus.
+    await page.goForward()
+    await expect(heading(page, 'TST-36')).toBeVisible()
+    await expect.poll(() => focused(page)).toBe('the screen')
+    // Back by the key, with the same place.
+    await keys(page, 'Meta+[')
+    await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(1_000)
+    await expect.poll(() => focused(page)).toBe('TST-36')
+  })
+}
+
+test('a choice of a view is in the address, and is no step of its own on the way back', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  await entry(page, 'All issues').click()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  const list = page.locator('[data-place=issues]')
+  await list.evaluate((box) => {
+    box.scrollTo(0, 600)
+  })
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+  // The screen is the same one: nothing in it began anew.
+  expect(await list.evaluate((box) => box.scrollTop)).toBe(600)
+
+  // What was remembered of the place goes along with the choice.
+  await page.getByRole('row', { name: /^TST-24 / }).focus()
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-24')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(600)
+  await expect.poll(() => focused(page)).toBe('TST-24')
+  // The usual one isn't written.
+  await page.getByRole('radio', { name: 'List' }).click()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/issues')
+  // One step back leaves the screen: the choices were none.
+  await page.goBack()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+
+  // Whoever opens the address sees the same. A choice that there isn't counts as the usual one.
+  const second = await openWindow({ ...shell, path: '/team/TST/issues?view=board' })
+  await expect(second.getByText('Shown as a board.')).toBeVisible()
+  const third = await openWindow({ ...shell, path: '/team/TST/issues?view=cards' })
+  await expect(third.getByText('Shown as a list.')).toBeVisible()
+})
+
+test('what a screen keeps for its place in the history is there again, and a new visit begins anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await page.getByRole('row', { name: /^TST-2 / }).focus()
+  // A key of the list of shortcuts that this screen takes.
+  await keys(page, 'x')
+  await expect(page.getByRole('status', { name: 'Marked' })).toHaveText('TST-2 is marked')
+  await entry(page, 'Inbox').click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('status', { name: 'Marked' })).toHaveText('TST-2 is marked')
+  await entry(page, 'Inbox').click()
+  await entry(page, 'All issues').click()
+  await expect(page.getByRole('status', { name: 'Marked' })).toHaveText('Nothing is marked')
+  // On a screen that doesn't take it, the key does nothing.
+  await entry(page, 'Inbox').click()
+  await keys(page, 'x')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+})
+
+test('an address that leads nowhere says so in plain words, with a way on', async ({ openWindow }) => {
+  for (const [address, title, says] of [
+    ['/nothing-here', 'Nothing is at this address', 'Nonlinear has no screen at /nothing-here.'],
+    ['/waiting/more', 'Nothing is at this address', 'Nonlinear has no screen at /waiting/more.'],
+    ['/team/NONE/issues', 'There is no team “NONE”', 'It may be in the trash'],
+    ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
+    ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
+    ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
+    ['/issue/TST-99999', 'There is no issue TST-99999', 'there never was one with this ID'],
+    ['/issue/not-an-id', 'There is no issue not-an-id', 'there never was one with this ID'],
+  ] as const) {
+    const page = await openWindow({ ...shell, path: address, mayComplain: true })
+    await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
+    await expect(page.getByText(says), address).toBeVisible()
+    await expect(page).toHaveTitle('Nothing here')
+    expect(path(page)).toBe(address)
+    // The way on, and the sidebar works as ever.
+    await page.getByRole('main').getByRole('link', { name: 'Go to Waiting on you' }).click()
+    await expect(heading(page, 'Waiting on you')).toBeVisible()
+    await entry(page, 'Inbox').click()
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    await page.context().close()
+  }
+})
+
+test('an address that leads nowhere is well made too', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/NONE/issues', size: 'least', font: 'lexend' })
+  await expect(page.getByRole('heading', { name: 'There is no team “NONE”' })).toBeVisible()
+  await expectWellMade(page)
+})
+
+test('the same thing written in another way leads to the one address that it has', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  const lead = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
+  for (const [written, right, title] of [
+    ['/team/tst/issues', '/team/TST/issues', 'All issues of Test'],
+    ['/team/tst/issues?view=board', '/team/TST/issues?view=board', 'All issues of Test'],
+    ['/Waiting/', '/waiting', 'Waiting on you'],
+    ['/crew/crew', '/crew', 'Crew and accounts'],
+    ['/', '/waiting', 'Waiting on you'],
+  ] as const) {
+    // As the first address of a window.
+    const first = await openWindow({ ...shell, path: written })
+    await expect(heading(first, title), written).toBeVisible()
+    expect(path(first), written).toBe(right)
+    await first.context().close()
+    // And on the way: the other way of writing it isn't kept, so one step back leads to
+    // where the owner was, and not to an address that leads forward again.
+    await lead(written)
+    await expect(heading(page, title), written).toBeVisible()
+    expect(path(page), written).toBe(right)
+    await page.goBack()
+    await expect(heading(page, 'Inbox'), written).toBeVisible()
+    expect(path(page), written).toBe('/inbox')
+  }
+})
+
+test('the old ID of an issue that went to another team leads to the new one', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const [moved] = await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB' } } })
+  expect(moved?.to).toBe('WEB-1')
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+  expect(path(page)).toBe('/issue/WEB-1')
+  await expect(page).toHaveTitle(/^WEB-1, /)
+  // Also for a window that still has the old ID in a link, and one step back leaves the issue.
+  await entry(page, 'Inbox').click()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/issue/TST-4' })))
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+  expect(path(page)).toBe('/issue/WEB-1')
+  await page.goBack()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+})
+
+test('the server takes every address that the window has for a screen, and the window answers at each of them', async ({ nonlinear, openWindow }) => {
+  const all = readFileSync(join(import.meta.dirname, '../src/screens/addresses.txt'), 'utf8').trim().split('\n')
+  expect(all.length).toBeGreaterThan(40)
+  for (const address of all) {
+    for (const asked of [address, `${address}?view=board`]) {
+      const answer = await fetch(nonlinear.address + asked)
+      expect(answer.status, asked).toBe(200)
+      expect(answer.headers.get('content-type'), asked).toBe('text/html; charset=utf-8')
+    }
+  }
+  // What the server takes for no screen, the window never makes an address of.
+  for (const not of ['/a.b', '/issue/TST-1.html', '/assets/nothing', '//waiting', '/issue/a%2Fb']) {
+    expect((await fetch(nonlinear.address + not)).status, not).toBe(404)
+  }
+  // A real load at an address of a screen, from the server itself, and a second one of it.
+  const page = await openWindow({ path: '/issue/TST-1?view=board' })
+  await expect(heading(page, 'Nothing here')).toBeVisible()
+  expect(path(page)).toBe('/issue/TST-1?view=board')
+})
+
+// ---- Keys ----
+
+test('G and a letter lead to a screen, and not while somebody types or something is open', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  for (const [letter, title, address] of [
+    ['i', 'Inbox', '/inbox'],
+    ['c', 'Crew and accounts', '/crew'],
+    ['a', 'All issues of Test', '/team/TST/issues'],
+    ['w', 'Waiting on you', '/waiting'],
+  ] as const) {
+    await keys(page, 'g', letter)
+    await expect(heading(page, title)).toBeVisible()
+    expect(path(page)).toBe(address)
+    expect(await focused(page)).toBe('the screen')
+  }
+  // In a field they are letters.
+  const note = page.getByRole('textbox', { name: 'A note' })
+  await note.focus()
+  await keys(page, 'g', 'i', 'c', '?')
+  await expect(note).toHaveValue('gic?')
+  expect(path(page)).toBe('/waiting')
+  // Something that is always there opens by its key, and while it is open no key leads away.
+  await page.getByRole('main').focus()
+  await keys(page, '?')
+  const shortcuts = page.getByRole('dialog', { name: 'Shortcuts' })
+  await expect(shortcuts).toBeVisible()
+  await keys(page, 'g', 'i')
+  await expect(shortcuts).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+  await keys(page, 'Escape')
+  await expect(shortcuts).toHaveCount(0)
+  await keys(page, 'g', 'i')
+  await expect(heading(page, 'Inbox')).toBeVisible()
+})
+
+test('a screen that stands over another one leaves it where it is, and closing leads back', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  // By its key, and by its button in the sidebar.
+  for (const open of [() => keys(page, 'c'), () => entry(page, 'New issue').click()]) {
+    await page.getByRole('main').focus()
+    await open()
+    const dialog = page.getByRole('dialog', { name: 'New issue' })
+    await expect(dialog).toBeVisible()
+    expect(path(page)).toBe('/new')
+    await expect(page).toHaveTitle('New issue')
+    // The screen below is still there, and the letter that opened it wasn't written.
+    await expect(page.locator('main h1')).toHaveText('Inbox')
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toBeFocused()
+    await expect(dialog.getByRole('textbox', { name: 'Title' })).toHaveValue('')
+    await keys(page, 'Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(heading(page, 'Inbox')).toBeVisible()
+    expect(path(page)).toBe('/inbox')
+    await expect(page).toHaveTitle('Inbox')
+  }
+  // Opened as the first thing, as the app's menu does: it stands over where the window begins.
+  const first = await openWindow({ ...shell, path: '/new' })
+  await expect(first.getByRole('dialog', { name: 'New issue' })).toBeVisible()
+  await expect(first.locator('main h1')).toHaveText('Waiting on you')
+  await first.getByRole('button', { name: 'Close, and keep the draft' }).click()
+  await expect(heading(first, 'Waiting on you')).toBeVisible()
+  expect(path(first)).toBe('/waiting')
+})
+
+test('Backspace leaves no screen, and still takes a letter away in a field', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await entry(page, /Waiting on you/).click()
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  // Whether the key was let through to the web view, which would go back a page in the app.
+  await page.evaluate(() => {
+    const seen: boolean[] = []
+    window.addEventListener('keydown', (event) => {
+      if (event.key === 'Backspace') seen.push(event.defaultPrevented)
+    })
+    Object.assign(window, { seen })
+  })
+  const seen = () => page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)
+  await keys(page, 'Backspace')
+  await page.getByRole('button', { name: 'Do something' }).focus()
+  await keys(page, 'Backspace', 'Shift+Backspace')
+  expect(await seen()).toEqual([true, true, true])
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+  const note = page.getByRole('textbox', { name: 'A note' })
+  await note.fill('note')
+  await keys(page, 'Backspace')
+  await expect(note).toHaveValue('not')
+  expect((await seen()).at(-1)).toBe(false)
+})
+
+test('⌘Z does what a message offers to take back, also behind something that is open', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const back = page.getByRole('status', { name: 'Taken back' })
+  const message = page.getByRole('region', { name: 'Messages' })
+  await page.getByRole('button', { name: 'Do something' }).click()
+  await expect(message.getByText('Something was done.')).toBeVisible()
+  await keys(page, 'Meta+z')
+  await expect(back).toHaveText('1 taken back')
+  await expect(message.getByText('Something was done.')).toHaveCount(0)
+  // Once: there is nothing more to take back.
+  await keys(page, 'Meta+z')
+  await expect(back).toHaveText('1 taken back')
+
+  // Something else that a message offers isn't done by this key.
+  await page.getByRole('button', { name: 'Say something' }).click()
+  await expect(message.getByText('Something else happened.')).toBeVisible()
+  await keys(page, 'Meta+z')
+  await expect(message.getByText('Something else happened.')).toBeVisible()
+
+  // In a field the key is the field's own.
+  await page.getByRole('button', { name: 'Do something' }).click()
+  const note = page.getByRole('textbox', { name: 'A note' })
+  await note.pressSequentially('ab')
+  await keys(page, 'Meta+z')
+  await expect(message.getByText('Something was done.')).toBeVisible()
+  await expect(back).toHaveText('1 taken back')
+
+  // While something is open over the page, the message is still in reach.
+  await page.getByRole('main').focus()
+  await keys(page, '?')
+  await expect(page.getByRole('dialog', { name: 'Shortcuts' })).toBeVisible()
+  await keys(page, 'Meta+z')
+  await expect(message.getByText('Something was done.')).toHaveCount(0)
+  await keys(page, 'Escape')
+  await expect(back).toHaveText('2 taken back')
+})
+
+// ---- For whoever can't see the screen, or uses no pointer ----
+
+test('Tab begins with a way past the sidebar, and reaches everything in it', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  const skip = page.getByRole('button', { name: 'Skip to the screen' })
+  // Nobody sees it until the keyboard is at it.
+  await expect(page.locator('.skip')).toHaveCSS('clip-path', 'inset(50%)')
+  await keys(page, 'Tab')
+  await expect(skip).toBeFocused()
+  await expect(page.locator('.skip')).toHaveCSS('clip-path', 'none')
+  await expect(skip).toBeInViewport({ ratio: 1 })
+  await expectBigEnough(page)
+  await expectNothingCutOff(page)
+  await keys(page, 'Enter')
+  expect(await focused(page)).toBe('the screen')
+  await keys(page, 'Tab')
+  await expect(page.getByRole('button', { name: 'Change something' })).toBeFocused()
+
+  // Without it: every entry, one after the other, and the edge at the end.
+  await skip.focus()
+  const reached: string[] = []
+  for (let at = 0; at < 12; at++) {
+    await keys(page, 'Tab')
+    reached.push((await focused(page)).replace(/\d+$/, ''))
+  }
+  expect(reached).toEqual([
+    'Test, go to another team',
+    'New issue',
+    'Waiting on you',
+    'Inbox',
+    'All issues',
+    'project ',
+    'project ',
+    'project ',
+    'Crew and accounts',
+    'Preferences',
+    'Width of the sidebar',
+    'Change something',
+  ])
+  // Enter on an entry leads there.
+  await entry(page, 'Preferences').focus()
+  await keys(page, 'Enter')
+  await expect(heading(page, 'Preferences')).toBeVisible()
+  expect(await focused(page)).toBe('the screen')
+})
+
+test('the sidebar gets wider and narrower by the keyboard and by the pointer, and stays so', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const side = page.getByRole('navigation', { name: 'Main' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const width = () => side.evaluate((nav) => nav.getBoundingClientRect().width)
+  expect(await width()).toBe(236)
+  await expect(edge).toHaveAttribute('aria-valuetext', '236 pixels, the usual width')
+
+  await edge.focus()
+  await keys(page, 'ArrowRight', 'ArrowRight', 'ArrowRight')
+  expect(await width()).toBe(284)
+  await expect(edge).toHaveAttribute('aria-valuenow', '284')
+  await expect(edge).toHaveAttribute('aria-valuetext', '284 pixels')
+  await keys(page, 'ArrowLeft')
+  expect(await width()).toBe(268)
+  await expect(edge).toBeFocused()
+
+  // By the pointer: as far as it moves.
+  const box = await edge.boundingBox()
+  if (!box) throw new Error('the edge of the sidebar is not there')
+  await page.mouse.move(box.x + box.width / 2, box.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + 30, box.y + 220, { steps: 3 })
+  expect(await width()).toBe(298)
+  await page.mouse.move(box.x + box.width / 2 + 52, box.y + 220, { steps: 3 })
+  await page.mouse.up()
+  expect(await width()).toBe(320)
+  // A press without a move changes nothing.
+  await page.mouse.down()
+  await page.mouse.up()
+  expect(await width()).toBe(320)
+
+  // It stays so: another window has it too, once the server has it.
+  await expect.poll(async () => {
+    const other = await openWindow({ ...shell, path: '/inbox' })
+    const wide = await other.getByRole('navigation', { name: 'Main' }).evaluate((nav) => nav.getBoundingClientRect().width)
+    await other.context().close()
+    return wide
+  }).toBe(320)
+
+  // Enter gives the usual width back, and a double press does too.
+  await edge.focus()
+  await keys(page, 'Enter')
+  expect(await width()).toBe(236)
+  await keys(page, 'End')
+  expect(await width()).toBe(380)
+  await edge.dblclick()
+  expect(await width()).toBe(236)
+})
+
+test('in the smallest window nothing is cut off, however wide the sidebar is', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues', size: 'least', font: 'lexend' })
+  const side = page.getByRole('navigation', { name: 'Main' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  // As the drawing of the smallest window has it.
+  expect(await side.evaluate((nav) => nav.getBoundingClientRect().width)).toBe(224)
+  await edge.focus()
+  for (const [key, wide] of [['Home', 212], ['End', 380]] as const) {
+    await keys(page, key)
+    expect(await side.evaluate((nav) => nav.getBoundingClientRect().width)).toBe(wide)
+    await expectNothingCutOff(page, key)
+    await expectBigEnough(page)
+    // The last entry is in sight, or can be scrolled to.
+    await entry(page, 'Preferences').scrollIntoViewIfNeeded()
+    await expect(entry(page, 'Preferences')).toBeInViewport({ ratio: 1 })
+  }
+})
+
+// ---- The team ----
+
+test('the team’s menu leads to another team, and the sidebar shows what that one has', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  await nonlinear.call({ create: { issue: { team: 'WEB', title: 'A page about us', description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [], done_means: [], touches: [], outside: false }, anyway: true } })
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  const menu = page.getByRole('menu', { name: 'Test, go to another team' })
+  await expect(menu.getByRole('menuitemradio', { name: /Test/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(menu.getByRole('menuitemradio', { name: /Website/ })).toContainText('1 open')
+  await expect(menu.getByRole('menuitemradio', { name: /Test/ })).toContainText(/\d+ open, \d+ wait for you/)
+  // Only what has a screen: the settings have one here, and adding a team has none.
+  await expect(menu.getByRole('menuitem', { name: 'Settings of this team' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Add a team' })).toHaveCount(0)
+  await expectNoBarriers(page, '.pop')
+  await expectNothingCutOff(page)
+  expect(await expectBigEnough(page, '[role=menu]')).toBe(3)
+  await menu.getByRole('menuitemradio', { name: /Website/ }).click()
+
+  // The same place of the other team, and its projects: it has none.
+  await expect(heading(page, 'All issues of Website')).toBeVisible()
+  expect(path(page)).toBe('/team/WEB/issues')
+  await expect(page.getByRole('button', { name: 'Website, go to another team' })).toBeVisible()
+  await expect(entry(page, /^project/)).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /^WEB-1 / })).toBeVisible()
+  // Elsewhere the sidebar stays with that team, and its entry leads there.
+  await entry(page, 'Inbox').click()
+  await entry(page, 'All issues').click()
+  expect(path(page)).toBe('/team/WEB/issues')
+  // An address of the other team takes the sidebar along.
+  await page.goBack()
+  await page.goBack()
+  await page.goBack()
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Test, go to another team' })).toBeVisible()
+  await expect(entry(page, 'project 0')).toBeVisible()
+
+  // The team that was chosen is where another window begins.
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  await page.getByRole('menuitemradio', { name: /Website/ }).click()
+  await expect(heading(page, 'All issues of Website')).toBeVisible()
+  await expect.poll(async () => {
+    const other = await openWindow({ ...shell, path: '/inbox' })
+    const named = await other.getByRole('button', { name: /go to another team$/ }).textContent()
+    await other.context().close()
+    return named
+  }).toBe('Website')
+  await page.goBack()
+  await expect(heading(page, 'All issues of Test')).toBeVisible()
+
+  // The settings of the team, from its menu.
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  await page.getByRole('menuitem', { name: 'Settings of this team' }).click()
+  await expect(heading(page, 'Settings of Test')).toBeVisible()
+  expect(path(page)).toBe('/team/TST/settings')
+})
+
+// ---- A second window ----
+
+test('a link pressed with ⌘, or with the middle button, opens the same screen in a second window', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const asked = () =>
+    page.waitForRequest((request) => request.url().endsWith('/v1/call') && (request.postData() ?? '').includes('new_window'))
+  for (const how of [{ modifiers: ['Meta' as const] }, { button: 'middle' as const }]) {
+    const [request] = await Promise.all([asked(), entry(page, 'Preferences').click(how)])
+    expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { new_window: { address: '/preferences' } } })
+  }
+  await page.getByRole('main').focus()
+  // This window stays where it is.
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+  // A plain press goes there in this window, and asks for none.
+  let more = 0
+  page.on('request', (request) => {
+    if ((request.postData() ?? '').includes('new_window')) more += 1
+  })
+  await entry(page, 'Preferences').click()
+  await expect(heading(page, 'Preferences')).toBeVisible()
+  expect(more).toBe(0)
+
+  // What the server answers if the app opens no window is said.
+  const refusal = { stand_down: null, message: 'There are 8 more windows already. Close one of them, then try again.', detail: null, notice: null }
+  const again = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
+  await again.route('**/v1/call', async (route) => {
+    if (!(route.request().postData() ?? '').includes('new_window')) return route.fallback()
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refusal) })
+  })
+  await again.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox' }).click({ modifiers: ['Meta'] })
+  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('No new window was opened.')
+  await expect(again.getByRole('region', { name: 'Messages' })).toContainText('There are 8 more windows already.')
+})
+
+test('where the app leads the window, it goes without loading anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox' })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await page.evaluate(() => Object.assign(window, { sameLoad: true }))
+  // As `go` in crates/app/src/app.rs does it: if nobody takes it, the app loads the address.
+  const lead = (address: unknown) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
+  expect(await lead('/waiting')).toBe(false)
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  expect(path(page)).toBe('/waiting')
+  expect(await lead('/issue/TST-7')).toBe(false)
+  await expect(heading(page, 'TST-7')).toBeVisible()
+  expect(await page.evaluate(() => 'sameLoad' in window)).toBe(true)
+  // Back leads to where the owner was.
+  await page.goBack()
+  await page.goBack()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  // Anything that is no address of the page is left to the app, which refuses it.
+  for (const odd of ['//example.com', 'https://example.com', '', 7, null]) expect(await lead(odd), String(odd)).toBe(true)
+  expect(path(page)).toBe('/inbox')
+})
+
+// ---- When something goes wrong ----
+
+test('an error in one screen takes down that screen and not the window, and nothing typed is lost', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const note = page.getByRole('textbox', { name: 'A note' })
+  await note.fill('What I was writing')
+  await page.getByRole('button', { name: 'Break this screen' }).click()
+  const said = page.getByRole('alert')
+  await expect(said.getByRole('heading', { name: 'This screen stopped working' })).toBeVisible()
+  await expect(said).toContainText('The rest of the window works as before.')
+  await expect(said).toContainText('What went wrong: A made-up fault.')
+  // It still has its name, and the window around it is as it was.
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  await expect(page.getByRole('status', { name: 'About this copy' })).toBeVisible()
+  await expectWellMade(page)
+
+  await said.getByRole('button', { name: 'Try again' }).click()
+  await expect(note).toHaveValue('What I was writing')
+  await expect(said).toHaveCount(0)
+
+  // The sidebar goes on working, and another screen is whole.
+  await page.getByRole('button', { name: 'Break this screen' }).click()
+  await expect(said).toBeVisible()
+  await entry(page, 'Inbox').click()
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  await expect(said).toHaveCount(0)
+  await keys(page, 'g', 'w')
+  await expect(note).toHaveValue('What I was writing')
+})
+
+test('when Nonlinear doesn’t answer, a bar says since when, everything can be read, and it comes back by itself', async ({ nonlinear, openWindow }, testInfo) => {
+  const page = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  const bar = page.getByRole('status', { name: 'Nonlinear doesn’t answer' })
+  await expect(bar).toHaveCount(0)
+  await nonlinear.kill()
+  await expect(bar).toBeVisible()
+  await expect(bar).toContainText(/You see everything as it was at \d{1,2}:\d\d (AM|PM), but nothing can be changed\. It tries again by itself\./)
+  // What would change something is off and says why. Going elsewhere changes nothing.
+  const change = page.getByRole('button', { name: 'Change something' })
+  await expect(change).toHaveAttribute('data-off')
+  await expect(change).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+  await expectWellMade(page)
+  await picture(page, testInfo.outputPath('away.png'))
+  await entry(page, 'All issues').click()
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await expect(bar).toBeVisible()
+
+  // The width of the sidebar can't be kept now, so it is only so in this window.
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  await edge.focus()
+  await keys(page, 'ArrowRight')
+  expect(await page.getByRole('navigation', { name: 'Main' }).evaluate((nav) => nav.getBoundingClientRect().width)).toBe(252)
+  await expect(page.getByRole('region', { name: 'Messages' })).toHaveText('')
+
+  await bar.getByRole('button', { name: 'Try now' }).click()
+  await expect(bar).toBeVisible()
+  await nonlinear.startAgain()
+  await expect(bar).toHaveCount(0)
+  await expect(page.getByRole('row').first()).toBeVisible()
+})
+
+test('a window whose Nonlinear was started again says itself that it is over', async ({ nonlinear, openWindow }, testInfo) => {
+  const page = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
+  await expect(heading(page, 'Waiting on you')).toBeVisible()
+  await nonlinear.kill()
+  await nonlinear.startAgain({ key: `nlw_${'b'.repeat(43)}` })
+  const bar = page.getByRole('status', { name: 'This window can’t save anything any more' })
+  await expect(bar).toBeVisible()
+  await expect(bar).toContainText('Nonlinear was started again since this window was opened')
+  await expect(bar).toContainText('close the window and open a new one.')
+  await expect(bar).toContainText(/You see everything as it was at \d{1,2}:\d\d (AM|PM)\./)
+  await expect(page.getByRole('button', { name: 'Change something' })).toHaveAccessibleDescription('Not in this window. Open a new one')
+  // What is there can still be read, and the sidebar leads to it.
+  await entry(page, 'All issues').click()
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await expectWellMade(page)
+  await picture(page, testInfo.outputPath('over.png'))
+})
+
+test('a copy says which kind it is, and the everyday one says nothing', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const bar = (of: Page) => of.getByRole('status', { name: 'About this copy' })
+  // What the server of these tests says of itself.
+  await expect(bar(page)).toHaveText('Test copy Nothing in here is real. Try anything you like.')
+
+  const backup = await openWindow({ ...shell, path: '/waiting?copy=backup', size: 'least', font: 'lexend' })
+  await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can look at everything in it, and change nothing.')
+  await expectWellMade(backup)
+  const practice = await openWindow({ ...shell, path: '/waiting?copy=practice', size: 'least', font: 'lexend' })
+  await expect(bar(practice)).toHaveText('Practice copy, from today, 1:10 PM Try anything you like. Your real board never notices.')
+  await expectWellMade(practice)
+  const everyday = await openWindow({ ...shell, path: '/waiting?copy=everyday' })
+  await expect(heading(everyday, 'Waiting on you')).toBeVisible()
+  await expect(bar(everyday)).toHaveCount(0)
+})
