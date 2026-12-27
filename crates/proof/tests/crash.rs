@@ -32,7 +32,7 @@ use common::between::{Answer, Asked, Between, Watch};
 use common::kept::{
     Kept, Kind, files_are_whole, fits_together, kept, place_of, the_last_word_counts,
 };
-use common::running::{LONG, Place, Running, send};
+use common::running::{LONG, Place, Running, in_short, send};
 use common::{Agent, Look, SERVER, number};
 
 const AGENTS: usize = 8;
@@ -449,6 +449,11 @@ impl Worker<'_> {
         }
         let (code, document) = self.agent.json(&command);
         let came = Came::of(code, &document);
+        // Whoever files one hears its ID only now.
+        let issue = match (kind, &came) {
+            (Kind::Create, Came::Yes(id)) => id.as_str().unwrap(),
+            _ => issue,
+        };
         self.work.came(Change {
             number,
             kind,
@@ -887,7 +892,8 @@ fn run(goal: usize, stops: usize) {
 }
 
 /// What was answered with yes is there once, what was answered with no isn't there, and the rest
-/// is there once or not at all. Nothing else is there.
+/// is there once or not at all. Whatever is there is on the issue that it was meant for, and by
+/// the one who asked for it. Nothing else is there.
 fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
     let mut kept = kept.clone();
     // These were there before.
@@ -910,7 +916,8 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
             }
             _ => words(*kind, *number),
         };
-        let times = kept.remove(&(*kind, words)).unwrap_or(0);
+        let there = kept.remove(&(*kind, words)).unwrap_or_default();
+        let times = there.len();
         let (may_be, column): (&[usize], _) = match change.came {
             Came::Yes(_) => (&[1], 0),
             Came::No => (&[0], 1),
@@ -923,6 +930,13 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
             change.who,
             change.came
         );
+        for whose in there {
+            let meant = format!("{} {}", change.who, change.issue);
+            assert_eq!(
+                whose, meant,
+                "change {number}, {kind:?}: whose it is and where"
+            );
+        }
         count.entry(*kind).or_default()[column] += 1;
         if *kind == Kind::Attach && times == 1 {
             let content = content(*number);
@@ -930,13 +944,8 @@ fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
             assert!(kept == content, "the file of change {number}");
         }
     }
-    for (kind, words) in kept.keys() {
-        assert_eq!(*kind, Kind::Claim, "nobody asked for {words:?}");
-        let whose = look.texts(&format!(
-            "SELECT crew.name || ' TST-' || number FROM claims
-             JOIN crew ON crew.id = crew_id JOIN issues ON issues.id = issue_id
-             WHERE claims.id = {words}"
-        ));
+    for ((kind, words), whose) in &kept {
+        assert_eq!(*kind, Kind::Claim, "nobody asked for {:?}", in_short(words));
         let asked = |(who, issue): &(&str, &str)| whose[0] == format!("{who} {issue}");
         let found = open_claims.iter().position(asked);
         let found = found.unwrap_or_else(|| panic!("nobody asked for claim {words}: {whose:?}"));
