@@ -642,6 +642,17 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], said: &str, retired: bool) ->
     lost
 }
 
+/// Without what the groups of labels allow that are in the trash `now`. When a label comes back
+/// from there, it goes by the others.
+fn that_stay(mut all: Values, now: &Values) -> Values {
+    all.retain(|[table, id, column], _| {
+        let trashed_at = [table, id, "trashed_at"].map(Into::into);
+        let is_there = now.get(&trashed_at) == Some(&json!(true));
+        (table.as_str(), column.as_str()) != ("labels", "pick_one") || !is_there
+    });
+    all
+}
+
 // ---- The walks ----
 
 /// A few worlds, or as many as proptest's own variable says.
@@ -786,7 +797,8 @@ proptest! {
                     prop_assert!(gone.iter().any(|it| why.contains(it)), "{}", why);
                     continue;
                 }
-                prop_assert_eq!(another(&theirs, &values(b), retires(&lines)), [""; 0], "{:?}", undone);
+                let [there, again] = [theirs, values(b)].map(|all| that_stay(all, &now));
+                prop_assert_eq!(another(&there, &again, retires(&lines)), [""; 0], "{:?}", undone);
             }
         }
     }
