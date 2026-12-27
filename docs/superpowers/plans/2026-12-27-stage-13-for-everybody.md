@@ -238,7 +238,7 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
-**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`. Modify: `crates/core/src/{prefs,edit_rules,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
+**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
 
 **Interfaces, produces:**
 
@@ -247,6 +247,7 @@ pub struct SettingRow {
   pub id: &'static str,             // "notices.stuck". For ever
   pub name: &'static str,
   pub about: About,                 // the sentence, and where it stands
+  pub of: &'static [OfKind],        // whose it can be, from the widest to the nearest: &[All], &[Team], &[All, Project, Crew]
   pub chapter: Chapter, pub page: SettingsPage,
   pub shown: Shown,                 // InSight | Folded
   pub depth: Depth,                 // Basics | Useful | Everything: from how much on the setup shows it
@@ -262,16 +263,31 @@ pub enum Why { Money, Rights, WayIn, MovesAccounts, CompanysText, MergesByItself
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.": each with one sentence why it isn't a setting
 
-Store::set(&self, ctx: &Ctx, by: SetBy, id: &str, value: Value) -> Result<(), CoreError>;     // SetBy::{Owner, Setup}
-Store::settings(&self) -> Result<BTreeMap<String, Value>, CoreError>;                         // what isn't as it was at first
+pub enum Of { All, Team(String), Project(i64), Crew(i64), Account(i64) }                     // whose setting it is, named as `What` in edit.rs names things
+pub enum OfKind { All, Team, Project, Crew, Account }
+pub struct At { pub id: String, pub of: Of }                          // one setting of one thing. `id` alone is only a kind of setting
+pub struct SetChange { pub at: At, pub from: Value, pub to: Value }   // `from`: what the asker saw there, as in `Change`
+pub struct Now { pub at: At, pub value: Value, pub set_at: Option<Of> }       // what counts for `at`. `set_at`: where it was set, None: it is as at first
+
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup}. All or none
+Store::setting(&self, at: &At) -> Result<Now, CoreError>;
+Store::settings(&self, of: &[Of]) -> Result<Vec<Now>, CoreError>;     // what isn't as at first, for these things. A list and no map: one `id` can stand in it for each team
 ```
 ```ts
-useSetting(id: SettingId): { value, first, isChanged, set }           // SettingId comes from the table: a wrong one doesn't compile
-<Settings page="general" />                                           // draws the rows of a page in their order. A page can hand it a part of its own for a row
-<MoreOptions page="general">…</MoreOptions>     <About id="notices.stuck" />
+useSetting(id: SettingId, of: OfFor<typeof id>): { value, first, setAt, isChanged, set }      // both from the table: a wrong id, or a team's setting without its team, doesn't compile
+<Settings page="general" of="all" />   <Settings page="team" of={{ team: "TST" }} />           // draws the rows of a page in their order. A page can hand it a part of its own for a row
+<MoreOptions page="team" of={{ team: "TST" }}>…</MoreOptions>     <About id="notices.stuck" />
 ```
 
 `cargo test -p nonlinear-wire --features types` writes `web/src/wire/settings.ts` beside the types, as it does for them. Nobody changes it by hand.
+
+**Whose a setting is.** `Ctx` says who asks and never what is changed, so the target always stands beside the `id`: in what is read, written, proposed, saved for taking back, linked and searched for.
+
+- *Kept as a field* (`Kept::Fields`): `Of` becomes the `What` of an `Edit`, and `edit` does the rest, with its `from`.
+- *Kept as a pref:* the key is the `id` for all, and `id@project:12` for one thing. No `id` has an `@` in it.
+- *One that can stand in several places* counts from the nearest: the agent's, else the project's, else the one for all. The page says where it comes from: "As in all projects". "Use the one for all again" takes the nearer one away.
+- *A target that isn't there, or that the row doesn't know,* is refused. One in the trash is refused in the words that `things.rs` has for it ("TST is in the trash"). Its settings stay as they are and come back with it. Emptying the trash takes them along.
+- *Search:* `⌘K` shows a setting once. If it is one of a team, a project or an agent, it opens at the one that is in front, else it asks which one.
 
 **Where a setting can be saved today,** read in the code: any key of `set_pref`; a `Field` of a team, a project or a crew member; `OwnerOp::SetSecondBackupFolder`; `WindowOp::AtLogin`, which the Mac keeps. The table `settings` in the database holds what the program notes for itself, so it isn't one of them. `set_pref` takes any key at all today. After this task it takes only what has a row or belongs to a family in `NOT_SETTINGS`.
 
@@ -282,7 +298,7 @@ useSetting(id: SettingId): { value, first, isChanged, set }           // Setting
 every_way_to_save_is_sorted()                      // a match without "else" over every Field, OwnerOp and WindowOp: a setting with its row, or named as none. A new one doesn't compile
 a_key_without_a_row_is_refused()                   // and the sentence says where the row belongs
 every_family_that_is_no_setting_says_why()
-every_row_can_be_saved_read_and_put_back_to_its_first()     // goes through SETTINGS, each with every value of its form
+every_row_can_be_saved_read_and_put_back_to_its_first()     // goes through SETTINGS, each with every value of its form, at every kind of target that it has
 a_value_outside_its_limits_is_refused_in_words()
 a_setting_that_is_as_at_first_isnt_named_as_changed()       // also after it was changed and changed back
 the_setup_may_set_only_what_is_its_to_set()        // SetBy::Setup with every OnlyOwner row: refused by the core
@@ -291,17 +307,24 @@ no_agent_sets_anything()
 money_and_rights_are_never_folded()                // Who::OnlyOwner(Money | Rights | WayIn | MovesAccounts | MergesByItself) is InSight
 no_page_has_more_than_five_in_sight_and_none_folds_only_one()
 every_row_has_a_sentence_of_240_characters_at_most()        // and none of the words that never stand on a page
+two_teams_have_different_values_for_the_same_setting()     // read, written, listed and changed back, each without touching the other. Also two projects, two agents, two accounts
+a_setting_needs_the_right_kind_of_target()         // a team's for a project, for all, for a number that isn't there: each refused in words
+the_nearest_one_counts_and_says_where_it_was_set() // all, a project, an agent; taken away again from the inside out
+a_target_in_the_trash_is_refused_and_keeps_its_settings()  // team, project, retired agent: nothing changes, and all is as before once it is back; gone when the trash was emptied
+whoever_changes_a_setting_says_what_they_saw()     // two windows at once: the second hears what stands there now
 an_id_is_never_used_again()                        // SETTINGS and GONE have none in common
 nothing_personal_goes_into_a_file()                // Personal, Money and WayIn are StaysHere
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 14 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 19 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
 "More options says how many there are, and stays open on that page once it was opened"      // kept as open.<page>; also in a second window
-"what was changed in there is counted, and the line says it"
+"what was changed in there is counted, and the line says it"          // for this team only: another team's page says its own number
+"the pages of two teams show their own values, also beside each other in two windows, and going from one to the other never shows the wrong one"
+"Command K opens a team's setting at the team in front, and asks which one if none is"
 "what is wrong right now comes out by itself"                          // the command non: gone, and there again
 "Command K finds every row by its name and by its other words"        // goes through SETTINGS: the page opens, the fold opens, the focus is on it
 "the focus never lands in something folded, and closing gives it back to the line"
@@ -469,15 +492,17 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 
 ### Task 9: Core: what the setup knows, and one press for all of it
 
-**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` holds each setting's `id` with before and after;
+**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, before and after;
 
 ```rust
 pub enum Begin { ForMe, Example { name: String }, WalkMe, Skip }     pub enum HowMuch { Basics, Useful, Everything }
 pub struct Setup { pub begin: Option<Begin>, pub how_much: HowMuch, pub at: Option<SetupPage>, pub done: Vec<Chapter>, pub later: Vec<Chapter>,
                    pub shown: Vec<String>, pub ended_at: Option<Ms> }                              // kept as one pref, family "setup"
-pub struct Wanted { pub id: String, pub to: Value, pub why: String }                               // `why` is one plain sentence
+pub enum ForWhom { This(Of), Each(OfKind) }                                                        // `Each`: from a text or a file, which know no team by name
+pub struct Wanted { pub id: String, pub of: ForWhom, pub to: Value, pub why: String }              // `why` is one plain sentence
+pub struct Line { pub change: SetChange, pub why: String }                                         // one for each target: "Bugs: you check them. In TST"
 pub struct Sorted { pub sets: Vec<Line>, pub only_you: Vec<Line>, pub same_already: u32, pub not_known: Vec<String> }
-pub fn sort(wanted: &[Wanted], now: &BTreeMap<String, Value>) -> Sorted;                          // pure
+pub fn sort(wanted: &[Wanted], now: &[Now], there: &[Of]) -> Sorted;                              // pure. `there`: the teams, projects, agents and accounts that aren't in the trash
 Store::use_these(&self, ctx: &Ctx, from: FromWhat, lines: &[Line]) -> Result<SetupUse, CoreError>;           // all or none
 Store::take_back_use(&self, ctx: &Ctx, id: i64) -> Result<TakenBack, CoreError>;                  // TakenBack { back: u32, changed_since: Vec<String> }
 Store::setup_news(&self) -> Result<Vec<String>, CoreError>;                                        // rows that it hasn't shown yet
@@ -490,6 +515,9 @@ everything_is_set_in_one_step_or_nothing()              // the 14th of 20 is ref
 only_owner_settings_are_sorted_out_and_refused_twice()  // `sort` puts them aside, and `use_these` refuses them all the same
 a_line_that_changed_meanwhile_is_asked_about()          // each line knows what stood there when the page was drawn
 taking_it_back_leaves_what_somebody_changed_since()     // and names it
+a_setup_sets_two_teams_and_is_taken_back()              // TST and another one had different values before: each gets its own back, and a third team never changed
+each_becomes_one_line_for_each_that_is_there()          // with two teams two lines, each can be left out; none of a team in the trash; with no team none
+a_target_that_went_to_the_trash_meanwhile_is_named()    // before "Use these": nothing is set, and it says which. Before taking back: the rest is taken back, and this one is named
 the_history_says_that_a_setup_was_used_and_which()      // the names of the settings and never a text
 it_goes_on_where_it_was()                               // killed on every page; and a setting changed elsewhere shows as it is now
 after_an_update_only_what_is_new_is_offered()           // three new rows: these three, in their chapters
@@ -498,7 +526,7 @@ an_agent_an_app_and_a_phone_can_do_none_of_it()
 the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b's four windows isn't asked again
 ```
 
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
+- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
 
 ### Task 10: Examples, and a setup as a file
 
@@ -515,8 +543,10 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **Only issues, no AI** | "You want a list of work for yourself." | No agent, no account, nothing about hooks. You mark things done yourself. The chapters about agents are skipped |
 | **Two of us** | "Two people, each with a Nonlinear of their own." | As "Just me and one agent". At its end it offers "Save my setup as an example", for the other one, and shows where sharing is, once that is built |
 
-- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only texts that the owner ticked are in it, and they are shown first); `nothing_that_only_you_can_turn_on_is_ever_set_by_one` (each `OnlyOwner` row in a file goes to `only_you`); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `500_kb_deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, none `OnlyOwner`, a sentence for whom, no name).
-- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. A file ends in `.nonlinear-setup`, is only opened from the setup or from Preferences, and never by a double click. **Commit:** `git commit -m "core: add six examples, and a setup as a file"`
+**For whom, in a file.** A file names no team, project or agent. A row of theirs is written as "each team", and who saves a setup with several teams picks the one that it is taken from. Who opens it sees one line for each team that they have, and can leave any out. A team that is made later in the same setup gets them too.
+
+- [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `a_teams_settings_come_from_the_team_that_was_picked_and_go_to_those_that_are_ticked`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only texts that the owner ticked are in it, and they are shown first); `nothing_that_only_you_can_turn_on_is_ever_set_by_one` (each `OnlyOwner` row in a file goes to `only_you`); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `500_kb_deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, none `OnlyOwner`, a sentence for whom, no name).
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. A file ends in `.nonlinear-setup`, is only opened from the setup or from Preferences, and never by a double click. **Commit:** `git commit -m "core: add six examples, and a setup as a file"`
 
 ### Task 11: The practice project
 
@@ -571,7 +601,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 **How it goes.** Accounts first, one after the other, each by its company's own sign-in, or none. Then the text, with three examples to press: "I’m new to coding, so explain everything", "Never merge without me", "As fast as possible, I trust the checks". One sentence says to which company the text goes, or that it stays on this Mac. Our code reads what it knows by itself. The rest goes to the main agent's account. Without an account, or without an answer in 30 seconds, our code takes the example that fits the known words best, and says so.
 
-- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it never turns on,** each by itself, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on" with a way to its page. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; no account's name or address, no project, no issue. No tool, no file. It is asked once, and it is said how much that used. Nothing is set before "Use these". Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
+- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it never turns on,** each by itself, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on" with a way to its page. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; no account's name or address, no project, no issue. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. It is asked once, and it is said how much that used. Nothing is set before "Use these". Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
 - [ ] **Step 2: Run, implement as drawn, run.** The page that shows it all goes by chapters. What stays as it is already is one line: "38 things stay as they are." **Step 3: Try it** with two real accounts of the owner's **(owner starts it)**, ten texts each. Write down how many lines were what a person would expect. **Commit:** `git commit -m "server, web: propose a setup from the owner's own words"`
 
 ### Task 14: For everybody
@@ -592,7 +622,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 16: The attack, and the yes
 
-- [ ] **Step 1: A fresh agent, and one of another model family:** a file and a text that turn on something that only the owner may; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
+- [ ] **Step 1: A fresh agent, and one of another model family:** a file and a text that turn on something that only the owner may; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
 - [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and what beginners stumbled over that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
 
 ---
@@ -643,7 +673,7 @@ This plan changes none of them itself.
 | 4 and all later stages | Each page of settings | Rows, and what is in sight, in the plan before it is drawn | When each is read against the code |
 | Who does what, ways of working | Easy first; a way as a file | Nothing for the first: it says the same. The file of a way is taken into the file of a setup | Task 10 |
 | 9e | Tasks 6, 10 | "Save everything as files…" is also offered where one leaves. Its services come into "What goes where" | Task 6 |
-| 9f | Task 2, the log | A setting in the log is called by its name in the table. A setup that was used is one line with its settings | Whoever comes second |
+| 9f | Task 2, the log | A setting in the log is called by its name in the table, with whose it is. A setup that was used is one line with its settings | Whoever comes second |
 | | Task 4, "Who can get in" | The look for new versions stands among the services that Nonlinear speaks to | Whoever comes second |
 | | Part two | Which settings belong to a person and which to the board: one more column of the table | 9f, Task 8 |
 | 12 | 12a | "Set it up for me" is a chat without tools that leaves no chat behind | Task 13 |
