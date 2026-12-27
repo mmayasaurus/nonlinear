@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import type { Draft, Drafting } from './drafts.ts'
@@ -14,6 +14,12 @@ interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'write' | 'throw
   gone: (name: string, draft: Draft) => string | null | undefined
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
+}
+
+/** What was thrown away since the message about it came up, and what takes that message away. */
+interface Thrown {
+  texts: readonly { name: string; text: string }[]
+  close?: () => void
 }
 
 // `async`, so that it is also a no if the page may not do that at all.
@@ -34,6 +40,15 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
   useLayoutEffect(() => {
     now.current = drafts
   })
+  const thrown = useRef<Thrown>({ texts: [] })
+  // The Undo goes with the page. From somewhere else nobody can see what it would write over:
+  // the drafts as this part saw them last may be old by then.
+  useEffect(() => {
+    const last = thrown
+    return () => {
+      last.current.close?.()
+    }
+  }, [])
   const lost = Object.entries(drafts).flatMap(([name, draft]) => {
     const where = gone(name, draft)
     return where && draft.text.trim() !== '' ? [{ name, draft, where }] : []
@@ -47,17 +62,30 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
   }
   const drop = (name: string, draft: Draft) => {
     throwAway(name)
-    toast({
-      text: 'Your words were thrown away',
+    // One message for all that was thrown away while it is there, with one Undo: several
+    // messages would cover the page, and push each other out.
+    const { texts: before, close } = thrown.current
+    const texts = [...before, { name, text: draft.text }]
+    const mine: Thrown = { texts }
+    // Before the old message goes, which would begin anew otherwise.
+    thrown.current = mine
+    close?.()
+    mine.close = toast({
+      text: texts.length === 1 ? 'Your words were thrown away' : `${String(texts.length)} texts were thrown away`,
       action: {
         name: 'Undo that',
         icon: 'undo',
         onPress: () => {
-          // Something may have been written under the same name since: a question that is open
-          // again has the name it had. Both stay, the older words first.
-          const since = now.current[name]?.text ?? ''
-          write(name, since.trim() === '' ? draft.text : `${draft.text}\n\n${since}`)
+          for (const one of texts) {
+            // Something may have been written under the same name since: a question that is
+            // open again has the name it had. Both stay, the older words first.
+            const since = now.current[one.name]?.text ?? ''
+            write(one.name, since.trim() === '' ? one.text : `${one.text}\n\n${since}`)
+          }
         },
+      },
+      onGone: () => {
+        if (thrown.current === mine) thrown.current = { texts: [] }
       },
     })
   }

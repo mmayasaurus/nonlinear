@@ -377,7 +377,7 @@ export function Shared() {
       </Part>
 
       <Part name="Words whose place has gone">
-        <YouWereWriting {...writing} gone={gone} />
+        {isElsewhere ? <p>Something else is looked at meanwhile.</p> : <YouWereWriting {...writing} gone={gone} />}
       </Part>
 
       <Part name="A line goes, and the focus goes on">

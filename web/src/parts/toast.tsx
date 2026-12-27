@@ -19,6 +19,9 @@ export interface ToastWords {
   action?: { name: string; icon?: IconName; onPress: () => void }
   /** It stays until somebody closes it: something went wrong, and has to be read. */
   stays?: boolean
+  /** It has gone, however: its time was over, it was closed, or what it offers was pressed.
+      For whoever puts several things into one message, and has to know when to begin anew. */
+  onGone?: () => void
 }
 /** `isHeld`: somebody is at it, with the pointer or the keyboard. */
 type Shown = ToastWords & { id: number; isHeld: boolean }
@@ -50,18 +53,23 @@ function staying(all: readonly Shown[]) {
 export function toast(words: ToastWords): () => void {
   const id = ++last
   const passing = shown.filter(({ stays }) => !stays)
-  // Those that pass by share what is left. The oldest goes, but none that somebody is at.
+  // Those that pass by share what is left. The oldest goes, but none that somebody is at, and
+  // none with something to press: an Undo that is pushed out by the next message is no Undo.
   // The new one always comes, or nobody would see that something worked.
   const room = MOST - staying(shown).now.length
-  const goes = words.stays || passing.length < room ? undefined : passing.find(({ isHeld }) => !isHeld)
+  const goes = words.stays || passing.length < room ? undefined : passing.find(({ isHeld, action }) => !isHeld && !action)
   set([...shown.filter((one) => one !== goes), { ...words, id, isHeld: false }])
+  goes?.onGone?.()
   return () => {
     close(id)
   }
 }
 
 function close(id: number) {
-  if (shown.some((one) => one.id === id)) set(shown.filter((one) => one.id !== id))
+  const goes = shown.find((one) => one.id === id)
+  if (!goes) return
+  set(shown.filter((one) => one !== goes))
+  goes.onGone?.()
 }
 
 function hold(id: number, isHeld: boolean) {
