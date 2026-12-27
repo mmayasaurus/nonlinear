@@ -55,15 +55,7 @@ impl Store {
         let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
             let issue = find_to_change(tx, issue)?;
             let name = named?;
-            let saved = saved(self.dir(), sha)?;
-            // Versions are never edited, so a wrong size would stay for good.
-            if !recorded(tx.conn, &saved)? && checked? != Some(saved.size) {
-                return Err(CoreError::Invalid(
-                    "The stored file with that hash is damaged: what is in it no longer \
-                     matches the hash. Save the file again, then attach it."
-                        .into(),
-                ));
-            }
+            let saved = whole(tx.conn, self.dir(), sha, checked)?;
             add_version(tx, issue.id, &name, &saved)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again.
@@ -74,7 +66,7 @@ impl Store {
     /// Unless what was written down before already bears out a stored file's
     /// size, reads all of it and compares it with its hash. Gives back its size
     /// if it was read and is whole.
-    fn checked(&self, sha: &str) -> Result<Option<u64>, CoreError> {
+    pub(crate) fn checked(&self, sha: &str) -> Result<Option<u64>, CoreError> {
         // Whatever is wrong with the hash or the file, the change says so.
         let Ok(saved) = saved(self.dir(), sha) else {
             return Ok(None);
@@ -228,6 +220,38 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
         }),
         _ => Err(missing()),
     }
+}
+
+/// The kept file with this hash, refused if it is missing, or damaged. `checked` is what
+/// `Store::checked` said about it before the change.
+fn whole(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+    checked: Result<Option<u64>, CoreError>,
+) -> Result<Saved, CoreError> {
+    let saved = saved(dir, sha)?;
+    // What is written down about a file is never edited, so a wrong size would stay for good.
+    if !recorded(conn, &saved)? && checked? != Some(saved.size) {
+        return Err(CoreError::Invalid(
+            "The stored file with that hash is damaged: what is in it no longer \
+             matches the hash. Save the file again, then attach it."
+                .into(),
+        ));
+    }
+    Ok(saved)
+}
+
+/// The same for a file that goes along with a message in a chat: its hash as it is kept, and
+/// its size.
+pub(crate) fn whole_file(
+    conn: &Connection,
+    dir: &Path,
+    sha: &str,
+    checked: Result<Option<u64>, CoreError>,
+) -> Result<(String, u64), CoreError> {
+    let saved = whole(conn, dir, sha, checked)?;
+    Ok((saved.sha, saved.size))
 }
 
 /// What is at a path, without following a link there. Nothing if nothing is.
@@ -549,38 +573,72 @@ pub(crate) fn take_away<'a>(
     done
 }
 
-/// One version of an attachment, as a database has it.
+/// What a kept file belongs to: an attachment, or a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Of {
+    Attachment(i64),
+    Chat(i64),
+}
+
+/// One version of an attachment, or one file that went along in a chat, as a database has
+/// it.
 pub(crate) struct StoredFile {
-    /// The attachment's number.
-    pub attachment: i64,
+    pub of: Of,
+    /// An attachment's name. For a file of a chat it is only which chat: its name is the
+    /// owner's own, and this one goes into notices.
     pub name: String,
     pub sha: String,
     pub size: u64,
 }
 
-/// Every version of every attachment, in the trash or not. A backup needs exactly these. For
-/// what may go there is `sent::needed`.
+/// Every version of every attachment and every file of a chat, in the trash or not. A backup
+/// needs exactly these. For what may go there is `sent::needed`.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
-    conn.prepare(
-        "SELECT a.id, a.name, v.sha, v.size
-         FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
-         WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
-    )?
-    .query_map([], |row| {
+    // No file has a size below nothing, so this fits none.
+    let size = |size: i64| u64::try_from(size).unwrap_or(u64::MAX);
+    let mut files: Vec<StoredFile> = conn
+        .prepare(
+            "SELECT a.id, a.name, v.sha, v.size
+             FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
+             WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
+        )?
+        .query_map([], |row| {
+            Ok(StoredFile {
+                of: Of::Attachment(row.get(0)?),
+                name: row.get(1)?,
+                sha: row.get(2)?,
+                size: size(row.get(3)?),
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    // What was removed for good has no rows here any more.
+    let mut of_chats = conn.prepare(
+        "SELECT s.chat_id, f.sha, f.size FROM chat_files f JOIN chat_said s ON s.id = f.said_id
+         ORDER BY s.chat_id, f.id",
+    )?;
+    let of_chats = of_chats.query_map([], |row| {
+        let chat: i64 = row.get(0)?;
         Ok(StoredFile {
-            attachment: row.get(0)?,
-            name: row.get(1)?,
-            sha: row.get(2)?,
-            // No file has a size below nothing, so this fits none.
-            size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
+            of: Of::Chat(chat),
+            name: file_of_chat(chat),
+            sha: row.get(1)?,
+            size: size(row.get(2)?),
         })
-    })?
-    .collect()
+    })?;
+    for file in of_chats {
+        files.push(file?);
+    }
+    Ok(files)
+}
+
+/// What a file that went along in a chat is called where others than the owner may read.
+pub(crate) fn file_of_chat(chat: i64) -> String {
+    format!("a file of chat number {chat}")
 }
 
 /// The name a file gets: the last part of what was given, so that it can never
 /// say where to put anything.
-fn file_name(given: &str) -> Result<String, CoreError> {
+pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
     let refuse = |why: &str| Err(CoreError::Invalid(why.into()));
     let last = given.rsplit(['/', '\\']).next().unwrap_or(given);
     let name: String = last.trim().nfc().collect();
@@ -623,7 +681,8 @@ fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
     let size = size_column(saved.size);
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
-         FROM attachment_versions WHERE sha = ?1",
+         FROM (SELECT size FROM attachment_versions WHERE sha = ?1
+               UNION ALL SELECT size FROM chat_files WHERE sha = ?1)",
         params![saved.sha, size],
         |r| r.get(0),
     )?)

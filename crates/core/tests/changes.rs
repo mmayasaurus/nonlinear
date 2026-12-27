@@ -1070,6 +1070,75 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("system", "requests.forget", "", &replies),
         ],
     );
+    // Chats with AI models. Each line has the number of the chat, and no word of it.
+    let new = nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    };
+    let it = "Chat number 1";
+    says(
+        &|| done(b.store.chat_new(&owner(), &new).unwrap()),
+        &[("owner", "chat.new", "", it)],
+    );
+    says(
+        &|| done(b.store.chat_say(&owner(), 1, "Hello?", &[]).unwrap()),
+        &[("owner", "chat.say", "", it)],
+    );
+    // The server takes the message and saves the words as they come, without a line.
+    let coming = b.store.chat_take(1).unwrap().unwrap();
+    b.store.chat_add(&[(coming, "Hello.".into())]).unwrap();
+    let whole = nonlinear_core::SaidState::Whole;
+    says(
+        &|| done(b.store.chat_said(coming, whole.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer is there",
+        )],
+    );
+    says(
+        &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
+        &[("owner", "chat.name", "", it)],
+    );
+    let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
+    says(
+        &|| b.store.chat_tune(&owner(), 1, &high, "Be short.").unwrap(),
+        &[("owner", "chat.tune", "", it)],
+    );
+    says(
+        &|| {
+            b.store
+                .set_tuning_usual(&owner(), &new.place, "model-b", &high)
+                .unwrap();
+        },
+        &[(
+            "owner",
+            "tuning.usual",
+            "",
+            "How new chats with a model are set",
+        )],
+    );
+    says(
+        &|| {
+            b.store
+                .chat_set_model(&owner(), 1, &new.place, "model-b")
+                .unwrap();
+        },
+        &[("owner", "chat.model", "", it)],
+    );
+    says(
+        &|| b.store.trash(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.trash", it, "")],
+    );
+    says(
+        &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
+        &[("owner", "chat.put_back", "", it)],
+    );
+
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]
         .sha
         .clone();

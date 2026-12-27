@@ -3,6 +3,7 @@
 
 mod asked;
 mod call;
+mod chats;
 mod edit;
 mod quote;
 mod rows;
@@ -22,6 +23,10 @@ pub use asked::{
 pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
     names_its_run,
+};
+pub use chats::{
+    BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
+    ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};

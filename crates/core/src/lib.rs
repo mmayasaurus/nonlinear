@@ -17,6 +17,10 @@ mod brief_parts;
 mod brief_warnings;
 mod cant_use;
 mod changes;
+mod chat_says;
+mod chat_search;
+mod chat_tuning;
+mod chats;
 mod claims;
 mod clock;
 mod crew;
@@ -82,6 +86,7 @@ mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
+pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
@@ -101,6 +106,11 @@ pub use nonlinear_wire::{
     NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported,
     RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
     TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+};
+// Chats with AI models.
+pub use nonlinear_wire::{
+    AiProgram, BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid,
+    ChatState, ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};

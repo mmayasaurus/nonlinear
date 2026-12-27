@@ -165,6 +165,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             fact: None,
             project: None,
             outside: false,
+            copy_with: None,
         };
         fill(&mut item);
         wanted.insert(0, item);
@@ -275,6 +276,9 @@ fn putting_back_restores_every_link() {
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
     let label = basics(&b).labels[0].id;
+    // A chat with a model is in no team, and goes and comes back like the rest.
+    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    b.store.chat_say(&owner_ctx(), chat, "Hello?", &[]).unwrap();
     let there = |b: &Bench| {
         let mut all = all_there_is(b);
         // Which agents are where is in there too.
@@ -297,6 +301,7 @@ fn putting_back_restores_every_link() {
         (TrashKind::Project, project.to_string()),
         (TrashKind::Team, "TST".into()),
         (TrashKind::Team, "oth".into()),
+        (TrashKind::Chat, chat.to_string()),
         (TrashKind::Crew, a.id.to_string()),
     ] {
         kinds.push(kind);
@@ -760,6 +765,7 @@ fn a_project_takes_what_is_in_it_along() {
             nowhere: Vec::new(),
             decisions: Vec::new(),
             answer_on: None,
+            copy_with: None,
         }
     );
     for agent in [&a, &c] {
@@ -1725,6 +1731,16 @@ fn an_emptied_text_is_nowhere_in_the_folder() {
 
 /// Whoever adds a column with a text in it has to say here what becomes of it, and
 /// `emptying.rs` has to do it.
+fn a_chat() -> nonlinear_core::NewChat {
+    nonlinear_core::NewChat {
+        place: nonlinear_core::ChatPlace::Account {
+            program: nonlinear_core::AiProgram::Codex,
+            account: None,
+        },
+        model: "model-a".into(),
+    }
+}
+
 #[test]
 fn every_column_with_a_text_is_thought_of() {
     // Each is filled with the word below, by the thing whose row it is in, and has to be
@@ -1751,6 +1767,10 @@ fn every_column_with_a_text_is_thought_of() {
         ),
         ("statuses", "name", ""),
         ("teams", "name", "repos proof_rules"),
+        // A chat with a model goes with what was said in it and the files that went along.
+        ("chat_files", "name sha", ""),
+        ("chat_said", "failed model words", ""),
+        ("chats", "instructions model name their_id", "tuning"),
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
@@ -1790,6 +1810,12 @@ fn every_column_with_a_text_is_thought_of() {
         ("settings", "key value"),
         // Until it is attached it is about nothing.
         ("sent_files", "sha"),
+        // Who said it and how far it came, and with which program a chat was.
+        ("chat_said", "said_by state"),
+        ("chats", "program"),
+        // What the owner set up for all chats: the models of this Mac, and how new chats begin.
+        ("mac_models", "folder helper hub name start usual"),
+        ("tuning_usual", "model program tuning"),
     ];
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -1836,6 +1862,17 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .learn(&owner_ctx(), "rule", "Be kind.", None, Some(project))
         .unwrap();
+    // And a chat, with a file and an answer that failed.
+    let chat = b.store.chat_new(&owner_ctx(), &a_chat()).unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"2"[..]).unwrap();
+    let file = nonlinear_core::NewChatFile {
+        name: "b.csv".into(),
+        sha,
+    };
+    let said = b.store.chat_say(&owner_ctx(), chat, "Look.", &[file]);
+    let coming = b.store.chat_take(said.unwrap()).unwrap().unwrap();
+    let failed = nonlinear_core::SaidState::Failed("No.".into());
+    assert!(b.store.chat_said(coming, failed).unwrap());
     for (table, texts, lists) in GOES {
         let count: i64 = b
             .store
@@ -1860,6 +1897,8 @@ fn every_column_with_a_text_is_thought_of() {
     }
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
+    trash(&b, TrashKind::Chat, chat);
+    empty(&b, &[(TrashKind::Chat, &chat)]);
     let left: Vec<(String, String)> = b
         .store
         .read(|conn| {

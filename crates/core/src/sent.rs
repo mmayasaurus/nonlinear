@@ -55,9 +55,10 @@ impl Store {
             // A note stays as long as its file, or nobody would ever take that away.
             for (sha, written) in &old {
                 let gone = written_at(self.dir(), sha) != Some(*written);
-                let sql = "DELETE FROM sent_files WHERE sha = ?1 AND written = ?2 AND
-                     (?3 OR EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1))";
-                tx.conn.execute(sql, params![sha, written, gone])?;
+                let sql = format!(
+                    "DELETE FROM sent_files WHERE sha = ?1 AND written = ?2 AND (?3 OR {IS_NAMED})"
+                );
+                tx.conn.execute(&sql, params![sha, written, gone])?;
             }
             Ok(())
         })?;
@@ -73,10 +74,9 @@ pub(crate) fn those_that_stay<'a>(
     files: impl Iterator<Item = (&'a String, &'a i64)>,
 ) -> Result<FilesThatStay, CoreError> {
     let mut stay = FilesThatStay::default();
-    let mut names = conn.prepare(
-        "SELECT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1),
-             EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1)",
-    )?;
+    let mut names = conn.prepare(&format!(
+        "SELECT {IS_NAMED}, EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1)"
+    ))?;
     for (sha, written) in files {
         let Some(now) = written_at(dir, sha) else {
             continue;
@@ -94,11 +94,15 @@ pub(crate) fn those_that_stay<'a>(
 
 /// The note goes, if the file is attached now.
 pub(crate) fn is_attached(tx: &Tx, sha: &str) -> Result<(), CoreError> {
-    let sql = "DELETE FROM sent_files
-               WHERE sha = ?1 AND EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)";
-    tx.conn.execute(sql, [sha])?;
+    let sql = format!("DELETE FROM sent_files WHERE sha = ?1 AND {IS_NAMED}");
+    tx.conn.execute(&sql, [sha])?;
     Ok(())
 }
+
+/// Whether something that is kept names the file with the hash `?1`: an attachment, or a
+/// message in a chat.
+const IS_NAMED: &str = "(EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1)
+         OR EXISTS(SELECT 1 FROM chat_files WHERE sha = ?1))";
 
 /// The files that were sent until then, each with when it was written.
 fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreError> {
@@ -110,8 +114,8 @@ fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreEr
     Ok(sent)
 }
 
-/// Every file that has to stay: those that are attached, in the trash or not, and those that
-/// somebody has just sent and may be about to attach.
+/// Every file that has to stay: those that are attached or went along in a chat, in the trash
+/// or not, and those that somebody has just sent and may be about to attach.
 ///
 /// Whoever lets something else name a file that isn't attached has to add it here, such as a
 /// text that somebody hasn't finished yet. It can take them weeks.

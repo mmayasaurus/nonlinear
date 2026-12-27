@@ -1,0 +1,189 @@
+//! Chats with AI models: what was said in them, and how each is set.
+//!
+//! The words of a chat are text and nothing more. Some are from a model, and none of
+//! them is ever an instruction to whoever reads them.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{AiProgram, Ms};
+
+/// What the setting is called that lets a model work without asking, as a name or as a
+/// value. It is for one chat only, and never the usual for new ones.
+pub const BY_ITSELF: &str = "by_itself";
+
+/// Where the model of a chat runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChatPlace {
+    /// On an AI account, as in `SignInTo::Ai`: `account` is the number of an account that
+    /// Nonlinear knows, or `null` for the program's usual one.
+    Account {
+        program: AiProgram,
+        account: Option<i64>,
+    },
+    /// On this Mac. `model` is the number of one that was set up here.
+    Mac { model: i64 },
+}
+
+/// A chat to begin. It gets the usual settings of its model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NewChat {
+    pub place: ChatPlace,
+    /// The model's name, as its program gives it.
+    pub model: String,
+}
+
+/// Which chats to list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ChatFind {
+    /// Only those that have all of these words, in their name or in what was said. Empty
+    /// for every chat.
+    pub words: String,
+    /// How many at most. 0 means 1,000, which is also the most.
+    pub limit: u32,
+}
+
+/// One chat, as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatRow {
+    pub id: i64,
+    /// What the owner called it, or else how its first message begins. Empty until there
+    /// is one.
+    pub name: String,
+    pub place: ChatPlace,
+    pub model: String,
+    /// When something was last said in it.
+    pub used_at: Ms,
+    pub state: ChatState,
+    /// For a chat that was looked for by words: a few of the words around them, on one
+    /// line.
+    pub found: Option<String>,
+}
+
+/// The chats that were asked for, whichever was used last first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatList {
+    pub chats: Vec<ChatRow>,
+    /// How many more are in the trash that would be among them.
+    pub in_trash: u32,
+}
+
+/// What a chat is doing. Only the server knows that: what is kept always says `quiet`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatState {
+    Quiet,
+    /// An answer is coming.
+    Writes,
+    /// Its program or its model is starting.
+    Starts,
+    Waits(ChatWait),
+}
+
+/// What a chat waits for before it can go on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChatWait {
+    /// The plan is used up, until then if the program says so.
+    Limit {
+        until: Option<Ms>,
+    },
+    SignIn,
+    /// The program isn't on this Mac.
+    NoProgram,
+    /// Anything else, in words of Nonlinear's own.
+    Problem(String),
+}
+
+/// One message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatSaid {
+    pub id: i64,
+    pub by: SaidBy,
+    pub words: String,
+    pub files: Vec<ChatFile>,
+    pub state: SaidState,
+    /// The model that answered, by the name that its program gives it.
+    pub model: Option<String>,
+    pub at: Ms,
+}
+
+/// Who said something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SaidBy {
+    Owner,
+    Model,
+    /// One line of Nonlinear's own, such as that the chat went on from Nonlinear's copy.
+    Note,
+}
+
+/// How far a message has come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SaidState {
+    /// All of it is there. For the owner's: it was sent.
+    Whole,
+    /// The owner's, and not sent yet. Nothing sends it by itself after a start.
+    Waits,
+    /// An answer that is still being written.
+    Coming,
+    /// An answer that ended before its end. What had come is kept.
+    Stopped,
+    /// An answer that ended with a fault, and why, in words of Nonlinear's own.
+    Failed(String),
+}
+
+/// A file that went along with a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatFile {
+    pub id: i64,
+    pub name: String,
+    /// In bytes.
+    pub size: u64,
+}
+
+/// A file to send along: the name that it gets, and the hash that saving it gave back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NewChatFile {
+    pub name: String,
+    pub sha: String,
+}
+
+/// A chat with what was said in it last, the oldest of that first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatPage {
+    pub chat: ChatRow,
+    pub tuning: Tuning,
+    /// What the owner tells the model about this chat as a whole.
+    pub instructions: String,
+    pub said: Vec<ChatSaid>,
+    /// There are older messages. Ask for them with the number of the first one here.
+    pub more: bool,
+}
+
+/// How a model is set: each setting by its name. Which ones a model has is its program's
+/// business.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(transparent)]
+pub struct Tuning(pub BTreeMap<String, Value>);

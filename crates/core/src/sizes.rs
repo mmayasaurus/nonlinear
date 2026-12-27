@@ -65,6 +65,17 @@ pub(crate) const ONE_BACKUP: usize = DATABASE_PATH - "/nonlinear.db".len();
 pub(crate) const PREF_KEY: usize = 200;
 pub(crate) const PREF: usize = 200 * 1024;
 
+/// A message in a chat, and an answer: as a description, because somebody may paste a log.
+pub(crate) const MESSAGE: usize = WHOLE;
+/// What the owner tells a model about a chat as a whole.
+pub(crate) const INSTRUCTIONS: usize = LONG;
+/// The name of a model, as its program gives it. A chat's own name is as long as other names.
+pub(crate) const MODEL: usize = LABEL;
+/// How many bytes the settings of a chat or a model can have, as they are kept.
+pub(crate) const TUNING: usize = 20_000;
+/// The files that go along with one message.
+pub(crate) const CHAT_FILES: usize = 20;
+
 /// What to do about a text that is too long.
 pub(crate) const SHORTER: &str = "Make it shorter.";
 pub(crate) const ATTACH: &str = "Put the rest in a file and attach it.";

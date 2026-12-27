@@ -182,6 +182,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
         TrashKind::Team => ["team", "teams", "team"],
+        TrashKind::Chat => ["chat", "chats", "chat"],
     }
 }
 
@@ -242,6 +243,8 @@ impl Binned {
             TrashKind::Fact => "'', NULL, project_id, team_id, NULL, emptied_at",
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
+            // Never by its name: that is made of the owner's words.
+            TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
             "SELECT trashed_at, {columns} FROM {} WHERE id = ?1",
@@ -268,6 +271,7 @@ impl Binned {
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
+                    TrashKind::Chat => format!("chat number {id}"),
                 },
                 issue: r.get(2)?,
                 project: r.get(3)?,
@@ -463,7 +467,8 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Comment
         | TrashKind::File
         | TrashKind::Label
-        | TrashKind::Team => {}
+        | TrashKind::Team
+        | TrashKind::Chat => {}
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -477,6 +482,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Comment => "comment.trash",
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
+        TrashKind::Chat => "chat.trash",
         _ => "team.trash",
     };
     let mut said = one.said();
@@ -542,6 +548,7 @@ pub(crate) fn take_out(tx: &Tx, one: &Binned) -> Result<(), CoreError> {
         TrashKind::Project => "project.put_back",
         TrashKind::Fact => "brain.put_back",
         TrashKind::Team => "team.put_back",
+        TrashKind::Chat => "chat.put_back",
     };
     one.mark(tx, None)?;
     if let Some(issue) = one.issue {

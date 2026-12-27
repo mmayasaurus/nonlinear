@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HeldIssue, Ms};
+use crate::{AiProgram, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -24,10 +24,12 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    /// A chat with an AI model, with what was said in it and the files that went along.
+    Chat,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 8] = [
+    pub const ALL: [TrashKind; 9] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
@@ -36,6 +38,7 @@ impl TrashKind {
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::Chat,
     ];
 }
 
@@ -101,6 +104,8 @@ pub struct Holds {
     pub comments: u32,
     /// Decisions, rules and what agents learned.
     pub facts: u32,
+    /// Of one chat: what was said in it. For everything else it is 0.
+    pub messages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -125,6 +130,9 @@ pub struct TrashItem {
     pub project: Option<String>,
     /// The title may be from somebody outside.
     pub outside: bool,
+    /// For a chat: the AI program that keeps a copy of its own of it. That copy stays, also
+    /// when the chat is removed for good here. Nonlinear takes away only what it made.
+    pub copy_with: Option<AiProgram>,
 }
 
 /// The trash, the newest first.
@@ -195,6 +203,8 @@ pub struct BeforeTrash {
     /// For such a decision itself: the ID of the issue on which the question is. The answer
     /// stays there.
     pub answer_on: Option<String>,
+    /// As `TrashItem::copy_with`.
+    pub copy_with: Option<AiProgram>,
 }
 
 /// A decision that is still there when the issue that it was made on is gone.

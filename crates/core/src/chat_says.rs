@@ -1,0 +1,531 @@
+//! What was said in a chat, and how an answer comes.
+//!
+//! The owner's message is saved first and waits. The server takes it once, and only then
+//! sends it: taking it marks it as sent and begins the answer in the same change, so nothing
+//! is ever sent twice, whatever is cut off. The answer is `coming` until the server says how
+//! it ended. A start after a hard stop marks what was still coming as stopped.
+//!
+//! The words of an answer are saved as they come, without a line in the history for each
+//! piece: for all chats together, at most twice a second. The message has a line there, and so
+//! has the end of the answer.
+//!
+//! The words are text and nothing more. Some are from a model, and none of them is ever an
+//! instruction to whoever reads them.
+
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use nonlinear_wire::{ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+
+use crate::chat_search;
+use crate::chats::{kept, owner_only, there};
+use crate::files::{file_name, whole_file};
+use crate::search::{cut, one_line};
+use crate::sent::is_attached;
+use crate::sizes::{CHAT_FILES, LINE, MESSAGE, PATH, SHORTER, at_most, at_most_if_any};
+use crate::store::SYSTEM;
+use crate::{CoreError, Ctx, Ms, Store, Tx};
+
+/// How long the words of answers wait before they are saved together.
+const BETWEEN_SAVES: Ms = 500;
+/// How many messages are read at once, and after how many bytes of them it is enough.
+const SAID_AT_ONCE: usize = 50;
+const WORDS_AT_ONCE: usize = 1_000_000;
+/// How much of its first words a chat is called by.
+const NAME_SHOWN: usize = 60;
+
+/// The words of answers that have come and aren't saved yet.
+#[derive(Default)]
+pub(crate) struct Waiting {
+    /// By the number of the answer.
+    words: BTreeMap<i64, String>,
+    /// When words were saved last, by the store's clock.
+    saved_at: Option<Ms>,
+}
+
+fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
+    // Whoever failed with it had changed nothing yet, or all of it.
+    waiting.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Words that are taken out to be saved. If that fails, they go back, in front of what came
+/// since.
+///
+/// They are only taken inside the change, when nobody else can save, so that the pieces stay
+/// in their order. And nothing waits for them while a change is saved or told: whoever hears
+/// of a change may add words in turn.
+struct Taken<'a> {
+    of: &'a Mutex<Waiting>,
+    words: BTreeMap<i64, String>,
+    saved: bool,
+}
+
+impl Taken<'_> {
+    fn of(of: &Mutex<Waiting>) -> Taken<'_> {
+        Taken {
+            of,
+            words: BTreeMap::new(),
+            saved: false,
+        }
+    }
+
+    /// Puts what waits behind its answers. Gives back the answers that took none.
+    fn save(&mut self, conn: &Connection, now: Ms) -> Result<Vec<i64>, CoreError> {
+        let mut waiting = lock(self.of);
+        waiting.saved_at = Some(now);
+        self.words = std::mem::take(&mut waiting.words);
+        drop(waiting);
+        add_words(conn, &self.words)
+    }
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        if self.saved {
+            return;
+        }
+        let mut waiting = lock(self.of);
+        for (said, words) in std::mem::take(&mut self.words) {
+            waiting.words.entry(said).or_default().insert_str(0, &words);
+        }
+    }
+}
+
+impl Store {
+    /// Saves a message of the owner's, with the files that go along. It waits until the
+    /// server takes it. Gives back its number. Owner only.
+    pub fn chat_say(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        words: &str,
+        files: &[NewChatFile],
+    ) -> Result<i64, CoreError> {
+        owner_only(ctx)?;
+        let checked = fits(words, files);
+        // Before the change, which makes everyone else wait.
+        let looked: Vec<_> = files.iter().map(|file| self.checked(&file.sha)).collect();
+        self.write(ctx, "chat_say", &(chat, words, files), |tx| {
+            let names = checked?;
+            there(tx.conn, chat)?;
+            tx.conn.execute(
+                "INSERT INTO chat_said(chat_id, said_by, state, at, words)
+                 VALUES(?1, 'owner', 'waits', ?2, ?3)",
+                params![chat, tx.now, words],
+            )?;
+            let said = tx.conn.last_insert_rowid();
+            for ((file, name), looked) in files.iter().zip(names).zip(looked) {
+                let (sha, size) = whole_file(tx.conn, self.dir(), &file.sha, looked)?;
+                tx.conn.execute(
+                    "INSERT INTO chat_files(said_id, name, sha, size) VALUES(?1, ?2, ?3, ?4)",
+                    params![said, name, sha, i64::try_from(size).unwrap_or(i64::MAX)],
+                )?;
+                // It isn't one that was only sent any more.
+                is_attached(tx, &sha)?;
+            }
+            chat_search::said_row(tx.conn, chat, said, words)?;
+            let sql = "SELECT name = '' AND NOT named FROM chats WHERE id = ?1";
+            if tx.conn.query_row(sql, [chat], |r| r.get(0))? {
+                let name = first_words(tx.conn, chat)?;
+                let sql = "UPDATE chats SET name = ?1 WHERE id = ?2";
+                tx.conn.execute(sql, params![name, chat])?;
+                chat_search::name_row(tx.conn, chat, &name)?;
+            }
+            used(tx, chat)?;
+            let about = json!({ "chat": chat, "said": said });
+            tx.event("chat.say", None, Value::Null, about)?;
+            Ok(said)
+        })
+    }
+
+    /// Takes a message of the owner's that waits, for whoever sends it to the model, and
+    /// begins the answer. Gives back the answer's number. Whoever gets nothing must not send
+    /// it: somebody took it before, or its chat is in the trash or gone. For the server only.
+    pub fn chat_take(&self, said: i64) -> Result<Option<i64>, CoreError> {
+        // The message has its line in the history, and the end of the answer gets one.
+        self.without_history(|tx| {
+            let took = tx.conn.execute(
+                "UPDATE chat_said SET state = 'whole'
+                 WHERE id = ?1 AND said_by = 'owner' AND state = 'waits'
+                     AND chat_id IN (SELECT id FROM chats WHERE trashed_at IS NULL)",
+                [said],
+            )?;
+            if took == 0 {
+                return Ok(None);
+            }
+            tx.conn.execute(
+                "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
+                 SELECT chat_id, 'model', 'coming',
+                     (SELECT model FROM chats WHERE chats.id = chat_id), id, ?2
+                 FROM chat_said WHERE id = ?1",
+                params![said, tx.now],
+            )?;
+            Ok(Some(tx.conn.last_insert_rowid()))
+        })
+    }
+
+    /// More words of answers that are coming, each by the number of its answer, for all
+    /// chats at once. They are saved together, at most twice a second, so some of them wait
+    /// here for a moment. For the server only.
+    ///
+    /// Gives back the answers that took nothing of what was saved just now: one that has
+    /// ended, one whose chat was removed for good, and one that is too long. Whoever writes
+    /// them should stop.
+    pub fn chat_add(&self, pieces: &[(i64, String)]) -> Result<Vec<i64>, CoreError> {
+        let now = self.now();
+        {
+            let mut waiting = lock(&self.chat_words);
+            for (said, words) in pieces {
+                waiting.words.entry(*said).or_default().push_str(words);
+            }
+            // Also if the clock went back.
+            let is_time = |at: Ms| now.abs_diff(at) >= BETWEEN_SAVES.unsigned_abs();
+            if !waiting.saved_at.is_none_or(is_time) {
+                return Ok(Vec::new());
+            }
+            // Noted before it is done, so that nobody else saves in the same moment.
+            waiting.saved_at = Some(now);
+        }
+        self.save_words(false)
+    }
+
+    /// Saves the words that still wait, whatever the time. Whoever stops saving does that.
+    /// Gives back what `chat_add` does.
+    pub fn chat_save(&self) -> Result<Vec<i64>, CoreError> {
+        self.save_words(false)
+    }
+
+    /// Saves the words that wait, in one change with the housekeeping. If there are none,
+    /// nothing is done, or with `also_without` only the housekeeping.
+    ///
+    /// The one exception that is made for chats: nobody decides these, and a line in the
+    /// history for each piece would bury everything else.
+    pub(crate) fn save_words(&self, also_without: bool) -> Result<Vec<i64>, CoreError> {
+        if !also_without && lock(&self.chat_words).words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut taken = Taken::of(&self.chat_words);
+        let refused = self.without_history(|tx| taken.save(tx.conn, self.now()))?;
+        taken.saved = true;
+        Ok(refused)
+    }
+
+    /// Says how an answer ended: whole, stopped, or failed and why. What was still waiting
+    /// of the words is saved in the same change. Says no if it had ended already, or is
+    /// gone. For the server only.
+    pub fn chat_said(&self, said: i64, state: SaidState) -> Result<bool, CoreError> {
+        let (state, why) = match state {
+            SaidState::Whole => ("whole", None),
+            SaidState::Stopped => ("stopped", None),
+            // Cut and not refused: that it ended has to be saved.
+            SaidState::Failed(why) => ("failed", Some(cut(&one_line(&why), LINE))),
+            SaidState::Waits | SaidState::Coming => {
+                return Err(CoreError::Invalid(
+                    "An answer ends whole, stopped or failed.".into(),
+                ));
+            }
+        };
+        let mut taken = Taken::of(&self.chat_words);
+        let ended = self.write(&SYSTEM, "chat_said", &(said, state, &why), |tx| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM chat_said WHERE id = ?1 AND state = 'coming')";
+            // Before anything is changed: the history only has a line if it ends now.
+            if !tx.conn.query_row(sql, [said], |r| r.get(0))? {
+                return Ok(false);
+            }
+            taken.save(tx.conn, tx.now)?;
+            end_answer(tx, said, state, why.as_deref(), false)
+        })?;
+        taken.saved = true;
+        Ok(ended)
+    }
+
+    /// Adds a line of Nonlinear's own to a chat, such as that it went on from Nonlinear's
+    /// copy. Gives back its number. For the server only.
+    pub fn chat_note(&self, chat: i64, words: &str) -> Result<i64, CoreError> {
+        at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
+        // It is no part of the conversation, and nobody decided it.
+        self.without_history(|tx| {
+            there(tx.conn, chat)?;
+            tx.conn.execute(
+                "INSERT INTO chat_said(chat_id, said_by, state, at, words)
+                 VALUES(?1, 'note', 'whole', ?2, ?3)",
+                params![chat, tx.now, words],
+            )?;
+            Ok(tx.conn.last_insert_rowid())
+        })
+    }
+
+    /// Notes what a program calls its own copy of the conversation, or that it has none any
+    /// more. For the server only.
+    pub fn chat_their_id(&self, chat: i64, id: Option<&str>) -> Result<(), CoreError> {
+        at_most_if_any(PATH, id, "A program's name for a conversation", SHORTER)?;
+        // What Nonlinear notes for itself.
+        self.without_history(|tx| {
+            kept(tx.conn, chat)?;
+            let sql = "UPDATE chats SET their_id = ?1 WHERE id = ?2";
+            tx.conn.execute(sql, params![id, chat])?;
+            Ok(())
+        })
+    }
+
+    /// Marks every answer that was still coming as stopped, with the words that were saved.
+    /// Once, at the start of the server, before anything answers. Gives back how many there
+    /// were. A message that still waits stays so: nobody sends it by itself after a start.
+    pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
+        self.write(&SYSTEM, "chats_were_cut_off", &(), |tx| {
+            let mut statement = tx
+                .conn
+                .prepare("SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id")?;
+            let coming = statement
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<i64>, _>>()?;
+            for said in &coming {
+                end_answer(tx, *said, "stopped", None, true)?;
+            }
+            Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
+        })
+    }
+
+    /// What was said in a chat so far, as one text, for a model that hasn't heard it: the
+    /// newest messages, each of them whole, as many as fit into `most` characters. The first
+    /// line says how many are left out before them, and isn't counted. The newest one is
+    /// always there. If it alone is too long, it is its end.
+    ///
+    /// What still waits to be sent isn't in it, and neither is an answer that is still
+    /// coming, nor a line of Nonlinear's own.
+    pub fn chat_so_far(&self, id: i64, most: usize) -> Result<String, CoreError> {
+        self.read(|conn| {
+            there(conn, id)?;
+            so_far(conn, id, most)
+        })
+    }
+
+    /// A file that went along with a message, and the hash that it is kept under.
+    pub fn chat_file(&self, id: i64) -> Result<(ChatFile, String), CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT chat_said.chat_id, chat_files.name, chat_files.size, chat_files.sha
+                       FROM chat_files JOIN chat_said ON chat_said.id = said_id
+                       WHERE chat_files.id = ?1";
+            let found: Option<(i64, String, i64, String)> = conn
+                .query_row(sql, [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })
+                .optional()?;
+            let (chat, name, size, sha) = found
+                .ok_or_else(|| CoreError::NotFound("There is no such file in a chat.".into()))?;
+            there(conn, chat)?;
+            let size = size.unsigned_abs();
+            Ok((ChatFile { id, name, size }, sha))
+        })
+    }
+}
+
+/// What a message is given, checked without the database: the name of each file.
+fn fits(words: &str, files: &[NewChatFile]) -> Result<Vec<String>, CoreError> {
+    at_most(
+        MESSAGE,
+        words,
+        "A message",
+        "Put the rest in a file and send that along.",
+    )?;
+    if files.len() > CHAT_FILES {
+        return Err(CoreError::Invalid(format!(
+            "At most {CHAT_FILES} files can go along with a message. Send the others with the \
+             next one."
+        )));
+    }
+    if words.trim().is_empty() && files.is_empty() {
+        return Err(CoreError::Invalid(
+            "A message needs words or a file.".into(),
+        ));
+    }
+    files.iter().map(|file| file_name(&file.name)).collect()
+}
+
+/// How a chat is called until the owner names it: by how its first message begins, or by
+/// the file that it came with.
+pub(crate) fn first_words(conn: &Connection, chat: i64) -> Result<String, CoreError> {
+    let sql = "SELECT iif(trim(words, char(32, 9, 10, 13)) = '',
+                      coalesce((SELECT name FROM chat_files WHERE said_id = chat_said.id
+                                ORDER BY id LIMIT 1), ''), words)
+               FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner' ORDER BY id LIMIT 1";
+    let first: Option<String> = conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
+    Ok(cut(&one_line(&first.unwrap_or_default()), NAME_SHOWN))
+}
+
+/// Something was said in a chat just now.
+fn used(tx: &Tx, chat: i64) -> Result<(), CoreError> {
+    let sql = "UPDATE chats SET used_at = ?1 WHERE id = ?2";
+    tx.conn.execute(sql, params![tx.now, chat])?;
+    Ok(())
+}
+
+/// Puts these words behind what each answer has. Gives back the answers that took none:
+/// only one that is still coming does, up to as much as a message can hold.
+fn add_words(conn: &Connection, words: &BTreeMap<i64, String>) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(
+        "UPDATE chat_said SET words = words || ?1
+         WHERE id = ?2 AND state = 'coming' AND length(words) + ?3 <= ?4",
+    )?;
+    let mut refused = Vec::new();
+    for (said, more) in words {
+        let count = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
+        let values = params![more, said, count(more.chars().count()), count(MESSAGE)];
+        if statement.execute(values)? == 0 {
+            refused.push(*said);
+        }
+    }
+    Ok(refused)
+}
+
+/// Ends an answer that is coming, and says so in the history without a word of it. From then
+/// on it is found by its words. Says no if it isn't coming any more.
+fn end_answer(
+    tx: &Tx,
+    said: i64,
+    state: &str,
+    why: Option<&str>,
+    cut_off: bool,
+) -> Result<bool, CoreError> {
+    let ended = tx.conn.execute(
+        "UPDATE chat_said SET state = ?1, failed = ?2 WHERE id = ?3 AND state = 'coming'",
+        params![state, why, said],
+    )?;
+    if ended == 0 {
+        return Ok(false);
+    }
+    let sql = "SELECT chat_id, words FROM chat_said WHERE id = ?1";
+    let (chat, words): (i64, String) = tx
+        .conn
+        .query_row(sql, [said], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    chat_search::said_row(tx.conn, chat, said, &words)?;
+    // A start is nothing that was said.
+    if !cut_off {
+        used(tx, chat)?;
+    }
+    let about = json!({ "chat": chat, "said": said, "state": state });
+    tx.event("chat.answer", None, Value::Null, about)?;
+    Ok(true)
+}
+
+/// The messages of a chat before one, or the last ones, the oldest of them first, and
+/// whether there are older ones.
+pub(crate) fn said_before(
+    conn: &Connection,
+    chat: i64,
+    before: Option<i64>,
+) -> Result<(Vec<ChatSaid>, bool), CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, said_by, state, failed, model, at, words FROM chat_said
+         WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC",
+    )?;
+    let mut rows = statement.query(params![chat, before.unwrap_or(i64::MAX)])?;
+    let (mut said, mut bytes) = (Vec::new(), 0);
+    // Each row is read only when it is asked for, so a long chat costs no more than its end.
+    while said.len() < SAID_AT_ONCE
+        && bytes < WORDS_AT_ONCE
+        && let Some(row) = rows.next()?
+    {
+        let (by, state): (String, String) = (row.get(1)?, row.get(2)?);
+        let words: String = row.get(6)?;
+        bytes += words.len();
+        said.push(ChatSaid {
+            id: row.get(0)?,
+            by: match &*by {
+                "owner" => SaidBy::Owner,
+                "model" => SaidBy::Model,
+                _ => SaidBy::Note,
+            },
+            words,
+            files: Vec::new(),
+            state: match &*state {
+                "whole" => SaidState::Whole,
+                "waits" => SaidState::Waits,
+                "coming" => SaidState::Coming,
+                "failed" => SaidState::Failed(row.get::<_, Option<String>>(3)?.unwrap_or_default()),
+                _ => SaidState::Stopped,
+            },
+            model: row.get(4)?,
+            at: row.get(5)?,
+        });
+    }
+    said.reverse();
+    let Some(first) = said.first().map(|first| first.id) else {
+        return Ok((said, false));
+    };
+    let sql = "SELECT EXISTS(SELECT 1 FROM chat_said WHERE chat_id = ?1 AND id < ?2)";
+    let more = conn.query_row(sql, params![chat, first], |r| r.get(0))?;
+
+    let ids: Vec<i64> = said.iter().map(|one| one.id).collect();
+    let mut statement = conn.prepare(
+        "SELECT said_id, id, name, size FROM chat_files
+         WHERE said_id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+    )?;
+    let mut files = statement.query([json!(ids).to_string()])?;
+    while let Some(row) = files.next()? {
+        let of: i64 = row.get(0)?;
+        let file = ChatFile {
+            id: row.get(1)?,
+            name: row.get(2)?,
+            size: row.get::<_, i64>(3)?.unsigned_abs(),
+        };
+        if let Some(one) = said.iter_mut().find(|one| one.id == of) {
+            one.files.push(file);
+        }
+    }
+    Ok((said, more))
+}
+
+/// See `Store::chat_so_far`.
+fn so_far(conn: &Connection, chat: i64, most: usize) -> Result<String, CoreError> {
+    // What was sent and what was answered, as far as it has words.
+    const IN_IT: &str = "chat_id = ?1 AND said_by IN ('owner', 'model')
+         AND state IN ('whole', 'stopped', 'failed') AND trim(words, char(32, 9, 10, 13)) <> ''";
+    let count = format!("SELECT count(*) FROM chat_said WHERE {IN_IT}");
+    let all: u32 = conn.query_row(&count, [chat], |r| r.get(0))?;
+    let all = all as usize;
+    if all == 0 {
+        return Ok(String::new());
+    }
+    let mut statement = conn.prepare(&format!(
+        "SELECT said_by, state, words FROM chat_said WHERE {IN_IT} ORDER BY id DESC"
+    ))?;
+    let mut rows = statement.query([chat])?;
+    let (mut blocks, mut long) = (Vec::new(), 0);
+    while let Some(row) = rows.next()? {
+        let (by, state): (String, String) = (row.get(0)?, row.get(1)?);
+        let words: String = row.get(2)?;
+        let who = match (&*by, &*state) {
+            ("owner", _) => "The owner",
+            (_, "whole") => "The model",
+            _ => "The model, which was stopped here",
+        };
+        let block = format!("{who}:\n{words}");
+        // Two line breaks stand between two of them.
+        let cost = block.chars().count() + if blocks.is_empty() { 0 } else { 2 };
+        if long + cost <= most {
+            long += cost;
+            blocks.push(block);
+            continue;
+        }
+        if blocks.is_empty() {
+            let label = format!("{who}, and the beginning of it is left out:\n");
+            let room = most.saturating_sub(label.chars().count());
+            let from = words.chars().count().saturating_sub(room);
+            let end: String = words.chars().skip(from).collect();
+            blocks.push(format!("{label}{end}"));
+        }
+        break;
+    }
+    let left_out = all - blocks.len();
+    let says = match left_out {
+        0 => "This is what was said so far, the oldest first.".to_owned(),
+        1 => "This is what was said last. 1 message before it is left out.".to_owned(),
+        _ => format!("This is what was said last. {left_out} messages before it are left out."),
+    };
+    blocks.push(says);
+    blocks.reverse();
+    Ok(blocks.join("\n\n"))
+}

@@ -28,12 +28,16 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Three exceptions, because they would bury the real history:
+  an `events` row. Four exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), and what the program notes for itself: which files were
-  sent, how far the emptying of the trash has come, and that the name of a folder
-  goes with that once its agent has left. They are saved in such a transaction
-  too. Nobody decides them, so there is nothing to undo.
+  and tokens by day), what the program notes for itself (which files were
+  sent, how far the emptying of the trash has come, that the name of a folder
+  goes with that once its agent has left, that it took a message of a chat to
+  send it, and what an AI program calls its own copy of a chat), and the words
+  of an answer in a chat as they come, at most twice a second for all chats
+  together, with a line of Nonlinear's own in a chat. The owner's message has an
+  `events` row, and so has the end of each answer. They are saved in such a
+  transaction too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data

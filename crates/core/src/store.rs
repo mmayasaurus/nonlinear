@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
+use crate::chat_says::Waiting;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
@@ -44,7 +45,10 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[M] = &[
+    M::up(include_str!("migrations/0001_init.sql")),
+    M::up(include_str!("migrations/0002_chats.sql")),
+];
 
 /// Who Nonlinear's own doings are recorded as.
 pub(crate) const SYSTEM: Ctx = Ctx {
@@ -67,6 +71,8 @@ pub struct Store {
     stopping: AtomicBool,
     pub(crate) running: Running,
     pub(crate) news: News,
+    /// The words of answers in chats that aren't saved yet.
+    pub(crate) chat_words: Mutex<Waiting>,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
     /// The owner has been told of that.
@@ -165,6 +171,7 @@ impl Store {
             stopping: AtomicBool::new(false),
             running: Running::default(),
             news: News::since(newest),
+            chat_words: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
             home,
@@ -208,6 +215,9 @@ impl Store {
     /// A save that is under way gets through first, so this waits for it. Those that wait
     /// for their turn are refused, as all that come later.
     pub fn stop_saving(&self) {
+        // The words of answers that have come and still wait. If that fails, there is
+        // nothing more to do about it here: what was saved before is there.
+        let _ = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
     }
@@ -459,7 +469,8 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
-        self.without_history(|_| Ok(()))
+        // With the words of answers in chats that still wait, if there are any.
+        self.save_words(true).map(drop)
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`

@@ -1,0 +1,334 @@
+//! Chats with AI models: which there are, and how each is called and set. What was said in
+//! them is in `chat_says.rs`.
+//!
+//! A chat is the owner's alone. No agent is ever given one, and nothing that an agent can
+//! ask for reads these tables. The history has a line for whatever the owner does to a chat,
+//! with the chat's number and never a word of it.
+
+use nonlinear_wire::AiProgram;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Value, json};
+
+use crate::chat_says::{first_words, said_before};
+use crate::chat_search::{self, Found};
+use crate::chat_tuning::{as_text, from_text, program_name, usual_of};
+use crate::issues::one_line;
+use crate::search::all_typed;
+use crate::sizes::{INSTRUCTIONS, LINE, MODEL, NAME, SHORTER, at_most, at_once};
+use crate::{
+    Actor, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatState, CoreError, Ctx, Ms,
+    NewChat, Store, Tuning, Tx,
+};
+
+/// How many chats a list has if nobody says.
+const LISTED: u32 = 1000;
+
+/// What a chat needs to be run: where its model is, how that is set, and what the program
+/// calls its own copy of the conversation. For the server only. No page gets `their_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatToRun {
+    pub place: ChatPlace,
+    pub model: String,
+    pub tuning: Tuning,
+    pub instructions: String,
+    pub their_id: Option<String>,
+}
+
+impl Store {
+    /// Begins a chat with a model, set as that model usually is. Gives back its number.
+    /// Owner only, as everything about chats.
+    pub fn chat_new(&self, ctx: &Ctx, new: &NewChat) -> Result<i64, CoreError> {
+        owner_only(ctx)?;
+        let model = model_name(&new.model);
+        self.write(ctx, "chat_new", new, |tx| {
+            let model = model?;
+            let tuning = as_text(&usual_of(tx.conn, &new.place, &model)?)?;
+            let (program, account, mac_model) = columns_of(&new.place);
+            tx.conn.execute(
+                "INSERT INTO chats(program, account, mac_model, model, tuning, created_at, used_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                params![program, account, mac_model, model, tuning, tx.now],
+            )?;
+            let chat = tx.conn.last_insert_rowid();
+            said_of(tx, "chat.new", chat)?;
+            Ok(chat)
+        })
+    }
+
+    /// Gives a chat a name. Without one it is called by its first words again.
+    pub fn chat_rename(&self, ctx: &Ctx, chat: i64, name: &str) -> Result<(), CoreError> {
+        owner_only(ctx)?;
+        let name = name.trim();
+        let checked = at_most(NAME, name, "The name of a chat", SHORTER)
+            .and_then(|()| one_line(name, "The name of a chat"));
+        self.write(ctx, "chat_rename", &(chat, name), |tx| {
+            checked?;
+            let was = there(tx.conn, chat)?;
+            let (name, named) = match name {
+                "" => (first_words(tx.conn, chat)?, false),
+                name => (name.to_owned(), true),
+            };
+            let sql = "SELECT named FROM chats WHERE id = ?1";
+            let was_named: bool = tx.conn.query_row(sql, [chat], |r| r.get(0))?;
+            if (was.row.name.as_str(), was_named) == (name.as_str(), named) {
+                return Ok(());
+            }
+            tx.conn.execute(
+                "UPDATE chats SET name = ?1, named = ?2 WHERE id = ?3",
+                params![name, named, chat],
+            )?;
+            chat_search::name_row(tx.conn, chat, &name)?;
+            said_of(tx, "chat.name", chat)
+        })
+    }
+
+    /// Lets another model answer in a chat from now on. Another model has other settings,
+    /// so the chat takes that one's usual ones. Whatever a program called its copy of the
+    /// conversation is forgotten: whoever answers next begins with what was said so far.
+    pub fn chat_set_model(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        place: &ChatPlace,
+        model: &str,
+    ) -> Result<(), CoreError> {
+        owner_only(ctx)?;
+        let checked = model_name(model);
+        self.write(ctx, "chat_set_model", &(chat, place, model), |tx| {
+            let model = checked?;
+            let was = there(tx.conn, chat)?;
+            if (&was.row.place, &was.row.model) == (place, &model) {
+                return Ok(());
+            }
+            let same_model = was.row.model == model
+                && match (&was.row.place, place) {
+                    (
+                        ChatPlace::Account { program: one, .. },
+                        ChatPlace::Account { program, .. },
+                    ) => one == program,
+                    (one, other) => one == other,
+                };
+            let tuning = match same_model {
+                true => was.tuning,
+                false => as_text(&usual_of(tx.conn, place, &model)?)?,
+            };
+            let (program, account, mac_model) = columns_of(place);
+            tx.conn.execute(
+                "UPDATE chats SET program = ?1, account = ?2, mac_model = ?3, model = ?4,
+                     tuning = ?5, their_id = NULL WHERE id = ?6",
+                params![program, account, mac_model, model, tuning, chat],
+            )?;
+            said_of(tx, "chat.model", chat)
+        })
+    }
+
+    /// Sets how the model of a chat thinks and answers, and what the owner tells it about
+    /// the chat as a whole. It counts from the next message on.
+    pub fn chat_tune(
+        &self,
+        ctx: &Ctx,
+        chat: i64,
+        tuning: &Tuning,
+        instructions: &str,
+    ) -> Result<(), CoreError> {
+        owner_only(ctx)?;
+        let checked = at_most(
+            INSTRUCTIONS,
+            instructions,
+            "The instructions of a chat",
+            "Make them shorter.",
+        )
+        .and_then(|()| as_text(tuning));
+        self.write(ctx, "chat_tune", &(chat, tuning, instructions), |tx| {
+            let text = checked?;
+            let was = there(tx.conn, chat)?;
+            if from_text(&was.tuning) == *tuning && was.instructions == instructions {
+                return Ok(());
+            }
+            tx.conn.execute(
+                "UPDATE chats SET tuning = ?1, instructions = ?2 WHERE id = ?3",
+                params![text, instructions, chat],
+            )?;
+            said_of(tx, "chat.tune", chat)
+        })
+    }
+
+    /// The chats, whichever was used last first: all of them, or those with these words
+    /// in their name or in one message. What is in the trash is only counted.
+    pub fn chats(&self, find: &ChatFind) -> Result<ChatList, CoreError> {
+        at_most(LINE, &find.words, "A search", "Look for fewer words.")?;
+        at_once(find.limit as usize, "chats")?;
+        let limit = if find.limit == 0 { LISTED } else { find.limit };
+        self.read(|conn| {
+            let typed = all_typed(&find.words);
+            if !typed.is_empty() {
+                let Found { chats, in_trash } = chat_search::found(conn, &typed, limit)?;
+                let rows = chats.into_iter().map(|(chat, found)| {
+                    let mut row = kept(conn, chat)?.row;
+                    row.found = Some(found);
+                    Ok(row)
+                });
+                let chats = rows.collect::<Result<_, CoreError>>()?;
+                return Ok(ChatList { chats, in_trash });
+            }
+            let mut statement = conn.prepare(&format!(
+                "SELECT {COLUMNS} FROM chats WHERE trashed_at IS NULL
+                 ORDER BY used_at DESC, id DESC LIMIT ?1"
+            ))?;
+            let chats = statement
+                .query_map([limit], |r| Ok(Kept::read(r)?.row))?
+                .collect::<Result<_, _>>()?;
+            let sql = "SELECT count(*) FROM chats
+                       WHERE trashed_at IS NOT NULL AND emptied_at IS NULL";
+            let in_trash = conn.query_row(sql, [], |r| r.get(0))?;
+            Ok(ChatList { chats, in_trash })
+        })
+    }
+
+    /// A chat with the end of what was said in it: 50 messages at most, and fewer if they
+    /// are long. With `before`, the number of a message, it is what came before that one.
+    pub fn chat(&self, id: i64, before: Option<i64>) -> Result<ChatPage, CoreError> {
+        self.read(|conn| {
+            let chat = there(conn, id)?;
+            let (said, more) = said_before(conn, id, before)?;
+            Ok(ChatPage {
+                chat: chat.row,
+                tuning: from_text(&chat.tuning),
+                instructions: chat.instructions,
+                said,
+                more,
+            })
+        })
+    }
+
+    /// What the server needs of a chat to let its model answer.
+    pub fn chat_to_run(&self, id: i64) -> Result<ChatToRun, CoreError> {
+        self.read(|conn| {
+            let chat = there(conn, id)?;
+            Ok(ChatToRun {
+                place: chat.row.place,
+                model: chat.row.model,
+                tuning: from_text(&chat.tuning),
+                instructions: chat.instructions,
+                their_id: chat.their_id,
+            })
+        })
+    }
+}
+
+pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
+    // Checked before every change, because a repeated request never reaches it.
+    if ctx.actor == Actor::Owner {
+        return Ok(());
+    }
+    Err(CoreError::Forbidden(
+        "Only the owner has chats. They are no part of an agent's work.".into(),
+    ))
+}
+
+/// The name of a model as it is kept.
+pub(crate) fn model_name(given: &str) -> Result<String, CoreError> {
+    let name = given.trim();
+    at_most(MODEL, name, "The name of a model", SHORTER)?;
+    if name.is_empty() {
+        return Err(CoreError::Invalid("A chat needs a model.".into()));
+    }
+    one_line(name, "The name of a model")?;
+    Ok(name.to_owned())
+}
+
+/// The history's line for what the owner did to a chat: its number, and nothing of it.
+pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
+    tx.event(kind, None, Value::Null, json!({ "chat": chat }))
+}
+
+/// What a query has to give for `Kept::read`.
+const COLUMNS: &str = "id, name, program, account, mac_model, model, used_at, tuning, \
+                       instructions, their_id, trashed_at, emptied_at";
+
+/// A chat as it is kept.
+pub(crate) struct Kept {
+    pub row: ChatRow,
+    /// As JSON.
+    pub tuning: String,
+    pub instructions: String,
+    pub their_id: Option<String>,
+    trashed: Option<Ms>,
+    emptied: Option<Ms>,
+}
+
+impl Kept {
+    fn read(r: &Row) -> rusqlite::Result<Kept> {
+        let program: Option<String> = r.get(2)?;
+        let program: Option<AiProgram> =
+            program.and_then(|name| serde_json::from_value(Value::String(name)).ok());
+        let place = match (program, r.get::<_, Option<i64>>(4)?) {
+            (Some(program), _) => ChatPlace::Account {
+                program,
+                account: r.get(3)?,
+            },
+            // A program that this version doesn't know has no model here either.
+            (None, model) => ChatPlace::Mac {
+                model: model.unwrap_or_default(),
+            },
+        };
+        Ok(Kept {
+            row: ChatRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                place,
+                model: r.get(5)?,
+                used_at: r.get(6)?,
+                // Only the server knows more.
+                state: ChatState::Quiet,
+                found: None,
+            },
+            tuning: r.get(7)?,
+            instructions: r.get(8)?,
+            their_id: r.get(9)?,
+            trashed: r.get(10)?,
+            emptied: r.get(11)?,
+        })
+    }
+}
+
+/// A chat by its number, wherever it is, but for one that was removed for good.
+pub(crate) fn kept(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
+    let sql = format!("SELECT {COLUMNS} FROM chats WHERE id = ?1");
+    let found = conn.query_row(&sql, [id], Kept::read).optional()?;
+    let chat =
+        found.ok_or_else(|| CoreError::NotFound(format!("There is no chat number {id}.")))?;
+    if chat.emptied.is_some() {
+        return Err(CoreError::NotFound(format!(
+            "Chat number {id} was removed for good."
+        )));
+    }
+    Ok(chat)
+}
+
+/// The same, and refused if it is in the trash: nothing begins there.
+pub(crate) fn there(conn: &Connection, id: i64) -> Result<Kept, CoreError> {
+    let chat = kept(conn, id)?;
+    if chat.trashed.is_some() {
+        return Err(CoreError::NotFound(format!(
+            "Chat number {id} is in the trash."
+        )));
+    }
+    Ok(chat)
+}
+
+/// The program, the account and the model of this Mac, as a chat's row has them.
+fn columns_of(place: &ChatPlace) -> (Option<String>, Option<i64>, Option<i64>) {
+    match place {
+        ChatPlace::Account { program, account } => (Some(program_name(*program)), *account, None),
+        ChatPlace::Mac { model } => (None, None, Some(*model)),
+    }
+}
+
+/// The AI program that keeps a copy of its own of a chat, if one does.
+pub(crate) fn copy_with(conn: &Connection, chat: i64) -> Result<Option<AiProgram>, CoreError> {
+    let sql = "SELECT program FROM chats WHERE id = ?1 AND their_id IS NOT NULL";
+    let program: Option<Option<String>> = conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
+    let program = program.flatten();
+    Ok(program.and_then(|name| serde_json::from_value(Value::String(name)).ok()))
+}

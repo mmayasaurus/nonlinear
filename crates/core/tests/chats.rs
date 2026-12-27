@@ -1,0 +1,1583 @@
+//! Chats with AI models: what is kept of them, how they are found, and how they go.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::bin::{attach, empty, held, not_found, open, put_back, trash, trashed};
+use common::{DAY, new_issue, newest_event};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx, HistoryLine,
+    NewChat, NewChatFile, Part, SaidBy, SaidState, Store, TrashKind, Tuning, restore_into,
+};
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// A word that nothing else has.
+const WORD: &str = "zyrkonflux";
+
+const ON_AN_ACCOUNT: ChatPlace = ChatPlace::Account {
+    program: AiProgram::Codex,
+    account: None,
+};
+
+fn new_chat(b: &Bench) -> i64 {
+    chat_with(b, ON_AN_ACCOUNT, "model-a")
+}
+
+fn chat_with(b: &Bench, place: ChatPlace, model: &str) -> i64 {
+    let new = NewChat {
+        place,
+        model: model.into(),
+    };
+    b.store.chat_new(&owner_ctx(), &new).unwrap()
+}
+
+fn say(b: &Bench, chat: i64, words: &str) -> i64 {
+    b.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap()
+}
+
+/// The server takes a message, and an answer begins.
+fn take(b: &Bench, said: i64) -> i64 {
+    b.store.chat_take(said).unwrap().expect("nobody took it")
+}
+
+/// More words of answers, and which of them took none.
+fn add(store: &Store, pieces: &[(i64, &str)]) -> Vec<i64> {
+    let pieces: Vec<(i64, String)> = pieces
+        .iter()
+        .map(|(said, words)| (*said, (*words).to_owned()))
+        .collect();
+    store.chat_add(&pieces).unwrap()
+}
+
+/// A question and its whole answer. Gives back the numbers of both.
+fn asked(b: &Bench, chat: i64, question: &str, answer: &str) -> (i64, i64) {
+    let question = say(b, chat, question);
+    let coming = take(b, question);
+    assert_eq!(add(&b.store, &[(coming, answer)]), [0; 0]);
+    assert!(b.store.chat_said(coming, SaidState::Whole).unwrap());
+    (question, coming)
+}
+
+fn page(store: &Store, chat: i64) -> ChatPage {
+    store.chat(chat, None).unwrap()
+}
+
+/// Who said what, and how far each has come.
+fn said(store: &Store, chat: i64) -> Vec<(SaidBy, String, SaidState)> {
+    let all = page(store, chat).said.into_iter();
+    all.map(|one| (one.by, one.words, one.state)).collect()
+}
+
+fn find(b: &Bench, words: &str) -> Vec<i64> {
+    let find = ChatFind {
+        words: words.into(),
+        limit: 0,
+    };
+    let found = b.store.chats(&find).unwrap().chats;
+    found.into_iter().map(|chat| chat.id).collect()
+}
+
+fn tuning(settings: Value) -> Tuning {
+    serde_json::from_value(settings).unwrap()
+}
+
+fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::Invalid(message)) => message,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn forbidden<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
+    match result {
+        Err(CoreError::Forbidden(message)) => message,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// One number that the database gives.
+fn count(store: &Store, sql: &str) -> i64 {
+    let read = store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+    read.unwrap()
+}
+
+/// A data folder as a hard stop leaves it: the database and its log as they are on the disk
+/// right now, and nothing that was only in memory.
+fn stopped_hard(b: &Bench) -> TempDir {
+    let dir = TempDir::new().unwrap();
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        fs::copy(b.dir.path().join(name), dir.path().join(name)).unwrap();
+    }
+    dir
+}
+
+/// Whether the word is in the database or its log, however it is written.
+fn has_the_word(dir: &Path) -> bool {
+    ["nonlinear.db", "nonlinear.db-wal"].iter().any(|name| {
+        let raw = fs::read(dir.join(name)).unwrap_or_default();
+        let raw = raw.to_ascii_lowercase();
+        raw.windows(WORD.len()).any(|it| it == WORD.as_bytes())
+    })
+}
+
+/// The lines of the history after an event, the oldest first.
+fn lines_after(store: &Store, at: i64) -> Vec<HistoryLine> {
+    let mut lines = store.history(None, None, 1000).unwrap();
+    lines.retain(|line| line.event > at);
+    lines.reverse();
+    lines
+}
+
+// ---- What the server saves ----
+
+#[test]
+fn an_answer_that_was_coming_when_the_app_ended_is_stopped_after_the_start() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "How does a claim run out?"));
+    // The first words are saved at once, and the next ones half a second later.
+    add(&b.store, &[(coming, "A claim is ")]);
+    b.clock.advance(500);
+    add(&b.store, &[(coming, "a note that ")]);
+    // These are still on their way to the disk when the app ends.
+    b.clock.advance(100);
+    add(&b.store, &[(coming, "says")]);
+    // And somebody wrote in another chat, which nobody had sent yet.
+    let other = new_chat(&b);
+    let waits = say(&b, other, "And this one?");
+
+    let dir = stopped_hard(&b);
+    let store = open(dir.path());
+    let asked = (
+        SaidBy::Owner,
+        "How does a claim run out?".to_owned(),
+        SaidState::Whole,
+    );
+    let so_far = "A claim is a note that ".to_owned();
+    assert_eq!(
+        said(&store, chat),
+        [
+            asked.clone(),
+            (SaidBy::Model, so_far.clone(), SaidState::Coming)
+        ]
+    );
+    let at = count(&store, "SELECT max(id) FROM events");
+    assert_eq!(store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(
+        said(&store, chat),
+        [asked, (SaidBy::Model, so_far, SaidState::Stopped)]
+    );
+    assert_eq!(
+        count(
+            &store,
+            "SELECT count(*) FROM chat_said WHERE state = 'coming'"
+        ),
+        0
+    );
+    // The history has one line for how it ended, and no word of it.
+    let lines = lines_after(&store, at);
+    let told: Vec<_> = lines
+        .iter()
+        .map(|line| (&*line.by, &*line.what, line.after.as_deref()))
+        .collect();
+    let ended = format!("Chat number {chat}: the answer stopped before its end");
+    assert_eq!(told, [("system", "chat.answer", Some(&*ended))]);
+    // It is found by what had come.
+    let find = ChatFind {
+        words: "note".into(),
+        limit: 0,
+    };
+    assert_eq!(store.chats(&find).unwrap().chats[0].id, chat);
+    // Nothing takes it again, and nothing more is added to it.
+    assert_eq!(store.chat_take(coming - 1).unwrap(), None);
+    assert_eq!(add(&store, &[(coming, " more")]), [coming]);
+    assert!(!store.chat_said(coming, SaidState::Whole).unwrap());
+    assert_eq!(store.chats_were_cut_off().unwrap(), 0);
+    // What was never sent still waits. Nobody sends it by itself.
+    assert_eq!(
+        said(&store, other),
+        [(SaidBy::Owner, "And this one?".to_owned(), SaidState::Waits)]
+    );
+    assert!(store.chat_take(waits).unwrap().is_some());
+}
+
+/// When each change was saved, by the store's clock.
+fn saves(b: &Bench) -> Arc<Mutex<Vec<i64>>> {
+    let saved = Arc::new(Mutex::new(Vec::new()));
+    let (list, clock) = (Arc::clone(&saved), Arc::clone(&b.clock));
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().trim().eq_ignore_ascii_case("COMMIT")
+        {
+            list.lock()
+                .unwrap()
+                .push(nonlinear_core::Clock::now(&*clock));
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    saved
+}
+
+#[test]
+fn words_are_saved_twice_a_second_and_not_one_by_one() {
+    const PIECES: usize = 5000;
+    let b = Bench::quick();
+    let answers: Vec<i64> = (0..6)
+        .map(|_| {
+            let chat = new_chat(&b);
+            take(&b, say(&b, chat, "Count, please."))
+        })
+        .collect();
+    let saved = saves(&b);
+    let began = nonlinear_core::Clock::now(&*b.clock);
+    // A piece for each chat every 2 milliseconds: half of them one by one, as six programs
+    // write, and half of them together.
+    for piece in 0..PIECES {
+        b.clock.advance(2);
+        let words = format!("{piece} ");
+        if piece % 2 == 0 {
+            for answer in &answers {
+                assert_eq!(add(&b.store, &[(*answer, &words)]), [0; 0]);
+            }
+        } else {
+            let all: Vec<(i64, &str)> = answers.iter().map(|answer| (*answer, &*words)).collect();
+            assert_eq!(add(&b.store, &all), [0; 0]);
+        }
+    }
+    let times = saved.lock().unwrap().clone();
+    let mut in_each_second: BTreeMap<i64, usize> = BTreeMap::new();
+    for at in &times {
+        *in_each_second.entry((at - began) / 1000).or_default() += 1;
+    }
+    assert!(times.len() >= 10, "hardly anything was saved: {times:?}");
+    assert!(
+        in_each_second.values().all(|saves| *saves <= 2),
+        "{in_each_second:?}"
+    );
+
+    // None is lost at the end, whichever answer ends first.
+    for answer in answers.iter().rev() {
+        assert!(b.store.chat_said(*answer, SaidState::Whole).unwrap());
+    }
+    let whole: String = (0..PIECES).map(|piece| format!("{piece} ")).collect();
+    for answer in &answers {
+        let sql = format!("SELECT words = '{whole}' FROM chat_said WHERE id = {answer}");
+        assert_eq!(count(&b.store, &sql), 1, "{answer}");
+    }
+}
+
+#[test]
+fn words_that_wait_are_saved_by_the_housekeeping_and_before_a_stop() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    add(&b.store, &[(coming, " two")]);
+    assert_eq!(said(&b.store, chat)[1].1, "One");
+    b.store.tick().unwrap();
+    assert_eq!(said(&b.store, chat)[1].1, "One two");
+    add(&b.store, &[(coming, " three")]);
+    assert_eq!(said(&b.store, chat)[1].1, "One two");
+    b.store.stop_saving();
+    assert_eq!(said(&b.store, chat)[1].1, "One two three");
+}
+
+#[test]
+fn a_message_is_taken_once() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let question = say(&b, chat, "Once, please.");
+    assert_eq!(said(&b.store, chat)[0].2, SaidState::Waits);
+
+    // Two at once.
+    let start = Barrier::new(2);
+    let took: Vec<Option<i64>> = thread::scope(|scope| {
+        let both = [(); 2].map(|()| {
+            scope.spawn(|| {
+                start.wait();
+                b.store.chat_take(question).unwrap()
+            })
+        });
+        both.map(|one| one.join().unwrap()).into()
+    });
+    let answers: Vec<i64> = took.iter().flatten().copied().collect();
+    assert_eq!(answers.len(), 1, "{took:?}");
+    let coming = answers[0];
+    let now = page(&b.store, chat).said;
+    assert_eq!(now[0].state, SaidState::Whole);
+    assert_eq!(
+        (now[1].id, now[1].by, &now[1].state, now[1].model.as_deref()),
+        (coming, SaidBy::Model, &SaidState::Coming, Some("model-a"))
+    );
+    assert_eq!(now.len(), 2);
+
+    // A call that is repeated.
+    assert_eq!(b.store.chat_take(question).unwrap(), None);
+    // After a hard stop, also once the answer that had begun is marked.
+    let dir = stopped_hard(&b);
+    let store = open(dir.path());
+    assert_eq!(store.chat_take(question).unwrap(), None);
+    assert_eq!(store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(store.chat_take(question).unwrap(), None);
+    assert_eq!(page(&store, chat).said.len(), 2);
+
+    // Only a message of the owner's that waits is ever taken.
+    let note = b.store.chat_note(chat, "A line of ours.").unwrap();
+    for other in [coming, note, 0, -1, 999] {
+        assert_eq!(b.store.chat_take(other).unwrap(), None, "{other}");
+    }
+    // And none from the trash.
+    let second = say(&b, chat, "And this?");
+    trash(&b, TrashKind::Chat, chat);
+    assert_eq!(b.store.chat_take(second).unwrap(), None);
+    put_back(&b, TrashKind::Chat, chat);
+    assert!(b.store.chat_take(second).unwrap().is_some());
+}
+
+// ---- What the owner does ----
+
+#[test]
+fn a_chat_is_named_by_its_first_words_until_the_owner_names_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let chat = new_chat(&b);
+    let name = |b: &Bench| page(&b.store, chat).chat.name;
+    assert_eq!(name(&b), "");
+    say(
+        &b,
+        chat,
+        "  Ten names for a dark green yarn, please.\nNothing with a forest in it, and none that is long. ",
+    );
+    assert_eq!(
+        name(&b),
+        "Ten names for a dark green yarn, please. Nothing with a…"
+    );
+    say(&b, chat, "And ten more.");
+    assert_eq!(
+        name(&b),
+        "Ten names for a dark green yarn, please. Nothing with a…"
+    );
+
+    let owner = owner_ctx();
+    b.store.chat_rename(&owner, chat, "  Yarn names ").unwrap();
+    assert_eq!(name(&b), "Yarn names");
+    // The same call again changes nothing, and the same name again is no change.
+    b.store.chat_rename(&owner, chat, "  Yarn names ").unwrap();
+    let at = newest_event(&b);
+    b.store
+        .chat_rename(&owner_ctx(), chat, "Yarn names")
+        .unwrap();
+    assert_eq!(newest_event(&b), at);
+    say(&b, chat, "Something else entirely.");
+    assert_eq!(name(&b), "Yarn names");
+    assert_eq!(find(&b, "yarn names"), [chat]);
+
+    // Without a name it goes by its first words again.
+    b.store.chat_rename(&owner_ctx(), chat, " ").unwrap();
+    assert_eq!(
+        name(&b),
+        "Ten names for a dark green yarn, please. Nothing with a…"
+    );
+
+    let long = "n".repeat(101);
+    assert_eq!(
+        invalid(b.store.chat_rename(&owner_ctx(), chat, &long)),
+        "The name of a chat can be 100 characters at most. Make it shorter."
+    );
+    assert_eq!(
+        invalid(b.store.chat_rename(&owner_ctx(), chat, "Two\nlines")),
+        "The name of a chat has to be a single line."
+    );
+    assert_eq!(
+        forbidden(b.store.chat_rename(&a.ctx(), chat, "Mine")),
+        "Only the owner has chats. They are no part of an agent's work."
+    );
+    // One that only came with a file is called by that.
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"1,2"[..]).unwrap();
+    let with_a_file = new_chat(&b);
+    let file = NewChatFile {
+        name: "numbers.csv".into(),
+        sha,
+    };
+    b.store
+        .chat_say(&owner_ctx(), with_a_file, "", &[file])
+        .unwrap();
+    assert_eq!(page(&b.store, with_a_file).chat.name, "numbers.csv");
+    assert_eq!(
+        invalid(b.store.chat_say(&owner_ctx(), with_a_file, " \n", &[])),
+        "A message needs words or a file."
+    );
+}
+
+#[test]
+fn a_chat_is_found_by_its_words_and_an_agent_never_finds_one() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let issue = b.issue("Colors for charts");
+    b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+
+    let asked_it = new_chat(&b);
+    say(&b, asked_it, &format!("Ten names for a {WORD} yarn."));
+    let answered = new_chat(&b);
+    asked(
+        &b,
+        answered,
+        "Which color?",
+        &format!("A dark {WORD}, I think."),
+    );
+    let named = new_chat(&b);
+    say(&b, named, "Nothing of that kind.");
+    b.store
+        .chat_rename(&owner_ctx(), named, &format!("About {WORD}"))
+        .unwrap();
+    let in_the_trash = new_chat(&b);
+    say(&b, in_the_trash, &format!("{WORD} again"));
+    trash(&b, TrashKind::Chat, in_the_trash);
+    let without = new_chat(&b);
+    say(&b, without, "Something else.");
+    // What the owner tells a model, and a line of Nonlinear's own, are not what was said.
+    b.store
+        .chat_tune(&owner_ctx(), without, &Tuning::default(), WORD)
+        .unwrap();
+    b.store.chat_note(without, WORD).unwrap();
+
+    let looks_for = |words: &str| ChatFind {
+        words: words.into(),
+        limit: 0,
+    };
+    let found = b.store.chats(&looks_for(WORD)).unwrap();
+    let ids: Vec<i64> = found.chats.iter().map(|chat| chat.id).collect();
+    // Whichever was used last comes first.
+    assert_eq!(ids, [named, answered, asked_it]);
+    assert_eq!(found.in_trash, 1);
+    let snippets: Vec<&str> = found
+        .chats
+        .iter()
+        .map(|chat| chat.found.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        snippets,
+        [
+            format!("About {WORD}"),
+            format!("A dark {WORD}, I think."),
+            format!("Ten names for a {WORD} yarn.")
+        ]
+    );
+    // As it is typed: in capitals, with another ending, and with signs of the search engine.
+    assert_eq!(find(&b, &WORD.to_uppercase()).len(), 3);
+    assert_eq!(find(&b, "naming"), [asked_it]);
+    assert_eq!(find(&b, "yarn names ten"), [asked_it]);
+    assert_eq!(find(&b, "yarn nothing"), [0; 0]);
+    for typed in ["\"", "NEAR(", "a AND", "*", "words:x", "-", "\0"] {
+        b.store.chats(&looks_for(typed)).unwrap();
+    }
+    // Without words it is every chat, with nothing found in it.
+    let all = b.store.chats(&looks_for("")).unwrap();
+    let ids: Vec<i64> = all.chats.iter().map(|chat| chat.id).collect();
+    assert_eq!(ids, [without, named, answered, asked_it]);
+    assert!(all.chats.iter().all(|chat| chat.found.is_none()));
+    assert!(all.chats.iter().all(|chat| chat.state == ChatState::Quiet));
+    assert_eq!(all.in_trash, 1);
+    let two = ChatFind {
+        words: String::new(),
+        limit: 2,
+    };
+    assert_eq!(b.store.chats(&two).unwrap().chats.len(), 2);
+
+    // An agent finds none of it, whatever it asks.
+    let agent = a.ctx();
+    assert_eq!(b.store.search(WORD, 0).unwrap(), []);
+    let mut like_it = new_issue(&format!("Ten names for a {WORD} yarn."));
+    like_it.description = format!("A dark {WORD}, I think.");
+    let filed = b.store.create_issue(&agent, like_it, false).unwrap();
+    let asks_for = [
+        format!("{:?}", b.store.next(&agent, None, 0).unwrap()),
+        b.store.brief(&agent, &issue, None).unwrap(),
+        format!("{:?}", b.store.notice_for(a.id).unwrap()),
+        format!("{:?}", b.store.open_asks().unwrap()),
+        format!("{:?}", b.store.view_issue(&issue).unwrap()),
+        format!(
+            "{:?}",
+            b.store
+                .rows(nonlinear_core::Rows::Current { team: None })
+                .unwrap()
+        ),
+        format!(
+            "{:?}",
+            b.store.basics(nonlinear_core::CopyKind::Test).unwrap()
+        ),
+        format!("{:?}", b.store.history(None, None, 1000).unwrap()),
+    ];
+    for (at, answer) in asks_for.iter().enumerate() {
+        let answer = answer.replace(&filed, "");
+        let lines = answer
+            .lines()
+            .filter(|line| line.to_lowercase().contains(WORD));
+        // Its own issue has the word. Nothing else does.
+        let of_chats: Vec<&str> = lines.filter(|line| !line.contains("yarn")).collect();
+        assert_eq!(of_chats, [""; 0], "{at}");
+    }
+    // The only thing that the search of the agents has with that word is the new issue.
+    let sql = format!("SELECT count(*) FROM search WHERE search MATCH '{WORD}'");
+    assert_eq!(count(&b.store, &sql), 1);
+    let hits = b.store.search(WORD, 0).unwrap();
+    assert_eq!(
+        hits.iter().map(|hit| &*hit.id).collect::<Vec<_>>(),
+        [&filed]
+    );
+    // And an agent can't ask for the chats themselves.
+    assert_eq!(
+        forbidden(b.store.chat_say(&agent, asked_it, "Hello", &[])),
+        "Only the owner has chats. They are no part of an agent's work."
+    );
+
+    // No file of the core but one names the table that chats are found in.
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut name_it = BTreeSet::new();
+    for file in fs::read_dir(sources).unwrap() {
+        let path = file.unwrap().path();
+        if path.is_file() && fs::read_to_string(&path).unwrap().contains("search_chats") {
+            name_it.insert(path.file_name().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(name_it, BTreeSet::from(["chat_search.rs".to_owned()]));
+}
+
+#[test]
+fn the_history_says_what_was_done_to_a_chat_and_no_word_of_it() {
+    let b = Bench::quick();
+    let at = newest_event(&b);
+    let named = |name: &str| format!("{name} {WORD}");
+    let chat = chat_with(&b, ON_AN_ACCOUNT, &named("model"));
+    let (sha, _) = b.store.save_blob(&owner_ctx(), WORD.as_bytes()).unwrap();
+    let file = NewChatFile {
+        name: named("file"),
+        sha,
+    };
+    let question = b
+        .store
+        .chat_say(&owner_ctx(), chat, &named("asked"), &[file])
+        .unwrap();
+    let coming = take(&b, question);
+    add(&b.store, &[(coming, &named("answered"))]);
+    b.store.chat_their_id(chat, Some(&named("theirs"))).unwrap();
+    b.store.chat_note(chat, &named("noted")).unwrap();
+    let why = SaidState::Failed(named("failed"));
+    assert!(b.store.chat_said(coming, why).unwrap());
+    b.store
+        .chat_rename(&owner_ctx(), chat, &named("name"))
+        .unwrap();
+    let settings = tuning(json!({ "stop": [WORD], WORD: 1 }));
+    b.store
+        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .unwrap();
+    let on_this_mac = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: Some(2),
+    };
+    b.store
+        .set_tuning_usual(&owner_ctx(), &on_this_mac, &named("other"), &settings)
+        .unwrap();
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &on_this_mac, &named("other"))
+        .unwrap();
+    trash(&b, TrashKind::Chat, chat);
+    put_back(&b, TrashKind::Chat, chat);
+
+    let lines = lines_after(&b.store, at);
+    let told: Vec<(&str, &str, Option<&str>, Option<&str>)> = lines
+        .iter()
+        .map(|line| {
+            (
+                &*line.by,
+                &*line.what,
+                line.before.as_deref(),
+                line.after.as_deref(),
+            )
+        })
+        .collect();
+    let it = &*format!("Chat number {chat}");
+    let failed = &*format!("Chat number {chat}: the answer ended with a fault");
+    assert_eq!(
+        told,
+        [
+            ("owner", "chat.new", None, Some(it)),
+            ("owner", "chat.say", None, Some(it)),
+            ("system", "chat.answer", None, Some(failed)),
+            ("owner", "chat.name", None, Some(it)),
+            ("owner", "chat.tune", None, Some(it)),
+            (
+                "owner",
+                "tuning.usual",
+                None,
+                Some("How new chats with a model are set")
+            ),
+            ("owner", "chat.model", None, Some(it)),
+            ("owner", "chat.trash", Some(it), None),
+            ("owner", "chat.put_back", None, Some(it)),
+        ]
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.issue.is_none() && !line.outside)
+    );
+    // Not in what is stored either: neither in the history nor in what is kept of a request.
+    for sql in [
+        "SELECT count(*) FROM events WHERE instr(lower(before || after || kind), ?1)",
+        "SELECT count(*) FROM requests WHERE instr(lower(reply || op || id), ?1)",
+    ] {
+        let found: i64 = b
+            .store
+            .read(|c| Ok(c.query_row(sql, [WORD], |r| r.get(0))?))
+            .unwrap();
+        assert_eq!(found, 0, "{sql}");
+    }
+    assert!(
+        count(
+            &b.store,
+            "SELECT count(*) FROM requests WHERE op LIKE 'chat%'"
+        ) >= 5
+    );
+    // Only the trash can be taken back: the history has no word to put back.
+    let can: Vec<&str> = lines
+        .iter()
+        .filter(|line| line.can_undo)
+        .map(|line| &*line.what)
+        .collect();
+    assert_eq!(can, ["chat.trash", "chat.put_back"]);
+}
+
+#[test]
+fn two_thousand_messages_open_at_the_end_and_load_backward() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let other = new_chat(&b);
+    let mut all = Vec::new();
+    for round in 0..1000 {
+        let (question, answer) = asked(&b, chat, &format!("Question {round}"), "An answer.");
+        all.extend([question, answer]);
+        if round % 100 == 0 {
+            say(&b, other, "In between.");
+        }
+    }
+    // The fastest of a few, because other work on this Mac can hold any one of them up.
+    let fastest = (0..5)
+        .map(|_| {
+            let began = Instant::now();
+            let first = page(&b.store, chat);
+            (began.elapsed(), first)
+        })
+        .min_by_key(|(took, _)| *took)
+        .unwrap();
+    let (took, first) = fastest;
+    assert!(took < Duration::from_millis(50), "{took:?}");
+    assert_eq!(first.said.len(), 50);
+    assert_eq!(first.said.last().unwrap().id, *all.last().unwrap());
+    assert!(first.more);
+
+    let mut loaded: Vec<i64> = Vec::new();
+    let mut before = None;
+    loop {
+        let page = b.store.chat(chat, before).unwrap();
+        let ids: Vec<i64> = page.said.iter().map(|one| one.id).collect();
+        assert!(ids.is_sorted(), "{ids:?}");
+        assert!(!ids.is_empty());
+        before = ids.first().copied();
+        loaded.splice(0..0, ids);
+        if !page.more {
+            break;
+        }
+    }
+    assert_eq!(loaded, all);
+    // Before the first one there is nothing.
+    let nothing = b.store.chat(chat, all.first().copied()).unwrap();
+    assert_eq!((nothing.said.len(), nothing.more), (0, false));
+}
+
+#[test]
+fn a_page_holds_only_so_many_words() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let long = "word ".repeat(100_000);
+    for _ in 0..4 {
+        asked(&b, chat, "Much, please.", &long);
+    }
+    let first = page(&b.store, chat);
+    // It is enough after the message that fills a million bytes.
+    assert_eq!(first.said.len(), 3);
+    assert!(first.more);
+    let second = b.store.chat(chat, Some(first.said[0].id)).unwrap();
+    assert_eq!((second.said.len(), second.more), (4, true));
+    let third = b.store.chat(chat, Some(second.said[0].id)).unwrap();
+    assert_eq!((third.said.len(), third.more), (1, false));
+}
+
+fn so_far(b: &Bench, chat: i64, most: usize) -> String {
+    b.store.chat_so_far(chat, most).unwrap()
+}
+
+#[test]
+fn so_far_keeps_the_newest_whole_messages_and_says_what_it_left_out() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    assert_eq!(so_far(&b, chat, 1000), "");
+    asked(&b, chat, "One?", "The first answer.");
+    asked(&b, chat, "Two?", "The second answer.");
+    // A line of Nonlinear's own is no part of the conversation.
+    b.store
+        .chat_note(chat, "This chat went on from a copy.")
+        .unwrap();
+    let third = say(&b, chat, "Three?");
+    let coming = take(&b, third);
+    add(&b.store, &[(coming, "The third ans")]);
+    assert!(b.store.chat_said(coming, SaidState::Stopped).unwrap());
+    // What was taken to be sent is the last of it. What waits, or still comes, isn't in it.
+    let fourth = say(&b, chat, "Four?");
+    let begun = take(&b, fourth);
+    add(&b.store, &[(begun, "Not yet")]);
+    say(&b, chat, "Five, which nobody has sent.");
+
+    let all = "This is what was said so far, the oldest first.\n\n\
+               The owner:\nOne?\n\n\
+               The model:\nThe first answer.\n\n\
+               The owner:\nTwo?\n\n\
+               The model:\nThe second answer.\n\n\
+               The owner:\nThree?\n\n\
+               The model, which was stopped here:\nThe third ans\n\n\
+               The owner:\nFour?";
+    // How much the messages themselves are. The first line isn't counted.
+    let long = |text: &str| text.split_once("\n\n").unwrap().1.chars().count();
+    assert_eq!(so_far(&b, chat, 10_000), all);
+    assert_eq!(so_far(&b, chat, long(all)), all);
+
+    // One too few: the oldest goes, as a whole, and it says so.
+    let without_one = "This is what was said last. 1 message before it is left out.\n\n\
+               The model:\nThe first answer.\n\n\
+               The owner:\nTwo?\n\n\
+               The model:\nThe second answer.\n\n\
+               The owner:\nThree?\n\n\
+               The model, which was stopped here:\nThe third ans\n\n\
+               The owner:\nFour?";
+    assert_eq!(so_far(&b, chat, long(all) - 1), without_one);
+    assert_eq!(so_far(&b, chat, long(without_one)), without_one);
+    let newest_two = "This is what was said last. 5 messages before it are left out.\n\n\
+               The model, which was stopped here:\nThe third ans\n\n\
+               The owner:\nFour?";
+    assert_eq!(so_far(&b, chat, long(newest_two)), newest_two);
+    assert!(so_far(&b, chat, long(without_one) - 1).starts_with(
+        "This is what was said last. 2 messages before it are left out.\n\nThe owner:\nTwo?"
+    ));
+    // Every limit holds, and what is left is always the end of all of it, in whole messages.
+    const CUT: &str = "The owner, and the beginning of it is left out:\n";
+    for most in 0..long(all) {
+        let kept = so_far(&b, chat, most);
+        let (_, messages) = kept.split_once("\n\n").unwrap();
+        assert!(messages.chars().count() <= most.max(CUT.len()), "{most}");
+        match messages.strip_prefix(CUT) {
+            // Only the newest one is ever cut, and only if it doesn't fit as it is.
+            Some(end) => assert!(most < "The owner:\nFour?".len() && "Four?".ends_with(end)),
+            None => assert!(
+                all.ends_with(messages) && messages.starts_with("The "),
+                "{most}: {kept}"
+            ),
+        }
+    }
+
+    // The newest one is always there. If it alone is too long, it is its end.
+    let long_one = new_chat(&b);
+    asked(&b, long_one, "First?", "An answer.");
+    let digits = "0123456789".repeat(10);
+    take(&b, say(&b, long_one, &digits));
+    assert_eq!(
+        so_far(&b, long_one, CUT.len() + 12),
+        format!(
+            "This is what was said last. 2 messages before it are left out.\n\n\
+             {CUT}890123456789"
+        )
+    );
+    assert_eq!(
+        so_far(&b, long_one, 0),
+        format!("This is what was said last. 2 messages before it are left out.\n\n{CUT}")
+    );
+    // A chat in which only a file was sent has no words to pass on.
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"1,2"[..]).unwrap();
+    let only_a_file = new_chat(&b);
+    let file = NewChatFile {
+        name: "numbers.csv".into(),
+        sha,
+    };
+    let sent = b
+        .store
+        .chat_say(&owner_ctx(), only_a_file, "", &[file])
+        .unwrap();
+    take(&b, sent);
+    assert_eq!(so_far(&b, only_a_file, 1000), "");
+}
+
+#[test]
+fn the_usual_settings_dont_change_a_chat_that_is_there() {
+    let b = Bench::quick();
+    let usual = |model: &str| b.store.tuning_usual(&ON_AN_ACCOUNT, model).unwrap();
+    assert_eq!(usual("model-a"), Tuning::default());
+    let before = new_chat(&b);
+    assert_eq!(page(&b.store, before).tuning, Tuning::default());
+
+    let high = tuning(json!({ "effort": "high", "fast": false }));
+    b.store
+        .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &high)
+        .unwrap();
+    assert_eq!(usual("model-a"), high);
+    assert_eq!(page(&b.store, before).tuning, Tuning::default());
+    // A new chat with that model begins with them. Another model has its own.
+    let after = new_chat(&b);
+    assert_eq!(page(&b.store, after).tuning, high);
+    let another = chat_with(&b, ON_AN_ACCOUNT, "model-b");
+    assert_eq!(page(&b.store, another).tuning, Tuning::default());
+    // The same name with another program is another model.
+    let elsewhere = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: Some(3),
+    };
+    assert_eq!(
+        b.store.tuning_usual(&elsewhere, "model-a").unwrap(),
+        Tuning::default()
+    );
+    // Each account of a program has the same models.
+    let second_account = ChatPlace::Account {
+        program: AiProgram::Codex,
+        account: Some(7),
+    };
+    assert_eq!(
+        b.store.tuning_usual(&second_account, "model-a").unwrap(),
+        high
+    );
+
+    // What a chat is set to is its own, and so are its instructions.
+    let low = tuning(json!({ "effort": "low" }));
+    b.store
+        .chat_tune(&owner_ctx(), after, &low, "Answer in one line.")
+        .unwrap();
+    let now = page(&b.store, after);
+    assert_eq!(
+        (now.tuning, &*now.instructions),
+        (low, "Answer in one line.")
+    );
+    assert_eq!(usual("model-a"), high);
+    b.store
+        .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &Tuning::default())
+        .unwrap();
+    assert_eq!(page(&b.store, before).tuning, Tuning::default());
+    assert_eq!(page(&b.store, after).instructions, "Answer in one line.");
+
+    // Another model has other settings, so the chat takes that one's usual ones. The
+    // program's copy of the conversation is of the model before.
+    b.store.chat_their_id(after, Some("their-1")).unwrap();
+    assert_eq!(
+        b.store.chat_to_run(after).unwrap().their_id.as_deref(),
+        Some("their-1")
+    );
+    b.store
+        .set_tuning_usual(&owner_ctx(), &elsewhere, "model-c", &high)
+        .unwrap();
+    b.store
+        .chat_set_model(&owner_ctx(), after, &elsewhere, "model-c")
+        .unwrap();
+    let now = page(&b.store, after);
+    assert_eq!((now.chat.place, &*now.chat.model), (elsewhere, "model-c"));
+    assert_eq!(
+        (now.tuning, &*now.instructions),
+        (high.clone(), "Answer in one line.")
+    );
+    let to_run = b.store.chat_to_run(after).unwrap();
+    assert_eq!(to_run.their_id, None);
+    assert_eq!(
+        (to_run.place, to_run.model, to_run.tuning),
+        (elsewhere, "model-c".into(), high)
+    );
+
+    // A model of this Mac keeps its usual settings with itself.
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, folder, usual, added_at)
+         VALUES('local-a', '/models/a', '{\"temperature\":0.5}', 1)",
+    );
+    let here = ChatPlace::Mac { model: 1 };
+    let warm = tuning(json!({ "temperature": 0.5 }));
+    assert_eq!(b.store.tuning_usual(&here, "local-a").unwrap(), warm);
+    let local = chat_with(&b, here, "local-a");
+    assert_eq!(page(&b.store, local).tuning, warm);
+    let cool = tuning(json!({ "temperature": 0.1 }));
+    b.store
+        .set_tuning_usual(&owner_ctx(), &here, "local-a", &cool)
+        .unwrap();
+    assert_eq!(b.store.tuning_usual(&here, "local-a").unwrap(), cool);
+    assert_eq!(page(&b.store, local).tuning, warm);
+    let nowhere = ChatPlace::Mac { model: 99 };
+    let new = NewChat {
+        place: nowhere,
+        model: "local-b".into(),
+    };
+    assert_eq!(
+        not_found(b.store.chat_new(&owner_ctx(), &new)),
+        "There is no model number 99 on this Mac."
+    );
+}
+
+#[test]
+fn by_itself_is_never_a_usual_setting() {
+    let b = Bench::quick();
+    let refused = "A model never works by itself in a new chat. That is chosen for one chat, \
+                   in the chat itself.";
+    for settings in [
+        json!({ "edits": BY_ITSELF }),
+        json!({ BY_ITSELF: true }),
+        json!({ "Edits": "By Itself" }),
+        json!({ "more": { "edits": ["asks", "by-itself"] } }),
+        json!({ "by itself…": false }),
+    ] {
+        let settings = tuning(settings);
+        let set = b
+            .store
+            .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &settings);
+        assert_eq!(invalid(set), refused, "{settings:?}");
+    }
+    assert_eq!(
+        b.store.tuning_usual(&ON_AN_ACCOUNT, "model-a").unwrap(),
+        Tuning::default()
+    );
+    // Words that only have it in them are others.
+    let fine = tuning(json!({ "edits": "asks", "note": "not by itself, please" }));
+    b.store
+        .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &fine)
+        .unwrap();
+    // One chat can be set so, and a new one still doesn't begin with it.
+    let chat = new_chat(&b);
+    let freer = tuning(json!({ "edits": BY_ITSELF }));
+    b.store.chat_tune(&owner_ctx(), chat, &freer, "").unwrap();
+    assert_eq!(page(&b.store, chat).tuning, freer);
+    assert_eq!(page(&b.store, new_chat(&b)).tuning, fine);
+    // And none that got in another way is ever handed to a new chat.
+    common::seed(
+        &b,
+        "seed",
+        "UPDATE tuning_usual SET tuning = '{\"edits\":\"by_itself\",\"effort\":\"high\"}'",
+    );
+    let kept = tuning(json!({ "effort": "high" }));
+    assert_eq!(page(&b.store, new_chat(&b)).tuning, kept);
+    assert_eq!(
+        b.store.tuning_usual(&ON_AN_ACCOUNT, "model-a").unwrap(),
+        kept
+    );
+}
+
+#[test]
+fn what_is_too_long_for_a_chat_is_refused_in_words() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let owner = owner_ctx;
+    let long = "w".repeat(2_000_001);
+    assert_eq!(
+        invalid(b.store.chat_say(&owner(), chat, &long, &[])),
+        "A message can be 2,000,000 characters at most. Put the rest in a file and send that \
+         along."
+    );
+    assert_eq!(
+        invalid(
+            b.store
+                .chat_tune(&owner(), chat, &Tuning::default(), &long[..100_001])
+        ),
+        "The instructions of a chat can be 100,000 characters at most. Make them shorter."
+    );
+    let big = tuning(json!({ "stop": "s".repeat(20_000) }));
+    assert_eq!(
+        invalid(b.store.chat_tune(&owner(), chat, &big, "")),
+        "The settings of a chat can be 20,000 bytes at most. Leave some of them out."
+    );
+    let model = "m".repeat(201);
+    assert_eq!(
+        invalid(
+            b.store
+                .chat_set_model(&owner(), chat, &ON_AN_ACCOUNT, &model)
+        ),
+        "The name of a model can be 200 characters at most. Make it shorter."
+    );
+    assert_eq!(
+        invalid(b.store.chat_set_model(&owner(), chat, &ON_AN_ACCOUNT, " ")),
+        "A chat needs a model."
+    );
+    let (sha, _) = b.store.save_blob(&owner(), &b"x"[..]).unwrap();
+    let files: Vec<NewChatFile> = (0..21)
+        .map(|at| NewChatFile {
+            name: format!("{at}.txt"),
+            sha: sha.clone(),
+        })
+        .collect();
+    assert_eq!(
+        invalid(b.store.chat_say(&owner(), chat, "Look.", &files)),
+        "At most 20 files can go along with a message. Send the others with the next one."
+    );
+    // An answer ends where it is too long, and whoever adds to it is told.
+    let coming = take(&b, say(&b, chat, "Much, please."));
+    assert_eq!(add(&b.store, &[(coming, &long[..1_999_999])]), [0; 0]);
+    b.clock.advance(500);
+    assert_eq!(add(&b.store, &[(coming, "ab")]), [coming]);
+    b.clock.advance(500);
+    assert_eq!(add(&b.store, &[(coming, "a")]), [0; 0]);
+    assert!(b.store.chat_said(coming, SaidState::Whole).unwrap());
+    let sql = format!("SELECT length(words) FROM chat_said WHERE id = {coming}");
+    assert_eq!(count(&b.store, &sql), 2_000_000);
+    // Why an answer failed is cut, because the end of it has to be saved.
+    let coming = take(&b, say(&b, chat, "Again."));
+    let why = SaidState::Failed("why ".repeat(1000));
+    assert!(b.store.chat_said(coming, why).unwrap());
+    let SaidState::Failed(why) = page(&b.store, chat).said.pop().unwrap().state else {
+        panic!("it didn't fail");
+    };
+    assert!(why.chars().count() <= 1001 && why.ends_with('…'), "{why}");
+    for state in [SaidState::Waits, SaidState::Coming] {
+        assert_eq!(
+            invalid(b.store.chat_said(coming, state)),
+            "An answer ends whole, stopped or failed."
+        );
+    }
+}
+
+// ---- Files, the trash and backups ----
+
+fn file_is_there(b: &Bench, sha: &str) -> bool {
+    b.store.blob_path(sha).is_ok()
+}
+
+fn with_file(b: &Bench, chat: i64, name: &str, content: &[u8]) -> (i64, String) {
+    let (sha, _) = b.store.save_blob(&owner_ctx(), content).unwrap();
+    let file = NewChatFile {
+        name: name.into(),
+        sha: sha.clone(),
+    };
+    let said = b
+        .store
+        .chat_say(&owner_ctx(), chat, "Look at this.", &[file]);
+    (said.unwrap(), sha)
+}
+
+#[test]
+fn a_file_of_a_chat_stays_for_as_long_as_the_chat() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let (said, sha) = with_file(&b, chat, "chart.png", b"a picture");
+    let files = page(&b.store, chat).said[0].files.clone();
+    assert_eq!(files.len(), 1);
+    assert_eq!((&*files[0].name, files[0].size), ("chart.png", 9));
+    let (file, kept_as) = b.store.chat_file(files[0].id).unwrap();
+    assert_eq!((file, &kept_as), (files[0].clone(), &sha));
+    // The note that it was only sent is gone, so nothing takes it for one that nobody wanted.
+    assert_eq!(count(&b.store, "SELECT count(*) FROM sent_files"), 0);
+
+    // A day and more.
+    b.pass(2 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert!(file_is_there(&b, &sha));
+    // An issue with the same file is removed for good.
+    let issue = b.issue("With the same picture");
+    attach(&b, &owner_ctx(), &issue, "same.png", b"a picture");
+    trash(&b, TrashKind::Issue, &issue);
+    empty(&b, &[(TrashKind::Issue, &issue)]);
+    assert!(file_is_there(&b, &sha));
+    // A backup has it.
+    let snapshot = b.store.back_up().unwrap();
+    let in_backups = snapshot.dir.parent().unwrap().join("files");
+    assert_eq!(
+        fs::read(in_backups.join(&sha[..2]).join(&sha)).unwrap(),
+        b"a picture"
+    );
+    // In the trash it is still the chat's.
+    trash(&b, TrashKind::Chat, chat);
+    b.pass(2 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert!(file_is_there(&b, &sha));
+    // Only when the chat is removed for good does it go.
+    empty(&b, &[(TrashKind::Chat, &chat)]);
+    assert!(!file_is_there(&b, &sha));
+    assert_eq!(
+        not_found(b.store.chat_file(files[0].id)),
+        "There is no such file in a chat."
+    );
+    let _ = said;
+
+    // A file that nobody saved, or that isn't one, is refused in words.
+    let other = new_chat(&b);
+    let missing = NewChatFile {
+        name: "gone.png".into(),
+        sha,
+    };
+    assert_eq!(
+        not_found(b.store.chat_say(&owner_ctx(), other, "This.", &[missing])),
+        "There is no saved file with that hash. Save the file first, then use the hash that \
+         gives back."
+    );
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"x"[..]).unwrap();
+    for name in ["", "..", "a\u{200b}.png"] {
+        let file = NewChatFile {
+            name: name.into(),
+            sha: sha.clone(),
+        };
+        invalid(b.store.chat_say(&owner_ctx(), other, "This.", &[file]));
+    }
+    // What a path leads to is its last part.
+    let file = NewChatFile {
+        name: "../../up/there.txt".into(),
+        sha,
+    };
+    b.store
+        .chat_say(&owner_ctx(), other, "This.", &[file])
+        .unwrap();
+    assert_eq!(page(&b.store, other).said[0].files[0].name, "there.txt");
+}
+
+#[test]
+fn in_the_trash_and_back_with_its_files() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let (question, sha) = with_file(&b, chat, "chart.png", b"a picture");
+    let coming = take(&b, question);
+    add(&b.store, &[(coming, "I see ")]);
+    let before = page(&b.store, chat);
+    let other = new_chat(&b);
+    say(&b, other, "Another one.");
+
+    // What somebody should know first. The program has no copy of its own yet.
+    let ask = |b: &Bench| {
+        b.store
+            .before_trash(TrashKind::Chat, &chat.to_string())
+            .unwrap()
+    };
+    let first = ask(&b);
+    assert_eq!(
+        (&*first.id, &*first.title),
+        (&*chat.to_string(), "Look at this.")
+    );
+    assert_eq!((first.holds.messages, first.holds.files), (2, 1));
+    assert_eq!((first.held.len(), first.copy_with), (0, None));
+    b.store.chat_their_id(chat, Some("their-1")).unwrap();
+    assert_eq!(ask(&b).copy_with, Some(AiProgram::Codex));
+
+    let at = newest_event(&b);
+    trash(&b, TrashKind::Chat, chat);
+    let told = b.store.changes_since(at).unwrap();
+    assert_eq!(
+        (told.parts, told.too_many),
+        (vec![Part::Trash, Part::Chats], false)
+    );
+    assert_eq!(find(&b, ""), [other]);
+    let gone = "Chat number 1 is in the trash.";
+    assert_eq!(not_found(b.store.chat(chat, None)), gone);
+    assert_eq!(not_found(b.store.chat_so_far(chat, 100)), gone);
+    assert_eq!(
+        not_found(b.store.chat_say(&owner_ctx(), chat, "Hello?", &[])),
+        gone
+    );
+    assert_eq!(
+        not_found(b.store.chat_rename(&owner_ctx(), chat, "New")),
+        gone
+    );
+    assert_eq!(
+        not_found(
+            b.store
+                .chat_tune(&owner_ctx(), chat, &Tuning::default(), "")
+        ),
+        gone
+    );
+    assert_eq!(
+        not_found(
+            b.store
+                .chat_set_model(&owner_ctx(), chat, &ON_AN_ACCOUNT, "model-b")
+        ),
+        gone
+    );
+    assert_eq!(not_found(b.store.chat_note(chat, "A line.")), gone);
+    assert_eq!(not_found(b.store.chat_to_run(chat)), gone);
+    assert_eq!(
+        not_found(b.store.chat_file(before.said[0].files[0].id)),
+        gone
+    );
+    assert_eq!(
+        invalid(
+            b.store
+                .trash(&owner_ctx(), TrashKind::Chat, &chat.to_string())
+        ),
+        "Chat number 1 is in the trash already."
+    );
+    // The list of the trash has it, with what it holds and where a copy stays.
+    let items = trashed(&b);
+    assert_eq!(items.len(), 1);
+    let item = &items[0];
+    assert_eq!(
+        (item.kind, &*item.id, &*item.title),
+        (TrashKind::Chat, "1", "Look at this.")
+    );
+    assert_eq!(
+        (&*item.by, item.holds.messages, item.holds.files),
+        ("owner", 2, 1)
+    );
+    assert_eq!(item.copy_with, Some(AiProgram::Codex));
+    // An answer that was coming is ended there, with what still came.
+    b.clock.advance(1000);
+    assert_eq!(add(&b.store, &[(coming, "a chart.")]), [0; 0]);
+    assert!(b.store.chat_said(coming, SaidState::Stopped).unwrap());
+    assert!(file_is_there(&b, &sha));
+
+    put_back(&b, TrashKind::Chat, chat);
+    let after = page(&b.store, chat);
+    assert_eq!(after.said[0], before.said[0]);
+    assert_eq!(
+        (&*after.said[1].words, &after.said[1].state),
+        ("I see a chart.", &SaidState::Stopped)
+    );
+    assert_eq!(after.said[0].files, before.said[0].files);
+    assert_eq!(b.store.chat_file(after.said[0].files[0].id).unwrap().1, sha);
+    assert_eq!(find(&b, "chart"), [chat]);
+    assert_eq!(trashed(&b).len(), 0);
+
+    // Taken back, it is in the trash again, and once more it is back.
+    let line = lines_after(&b.store, at).pop().unwrap();
+    assert_eq!((&*line.what, line.can_undo), ("chat.put_back", true));
+    let undone = b.store.undo(&owner_ctx(), line.event, None).unwrap();
+    assert_eq!(undone.message, "Chat number 1 is in the trash again.");
+    assert_eq!(find(&b, ""), [other]);
+    let again = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    assert_eq!(again.message, "Chat number 1 is back.");
+    assert_eq!(find(&b, ""), [chat, other]);
+
+    // Nobody works in a chat, so nothing holds it. Only the owner puts one there.
+    let a = b.agent("agent-a", "one");
+    let refused = b.store.trash(&a.ctx(), TrashKind::Chat, &chat.to_string());
+    assert!(forbidden(refused).starts_with("Only the owner uses the trash."));
+    let _ = held::<()>;
+    assert_eq!(
+        not_found(b.store.trash(&owner_ctx(), TrashKind::Chat, "77")),
+        "There is no chat number 77."
+    );
+}
+
+#[test]
+fn emptied_the_words_are_gone() {
+    let b = Bench::quick();
+    let named = |name: &str| format!("{name} {WORD}");
+    let chat = chat_with(&b, ON_AN_ACCOUNT, &named("model"));
+    let (sha, _) = b.store.save_blob(&owner_ctx(), WORD.as_bytes()).unwrap();
+    let file = NewChatFile {
+        name: named("file"),
+        sha: sha.clone(),
+    };
+    let question = b
+        .store
+        .chat_say(&owner_ctx(), chat, &named("asked"), &[file])
+        .unwrap();
+    let failed = take(&b, question);
+    add(&b.store, &[(failed, &named("answered"))]);
+    assert!(
+        b.store
+            .chat_said(failed, SaidState::Failed(named("failed")))
+            .unwrap()
+    );
+    b.store.chat_their_id(chat, Some(&named("theirs"))).unwrap();
+    b.store.chat_note(chat, &named("noted")).unwrap();
+    b.store
+        .chat_rename(&owner_ctx(), chat, &named("name"))
+        .unwrap();
+    let settings = tuning(json!({ "stop": [WORD] }));
+    b.store
+        .chat_tune(&owner_ctx(), chat, &settings, &named("instructions"))
+        .unwrap();
+    // What the owner had begun to write there, as the window keeps it.
+    b.store
+        .set_pref(
+            &owner_ctx(),
+            &format!("draft.chat.{chat}"),
+            json!(named("draft")),
+        )
+        .unwrap();
+    // An answer is still coming when it goes.
+    let coming = take(&b, say(&b, chat, &named("asked again")));
+    add(&b.store, &[(coming, &named("saved"))]);
+    add(&b.store, &[(coming, &named("waiting"))]);
+    // Another chat with the same words stays as it is.
+    let stays = new_chat(&b);
+    asked(&b, stays, "Stays?", "It stays.");
+    let draft_of_another = format!("draft.chat.{stays}");
+    b.store
+        .set_pref(&owner_ctx(), &draft_of_another, json!("Mine."))
+        .unwrap();
+    assert!(has_the_word(b.dir.path()));
+
+    trash(&b, TrashKind::Chat, chat);
+    let at = newest_event(&b);
+    empty(&b, &[(TrashKind::Chat, &chat)]);
+
+    assert!(!has_the_word(b.dir.path()));
+    assert!(!file_is_there(&b, &sha));
+    let sql = format!("SELECT count(*) FROM search_chats WHERE search_chats MATCH '{WORD}'");
+    assert_eq!(count(&b.store, &sql), 0);
+    assert_eq!(find(&b, WORD), [0; 0]);
+    assert_eq!(b.store.chats(&ChatFind::default()).unwrap().in_trash, 0);
+    let gone = "Chat number 1 was removed for good.";
+    assert_eq!(not_found(b.store.chat(chat, None)), gone);
+    assert_eq!(
+        not_found(b.store.chat_say(&owner_ctx(), chat, "Hello?", &[])),
+        gone
+    );
+    assert_eq!(
+        not_found(b.store.put_back(&owner_ctx(), TrashKind::Chat, "1")),
+        gone
+    );
+    // Whatever the server still has of it is saved nowhere.
+    b.clock.advance(1000);
+    assert_eq!(add(&b.store, &[(coming, &named("late"))]), [coming]);
+    assert!(!b.store.chat_said(coming, SaidState::Whole).unwrap());
+    assert_eq!(
+        not_found(b.store.chat_note(chat, &named("noted late"))),
+        gone
+    );
+    assert_eq!(not_found(b.store.chat_their_id(chat, Some(WORD))), gone);
+    assert_eq!(b.store.chat_take(question).unwrap(), None);
+    b.store.tick().unwrap();
+    assert!(!has_the_word(b.dir.path()));
+    // Its row is left, so that its number means it and nothing else.
+    assert_eq!(
+        count(
+            &b.store,
+            "SELECT count(*) FROM chats WHERE id = 1 AND emptied_at IS NOT NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        count(&b.store, "SELECT count(*) FROM chat_said WHERE chat_id = 1"),
+        0
+    );
+    assert_eq!(
+        count(
+            &b.store,
+            "SELECT count(*) FROM prefs WHERE key = 'draft.chat.1'"
+        ),
+        0
+    );
+    assert!(new_chat(&b) > stays);
+    let line = lines_after(&b.store, at).remove(0);
+    assert_eq!(
+        (&*line.what, line.after.as_deref()),
+        ("trash.empty", Some("Chat number 1"))
+    );
+    // The other one has everything.
+    assert_eq!(said(&b.store, stays).len(), 2);
+    assert_eq!(find(&b, "stays"), [stays]);
+    let sql = format!("SELECT count(*) FROM prefs WHERE key = '{draft_of_another}'");
+    assert_eq!(count(&b.store, &sql), 1);
+}
+
+#[test]
+fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
+    let b = Bench::quick();
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, hub, helper, start, usual, last_start_secs, added_at)
+         VALUES('local-a', 'somebody/local-a', '/models/helper', '{\"context\":8192}',
+             '{\"temperature\":0.5}', 25, 1)",
+    );
+    let chat = chat_with(&b, ChatPlace::Mac { model: 1 }, "local-a");
+    let (_, sha) = with_file(&b, chat, "chart.png", b"a picture");
+    asked(&b, chat, "What is in it?", "Three lines.");
+    b.store
+        .chat_tune(
+            &owner_ctx(),
+            chat,
+            &tuning(json!({ "temperature": 0.2 })),
+            "Be short.",
+        )
+        .unwrap();
+    // The folder that a chat's program runs in is beside the database, and is no part of it.
+    let folder = b.dir.path().join("chats").join(chat.to_string());
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("left-by-the-program"), "x").unwrap();
+    let before = page(&b.store, chat);
+
+    let snapshot = b.store.back_up().unwrap();
+    let all_backups = snapshot.dir.parent().unwrap();
+    assert!(!snapshot.dir.join("chats").exists());
+    assert!(!all_backups.join("chats").exists());
+    let new = TempDir::new().unwrap();
+    let home = new.path().join("restored");
+    let restored = restore_into(&snapshot.dir, &home).unwrap();
+    assert_eq!(restored.missing, [""; 0]);
+    let store = open(&home);
+    assert_eq!(page(&store, chat), before);
+    assert_eq!(
+        fs::read(store.blob_path(&sha).unwrap()).unwrap(),
+        b"a picture"
+    );
+    let models: String = store
+        .read(|c| {
+            let sql = "SELECT json_array(name, folder, hub, helper, start, usual, last_start_secs)
+                       FROM mac_models";
+            Ok(c.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&models).unwrap(),
+        json!([
+            "local-a",
+            null,
+            "somebody/local-a",
+            "/models/helper",
+            "{\"context\":8192}",
+            "{\"temperature\":0.5}",
+            25
+        ])
+    );
+    assert!(!home.join("chats").exists());
+
+    // No table of the chats has a place for a key: it is made anew at each start, and is in
+    // the environment of the program only.
+    let columns: Vec<String> = store
+        .read(|c| {
+            let sql =
+                "SELECT t.name || '.' || c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+                       WHERE t.type = 'table' AND t.sql NOT LIKE 'CREATE TABLE ''search%'
+                           AND (t.name LIKE 'chat%' OR t.name IN ('mac_models', 'tuning_usual'))
+                       ORDER BY 1";
+            let mut statement = c.prepare(sql)?;
+            let columns = statement.query_map([], |r| r.get(0))?;
+            Ok(columns.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    assert_eq!(
+        columns,
+        [
+            "chat_files.id",
+            "chat_files.name",
+            "chat_files.said_id",
+            "chat_files.sha",
+            "chat_files.size",
+            "chat_said.answers",
+            "chat_said.at",
+            "chat_said.chat_id",
+            "chat_said.failed",
+            "chat_said.id",
+            "chat_said.model",
+            "chat_said.said_by",
+            "chat_said.state",
+            "chat_said.words",
+            "chats.account",
+            "chats.created_at",
+            "chats.emptied_at",
+            "chats.id",
+            "chats.instructions",
+            "chats.mac_model",
+            "chats.model",
+            "chats.name",
+            "chats.named",
+            "chats.program",
+            "chats.their_id",
+            "chats.trashed_at",
+            "chats.tuning",
+            "chats.used_at",
+            "mac_models.added_at",
+            "mac_models.emptied_at",
+            "mac_models.folder",
+            "mac_models.helper",
+            "mac_models.hub",
+            "mac_models.id",
+            "mac_models.last_start_secs",
+            "mac_models.name",
+            "mac_models.start",
+            "mac_models.trashed_at",
+            "mac_models.usual",
+            "tuning_usual.model",
+            "tuning_usual.program",
+            "tuning_usual.tuning",
+            "tuning_usual.updated_at",
+        ]
+    );
+    // And a setting that is called like one is refused, wherever it would be kept.
+    for name in ["api_key", "API-Key", "key", "token", "password", "secret"] {
+        let with_key = tuning(json!({ name: "abc" }));
+        let refused = "A key, a token or a password is never kept among the settings of a model.";
+        assert_eq!(
+            invalid(b.store.chat_tune(&owner_ctx(), chat, &with_key, "")),
+            refused
+        );
+        let usual = b
+            .store
+            .set_tuning_usual(&owner_ctx(), &ON_AN_ACCOUNT, "model-a", &with_key);
+        assert_eq!(invalid(usual), refused);
+    }
+}
+
+/// The index that says who put what in the trash names every kind that can stand there, as
+/// the list of the trash asks for them.
+#[test]
+fn who_put_a_chat_in_the_trash_is_found_by_the_index() {
+    let b = Bench::quick();
+    let index: String = b
+        .store
+        .read(|c| {
+            let sql = "SELECT sql FROM sqlite_schema WHERE name = 'trashings'";
+            Ok(c.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    let source =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trash_list.rs"))
+            .unwrap();
+    let kinds_of = |text: &str| -> Vec<String> {
+        let list = text
+            .split_once("kind IN (")
+            .unwrap()
+            .1
+            .split_once(')')
+            .unwrap()
+            .0;
+        list.split(',').map(|kind| kind.trim().to_owned()).collect()
+    };
+    assert_eq!(kinds_of(&index), kinds_of(&source));
+    let events = [
+        "attachment",
+        "brain",
+        "chat",
+        "comment",
+        "issue",
+        "label",
+        "project",
+        "team",
+    ];
+    let all: Vec<String> = events.iter().map(|of| format!("'{of}.trash'")).collect();
+    assert_eq!(kinds_of(&index), all);
+    // Everything that can be in the trash by itself is among them.
+    assert_eq!(all.len(), TrashKind::ALL.len() - 1);
+    let plan = common::plan(
+        &b,
+        "SELECT kind, issue_id, before, actor FROM events
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
+             'issue.trash', 'label.trash', 'project.trash', 'team.trash')
+         ORDER BY id",
+        None,
+    );
+    assert!(
+        plan.iter().any(|step| step.contains("trashings")),
+        "{plan:?}"
+    );
+    let _: fn() -> Ctx = owner_ctx;
+}

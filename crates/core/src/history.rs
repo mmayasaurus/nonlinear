@@ -147,6 +147,8 @@ fn trashed_words(
             false,
         ),
         "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        // By its number alone. Its name is made of the owner's words.
+        "chat" => (id.map(chat_number), false),
         _ => return Ok(None),
     };
     let nothing = (None, false);
@@ -283,11 +285,32 @@ fn words(
             };
             format!("Nothing of it is left{but}")
         }),
+        // ---- Chats with AI models: which one, and never a word of it. ----
+        "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
+            number("chat").map(chat_number)
+        }
+        "chat.answer" => number("chat").map(|chat| {
+            let how = match side["state"].as_str() {
+                Some("whole") => "the answer is there",
+                Some("failed") => "the answer ended with a fault",
+                _ => "the answer stopped before its end",
+            };
+            format!("{}: {how}", chat_number(chat))
+        }),
+        // Which model stays out: its name can be anything.
+        "tuning.usual" => side
+            .as_object()
+            .map(|_| "How new chats with a model are set".into()),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,
     };
     Ok((ours, false))
+}
+
+/// What the history calls a chat.
+fn chat_number(chat: i64) -> String {
+    format!("Chat number {chat}")
 }
 
 /// What was asked. Nonlinear's own notices can name files of several issues, and their
