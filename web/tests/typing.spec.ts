@@ -106,6 +106,34 @@ test('a letter is no answer, also if its card goes while the key is still being 
   }
 })
 
+test('a press into a field is no answer, also if its card goes while the press is still being handled', async ({ page }) => {
+  await start(page)
+  // The owner of the first card, in a list to search in. It belongs to the card and goes with it.
+  await card(page, 'TST-1').focus()
+  await keys(page, 'Tab', 'Tab', 'Tab', 'Enter')
+  await soon(page)
+  const search = page.getByRole('searchbox', { name: 'Find somebody' })
+  await expect(search).toBeFocused()
+  await tell(page, 'gallery-first-goes-with-the-next-press')
+  // Somebody presses into the line to search with, to write there. The line is gone before the
+  // pointer goes up again, so that happens beside everything.
+  const line = await search.boundingBox()
+  if (!line) throw new Error('The line to search with has no place.')
+  await page.mouse.move(line.x + line.width / 2, line.y + line.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(1, 1)
+  await page.mouse.up()
+  await until(page, card(page, 'TST-2'))
+  await expect(card(page, 'TST-1')).toHaveCount(0)
+  await expect(pop(page)).toHaveCount(0)
+  for (const key of ['s', 'q', 'Enter']) {
+    await keys(page, key)
+    await page.clock.runFor(300)
+    await expect(pop(page), key).toHaveCount(0)
+    await expect(page.getByRole('dialog'), key).toHaveCount(0)
+  }
+})
+
 test('a press of a moment ago is no answer to what closes now', async ({ page }) => {
   await start(page)
   await card(page, 'TST-1').focus()

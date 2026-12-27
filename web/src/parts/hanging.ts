@@ -30,7 +30,7 @@ function keepBack(event: KeyboardEvent) {
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
-    with Enter or Space where nothing is written. One turn later nobody remembers it. */
+    with Enter or Space, where nothing is written. One turn later nobody remembers it. */
 let answered: EventTarget | null = null
 let turn: MessageChannel | undefined
 let isListening = false
@@ -47,13 +47,14 @@ function notePress(event: Event) {
 }
 
 /** A letter is never an answer: it may be the middle of a word. Enter and Space are part of a
-    word too, in a field. */
+    word too, in a field. And a press with the pointer into a field only puts the cursor there:
+    whoever does that is about to write. */
 function isAnswer(event: Event): boolean {
-  if (!(event instanceof KeyboardEvent)) return true
-  const { key, target } = event
+  const { target } = event
   const isWritten =
     target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
-  return (key === 'Enter' || key === ' ') && !isWritten
+  if (isWritten) return false
+  return !(event instanceof KeyboardEvent) || event.key === 'Enter' || event.key === ' '
 }
 
 /** From the first time that something opens, and for good: several things can be open at once,

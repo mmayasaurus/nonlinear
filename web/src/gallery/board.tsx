@@ -52,6 +52,15 @@ export function Board() {
         }
         window.addEventListener('keydown', goes, { once: true })
       },
+      // The same while a press with the pointer is still being handled.
+      'gallery-first-goes-with-the-next-press': () => {
+        const goes = () => {
+          flushSync(() => {
+            setCards((now) => now.slice(1))
+          })
+        }
+        window.addEventListener('pointerdown', goes, { once: true })
+      },
       'gallery-all-back': () => {
         setCards(all)
       },
