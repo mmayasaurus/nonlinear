@@ -61,7 +61,7 @@ You can mix them. You can go through an example page by page, and also through w
 
 ## Easy first: how it is counted
 
-- **A setting is what has a row in the table.** Nine switches are nine settings, also if they stand under one heading.
+- **One row is one value that is saved.** The nine notices are nine rows, also if they stand under one heading. Who has to look, for each type of work, is one row, because a team keeps it as one value. Two values that make no sense alone, such as "from" and "to", are one row that keeps two fields.
 - **A list of what the owner made counts as one:** accounts, statuses, labels, repositories, ways of working. A list is never folded. What can be set for each of its entries has a page or a window of its own, and the same rule holds there.
 - **Buttons that do something** ("Back up now", "Put this team in the trash…") aren't settings and aren't counted.
 - **Fewer than two folded settings make no line.** Then they stand in sight. A line that hides one switch is more to read than the switch.
@@ -69,7 +69,9 @@ You can mix them. You can go through an example page by page, and also through w
 - **"Wrong right now" is for the page to say,** not for the table. An example is the command `non`: its place is folded while it works. When it doesn't, the line comes up by itself and says what to do.
 - **What only changes how one screen shows things** (grouping, sorting, columns) stays in that screen's own menu, as Apple advises. It isn't a setting here.
 
-### The pages that are drawn and approved, held against this
+### The approved pages of 1b, held against this
+
+Only those. The approved drawings of later stages (Phones, own colors and fonts, who may merge, what an orchestrator may do, tuning a chat) were not gone through. Each stage does that when its plan is read against the code, and shows the owner what changes.
 
 | Page | In sight | Folded | What changes for you |
 |---|---|---|---|
@@ -77,8 +79,8 @@ You can mix them. You can go through an example page by page, and also through w
 | Preferences, Appearance | Theme · light or dark · font · height of a row | Nothing | Nothing. Stage 4 adds to it, and then it has the line too |
 | Preferences, Backups | The second folder, with a reminder while there is none | Nothing | Nothing |
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
-| Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing |
-| A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority and labels | **"More options (3)"**: priority and labels are two |
+| Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
+| A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
 | Crew and accounts: AI accounts | The accounts · what happens when a Claude account is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
 | An agent's form | Name · face · which account | What it is good at · which teams | **"More options (2)"** |
@@ -118,7 +120,7 @@ Read on 2026-12-27. The addresses are at the end.
 | **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Those settings go to "Only you can turn these on", whatever the answer says. The function that sets things refuses them once more | Nothing known |
 | **An example from somebody else** | The file carries instructions that reach all agents | What it has in words (rules, instructions) is shown in full, each with its own tick, and nothing is ticked at first. No command, address, folder, account or key can be in the form of the file | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
 | **An example that is broken or huge** | Holds up the window | 500 KB, one form with a version number. What isn't known is named, and nothing is read by halves | Nothing known |
-| **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, GitHub's own note of which commit the build came from, and a release that can't be changed afterwards | Whoever has the owner's GitHub account *and* the certificate |
+| **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, and a release that can't be changed afterwards. GitHub's note of the commit covers only the unsigned build, and the owner's Mac checks it before it signs | A program on the owner's Mac that swaps the app while it is signed. Whoever has the owner's GitHub account *and* the certificate |
 | **The update** | Somebody puts a bad version where Nonlinear looks | It needs a signature with a second key, which only the owner has. Tauri checks it, and that can't be turned off. The version is signed along, so an old one can't come back as a new one | Whoever has that key and the GitHub account |
 | **The update** | A page in the window starts one | No page can call the app. The page asks the server, the server asks the app, and the app asks the owner | Nothing known |
 | **The report** | A name, a title or a path goes to a public page | The report has fixed fields, and none of them is free text. The owner reads it before it is copied, and nothing is sent | What the owner types beside it |
@@ -132,7 +134,7 @@ Read on 2026-12-27. The addresses are at the end.
 |---|---|---|---|
 | GitHub builds and signs | One press | The certificate and its password lie at GitHub. Tauri prints the name on the certificate into the log, and the log of a public repository is public | No |
 | The owner's Mac builds and signs | No key leaves the Mac | Nobody else can check what was built | No |
-| **GitHub builds, the owner's Mac signs** *(my pick)* | The build is in the open, with GitHub's note of the commit. The certificate stays in the owner's Keychain | Two steps in place of one | **Yes** |
+| **GitHub builds, the owner's Mac signs** *(my pick)* | The unsigned build is in the open, with GitHub's note of the commit. The certificate stays in the owner's Keychain | Two steps in place of one. Signing changes the file, so nobody else can hold the published one against that note. From there on, one trusts the owner's Mac | **Yes** |
 
 **How the setup keeps its place.** It is one entry in `prefs`: which way, how much, which page, what was left for later, which settings it has shown. No table is needed for that. After an update it compares the settings it has shown with the table, so it can offer only what is new.
 
@@ -181,7 +183,7 @@ Those of 1b, and:
 - **Nobody needs our certificate to build it.** The build from source stays free, unsigned, and without an account.
 - **The page speaks to nobody.** Looking for a version is done by the app in Rust, to one address. That is `github.com` and what it forwards to.
 - **Every sentence** is plain English. Words that never stand on a page: onboarding, wizard, preset, default, advanced, expert, config, deploy, release channel.
-- **No sample names** in examples and in the practice project. Its agents are called "Agent one" and "Agent two".
+- **No sample names** in examples and in the practice project. `AGENTS.md` allows no name of an agent or a project in what the program brings along. So the made-up agents are only called "Agent one" and "Agent two", and the team is called by what it is, "Practice". `AGENTS.md` gets a sentence that allows these three words, or Task 11 finds others.
 - **New package:** `tauri-plugin-updater`, pinned when Task 5 begins, with its license looked up then. None for the page.
 
 ## Review Focus
@@ -248,11 +250,11 @@ pub struct SettingRow {
   pub chapter: Chapter, pub page: SettingsPage,
   pub shown: Shown,                 // InSight | Folded
   pub depth: Depth,                 // Basics | Useful | Everything: from how much on the setup shows it
-  pub form: Form,                   // YesNo | OneOf(&[Choice]) | Number { least, most } | Text { most } | Folder | List
+  pub form: Form,                   // YesNo | OneOf(&[Choice]) | ForEach { of, choices } | Number { least, most } | Text { most } | Day | Folder | List
   pub first: First,                 // Value(..) | AsTheMac | None
   pub who: Who,                     // SetupToo | OnlyOwner(Why)
   pub goes: Goes,                   // InAFile | StaysHere
-  pub kept: Kept,                   // Pref | Field(Field) | Owner(OwnerSet) | Mac(MacSet)
+  pub kept: Kept,                   // Pref | Fields(&[Field]) | Owner(OwnerSet) | Mac(MacSet)
   pub words: &'static [&'static str],  // what people type when they look for it
 }
 pub enum About { Beside(&'static str), Behind(&'static str) }          // a sentence on the page, or behind the "i". Never both, never neither
@@ -273,7 +275,7 @@ useSetting(id: SettingId): { value, first, isChanged, set }           // Setting
 
 **Where a setting can be saved today,** read in the code: any key of `set_pref`; a `Field` of a team, a project or a crew member; `OwnerOp::SetSecondBackupFolder`; `WindowOp::AtLogin`, which the Mac keeps. The table `settings` in the database holds what the program notes for itself, so it isn't one of them. `set_pref` takes any key at all today. After this task it takes only what has a row or belongs to a family in `NOT_SETTINGS`.
 
-- [ ] **Step 1: Draw, and get the owner's yes.** One page in its states, from the approved `Preferences` with the little "i" of `PreferencesInfo`: `PreferencesEasy` (closed), `PreferencesEasyOpen`, `PreferencesEasyChanged` ("2 changed"), `PreferencesEasyDark`, `PreferencesEasySmall`; and `CommandSetting`, where `⌘K` finds a folded setting. With them the table "The pages that are drawn and approved, held against this". Nothing below waits for this but Step 5.
+- [ ] **Step 1: Draw, and get the owner's yes.** One page in its states, from the approved `Preferences` with the little "i" of `PreferencesInfo`: `PreferencesEasy` (closed), `PreferencesEasyOpen`, `PreferencesEasyChanged` ("2 changed"), `PreferencesEasyDark`, `PreferencesEasySmall`; and `CommandSetting`, where `⌘K` finds a folded setting. With them the table "The approved pages of 1b, held against this". Nothing below waits for this but Step 5.
 - [ ] **Step 2: Write the failing core tests:**
 
 ```rust
@@ -371,7 +373,7 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 5. It makes the file for updates, signs it with the second key, and writes `latest.json` and the list of checksums.
 6. It puts all of it into a **draft** on GitHub. Only the owner publishes it, on GitHub's page, by hand.
 
-- [ ] **Step 1 (owner, once):** switch on "immutable releases" for the repository. Then nobody can swap a file after it was published. That is why everything has to be in the draft before.
+- [ ] **Step 1 (owner, once):** switch on "immutable releases" for the repository. GitHub's page on them says what they do and points to another page for how. Read that first. Then nobody can swap a file after it was published. That is why everything has to be in the draft before.
 - [ ] **Step 2: Write the failing tests:**
 
 ```sh
@@ -557,6 +559,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 "the practice project is offered, made and put away from here"
 "the Mac asks about notices only after a press, and a no is no dead end"
 "at the end: what was set, three things to do now, and where to find it"    // the page can be saved as a text
+"Save my setup as an example shows what goes along and what stays here, and asks for each own text"    // from the end and from Preferences
 ```
 
 - [ ] **Step 2: Run, implement as drawn, run.** The four windows of 1b go when this is in, and not before. Their texts and rules come along: the name is the only thing that has to be there. **Pictures** are drawn from the real parts with made-up rows, so they wear the theme and never get old. **Step 3:** Measure how long "The basics" and "The basics and what is useful" take, with the testers of Task 15. Only then write a time on the page. **Commit:** `git commit -m "web: add the setup"`
@@ -643,7 +646,7 @@ This plan changes none of them itself.
 | | Task 4, "Who can get in" | The look for new versions stands among the services that Nonlinear speaks to | Whoever comes second |
 | | Part two | Which settings belong to a person and which to the board: one more column of the table | 9f, Task 8 |
 | 12 | 12a | "Set it up for me" is a chat without tools that leaves no chat behind | Task 13 |
-| `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; how a release is made; the membership is the owner's and nothing needs it to build | Tasks 1, 4 |
+| `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; how a release is made; the membership is the owner's and nothing needs it to build; the words of the practice project | Tasks 1, 4, 11 |
 | `README.md`, `CONTRIBUTING.md`, the guides | | New texts | Tasks 6, 7 |
 | `docs/mockups/README.md` | Its lists | The new drawings; `StartYou` to `StartNon` end with Task 12 | With each group of drawings |
 
@@ -657,7 +660,7 @@ Intel Macs. Homebrew. Other languages. Films in the setup. A setup on the phone.
   - Apple: `developer.apple.com/documentation/security/` with `notarizing-macos-software-before-distribution`, `customizing-the-notarization-workflow` (most are done in 5 minutes, 98 of 100 in 15; at most 75 a day), `resolving-common-notarization-issues` and `hardened-runtime`; `developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements`; `developer.apple.com/design/human-interface-guidelines/` with `onboarding` and `settings`.
 - **Through a summary of the page,** so read again before relying on a detail:
   - Apple: `developer.apple.com/support/developer-id/`; `developer.apple.com/help/account/create-certificates/create-developer-id-certificates`; `support.apple.com/en-us/102445`; `support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web`; an answer of Apple's support for developers, `developer.apple.com/forums/thread/785384` (allowed things don't come along to another team, and there is no good way).
-  - Tauri: `v2.tauri.app/plugin/updater/`, `/distribute/sign/macos/`, `/distribute/dmg/`, `/distribute/macos-application-bundle/`, `/reference/cli/`; in its source, on the branch `dev`: `tauri-utils/src/config.rs` (the hardened runtime is on unless one turns it off), `tauri-bundler/src/bundle/macos/dmg/mod.rs` (signs the image and doesn't send it to Apple), `tauri-macos-sign/src/{keychain,lib}.rs` (prints the name of the certificate); in `plugins-workspace`, branch `v2`: `plugins/updater/src/updater.rs` (swaps the app in one step where the disk can, else two renames, and asks for an administrator if it may not write). **Read the versions that we pin before building.**
+  - Tauri: `v2.tauri.app/plugin/updater/`, `/distribute/sign/macos/`, `/distribute/dmg/`, `/distribute/macos-application-bundle/`, `/reference/cli/`; in its source, on the branch `dev`: `tauri-utils/src/config.rs` (the hardened runtime is on unless one turns it off), `tauri-bundler/src/bundle/macos/dmg/mod.rs` (signs the image and doesn't send it to Apple), `tauri-macos-sign/src/{keychain,lib}.rs` (prints the name of the certificate); in `plugins-workspace`, branch `v2`: `plugins/updater/src/updater.rs` (swaps the app in one step where the disk can, else two renames, and asks for an administrator if it may not write). These were read at the newest state of each branch, not at a release. **Read the versions that we pin before building:** the signed version (`requireSignedVersion`) and the swap in one step may not be in them.
   - GitHub: `docs.github.com/en/` with `repositories/releasing-projects-on-github/about-releases` (no limit on traffic, under 2 GiB for a file) and `linking-to-releases`, `code-security/…/immutable-releases` and `…/verifying-the-integrity-of-a-release`, `actions/…/using-artifact-attestations-to-establish-provenance-for-builds`, `actions/reference/runners/github-hosted-runners`, `code-security/…/configuring-private-vulnerability-reporting-for-a-repository`, `…/privately-reporting-a-security-vulnerability`, `…/adding-a-security-policy-to-your-repository`, `communities/…/configuring-issue-templates-for-your-repository`.
   - Others: `code.visualstudio.com/api/ux-guidelines/walkthroughs` and `/docs/configure/settings`; `culturedcode.com/things/support/articles/2803553/`; `linear.app/docs/start-guide` and `/docs/workspaces` (the demo workspace is only on the first).
 - **Not found on any page:** whether a program that a signed app starts gets any of its limits or exceptions; in whose name the Mac asks when `claude` or `codex`, started by Nonlinear, want a folder; whether notices and a login item survive the change from an unsigned app to a signed one; whether the updater keeps Apple's attached answer. Tasks 2 and 5 try these.
