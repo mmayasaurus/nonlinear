@@ -27,7 +27,7 @@ use crate::place;
 use crate::words::{asked_for_a_handoff, failed, hint, started};
 
 /// What the programs call it by.
-pub(crate) const NAME: &str = "hook";
+pub(crate) const NAME: &str = nonlinear_wire::HOOK;
 
 /// How long all of it may take, from the first byte that is read to the word that a
 /// notice was heard. Then it ends where it stands.

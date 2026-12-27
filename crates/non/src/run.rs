@@ -5,6 +5,7 @@
 //! between that could pass them on wrongly or twice.
 
 use std::env;
+use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, absolute};
@@ -12,11 +13,11 @@ use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{Op, Place, is_readable_line, quoted};
+use nonlinear_wire::{AiProgram, Op, PAID, Place, RunsOn, is_readable_line, paid, quoted};
 use uuid::Uuid;
 
 use crate::args;
-use crate::client::{Client, ClientError, SignedIn, home};
+use crate::client::{Client, ClientError, SignedIn, home, shaped};
 use crate::ending::{Ending, Failed};
 use crate::follow::Follow;
 use crate::hook::{longest, within};
@@ -37,58 +38,6 @@ const LONGEST: Duration = Duration::from_secs(3);
 const BEFORE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(100);
 
-/// What is taken out of the program's environment: keys that are paid for by use, and
-/// what else goes before the sign-in of the owner's plan. A token that belongs to a plan
-/// stays.
-pub(crate) const TAKEN: [(&str, &[&str]); 3] = [
-    (
-        "Claude Code",
-        &[
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "ANTHROPIC_BASE_URL",
-            "ANTHROPIC_CUSTOM_HEADERS",
-            "ANTHROPIC_PROFILE",
-            "ANTHROPIC_CONFIG_DIR",
-            "ANTHROPIC_FEDERATION_RULE_ID",
-            "ANTHROPIC_AWS_API_KEY",
-            "ANTHROPIC_FOUNDRY_API_KEY",
-            "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
-            "AWS_BEARER_TOKEN_BEDROCK",
-            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-            "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_FOUNDRY",
-            "CLAUDE_CODE_USE_MANTLE",
-            "CLAUDE_CODE_USE_VERTEX",
-        ],
-    ),
-    (
-        "Codex",
-        &[
-            "OPENAI_API_KEY",
-            "CODEX_API_KEY",
-            "OPENAI_FEDERATION_RULE_ID",
-        ],
-    ),
-    (
-        "Google's programs",
-        &[
-            "GEMINI_API_KEY",
-            "GOOGLE_API_KEY",
-            "GOOGLE_GEMINI_BASE_URL",
-            "CODE_ASSIST_ENDPOINT",
-            "GOOGLE_GENAI_USE_VERTEXAI",
-            "GOOGLE_GENAI_USE_ENTERPRISE",
-            "AGY_ADC_AUTH",
-        ],
-    ),
-];
-
-fn taken() -> impl Iterator<Item = &'static str> {
-    TAKEN.iter().flat_map(|(_, names)| names.iter().copied())
-}
-
 /// What the help says about all this.
 pub(crate) fn help() -> String {
     let mut text = String::from(
@@ -96,6 +45,8 @@ pub(crate) fn help() -> String {
          While it runs, Nonlinear knows that you are at work. When it ends, what you have\n\
          claimed stays yours for up to 30 minutes, and your next run here goes on with it.\n\
          If Nonlinear isn't running, the program starts all the same.\n\n\
+         It runs on the account that the owner has chosen for you. If that has a folder of its\n\
+         own, the program gets it in CLAUDE_CONFIG_DIR or CODEX_HOME.\n\n\
          Start the agent first, and let it claim. What is claimed by hand before the start\n\
          can pass for somebody else's work in this folder, and then nothing is started.\n\n\
          A script that starts an agent again when it crashes: inside the script, start the\n\
@@ -108,7 +59,7 @@ pub(crate) fn help() -> String {
          So that nobody pays by accident, these variables are taken out of the program's\n\
          environment. It uses the sign-in of the plan instead. To keep one: --keep-env NAME\n",
     );
-    for (whose, names) in TAKEN {
+    for (whose, names) in PAID {
         text.push_str(&format!("  For {whose}:\n"));
         for name in names {
             text.push_str(&format!("    {name}\n"));
@@ -190,7 +141,7 @@ impl Run<'_> {
         if let Some(name) = self
             .keep_env
             .iter()
-            .find(|name| !taken().any(|one| one == *name))
+            .find(|name| !paid().any(|one| one == *name))
         {
             return Err(Failed::new(format!(
                 "This variable isn't one of those that are taken out, so nothing has to keep \
@@ -221,14 +172,18 @@ impl Run<'_> {
             program_run: None,
             ..here
         };
-        let signed_on = match sign_on(&home, &named, &place) {
-            Ok(()) => true,
+        let runs_on = match sign_on(&home, &named, &place) {
+            Ok(runs_on) => Some(runs_on),
             Err(Trouble::Stop(stopped)) => return Err(stopped),
             Err(Trouble::Later(why)) => {
-                self.say(&format!("{why}\nThe program starts all the same."));
-                false
+                self.say(&format!(
+                    "{why}\nThe program starts all the same, on its usual sign-in. If this agent \
+                     has an account with a folder of its own, this run isn't on it."
+                ));
+                None
             }
         };
+        let signed_on = runs_on.is_some();
         let follow = Follow::new(&named.name, &place, signed_on);
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
@@ -250,7 +205,23 @@ impl Run<'_> {
             .env_remove(CLAUDE_RUN)
             .env_remove(CODEX_RUN)
             .env_remove(CODEX_THREAD);
-        for name in taken().filter(|name| !self.keep_env.iter().any(|kept| kept == name)) {
+        if let Some(runs_on) = &runs_on {
+            if let (false, Some(label)) = (runs_on.known, &runs_on.label) {
+                self.say(&format!(
+                    "This agent is to run on the account below, and Nonlinear has none by that \
+                     name. So the program starts on its usual sign-in. The owner can choose \
+                     another account on the page of the crew.\n{}",
+                    quoted("", label)
+                ));
+            }
+            for (name, folder) in folders(runs_on, |name| env::var_os(name)) {
+                match folder {
+                    Some(folder) => command.env(name, folder),
+                    None => command.env_remove(name),
+                };
+            }
+        }
+        for name in paid().filter(|name| !self.keep_env.iter().any(|kept| kept == name)) {
             command.env_remove(name);
         }
         // Some programs read whatever is open there to its end, which may never come.
@@ -274,7 +245,8 @@ enum Trouble {
     Later(String),
 }
 
-fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
+/// Signs on, and gives back which account the program is to run on.
+fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble> {
     let most = longest(LONGEST, "NON_TEST_LONGEST");
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     loop {
@@ -285,19 +257,28 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
         );
         let asked = within(most, move || {
             let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
-            if signed_in == SignedIn::Crew {
-                let on = Op::SignOn {
-                    hooked: false,
-                    wrapped: true,
-                    take_over: false,
-                };
-                client.call(&place, on, Duration::ZERO)?;
+            if signed_in != SignedIn::Crew {
+                return Ok(None);
             }
-            Ok(signed_in)
+            // First, because without its account nobody comes on shift.
+            let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
+            let on = Op::SignOn {
+                hooked: false,
+                wrapped: true,
+                take_over: false,
+            };
+            client.call(&place, on, Duration::ZERO)?;
+            Ok(Some(shaped(&runs_on.ok)))
         });
         let error = match asked {
-            Some(Ok(SignedIn::Crew)) => return Ok(()),
-            Some(Ok(SignedIn::Unknown | SignedIn::Nobody)) => {
+            Some(Ok(Some(Some(runs_on)))) => return Ok(runs_on),
+            Some(Ok(Some(None))) => {
+                let why = "Nonlinear answered in a way that this `non` doesn't know, so it can't \
+                           tell which account this agent runs on. Both have to be from the same \
+                           version.\nNothing was started.";
+                return Err(Trouble::Stop(why.to_owned().into()));
+            }
+            Some(Ok(None)) => {
                 let who = unknown(named);
                 let why = format!("{WHO}\n{who}\n{SPELLING}\nNothing was started.");
                 return Err(Trouble::Stop(why.into()));
@@ -327,6 +308,30 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
     }
 }
 
+/// What has to change in the program's environment, so that it runs on its agent's account
+/// and on no other: the folder of an account that has its own. In a run that was started
+/// inside another one, the folder of that one's account goes. A folder that the owner has set
+/// themselves stays.
+fn folders(
+    runs_on: &RunsOn,
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, Option<&Path>)> {
+    let own = runs_on.program.and_then(AiProgram::folder_variable);
+    let own = own.zip(runs_on.folder.as_deref());
+    let names = AiProgram::ALL
+        .into_iter()
+        .filter_map(AiProgram::folder_variable);
+    let changes = names.filter_map(|name| {
+        if let Some((_, folder)) = own.filter(|(own, _)| *own == name) {
+            return Some((name, Some(folder)));
+        }
+        let all = runs_on.all.as_deref()?;
+        let is_anothers = Path::new(&variable(name)?).starts_with(all);
+        is_anothers.then_some((name, None))
+    });
+    changes.collect()
+}
+
 /// Whether there is something by this name that could be started. Whether it can be is
 /// for the system to say.
 fn is_there(program: &str) -> bool {
@@ -349,3 +354,7 @@ fn label(program: &str) -> String {
     let name = name.filter(|name| fits(name));
     name.map_or_else(|| "a program".into(), |name| name.into_owned())
 }
+
+#[cfg(test)]
+#[path = "run_tests.rs"]
+mod run_tests;

@@ -6,11 +6,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::absolute;
 
 use clap::ValueEnum;
-use nonlinear_wire::is_readable_line;
-use serde_json::{Value, json};
-
-use crate::hook;
-use crate::words::for_a_shell;
+use nonlinear_wire::{AiProgram, hook_groups, is_readable_line};
+use serde_json::{Map, Value, json};
 
 /// An agent program that runs hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -32,10 +29,7 @@ pub(crate) struct Shown {
 
 impl Program {
     pub(crate) fn name(self) -> &'static str {
-        match self {
-            Program::Claude => "claude",
-            Program::Codex => "codex",
-        }
+        self.ai().word()
     }
 
     /// The one that comes after `--program`, without a word if it isn't one of these.
@@ -53,45 +47,20 @@ impl Program {
             .find(|program| program.name() == name)
     }
 
-    /// The command that the program runs. If `non` isn't there any more, or is
-    /// stopped, that is no trouble of the agent's either.
-    fn command(self, non: &str) -> String {
-        format!(
-            "{} {} --program {} 2>/dev/null || true",
-            for_a_shell(non),
-            hook::NAME,
-            self.name()
-        )
+    fn ai(self) -> AiProgram {
+        match self {
+            Program::Claude => AiProgram::Claude,
+            Program::Codex => AiProgram::Codex,
+        }
     }
 
     /// The part that belongs into the settings.
     fn settings(self, non: &str) -> Value {
-        // In seconds. It takes less than 2 by itself, and Codex gives the last one 3 at
-        // most.
-        let run = |timeout: u8| {
-            json!([{ "hooks": [
-                { "type": "command", "command": self.command(non), "timeout": timeout },
-            ] }])
-        };
-        // A command can start another program, which would pass for the next agent here if
-        // nothing had been heard from this one for long. Both programs call this tool the
-        // same, whatever it is inside, and go on at once with one that runs beside them.
-        let mut before_a_command = run(5);
-        before_a_command[0]["matcher"] = json!("Bash");
-        before_a_command[0]["hooks"][0]["async"] = json!(true);
-        let mut hooks = json!({
-            "SessionStart": run(5),
-            "UserPromptSubmit": run(5),
-            "PreToolUse": before_a_command,
-            "PostToolUse": run(5),
-            "Stop": run(5),
-            "SessionEnd": run(3),
-        });
-        // Codex runs the same one, whether or not the tool did what it should.
-        if self == Program::Claude {
-            hooks["PostToolUseFailure"] = run(5);
-        }
-        json!({ "hooks": hooks })
+        let groups = hook_groups(self.ai(), non, None).into_iter();
+        let events: Map<String, Value> = groups
+            .map(|(event, group)| (event.into(), json!([group])))
+            .collect();
+        json!({ "hooks": events })
     }
 
     /// The file that it belongs in, and the variable that moves it, if that is set.

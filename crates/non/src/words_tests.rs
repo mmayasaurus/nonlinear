@@ -1,6 +1,7 @@
-use super::{failed, for_a_shell, summed_up};
+use super::{failed, summed_up};
 use crate::args::Command;
 use crate::client::ClientError;
+use nonlinear_wire::for_a_shell;
 
 #[test]
 fn a_word_stays_one_word_in_a_shell() {

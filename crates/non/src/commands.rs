@@ -6,7 +6,7 @@ use std::path::Path;
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Op, Place, ProofFile, Reply, Saved, quoted,
+    NewIssue, NextItem, Op, Place, ProofFile, Reply, Saved, for_a_shell, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,8 +20,8 @@ use crate::place;
 use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
-    open_questions, summed_up, unknown, whoami, with_option,
+    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, nothing_next, open_questions,
+    summed_up, unknown, whoami, with_option,
 };
 use crate::{input, save};
 

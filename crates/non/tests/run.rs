@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,8 +18,11 @@ use common::fake::{Answer, Fake, Seen};
 use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
 use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::{Pid, getsid};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_wire::{AiProgram, NewAccount};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 /// A program that doesn't outlive its test, whatever becomes of that.
 struct Running(Child);
@@ -531,6 +534,13 @@ fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
     all_over(&a);
 }
 
+/// What a server says of an agent that has no account.
+fn no_account() -> Answer {
+    Answer::ok(
+        json!({ "label": null, "known": false, "program": null, "folder": null, "all": null }),
+    )
+}
+
 /// A data folder with a key for `agent-a`, and one to work in.
 fn stand_in() -> (TempDir, Command) {
     let dir = TempDir::new().unwrap();
@@ -554,7 +564,8 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     let (_dir, mut command) = stand_in();
     command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
     let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
-                 program starts all the same.\n";
+                 program starts all the same, on its usual sign-in. If this agent has an account \
+                 with a folder of its own, this run isn't on it.\n";
     let whole = Said {
         code: Some(7),
         out: "out\n".into(),
@@ -573,12 +584,97 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     });
 }
 
+/// Gives an agent an account by this name, and says where its folder is.
+fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
+    let server = &agent.team.server;
+    let name = format!("folder-{}", Uuid::new_v4());
+    let new = NewAccount {
+        label: label.into(),
+        program,
+        own_key: false,
+    };
+    server.store.add_account(&owner_ctx(), &new, &name).unwrap();
+    let owner = server.owners_home();
+    let folder = owner
+        .join("Library/Application Support/Nonlinear Accounts")
+        .join(name);
+    fs::create_dir_all(&folder).unwrap();
+    runs_on(agent, label);
+    folder
+}
+
+fn runs_on(agent: &Agent, label: &str) {
+    let name = agent.team.real(agent.name.as_deref().unwrap());
+    let sql = "UPDATE crew SET account_label = ?1 WHERE name = ?2";
+    let store = &agent.team.server.store;
+    store
+        .write(&owner_ctx(), "seed", &label, |tx| {
+            tx.conn.execute(sql, [label, &name])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+}
+
+const FOLDERS: &str = "echo \"[$CLAUDE_CONFIG_DIR][$CODEX_HOME]\"";
+
+#[test]
+fn a_run_is_on_the_account_of_its_agent() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let one = on_account(&a, "Claude for a", AiProgram::Claude);
+    let two = on_account(&b, "Codex for b", AiProgram::Codex);
+    let (one, two) = (one.display().to_string(), two.display().to_string());
+    assert_eq!(says(&a, &[], FOLDERS).out, format!("[{one}][]\n"));
+    all_over(&a);
+    // One that is started inside of that run is on its own agent's, and not on both.
+    let inside = b.clone().with("CLAUDE_CONFIG_DIR", &one);
+    let said = says(&inside, &[], FOLDERS);
+    assert_eq!(
+        (said.out, said.err),
+        (format!("[][{two}]\n"), String::new())
+    );
+    all_over(&b);
+    // The usual sign-in is wherever the owner has it.
+    runs_on(&a, "Claude");
+    let theirs = a.clone().with("CLAUDE_CONFIG_DIR", "/elsewhere");
+    assert_eq!(says(&theirs, &[], FOLDERS).out, "[/elsewhere][]\n");
+}
+
+#[test]
+fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    runs_on(&a, "By hand");
+    let said = says(&a, &[], "echo ran");
+    assert_eq!(said.out, "ran\n");
+    assert!(
+        said.err.contains("starts on its usual sign-in") && said.err.contains("> By hand"),
+        "{said:?}"
+    );
+    all_over(&a);
+    // It has a folder of its own, and that is gone. Then it would be without its sign-in, or
+    // on somebody else's plan.
+    let folder = on_account(&a, "Gone", AiProgram::Claude);
+    fs::remove_dir(&folder).unwrap();
+    let before = sessions(&a, "sessions.id").len();
+    let said = says(&a, &[], "echo ran");
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(
+        said.err.contains("\"Gone\" isn't there") && said.err.contains("Nothing was started."),
+        "{said:?}"
+    );
+    assert_eq!(sessions(&a, "sessions.id").len(), before);
+}
+
 #[test]
 fn a_run_that_is_only_just_over_is_waited_for() {
     let (dir, mut command) = stand_in();
     let signs_on = |seen: &Seen| seen.json()["op"].get("sign_on").is_some();
     let mut times = 0;
     let fake = Fake::on(&dir.path().join("home"), move |seen| {
+        if seen.json()["op"] == "runs_on" {
+            return no_account();
+        }
         times += i32::from(signs_on(seen));
         if !signs_on(seen) || times > 2 {
             return Answer::ok(json!("session-1"));
@@ -787,13 +883,11 @@ fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
 fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_briefly() {
     let (dir, mut command) = stand_in();
     // Signing on is answered. That the run is over is taken, and no answer ever comes.
-    let fake = Fake::on(
-        &dir.path().join("home"),
-        |seen| match seen.json()["op"]["run"].is_null() {
-            true => Answer::ok(json!({ "known": true, "issues": [] })),
-            false => Answer::Silence,
-        },
-    );
+    let fake = Fake::on(&dir.path().join("home"), |seen| match &seen.json()["op"] {
+        op if op == "runs_on" => no_account(),
+        op if op["run"].is_null() => Answer::ok(json!({ "known": true, "issues": [] })),
+        _ => Answer::Silence,
+    });
     command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
     let shell = in_a_shell("ulimit -u 1", &command);
     // Starting `non` at all takes a while on a busy computer, and far longer the first time
@@ -808,7 +902,12 @@ fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_b
     let asked = fake.asked();
     let ops: Vec<Value> = asked.iter().map(|seen| seen.json()["op"].clone()).collect();
     let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
-    assert_eq!(ops, [json!({ "sign_on": on }), json!({ "run": "ended" })]);
+    let expected = [
+        json!("runs_on"),
+        json!({ "sign_on": on }),
+        json!({ "run": "ended" }),
+    ];
+    assert_eq!(ops, expected);
     assert!(took < most, "it was held up for {took:?}");
 }
 
