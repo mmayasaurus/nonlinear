@@ -16,6 +16,7 @@ import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 
@@ -58,6 +59,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   done: Outcome
   learn: number
   heard: null
+  /** Only an agent's program says this. */
+  run: Reported
   told: null
 }
 
@@ -142,6 +145,7 @@ const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
   done: 'changes',
   learn: 'changes',
   heard: 'once',
+  run: 'once',
   told: 'once',
 }
 
