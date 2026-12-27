@@ -1524,6 +1524,82 @@ fn the_copies_are_read_before_anybody_has_to_wait() {
     assert_eq!(place(&backups(&b), &sha), "aside");
 }
 
+/// The same for the second folder: while its copies are read, another backup can still make
+/// its second copy there.
+#[test]
+fn the_second_folder_is_free_while_its_copies_are_read() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let (sha, first) = only_the_first_backup_needs(&b, b"read ahead in the second folder");
+    the_first_backup_goes_without_a_look(&b, &first);
+    let asked = std::cell::Cell::new(false);
+    let was_free = std::cell::Cell::new(false);
+    // The first time that something is asked of that disk.
+    let meanwhile = |path: &Path| {
+        let there = fs::canonicalize(path)
+            .is_ok_and(|path| path.starts_with(fs::canonicalize(&second).unwrap()));
+        if there && !asked.replace(true) {
+            let all = b.store.let_go_now();
+            was_free.set(all.iter().any(|one| one.folder == BackupFolder::Second));
+        }
+        false
+    };
+    b.store.let_go_with(&Meddle {
+        only_by_name: &meanwhile,
+        ..Meddle::NOT
+    });
+    assert!(asked.get());
+    assert!(
+        was_free.get(),
+        "the second folder was taken while its copies were read"
+    );
+    assert_eq!(place(&second, &sha), "aside");
+}
+
+/// A file that nobody needs and that isn't what its name says is left where it is. It is
+/// read once to find that out, and not again each hour for as long as it is there.
+#[test]
+fn what_was_read_and_left_alone_is_not_read_again() {
+    let b = Bench::new();
+    let (_, first) = only_the_first_backup_needs(&b, b"so that there is a look");
+    let top = backups(&b);
+    let wrong = hash(b"what its name says");
+    plant(&kept(&top, &wrong), b"something else");
+    plant(&aside(&top, &wrong), b"something else again");
+    set_time(&aside(&top, &wrong), 0);
+    the_first_backup_goes(&b, &first);
+
+    let opened = std::cell::Cell::new(0);
+    let count = |_: BackupFolder, step: LetGoStep| {
+        if step == LetGoStep::Opening {
+            opened.set(opened.get() + 1);
+        }
+    };
+    let look = || {
+        opened.set(0);
+        let all = b.store.let_go_with(&Meddle {
+            before: &count,
+            ..Meddle::NOT
+        });
+        (went(&all, BackupFolder::First).left_alone, opened.get())
+    };
+    assert_eq!(
+        look(),
+        (2, 0),
+        "both were read by the backup's own look before"
+    );
+    // One that is another file by now is read once more.
+    fs::write(kept(&top, &wrong), b"changed since").unwrap();
+    assert_eq!(look(), (2, 1));
+    assert_eq!(look(), (2, 0));
+    // And one that is what its name says by now is no longer left alone. It would be set
+    // aside, but something has its place there.
+    fs::write(kept(&top, &wrong), b"what its name says").unwrap();
+    let now = went(&b.store.let_go_now(), BackupFolder::First);
+    // The other one that waits is the file of the first backup, in its day.
+    assert_eq!((now.left_alone, now.waiting), (1, 2), "{now:?}");
+}
+
 // ---- What is said ----
 
 #[test]

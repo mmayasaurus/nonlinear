@@ -83,7 +83,10 @@ mod undo_rules;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
-pub use backup_let_go::{BackupFolder, LetGo, LetGoStep, Meddle};
+pub use backup_let_go::{BackupFolder, LetGo};
+// Hooks for tests only.
+#[cfg(feature = "testing")]
+pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};

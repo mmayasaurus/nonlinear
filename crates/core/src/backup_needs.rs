@@ -193,9 +193,9 @@ impl InTheWay {
 }
 
 /// What tells a file from every other, and from itself after a change.
-type Identity = (u64, u64, u64, i64, i64, i64, i64);
+pub(crate) type Identity = (u64, u64, u64, i64, i64, i64, i64);
 
-fn identity(found: &Metadata) -> Identity {
+pub(crate) fn identity(found: &Metadata) -> Identity {
     (
         found.dev(),
         found.ino(),
@@ -211,7 +211,13 @@ fn identity(found: &Metadata) -> Identity {
 /// this program runs. There can be more than a hundred of them, so one that is still the
 /// same file, unchanged, isn't read again. Nothing of this is ever on the disk.
 #[derive(Default)]
-pub(crate) struct Known(Mutex<HashMap<PathBuf, Read>>);
+pub(crate) struct Known(Mutex<HashMap<PathBuf, Read>>, LeftAlone);
+
+/// The files in the backup folders that were read to their end and aren't what their names
+/// say, for as long as this program runs. Such a file is left where it is, for good. One
+/// that is still the same file, unchanged, isn't read again at every look.
+#[derive(Default)]
+struct LeftAlone(Mutex<HashMap<PathBuf, Identity>>);
 
 struct Read {
     files: Vec<Identity>,
@@ -223,6 +229,22 @@ impl Known {
         let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let read = known.get(db).filter(|read| read.files == files)?;
         Some(Arc::clone(&read.needs))
+    }
+
+    /// Whether the file at a path was read before and left alone, and is still the same.
+    pub(crate) fn was_left_alone(&self, path: &Path) -> bool {
+        let Ok(found) = fs::symlink_metadata(path) else {
+            return false;
+        };
+        let left = self.1.0.lock().unwrap_or_else(PoisonError::into_inner);
+        left.get(path) == Some(&identity(&found))
+    }
+
+    /// Notes that a file was read and isn't what its name says, as it was found before it
+    /// was read.
+    pub(crate) fn leave_alone(&self, path: &Path, found: &Metadata) {
+        let mut left = self.1.0.lock().unwrap_or_else(PoisonError::into_inner);
+        left.insert(path.to_owned(), identity(found));
     }
 
     fn note(&self, db: &Path, files: Vec<Identity>, needs: &Arc<[Hash]>) {

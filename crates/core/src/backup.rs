@@ -37,7 +37,14 @@ const KEPT_TO_TELL: usize = 32;
 /// What the backups of this program are doing.
 #[derive(Default)]
 pub(crate) struct Running {
-    /// Held by the one backup that may write in the data folder at a time.
+    /// Held by the one backup that may write in the data folder at a time, and by its look
+    /// at the files there (`backup_let_go.rs`).
+    ///
+    /// Whoever adds going back to a backup inside the running app: while that runs, no look
+    /// at the files may. A look only lets go what no copy needs, and putting a backup back
+    /// finds what is set aside, so today nothing can be lost that way. But going back swaps
+    /// the data folder, and with it what "needed" means. So it has to hold this lock, or the
+    /// look has to ask it first.
     first: Mutex<()>,
     /// The folders of the second copies that are running, one for each, and when
     /// it was started. Without a time, its copying has ended and it only has to
@@ -167,10 +174,8 @@ impl Store {
         let mut all = Vec::new();
         all.extend(self.let_go_in_the_first(meddle));
         let second = self.second_choice().ok().and_then(|choice| choice.folder);
-        if let Some(top) = second.filter(|top| is_there(top))
-            && let Some(_place) = self.running.begin(&top, self.now())
-        {
-            all.push(self.let_go_in(BackupFolder::Second, &top, &self.running.known, meddle));
+        if let Some(top) = second.filter(|top| is_there(top)) {
+            all.extend(self.let_go_in_the_second(&top, meddle));
         }
         all
     }
@@ -235,6 +240,19 @@ impl Store {
         self.read_ahead(BackupFolder::First, &top, known, meddle);
         let _only_one = hold(&self.running.first)?;
         Some(self.let_go_in(BackupFolder::First, &top, known, meddle))
+    }
+
+    /// Looks at the files of the backups in the second folder, unless a copy is being written
+    /// there just now. Reading the copies of the database comes first, before the folder is
+    /// taken: the first time after a start that takes long, and a backup that comes
+    /// meanwhile would get no second copy.
+    fn let_go_in_the_second(&self, top: &Path, meddle: &Meddle) -> Option<LetGo> {
+        let known = &self.running.known;
+        self.read_ahead(BackupFolder::Second, top, known, meddle);
+        let place = self.running.begin(top, self.now())?;
+        // It is no copy, so nobody may call it late.
+        place.has_ended();
+        Some(self.let_go_in(BackupFolder::Second, top, known, meddle))
     }
 
     /// Makes the first copy and tells what came of it. Gives it back with its
@@ -306,11 +324,14 @@ impl Store {
         // And its place only goes back after that, so that no later copy in this
         // folder is told of first.
         let told = self.tell(first, number, now, Some(&choice), second);
-        // Still in its place, so that no other backup is written there meanwhile. Only after a
-        // copy that counts: then the folder is there, and its old backups were just cleared.
-        if copied && place.is_some() {
-            let went = self.let_go_in(BackupFolder::Second, top, &self.running.known, meddle);
-            self.note_let_go(went);
+        // Only after a copy that counts: then the folder is there, its disk has just
+        // answered, and its old backups were just cleared.
+        if copied {
+            // Its place is free while the copies there are read.
+            drop(place);
+            if let Some(went) = self.let_go_in_the_second(top, meddle) {
+                self.note_let_go(went);
+            }
         }
         told
     }
@@ -381,7 +402,9 @@ impl Store {
             now,
             // What was set aside there comes back first. A new copy beside it would keep the
             // content twice, for as long as anybody needs it.
-            fetch: &|sha| Ok(take_back(&top, sha) || copy_kept(self.dir(), &top, sha)?),
+            fetch: &|sha| {
+                Ok(take_back(&top, sha, &self.running.known) || copy_kept(self.dir(), &top, sha)?)
+            },
             doubted: &Lacking::of(conn)?.all(),
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
             may_count: &|| self.still_in_place(),
@@ -408,7 +431,7 @@ impl Store {
             // The first copy just looked in vain for the ones it lacks.
             // What was set aside there comes back first, here too.
             fetch: &|sha| {
-                let taken = take_back(top, sha);
+                let taken = take_back(top, sha, &self.running.known);
                 Ok(taken || (!first.missing.contains(sha) && self.fetch_for_second(top, sha)?))
             },
             doubted: &self.read(Lacking::of).unwrap_or_default().all(),

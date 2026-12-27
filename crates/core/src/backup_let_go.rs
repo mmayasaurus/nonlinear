@@ -245,7 +245,7 @@ fn listed(place: &Path, meddle: &Meddle) -> Result<Listed, InTheWay> {
         if begins == "tmp" || is_the_macs_own(&part) {
             continue;
         }
-        let is_part = begins.len() == 2 && begins.bytes().all(is_digit);
+        let is_part = begins.len() == 2 && begins.bytes().all(is_of_a_hash);
         let found = part.metadata().map_err(|_| Doubt::CantLook)?;
         if !is_part || !found.is_dir() || meddle.is_only_by_name(&part.path(), &found) {
             all.others += 1;
@@ -279,7 +279,8 @@ fn is_the_macs_own(entry: &fs::DirEntry) -> bool {
     named && entry.file_type().is_ok_and(|kind| kind.is_file())
 }
 
-fn is_digit(c: u8) -> bool {
+/// Whether this can stand in a hash as it is written here.
+fn is_of_a_hash(c: u8) -> bool {
     c.is_ascii_digit() || (b'a'..=b'f').contains(&c)
 }
 
@@ -302,22 +303,34 @@ struct Whole {
 /// What became of looking at one file.
 enum Looked {
     Whole(Whole),
-    /// It isn't a plain file with the name of what is in it, or it is there only by name.
+    /// It was read to its end, and isn't what its name says.
     NotItself,
+    /// It isn't a plain file, or it is there only by name. Nothing of it was read.
+    NotRead,
     /// It couldn't be read.
     Failed,
 }
 
 /// Looks whether the file with this name in a place is a plain file that holds what its name
 /// says. No link is followed, in its place or on the way to it.
-fn look_at(place: &Path, named: &Named, who: BackupFolder, meddle: &Meddle) -> Looked {
+fn look_at(
+    place: &Path,
+    named: &Named,
+    who: BackupFolder,
+    known: &Known,
+    meddle: &Meddle,
+) -> Looked {
     let Some(path) = kept_at(place, &named.name) else {
-        return Looked::NotItself;
+        return Looked::NotRead;
     };
     let Ok(found) = fs::symlink_metadata(&path) else {
         return Looked::Failed;
     };
     if !found.is_file() || meddle.is_only_by_name(&path, &found) {
+        return Looked::NotRead;
+    }
+    // Read before, and still the same file.
+    if known.was_left_alone(&path) {
         return Looked::NotItself;
     }
     (meddle.before)(who, LetGoStep::Opening);
@@ -342,7 +355,10 @@ fn look_at(place: &Path, named: &Named, who: BackupFolder, meddle: &Meddle) -> L
             (meddle.before)(who, LetGoStep::Read);
             Looked::Whole(Whole { path, found })
         }
-        Ok(_) => Looked::NotItself,
+        Ok(_) => {
+            known.leave_alone(&path, &found);
+            Looked::NotItself
+        }
         Err(_) => Looked::Failed,
     }
 }
@@ -471,6 +487,7 @@ struct Round<'a> {
     aside: PathBuf,
     now: Ms,
     needed: BTreeSet<Hash>,
+    known: &'a Known,
     meddle: &'a Meddle<'a>,
     /// Whether the folders are still the ones that this began with.
     in_place: &'a dyn Fn() -> bool,
@@ -513,9 +530,9 @@ impl Round<'_> {
     /// Puts a file back in its place that somebody needs again. It is read first: only what
     /// is still what its name says comes back.
     fn bring_back(&mut self, named: &Named) {
-        let whole = match look_at(&self.aside, named, self.out.folder, self.meddle) {
+        let whole = match look_at(&self.aside, named, self.out.folder, self.known, self.meddle) {
             Looked::Whole(whole) => whole,
-            Looked::NotItself => return self.out.left_alone += 1,
+            Looked::NotItself | Looked::NotRead => return self.out.left_alone += 1,
             Looked::Failed => return self.out.failed += 1,
         };
         let (_, to) = belongs(self.top, &named.name);
@@ -551,9 +568,9 @@ impl Round<'_> {
         if fs::symlink_metadata(path).is_ok_and(|found| found.is_file() && !is_over(&found)) {
             return self.out.waiting += 1;
         }
-        let whole = match look_at(&self.aside, named, self.out.folder, self.meddle) {
+        let whole = match look_at(&self.aside, named, self.out.folder, self.known, self.meddle) {
             Looked::Whole(whole) => whole,
-            Looked::NotItself => return self.out.left_alone += 1,
+            Looked::NotItself | Looked::NotRead => return self.out.left_alone += 1,
             Looked::Failed => return self.out.failed += 1,
         };
         if !is_over(&whole.found) {
@@ -579,9 +596,9 @@ impl Round<'_> {
                 continue;
             }
             self.before_each()?;
-            let whole = match look_at(self.top, named, self.out.folder, self.meddle) {
+            let whole = match look_at(self.top, named, self.out.folder, self.known, self.meddle) {
                 Looked::Whole(whole) => whole,
-                Looked::NotItself => {
+                Looked::NotItself | Looked::NotRead => {
                     self.out.left_alone += 1;
                     continue;
                 }
@@ -699,6 +716,7 @@ impl Store {
             aside,
             now: self.now(),
             needed,
+            known,
             meddle,
             in_place: &in_place,
             touched: BTreeSet::new(),
@@ -717,7 +735,7 @@ impl Store {
 /// Brings one file back from what is set aside in a backup folder, for a backup that needs it
 /// and can't get it anywhere else. Only if it is whole, and never over another. Only for while
 /// no other backup is written in that folder.
-pub(crate) fn take_back(top: &Path, sha: &str) -> bool {
+pub(crate) fn take_back(top: &Path, sha: &str, known: &Known) -> bool {
     let Some(hash) = hash_named(sha) else {
         return false;
     };
@@ -726,7 +744,8 @@ pub(crate) fn take_back(top: &Path, sha: &str) -> bool {
         name: sha.to_owned(),
     };
     let aside = top.join(ASIDE);
-    let Looked::Whole(whole) = look_at(&aside, &named, BackupFolder::First, &Meddle::NOT) else {
+    let Looked::Whole(whole) = look_at(&aside, &named, BackupFolder::First, known, &Meddle::NOT)
+    else {
         return false;
     };
     let (folder, to) = belongs(top, sha);
