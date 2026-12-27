@@ -62,16 +62,25 @@ export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   })
 }
 
+/** Whether an issue is by now as several edits sent it, one after the other. Of what was sent
+    twice, the last one counts. Owners and labels are added and taken off one by one, so each
+    of those has to hold. */
+export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
+  const all = edits.flatMap(({ changes }) => changes)
+  const last = all.filter(({ field }, i) => field === 'owners' || field === 'labels' || !all.slice(i + 1).some((later) => later.field === field))
+  return isAsSent(row, { what: { issue: row.id }, changes: last })
+}
+
 /** What whoever changes an issue names. All else that a row has follows from these, or only
     counts something. */
 const named = ['title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels'] as const
 
 /** Whether an issue is by now as it was sent from here, and nobody else changed it in the same
-    step. Only then it was the one who sits here who took it away, if it is gone. `before` is
-    what it was like when that was sent. */
+    step. Only then it was the one who sits here who took it away, if it is gone. `edits` is
+    all that was sent for it, in that order, and `before` what it was like before the first. */
 export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Edit[]): boolean {
   const sent = new Set<string>(edits.flatMap(({ changes }) => changes.map(({ field }) => field)))
-  if (sent.size === 0 || !edits.every((edit) => isAsSent(row, edit))) return false
+  if (sent.size === 0 || !isAllAsSent(row, edits)) return false
   const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
   // A move can end a claim. Nothing else that is sent from here gives one or takes one away.
   const isClaimLeft = sent.has('status') || before.claim?.crew === row.claim?.crew

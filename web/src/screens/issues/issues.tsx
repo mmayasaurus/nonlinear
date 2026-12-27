@@ -11,7 +11,7 @@ import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
-import { isAsSent, isOnlyAsSent } from './edits.ts'
+import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import type { RowsLook } from './row.tsx'
@@ -65,9 +65,9 @@ export function Issues(props: IssuesProps) {
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
-  /** What was sent last from here, when, and what the issues were like then. Until the rows
-      say so too. */
-  const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[]; at: number; rows: readonly IssueRow[] } | null>(null)
+  /** What was sent from here for each issue, and when, and what the issue was like before the
+      first of it. Until the rows say so too. And what was put in the trash, and when. */
+  const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: { edit: Edit; at: number }[] }>(), trashed: new Map<string, number>() })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
   const isNarrow = useNarrow(place)
@@ -113,16 +113,40 @@ export function Issues(props: IssuesProps) {
   )
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
-      then an agent who does the same much later did it, and nobody here expects it. */
+      then an agent who does the same much later did it, and nobody here expects it. All that
+      was sent for it in the last second counts together. */
   const isOwn = (id: string) => {
-    const sent = mine.current
-    if (!sent || Date.now() - sent.at > OWN) return false
+    const isLately = (at: number | undefined) => at !== undefined && Date.now() - at <= OWN
     const row = rows.find((one) => one.id === id)
-    if (!row) return sent.trashed.includes(id)
-    const before = sent.rows.find((one) => one.id === id)
-    return before !== undefined && isOnlyAsSent(before, row, sent.edits.filter(({ what }) => 'issue' in what && what.issue === id))
+    if (!row) return isLately(mine.current.trashed.get(id))
+    const its = mine.current.sent.get(id)
+    const lately = its?.edits.filter(({ at }) => isLately(at)).map(({ edit }) => edit) ?? []
+    return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
+  useEffect(() => {
+    const { sent, trashed } = mine.current
+    for (const [id, { edits }] of sent) {
+      const row = rows.find((one) => one.id === id)
+      // It is gone, or all of it has come. What an agent does to it after that is the agent's.
+      if (!row || isAllAsSent(row, edits.map(({ edit }) => edit))) sent.delete(id)
+    }
+    for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
+  }, [rows])
+  const send = (edits: Edit[]) => {
+    const { sent } = mine.current
+    for (const edit of edits) {
+      const id = 'issue' in edit.what ? edit.what.issue : undefined
+      const before = rows.find((row) => row.id === id)
+      if (id === undefined || !before) continue
+      // What was sent longer ago and never came doesn't count any more, so this begins anew.
+      const was = sent.get(id)
+      const its = was?.edits.some(({ at }) => Date.now() - at <= OWN) ? was : { before, edits: [] }
+      its.edits.push({ edit, at: Date.now() })
+      sent.set(id, its)
+    }
+    props.onEdit(edits)
+  }
   // What is chosen is let go when it can't be seen any more, and the keys rest if those were
   // the last ones and nobody here took them away.
   const { chosen, choose } = useChosen({ shown: lines, isOwn })
@@ -132,17 +156,6 @@ export function Issues(props: IssuesProps) {
     () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),
     [isBoard, word, groups, columns, isNarrow],
   )
-  useEffect(() => {
-    const sent = mine.current
-    if (!sent) return
-    const isLeft = sent.edits.some((edit) => rows.some((row) => 'issue' in edit.what && row.id === edit.what.issue && !isAsSent(row, edit)))
-    if (!isLeft && !rows.some(({ id }) => sent.trashed.includes(id))) mine.current = null
-  }, [rows])
-  const send = (edits: Edit[]) => {
-    mine.current = { edits, trashed: [], at: Date.now(), rows }
-    props.onEdit(edits)
-  }
-
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)
   useEffect(() => {
@@ -248,7 +261,7 @@ export function Issues(props: IssuesProps) {
               rows={picked}
               {...{ known, onMove, onCopy, off, returnTo }}
               onTrash={(ids) => {
-                mine.current = { edits: [], trashed: ids, at: Date.now(), rows }
+                for (const id of ids) mine.current.trashed.set(id, Date.now())
                 props.onTrash(ids)
               }}
               onNone={() => {

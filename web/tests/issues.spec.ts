@@ -289,6 +289,27 @@ test('one’s own change and an agent’s that come in one step aren’t one’s
   await typesOn(page)
 })
 
+test('two changes of one’s own on one issue, the second sent before the first is answered, are both one’s own', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.getByRole('menuitemradio', { name: 'Low' }).click()
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Done' }))
+  await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  await isFocused(page, 'TST-17')
+  expect(await sent(page)).toEqual([['TST-17 priority 4'], ['TST-17 status 7']])
+  // The answers come one after the other, or in one step.
+  await others(page, 'TST-17', 'priority', 4)
+  await page.clock.runFor(50)
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+})
+
 test('neither are they if the agent changed something else than the status', async ({ page }) => {
   await still(page, { layout: 'board', slow: '' })
   await give(page, { filter: [{ by: 'priority', is: true, any: [2] }] })
