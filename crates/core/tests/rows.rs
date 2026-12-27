@@ -14,8 +14,8 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Basics, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, NewCrew,
-    QUIET_UNSEEN, Rows, RowsPage, Sign, Store,
+    Actor, Basics, Clock, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, MAX_FILE,
+    NewCrew, QUIET_UNSEEN, Rows, RowsPage, Sign, Store,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -63,6 +63,43 @@ fn invalid<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
         Err(CoreError::Invalid(message)) => message,
         other => panic!("expected Invalid, got {other:?}"),
     }
+}
+
+// ---- Which numbers there are ----
+
+/// The window reads every number as JavaScript does, exactly up to 2 to the power of 53.
+/// Nobody chooses the number of a row: they count up from one, so none gets near that.
+#[test]
+fn the_numbers_fit_into_the_window() {
+    const MOST: i64 = 1 << 53;
+    let w = World::new();
+    let tables: Vec<(String, i64, i64)> =
+        w.b.store
+            .read(|c| {
+                let mut names = c.prepare(
+                    "SELECT t.name FROM pragma_table_list t, pragma_table_info(t.name) f
+                 WHERE t.schema = 'main' AND t.type = 'table' AND f.name = 'id'
+                   AND f.type = 'INTEGER'",
+                )?;
+                let names: Vec<String> = names
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                let count = |name: String| {
+                    let sql = format!("SELECT count(*), coalesce(max(id), 0) FROM {name}");
+                    let (rows, highest) = c.query_row(&sql, [], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                    Ok((name, rows, highest))
+                };
+                names.into_iter().map(count).collect()
+            })
+            .unwrap();
+    let used = tables.iter().filter(|(_, rows, _)| *rows > 0).count();
+    assert!(used >= 8, "{tables:?}");
+    for (name, rows, highest) in &tables {
+        assert_eq!(rows, highest, "the numbers of {name}");
+    }
+    // The other numbers that can get big are times and the sizes of files.
+    assert!(w.b.clock.now() < MOST / 1000);
+    assert!(i64::try_from(MAX_FILE).unwrap() < MOST);
 }
 
 // ---- How long it takes ----

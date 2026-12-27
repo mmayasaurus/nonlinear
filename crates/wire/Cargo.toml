@@ -8,11 +8,16 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Lets `cargo test` write the types for the window into web/src/wire/.
+types = ["dep:ts-rs"]
+
 [dependencies]
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+ts-rs = { workspace = true, optional = true }
 unicode-normalization = { workspace = true }
 uuid = { workspace = true, features = ["serde"] }
 

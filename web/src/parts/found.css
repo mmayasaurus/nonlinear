@@ -1,0 +1,12 @@
+@layer parts {
+  /* What was searched for, where it was found. */
+  .found {
+    background: none;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: var(--acc);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+}

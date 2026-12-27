@@ -1,0 +1,21 @@
+@layer parts {
+  .keys {
+    flex: none;
+    display: inline-flex;
+    gap: 3px;
+
+    kbd {
+      min-width: 20px;
+      padding: 0 5px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: var(--card);
+      color: var(--mut);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 18px;
+      text-align: center;
+    }
+  }
+}

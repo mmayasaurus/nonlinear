@@ -1,0 +1,103 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, type Page } from '@playwright/test'
+import { themes } from '../src/theme/palettes.ts'
+
+/** The Macs of GitHub have three cores, and share them with others. */
+export const isCI = process.env['CI'] !== undefined
+
+/** So long the page may stand still for a text, in milliseconds. What the tests look for are texts
+    that hold it up for many seconds. A slow Mac can take a second and a half for one that takes
+    half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
+export const MOST = isCI ? 3_000 : 1_000
+
+/** One side of each theme. */
+export const palettes = themes.flatMap(({ id }) =>
+  (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
+)
+
+/** Opens the gallery, and gives back everything that the page complains about. */
+export async function openGallery(page: Page, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  page.on('requestfailed', (request) => said.push(`failed: ${request.url()}`))
+  const query = new URLSearchParams({ mode: 'light', ...look })
+  await page.goto(
+    `http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`,
+  )
+  await expect(page.getByRole('heading', { name: 'Gallery' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+
+/** Goes to a button and presses it, as somebody with a keyboard does. */
+export async function enter(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).focus()
+  await page.keyboard.press('Enter')
+}
+
+type Node = Awaited<ReturnType<AxeBuilder['analyze']>>['incomplete'][number]['nodes'][number]
+
+function isShort({ any }: Node): boolean {
+  return any.some(({ data }) => {
+    const { messageKey } = (data ?? {}) as { messageKey?: string }
+    return messageKey === 'shortTextContent' || messageKey === 'nonBmp'
+  })
+}
+
+/** Half out of sight, at the edge of something that scrolls. */
+function isCut(page: Page, { target }: Node): Promise<boolean> {
+  return page.locator(target.join(' ')).evaluate((one) => {
+    const { top, bottom } = one.getBoundingClientRect()
+    for (let box = one.parentElement; box; box = box.parentElement) {
+      if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
+      const edge = box.getBoundingClientRect()
+      return top < edge.top || bottom > edge.bottom
+    }
+    return false
+  })
+}
+
+/** No barriers, and no words of which axe can't tell whether they can be read. */
+export async function expectNoBarriers(page: Page, inside?: string) {
+  // What fades in is hard to read for a moment.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity)
+        .map((one) => one.finished),
+    ),
+  )
+  // axe gives up on words that lie over several things of the page behind them, although
+  // what opens has a ground of its own. So the page behind goes away meanwhile, but not
+  // what is looked at: toasts are a part of the page.
+  const showOnly = (what: string | undefined) =>
+    page.evaluate((selector) => {
+      const root = document.getElementById('root')
+      if (root) root.style.visibility = selector ? 'hidden' : ''
+      for (const one of document.querySelectorAll<HTMLElement>(selector ?? '[data-looked-at]')) {
+        one.style.visibility = selector ? 'visible' : ''
+        one.toggleAttribute('data-looked-at', selector !== undefined)
+      }
+    }, what)
+  const axe = new AxeBuilder({ page })
+  if (inside) {
+    axe.include(inside)
+    await showOnly(inside)
+  }
+  const { violations, incomplete, passes } = await axe.analyze()
+  if (inside) await showOnly(undefined)
+  const short = (found: typeof violations) =>
+    found.flatMap(({ id, nodes }) => nodes.map(({ html }) => `${id}: ${html.slice(0, 200)}`))
+  // It did find words to look at.
+  expect(passes.map(({ id }) => id)).toContain('color-contrast')
+  expect(short(violations)).toEqual([])
+  // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
+  // those have are in themes.test.ts.
+  const unsure: string[] = []
+  for (const node of incomplete.find(({ id }) => id === 'color-contrast')?.nodes ?? []) {
+    if (!isShort(node) && !(await isCut(page, node))) unsure.push(node.html)
+  }
+  expect(unsure).toEqual([])
+}
