@@ -40,7 +40,7 @@ lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     2, the phone
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
-later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other, 9g after 9f's first half;  10
+later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 
 ## Rules for working side by side
