@@ -202,5 +202,6 @@ pub struct HookChange {
     pub moves: u32,
     /// Marks the file as it was when it was looked at. `WindowOp::ChangeHooks` takes it, and
     /// refuses if the file is another one by then.
+    /// Ask for `WindowOp::Hooks` again after each change that worked: see there.
     pub seen: String,
 }
