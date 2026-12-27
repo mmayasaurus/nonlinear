@@ -542,6 +542,8 @@ impl Nonlinear {
             self.log
                 .line("ended without waiting any longer for the disk");
         }
+        // The server has told its last by now.
+        self.notices.the_app_ends();
         self.log.finish(Instant::now() + Duration::from_secs(1));
     }
 

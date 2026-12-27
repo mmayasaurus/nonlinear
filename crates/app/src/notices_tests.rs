@@ -722,6 +722,33 @@ fn it_isnt_tried_for_ever() {
     assert_eq!(b.tell(4, NoticeKind::Asked), Told::Shown);
 }
 
+/// They never come on the Mac then, and a later start doesn't know of them.
+#[test]
+fn at_the_end_the_log_says_how_many_still_waited() {
+    let b = bench();
+    let said = || std::mem::take(&mut *b.said.lock().unwrap());
+    b.notices.the_app_ends();
+    b.tell(1, NoticeKind::Asked);
+    b.notices.the_app_ends();
+    assert!(said().is_empty());
+    for (line, stand) in [(2, "1 thing stands"), (3, "2 things stand")] {
+        b.tell(line, NoticeKind::Asked);
+        b.notices.the_app_ends();
+        let said = said();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains(stand), "{said:?}");
+    }
+    // Once the Mac shows them they don't wait any more.
+    b.time_goes_by();
+    b.notices.the_app_ends();
+    assert!(said().is_empty());
+    // Nobody waits here for a Mac that doesn't answer, so how many there are isn't known.
+    let asked = b.notices.coming();
+    b.notices.the_app_ends();
+    drop(asked);
+    assert!(said()[0].contains("isn't known"));
+}
+
 /// It is looked at from two sides just when the owner comes back from the Mac's settings.
 #[test]
 fn an_old_answer_of_the_mac_never_comes_last() {

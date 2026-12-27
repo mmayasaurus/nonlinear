@@ -11,7 +11,7 @@
 //!
 //! None of this may be called on the main thread: it waits for the Mac and for the page.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::Duration;
 
 use nonlinear_server::{Log, MacNotice, Told};
@@ -295,12 +295,9 @@ impl Notices {
     fn once_more(self: &Arc<Self>, coming: &mut Option<Coming>, mut last: Coming, why: &str) {
         last.failed += 1;
         if last.failed == TRIES {
-            let many = match last.since.len() {
-                1 => "1 thing stands".into(),
-                many => format!("{many} things stand"),
-            };
             return self.log.line(format!(
-                "the Mac took no notice {TRIES} times, so {many} only in Nonlinear itself: {why}"
+                "the Mac took no notice {TRIES} times, so {} only in Nonlinear itself: {why}",
+                stand(last.since.len())
             ));
         }
         if last.failed == 1 {
@@ -310,6 +307,28 @@ impl Notices {
         }
         (last.wait, last.turn) = (TOGETHER, self.keep_for(TOGETHER));
         *coming = Some(last);
+    }
+
+    /// Nothing more is told after this. What waits now never comes on the Mac, and the log says so.
+    /// This doesn't wait for the Mac.
+    pub fn the_app_ends(&self) {
+        let coming = match self.coming.try_lock() {
+            Ok(coming) => coming,
+            Err(TryLockError::Poisoned(coming)) => coming.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                return self.log.line(
+                    "the app ended while the Mac was asked about notices, so it isn't known \
+                     whether something still waited for one",
+                );
+            }
+        };
+        let many = coming.as_ref().map_or(0, |coming| coming.since.len());
+        if many > 0 {
+            self.log.line(format!(
+                "the app ended before the Mac was told everything, so {} only in Nonlinear itself",
+                stand(many)
+            ));
+        }
     }
 
     /// Whether our page is in front, and somebody in front of it. A locked screen, or a night with
@@ -488,6 +507,14 @@ impl Notices {
 
     fn known(&self) -> MutexGuard<'_, Known> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// So many things, for the log.
+fn stand(many: usize) -> String {
+    match many {
+        1 => "1 thing stands".into(),
+        many => format!("{many} things stand"),
     }
 }
 

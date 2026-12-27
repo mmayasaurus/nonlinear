@@ -3215,6 +3215,24 @@ fn what_the_page_in_front_doesnt_take_comes_as_a_notice() {
     assert_eq!(app.asked("notice")["title"], "agent-a is stuck");
 }
 
+/// The Mac never gets them then.
+#[test]
+fn what_still_waited_when_the_app_ends_is_in_the_log() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    // It waits for half a minute here, and the app ends before that.
+    let mut app = at_login(&mac);
+    unseen_page(&app);
+    mac_says(&app, "allowed", "allowed");
+    let told = |line| app.send(json!({ "tell": notice(line, "stuck") }))["Ok"].clone();
+    assert_eq!((told(1), told(2)), (json!("shown"), json!("with_others")));
+    assert!(app.shut_down());
+    assert!(app.ended().success(), "{}", app.log());
+    until("the end of the log", || {
+        app.log().contains("so 1 thing stands only").then_some(())
+    });
+}
+
 /// From the first notice that nobody was told, to the switch in the Mac's settings.
 #[test]
 fn the_page_offers_notices_and_hears_when_the_mac_allows_them() {
