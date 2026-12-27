@@ -132,6 +132,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Backups) => ("backups", Shows),
         Op::Window(WindowOp::LookAtFolder { .. }) => ("look at folder", Shows),
         Op::Window(WindowOp::ShowBackups) => ("show backups", Shows),
+        Op::Window(WindowOp::ShowFromBefore { .. }) => ("show from before", Shows),
         // What it takes away is beside the data folder, and a notice closes with it.
         Op::Window(WindowOp::TakeAwayLeftover) => ("take away leftover", Sets),
         Op::Window(WindowOp::BeforeGoingBack { .. }) => ("before going back", Shows),

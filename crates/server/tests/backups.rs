@@ -302,6 +302,31 @@ fn going_back_stops_the_server_and_the_next_start_has_the_backup_and_says_so() {
     assert_eq!(mine.status, 200, "{}", mine.all());
     assert_eq!(mine.ok(), json!([]));
     assert_eq!(s.call(&old_key, &json!("mine")).status, 401);
+    // The earlier backups came along, with the backup of now as the newest. The start made
+    // none yet.
+    let view = backups(&s);
+    let listed = view["snapshots"].as_array().unwrap();
+    assert_eq!(listed.len(), 3, "{view}");
+    assert_eq!(listed[1]["at"], json!(snapshot.at));
+    assert!(listed[0]["at"].as_i64() > listed[1]["at"].as_i64());
+    // The window is told where everything from before is, and can show it in the Finder.
+    assert_eq!(
+        view["before"],
+        json!([{ "name": kept_as, "at": went.at, "is_there": true }])
+    );
+    let shown = s.asks(&json!({ "show_from_before": { "name": kept_as } }));
+    assert_eq!(shown.ok(), Value::Null);
+    let path = went.kept_as.clone();
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path })
+    );
+    // Never anything else beside the data folder, or anywhere.
+    for name in ["data", "..", "/", "Nonlinear before"] {
+        s.asks(&json!({ "show_from_before": { "name": name } }))
+            .refused(404);
+    }
+    assert_eq!(s.desk.asked().len(), 1, "the Mac was asked for the one");
     // The folder from before has everything that was there, the backups too.
     assert!(went.kept_as.join("nonlinear.db").exists());
     assert!(
@@ -429,7 +454,21 @@ fn what_going_back_left_when_it_was_cut_off_is_shown_and_can_be_taken_away() {
     let left = backups(&s)["leftover"].clone();
     assert!(left["bytes"].as_u64().unwrap() > snapshot.bytes, "{left}");
     assert!(left["at"].as_i64().unwrap() > snapshot.at, "{left}");
+    assert_eq!(left["many"], 1);
     assert_eq!(beside(&s).len(), 1);
+    // Twice more: all of it is shown as one, with how many times it was, and all of it goes.
+    for _ in 0..2 {
+        s.clock.advance(61_000);
+        drop(s.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    }
+    let all = backups(&s)["leftover"].clone();
+    assert_eq!(all["many"], 3, "{all}");
+    assert!(
+        all["bytes"].as_u64() >= left["bytes"].as_u64().map(|one| one * 3),
+        "{all}"
+    );
+    assert!(all["at"].as_i64() > left["at"].as_i64(), "{all}");
+    assert_eq!(beside(&s).len(), 3);
 
     assert_eq!(s.asks(&json!("take_away_leftover")).ok(), json!(0));
     assert_eq!(beside(&s), [] as [&str; 0]);

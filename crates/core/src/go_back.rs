@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use crate::backup_make::{Checked, DATABASE, new_file, random_ending};
 use crate::backup_notices::{About, no_longer_applies, raise};
 use crate::backup_opened::{is_plain_file, is_real_folder, take_file, take_what_nonlinear_put};
+use crate::backups_along::{bring_backups, take_brought_backups};
 use crate::claims::end_all_after_going_back;
 use crate::cut_off::from_when;
 use crate::error::about_path;
@@ -59,8 +60,8 @@ const MANY: usize = 100_000;
 
 const WENT_BACK: About = About {
     what: "Nonlinear went back to a backup.",
-    advice: "To undo this, quit Nonlinear, give its data folder another name in the Finder, and \
-             give that folder the name of the data folder.",
+    advice: "By hand instead: quit Nonlinear, give its data folder another name in the Finder, \
+             and give that folder the name of the data folder.",
     quiet: None,
 };
 
@@ -92,6 +93,67 @@ struct Note {
     /// How many more of them there are.
     #[serde(default)]
     more: u32,
+    /// When the backup of how it was just before was made. None if there couldn't be one,
+    /// because the database was damaged.
+    #[serde(default)]
+    of_now: Option<Ms>,
+    /// The earlier backups couldn't come along, and are only in the folder from before.
+    #[serde(default)]
+    backups_stayed: bool,
+    /// The names of attached files that the backup doesn't have whole. Five at most.
+    #[serde(default)]
+    missing: Vec<String>,
+    /// How many more of them there are.
+    #[serde(default)]
+    more_missing: u32,
+    /// The folders from before that the data folder knew of when this began. The backup
+    /// may know of fewer.
+    #[serde(default)]
+    earlier: Vec<Kept>,
+}
+
+/// Where the data folder keeps the names of the folders from before. It is a setting,
+/// because no table has a place for it.
+const FROM_BEFORE: &str = "folders_from_before";
+
+/// A folder with everything as it was before Nonlinear went back to a backup, as the data
+/// folder remembers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Kept {
+    name: String,
+    /// When Nonlinear went back.
+    at: Ms,
+    /// When the backup was made that it went back to.
+    to: Ms,
+}
+
+/// A folder with everything as it was before Nonlinear went back to a backup. It is beside
+/// the data folder, and nothing in Nonlinear ever takes it away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromBefore {
+    pub name: String,
+    /// When Nonlinear went back.
+    pub at: Ms,
+    /// When the backup was made that it went back to.
+    pub to: Ms,
+    pub folder: PathBuf,
+    /// Whether a folder of that name is there now. The owner may have moved it.
+    pub is_there: bool,
+}
+
+fn kept_from_before(conn: &rusqlite::Connection) -> Result<Vec<Kept>, CoreError> {
+    use rusqlite::OptionalExtension;
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [FROM_BEFORE],
+            |row| row.get(0),
+        )
+        .optional()?;
+    // What can't be read is none: this never stands in the way of anything.
+    Ok(text
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default())
 }
 
 /// Where going back has got to. Tests stop it there.
@@ -122,6 +184,9 @@ pub struct GoingBack {
     /// How many claims were ended in the copy: those that were open in the backup, and those
     /// that somebody held at the last moment, if the backup knows the agent and the issue.
     pub ended: usize,
+    /// The earlier backups, and the backup of now, are in the copy too. If not, they are
+    /// only in the folder from before.
+    pub has_the_backups: bool,
     /// The names of the attachments that have a file missing or damaged in the backup.
     pub missing: Vec<String>,
     copy: PathBuf,
@@ -248,6 +313,12 @@ impl Store {
             aside: aside.clone(),
             untold: Vec::new(),
             more: 0,
+            of_now: backed_up.as_ref().map(|made| made.at),
+            backups_stayed: false,
+            missing: Vec::new(),
+            more_missing: 0,
+            // A database that can't be read knows of none.
+            earlier: self.read(kept_from_before).unwrap_or_default(),
         };
         let first = Extra {
             name: NOTE,
@@ -255,6 +326,13 @@ impl Store {
         };
         let (copy, restored) =
             build_beside(&found.dir, self.dir(), &ending, &first).map_err(|why| refused(&why))?;
+        // The earlier backups come along, with the backup of now among them: see
+        // `backups_along.rs`. If they can't, Nonlinear goes back without them, and nothing
+        // half is left. They are held meanwhile, as the one that was chosen.
+        let has_the_backups = bring_backups(&self.backups(), &copy).is_ok();
+        if !has_the_backups {
+            take_brought_backups(&copy);
+        }
         at(Step::Copied);
 
         let given_up = |why: CoreError| {
@@ -263,22 +341,25 @@ impl Store {
             refused(&why)
         };
         let (ended, untold) = self.end_claims_in(&copy, found.at).map_err(given_up)?;
-        if !untold.is_empty() {
-            // For the notice at the next start, which only has the note.
-            let more = untold.len().saturating_sub(NAMED);
-            note.more = u32::try_from(more).unwrap_or(u32::MAX);
-            note.untold = untold.into_iter().take(NAMED).collect();
-            let unsaved = |error| CoreError::Internal(disk_words_for(&copy, &error));
-            write_note(&copy, &note)
-                .map_err(unsaved)
-                .map_err(given_up)?;
-        }
+        // For the notice at the next start, which only has the note.
+        let more = untold.len().saturating_sub(NAMED);
+        note.more = u32::try_from(more).unwrap_or(u32::MAX);
+        note.untold = untold.into_iter().take(NAMED).collect();
+        note.backups_stayed = !has_the_backups;
+        let more = restored.missing.len().saturating_sub(NAMED);
+        note.more_missing = u32::try_from(more).unwrap_or(u32::MAX);
+        note.missing = restored.missing.iter().take(NAMED).cloned().collect();
+        let unsaved = |error| CoreError::Internal(disk_words_for(&copy, &error));
+        write_note(&copy, &note)
+            .map_err(unsaved)
+            .map_err(given_up)?;
         at(Step::Ready);
         Ok(GoingBack {
             to: found.at,
             kept_as: aside,
             backed_up,
             ended,
+            has_the_backups,
             missing: restored.missing,
             copy,
             data: self.dir().to_owned(),
@@ -369,6 +450,9 @@ impl Store {
             if let (Some(went), Some(note)) = (&went, &note) {
                 let text = went_back_words(went, note, now);
                 raise(tx, &WENT_BACK, &text)?;
+                if is_named {
+                    remember_from_before(tx, went, note)?;
+                }
             }
             if left {
                 raise(tx, &NOT_GONE_BACK, &NOT_GONE_BACK.text())
@@ -382,6 +466,28 @@ impl Store {
             let _ = sync_folder(self.dir());
         }
         Ok(went)
+    }
+
+    /// The folders with everything as it was before Nonlinear went back to a backup, the
+    /// newest first: every one that this data folder knows of, also those from before the
+    /// backup that it comes from. Nothing in Nonlinear takes one away.
+    pub fn folders_from_before(&self) -> Result<Vec<FromBefore>, CoreError> {
+        let above = self.dir().parent().unwrap_or(self.dir()).to_owned();
+        let mut all = self.read(kept_from_before)?;
+        all.sort_by_key(|kept| std::cmp::Reverse(kept.at));
+        Ok(all
+            .into_iter()
+            .map(|kept| {
+                let folder = above.join(&kept.name);
+                FromBefore {
+                    is_there: is_real_folder(&folder),
+                    folder,
+                    name: kept.name,
+                    at: kept.at,
+                    to: kept.to,
+                }
+            })
+            .collect())
     }
 
     /// Gives the folder from before its name, if it still has the one from the moment of the
@@ -657,15 +763,48 @@ fn own_note(folder: &Path) -> Option<Note> {
 /// its name, and then the folder if nothing else is in it. Says whether it is gone. Any other
 /// folder is refused, and nothing in it is touched.
 pub fn take_away_leftover(folder: &Path) -> Result<bool, CoreError> {
-    if own_note(folder).is_none() {
-        return Err(CoreError::Invalid(about_path(
+    take_away_in_steps(folder, &|| ())
+}
+
+/// `take_away_leftover`, for a test that changes something after the folder was looked at.
+#[cfg(feature = "testing")]
+pub fn take_away_leftover_with(folder: &Path, then: impl Fn()) -> Result<bool, CoreError> {
+    take_away_in_steps(folder, &then)
+}
+
+fn take_away_in_steps(folder: &Path, then: &dyn Fn()) -> Result<bool, CoreError> {
+    let not_one = || {
+        CoreError::Invalid(about_path(
             "The folder below isn't one that Nonlinear prepared to go back to a backup, so \
              nothing in it was taken away.",
             folder,
-        )));
-    }
+        ))
+    };
+    let looked = which_folder(folder).zip(own_note(folder));
+    let Some((which, note)) = looked else {
+        return Err(not_one());
+    };
+    then();
+    // Looked at again before each part that is taken. If the folders had changed places
+    // meanwhile, this path would be the data folder from before, with everything in it.
+    // Nothing in Nonlinear does that while this runs. It is looked at all the same.
+    let is_still_the_one = || {
+        let is_same_folder = which_folder(folder) == Some(which);
+        is_same_folder && own_note(folder).is_some_and(|now| now.ending == note.ending)
+    };
     // The note goes last. Until then the folder is known for what it is.
-    take_what_nonlinear_put(folder);
+    let parts: [&dyn Fn(); 2] = [&|| take_what_nonlinear_put(folder), &|| {
+        take_brought_backups(folder);
+    }];
+    for take in parts {
+        if !is_still_the_one() {
+            return Err(not_one());
+        }
+        take();
+    }
+    if !is_still_the_one() {
+        return Err(not_one());
+    }
     take_file(&folder.join(format!("{NOTE}-new")));
     take_file(&folder.join(NOTE));
     match fs::remove_dir(folder) {
@@ -673,6 +812,54 @@ pub fn take_away_leftover(folder: &Path) -> Result<bool, CoreError> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(true),
         Err(_) => Ok(false),
     }
+}
+
+/// Keeps the name of the folder from before in the data folder that came from the backup,
+/// with those that the data folder knew of before, and says so in the history. For the
+/// change that tells the owner, once the folder has its name.
+fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<(), CoreError> {
+    let Some(name) = went.kept_as.file_name().and_then(|name| name.to_str()) else {
+        return Ok(());
+    };
+    let mut all = kept_from_before(tx.conn)?;
+    let known = |all: &[Kept], name: &str| all.iter().any(|kept| kept.name == name);
+    for earlier in &note.earlier {
+        if !known(&all, &earlier.name) {
+            all.push(earlier.clone());
+        }
+    }
+    if known(&all, name) {
+        return Ok(());
+    }
+    all.push(Kept {
+        name: name.to_owned(),
+        at: note.at,
+        to: note.to,
+    });
+    tx.conn.execute(
+        "INSERT INTO settings(key, value) VALUES(?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![FROM_BEFORE, serde_json::to_string(&all)?],
+    )?;
+    let words = format!(
+        "Nonlinear went back to a backup. Everything as it was before is in the folder \
+         \"{name}\", beside the data folder."
+    );
+    tx.event(
+        "note",
+        None,
+        serde_json::Value::Null,
+        serde_json::Value::String(words),
+    )?;
+    Ok(())
+}
+
+/// Which folder is at a path at this moment, as the disk tells its folders apart. Nothing if
+/// it isn't a real folder.
+fn which_folder(folder: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let found = fs::symlink_metadata(folder).ok()?;
+    found.is_dir().then(|| (found.dev(), found.ino()))
 }
 
 /// What a folder takes on the disk. No link is followed.
@@ -715,16 +902,51 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     } else {
         ""
     };
-    format!(
+    // The way in the app first, if there is one, and never by the name of a screen: the
+    // screens can change, and this is read long after.
+    let undo = match (note.of_now, note.backups_stayed) {
+        (Some(of_now), false) => format!(
+            "To undo this, go back once more in the same way, to the backup that Nonlinear made \
+             {} just before it went back: it has everything as it was then. If you chose the \
+             wrong backup, choose another one: the earlier backups are all still there.",
+            on_when(of_now, now)
+        ),
+        (_, true) => "Your earlier backups couldn't be brought along. They are in that folder, \
+                      and not in the list of backups, so this can't be undone in Nonlinear \
+                      itself."
+            .to_owned(),
+        (None, false) => "There is no backup of how it was just before, because that database \
+                          was damaged. So this can't be undone in Nonlinear itself. The earlier \
+                          backups are all still there, and that folder has the damaged database \
+                          as it was."
+            .to_owned(),
+    };
+    let missing = match note.missing.as_slice() {
+        [] => String::new(),
+        names => {
+            let names: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+            let more = match note.more_missing {
+                0 => String::new(),
+                more => format!(", and {more} more"),
+            };
+            format!(
+                " The backup doesn't have these attached files whole, so they are missing now: \
+                 {}{more}. Look for them in that folder.",
+                names.join(", ")
+            )
+        }
+    };
+    let text = format!(
         "{} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{} {}",
+         with a note for whoever had it.{}{missing} {undo} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),
         WENT_BACK.advice
-    )
+    );
+    about_path(&text, &went.kept_as)
 }
 
 /// `today at 10:12`, or `on 24 December at 10:12`.

@@ -60,6 +60,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             folder: format!("/{word}").into(),
         },
         WindowOp::ShowBackups,
+        WindowOp::ShowFromBefore {
+            name: word.to_owned(),
+        },
         WindowOp::TakeAwayLeftover,
         WindowOp::BeforeGoingBack {
             backup: format!("/{word}").into(),
@@ -100,8 +103,9 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::Backups => 19,
         WindowOp::LookAtFolder { .. } => 20,
         WindowOp::ShowBackups => 21,
-        WindowOp::TakeAwayLeftover => 22,
-        WindowOp::BeforeGoingBack { .. } => 23,
-        WindowOp::GoBack { .. } => 24,
+        WindowOp::ShowFromBefore { .. } => 22,
+        WindowOp::TakeAwayLeftover => 23,
+        WindowOp::BeforeGoingBack { .. } => 24,
+        WindowOp::GoBack { .. } => 25,
     }
 }

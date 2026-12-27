@@ -38,8 +38,8 @@ pub use views::{
     NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{
-    AiProgram, BackupsView, BeforeGoingBack, Cloud, GO_BACK_PAGE, KeptCopies, Leftover, PlaceKind,
-    PlaceState, SecondPlace, SignInTo, Since, WindowOp,
+    AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
+    PlaceKind, PlaceState, SecondPlace, SignInTo, Since, WindowOp,
 };
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 

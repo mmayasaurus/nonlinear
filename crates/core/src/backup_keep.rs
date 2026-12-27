@@ -197,6 +197,21 @@ pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
     }
 }
 
+/// Takes away the copies of snapshots in a folder of backups that was brought into a copy of
+/// a backup: each folder that is named as a snapshot and holds nothing but its database. For
+/// `backups_along.rs`, and never for the backups of a data folder.
+pub(crate) fn take_away_brought(top: &Path) {
+    let Ok(entries) = fs::read_dir(top) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().and_then(read_name).is_some() {
+            // Nothing to do about a failure but to leave it.
+            let _ = take_away(&entry.path(), &[DATABASE]);
+        }
+    }
+}
+
 /// Takes away the copies that a crash left unfinished in a backup folder. Only
 /// for while nothing is being written there.
 pub(crate) fn take_away_unfinished(top: &Path) {

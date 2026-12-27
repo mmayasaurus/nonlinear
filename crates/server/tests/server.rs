@@ -2599,10 +2599,12 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
-        // Not for want of a key: there is no such backup, and this is no window of one.
+        // Not for want of a key: there is no such backup and no such folder from before, and
+        // this is no window of a backup.
         let expected = match op {
             WindowOp::LookInside { .. }
             | WindowOp::BeforeGoingBack { .. }
+            | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
             WindowOp::KeptInCopies | WindowOp::CloseCopy | WindowOp::AskToGoBack => 400,
             _ => 200,
@@ -2772,8 +2774,11 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
-        } else if matches!(op, WindowOp::BeforeGoingBack { .. }) {
-            // The copy has no backups of its own.
+        } else if matches!(
+            op,
+            WindowOp::BeforeGoingBack { .. } | WindowOp::ShowFromBefore { .. }
+        ) {
+            // The copy has no backups of its own, and no folder from before.
             answer.refused(404);
         } else if matches!(op, WindowOp::NewWindow { .. }) {
             // The Mac would show that address in the Nonlinear of every day.

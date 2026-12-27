@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Clock, CoreError, Ctx, Home, NewCrew, NewIssue, NotInIt, SignOn, Snapshot, Step, Store,
-    SystemClock, go_back, go_back_with, take_away_leftover,
+    SystemClock, go_back, go_back_with, take_away_leftover, take_away_leftover_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -299,7 +299,7 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
         about[0]
     );
     assert!(
-        about[0].contains("To undo this, quit Nonlinear"),
+        about[0].contains("By hand instead: quit Nonlinear"),
         "{}",
         about[0]
     );
@@ -683,6 +683,88 @@ fn a_damaged_database_is_no_reason_not_to_go_back() {
     p.again();
     assert_eq!(p.store.after_going_back().unwrap(), Some(went));
     is_from_the_backup(&p.store);
+    // The owner hears that this one can't be undone in the same way, and why.
+    let told = the_notice(&p.store);
+    assert!(
+        told.contains(
+            "There is no backup of how it was just before, because that database was damaged."
+        ),
+        "{told}"
+    );
+    assert!(!told.contains("To undo this, go back once more"), "{told}");
+    // The earlier backups came along all the same.
+    assert_eq!(listed(&p.store), [snapshot.at]);
+}
+
+/// A file that the backup doesn't have whole is missing after Nonlinear went back. The owner
+/// hears which, and where to look.
+#[test]
+fn the_owner_is_told_which_attached_files_the_backup_doesnt_have() {
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    // Gone from the data folder and from the backups. So the backup of now can't mend it.
+    let aside = p.top.path().join("steps");
+    fs::create_dir(&aside).unwrap();
+    for files in [p.data.join("files"), p.data.join("backups/files")] {
+        let mut left = vec![files];
+        while let Some(next) = left.pop() {
+            for entry in fs::read_dir(&next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    left.push(path);
+                } else {
+                    let name = format!("{}", fs::read_dir(&aside).unwrap().count());
+                    fs::rename(&path, aside.join(name)).unwrap();
+                }
+            }
+        }
+    }
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    assert_eq!(ready.missing, ["a.txt"]);
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    let told = the_notice(&p.store);
+    assert!(
+        told.contains(
+            "The backup doesn't have these attached files whole, so they are missing now: \
+             \"a.txt\". Look for them in that folder."
+        ),
+        "{told}"
+    );
+}
+
+/// Taking away goes by the path. If the folder at that path isn't the one that was looked at
+/// any more, nothing is taken: after a change of places it would be the data folder from
+/// before.
+#[test]
+fn nothing_is_taken_away_from_a_folder_that_changed_after_it_was_looked_at() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    let Place {
+        store, data, top, ..
+    } = p;
+    drop(store);
+    let whole = all_in(&data);
+    let moved = top.path().join("moved");
+    let refused = take_away_leftover_with(&left, || {
+        // The two change places, as going back does it.
+        fs::rename(&data, &moved).unwrap();
+        fs::rename(&left, &data).unwrap();
+        fs::rename(&moved, &left).unwrap();
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(
+        refused.contains("nothing in it was taken away"),
+        "{refused}"
+    );
+    // The folder from before, under the name of what was prepared, has everything.
+    assert_eq!(all_in(&left), whole);
 }
 
 /// Two backups in one hour, and then none for more than two days: both are still listed, and
@@ -1151,7 +1233,7 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     // The history says who they are.
     let noted: String = one(
         &p.store,
-        "SELECT after FROM events WHERE kind = 'note' ORDER BY id DESC LIMIT 1",
+        "SELECT after FROM events WHERE kind = 'note' AND after LIKE '%added to the crew%'",
     );
     assert!(
         noted.contains("Agent B") && noted.contains("agent-d"),
@@ -1167,6 +1249,253 @@ fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
     assert!(p.store.left_out_by_going_back("agent-d").unwrap().is_some());
     p.clock.advance(120_000);
     assert_eq!(p.store.left_out_by_going_back("agent-d").unwrap(), None);
+}
+
+/// When each backup in the list was made, newest first.
+fn listed(store: &Store) -> Vec<i64> {
+    let all = store.snapshots().unwrap();
+    all.iter().map(|one| one.at).collect()
+}
+
+/// The earlier backups come along into the new data folder, with the backup of now among
+/// them. So whoever went back to the wrong one chooses another, and whoever wants to undo
+/// it goes back to the backup of now, all in the app. The folder from before stays whole.
+#[test]
+fn the_earlier_backups_come_along_and_going_back_can_be_undone() {
+    let mut p = place();
+    let first = worked(&p.store, p.top.path());
+    p.clock.advance(3_600_000);
+    let second = p.store.back_up().unwrap();
+    issue(&p.store, "three");
+    p.clock.advance(3_600_000);
+
+    let ready = p.store.get_ready_to_go_back(&first.dir).unwrap();
+    assert!(ready.has_the_backups);
+    let of_now = ready.backed_up.clone().unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    assert_eq!(titles(&p.store), "one");
+    // All three are listed, and they are the same files as in the folder from before.
+    assert_eq!(listed(&p.store), [of_now.at, second.at, first.at]);
+    let (here, there) = (p.data.join("backups"), went.kept_as.join("backups"));
+    assert_eq!(all_in(&here), all_in(&there));
+    assert!(all_in(&here).len() >= 4, "three databases and a file");
+    assert_eq!(beside(p.top.path()).len(), 1);
+    {
+        let home = Home::open(&went.kept_as).unwrap().only_what_is_there();
+        let before = Store::open(home, Arc::new(SystemClock)).unwrap();
+        assert_eq!(titles(&before), "one, two, three");
+    }
+    // The notice says how to undo it in Nonlinear first, and where the folder is.
+    let told = the_notice(&p.store);
+    assert!(
+        told.contains(
+            "To undo this, go back once more in the same way, to the backup that Nonlinear made \
+             today at "
+        ),
+        "{told}"
+    );
+    assert!(
+        told.contains("the earlier backups are all still there. By hand instead: quit Nonlinear"),
+        "{told}"
+    );
+    let path = went.kept_as.to_str().unwrap();
+    assert!(
+        told.ends_with(&format!("The folder is here:\n> {path}")),
+        "{told}"
+    );
+
+    // The data folder knows where everything from before is.
+    let before = p.store.folders_from_before().unwrap();
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].folder, went.kept_as);
+    assert!(before[0].is_there);
+    assert_eq!((before[0].at, before[0].to), (went.at, first.at));
+
+    // The wrong one: another is chosen.
+    p.clock.advance(3_600_000);
+    let second = p.store.snapshots().unwrap().remove(1);
+    goes_back(&mut p, &second);
+    assert_eq!(titles(&p.store), "one, two");
+    // And undone: back to how it was at the very beginning of all this.
+    p.clock.advance(3_600_000);
+    let all = p.store.snapshots().unwrap();
+    let of_now = all.iter().find(|one| one.at == of_now.at).unwrap().clone();
+    goes_back(&mut p, &of_now);
+    assert_eq!(titles(&p.store), "one, two, three");
+    assert_eq!(p.store.view_issue("TST-1").unwrap().comments.len(), 1);
+    // Each time one more backup of now, and one more folder from before.
+    assert_eq!(listed(&p.store).len(), 5);
+    assert_eq!(beside(p.top.path()).len(), 3);
+    // All three are known, the newest first, though the backup that this comes from was
+    // made before any of them.
+    let before = p.store.folders_from_before().unwrap();
+    let mut names: Vec<&str> = before.iter().map(|one| one.name.as_str()).collect();
+    assert!(before.is_sorted_by_key(|one| std::cmp::Reverse(one.at)));
+    assert!(before.iter().all(|one| one.is_there));
+    names.sort_unstable();
+    assert_eq!(names, beside(p.top.path()));
+    // One that the owner moved away is still known, and known to be away.
+    fs::rename(&before[2].folder, p.top.path().join("work-moved")).unwrap();
+    let before = p.store.folders_from_before().unwrap();
+    assert_eq!(before.len(), 3);
+    assert!(!before[2].is_there && before[0].is_there);
+    let noted =
+        "SELECT count(*) FROM events WHERE kind = 'note' AND after LIKE '%is in the folder%'";
+    assert!(one::<i64>(&p.store, noted) >= 1);
+}
+
+/// After Nonlinear went back, an ID can belong to another issue than in an older backup. An
+/// agent's claim on the new one isn't a claim on the old one.
+#[test]
+fn an_issue_with_the_same_id_that_was_filed_at_another_time_is_another_issue() {
+    let mut p = place();
+    let first = worked(&p.store, p.top.path());
+    p.clock.advance(3_600_000);
+    let ready = p.store.get_ready_to_go_back(&first.dir).unwrap();
+    let of_now = ready.backed_up.clone().unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    // TST-2 was "two". Here it is something else, and agent-a takes it.
+    p.clock.advance(3_600_000);
+    assert_eq!(issue(&p.store, "another two"), "TST-2");
+    let a = by_name(&p.store, "agent-a");
+    p.store.claim(&again(&a), "TST-2", false, &[]).unwrap();
+    p.clock.advance(3_600_000);
+
+    let all = p.store.snapshots().unwrap();
+    let of_now = all.iter().find(|one| one.at == of_now.at).unwrap().clone();
+    goes_back(&mut p, &of_now);
+    assert_eq!(titles(&p.store), "one, two");
+    let on_two = "SELECT count(*) FROM claims WHERE issue_id = 2";
+    assert_eq!(one::<i64>(&p.store, on_two), 0);
+    let told = notices(&p.store).join("\n");
+    assert!(
+        told.contains("\"agent-a\" on TST-2, which isn't in the backup."),
+        "{told}"
+    );
+}
+
+/// A disk without room for them, or anything else in the way: Nonlinear goes back all the
+/// same, nothing half is left, and the owner hears where the earlier backups are.
+#[test]
+fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut p = place();
+    let first = worked(&p.store, p.top.path());
+    p.clock.advance(3_600_000);
+    let second = p.store.back_up().unwrap();
+    p.clock.advance(3_600_000);
+    // The other backup can't be read.
+    let unreadable = second.dir.join("nonlinear.db");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let ready = p.store.get_ready_to_go_back(&first.dir).unwrap();
+    assert!(!ready.has_the_backups);
+    let copy = the_copy_that_waits(p.top.path());
+    let in_it: Vec<String> = fs::read_dir(&copy)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("backups"))
+        .collect();
+    assert_eq!(in_it, [] as [&str; 0], "nothing half");
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    fs::set_permissions(
+        went.kept_as
+            .join("backups")
+            .join(second.dir.file_name().unwrap())
+            .join("nonlinear.db"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    assert_eq!(titles(&p.store), "one");
+    assert_eq!(listed(&p.store), [] as [i64; 0]);
+    let told = the_notice(&p.store);
+    assert!(
+        told.contains("Your earlier backups couldn't be brought along. They are in that folder"),
+        "{told}"
+    );
+}
+
+/// Only what Nonlinear itself keeps among the backups comes along: the backups that the list
+/// shows, and files that are named as it names them. A link is never followed.
+#[test]
+fn nothing_but_backups_comes_along_and_no_link_is_followed() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let backups = p.data.join("backups");
+    let secret = p.top.path().join("work-secret.txt");
+    fs::write(&secret, "somebody's").unwrap();
+    let part = backups.join("files").join("aa");
+    fs::create_dir_all(&part).unwrap();
+    std::os::unix::fs::symlink(&secret, part.join("a".repeat(64))).unwrap();
+    // And a link in the place of a folder, to one with a file that is named like ours.
+    let linked = p.top.path().join("work-linked");
+    fs::create_dir(&linked).unwrap();
+    fs::write(linked.join("c".repeat(64)), "somebody's").unwrap();
+    std::os::unix::fs::symlink(&linked, backups.join("files").join("bb")).unwrap();
+    fs::write(backups.join("notes.txt"), "mine").unwrap();
+    fs::create_dir(backups.join("2001-01-01T00-00-00Z.partial")).unwrap();
+
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    let came = all_in(&left.join("backups"));
+    let names: Vec<String> = came
+        .keys()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(came.len(), 3, "{names:?}");
+    assert_eq!(
+        names.iter().filter(|name| *name == "nonlinear.db").count(),
+        2
+    );
+    assert!(!came.values().any(|bytes| bytes == b"somebody's"));
+    assert!(take_away_leftover(&left).unwrap());
+}
+
+/// What was brought along goes with a copy that is taken away again, whole or half.
+#[test]
+fn the_backups_in_what_was_prepared_go_with_it() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let whole = all_in(&p.data.join("backups"));
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    assert!(
+        left.join("backups")
+            .join(snapshot.dir.file_name().unwrap())
+            .is_dir()
+    );
+    // As if it had been cut off while they came.
+    fs::rename(left.join("backups"), left.join("backups-not-whole")).unwrap();
+    assert!(take_away_leftover(&left).unwrap());
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+
+    // What the owner put among them stays, with all that is around it.
+    drop(p.store.get_ready_to_go_back(&snapshot.dir).unwrap());
+    let left = p.store.left_by_going_back().remove(0).folder;
+    let among = left.join("backups").join(snapshot.dir.file_name().unwrap());
+    fs::write(among.join("mine.txt"), "mine").unwrap();
+    assert!(!take_away_leftover(&left).unwrap());
+    assert_eq!(fs::read(among.join("mine.txt")).unwrap(), b"mine");
+    assert!(
+        among.join("nonlinear.db").exists(),
+        "a folder goes whole or not at all"
+    );
+    // The backups of the data folder are as they were, but for the backups of now.
+    let now = all_in(&p.data.join("backups"));
+    assert!(
+        whole
+            .iter()
+            .all(|(path, bytes)| now.get(path) == Some(bytes))
+    );
 }
 
 #[test]

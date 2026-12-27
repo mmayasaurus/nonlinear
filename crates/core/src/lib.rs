@@ -10,6 +10,7 @@ mod backup_make;
 mod backup_notices;
 mod backup_opened;
 mod backup_second;
+mod backups_along;
 mod before_start;
 mod board;
 mod brain;
@@ -86,9 +87,11 @@ pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
 pub use error::{CoreError, StandDownCode, given_back, without_path};
 pub use events::{Actor, Ctx};
+pub use go_back::{
+    FromBefore, GoingBack, Leftover, NotInIt, Step, WentBack, go_back, take_away_leftover,
+};
 #[cfg(feature = "testing")]
-pub use go_back::go_back_with;
-pub use go_back::{GoingBack, Leftover, NotInIt, Step, WentBack, go_back, take_away_leftover};
+pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can

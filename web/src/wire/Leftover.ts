@@ -3,8 +3,16 @@
 /**
  * What going back to a backup had prepared when it was cut off.
  */
-export type Leftover = { bytes: number, 
+export type Leftover = { 
 /**
- * When that was.
+ * What all of it takes on the disk.
  */
-at: number, };
+bytes: number, 
+/**
+ * When that was, the last time.
+ */
+at: number, 
+/**
+ * How many times something was left. Taking away takes all of it.
+ */
+many: number, };

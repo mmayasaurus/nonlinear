@@ -219,6 +219,14 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::ShowFromBefore { name } => {
+            let turn = app.busy.with("show from before")?;
+            let folder = move |app: &App| backups::from_before(app, &name);
+            ask(&app, window, turn, folder, |desk, folder| {
+                desk.show_in_finder(&folder).map(|()| Value::Null)
+            })
+            .await
+        }
         WindowOp::TakeAwayLeftover => {
             at_the_store(app, |app| {
                 let stay = app.store.take_away_what_going_back_left()?;

@@ -10,7 +10,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{PlaceKind as Kind, Placed, SecondFolder, look_at_place, name_of_place};
 use nonlinear_wire::{
-    BackupsView, BeforeGoingBack, Cloud, Leftover, PlaceKind, PlaceState, SecondPlace, Since,
+    BackupsView, BeforeGoingBack, Cloud, FromBefore, Leftover, PlaceKind, PlaceState, SecondPlace,
+    Since,
 };
 
 use crate::desk::Desk;
@@ -51,7 +52,20 @@ pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
             None => Cloud::Unknown,
         }
     });
-    let leftover = store.left_by_going_back().into_iter().next();
+    let left = store.left_by_going_back();
+    let leftover = left.iter().map(|one| one.at).max().map(|at| Leftover {
+        bytes: left.iter().map(|one| one.bytes).sum(),
+        at,
+        many: u32::try_from(left.len()).unwrap_or(u32::MAX),
+    });
+    let before = store
+        .folders_from_before()?
+        .into_iter()
+        .map(|one| FromBefore {
+            name: one.name,
+            at: one.at,
+            is_there: one.is_there,
+        });
     Ok(BackupsView {
         // If the list can't be read, `failed` says why, and the rest is still known.
         snapshots: store.snapshots().unwrap_or_default(),
@@ -59,13 +73,30 @@ pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
         failed,
         second: second.map(|second| second_place(second, data, known)),
         cloud,
-        leftover: leftover.map(|left| Leftover {
-            bytes: left.bytes,
-            at: left.at,
-        }),
+        leftover,
+        before: before.collect(),
         is_running: store.is_backing_up(),
         is_looked_into: app.inside.is_open(),
     })
+}
+
+/// One of the folders from before, by its name, if it is there. Only what the list has is
+/// ever given: a name is all that the page says.
+pub(crate) fn from_before(app: &App, name: &str) -> Result<PathBuf, Refusal> {
+    let all = app.store.folders_from_before()?;
+    let found = all.into_iter().find(|one| one.name == name);
+    match found {
+        Some(one) if one.is_there => Ok(one.folder),
+        Some(_) => Err(Refusal::new(
+            StatusCode::NOT_FOUND,
+            "That folder isn't beside Nonlinear's data folder any more. It may have been moved \
+             or given another name.",
+        )),
+        None => Err(Refusal::new(
+            StatusCode::NOT_FOUND,
+            "That isn't one of the folders that Nonlinear kept when it went back to a backup.",
+        )),
+    }
 }
 
 /// The folder for second copies, as its disk has it now.

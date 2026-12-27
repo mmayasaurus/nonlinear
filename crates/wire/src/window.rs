@@ -78,6 +78,9 @@ pub enum WindowOp {
     LookAtFolder { folder: PathBuf },
     /// Shows the folder with the backups on this Mac in the Finder.
     ShowBackups,
+    /// Shows one of the folders from before in the Finder. `name` is one of
+    /// `BackupsView.before`, and nothing else is ever shown.
+    ShowFromBefore { name: String },
     /// Takes away what going back to a backup had prepared when it was cut off, before
     /// anything was changed. Answers how many of those folders stay, because something else
     /// is in them.
@@ -114,6 +117,10 @@ pub struct BackupsView {
     /// What going back to a backup had prepared when it was cut off, before anything was
     /// changed. It can be taken away.
     pub leftover: Option<Leftover>,
+    /// The folders with everything as it was before Nonlinear went back to a backup, the
+    /// newest first. They are beside the data folder, and nothing in Nonlinear takes one
+    /// away. `show_from_before` shows one in the Finder.
+    pub before: Vec<FromBefore>,
     /// A backup is being made now.
     pub is_running: bool,
     /// One of them is open to look into.
@@ -175,9 +182,24 @@ pub enum Cloud {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Leftover {
+    /// What all of it takes on the disk.
     pub bytes: u64,
-    /// When that was.
+    /// When that was, the last time.
     pub at: crate::Ms,
+    /// How many times something was left. Taking away takes all of it.
+    pub many: u32,
+}
+
+/// A folder with everything as it was before Nonlinear went back to a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct FromBefore {
+    /// The folder's name, such as "Nonlinear before December 27".
+    pub name: String,
+    /// When Nonlinear went back.
+    pub at: crate::Ms,
+    /// Whether a folder of that name is there now. The owner may have moved it.
+    pub is_there: bool,
 }
 
 /// What the owner has to know before Nonlinear goes back to a backup.

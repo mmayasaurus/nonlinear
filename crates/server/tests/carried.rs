@@ -89,6 +89,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Backups
             | WindowOp::LookAtFolder { .. }
             | WindowOp::ShowBackups
+            | WindowOp::ShowFromBefore { .. }
             | WindowOp::TakeAwayLeftover
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::GoBack { .. } => the_backups_and_going_back_to_one,
@@ -1470,6 +1471,13 @@ fn the_backups_and_going_back_to_one() {
         left.bytes >= snapshot.bytes && left.at >= snapshot.at,
         "{left:?}"
     );
+    assert_eq!(left.many, 1);
+    // Nonlinear never went back here, so there is no folder from before, and none is shown.
+    assert_eq!(view.before, []);
+    let name = "Nonlinear before".to_owned();
+    let show = serde_json::to_value(Op::Window(WindowOp::ShowFromBefore { name })).unwrap();
+    let none = everyday.call(&show).refused(404);
+    assert!(none.starts_with("That isn't one of the folders"), "{none}");
     assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
 
     let backup = snapshot.dir.clone();

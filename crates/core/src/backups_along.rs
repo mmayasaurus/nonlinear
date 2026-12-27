@@ -1,0 +1,119 @@
+//! The earlier backups come along when Nonlinear goes back to one.
+//!
+//! The folder from before keeps everything, its backups too. But a data folder that comes
+//! from a backup has none, and then nobody could choose another backup in the app, or undo
+//! going back. So the backups of the data folder, with the backup of now among them, are
+//! copied into the copy that is being prepared, file by file.
+//!
+//! `std::fs::copy` does it. Its documentation says: "On MacOS, this function corresponds to
+//! `fclonefileat` and `fcopyfile`." On a disk that can, the copy of a file shares what is
+//! in it with the file and takes no room. On one that can't, it is a second file, and if
+//! there is no room for all of them, the backups stay behind: Nonlinear goes back all the
+//! same, and says where they are.
+//!
+//! They come under a name that nothing takes for backups until all of them are there. So no
+//! list ever shows a backup that is half a file.
+
+use std::fs::{self, DirBuilder, File};
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+
+use crate::backup_keep::{BACKUPS, snapshots_in, take_away_brought};
+use crate::backup_make::DATABASE;
+use crate::backup_opened::{is_plain_file, is_real_folder, take_kept_files};
+use crate::store::sync_folder;
+
+/// What the folder is called while the backups come.
+pub(crate) const NOT_WHOLE: &str = "backups-not-whole";
+/// Where the attached files of all backups are, in the folder with the backups.
+const FILES: &str = "files";
+
+/// Copies the backups of a data folder into a copy of a backup that is being prepared:
+/// every backup that the list shows, and the attached files of all of them. `from` is the
+/// folder with the backups, `copy` the folder that is prepared.
+///
+/// Either all of them are there afterwards, under the name that backups have, or this
+/// fails. What it had made by then is for `take_brought_backups`.
+pub(crate) fn bring_backups(from: &Path, copy: &Path) -> io::Result<()> {
+    let coming = copy.join(NOT_WHOLE);
+    let mut new_folder = DirBuilder::new();
+    new_folder.mode(0o700);
+    new_folder.create(&coming)?;
+    for snapshot in snapshots_in(from).map_err(io::Error::other)? {
+        let Some(name) = snapshot.dir.file_name() else {
+            continue;
+        };
+        let to = coming.join(name);
+        new_folder.create(&to)?;
+        copy_plain(&snapshot.dir.join(DATABASE), &to.join(DATABASE))?;
+        sync_folder(&to)?;
+    }
+    let files = from.join(FILES);
+    if is_real_folder(&files) {
+        new_folder.create(coming.join(FILES))?;
+        for part in fs::read_dir(&files)? {
+            let part = part?;
+            let named = part
+                .file_name()
+                .to_str()
+                .is_some_and(|name| is_hex(name, 2));
+            if !named || !is_real_folder(&part.path()) {
+                continue;
+            }
+            let to = coming.join(FILES).join(part.file_name());
+            new_folder.create(&to)?;
+            for file in fs::read_dir(part.path())? {
+                let file = file?;
+                let named = file
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| is_hex(name, 64));
+                if named && is_plain_file(&file.path()) {
+                    copy_plain(&file.path(), &to.join(file.file_name()))?;
+                }
+            }
+            sync_folder(&to)?;
+        }
+        sync_folder(&coming.join(FILES))?;
+    }
+    sync_folder(&coming)?;
+    // From here on they count.
+    fs::rename(&coming, copy.join(BACKUPS))?;
+    sync_folder(copy)
+}
+
+/// Copies one plain file to a place where nothing is yet, and has it on the disk. A link is
+/// never followed.
+fn copy_plain(from: &Path, to: &Path) -> io::Result<()> {
+    if !is_plain_file(from) {
+        return Err(io::Error::other("it isn't a plain file"));
+    }
+    fs::copy(from, to)?;
+    File::open(to)?.sync_all()
+}
+
+fn is_hex(name: &str, long: usize) -> bool {
+    name.len() == long && name.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Takes away from a copy of a backup the backups that were brought along, whole or half:
+/// each backup's folder if nothing is in it but its database, the attached files by their
+/// names, and then only folders that are empty. What somebody else put among them stays,
+/// with the folder that it is in.
+///
+/// Only ever for a copy that Nonlinear made and that has its note. In a data folder this
+/// would take the backups away.
+pub(crate) fn take_brought_backups(copy: &Path) {
+    for name in [NOT_WHOLE, BACKUPS] {
+        let top = copy.join(name);
+        if !is_real_folder(&top) {
+            continue;
+        }
+        take_away_brought(&top);
+        take_kept_files(&top);
+        crate::backup_opened::take_file(&top.join(".DS_Store"));
+        // Fails if anything is left in it.
+        let _ = fs::remove_dir(&top);
+    }
+}
