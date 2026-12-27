@@ -150,6 +150,19 @@ test('a line that an agent takes away and puts back before the focus is back tak
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
 })
 
+test('whoever presses another line while theirs is moved isn’t taken back to it', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
+  await page.keyboard.press('Escape')
+  await agent(page, 'LIN-2', 'done')
+  await expect(list(page, 'Open lines').locator('[data-key="LIN-2"]')).toHaveCount(0)
+  await line(page, 'LIN-5').click()
+  await page.clock.runFor(300)
+  await expect(line(page, 'LIN-5')).toBeFocused()
+})
+
 test('whoever closes the menu of a line that stays goes on at once', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()

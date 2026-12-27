@@ -406,6 +406,24 @@ for (const how of ['Esc', 'a choice']) {
   }
 }
 
+for (const how of ['Esc', 'a choice']) {
+  test(`a menu closed with ${how} just as an agent moves its card to another column: the card has the focus there, and the next key is for it`, async ({ page }) => {
+    for (const wait of [0, 5, 10]) {
+      await still(page, { layout: 'board' })
+      await row(page, 'TST-17').focus()
+      await page.keyboard.press('p')
+      await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+      if (how === 'Esc') await page.keyboard.press('Escape')
+      else await page.getByRole('menuitemradio', { name: 'Low' }).click()
+      if (wait > 0) await page.clock.runFor(wait)
+      await others(page, 'TST-17', 'status', 5)
+      await until(page, () => expect(column(page, 'In review').locator('[data-issue="TST-17"]')).toBeFocused({ timeout: 100 }))
+      await page.keyboard.press('s')
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+    }
+  })
+}
+
 // While something is chosen, S, P, L and A are for that, and the bar says so. When the last
 // chosen one goes by itself, they would be for the issue with the focus: another one.
 for (const layout of ['board', 'list']) {
