@@ -14,8 +14,11 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
   return said
 }
 
-const pages = ['Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook']
-const dialogs = ['TellMe', 'TellMeOff']
+const pages = [
+  'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
+  'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'LookInside', 'BarTest', 'BarPractice',
+]
+const dialogs = ['TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed']
 
 for (const mode of ['light', 'dark'] as const) {
   test(`${mode}: every screen can be read, also in the smallest window`, async ({ page }) => {
@@ -76,4 +79,49 @@ test('the Mac isn’t asked before a yes, and Esc is no yes', async ({ page }) =
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
   await expect(page.getByText('The Mac would ask now.')).toHaveCount(0)
+})
+
+test('going back says what is lost and what is kept, before anything can happen', async ({ page }) => {
+  await open(page, 'GoBackCounting')
+  const ask = page.getByRole('dialog', { name: /^Go back to / })
+  await expect(ask).toContainText('Counting what happened since then…')
+  await expect(ask.getByRole('button', { name: /^Go back to / })).toBeDisabled()
+
+  await open(page, 'GoBack')
+  await expect(ask).toContainText('What happened since then isn’t in it: 2 new issues, 9 comments and 31 other changes.')
+  await expect(ask).toContainText('You can come back. Nonlinear first makes a backup of how it is now.')
+  await expect(ask).toContainText('“Nonlinear before December 26”')
+  await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
+  await page.keyboard.press('Escape')
+  await expect(ask).toHaveCount(0)
+  await expect(page.getByText('It would go back now.')).toHaveCount(0)
+
+  await open(page, 'GoBack')
+  await ask.getByRole('button', { name: /^Go back to / }).click()
+  await expect(page.getByText('It would go back now.')).toBeVisible()
+})
+
+test('only the window of a backup leads back to it', async ({ page }) => {
+  const back = page.getByRole('button', { name: 'Go back to this backup…' })
+  await open(page, 'LookInside')
+  await expect(page.getByText('You can look at everything in it, and change nothing.')).toBeVisible()
+  await expect(back).toBeVisible()
+  for (const show of ['BarTest', 'BarPractice']) {
+    await open(page, show)
+    await expect(page.getByRole('region', { name: 'Which copy this is' })).toBeVisible()
+    await expect(back).toHaveCount(0)
+  }
+})
+
+test('all backups can be seen, and the button for that keeps the focus', async ({ page }) => {
+  await open(page, 'Backups')
+  const hours = page.getByRole('region', { name: 'Every hour' })
+  await expect(hours.getByRole('listitem')).toHaveCount(3)
+  const more = hours.getByRole('button', { name: /^\d+ more from / })
+  const hidden = parseInt((await more.textContent()) ?? '')
+  expect(hidden).toBeGreaterThan(30)
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await expect(hours.getByRole('listitem')).toHaveCount(3 + hidden)
+  await expect(hours.getByRole('button', { name: 'Show fewer' })).toBeFocused()
 })

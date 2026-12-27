@@ -1,0 +1,120 @@
+import type { ReactNode } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { StatusMark } from '../../icons/marks.tsx'
+import { useClock, when } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { counted, listed } from './groups.ts'
+import './backups.css'
+
+/** What happened after a backup was made, so it isn't in it. */
+export interface Since {
+  issues: number
+  comments: number
+  /** Everything else in the history. */
+  others: number
+}
+
+export interface GoBackProps {
+  isOpen: boolean
+  /** When the backup was made. */
+  to: number
+  /** `null` while it is being counted. Until then nobody can go back. */
+  since: Since | null
+  /** What the folder with everything as it is now will be called. */
+  keptAs: string
+  /** How many agents are working now. */
+  working: number
+  /** `failed`: nothing was changed. Why, in the server's words. */
+  state: 'asks' | 'goes' | { failed: string }
+  onClose: () => void
+  onGoBack: () => void
+  off?: string | undefined
+}
+
+/** Before Nonlinear goes back to a backup: what is lost, and what is kept. */
+export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onGoBack, off }: GoBackProps) {
+  const at = useClock((now) => when(to, now, 'at'))
+  const isGoing = state === 'goes'
+  return (
+    <Dialog
+      title={`Go back to ${at}?`}
+      width={520}
+      isOpen={isOpen}
+      // Nothing can stop it halfway.
+      onClose={() => {
+        if (!isGoing) onClose()
+      }}
+      stays={isGoing}
+      note={isGoing ? 'Nonlinear starts again in a moment.' : 'Nonlinear then starts again.'}
+      actions={
+        <>
+          <Button onPress={onClose} isDisabled={isGoing}>
+            Cancel
+          </Button>
+          <Button look="primary" onPress={onGoBack} isPending={isGoing} isDisabled={since === null} off={off}>
+            {isGoing ? 'Going back…' : `Go back to ${at}`}
+          </Button>
+        </>
+      }
+    >
+      <ul className="go-back">
+        <Line icon="undo">
+          {since === null ? (
+            <strong>Counting what happened since then…</strong>
+          ) : (
+            <Lost since={since} />
+          )}
+        </Line>
+        <Line icon="check">
+          <strong>You can come back.</strong> Nonlinear first makes a backup of how it is now.
+        </Line>
+        <Line icon="folder">
+          The folder with everything as it is now is kept too, as <Words>{`“${keptAs}”`}</Words>. What you changed in
+          its folder <code>copies</code> stays in there.
+        </Line>
+        {working > 0 && (
+          <Line icon="crew">
+            <strong>
+              {counted(working, 'agent is', 'agents are')} working now.
+            </strong>{' '}
+            {working === 1 ? 'Its claim ends, and Nonlinear tells it why.' : 'Their claims end, and Nonlinear tells them why.'}
+          </Line>
+        )}
+      </ul>
+      {typeof state === 'object' && (
+        <p className="go-back-failed" role="alert">
+          <StatusMark kind="stuck" silent />
+          <span>
+            <strong>It didn’t work, and nothing was changed.</strong> <Words>{state.failed}</Words>
+          </span>
+        </p>
+      )}
+    </Dialog>
+  )
+}
+
+function Lost({ since: { issues, comments, others } }: { since: Since }) {
+  const what = [
+    issues > 0 && counted(issues, 'new issue'),
+    comments > 0 && counted(comments, 'comment'),
+    others > 0 && counted(others, issues + comments > 0 ? 'other change' : 'change'),
+  ].filter((one) => one !== false)
+  if (what.length === 0) return <strong>Nothing has happened since then, so nothing is lost.</strong>
+  return (
+    <>
+      <strong>What happened since then isn’t in it:</strong> {listed(what)}.
+    </>
+  )
+}
+
+function Line({ icon, children }: { icon: IconName; children: ReactNode }) {
+  return (
+    <li>
+      <Icon name={icon} color="mut" />
+      <span>{children}</span>
+    </li>
+  )
+}

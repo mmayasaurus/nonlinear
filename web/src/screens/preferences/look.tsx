@@ -44,9 +44,9 @@ export function PreferencesLook({ pages, saving, look, onLook, rowHeight, onRowH
               onLook({ ...look, mode })
             }}
             choices={[
-              { id: 'mac', name: 'Like my Mac' },
               { id: 'light', name: 'Light' },
               { id: 'dark', name: 'Dark' },
+              { id: 'mac', name: 'Like my Mac' },
             ]}
             off={off}
           />

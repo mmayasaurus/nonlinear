@@ -16,6 +16,22 @@
       overflow: hidden;
     }
   }
+  .around-copy {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+
+    > .around {
+      flex: 1;
+      height: auto;
+      min-height: 0;
+    }
+  }
+  .around-title {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--line);
+    font-size: 17px;
+  }
   .around-side {
     flex: none;
     width: 236px;
