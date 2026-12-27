@@ -278,6 +278,22 @@ pub struct Moved {
     pub hidden_status: Option<String>,
 }
 
+/// What joining one label into another does, counted before it is done. The one who asks for
+/// it sends back what they were shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Joining {
+    /// How many issues and projects get the other label, those in the trash too. One that has
+    /// both already isn't counted.
+    pub issues: u64,
+    pub projects: u64,
+    /// How many of them lose a third label by it: one of the other label's group, where that
+    /// allows one at most.
+    pub lose_issues: u64,
+    pub lose_projects: u64,
+}
+
 /// Who had an issue when its card was drawn: what `IssueRow::claim` said then. Whoever moves an
 /// issue to where its claim ends says this with it. If somebody else has it by now, or the
 /// same agent with a later claim, nothing happens, and the refusal says who has it.

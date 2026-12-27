@@ -247,6 +247,11 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
         },
+        OwnerOp::JoinLabels {
+            from: 1,
+            into: 2,
+            seen: None,
+        },
     ]
 }
 
@@ -273,6 +278,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::PutBack(_) => 16,
         OwnerOp::EmptyTrash(_) => 17,
         OwnerOp::CallOwner { .. } => 18,
+        OwnerOp::JoinLabels { .. } => 19,
     }
 }
 

@@ -1,0 +1,357 @@
+//! Joining two labels into one. Everything that has the first gets the second, and the first
+//! goes into the trash with nothing on it.
+//!
+//! It is one step. The history has a line for the two labels, one for each issue and project
+//! that changed, and one for the label that went. Taking any of them back takes back all of it,
+//! each issue and project by itself: so what somebody changed on one of them since is seen, as
+//! with any other change to labels.
+
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+use crate::edit_events::Said;
+use crate::edit_forms::{Diff, object};
+use crate::edit_rules::Kind;
+use crate::issues::{is_there, touch};
+use crate::label_names::{OWNER_CHECKS, in_group, own_look};
+use crate::labels::{Labels, On, note_swap, put_on, take_off};
+use crate::store::newest_event;
+use crate::things::Thing;
+use crate::trash::{Binned, put_in};
+use crate::undo::Event;
+use crate::undo_rules::events_of_step;
+use crate::{Actor, CoreError, Ctx, Field, Joining, Store, TrashKind, Tx, What};
+
+impl Store {
+    /// What joining the label `from` into the label `into` would do, for whoever is about to
+    /// ask for it.
+    pub fn before_join(&self, from: i64, into: i64) -> Result<Joining, CoreError> {
+        self.read(|conn| Ok(Plan::of(conn, from, into)?.joining()))
+    }
+
+    /// Joins the label `from` into the label `into`: every issue and project with the first
+    /// has the second afterwards, those in the trash too, and the first is in the trash. Gives
+    /// back the numbers of the events that can be taken back. Owner only.
+    ///
+    /// Where the second is in a group that allows one label at most, it takes the place of
+    /// another one of that group. `seen` is what the owner was shown beforehand. If more
+    /// would lose a label than that says, nothing happens, and the refusal gives the numbers.
+    pub fn join_labels(
+        &self,
+        ctx: &Ctx,
+        from: i64,
+        into: i64,
+        seen: Option<&Joining>,
+    ) -> Result<Vec<i64>, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner joins labels. Leave a comment on an issue if two of them mean \
+                 the same."
+                    .into(),
+            ));
+        }
+        self.write(ctx, "join_labels", &(from, into, seen), |tx| {
+            let since = newest_event(tx.conn)?;
+            let plan = Plan::of(tx.conn, from, into)?;
+            let now = plan.joining();
+            let knows = seen.is_some_and(|seen| {
+                now.lose_issues <= seen.lose_issues && now.lose_projects <= seen.lose_projects
+            });
+            if now.lose_issues + now.lose_projects > 0 && !knows {
+                return Err(CoreError::Changed {
+                    what: plan.into.called,
+                    field: Field::Labels,
+                    now: json!({ "issues": now.lose_issues, "projects": now.lose_projects }),
+                });
+            }
+            // The one that goes stands before, and the one that everything has instead after.
+            let done = json!({ "into": into, "issues": now.issues, "projects": now.projects });
+            tx.event(JOIN, None, json!({ "label": from }), done)?;
+            for wearer in &plan.wearers {
+                wearer.change(tx, into)?;
+            }
+            let gone = Binned::numbered(tx.conn, TrashKind::Label, from)?.outside(tx.conn)?;
+            put_in(tx, &gone, None)?;
+            events_of_step(tx.conn, since)
+        })
+    }
+}
+
+/// The line of the history that says which two labels were joined.
+const JOIN: &str = "label.join";
+/// And the one that says that taking it back made them two again.
+const APART: &str = "label.unjoin";
+
+/// Whether an event of this kind says that two labels were joined, or parted again.
+pub(crate) fn is_of_a_join(kind: &str) -> bool {
+    [JOIN, APART].contains(&kind)
+}
+
+/// A label that isn't in the trash.
+struct Known {
+    id: i64,
+    team: Option<i64>,
+    group: Option<String>,
+    name: String,
+    /// What a sentence calls it.
+    called: String,
+}
+
+impl Known {
+    fn find(conn: &Connection, id: i64) -> Result<Known, CoreError> {
+        // Refuses one in the trash, in the words that every edit has for that.
+        let thing = Thing::find(conn, &What::Label(id))?;
+        let sql = "SELECT grp, name FROM labels WHERE id = ?1";
+        let (group, name) = conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(Known {
+            id,
+            team: thing.team,
+            group,
+            name,
+            called: thing.name,
+        })
+    }
+
+    fn written(&self) -> String {
+        in_group(self.group.as_deref(), &self.name)
+    }
+
+    fn is_own_look(&self) -> bool {
+        own_look(self.group.as_deref(), &self.name)
+    }
+}
+
+/// Something that has the first label, and what joining does to it.
+struct Wearer {
+    on: On,
+    /// It gets the second one. Not if it has that already.
+    gets: bool,
+    /// What comes off: the first, and what the second can't stand beside.
+    off: Vec<i64>,
+}
+
+impl Wearer {
+    fn change(&self, tx: &Tx, into: i64) -> Result<(), CoreError> {
+        for label in &self.off {
+            take_off(tx.conn, self.on, *label)?;
+        }
+        if self.gets {
+            put_on(tx.conn, self.on, into)?;
+        }
+        let on: &[i64] = if self.gets { &[into] } else { &[] };
+        said_of(tx, self.on, on, &self.off)
+    }
+}
+
+/// Says in the history which labels came on and off something, as an edit of them does.
+fn said_of(tx: &Tx, on: On, came: &[i64], went: &[i64]) -> Result<(), CoreError> {
+    match on {
+        On::Issue(id) => {
+            touch(tx, id)?;
+            note_swap(Said::of_issue(id), came, went).save(tx, "issue.label")
+        }
+        On::Project(id) => {
+            note_swap(Said::of("project", id), came, went).save(tx, "project.labels")
+        }
+    }
+}
+
+/// All that joining two labels does, before any of it is done.
+struct Plan {
+    into: Known,
+    wearers: Vec<Wearer>,
+}
+
+impl Plan {
+    fn of(conn: &Connection, from: i64, into: i64) -> Result<Plan, CoreError> {
+        let (from, into) = (Known::find(conn, from)?, Known::find(conn, into)?);
+        let refuse = |why: String| Err(CoreError::Invalid(why));
+        if from.id == into.id {
+            return refuse("A label can't be joined with itself. Name two labels.".into());
+        }
+        if from.is_own_look() || into.is_own_look() {
+            return refuse(format!(
+                "The label \"{OWNER_CHECKS}\" means that you check the work in person, so it \
+                 can't be joined with another one."
+            ));
+        }
+        // Everything that has the first has to be able to have the second.
+        let (first, second) = (from.written(), into.written());
+        match (from.team, into.team) {
+            (_, None) => {}
+            (Some(one), Some(other)) if one == other => {}
+            (None, Some(_)) => {
+                return refuse(format!(
+                    "\"{first}\" is a label for every team, and \"{second}\" is one team's own, \
+                     so not every issue with the first can have the second. Join \"{second}\" \
+                     into \"{first}\" instead."
+                ));
+            }
+            (Some(_), Some(_)) => {
+                return refuse(format!(
+                    "\"{first}\" and \"{second}\" are labels of two teams, so no issue can have \
+                     both. Nothing was joined."
+                ));
+            }
+        }
+        let mut wearers = Vec::new();
+        type Of = fn(i64) -> On;
+        for (on, sql) in [
+            (
+                On::Issue as Of,
+                "SELECT issue_id, team_id FROM issue_labels worn
+                 JOIN issues ON issues.id = issue_id WHERE label_id = ?1 ORDER BY issue_id",
+            ),
+            (
+                On::Project as Of,
+                "SELECT project_id, team_id FROM project_labels worn
+                 JOIN projects ON projects.id = project_id WHERE label_id = ?1
+                 ORDER BY project_id",
+            ),
+        ] {
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([from.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for one in found.collect::<Result<Vec<(i64, i64)>, _>>()? {
+                let (id, team) = one;
+                wearers.push(Wearer::of(conn, on(id), team, from.id, into.id)?);
+            }
+        }
+        Ok(Plan { into, wearers })
+    }
+
+    fn joining(&self) -> Joining {
+        let count = |issues: bool, which: &dyn Fn(&Wearer) -> bool| {
+            let of_kind = |wearer: &&Wearer| matches!(wearer.on, On::Issue(_)) == issues;
+            let these = self.wearers.iter().filter(of_kind);
+            these.filter(|wearer| which(wearer)).count() as u64
+        };
+        let gets = |wearer: &Wearer| wearer.gets;
+        let loses = |wearer: &Wearer| wearer.off.len() > 1;
+        Joining {
+            issues: count(true, &gets),
+            projects: count(false, &gets),
+            lose_issues: count(true, &loses),
+            lose_projects: count(false, &loses),
+        }
+    }
+}
+
+impl Wearer {
+    /// What putting the second label on and taking the first off comes to here, by the rules
+    /// of the team that this is in. One in the trash goes by them too: it would not come out
+    /// of there with two labels of a group that allows one.
+    fn of(conn: &Connection, on: On, team: i64, from: i64, into: i64) -> Result<Wearer, CoreError> {
+        let labels = Labels::on(conn, on, team)?;
+        let gets = !labels.worn.iter().any(|worn| worn.id == into);
+        let diff = Diff {
+            add: vec![json!(into)],
+            remove: vec![json!(from)],
+        };
+        let off = labels.asked(&diff)?.off;
+        Ok(Wearer { on, gets, off })
+    }
+}
+
+// ---- Taking it back ----
+
+/// What had its labels changed by an event.
+fn wearer_of(event: &Event) -> Option<On> {
+    match event.kind.as_str() {
+        "issue.label" => event.issue.map(On::Issue),
+        "project.labels" => event.after["project"].as_i64().map(On::Project),
+        _ => None,
+    }
+}
+
+/// The kind of thing whose labels an event of this kind changes, if it does that.
+pub(crate) fn wears(kind: &str) -> Option<Kind> {
+    match kind {
+        "issue.label" => Some(Kind::Issue),
+        "project.labels" => Some(Kind::Project),
+        _ => None,
+    }
+}
+
+/// Whether what an event changed the labels of is in the trash by now, by itself or with its
+/// project or its team. No edit reaches it there.
+pub(crate) fn lies_in_the_trash(conn: &Connection, event: &Event) -> Result<bool, CoreError> {
+    Ok(match wearer_of(event) {
+        Some(On::Issue(id)) => !is_there(conn, id)?,
+        Some(On::Project(id)) => {
+            let sql = "SELECT coalesce(projects.trashed_at, teams.trashed_at) IS NOT NULL
+                       FROM projects JOIN teams ON teams.id = team_id WHERE projects.id = ?1";
+            conn.query_row(sql, [id], |r| r.get(0))?
+        }
+        None => false,
+    })
+}
+
+/// Gives something in the trash the labels again that an event of a join took off it, and
+/// takes off what that put on. Nobody has changed anything there since, and which labels can
+/// stand side by side is looked at when it comes out.
+pub(crate) fn worn_again(tx: &Tx, event: &Event) -> Result<(), CoreError> {
+    let Some(on) = wearer_of(event) else {
+        return Ok(());
+    };
+    let back: Diff = object(&event.before["fields"]["labels"]).unwrap_or_default();
+    let numbers =
+        |these: &[Value]| -> Vec<i64> { these.iter().filter_map(Value::as_i64).collect() };
+    let (table, column, id) = match on {
+        On::Issue(id) => ("issue_labels", "issue_id", id),
+        On::Project(id) => ("project_labels", "project_id", id),
+    };
+    let has = |label: i64| -> Result<bool, CoreError> {
+        let sql =
+            format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} = ?1 AND label_id = ?2)");
+        Ok(tx.conn.query_row(&sql, params![id, label], |r| r.get(0))?)
+    };
+    let (mut came, mut went) = (Vec::new(), Vec::new());
+    for label in numbers(&back.remove) {
+        if has(label)? {
+            take_off(tx.conn, on, label)?;
+            went.push(label);
+        }
+    }
+    for label in numbers(&back.add) {
+        if !has(label)? {
+            put_on(tx.conn, on, label)?;
+            came.push(label);
+        }
+    }
+    if came.is_empty() && went.is_empty() {
+        return Ok(());
+    }
+    said_of(tx, on, &came, &went)
+}
+
+/// Says in the history that two labels are two again, or one again, and gives back a
+/// sentence that says so. `event` is the line that said the opposite.
+pub(crate) fn turned_around(tx: &Tx, event: &Event) -> Result<String, CoreError> {
+    let (from, into) = (&event.before["label"], &event.after["into"]);
+    let name = |label: &Value| -> Result<String, CoreError> {
+        let sql = "SELECT grp, name FROM labels WHERE id = ?1";
+        let (group, name): (Option<String>, String) =
+            tx.conn
+                .query_row(sql, [label.as_i64()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(in_group(group.as_deref(), &name))
+    };
+    let (first, second) = (name(from)?, name(into)?);
+    let (kind, so) = match event.kind.as_str() {
+        JOIN => (
+            APART,
+            format!("\"{first}\" and \"{second}\" are two labels again."),
+        ),
+        _ => (
+            JOIN,
+            format!("\"{first}\" is joined into \"{second}\" again."),
+        ),
+    };
+    tx.event(
+        kind,
+        None,
+        json!({ "label": from }),
+        json!({ "into": into }),
+    )?;
+    Ok(so)
+}

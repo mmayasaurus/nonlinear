@@ -35,6 +35,8 @@ pub enum WindowOp {
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
     BeforeTrash(TrashId),
+    /// What joining the label `from` into the label `into` would do. Answers `Joining`.
+    BeforeJoin { from: i64, into: i64 },
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`

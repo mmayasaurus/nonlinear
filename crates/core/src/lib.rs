@@ -37,6 +37,7 @@ mod history_fields;
 mod home;
 mod issues;
 mod keys;
+mod label_join;
 mod label_names;
 mod label_settings;
 mod labels;
@@ -106,7 +107,7 @@ pub use nonlinear_wire::{
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens asked for.
-pub use nonlinear_wire::{Had, NewFile};
+pub use nonlinear_wire::{Had, Joining, NewFile};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

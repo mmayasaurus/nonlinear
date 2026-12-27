@@ -273,6 +273,10 @@ fn words(
         }),
         "pref.set" => text("pref"),
         "owner.name" => text("name"),
+        // Before it the one that went, and after it the one that everything has instead.
+        "label.join" | "label.unjoin" => {
+            label_names(conn, &json!([number("label").or(number("into"))]))?
+        }
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
             let at_work = "in the name of a folder where an agent is still at work";

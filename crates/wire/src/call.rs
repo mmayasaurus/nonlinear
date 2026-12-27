@@ -12,8 +12,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Edit, Had, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Edit, Had, Joining, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
+    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -345,6 +345,18 @@ pub enum OwnerOp {
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
     EmptyTrash(Vec<ShownInTrash>),
+    /// Joins the label `from` into the label `into`, by their numbers: every issue and
+    /// project that has the first has the second afterwards, and the first goes into the
+    /// trash. `seen` is what `WindowOp::BeforeJoin` answered. If more of them would lose a
+    /// label of a group by now than that says, nothing happens, and `detail` has the numbers
+    /// in `now`, as `issues` and `projects`. Answers what `Op::Edit` does: whoever takes back
+    /// one of those events takes back all of it.
+    JoinLabels {
+        from: i64,
+        into: i64,
+        #[serde(default)]
+        seen: Option<Joining>,
+    },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
     /// `null` they have no name for them. Answers what `Op::Edit` does.
     CallOwner {

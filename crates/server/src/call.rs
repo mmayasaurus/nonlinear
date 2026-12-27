@@ -111,6 +111,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
+        Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
@@ -120,6 +121,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -635,6 +637,9 @@ impl Asked<'_> {
                     }
                 }
                 value(Ok(emptied))
+            }
+            OwnerOp::JoinLabels { from, into, seen } => {
+                value(store.join_labels(ctx, from, into, seen.as_ref()))
             }
             OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
             OwnerOp::SetSecondBackupFolder { folder } => {

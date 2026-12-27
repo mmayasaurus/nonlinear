@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::CoreError;
 use crate::edit_rules::{Kind, changed_by};
+use crate::label_join::{is_of_a_join, wears};
 
 /// The way back from an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,12 @@ pub(crate) enum Way {
     Trash,
     /// The owner is called again what they were called before.
     Called,
+    /// The labels of something that had them changed when two labels were joined, or when
+    /// that was taken back. As an edit, unless it is in the trash by now.
+    Worn(Kind),
+    /// Two labels that were joined are two again, or the other way round. All that changed
+    /// goes back by its own events, and this only says so.
+    Joined,
     /// Nothing has to be done: it only came with what is taken back.
     None,
     /// There is none.
@@ -44,6 +51,7 @@ impl Way {
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("call_owner", Ok(())),
+    ("join_labels", Ok(())),
     // A new issue goes into the trash, with all that it was filed with.
     ("create_issue", Ok(())),
     ("edit", Ok(())),
@@ -195,6 +203,7 @@ fn way(kind: &str) -> Way {
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
         "owner.name" => Way::Called,
+        "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash. Nothing else is new in a
         // way that the trash can take.
         "issue.create" => Way::Trash,
@@ -263,11 +272,15 @@ impl Verdict {
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew) = (None, false);
+        // Of each event, whether it changed the labels of something.
+        let (mut worn, mut joined) = (Vec::new(), false);
         while let Some(row) = rows.next()? {
             if !row.get::<_, bool>(3)? {
                 break;
             }
             let (kind, op): (String, Option<String>) = (row.get(1)?, row.get(2)?);
+            worn.push(wears(&kind));
+            joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
@@ -296,8 +309,13 @@ impl Verdict {
         // issue that lost its claim by that has another status since then, and gets it back.
         if is_of_the_trash(&ways) {
             moved.retain(|(_, issue)| binned.contains(issue));
-            for (id, way) in &mut ways {
-                if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
+            for ((id, way), worn) in ways.iter_mut().zip(worn) {
+                // Where two labels were joined, the one that went into the trash had nothing
+                // on it any more. What had it goes back by itself.
+                if let (true, Some(kind)) = (joined, worn) {
+                    *way = Way::Worn(kind);
+                } else if *way == Way::Joined {
+                } else if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
                     *way = Way::None;
                 }
             }

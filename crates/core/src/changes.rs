@@ -142,6 +142,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
+        // Each issue and project that it changed has a line of its own.
+        "label.join" | "label.unjoin" => (&[Part::Labels], Others::None),
         "project.add"
         | "project.agreement"
         | "project.color"

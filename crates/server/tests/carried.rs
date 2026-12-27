@@ -17,10 +17,10 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, Had, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewFile, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    HistoryLine, Hit, IssueView, Joining, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewFile,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
+    Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::AddProject(_) | OwnerOp::AddStatus { .. } | OwnerOp::AddLabelToTeam(_) => {
                 what_is_added_to_a_team
             }
+            OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
@@ -76,6 +77,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -316,6 +318,7 @@ async fn a_new_issue() {
     };
     assert_eq!((file.name.as_str(), file.versions.len()), ("plan.md", 1));
     // A status and owners are the owner's to say, and an agent hears that.
+    let who = s.agent("agent-p").await;
     for (status, owners) in [(whole.status, Vec::new()), (None, whole.owners.clone())] {
         let mine = NewIssue {
             title: "An agent's own".into(),
@@ -328,7 +331,6 @@ async fn a_new_issue() {
             issue: mine,
             anyway: true,
         };
-        let who = s.agent("agent-p").await;
         let why = s.call(&who, serde_json::to_value(&op).unwrap()).await;
         assert!(why.refused(403).starts_with("Only the owner "));
     }
@@ -1097,6 +1099,76 @@ async fn what_is_added_to_a_team() {
         "SELECT grp || ', ' || name || ', ' || color FROM labels WHERE id = {number} AND team_id = 1"
     ));
     assert_eq!(label, "Size, Big, rust");
+}
+
+#[tokio::test]
+async fn two_labels_that_become_one() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let label = |group: Option<&str>, name: &str| {
+        OwnerOp::AddLabelToTeam(NewLabel {
+            team: Some("TST".into()),
+            group: group.map(str::to_owned),
+            name: name.into(),
+            color: None,
+        })
+    };
+    let old: i64 = owner(&s, label(None, "Old")).await;
+    let big: i64 = owner(&s, label(Some("Size"), "Big")).await;
+    let small: i64 = owner(&s, label(Some("Size"), "Small")).await;
+    let id = s.issue("One").await;
+    let wear = one_change(
+        What::Issue(id.clone()),
+        Field::Labels,
+        json!(null),
+        json!({ "add": [old, small], "remove": [] }),
+    );
+    let _: Vec<i64> = ask(&s, &s.owner(), wear).await;
+    // The window asks first what it would do, and the answer goes back with the call.
+    let before = WindowOp::BeforeJoin {
+        from: old,
+        into: big,
+    };
+    let seen: Joining = ask(&s, &window, Op::Window(before)).await;
+    let expected = Joining {
+        issues: 1,
+        projects: 0,
+        lose_issues: 1,
+        lose_projects: 0,
+    };
+    assert_eq!(seen, expected);
+    let join = |seen: Option<Joining>| OwnerOp::JoinLabels {
+        from: old,
+        into: big,
+        seen,
+    };
+    // Without it, the answer has the numbers and nothing is joined.
+    let unseen = serde_json::to_value(Op::Owner(join(None))).unwrap();
+    let answer = s.call(&s.owner(), unseen).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(
+        answer.body["detail"]["now"],
+        json!({ "issues": 1, "projects": 0 })
+    );
+    assert_eq!(view(&s, &id).await.labels, ["Old", "Size › Small"]);
+    let events: Vec<i64> = owner(&s, join(Some(seen))).await;
+    assert_eq!(events.len(), 3);
+    assert_eq!(view(&s, &id).await.labels, ["Size › Big"]);
+    let names: String = s.one(
+        "SELECT group_concat(name) FROM (SELECT name FROM labels WHERE trashed_at IS NULL
+         ORDER BY id)",
+    );
+    assert_eq!(names, "Big,Small");
+    // Taking back any of its lines takes back all of it.
+    let undo = OwnerOp::Undo {
+        event: events[1],
+        anyway: None,
+    };
+    let undone: Undone = owner(&s, undo).await;
+    assert_eq!(
+        undone.message,
+        "The label \"Old\" is back. \"Old\" and \"Size › Big\" are two labels again."
+    );
+    assert_eq!(view(&s, &id).await.labels, ["Old", "Size › Small"]);
 }
 
 #[tokio::test]

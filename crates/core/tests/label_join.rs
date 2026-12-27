@@ -1,0 +1,612 @@
+//! Joining two labels: what has which label afterwards, what is refused, and that one undo
+//! gives back exactly what was.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use common::asked::{lines_after, undo, undo_anyway};
+use common::bin::{put_back, trash, trashed};
+use common::edits::{basics, changed, events_after, invalid, kinds, new_project, row, set};
+use common::{newest_event, parts};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, CoreError, Ctx, Edit, Field, Joining, NewLabel, Part, TrashKind, What,
+};
+use serde_json::{Value, json};
+
+fn label_of(b: &Bench, team: Option<&str>, group: Option<&str>, name: &str) -> i64 {
+    let new = NewLabel {
+        team: team.map(str::to_owned),
+        group: group.map(str::to_owned),
+        name: name.into(),
+        color: None,
+    };
+    b.store.add_label_to_team(&owner_ctx(), new).unwrap()
+}
+
+/// A label of the team `TST`, in no group.
+fn label(b: &Bench, name: &str) -> i64 {
+    label_of(b, Some("TST"), None, name)
+}
+
+fn put(b: &Bench, id: &str, labels: &[i64]) {
+    set(
+        b,
+        id,
+        Field::Labels,
+        json!(null),
+        json!({ "add": labels, "remove": [] }),
+    )
+    .unwrap();
+}
+
+/// An issue with these labels.
+fn issue(b: &Bench, title: &str, labels: &[i64]) -> String {
+    let id = b.issue(title);
+    if !labels.is_empty() {
+        put(b, &id, labels);
+    }
+    id
+}
+
+/// The labels that an issue has in the database, whether it shows or not.
+fn worn(b: &Bench, id: &str) -> BTreeSet<i64> {
+    let sql = "SELECT label_id FROM issue_labels JOIN issues ON issues.id = issue_id
+               JOIN teams ON teams.id = team_id WHERE prefix || '-' || number = ?1";
+    numbers(b, sql, id)
+}
+
+fn worn_by_project(b: &Bench, project: i64) -> BTreeSet<i64> {
+    let sql = "SELECT label_id FROM project_labels WHERE project_id = ?1";
+    numbers(b, sql, &project.to_string())
+}
+
+fn numbers(b: &Bench, sql: &str, of: &str) -> BTreeSet<i64> {
+    let read = b.store.read(|c| {
+        let mut statement = c.prepare(sql)?;
+        let all = statement.query_map([of], |r| r.get(0))?;
+        Ok(all.collect::<Result<BTreeSet<i64>, _>>()?)
+    });
+    read.unwrap()
+}
+
+/// How often something has a label. Never more than once.
+fn rows_with(b: &Bench, label: i64) -> i64 {
+    let sql = "SELECT (SELECT count(*) FROM issue_labels WHERE label_id = ?1)
+                   + (SELECT count(*) FROM project_labels WHERE label_id = ?1)";
+    let read = b
+        .store
+        .read(|c| Ok(c.query_row(sql, [label], |r| r.get(0))?));
+    read.unwrap()
+}
+
+fn set_of(labels: &[i64]) -> BTreeSet<i64> {
+    labels.iter().copied().collect()
+}
+
+fn join(b: &Bench, from: i64, into: i64) -> Result<Vec<i64>, CoreError> {
+    b.store.join_labels(&owner_ctx(), from, into, None)
+}
+
+fn names(b: &Bench) -> Vec<String> {
+    let labels = basics(b).labels;
+    labels.into_iter().map(|label| label.name).collect()
+}
+
+/// Six things that have the one label, the other, both or neither, and what each of them has
+/// in the database.
+struct World {
+    b: Bench,
+    old: i64,
+    new: i64,
+    other: i64,
+    /// Issues: only the old one, only the new one, both, neither, and the old one in the trash.
+    ids: [String; 5],
+    project: i64,
+}
+
+impl World {
+    fn new() -> World {
+        let b = Bench::quick();
+        let (old, new, other) = (label(&b, "Old"), label(&b, "New"), label(&b, "Other"));
+        let ids = [
+            issue(&b, "Only the old one", &[old, other]),
+            issue(&b, "Only the new one", &[new]),
+            issue(&b, "Both", &[new, old]),
+            issue(&b, "Neither", &[other]),
+            issue(&b, "In the trash", &[old]),
+        ];
+        trash(&b, TrashKind::Issue, &ids[4]);
+        let project = b
+            .store
+            .add_project(&owner_ctx(), new_project("A project"))
+            .unwrap();
+        let add = json!({ "add": [old], "remove": [] });
+        let labels = common::edits::edit(What::Project(project), Field::Labels, json!(null), add);
+        b.store.edit(&owner_ctx(), &[labels]).unwrap();
+        World {
+            b,
+            old,
+            new,
+            other,
+            ids,
+            project,
+        }
+    }
+
+    /// What everything has, by the database's own rows.
+    fn all(&self) -> Vec<BTreeSet<i64>> {
+        let mut all: Vec<_> = self.ids.iter().map(|id| worn(&self.b, id)).collect();
+        all.push(worn_by_project(&self.b, self.project));
+        all
+    }
+}
+
+#[test]
+fn everything_with_the_one_label_has_the_other_afterwards_once() {
+    let w = World::new();
+    let (b, old, new, other) = (&w.b, w.old, w.new, w.other);
+    let before = b.store.before_join(old, new).unwrap();
+    // Two issues get it, one of them in the trash. The one with both isn't counted.
+    let expected = Joining {
+        issues: 2,
+        projects: 1,
+        lose_issues: 0,
+        lose_projects: 0,
+    };
+    assert_eq!(before, expected);
+    let at = newest_event(b);
+    let events = join(b, old, new).unwrap();
+    assert_eq!(
+        w.all(),
+        [
+            set_of(&[new, other]),
+            set_of(&[new]),
+            set_of(&[new]),
+            set_of(&[other]),
+            set_of(&[new]),
+            set_of(&[new]),
+        ]
+    );
+    // Nothing has the one that went, and nothing has the other one twice.
+    assert_eq!((rows_with(b, old), rows_with(b, new)), (0, 5));
+    assert_eq!(row(b, &w.ids[2]).labels, [new]);
+    // The one in the trash has it when it comes back.
+    put_back(b, TrashKind::Issue, &w.ids[4]);
+    assert_eq!(row(b, &w.ids[4]).labels, [new]);
+    // One step: a line for the two labels, one for each thing that changed, one for the
+    // label that went. Whoever takes back one of them takes back all of them.
+    let made = events_after(b, at);
+    let made = &made[..made.len() - 1];
+    assert_eq!(
+        kinds(made),
+        [
+            "label.join",
+            "issue.label",
+            "issue.label",
+            "issue.label",
+            "project.labels",
+            "label.trash"
+        ]
+    );
+    assert_eq!(
+        events,
+        made.iter().map(|event| event.id).collect::<Vec<_>>()
+    );
+    // The label that went is in the trash, with nothing on it.
+    let binned = trashed(b);
+    let [gone] = &binned[..] else {
+        panic!("{binned:?}")
+    };
+    assert_eq!(
+        (gone.kind, gone.id.clone()),
+        (TrashKind::Label, old.to_string())
+    );
+    assert_eq!(names(b), ["New", "Other"]);
+}
+
+#[test]
+fn the_history_says_which_labels_were_joined_and_on_what() {
+    let w = World::new();
+    let b = &w.b;
+    let at = newest_event(b);
+    join(b, w.old, w.new).unwrap();
+    let lines = lines_after(b, at);
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            let (before, after) = (line.before.as_deref(), line.after.as_deref());
+            (line.what.as_str(), line.issue.as_deref(), before, after)
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("label.join", None, Some("Old"), Some("New")),
+            ("issue.label", Some("TST-1"), Some("Old"), Some("New")),
+            ("issue.label", Some("TST-3"), Some("Old"), None),
+            ("issue.label", Some("TST-5"), Some("Old"), Some("New")),
+            ("project.labels", None, Some("Old"), Some("New")),
+            ("label.trash", None, Some("Old"), None),
+        ]
+    );
+    assert!(lines.iter().all(|line| line.by == "owner" && line.can_undo));
+    let step = lines[0].step;
+    assert!(step.is_some() && lines.iter().all(|line| line.step == step));
+    // Each issue has its own line in its own history.
+    let own = b.store.history(Some("TST-1"), None, 10).unwrap();
+    assert_eq!(own[0].what, "issue.label");
+}
+
+#[test]
+fn the_name_of_the_label_that_went_is_found_no_more() {
+    let w = World::new();
+    let (b, old) = (&w.b, w.old);
+    join(b, old, w.new).unwrap();
+    assert!(!names(b).contains(&"Old".to_owned()));
+    for id in &w.ids[..4] {
+        let view = b.store.view_issue(id).unwrap();
+        assert!(!view.labels.contains(&"Old".to_owned()), "{id}");
+        assert!(!row(b, id).labels.contains(&old), "{id}");
+    }
+    // By its number it is in the trash, and nobody can put it on anything from there.
+    let by_number = set(
+        b,
+        &w.ids[3],
+        Field::Labels,
+        json!(null),
+        json!({ "add": [old] }),
+    );
+    assert_eq!(
+        invalid(by_number),
+        "The label \"Old\" is in the trash. Put it back first."
+    );
+    // Whoever writes that name gets a new label, not the one that went.
+    let by_name = json!({ "add": ["Old"], "remove": [] });
+    set(b, &w.ids[3], Field::Labels, json!(null), by_name).unwrap();
+    let again = basics(b).labels;
+    let again = again.iter().find(|label| label.name == "Old").unwrap();
+    assert!(again.id > w.other && again.id != old);
+    assert_eq!(rows_with(b, old), 0);
+}
+
+#[test]
+fn one_undo_gives_back_exactly_what_was_and_one_more_joins_them_again() {
+    let w = World::new();
+    let (b, old, new) = (&w.b, w.old, w.new);
+    let before = w.all();
+    let events = join(b, old, new).unwrap();
+    let joined = w.all();
+    // By any of its lines.
+    let undone = undo(b, events[1]).unwrap();
+    assert_eq!(w.all(), before);
+    assert_eq!(trashed(b).len(), 1, "only the issue that was there before");
+    assert_eq!(names(b), ["New", "Old", "Other"]);
+    assert_eq!(
+        undone.message,
+        "The label \"Old\" is back. \"Old\" and \"New\" are two labels again."
+    );
+    // The issue with both has both again, and the one in the trash only the old one.
+    assert_eq!(row(b, &w.ids[2]).labels, [old.min(new), old.max(new)]);
+    assert_eq!(worn(b, &w.ids[4]), set_of(&[old]));
+    // Taking that back joins them again.
+    let again = undo(b, undone.events[0]).unwrap();
+    assert_eq!(w.all(), joined);
+    assert_eq!(names(b), ["New", "Other"]);
+    assert_eq!(
+        again.message,
+        "\"Old\" is joined into \"New\" again. The label \"Old\" is in the trash again."
+    );
+    // And so on.
+    undo(b, again.events[0]).unwrap();
+    assert_eq!(w.all(), before);
+}
+
+/// Whoever changed labels since isn't written over without a word, and what they did to
+/// other labels stays.
+#[test]
+fn what_somebody_changed_since_stays_or_is_asked_about() {
+    let w = World::new();
+    let (b, old, new, other) = (&w.b, w.old, w.new, w.other);
+    let events = join(b, old, new).unwrap();
+    // Somebody takes the new label off the issue that got it, and puts it on another one.
+    let off = json!({ "add": [], "remove": [new] });
+    set(b, &w.ids[0], Field::Labels, json!({ "add": [new] }), off).unwrap();
+    put(b, &w.ids[3], &[new]);
+    // And one more label comes onto the issue that had both.
+    put(b, &w.ids[2], &[other]);
+    undo(b, events[0]).unwrap();
+    assert_eq!(
+        w.all(),
+        [
+            // It had the old one and has it again. Nobody put the new one back on it.
+            set_of(&[old, other]),
+            set_of(&[new]),
+            // Both again, and what came since.
+            set_of(&[old, new, other]),
+            // It never had the old one, so the join did nothing to it, and neither does this.
+            set_of(&[other, new]),
+            set_of(&[old]),
+            set_of(&[old]),
+        ]
+    );
+}
+
+/// A group that allows one label at most still does.
+#[test]
+fn where_the_other_label_allows_no_second_one_of_its_group_the_owner_is_asked_first() {
+    let b = Bench::quick();
+    let old = label(&b, "Old");
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let ids = [
+        issue(&b, "Old and small", &[old, small]),
+        issue(&b, "Only old", &[old]),
+        issue(&b, "Old and small, in the trash", &[small, old]),
+    ];
+    trash(&b, TrashKind::Issue, &ids[2]);
+    let all = || ids.clone().map(|id| worn(&b, &id));
+    let before = all();
+    let seen = b.store.before_join(old, big).unwrap();
+    assert_eq!((seen.issues, seen.lose_issues), (3, 2));
+    // Without having seen that, nothing happens, and the refusal gives the numbers.
+    let at = newest_event(&b);
+    let refused = join(&b, old, big);
+    assert_eq!(
+        refused.as_ref().unwrap_err().to_string(),
+        "2 issues have several labels of that group, and would keep only the one that was put \
+         on last. So nothing was saved yet. Say that you know it, then try again."
+    );
+    let (what, field, now) = changed(refused);
+    assert_eq!(
+        (what.as_str(), field),
+        ("the label \"Size › Big\"", Field::Labels)
+    );
+    assert_eq!(now, json!({ "issues": 2, "projects": 0 }));
+    assert_eq!((all(), newest_event(&b)), (before.clone(), at));
+    // Nor with a number that is too small.
+    let fewer = Joining {
+        lose_issues: 1,
+        ..seen
+    };
+    assert!(
+        b.store
+            .join_labels(&owner_ctx(), old, big, Some(&fewer))
+            .is_err()
+    );
+    let events = b
+        .store
+        .join_labels(&owner_ctx(), old, big, Some(&seen))
+        .unwrap();
+    assert_eq!(all(), [set_of(&[big]), set_of(&[big]), set_of(&[big])]);
+    // The one in the trash comes out with one label of the group, as the group allows.
+    put_back(&b, TrashKind::Issue, &ids[2]);
+    assert_eq!(row(&b, &ids[2]).labels, [big]);
+    trash(&b, TrashKind::Issue, &ids[2]);
+    // And the way back gives each of them the label that it lost.
+    undo(&b, events[0]).unwrap();
+    assert_eq!(all(), before);
+}
+
+/// Two labels of one group that allows one: nothing can have both, so one takes the place
+/// of the other and nothing is lost.
+#[test]
+fn two_labels_of_one_group_change_places() {
+    let b = Bench::quick();
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let huge = label_of(&b, Some("TST"), Some("Size"), "Huge");
+    let id = issue(&b, "Huge", &[huge]);
+    assert_eq!(b.store.before_join(huge, big).unwrap().lose_issues, 0);
+    let events = join(&b, huge, big).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[big]));
+    undo(&b, events[0]).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[huge]));
+}
+
+/// Where the group allows several, nothing loses anything and nobody is asked.
+#[test]
+fn a_group_that_allows_several_keeps_them_all() {
+    let b = Bench::quick();
+    let old = label(&b, "Old");
+    let red = label_of(&b, Some("TST"), Some("Color"), "Red");
+    let blue = label_of(&b, Some("TST"), Some("Color"), "Blue");
+    let group = common::edits::edit(What::Label(red), Field::PickOne, json!(true), json!(false));
+    b.store.edit(&owner_ctx(), &[group]).unwrap();
+    let id = issue(&b, "Old and blue", &[old, blue]);
+    join(&b, old, red).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[red, blue]));
+}
+
+#[test]
+fn what_cant_be_joined_is_refused_and_says_why() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let theirs = label_of(&b, Some("OTH"), None, "Theirs");
+    let everywhere = label_of(&b, None, None, "Everywhere");
+    let gone = label(&b, "Gone");
+    trash(&b, TrashKind::Label, gone);
+    // The label that says that the owner checks the work in person.
+    let id = issue(&b, "To look at", &[old]);
+    let look = json!({ "add": ["I want to see it"], "remove": [] });
+    set(&b, &id, Field::Labels, json!(null), look).unwrap();
+    let own_look = *row(&b, &id).labels.iter().max().unwrap();
+    let at = newest_event(&b);
+    let own = "The label \"I want to see it\" means that you check the work in person, so it \
+               can't be joined with another one.";
+    for (from, into, why) in [
+        (
+            old,
+            old,
+            "A label can't be joined with itself. Name two labels.",
+        ),
+        (old, 999, "There is no label number 999."),
+        (999, new, "There is no label number 999."),
+        (gone, new, "The label \"Gone\" is in the trash."),
+        (old, gone, "The label \"Gone\" is in the trash."),
+        (own_look, new, own),
+        (old, own_look, own),
+        (
+            old,
+            theirs,
+            "\"Old\" and \"Theirs\" are labels of two teams, so no issue can have both. Nothing \
+             was joined.",
+        ),
+        (
+            everywhere,
+            new,
+            "\"Everywhere\" is a label for every team, and \"New\" is one team's own, so not \
+             every issue with the first can have the second. Join \"New\" into \"Everywhere\" \
+             instead.",
+        ),
+    ] {
+        let refused = join(&b, from, into).unwrap_err();
+        assert!(
+            matches!(refused, CoreError::Invalid(_) | CoreError::NotFound(_)),
+            "{refused:?}"
+        );
+        assert_eq!(refused.to_string(), why);
+        assert!(b.store.before_join(from, into).is_err());
+    }
+    assert_eq!(newest_event(&b), at);
+    // One team's own goes into one for every team.
+    join(&b, old, everywhere).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[own_look, everywhere]));
+}
+
+#[test]
+fn only_the_owner_joins_labels() {
+    let w = World::new();
+    let b = &w.b;
+    let a = b.agent("agent-a", "one");
+    let (before, at) = (w.all(), newest_event(b));
+    let others = [Actor::ReadOnly, Actor::System].map(|actor| Ctx {
+        actor,
+        session: None,
+        request_id: None,
+    });
+    for ctx in [a.ctx()].iter().chain(&others) {
+        let refused = b.store.join_labels(ctx, w.old, w.new, None);
+        let Err(CoreError::Forbidden(why)) = refused else {
+            panic!("{refused:?}")
+        };
+        assert_eq!(
+            why,
+            "Only the owner joins labels. Leave a comment on an issue if two of them mean the \
+             same."
+        );
+    }
+    assert_eq!((w.all(), newest_event(b)), (before, at));
+}
+
+#[test]
+fn everything_that_looks_different_is_told() {
+    let w = World::new();
+    let b = &w.b;
+    let (at, before) = (newest_event(b), parts(b));
+    let events = join(b, w.old, w.new).unwrap();
+    for (at, before) in [(at, before), (newest_event(b), parts(b))] {
+        if at == newest_event(b) {
+            undo(b, events[0]).unwrap();
+        }
+        let changes = b.store.changes_since(at).unwrap();
+        // Each issue whose labels changed, the one in the trash too.
+        assert_eq!(changes.issues, ["TST-1", "TST-3", "TST-5"]);
+        let now = parts(b);
+        let differ = Part::ALL
+            .into_iter()
+            .filter(|part| before[part] != now[part]);
+        let differ: Vec<Part> = differ.collect();
+        assert_eq!(differ, [Part::Projects, Part::Labels, Part::Trash]);
+        for part in differ {
+            assert!(
+                changes.parts.contains(&part),
+                "{part:?}: {:?}",
+                changes.parts
+            );
+        }
+    }
+}
+
+#[test]
+fn the_same_request_once_more_joins_nothing_again() {
+    let w = World::new();
+    let b = &w.b;
+    let ctx = owner_ctx();
+    let first = b.store.join_labels(&ctx, w.old, w.new, None).unwrap();
+    let at = newest_event(b);
+    assert_eq!(
+        b.store.join_labels(&ctx, w.old, w.new, None).unwrap(),
+        first
+    );
+    assert_eq!(newest_event(b), at);
+    // Another request finds the label in the trash.
+    assert_eq!(
+        join(b, w.old, w.new).unwrap_err().to_string(),
+        "The label \"Old\" is in the trash."
+    );
+}
+
+/// What the way back can't do without losing something, it asks about.
+#[test]
+fn a_way_back_that_would_take_another_label_off_asks_first() {
+    let b = Bench::quick();
+    let old = label_of(&b, Some("TST"), Some("Size"), "Old");
+    let new = label(&b, "New");
+    let id = issue(&b, "Old", &[old]);
+    let events = join(&b, old, new).unwrap();
+    // Since then the issue got another label of the group that the old one is in.
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    put(&b, &id, &[small]);
+    let refused = undo(&b, events[0]).unwrap_err();
+    assert!(
+        matches!(refused, CoreError::ChangedSince { .. }),
+        "{refused:?}"
+    );
+    assert_eq!(worn(&b, &id), set_of(&[new, small]));
+    assert_eq!(names(&b), ["New", "Small"]);
+    undo_anyway(&b, events[0]).unwrap();
+    assert_eq!(worn(&b, &id), set_of(&[old]));
+}
+
+/// A label on a thousand issues is joined in one step, and that step is short.
+#[test]
+fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
+    let b = Bench::quick();
+    let agents = b.fill(1000);
+    drop(agents);
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let sql = format!(
+        "INSERT INTO issue_labels(issue_id, label_id) SELECT id, {old} FROM issues;
+         INSERT INTO issue_labels(issue_id, label_id) SELECT id, {new} FROM issues WHERE id % 3 = 0"
+    );
+    common::seed(&b, "seed", &sql);
+    let wearers = rows_with(&b, old);
+    assert!(wearers >= 1000, "{wearers}");
+    let seen = b.store.before_join(old, new).unwrap();
+    assert_eq!(seen.issues, (wearers - rows_with(&b, new)) as u64);
+    let events = b
+        .store
+        .join_labels(&owner_ctx(), old, new, Some(&seen))
+        .unwrap();
+    assert_eq!(events.len() as i64, wearers + 2);
+    assert_eq!((rows_with(&b, old), rows_with(&b, new)), (0, wearers));
+    undo(&b, events[0]).unwrap();
+    assert_eq!(rows_with(&b, old), wearers);
+}
+
+#[test]
+fn an_edit_cant_ask_for_a_join() {
+    // It is a call of its own: no field of a label says which other one it becomes.
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let rename: Edit =
+        common::edits::edit(What::Label(old), Field::Name, json!("Old"), json!("New"));
+    let refused = b.store.edit(&owner_ctx(), &[rename]);
+    assert_eq!(invalid(refused), "The label \"New\" is there already.");
+    assert_eq!(names(&b), ["New", "Old"]);
+    let _ = new;
+    let _: Value = json!(null);
+}

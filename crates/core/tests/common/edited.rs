@@ -391,6 +391,40 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         "Aha.",
     );
     change_each(b, &What::Comment(comment), vec![body], says);
+
+    // What the agents call the owner.
+    let call = || drop(b.store.call_owner(&owner(), Some("Skipper")).unwrap());
+    says(&call, &[("owner", "owner.name", "", "Skipper")]);
+    // Two labels become one, and are two again.
+    let label = |name: &str| {
+        let new = NewLabel {
+            team: Some("TST".into()),
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner(), new).unwrap()
+    };
+    let (red, rose) = (label("Red"), label("Rose"));
+    b.store.add_label(&owner(), &waits, "Red").unwrap();
+    let joined = Cell::new(0);
+    let join = || joined.set(b.store.join_labels(&owner(), red, rose, None).unwrap()[0]);
+    says(
+        &join,
+        &[
+            ("owner", "label.join", "Red", "Rose"),
+            ("owner", "issue.label", "Red", "Rose"),
+            ("owner", "label.trash", "Red", ""),
+        ],
+    );
+    says(
+        &|| drop(b.store.undo(&owner(), joined.get(), None).unwrap()),
+        &[
+            ("owner", "label.put_back", "", "Red"),
+            ("owner", "issue.label", "Rose", "Red"),
+            ("owner", "label.unjoin", "Red", "Rose"),
+        ],
+    );
 }
 
 /// One that others name in every way: as their parent, as what they wait for, in a

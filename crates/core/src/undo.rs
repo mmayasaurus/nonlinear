@@ -22,6 +22,7 @@ use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
+use crate::label_join::{lies_in_the_trash, turned_around, worn_again};
 use crate::moved_issues::{Moving, move_back};
 use crate::owner_name::called_again;
 use crate::relations::tie_again;
@@ -121,6 +122,16 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.edited(&back, &event);
                 edit_in(tx, &[back], purpose)?;
             }
+            Way::Worn(kind) => {
+                if lies_in_the_trash(tx.conn, &event)? {
+                    worn_again(tx, &event)?;
+                } else {
+                    // The line about the two labels says what this is a part of.
+                    let back = way_back(tx.conn, *kind, &event)?;
+                    edit_in(tx, &[back], purpose)?;
+                }
+            }
+            Way::Joined => said.also.push((None, turned_around(tx, &event)?)),
             Way::Called => {
                 let (so, more) = called_again(tx, &event, at)?;
                 said.also.push((None, so));
