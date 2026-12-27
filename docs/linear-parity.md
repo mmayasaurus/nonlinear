@@ -97,7 +97,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Rich text editor with Markdown, tables, code, diagrams, embeds, emoji, mentions | Basic 1b, full 7 |
 | Documents, nested pages, private drafts, callouts | 7 |
 | Editing with an agent, with each author shown and versions kept | 7 |
-| Several people in the same document or issue text at the same time, with their cursors (in Linear since 2023-12-06) | 9f |
+| Several people in the same document or issue text at the same time, with their cursors (in Linear since 2023-12-06) | 9g |
 | Sharing a document with someone outside | 9d, as a page behind a link. With somebody who has a Nonlinear, too: as a locked file 9e, live 9f |
 | Document automations | 9b |
 | Bringing documents over from Notion, Confluence and Google Docs | Not planned yet. An export from Notion is named for later in 7 |
