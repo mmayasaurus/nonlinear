@@ -1,0 +1,38 @@
+@layer screens {
+  .team-name {
+    max-width: 150px;
+    overflow: hidden;
+    font-family: var(--font-head);
+    font-size: 17px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+  }
+  .team-caret {
+    display: flex;
+    transform: rotate(90deg);
+  }
+
+  .team-prefix {
+    flex: none;
+    min-width: 42px;
+    padding: 2px 5px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--well);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .team-waits {
+    color: var(--ask);
+    font-weight: 600;
+
+    /* On the ground of a chosen line, or of the one that the keys are at, blue is too faint. */
+    [data-selected] &,
+    [data-focused] & {
+      color: var(--ink);
+    }
+  }
+}

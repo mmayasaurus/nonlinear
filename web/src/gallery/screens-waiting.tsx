@@ -8,11 +8,15 @@ import { Inbox } from '../screens/inbox/inbox.tsx'
 import type { InboxLine } from '../screens/inbox/lines.ts'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
+import { ProjectNew } from '../screens/project/new.tsx'
+import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { TeamSwitch } from '../screens/team/switch.tsx'
 import { Waiting } from '../screens/waiting/waiting.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { CrewView } from '../wire/CrewView.ts'
+import type { LabelView } from '../wire/LabelView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { ProjectView } from '../wire/ProjectView.ts'
@@ -346,6 +350,77 @@ function BrainNow() {
   )
 }
 
+// ---------- Teams and projects ----------
+
+const labels: LabelView[] = [
+  { id: 1, team: 'TST', group: 'Area', pick_one: true, name: 'Screens', color: 'check' },
+  { id: 2, team: 'TST', group: 'Area', pick_one: true, name: 'Database', color: 'rev' },
+  { id: 3, team: null, group: null, pick_one: false, name: 'Old idea', color: 'mut' },
+]
+const looks: ProjectView = {
+  ...project(3, 'Look and feel', 'check'), goal: 'It is pleasant to look at all day, in light and in dark.', priority: 3, labels: [1],
+  lead: 'agent-e', orchestrator: 'agent-e', starts_on: '2026-12-01',
+}
+
+function SettingsNow() {
+  const [one, setOne] = useState(looks)
+  const { takes, ...made } = useMadeUp()
+  return (
+    <ProjectSettings
+      {...made}
+      project={one}
+      crew={crew.map((somebody) => ({ ...somebody, id: somebody.id + 1 }))}
+      labels={labels}
+      onChange={async (changes) => {
+        await takes()
+        setOne((before) => ({ ...before, ...Object.fromEntries(changes.map(({ field, to }) => [field, to])) }))
+        toast({ text: changes.map(({ field, to }) => `${field}: ${JSON.stringify(to)}`).join(', ') })
+      }}
+      onTrash={soon('the question before the trash')}
+    />
+  )
+}
+
+function NewNow() {
+  const [isOpen, setOpen] = useState(true)
+  const { takes, ...made } = useMadeUp()
+  return (
+    <div className="one-screen-alone">
+      <Button onPress={() => { setOpen(true) }}>Make a project</Button>
+      <ProjectNew
+        {...made}
+        team="TST"
+        crew={crew}
+        isOpen={isOpen}
+        onClose={() => { setOpen(false) }}
+        onMake={async (made) => {
+          await takes()
+          toast({ text: `Made: ${JSON.stringify([made.name, made.goal, made.color, made.lead])}` })
+        }}
+      />
+    </div>
+  )
+}
+
+const threeTeams: TeamView[] = [...teams, { ...teams[0], id: 2, prefix: 'WEB', name: 'Website' }, { ...teams[0], id: 3, prefix: 'REC', name: 'Recipe book' }] as TeamView[]
+function SwitchNow() {
+  const [team, setTeam] = useState('TST')
+  const counts: Record<string, { open: number; waiting: number }> = { TST: { open: 17, waiting: 4 }, WEB: { open: 9, waiting: 1 } }
+  return (
+    <TeamSwitch
+      teams={threeTeams}
+      value={team}
+      onChange={setTeam}
+      counts={(prefix) => counts[prefix] ?? { open: 23, waiting: 0 }}
+      settingsHref="#team"
+      onAdd={soon('Add a team')}
+      off={off}
+    />
+  )
+}
+
+/** What stands where the sidebar is. */
+const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const screens: Record<string, () => ReactNode> = {
   WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
   WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
@@ -356,6 +431,9 @@ const screens: Record<string, () => ReactNode> = {
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MyIssues {...mine} crew={crew} projects={projects} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} off={off} />,
   BrainPage: () => <BrainNow />,
+  TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
+  ProjectNew: () => <NewNow />,
+  ProjectSettings: () => <SettingsNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. */
@@ -369,6 +447,7 @@ export function OneScreen({ name }: { name: string }) {
     <LinksProvider openLink={say} issue={() => undefined}>
       <div className="one-screen">
         <nav aria-label="Where the sidebar is">
+          {beside[name]?.()}
           <TextLink href="/gallery.html">Back to the gallery</TextLink>
         </nav>
         <main tabIndex={-1}>{screens[name]?.()}</main>

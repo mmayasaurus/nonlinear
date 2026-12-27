@@ -12,29 +12,38 @@ const still: OnItsWay = { isSending: false }
 
 /** Sends something, and remembers for each thing on the screen whether it is on its way or why
     it didn't get there. `then` comes only after the server has taken it. So what somebody has
-    written is put away there, and never before. */
+    written is put away there, and never before.
+
+    What is on its way isn't sent twice. With `again` it is: for a setting, where the last choice
+    counts. */
 export function useSending() {
   const [all, setAll] = useState<Readonly<Record<string, OnItsWay>>>({})
-  const under = useRef(new Set<string>())
+  /** The number of the last one for each key that is on its way. */
+  const under = useRef(new Map<string, number>())
+  const last = useRef(0)
   const set = (key: string, now: OnItsWay) => {
     setAll((before) => ({ ...before, [key]: now }))
   }
-  const send = (key: string, what: () => Promise<void>, then?: () => void) => {
-    if (under.current.has(key)) return
-    under.current.add(key)
+  const send = (key: string, what: () => Promise<void>, then?: () => void, again = false) => {
+    if (under.current.has(key) && !again) return
+    const number = ++last.current
+    under.current.set(key, number)
     set(key, { isSending: true })
+    const end = (now: OnItsWay) => {
+      if (under.current.get(key) !== number) return
+      under.current.delete(key)
+      set(key, now)
+    }
     // In a `then`, so that whatever goes wrong at once is said as well.
     Promise.resolve()
       .then(what)
       .then(
         () => {
-          under.current.delete(key)
-          set(key, still)
+          end(still)
           then?.()
         },
         (wrong: unknown) => {
-          under.current.delete(key)
-          set(key, { isSending: false, problem: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
+          end({ isSending: false, problem: wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.' })
         },
       )
   }

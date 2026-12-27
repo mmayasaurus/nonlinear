@@ -6,8 +6,12 @@
 
     > nav {
       flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
       width: 236px;
-      padding: 18px;
+      padding: 13px 18px;
 
       @media (max-width: 1000px) {
         width: 224px;
@@ -22,5 +26,10 @@
       background: var(--panel);
       overflow: hidden;
     }
+  }
+
+  .one-screen-alone {
+    padding: 18px;
+    font-size: 17px;
   }
 }

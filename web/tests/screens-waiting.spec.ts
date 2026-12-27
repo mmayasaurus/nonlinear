@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers, palettes } from './gallery.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 
 /** Opens one of the screens alone, and gives back everything that the page complains about. */
 async function open(page: Page, only: string, look: Record<string, string> = {}): Promise<string[]> {
@@ -10,7 +10,7 @@ async function open(page: Page, only: string, look: Record<string, string> = {})
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   const query = new URLSearchParams({ only, ...look })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await expect(page.locator('.one-screen')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   return said
 }
@@ -285,6 +285,87 @@ test('what is due for a new check says so, and a line nobody used does too', asy
   await open(page, 'BrainPage')
   await expect(page.getByText('Due for a new check since yesterday')).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: 'Undo covers' })).toContainText('Not used yet')
+})
+
+test('the menu at the team leads to another one, and says what waits there', async ({ page }) => {
+  await open(page, 'TeamSwitch')
+  await button(page, 'Test, go to another team').click()
+  const website = page.getByRole('menuitemradio', { name: /Website/ })
+  await expect(website).toContainText('9 open, 1 waits for you')
+  await expect(page.getByRole('menuitemradio', { name: /Recipe book/ })).not.toContainText('wait')
+  await expect(page.getByRole('menuitemradio', { name: /^TST/ })).toHaveAttribute('aria-checked', 'true')
+  await expectNoBarriers(page, '.pop')
+  await website.click()
+  await expect(button(page, 'Website, go to another team')).toBeVisible()
+})
+
+test('a project is made, and what is written stays unless somebody cancels', async ({ page }) => {
+  await open(page, 'ProjectNew')
+  await expect(field(page, 'Name')).toBeFocused()
+  await expect(button(page, 'Make it')).toBeDisabled()
+  await page.keyboard.type('Night shift')
+  await page.keyboard.press('Escape')
+  await button(page, 'Make a project').click()
+  await expect(field(page, 'Name')).toHaveValue('Night shift')
+  await field(page, 'What it is for').fill('In the morning I see what they did.')
+  await page.getByRole('radio', { name: 'Moss' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Who leads it/ }).click()
+  await page.getByRole('option', { name: 'agent-b' }).click()
+  await button(page, 'Make it').click()
+  await toast(page, 'Made: ["Night shift","In the morning I see what they did.","done","agent-b"]')
+  await button(page, 'Make a project').click()
+  await expect(field(page, 'Name')).toHaveValue('')
+  await field(page, 'Name').fill('Something')
+  await button(page, 'Cancel').click()
+  await button(page, 'Make a project').click()
+  await expect(field(page, 'Name')).toHaveValue('')
+})
+
+test('each setting of a project is saved at once, and a text when its field is left', async ({ page }) => {
+  await open(page, 'ProjectSettings')
+  const status = page.locator('.settings-saved')
+  await expect(status).toHaveText('Everything is saved')
+  const name = field(page, 'Name')
+  await name.fill('Look')
+  await expect(status).toHaveText('Not everything is saved')
+  await page.keyboard.press('Tab')
+  await toast(page, 'name: "Look"')
+  await expect(status).toHaveText('Everything is saved')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Look')
+  // Without a name it isn't saved.
+  await name.fill('')
+  await page.keyboard.press('Tab')
+  await expect(page.getByText('A project needs a name. Until it has one, the old one stays.')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings of Look')
+  await name.fill('Look')
+  await page.keyboard.press('Enter')
+  await expect(status).toHaveText('Everything is saved')
+
+  await page.getByRole('radio', { name: 'Paused' }).click()
+  await toast(page, 'state: "paused"')
+  // The last of two counts, also while the first one is on its way.
+  await page.getByRole('radio', { name: 'Moss' }).click()
+  await page.getByRole('radio', { name: 'Rust' }).click()
+  await toast(page, 'color: "stuck"')
+  await expect(page.locator('.settings-word').first()).toHaveText('Rust')
+
+  // The end comes before the server has the beginning.
+  await button(page, /From, to/).click()
+  await page.getByRole('textbox', { name: 'From', exact: true }).fill('2026-12-03')
+  await page.keyboard.press('Enter')
+  await page.getByRole('textbox', { name: 'To', exact: true }).fill('2026-12-30')
+  await page.keyboard.press('Enter')
+  await toast(page, 'due_on: "2026-12-30"')
+  await expect(button(page, /From, to/)).toContainText('December 3 to December 30')
+})
+
+test('a setting that can’t be saved says why, and the text stays', async ({ page }) => {
+  await open(page, 'ProjectSettings', { fails: '' })
+  await field(page, 'Name').fill('Look')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('alert')).toHaveText(/^Nonlinear isn’t running/)
+  await expect(field(page, 'Name')).toHaveValue('Look')
+  await expect(page.locator('.settings-saved')).toHaveText('Not everything is saved')
 })
 
 test('in the smallest window nothing is cut off, and all can be pressed', async ({ page }) => {

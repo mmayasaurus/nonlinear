@@ -62,4 +62,118 @@
       display: none;
     }
   }
+
+  .mark-pick {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: -6px;
+  }
+  .mark-pick-one {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 2px solid transparent;
+    border-radius: 9px;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+    }
+    &[data-selected] {
+      border-color: var(--acc);
+    }
+  }
+
+  .project-new {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .project-new-two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+    .opened-note {
+      margin-top: 6px;
+    }
+  }
+  .project-label {
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+
+  .settings {
+    flex: 1;
+    min-height: 0;
+    padding: 26px 40px;
+    overflow: auto;
+    outline-offset: -2px;
+
+    @container screen (max-width: 860px) {
+      padding: 8px 24px;
+    }
+  }
+  .settings-lines {
+    max-width: 780px;
+    margin: 0 auto;
+  }
+  .settings-saved {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .settings-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    padding: 13px 0;
+
+    @container screen (max-width: 860px) {
+      padding: 9px 0;
+    }
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+    h2 {
+      flex: none;
+      width: 150px;
+      padding-top: 7px;
+      font-family: var(--font-app);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    .problem,
+    .opened-note {
+      margin-top: 6px;
+    }
+  }
+  .settings-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .settings-word {
+    color: var(--mut);
+  }
+  .settings-days {
+    width: 200px;
+    text-align: left;
+  }
 }
