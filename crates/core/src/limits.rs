@@ -1,8 +1,10 @@
 //! How full the AI plans are, as their programs said it, and when one is used up if it goes
 //! on like this.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use jiff::tz::TimeZone;
+use rusqlite::{Connection, params};
 
+use crate::days::day_of;
 use crate::sizes::NAME;
 use crate::{AiProgram, CoreError, KnownLimits, Limit, LimitView, Ms, Store};
 
@@ -84,6 +86,17 @@ impl Store {
         account: Option<i64>,
         limits: &[Limit],
     ) -> Result<(), CoreError> {
+        self.save_limits_in(&TimeZone::system(), program, account, limits)
+    }
+
+    /// The same by the days of another time zone: of old readings one of each day stays.
+    pub fn save_limits_in(
+        &self,
+        zone: &TimeZone,
+        program: AiProgram,
+        account: Option<i64>,
+        limits: &[Limit],
+    ) -> Result<(), CoreError> {
         for limit in limits {
             fits(limit)?;
         }
@@ -108,7 +121,7 @@ impl Store {
                 } = limit;
                 save.execute(params![account, name, used, window, full_again, tx.now])?;
             }
-            thin_out(tx.conn, &account, tx.now - ALL_KEPT)
+            thin_out(tx.conn, &account, tx.now - ALL_KEPT, zone)
         })
     }
 
@@ -194,22 +207,29 @@ fn readings(
 }
 
 /// Of each limit only the last reading of a day stays, of those from before then.
-fn thin_out(conn: &Connection, account: &str, before: Ms) -> Result<(), CoreError> {
-    let oldest = "SELECT min(at) FROM limit_readings WHERE account = ?1";
-    let oldest: Option<Ms> = conn
-        .query_row(oldest, [account], |r| r.get(0))
-        .optional()?
-        .flatten();
-    if oldest.is_none_or(|oldest| oldest >= before) {
-        return Ok(());
-    }
-    conn.execute(
-        "DELETE FROM limit_readings WHERE account = ?1 AND at < ?2 AND EXISTS(
-             SELECT 1 FROM limit_readings later
-             WHERE later.account = ?1 AND later.name = limit_readings.name
-               AND later.at > limit_readings.at
-               AND later.at / ?3 = limit_readings.at / ?3)",
-        params![account, before, DAY],
+fn thin_out(
+    conn: &Connection,
+    account: &str,
+    before: Ms,
+    zone: &TimeZone,
+) -> Result<(), CoreError> {
+    // With whatever can be on the same day as one of those.
+    let mut readings = conn.prepare(
+        "SELECT name, at, lead(at) OVER (PARTITION BY name ORDER BY at) FROM limit_readings
+         WHERE account = ?1 AND at < ?2",
     )?;
+    let readings: Vec<(String, Ms, Option<Ms>)> = readings
+        .query_map(params![account, before + 2 * DAY], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut forget =
+        conn.prepare("DELETE FROM limit_readings WHERE account = ?1 AND name = ?2 AND at = ?3")?;
+    for (name, at, next) in readings {
+        let has_a_later_one = next.is_some_and(|next| day_of(next, zone) == day_of(at, zone));
+        if at < before && has_a_later_one {
+            forget.execute(params![account, name, at])?;
+        }
+    }
     Ok(())
 }

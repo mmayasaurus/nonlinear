@@ -4,6 +4,8 @@
 mod common;
 
 use common::{DAY, MINUTE, newest_event};
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use nonlinear_core::testing::Bench;
 use nonlinear_core::{AiProgram, Clock, CoreError, Limit, Reading, runs_out};
 
@@ -245,11 +247,16 @@ fn what_is_no_limit_is_refused_and_not_repeated() {
 #[test]
 fn after_eight_days_the_last_reading_of_each_day_stays() {
     let b = Bench::quick();
-    let start = b.clock.now();
+    let zone = TimeZone::get("America/New_York").unwrap();
+    // Ten in the evening there, which is already the next day by UTC.
+    let start: DateTime = "2024-01-10T22:00".parse().unwrap();
+    let start = start.to_zoned_datetime(zone.clone()).unwrap();
+    let start = start.timestamp().as_millisecond();
+    b.clock.advance(start - b.clock.now());
     for _ in 0..40 {
         let limits = [limit("This week", 5.0), limit("5 hours", 4.0)];
-        b.store
-            .save_limits(AiProgram::Claude, None, &limits)
+        (b.store)
+            .save_limits_in(&zone, AiProgram::Claude, None, &limits)
             .unwrap();
         b.clock.advance(6 * HOUR);
     }
@@ -266,8 +273,9 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let kept = of("This week");
     let new = kept.iter().filter(|at| **at >= last - 8 * DAY);
     assert_eq!(new.count(), 33);
+    // They were made at 4, 10, 16 and 22 o'clock. The first day has only its last one.
     let old = kept.iter().filter(|at| **at < last - 8 * DAY);
-    let days: Vec<i64> = old.map(|at| at / DAY).collect();
-    assert_eq!(days, [start / DAY, start / DAY + 1], "one of each day");
+    let old: Vec<i64> = old.map(|at| (at - start) / HOUR).collect();
+    assert_eq!(old, [0, 24], "the last one of each day");
     assert_eq!(of("5 hours"), kept);
 }
