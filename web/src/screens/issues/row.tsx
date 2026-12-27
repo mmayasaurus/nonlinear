@@ -89,9 +89,15 @@ export function RowInside({ row, isChosen }: InsideProps) {
 
 /** What a card shows that can make it higher or lower, for `useLines`: a key leads to the card
     at the same height in the column beside it. Everything that `CardInside` draws in a line
-    of its own or in a line that can break. No times and no signs of life. */
-export function cardLook({ title, project, claim, labels, due_on, done_means, files, comments, outside, flags }: IssueRow): string {
-  return JSON.stringify([title, project, claim?.crew, claim?.kind, labels, due_on, done_means, files, comments, outside, flags])
+    of its own or in a line that can break, and only what the view shows. No times and no
+    signs of life. */
+export function cardLook(row: IssueRow, show: readonly Show[], showsProject = false): string {
+  const shown = (what: Show, its: unknown) => (show.includes(what) ? its : null)
+  const { title, project, claim, labels, due_on, done_means, files, comments, outside, flags } = row
+  return JSON.stringify([
+    title, showsProject && project, shown('who', [claim?.crew, claim?.kind]), shown('labels', labels), shown('due', due_on),
+    shown('done_means', done_means), shown('files', files), shown('comments', comments), outside, flags,
+  ])
 }
 
 /** One issue on a board. */

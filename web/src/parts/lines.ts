@@ -229,6 +229,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // is for the whole window, and nothing rests.
     const onKey = (event: KeyboardEvent) => {
       const { key, metaKey, ctrlKey, altKey } = event
+      // A press can end without telling, as with a menu of the system. A key ends it for sure.
+      isPressing.current = false
       const isBack = came.current !== null && !came.current.isConnected && came.current.closest(HANGS) !== null
       if ((wanted.current || isBack) && isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
       // The one place where a key on a line is held back because nobody can have seen that

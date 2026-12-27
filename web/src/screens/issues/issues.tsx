@@ -119,8 +119,11 @@ export function Issues(props: IssuesProps) {
   )
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
-    () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map(cardLook) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
-    [isBoard, seen, shown],
+    () =>
+      isBoard
+        ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map((row) => cardLook(row, view.show, showsProject)) }))
+        : [{ id: 'list', keys: shown.map(({ id }) => id) }],
+    [isBoard, seen, shown, view.show, showsProject],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
       or what is searched for, and nothing else. An agent's change always brings new rows. */

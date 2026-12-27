@@ -228,6 +228,21 @@ test('an arrow is never held back, also not while the keys rest for another reas
   await rests(page, 'LIN-5')
 })
 
+test('a press that never ended doesn’t make a line seen that the keyboard goes to later', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await page.getByRole('checkbox', { name: 'Marked' }).focus()
+  // As when the system opens a menu of its own at a press: nothing says that the press is over.
+  await page.evaluate(() => {
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  })
+  await page.clock.runFor(500)
+  await agent(page, 'LIN-1', null)
+  await expect(line(page, 'LIN-1')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await isFocused(page, 'LIN-2')
+  await rests(page, 'LIN-2')
+})
+
 test('a key that is only held goes through while the keys rest', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()
