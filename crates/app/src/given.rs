@@ -2,6 +2,7 @@
 
 use std::env;
 use std::ffi::OsString;
+use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{self, PathBuf};
 
@@ -28,13 +29,39 @@ pub enum Data {
     Test(PathBuf),
 }
 
+/// What can be wrong with that. The words are for the log, and so for whoever started it in a
+/// Terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrong {
+    /// The app that the owner uses always knows its folder. So only the other builds have this.
+    #[cfg(not(feature = "everyday"))]
+    NoFolder,
+    Port,
+}
+
+impl fmt::Display for Wrong {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            #[cfg(not(feature = "everyday"))]
+            Wrong::NoFolder => {
+                "This copy of Nonlinear is for tests, so it doesn't open your everyday data. Set \
+                 NONLINEAR_HOME to a folder for test data, then start it again."
+            }
+            Wrong::Port => {
+                "NONLINEAR_PORT has to be a whole number from 0 to 65535. Leave it out for the \
+                 usual one."
+            }
+        })
+    }
+}
+
 impl Given {
-    pub fn from_the_environment() -> Result<Given, CoreError> {
+    pub fn from_the_environment() -> Result<Given, Wrong> {
         Given::read(env::var_os("NONLINEAR_HOME"), env::var_os("NONLINEAR_PORT"))
     }
 
     /// One that is empty counts as not there.
-    fn read(home: Option<OsString>, port: Option<OsString>) -> Result<Given, CoreError> {
+    fn read(home: Option<OsString>, port: Option<OsString>) -> Result<Given, Wrong> {
         let there = |value: Option<OsString>| value.filter(|value| !value.is_empty());
         let data = match there(home) {
             Some(home) => Data::Test(home.into()),
@@ -47,17 +74,13 @@ impl Given {
 
 impl Data {
     #[cfg(feature = "everyday")]
-    fn usual() -> Result<Data, CoreError> {
+    fn usual() -> Result<Data, Wrong> {
         Ok(Data::Everyday)
     }
 
     #[cfg(not(feature = "everyday"))]
-    fn usual() -> Result<Data, CoreError> {
-        Err(CoreError::Invalid(
-            "This copy of Nonlinear is for tests, so it doesn't open your everyday data. Set \
-             NONLINEAR_HOME to a folder for test data, then start it again."
-                .into(),
-        ))
+    fn usual() -> Result<Data, Wrong> {
+        Err(Wrong::NoFolder)
     }
 
     pub fn open(&self) -> Result<Home, CoreError> {
@@ -65,6 +88,15 @@ impl Data {
             #[cfg(feature = "everyday")]
             Data::Everyday => Home::everyday(),
             Data::Test(folder) => Home::open(folder),
+        }
+    }
+
+    /// Whether this copy may open it at all. Asking opens nothing.
+    pub fn is_allowed(&self) -> bool {
+        match self {
+            #[cfg(feature = "everyday")]
+            Data::Everyday => true,
+            Data::Test(folder) => Home::place(folder).is_ok(),
         }
     }
 
@@ -117,16 +149,10 @@ impl Data {
     }
 }
 
-fn number(given: &OsString) -> Result<u16, CoreError> {
+fn number(given: &OsString) -> Result<u16, Wrong> {
     let text = given.to_str().unwrap_or_default();
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-    text.parse().ok().filter(|_| digits).ok_or_else(|| {
-        CoreError::Invalid(
-            "NONLINEAR_PORT has to be a whole number from 0 to 65535. Leave it out for the usual \
-             one."
-                .into(),
-        )
-    })
+    text.parse().ok().filter(|_| digits).ok_or(Wrong::Port)
 }
 
 #[cfg(test)]

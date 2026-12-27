@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use nonlinear_wire::{EVERYDAY_FOLDER as REAL, name_key};
 
-use crate::CoreError;
 use crate::backup_make::DATABASE;
 use crate::error::{ToGoBackTo, about_path, disk_words, go_on_from};
 use crate::moved::Moved;
 use crate::overlaps::plain;
 use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
+use crate::{CantUse, CoreError, Lacking, Odd};
 
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
@@ -62,6 +62,8 @@ pub struct Home {
     /// that.
     database: Option<(u64, u64)>,
     log: Option<(u64, u64)>,
+    /// Whether a database is made if there is none.
+    may_begin: bool,
 }
 
 impl Home {
@@ -85,7 +87,7 @@ impl Home {
         let resolved = resolve(&real).map_err(failed)?;
         // An empty folder in its place would look as if everything were gone.
         if real.is_symlink() && !resolved.exists() {
-            return Err(CoreError::Invalid(about_path(
+            return Err(CantUse::LeadsNowhere(resolved.clone()).because(about_path(
                 "Nonlinear's folder is a link to the folder below, and that isn't there. If it is \
                  on another disk, connect that disk, then try again.",
                 &resolved,
@@ -133,13 +135,36 @@ impl Home {
                 lock,
                 database: None,
                 log: None,
+                may_begin: true,
             }),
-            Err(TryLockError::WouldBlock) => Err(CoreError::Invalid(about_path(
+            Err(TryLockError::WouldBlock) => Err(CantUse::AlreadyOpen.because(about_path(
                 "Nonlinear is already open on the folder below. Close the other copy first.",
                 dir,
             ))),
             Err(TryLockError::Error(error)) => Err(failed(error)),
         }
+    }
+
+    /// For whoever knows that there was a database here. Opening the store then makes none. An
+    /// empty Nonlinear in the place of another would look as if everything were gone.
+    pub fn only_what_is_there(self) -> Home {
+        Home {
+            may_begin: false,
+            ..self
+        }
+    }
+
+    /// Refuses to begin a new database, if that was said.
+    pub(crate) fn may_begin(&self) -> Result<(), CoreError> {
+        if self.may_begin {
+            return Ok(());
+        }
+        Err(CantUse::NothingThere.because(about_path(
+            "There is no database in the folder below, or only an empty one, and there was another \
+             before. So Nonlinear doesn't start, and nothing new was made. Put back what was \
+             there, then try again.",
+            &self.dir,
+        )))
     }
 
     /// Where the database is, for whoever is about to open it. Looked at again
@@ -301,11 +326,11 @@ fn database_isnt_gone(dir: &Path) -> Result<(), CoreError> {
     if !gone {
         return Ok(());
     }
-    let what = match database {
-        None => "missing",
-        Some(_) => "empty",
+    let (what, lacking) = match database {
+        None => ("missing", Lacking::Missing),
+        Some(_) => ("empty", Lacking::Empty),
     };
-    Err(CoreError::Invalid(about_path(
+    Err(CantUse::NoDatabase(lacking).because(about_path(
         &format!(
             "The database nonlinear.db in the folder below is {what}, but a file beside it still \
              holds a part of it, the newest work too, and starting now would lose that. {STOP} Put \
@@ -336,8 +361,9 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(CoreError::Invalid(disk_words(dir, &error))),
         };
-        let (why, instead) = if found.is_symlink() {
+        let (is, why, instead) = if found.is_symlink() {
             (
+                Odd::Link,
                 "is a link, and Nonlinear follows none there, because it could lead into other \
                  data",
                 "If the link points to your own data, put that file itself in its place. If not, \
@@ -345,11 +371,13 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
             )
         } else if !found.is_file() {
             (
+                Odd::NoFile,
                 "isn't an ordinary file, so Nonlinear can't use it",
                 "Move it somewhere else",
             )
         } else if found.nlink() > 1 {
             (
+                Odd::SecondName,
                 "is the same file as another one somewhere else, so a change here would change \
                  that one too",
                 "Put a copy of the file in its place",
@@ -358,7 +386,7 @@ fn only_ordinary_files(dir: &Path) -> Result<(), CoreError> {
             continue;
         };
         // The name stands in the sentence, because the end of a long path is cut.
-        return Err(CoreError::Invalid(about_path(
+        return Err(CantUse::OddFile { name, is }.because(about_path(
             &format!(
                 "The file {name} in the folder below {why}. {STOP} {instead}, then try again."
             ),
