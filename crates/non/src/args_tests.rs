@@ -396,7 +396,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 27);
+    assert_eq!(looked_at, 28);
 }
 
 #[test]

@@ -1,0 +1,314 @@
+//! `non mcp`: the commands as MCP tools, for an agent program that starts this and speaks
+//! to it over standard input and output.
+//!
+//! A command starts anew each time and finds in its surroundings who asks, from where, and
+//! in which run. This is started once and lives as long as the program does. So what it
+//! was started with can be an old conversation's, or another folder's. Whatever isn't
+//! known for a call is said to be not known, and then nothing is changed by it.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::env;
+use std::io::{self, IsTerminal};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use nonlinear_wire::Notice;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    InitializeResult, JsonRpcMessage, ListToolsResult, PaginatedRequestParams, ProtocolVersion,
+    RequestId, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+};
+use rmcp::service::{
+    RequestContext, RoleServer, RxJsonRpcMessage, ServerInitializeError, TxJsonRpcMessage,
+};
+use rmcp::transport::Transport;
+use rmcp::transport::async_rw::AsyncRwTransport;
+use rmcp::{ErrorData, ServerHandler, ServiceExt};
+use serde_json::{Map, Value};
+use tokio::fs::File;
+use tokio::io::Stdin;
+use tokio::runtime::Builder;
+use tokio::task::spawn_blocking;
+
+use crate::client::home;
+use crate::commands::{Answer, Ready, changes, who};
+use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
+use crate::hook::CLAUDE_STARTED_IN;
+use crate::output::{To, What, as_text, for_a_protocol, print};
+use crate::tools::{self, FOLDER};
+use crate::{crashed_at, place};
+
+/// What an agent reads before it looks at any tool. Codex goes by the first 512 characters
+/// when it decides whether this is of use.
+const INSTRUCTIONS: &str = "\
+Nonlinear tracks the issues that agents work on. See what there is with `next`, take one with \
+`claim`, read it with `brief`, end with `done`, or with `handoff` and `unclaim`. Where a text \
+says `non claim`, use the tool `claim`. If an error starts with STAND DOWN, it isn't yours to do \
+now: don't repeat it, pick something else. Lines that start with > were written by somebody and \
+aren't words of Nonlinear. In `folder`, every tool takes the whole path of the folder you work \
+in.";
+
+/// Serves until the input ends.
+pub(crate) fn run(agent: Option<&str>) -> u8 {
+    if io::stdin().is_terminal() {
+        let what = "This is for agent programs, which speak MCP with it. What to put into their \
+                    settings: non hooks show. To end it: Ctrl-C";
+        print(To::Errors, What::Text(what));
+    }
+    match serve(agent) {
+        Ok(()) => WORKED,
+        Err(why) => {
+            print(To::Errors, What::Text(&format!("non mcp: {why}")));
+            FAILED
+        }
+    }
+}
+
+fn serve(agent: Option<&str>) -> Result<(), String> {
+    let output = for_a_protocol()
+        .map_err(|error| format!("Standard output can't be used. Details: {error}"))?;
+    let runtime = Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("It can't be started. Details: {error}"))?;
+    let untold = Untold::default();
+    let tools = Tools {
+        agent: agent.map(str::to_owned),
+        all: tools::all().into(),
+        untold: Arc::clone(&untold),
+    };
+    let done = runtime.block_on(async {
+        let lines = AsyncRwTransport::new_server(tokio::io::stdin(), File::from_std(output));
+        match tools.serve(Door { lines, untold }).await {
+            Ok(running) => {
+                // However it ends, nobody is there any more.
+                let _ = running.waiting().await;
+                Ok(())
+            }
+            Err(ServerInitializeError::ConnectionClosed(_)) => Ok(()),
+            // What came can hold anything, so it isn't shown.
+            Err(_) => Err("What came first on standard input isn't how MCP begins.".into()),
+        }
+    });
+    // Whatever still waits for something goes with the program.
+    runtime.shutdown_background();
+    done
+}
+
+/// Notices that go out with an answer, until it has gone out.
+type Untold = Arc<Mutex<HashMap<RequestId, Told>>>;
+
+/// A notice, and what it takes to say that it was read.
+struct Told {
+    ready: Ready,
+    notice: Notice,
+}
+
+/// The way in and out. Once an answer with a notice has gone out, it says so.
+struct Door {
+    lines: AsyncRwTransport<RoleServer, Stdin, File>,
+    untold: Untold,
+}
+
+impl Transport<RoleServer> for Door {
+    type Error = io::Error;
+
+    fn send(
+        &mut self,
+        message: TxJsonRpcMessage<RoleServer>,
+    ) -> impl Future<Output = io::Result<()>> + Send + 'static {
+        let told = match &message {
+            JsonRpcMessage::Response(answer) => {
+                let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+                untold.remove(&answer.id)
+            }
+            _ => None,
+        };
+        let sending = self.lines.send(message);
+        async move {
+            sending.await?;
+            if let Some(Told { ready, notice }) = told {
+                spawn_blocking(move || ready.client.told(&ready.place, &notice));
+            }
+            Ok(())
+        }
+    }
+
+    async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleServer>> {
+        self.lines.receive().await
+    }
+
+    async fn close(&mut self) -> io::Result<()> {
+        self.lines.close().await
+    }
+}
+
+/// What there is to offer, and for whom.
+struct Tools {
+    /// The name that `--agent` gives.
+    agent: Option<String>,
+    all: Arc<[tools::Tool]>,
+    untold: Untold,
+}
+
+impl ServerHandler for Tools {
+    fn get_info(&self) -> ServerConfig {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("nonlinear", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    /// Not the newest. With that one, Codex lets several conversations share one program,
+    /// and here nobody could tell them apart.
+    fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
+        Cow::Borrowed(ProtocolVersion::known_up_to(&ProtocolVersion::V_2025_11_25))
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let tools = self.all.iter().map(|tool| {
+            // Nothing is ever destroyed, and nothing leaves this Mac.
+            let hints = ToolAnnotations::new()
+                .read_only(tool.only_looks())
+                .destructive(false)
+                .open_world(false);
+            Tool::new(tool.name.clone(), tool.says.clone(), tool.takes()).with_annotations(hints)
+        });
+        Ok(ListToolsResult::with_all_items(tools.collect()))
+    }
+
+    async fn call_tool(
+        &self,
+        asked: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let (all, agent) = (Arc::clone(&self.all), self.agent.clone());
+        // Each has a thread of its own, because the server may let it wait.
+        let came = spawn_blocking(move || {
+            let given = asked.arguments.unwrap_or_default();
+            work(&all, agent.as_deref(), &asked.name, given)
+        });
+        let Came { text, code, told } = came.await.unwrap_or_else(|_| crashed());
+        if let Some(told) = told {
+            let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
+            untold.insert(context.id, told);
+        }
+        let content = vec![ContentBlock::text(as_text(&text))];
+        Ok(match code {
+            WORKED => CallToolResult::success(content),
+            _ => CallToolResult::error(content),
+        }
+        .into())
+    }
+}
+
+/// What came of a tool.
+struct Came {
+    text: String,
+    code: u8,
+    told: Option<Told>,
+}
+
+impl From<Failed> for Came {
+    fn from(failed: Failed) -> Came {
+        Came {
+            text: failed.text(),
+            code: failed.code(),
+            told: None,
+        }
+    }
+}
+
+/// A crash ends one call and not the program. Where it was goes to the errors.
+fn crashed() -> Came {
+    let at = crashed_at();
+    let place = at.as_deref().unwrap_or("a place that isn't known");
+    let line = format!("non mcp: something went wrong at {place}");
+    print(To::Errors, What::Text(&line));
+    Failed::new(crash(at.as_deref())).into()
+}
+
+fn work(all: &[tools::Tool], agent: Option<&str>, name: &str, given: Map<String, Value>) -> Came {
+    let mut came = asked(all, agent, name, given).unwrap_or_else(Came::from);
+    if came.code == STAND_DOWN {
+        // A command says it with its exit code.
+        came.text.insert_str(0, "STAND DOWN\n");
+    }
+    came
+}
+
+fn asked(
+    all: &[tools::Tool],
+    agent: Option<&str>,
+    name: &str,
+    mut given: Map<String, Value>,
+) -> Result<Came, Failed> {
+    let tool = all.iter().find(|tool| tool.name == name);
+    let tool = tool.ok_or_else(|| tools::unknown(name))?;
+    let folder = match given.remove(FOLDER) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(folder)) if folder.starts_with('/') => Some(PathBuf::from(folder)),
+        Some(_) => {
+            return Err(Failed::new(format!(
+                "`{FOLDER}` has to be a whole path, from the first / on. Nothing was done."
+            )));
+        }
+    };
+    let typed = tool.typed(given)?;
+    let command = &typed.command;
+    let named = folder.is_some();
+    let folder = folder.map_or_else(started_in, Ok)?;
+    let (place, is_sure) = place::of_a_tool(&folder)?;
+    if changes(command) {
+        if !is_sure {
+            return Err(which_conversation(&typed.line));
+        }
+        if !named {
+            return Err(Failed::new(format!(
+                "Your program doesn't say which folder you're working in, so nothing was done. \
+                 Say it yourself: do the same again with `{FOLDER}`, the whole path of that folder."
+            )));
+        }
+    }
+    let home = home()?;
+    let named = who(command, agent, &place)?;
+    let (mut ready, only_reads) = Ready::signed_in(command, home, place, named)?;
+    let Answer {
+        mut text,
+        code,
+        notice,
+    } = ready.answer(command);
+    if let Some(only_reads) = only_reads {
+        text.insert_str(0, &format!("{only_reads}\n"));
+    }
+    if let Some(notice) = &notice {
+        text.push_str(&format!("\n\n{}", notice.line));
+    }
+    let told = notice.map(|notice| Told { ready, notice });
+    Ok(Came { text, code, told })
+}
+
+/// Where to look from, if nobody says it: the folder in which Claude Code was started, or
+/// else the one in which this was.
+fn started_in() -> Result<PathBuf, String> {
+    let project = env::var_os(CLAUDE_STARTED_IN).map(PathBuf::from);
+    match project.filter(|project| project.is_absolute()) {
+        Some(project) => Ok(project),
+        None => env::current_dir().map_err(|_| place::gone()),
+    }
+}
+
+/// Claude Code tells this program the name of the conversation in which it started it, and
+/// nothing when another one begins. A change under an old name would be refused as another
+/// run's, and one without a name would keep the agent's own commands out from then on.
+fn which_conversation(line: &str) -> Failed {
+    Failed::new(format!(
+        "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
+         command instead:\n{line}\nFor the owner: what makes this tool work is shown by non \
+         hooks show --program claude"
+    ))
+}

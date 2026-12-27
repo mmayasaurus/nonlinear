@@ -8,6 +8,7 @@ use std::path::Path;
 
 use nonlinear_wire::{Place, names_its_run};
 
+use crate::hook::CLAUDE_STARTED_IN;
 use crate::hooks::Program;
 
 /// The name that `non run` gave the run, and what it calls the program.
@@ -55,7 +56,29 @@ fn hook_in(
     place_in(folder, variable, true)
 }
 
-fn gone() -> String {
+/// The same for a tool of `non mcp`, and whether it is known which run asks. That program
+/// is started once, and Claude Code says nothing to it when another conversation begins. So
+/// the name that it was started with is only good for telling two programs apart in a run
+/// that has a name already. By itself it isn't said.
+pub(crate) fn of_a_tool(folder: &Path) -> Result<(Place, bool), String> {
+    tool_in(folder, |name| env::var_os(name))
+}
+
+fn tool_in(
+    folder: &Path,
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> Result<(Place, bool), String> {
+    let is_set = |name: &str| variable(name).is_some_and(|value| !value.is_empty());
+    let has_name = is_set(RUN);
+    let in_claude = is_set(CLAUDE_RUN) || is_set(CLAUDE_STARTED_IN);
+    let said = |name: &str| match name {
+        CLAUDE_RUN if !has_name => None,
+        name => variable(name),
+    };
+    Ok((place_in(folder, said, false)?, has_name || !in_claude))
+}
+
+pub(crate) fn gone() -> String {
     "The folder you're in can't be looked at. It may not exist any more. Go to one that does, \
      then try again."
         .into()

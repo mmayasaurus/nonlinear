@@ -61,6 +61,12 @@ pub(crate) enum Command {
         #[command(subcommand)]
         what: Hooks,
     },
+    /// Offer the commands as MCP tools to the agent program that starts this
+    #[command(
+        after_help = "It speaks MCP over standard input and output, until the input \
+                            ends.\n\nExample:\n  non mcp"
+    )]
+    Mcp,
     /// What Claude Code and Codex run by themselves. It isn't for you to type
     #[command(
         hide = true,

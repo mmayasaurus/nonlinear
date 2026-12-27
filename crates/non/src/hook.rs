@@ -35,7 +35,7 @@ const LONGEST: Duration = Duration::from_millis(1500);
 
 /// The folder in which Claude Code was started, in the environment of its hooks. It stays
 /// the same wherever the agent goes.
-const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
+pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
 
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);

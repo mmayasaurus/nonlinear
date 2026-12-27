@@ -23,7 +23,7 @@ use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
     open_questions, summed_up, unknown, whoami, with_option,
 };
-use crate::{input, save};
+use crate::{input, mcp, save};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
@@ -73,6 +73,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
             };
             return ending.end(Ok(done), None);
         }
+        Command::Mcp => return mcp::run(agent),
         _ => {}
     }
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json);
@@ -109,6 +110,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         Command::Whoami
         | Command::Hooks { .. }
         | Command::Hook { .. }
+        | Command::Mcp
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
@@ -166,6 +168,14 @@ pub(crate) fn who(
 
 fn needs_somebody(command: &Command) -> bool {
     changes(command) || is_about_me(command)
+}
+
+/// What came of a command, for whoever hands it on instead of printing it.
+pub(crate) struct Answer {
+    pub text: String,
+    /// The exit code that the command would have.
+    pub code: u8,
+    pub notice: Option<Notice>,
 }
 
 /// What came of several claims.
@@ -252,6 +262,33 @@ impl Ready {
             hint: failed.hint.clone().or_else(|| hint(&failed, command)),
             ..failed
         })
+    }
+
+    /// The same in the words that would be printed.
+    pub(crate) fn answer(&mut self, command: &Command) -> Answer {
+        if let Command::Claim { ids, anyway } = command
+            && ids.len() > 1
+        {
+            let mut texts = Vec::new();
+            let claims = self.claim_each(ids, *anyway, |_, text| texts.push(text.to_owned()));
+            return Answer {
+                text: texts.join("\n"),
+                code: claims.code,
+                notice: claims.notice,
+            };
+        }
+        match self.carry_out(command) {
+            Ok(done) => Answer {
+                text: done.text,
+                code: WORKED,
+                notice: done.notice,
+            },
+            Err(failed) => Answer {
+                text: failed.text(),
+                code: failed.code(),
+                notice: failed.notice.map(|notice| *notice),
+            },
+        }
     }
 
     fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
@@ -639,7 +676,7 @@ impl Ready {
             }
             Command::Create { .. } => self.create(command),
             // These need nobody to be signed in, and were done before.
-            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } => {
+            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } | Command::Mcp => {
                 Err(Failed::new("That isn't something to ask Nonlinear for."))
             }
             Command::Learn {
