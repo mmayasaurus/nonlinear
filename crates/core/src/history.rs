@@ -7,13 +7,14 @@ use std::collections::hash_map::Entry;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
+use crate::brief::shown_safely;
 use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::field_of;
 use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
-use crate::issues::{OUTSIDE, find_issue};
+use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
@@ -195,7 +196,7 @@ fn words(
             let outside = file.flatten().is_some_and(|file| file.outside);
             // Where it was, if that wasn't where the agent worked.
             let said = match (text("name"), text("from")) {
-                (Some(name), Some(from)) => Some(format!("{name} (from {from})")),
+                (Some(name), Some(from)) => Some(format!("{name} (from {})", in_one_line(&from))),
                 (name, _) => name,
             };
             return Ok((said, outside));
@@ -301,6 +302,13 @@ fn asked(question: Option<String>) -> Said {
     let mut lines = question.iter().flat_map(|question| question.lines());
     let outside = lines.any(|line| line == OUTSIDE);
     (question, outside)
+}
+
+/// A path as it can stand in a line. Names are refused if they hide something, but a file on
+/// a Mac can be called anything.
+fn in_one_line(path: &str) -> String {
+    let safe = shown_safely(path);
+    safe.replace(breaks_line, "\u{fffd}")
 }
 
 /// How many files the last backup lacks, in the first folder and in the second.

@@ -879,11 +879,17 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     let (backups, None) = (backups.next().unwrap(), backups.next()) else {
         panic!("there is more than one");
     };
+    // One that was cut off, and is later than every whole one.
+    let cut_off = backups.join("9999-01-01T00-00-00Z.partial");
+    fs::create_dir(&cut_off).unwrap();
+    fs::write(cut_off.join(DATABASE), "half of it").unwrap();
     let before = content(&backups);
     says("The newest is the last one when they are sorted by name.");
     let folders = fs::read_dir(&backups).unwrap().map(|one| one.unwrap());
     let names = folders.map(|one| one.file_name().into_string().unwrap());
-    let newest = names.filter(|name| name != "files" && !name.starts_with('.'));
+    says("Leave out any whose name ends in .partial: it was cut off.");
+    let whole = |name: &String| name != "files" && !name.ends_with(".partial");
+    let newest = names.filter(|name| whole(name) && !name.starts_with('.'));
     let newest = backups.join(newest.max().unwrap());
 
     let new = Place::new();
@@ -925,6 +931,7 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
         "~/library/application support",
         "in the folder whose name begins with nonlinear-backup-",
         "the newest is the last one when they are sorted by name.",
+        "leave out any whose name ends in .partial: it was cut off.",
         "make a new, empty folder",
         "copy the whole folder files too, which is beside the backups.",
         "says that there is no second backup folder, choose it again.",

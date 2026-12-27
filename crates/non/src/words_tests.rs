@@ -104,6 +104,12 @@ fn a_report_is_only_said_to_be_lost_if_that_is_known() {
     assert_eq!(not_saved(&ClientError::Late(PATIENCE), &done), None);
     let view = Command::View { id: "TST-1".into() };
     assert_eq!(not_saved(&refused("No."), &view), None);
+    // Without a word there is nothing to keep.
+    let bare = Command::Done {
+        id: "TST-1".into(),
+        text: vec![" ".into()],
+    };
+    assert_eq!(not_saved(&refused("Say what you did."), &bare), None);
 }
 
 /// No team at all means every team, so this has to be told apart from it.

@@ -392,10 +392,10 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
 /// That a report which was refused is nowhere, if that is known. It can be long, and whoever
 /// wrote it may not have it any more once it has gone on.
 pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String> {
-    let (ClientError::Refused(body), Command::Done { id, .. }) = (error, command) else {
+    let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
         return None;
     };
-    if body.message == CRASHED {
+    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
         return None;
     }
     // Whoever lost the issue can still comment on it, but not in the trash.

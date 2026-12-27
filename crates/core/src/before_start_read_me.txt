@@ -129,7 +129,7 @@ but a backup, so what was done after that isn't in it.
 The backups are in the folder "backups" of the data folder, and in the second
 backup folder, in the folder whose name begins with nonlinear-backup-. Each one
 is a folder that is named after its time. The newest is the last one when they
-are sorted by name.
+are sorted by name. Leave out any whose name ends in .partial: it was cut off.
 
 1. Stop Nonlinear, as in step 1 above.
 2. The data folder of the app is called Nonlinear. To see where it belongs,

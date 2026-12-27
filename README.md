@@ -49,7 +49,7 @@ no button for this yet, so it is done in the Finder.
 3. Find the backups. They are in the second backup folder, in the folder whose name begins
    with `nonlinear-backup-`, or in the folder `backups` of the old data folder. Copy
    `nonlinear.db` out of the newest one into the new folder. The newest is the last one when
-   they are sorted by name.
+   they are sorted by name. Leave out any whose name ends in `.partial`: it was cut off.
 4. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
 5. Start Nonlinear, and look whether everything is there. If it says that there is no second
    backup folder, choose it again.
