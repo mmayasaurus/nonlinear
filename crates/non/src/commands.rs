@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
@@ -212,7 +212,7 @@ impl Ready {
             save::must_be_free(to)?;
         }
         input::fill(command, dash_is_text, json)?;
-        let (ready, only_reads) = Ready::signed_in(command, home, place, named)?;
+        let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
         if let Some(only_reads) = only_reads
             && !json
         {
@@ -225,11 +225,10 @@ impl Ready {
     /// looks goes on without one, and there are words about that.
     pub(crate) fn signed_in(
         command: &Command,
-        home: PathBuf,
+        mut client: Client,
         place: Place,
         named: Option<Named>,
     ) -> Result<(Ready, Option<String>), Failed> {
-        let mut client = Client::new(home);
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
@@ -863,7 +862,9 @@ impl Ready {
         let mut unsure: Vec<&str> = Vec::new();
         let mut untried: Vec<&str> = Vec::new();
         let mut left = ids.iter();
-        for id in left.by_ref() {
+        while !self.client.is_out_of_time()
+            && let Some(id) = left.next()
+        {
             let command = command(id);
             let op = Op::Claim {
                 id: id.clone(),

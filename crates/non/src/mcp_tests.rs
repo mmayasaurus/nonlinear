@@ -1,11 +1,21 @@
 use std::env;
 use std::io::Write;
 use std::process::{Command, exit};
+use std::time::Duration;
 
 use tokio::runtime::Builder;
 
-use super::{WORKED, apart};
+use super::{LONGEST, WORKED, apart};
 use crate::output::for_a_protocol;
+
+/// Codex waits for a tool this long, if nothing else is in its settings.
+const CODEX_WAITS: Duration = Duration::from_secs(60);
+
+/// What is under way when the time is up gets another second or two.
+#[test]
+fn a_tool_ends_before_codex_stops_waiting() {
+    assert!(LONGEST + Duration::from_secs(5) < CODEX_WAITS);
+}
 
 /// Says to the test program that it is to crash in the middle of a tool.
 const CRASH: &str = "NON_TEST_CRASH_IN_A_TOOL";

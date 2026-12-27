@@ -4,7 +4,7 @@ use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, 
 use serde_json::Value;
 
 use crate::args::Command;
-use crate::client::{ClientError, PATIENCE};
+use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
@@ -396,11 +396,11 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::NotRunning => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } if !changes => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
-        ClientError::Lost { running: true } | ClientError::Late => {
+        ClientError::Lost { running: true } | ClientError::Late(_) => {
             let what = match error {
-                ClientError::Late => format!(
+                ClientError::Late(patience) => format!(
                     "Nonlinear hasn't answered for {} seconds.",
-                    PATIENCE.as_secs()
+                    patience.as_secs_f64().round()
                 ),
                 _ => {
                     "The connection to Nonlinear broke each time before there was an answer.".into()

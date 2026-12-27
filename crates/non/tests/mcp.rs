@@ -5,9 +5,11 @@
 mod common;
 
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use common::events::{Session, claude, codex};
+use common::fake::{Answer::Silence, Fake};
 use common::mcp::{Answer, Mcp};
 use common::{Agent, NOT_RUNNING, Server, Team, until_read};
 use serde_json::{Value, json};
@@ -462,6 +464,46 @@ fn it_ends_when_its_input_ends_even_while_it_waits() {
     mcp.send("tools/call", json!({ "name": "mine", "arguments": {} }));
     let (_, status, errors) = mcp.end();
     assert!(status.success(), "{status}: {errors}");
+}
+
+/// A data folder with the keys of the real one, in which something listens that shows who it
+/// is and then says nothing.
+fn hanging(agent: &Agent) -> (PathBuf, Fake) {
+    let home = agent
+        .team
+        .server
+        .folder("hanging")
+        .join(agent.folder.file_name().unwrap());
+    fs::create_dir_all(&home).unwrap();
+    for file in ["keys.json", "read.key"] {
+        fs::copy(agent.team.server.home.join(file), home.join(file)).unwrap();
+    }
+    let fake = Fake::on(&home, |_| Silence);
+    (home, fake)
+}
+
+/// The program would stop waiting by itself, and its agent would only read that a tool took
+/// too long.
+#[test]
+fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "5");
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let (home, fake) = hanging(&a);
+    let mut command = a.command(&["mcp"]);
+    command.env("NONLINEAR_HOME", home);
+    let mut mcp = Mcp::of(&team, command);
+    mcp.begin("2025-11-25");
+    let given = json!({ "ids": [first, second], "folder": here(&a) });
+    let said = mcp.fails("claim", given);
+    assert!(said.contains("Nonlinear hasn't answered for "), "{said}");
+    assert!(
+        said.contains("It isn't known whether you got TST-1."),
+        "{said}"
+    );
+    assert!(said.contains("These weren't tried: TST-2."), "{said}");
+    // Not a second time, and not for the second one.
+    assert_eq!(fake.asked().len(), 1);
 }
 
 #[test]

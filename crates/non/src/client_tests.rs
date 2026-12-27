@@ -240,6 +240,30 @@ fn nobody_is_followed_to_another_address() {
     assert!(elsewhere.seen().is_empty());
 }
 
+/// However often the connection breaks, and whatever has to be asked for one after the other.
+#[test]
+fn all_of_it_together_ends_when_nobody_waits_any_more() {
+    let home = home();
+    let mut asked = 0;
+    let fake = Fake::on(home.path(), move |_| {
+        asked += 1;
+        match asked {
+            1 => Answer::HangUp,
+            _ => Answer::Silence,
+        }
+    });
+    let mut client = client(home.path()).until(Instant::now() + 2 * SHORT);
+    let since = Instant::now();
+    let late = client.call(&place(), view(), LONG);
+    assert!(
+        matches!(&late, Err(ClientError::Late(took)) if *took < LONG),
+        "{late:?}"
+    );
+    assert!(since.elapsed() < LONG);
+    assert_eq!(fake.asked().len(), 2);
+    assert!(client.is_out_of_time());
+}
+
 #[test]
 fn an_answer_that_never_comes_is_waited_for_once() {
     let home = home();
@@ -249,7 +273,7 @@ fn an_answer_that_never_comes_is_waited_for_once() {
     client.patience = SHORT;
     let since = Instant::now();
     let late = client.call(&place(), view(), LONG);
-    assert!(matches!(late, Err(ClientError::Late)), "{late:?}");
+    assert!(matches!(late, Err(ClientError::Late(SHORT))), "{late:?}");
     assert!(since.elapsed() < LONG);
     assert_eq!(fake.asked().len(), 1);
 }

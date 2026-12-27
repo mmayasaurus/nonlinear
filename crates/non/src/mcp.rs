@@ -14,6 +14,7 @@ use std::env;
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::Notice;
 use rmcp::model::{
@@ -34,11 +35,11 @@ use tokio::runtime::Builder;
 use tokio::task::spawn_blocking;
 
 use crate::args::Command;
-use crate::client::home;
+use crate::client::{Client, home};
 use crate::commands::{Answer, Ready, changes, needs_somebody, who};
 use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
-use crate::hook::{CLAUDE_STARTED_IN, whose};
+use crate::hook::{CLAUDE_STARTED_IN, longest, whose};
 use crate::hooks::{Program, SERVER};
 use crate::mend::Mended;
 use crate::output::{To, What, as_text, for_a_protocol, print};
@@ -55,6 +56,10 @@ says `non claim`, use the tool `claim`. If an error starts with STAND DOWN, it i
 now: don't repeat it, pick something else. Lines that start with > were written by somebody and \
 aren't words of Nonlinear. In `folder`, every tool takes the whole path of the folder you work \
 in.";
+
+/// How long a tool may take. After 60 seconds Codex stops waiting by itself, and then its agent
+/// doesn't read whether something may have been done.
+const LONGEST: Duration = Duration::from_secs(50);
 
 /// Every word of it is read by agents, who have no use for it.
 const WHAT_HOOK_IS: &str = "Not for you. Your program calls it by itself";
@@ -226,8 +231,12 @@ impl ServerHandler for Tools {
         let names: Vec<&str> = names.filter_map(Value::as_str).collect();
         let said = self.words().about(&asked.name, &names);
         let (all, agent) = (Arc::clone(&self.all), self.agent.clone());
+        let until = Instant::now() + longest(LONGEST, "NON_TEST_A_TOOL");
         // Each has a thread of its own, because the server may let it wait.
-        let came = apart(move || work(&all, agent.as_deref(), &asked.name, given, said));
+        let came = apart(move || {
+            let agent = agent.as_deref();
+            work(&all, agent, &asked.name, given, said, until)
+        });
         let Came { text, code, told } = came.await;
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
@@ -279,8 +288,9 @@ fn work(
     name: &str,
     given: Map<String, Value>,
     said: Said,
+    until: Instant,
 ) -> Came {
-    let mut came = asked(all, agent, name, given, said).unwrap_or_else(Came::from);
+    let mut came = asked(all, agent, name, given, said, until).unwrap_or_else(Came::from);
     if came.code == STAND_DOWN {
         // A command says it with its exit code.
         came.text.insert_str(0, "STAND DOWN\n");
@@ -294,6 +304,7 @@ fn asked(
     name: &str,
     mut given: Map<String, Value>,
     said: Said,
+    until: Instant,
 ) -> Result<Came, Failed> {
     let tool = all.iter().find(|tool| tool.name == name);
     let tool = tool.ok_or_else(|| tools::unknown(name))?;
@@ -347,14 +358,14 @@ fn asked(
             (place, run)
         }
     };
-    let home = home()?;
+    let client = Client::new(home()?).until(until);
     // Under a name it would count for whoever is at work here under that name, and use up what
     // there is to tell them.
     let named = match run {
         Run::NotKnown => None,
         _ => who(command, agent, &place)?,
     };
-    let (mut ready, only_reads) = Ready::signed_in(command, home, place, named)?;
+    let (mut ready, only_reads) = Ready::signed_in(command, client, place, named)?;
     let Answer {
         mut text,
         code,
