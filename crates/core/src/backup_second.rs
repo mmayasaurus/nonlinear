@@ -187,12 +187,10 @@ pub(crate) fn explain(folder: &Path) -> io::Result<()> {
     sync_folder(folder)
 }
 
-/// Makes a folder that nothing else uses in the chosen one. The day in its name tells which
-/// is the newest, if there are several.
+/// Makes a folder that nothing else uses in the chosen one. The time in its name, written as in
+/// the name of a backup, tells which is the newest if there are several.
 fn make_own(place: &Path, now: Ms) -> Result<PathBuf, CoreError> {
-    let time = name_of(now, 1)?;
-    let day = time.split('T').next().unwrap_or_default();
-    let own = place.join(format!("{OWN}{day}-{}", random_ending()?));
+    let own = place.join(format!("{OWN}{}-{}", name_of(now, 1)?, random_ending()?));
     // Fails if there is one of that name, so an earlier one is never used again.
     DirBuilder::new().mode(0o700).create(&own).map_err(|_| {
         CoreError::Invalid(about_path(

@@ -880,13 +880,13 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     assert_eq!(backups.len(), 1);
     // One from another year, and one that was chosen last and has no backup yet.
     for day in ["2020-01-01", "9999-01-01"] {
-        backups.push(second.join(format!("nonlinear-backup-{day}-0123abcd")));
+        backups.push(second.join(format!("nonlinear-backup-{day}T00-00-00Z-0123abcd")));
         fs::create_dir(backups.last().unwrap()).unwrap();
     }
     fs::create_dir(backups[1].join("2020-01-01T00-00-00Z")).unwrap();
     says(
-        "If there is more than one of those, each has the day in its name on which it was made, and \
-         one without a day is older. Take the newest one that has a backup in it. Each backup is a folder that is named after its time.",
+        "If there is more than one of those, each has the time in its name at which it was made, and \
+         one without a time is older. Take the newest one that has a backup in it. Each backup is a folder that is named after its time.",
     );
     let year = |name: &str| {
         name.split_once('-')
@@ -952,8 +952,8 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
     for both in [
         "~/library/application support",
         "in the folder whose name begins with nonlinear-backup-",
-        "if there is more than one of those, each has the day in its name on which it was made, and \
-         one without a day is older. take the newest one that has a backup in it.",
+        "if there is more than one of those, each has the time in its name at which it was made, and \
+         one without a time is older. take the newest one that has a backup in it.",
         "when they are sorted by name, the newest is the last one whose name begins with a year.",
         "leave out any whose name ends in .partial: it was cut off.",
         "make a new, empty folder",

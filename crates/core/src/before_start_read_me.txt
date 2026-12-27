@@ -128,8 +128,8 @@ but a backup, so what was done after that isn't in it.
 
 The backups are in the folder "backups" of the data folder, and in the second
 backup folder, in the folder whose name begins with nonlinear-backup-. If there
-is more than one of those, each has the day in its name on which it was made,
-and one without a day is older. Take the newest one that has a backup in it.
+is more than one of those, each has the time in its name at which it was made,
+and one without a time is older. Take the newest one that has a backup in it.
 
 Each backup is a folder that is named after its time. When they are sorted by
 name, the newest is the last one whose name begins with a year. Leave out any

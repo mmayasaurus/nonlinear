@@ -48,8 +48,8 @@ no button for this yet, so it is done in the Finder.
    `NONLINEAR_HOME` says.)
 3. Find the backups. They are in the folder `backups` of the old data folder, and in the
    second backup folder, in the folder whose name begins with `nonlinear-backup-`. If there is
-   more than one of those, each has the day in its name on which it was made, and one without
-   a day is older. Take the newest one that has a backup in it. These steps are in there too,
+   more than one of those, each has the time in its name at which it was made, and one without
+   a time is older. Take the newest one that has a backup in it. These steps are in there too,
    in `READ ME.txt`.
 4. Copy `nonlinear.db` out of the newest one into the new folder. When they are sorted by name,
    the newest is the last one whose name begins with a year. Leave out any whose name ends in

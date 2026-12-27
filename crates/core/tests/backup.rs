@@ -2077,9 +2077,9 @@ fn a_second_copy_goes_to_a_folder_of_its_own() {
     let chosen = TempDir::new().unwrap();
     fs::write(chosen.path().join("mine.txt"), "mine").unwrap();
     let own = second(&b, chosen.path());
-    // With the day, so that somebody who finds two knows which one is newer.
+    // With the time, so that somebody who finds two knows which one is newer.
     let name = own.file_name().unwrap().to_str().unwrap().to_owned();
-    let begins = format!("nonlinear-backup-{}-", &START[..10]);
+    let begins = format!("nonlinear-backup-{START}-");
     let hex = name.strip_prefix(&begins).expect(&name);
     assert!(
         hex.len() == 8 && hex.bytes().all(|b| b.is_ascii_hexdigit()),
