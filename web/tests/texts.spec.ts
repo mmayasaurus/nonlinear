@@ -127,6 +127,18 @@ const titled: Record<string, readonly [text: string, title: string]> = {
   'issues in titles': [`# ${'TST-14 '.repeat(41)}\n\n`.repeat(160), many('word ', 250)],
 }
 
+test('the texts are measured in the fonts of the window', async ({ page }) => {
+  // A browser takes more than twice as long for some letters in these fonts as in its own.
+  await openGallery(page, { only: 'texts' })
+  await show(page, ['Some words, and `code`.'])
+  const fontOf = (part: string) => page.locator(part).evaluate((one) => getComputedStyle(one).fontFamily)
+  expect(await fontOf('.markdown p')).toBe('Atkinson Hyperlegible Next, system-ui, sans-serif')
+  expect(await fontOf('.markdown code')).toBe('JetBrains Mono, ui-monospace, monospace')
+  await openGallery(page, { only: 'texts', font: 'literata' })
+  await show(page, ['Some words.'])
+  expect(await fontOf('.markdown p')).toBe('Literata, ui-serif, serif')
+})
+
 test('no text holds the window up, laid out and all', async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'texts' })

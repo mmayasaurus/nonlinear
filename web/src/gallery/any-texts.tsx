@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { Markdown } from '../parts/markdown.tsx'
 import { renew } from '../parts/share.ts'
+import { useLook } from '../theme/look.ts'
+import { asked } from './asked.ts'
 
 /** Nothing but the texts that a test wants to see: `gallery.html?only=texts`, and then the
     event `gallery-texts` with them. The event `gallery-title` gives the issue TST-14 a title,
     which anybody could have written too. Until then there is no such issue. */
 export function AnyTexts() {
+  // In the fonts of the window. In a browser's own font some letters take less than half as long.
+  const [look] = useState(asked)
+  useLook(look)
   const [texts, setTexts] = useState<string[]>([])
   const [title, setTitle] = useState<string>()
   useEffect(() => {
