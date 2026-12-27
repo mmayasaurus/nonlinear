@@ -5,13 +5,16 @@
 mod common;
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer::Silence, Fake};
 use common::mcp::{Answer, Mcp};
-use common::{Agent, NOT_RUNNING, Server, Team, until_read};
+use common::{Agent, NOT_RUNNING, Server, Team, run, until_read};
 use serde_json::{Value, json};
 
 /// Where an agent says that it works. A program that doesn't say it by itself is asked for
@@ -105,6 +108,55 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     });
     let size: usize = read.sum();
     assert!(size <= 8_500, "{size}");
+}
+
+#[test]
+fn the_name_can_come_with_the_command_that_starts_it() {
+    let team = Team::new();
+    team.agent("agent-a");
+    let id = team.issue("One");
+    let nobody = team.nobody();
+    let mut mcp = Mcp::of(&team, nobody.command(&["--agent", "agent-a", "mcp"]));
+    mcp.begin("2025-11-25");
+    mcp.does("claim", json!({ "ids": [id], "folder": here(&nobody) }));
+    assert_eq!(who_has(&team, &id), "agent-a");
+}
+
+#[test]
+fn a_name_that_the_crew_doesnt_have_only_reads_and_hears_so() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let mut mcp = Mcp::start(&team.nobody().with("NONLINEAR_AGENT", "nobody-here"));
+    // An input that is there and empty is the same as none.
+    let said = mcp.does("view", json!({ "id": id, "folder": null }));
+    assert!(said.contains("So this only reads."), "{said}");
+    assert!(said.contains("One"), "{said}");
+}
+
+#[test]
+fn it_ends_without_a_word_if_nobody_ever_speaks_to_it() {
+    let team = Team::new();
+    let (said, status, errors) = Mcp::silent(&team.nobody()).end();
+    assert_eq!((said, errors.as_str()), (Vec::new(), ""));
+    assert!(status.success(), "{status}");
+}
+
+/// Somebody has typed it to see what it does.
+#[test]
+fn in_a_terminal_it_says_what_it_is_for() {
+    let team = Team::new();
+    let real = team.nobody().command(&["mcp"]);
+    let mut terminal = Command::new("/usr/bin/script");
+    terminal.args(["-q", "/dev/null"]).arg(real.get_program());
+    terminal.args(real.get_args()).env_clear();
+    terminal.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // What ends the input in a terminal.
+    let said = run(terminal, Some(b"\x04"));
+    if said.err.contains("openpty: Operation not permitted") {
+        eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
+        return;
+    }
+    assert!(said.out.contains("non hooks show"), "{said:?}");
 }
 
 #[test]
@@ -251,10 +303,16 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
 fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     let team = Team::new();
     let id = team.issue("One");
-    let claude = team
-        .agent("agent-a")
-        .with("CLAUDE_CODE_SESSION_ID", "run-1");
-    let project = claude.with("CLAUDE_PROJECT_DIR", claude.folder.to_str().unwrap());
+    let a = team.agent("agent-a");
+    let claude = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    // It is known by either of its two variables.
+    let folder = a.folder.to_str().unwrap();
+    for one in [&claude, &a.with("CLAUDE_PROJECT_DIR", folder)] {
+        let mut mcp = Mcp::start(one);
+        let said = mcp.fails("claim", json!({ "ids": [id], "folder": here(&a) }));
+        assert!(said.contains("which conversation"), "{said}");
+    }
+    let project = claude.with("CLAUDE_PROJECT_DIR", folder);
     let mut mcp = Mcp::start(&project);
     // The name that it was started with may be an old one by now.
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": here(&claude) }));
@@ -379,6 +437,44 @@ fn what_is_new_is_told_once() {
     until_read(|| mcp.does("mine", json!({})).contains(line));
 }
 
+/// Whoever asked is gone before the whole answer went out, so nobody has read it.
+#[test]
+fn what_is_new_isnt_marked_as_read_before_the_answer_went_out() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    // More than a pipe holds.
+    let long = "word ".repeat(100_000);
+    let comment = a.non_with(&["comment", &id, "-"], Some(long.as_bytes()));
+    assert_eq!(comment.code, Some(0), "{comment:?}");
+    let ask = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let mut child = a.command(&["mcp"]).stdin(Stdio::piped()).spawn().unwrap();
+    let (mut input, mut output) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let begin = json!({
+        "protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": { "name": "test", "version": "1" },
+    });
+    let call = json!({ "name": "comments", "arguments": { "id": id } });
+    for message in [
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": begin }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call }),
+    ] {
+        writeln!(input, "{}", team.real(&message.to_string())).unwrap();
+    }
+    // All of the first answer, and the beginning of the second.
+    let mut byte = [0];
+    while byte != *b"\n" {
+        output.read_exact(&mut byte).unwrap();
+    }
+    output.read_exact(&mut byte).unwrap();
+    drop((input, output));
+    child.wait().unwrap();
+    assert!(a.does(&["mine"]).contains("Answered: TST-1."));
+}
+
 #[test]
 fn what_others_wrote_hides_nothing_and_never_goes_to_the_errors() {
     let team = Team::new();
@@ -456,14 +552,22 @@ fn a_line_that_is_far_too_long_ends_nothing() {
 fn it_ends_when_its_input_ends_even_while_it_waits() {
     let team = Team::new();
     let a = team.agent("agent-a");
+    let (home, fake) = hanging(&a);
     let mut command = a.command(&["mcp"]);
-    // Nothing is there, so the call waits for some seconds.
-    command.env("NONLINEAR_HOME", a.folder.join("nothing"));
+    command.env("NONLINEAR_HOME", home);
     let mut mcp = Mcp::of(&team, command);
     mcp.begin("2025-11-25");
     mcp.send("tools/call", json!({ "name": "mine", "arguments": {} }));
+    let since = Instant::now();
+    while fake.asked().is_empty() {
+        assert!(since.elapsed() < Duration::from_secs(60), "it doesn't ask");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // The call would hang for 40 seconds: 20, and once more.
+    let since = Instant::now();
     let (_, status, errors) = mcp.end();
     assert!(status.success(), "{status}: {errors}");
+    assert!(since.elapsed() < Duration::from_secs(25));
 }
 
 /// A data folder with the keys of the real one, in which something listens that shows who it
@@ -632,6 +736,20 @@ fn a_second_window_never_works_for_the_first_one() {
         assert!(said.starts_with("STAND DOWN\n"), "{said}");
         assert_eq!(who_has(&team, &id), "agent-a");
     }
+}
+
+/// Claude Code hands its own names on to a Codex that it has started.
+#[test]
+fn a_codex_inside_claude_code_is_one_run_for_its_hooks_and_its_tools() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = codex("run-2");
+    let a = with_hooks(&team, "agent-a", run).with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [id] }));
+    assert_eq!(who_has(&team, &id), "agent-a");
 }
 
 #[test]
@@ -805,9 +923,18 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     hook(&a, first, &first.starts(&a.folder, "startup"));
     hook(&a, first, &first.ends(&a.folder, "clear"));
     hook(&a, second, &second.starts(&a.folder, "clear"));
-    let given = json!({ "id": id, "text": "Hello", "folder": here(&a) });
-    let said = mcp.fails("comment", given);
-    assert!(said.contains("which conversation"), "{said}");
-    assert!(!said.contains("take-over"), "{said}");
+    let other = team.issue("Two");
+    for (tool, given) in [
+        (
+            "comment",
+            json!({ "id": id, "text": "Hello", "folder": here(&a) }),
+        ),
+        ("claim", json!({ "ids": [id, other], "folder": here(&a) })),
+    ] {
+        let said = mcp.fails(tool, given);
+        assert!(said.contains("which conversation"), "{said}");
+        assert!(!said.contains("take-over"), "{said}");
+    }
+    assert_eq!(who_has(&team, &other), json!(null));
     assert_eq!(who_has(&team, &id), "agent-a");
 }

@@ -85,6 +85,12 @@ fn the_line_is_what_a_shell_would_need() {
 }
 
 #[test]
+fn a_text_that_looks_like_an_option_goes_behind_dashes_in_the_line() {
+    let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": "--json" })));
+    assert_eq!(typed.unwrap().line, "non comment -- TST-1 --json");
+}
+
+#[test]
 fn what_doesnt_fit_is_said_in_words() {
     for (name, value, said) in [
         ("claim", json!({}), "`claim` needs `ids`: "),
@@ -96,6 +102,11 @@ fn what_doesnt_fit_is_said_in_words() {
         (
             "next",
             json!({ "limit": "3" }),
+            "`limit` has to be a whole number",
+        ),
+        (
+            "next",
+            json!({ "limit": 3.5 }),
             "`limit` has to be a whole number",
         ),
         ("next", json!({ "limit": -3 }), "can't be used like that"),

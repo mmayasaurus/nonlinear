@@ -132,4 +132,9 @@ fn words_that_nobody_fetches_dont_pile_up() {
         says(&mut words, &number.to_string(), "claim", "run-1", "/a");
     }
     assert_eq!(words.waiting.len(), MOST);
+    // The oldest go.
+    let newest = (3 * MOST - 1).to_string();
+    let gone = (2 * MOST - 1).to_string();
+    assert_eq!(about(&mut words, "claim", &[&newest]), said("run-1", "/a"));
+    assert_eq!(about(&mut words, "claim", &[&gone]), None);
 }
