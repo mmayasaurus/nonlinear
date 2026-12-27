@@ -76,8 +76,8 @@ fn begin_anew() -> Line {
 /// Return presses none (Apple: `NSAlert`, `addButton(withTitle:)`).
 pub fn before_beginning_anew(is_everyday: bool) -> Question {
     let text = "There are no issues and no agents in it. Your old issues don’t come back by \
-                themselves. If you may still find them, in the Trash or on another disk, choose \
-                Cancel and look there first.";
+                themselves. If you may still find them, in the Trash, on another disk or in a \
+                second folder for backups, choose Cancel and look there first.";
     Question {
         title: "Begin with an empty Nonlinear?".into(),
         text: if is_everyday {
@@ -184,6 +184,17 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 TRY_AGAIN.into(),
             ];
             let mut problem = page_with_the_place(NOT_WHERE_THEY_WERE, words, todo, at);
+            // The folder has to be made first.
+            problem.small.push(line_to_try_again(
+                format!(
+                    "Did you ever choose a second folder for backups? Then press “{}”, make a new \
+                     folder there with the name “{}”, copy nonlinear.db from the newest backup \
+                     into it, and ",
+                    WayOut::ShowPlace.label(),
+                    name_of(at.folder)
+                ),
+                ". What was done after that isn’t in it.",
+            ));
             problem.small.push(begin_anew());
             problem
         }
@@ -199,6 +210,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                         "If you moved what was in the folder, put it back and ",
                         ". Look in the Trash too. The database is called nonlinear.db.",
                     ),
+                    from_the_second_folder(at.remains),
                     begin_anew(),
                 ],
             )
@@ -213,12 +225,13 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 what_the_folder_has(remains)
             );
             let mut small = vec![if_you_moved_it(remains, at.now)];
-            if let Some(how) = by_hand(remains) {
-                small.push(line_to_try_again(
+            small.push(match by_hand(remains) {
+                Some(how) => line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
                     ". What was done after that isn’t in it.",
-                ));
-            }
+                ),
+                None => from_the_second_folder(remains),
+            });
             // By hand, because the new one would thin out the backups of the old one.
             small.push(line(
                 "Do you want to begin anew, without your old issues? First move everything out of \
@@ -262,6 +275,19 @@ fn if_you_moved_it(remains: &Remains, now: Ms) -> Line {
     line_to_try_again(
         format!("{newest}If you moved the database yourself, put it back and "),
         ". It is called nonlinear.db.",
+    )
+}
+
+/// For whoever has no backup in the folder. Only the database knows whether there is a second
+/// folder for them, and that is gone.
+fn from_the_second_folder(remains: &Remains) -> Line {
+    line_to_try_again(
+        format!(
+            "Did you ever choose a second folder for backups? Then {}copy nonlinear.db from the \
+             newest backup in there into Nonlinear’s folder, and ",
+            moved_out(remains)
+        ),
+        ". What was done after that isn’t in it.",
     )
 }
 

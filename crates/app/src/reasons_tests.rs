@@ -655,6 +655,12 @@ fn a_folder_without_its_database_says_what_is_left() {
         ..Remains::default()
     };
     let nothing_to_count = gone(&Gone::Database(Missing, none), &place, When::AtTheStart);
+    says(
+        &nothing_to_count,
+        &["Did you ever choose a second folder for backups?"],
+    );
+    // Whoever has backups here is sent to those.
+    assert!(!problem.all_words().contains("second folder"));
     assert!(
         nothing_to_count
             .words
@@ -679,7 +685,14 @@ fn whoever_has_nothing_left_can_begin_anew() {
         assert!(problem.offers(WayOut::BeginAnew) && problem.offers(WayOut::TryAgain));
         says(
             &problem,
-            &["put it back and try again", "Look in the Trash"],
+            &[
+                "put it back and try again",
+                "Look in the Trash",
+                // It is outside of this folder, so nothing here can say whether there is one.
+                "Did you ever choose a second folder for backups?",
+                "copy nonlinear.db from the newest backup in there into Nonlinear’s folder, and \
+                 try again",
+            ],
         );
         holds(&problem);
     }
@@ -695,6 +708,10 @@ fn whoever_has_nothing_left_can_begin_anew() {
             "press “Show where it was in the Finder”",
             "Its name has to be “away”",
             "choose Go > Go to Folder, and type this:\n/",
+            "Did you ever choose a second folder for backups?",
+            // There is no folder that anything could be copied into.
+            "make a new folder there with the name “away”, copy nonlinear.db from the newest \
+             backup into it, and try again",
         ],
     );
     assert!(problem.offers(WayOut::BeginAnew));

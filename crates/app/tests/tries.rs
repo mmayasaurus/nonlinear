@@ -2281,6 +2281,18 @@ fn the_first_day_of_all_leaves_the_note_too() {
     let asked = app.asked("show_inside");
     assert_eq!(fs::canonicalize(asked.as_str().unwrap()).unwrap(), above);
     assert!(!mac.data().exists());
+    // As the page says it for whoever has a second folder for backups: a new folder with that
+    // name, and the newest one copied into it.
+    let mut backups = files_in(&mac.dir.path().join("away/backups"));
+    backups.retain(|file| file.ends_with("nonlinear.db"));
+    fs::create_dir(mac.data()).unwrap();
+    fs::copy(
+        backups.iter().max().unwrap(),
+        mac.data().join("nonlinear.db"),
+    )
+    .unwrap();
+    app.click(&problem, "try again");
+    app.page();
 }
 
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
