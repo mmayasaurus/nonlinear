@@ -91,6 +91,8 @@ impl ClientError {
             // The server looks whether it has answered this request before it makes
             // anybody stand down. So it hasn't, and nothing was done.
             ClientError::Refused(body) if body.stand_down.is_some() => ClientError::Refused(body),
+            // Or it says so itself.
+            ClientError::Refused(body) if body.nothing_done => ClientError::Refused(body),
             unsure if unsure.is_unsure() => unsure,
             error => ClientError::Later(Box::new(error)),
         }

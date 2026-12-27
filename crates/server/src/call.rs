@@ -309,6 +309,22 @@ fn work_on(
         Ok((ok, lost))
     };
     answer().map_err(|refusal| {
+        // What an agent asked for can have been sent before, with its answer lost on the
+        // way. A change that was made has its answer kept, and that is looked for before
+        // anything else. So if there is none, no earlier try was carried out. An agent's
+        // changes come one after the other, so no earlier try is still on its way either.
+        // That isn't so for the owner's.
+        let by_an_agent = matches!(caller, Caller::Crew(_)) && needs == Needs::Works;
+        let earlier = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let nothing_done = by_an_agent && matches!(app.store.has_answered(&earlier), Ok(false));
+        let refusal = Refusal {
+            nothing_done,
+            ..refusal
+        };
         let broke = refusal.status == StatusCode::INTERNAL_SERVER_ERROR;
         if !broke || app.in_place().is_ok() {
             return refusal;

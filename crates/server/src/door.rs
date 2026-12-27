@@ -508,6 +508,7 @@ fn refused(refusal: Refusal, notice: Option<Notice>, life: Option<String>) -> Re
             detail: refusal.detail,
             notice,
             life,
+            nothing_done: refusal.nothing_done,
         },
     );
     if refusal.status == StatusCode::UNAUTHORIZED {
