@@ -810,6 +810,12 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                     || goes_along(asked)
                         .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
             }
+            // Nobody works on it any more, so it isn't in progress either. The owner said yes.
+            ["issues", id, "status_id"] => {
+                let issue = id_of(all[2], &json!(id.parse::<i64>().unwrap()));
+                let claim = |one: &ChangedSince| one.called == "claim" && one.what == issue;
+                asked.iter().any(claim)
+            }
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
             [_, _, "finished_at"] => turned("status_id"),
