@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Flag, flagKind, StatusMark } from '../../icons/marks.tsx'
@@ -80,7 +80,10 @@ export function WorkStrip({ member, links, pulls = () => [], statusName, onClose
         <Part title="Is checking">{work.checks.map((row) => line(row, since(row)))}</Part>
         <Part title="Also owns">{work.owns.map((row) => line(row, null))}</Part>
         <Part title="In the last day">
-          {work.lately.map(({ row, what, at }) => line(row, <Became what={what} at={at} />, { isOver: true }))}
+          {work.lately.map(({ row, what, at }) => (
+            // The same issue can be let go and done on one day.
+            <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
+          ))}
         </Part>
       </Scroller>
     </aside>

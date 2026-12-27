@@ -24,7 +24,8 @@ export interface HooksChangeProps {
 /** The question before the settings of a program are changed: the file, the exact lines, and
     what they do. */
 export function HooksChange({ does, place, change, refused, isSaving = false, off, onYes, onClose }: HooksChangeProps) {
-  const { name } = programs[place.program]
+  // Codex has two places, and both are called Codex. Of Claude there may be several accounts.
+  const name = place.program === 'codex' ? programs.codex.name : place.name
   const isAdd = does === 'add'
   const count = change?.lines.length ?? 0
   const lines = count === 1 ? 'this line' : `these ${inWords(count)} lines`
@@ -46,12 +47,12 @@ export function HooksChange({ does, place, change, refused, isSaving = false, of
           <Button onPress={onClose}>Not now</Button>
           <Button
             look="primary"
-            isDisabled={change === null}
+            isDisabled={count === 0}
             isPending={isSaving}
             off={off}
             onPress={() => { if (change) onYes(change) }}
           >
-            {change === null ? 'One moment' : `${isAdd ? 'Add' : 'Take away'} ${theLines}`}
+            {change === null ? 'One moment' : count === 0 ? 'Nothing to do' : `${isAdd ? 'Add' : 'Take away'} ${theLines}`}
           </Button>
         </>
       }
@@ -65,7 +66,9 @@ export function HooksChange({ does, place, change, refused, isSaving = false, of
             <When at="The session ends">Nonlinear knows that it has left{place.program === 'codex' && ', if Codex says so'}</When>
           </dl>
         )}
-        {change ? (
+        {change && count === 0 ? (
+          <p>{isAdd ? 'They are all in its settings already' : 'None of them is in its settings'}: <code>{change.file}</code></p>
+        ) : change ? (
           <section>
             <h3>{lines[0]?.toUpperCase()}{lines.slice(1)} {isAdd ? 'go into' : 'go out of'} its settings</h3>
             <div className="hooks-file">
@@ -75,8 +78,8 @@ export function HooksChange({ does, place, change, refused, isSaving = false, of
                 <span>Everything else in it stays as it is</span>
               </p>
               <code>
-                {change.lines.map((line) => (
-                  <span key={line} className="hooks-line" data-goes={!isAdd || undefined}>
+                {change.lines.map((line, i) => (
+                  <span key={i} className="hooks-line" data-goes={!isAdd || undefined}>
                     <b aria-hidden="true">{isAdd ? '+' : '−'}</b>{line}
                   </span>
                 ))}

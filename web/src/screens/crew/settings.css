@@ -116,6 +116,13 @@
     }
   }
 
+  /* What can be left out where there is little room. */
+  .settings-spare {
+    @media (max-height: 700px) {
+      display: none;
+    }
+  }
+
   .settings-asked {
     display: flex;
     align-items: baseline;
@@ -164,7 +171,10 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    margin-top: -7px;
+
+    &:has(> .hooks-when) {
+      margin-top: -7px;
+    }
 
     h3 {
       margin-bottom: 8px;

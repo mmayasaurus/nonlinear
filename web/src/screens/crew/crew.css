@@ -96,7 +96,7 @@
     display: grid;
     grid-template-columns: 19fr 24fr 22fr 20fr 15fr;
     align-items: center;
-    padding: 0 14px;
+    padding-inline: 14px;
 
     > * {
       min-width: 0;
@@ -126,6 +126,7 @@
   }
   .crew-line {
     min-height: 58px;
+    padding-block: 8px;
     border-radius: 9px;
 
     &[data-focus-visible] {
@@ -252,7 +253,7 @@
     }
     .crew-columns {
       grid-template-columns: minmax(0, 1fr) auto;
-      padding: 0 12px;
+      padding-inline: 12px;
     }
     .crew-line {
       :is(.crew-good, .crew-now, .crew-runs, .crew-family) {

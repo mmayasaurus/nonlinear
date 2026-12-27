@@ -56,7 +56,7 @@ function Place({ place, takeAway, add, again }: { place: HookPlace; takeAway: Re
     return (
       <SettingsLine mark={<StatusMark kind="todo" silent />} name={name} state="No hooks yet" action={add}>
         {program === 'codex' && (
-          <p>It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
+          <p className="settings-spare">It has settings of its own, apart from {place.in === 'app' ? 'the ones in Terminal' : 'the app’s'}.</p>
         )}
       </SettingsLine>
     )

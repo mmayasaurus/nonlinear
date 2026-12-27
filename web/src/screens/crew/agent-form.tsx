@@ -40,7 +40,8 @@ export function AgentForm({
 }: AgentFormProps) {
   const taken = [...crew, ...retired].filter(({ id }) => id !== was?.id).map(({ portrait }) => portrait)
   const faces = faceNames.filter((face) => !taken.includes(face))
-  const [face, setFace] = useState<FaceName | null>(() => faces.find((one) => one === was?.portrait) ?? faces[0] ?? null)
+  const [face, setFace] = useState<FaceName | null>(() =>
+    (was ? faces.find((one) => one === was.portrait) : faces[0]) ?? null)
   const [name, setName] = useState(was?.name ?? '')
   const [label, setLabel] = useState(was ? was.account : (accounts[0]?.label ?? null))
   const [strengths, setStrengths] = useState(was?.strengths ?? '')
@@ -53,7 +54,8 @@ export function AgentForm({
   const account = accounts.find((one) => one.label === label)
   const wanted = name.trim()
   const trouble = nameTrouble(name, { crew, retired, own: was?.id }) ?? (sent === name ? refused : undefined)
-  const waits = wanted === '' || trouble !== undefined || (isLimited && only.length === 0)
+  const lacksAccount = !was && account === undefined
+  const waits = wanted === '' || trouble !== undefined || lacksAccount || (isLimited && only.length === 0)
   const save = () => {
     if (waits || isSaving || off !== undefined) return
     setSent(name)
@@ -61,7 +63,8 @@ export function AgentForm({
       name: wanted,
       // Whoever runs on an account is of its family. One without an account stays what it was.
       family: account?.family ?? was?.family ?? '',
-      portrait: face,
+      // One that isn't known here stays as it is, until another is picked.
+      portrait: face ?? was?.portrait ?? null,
       strengths: strengths.trim(),
       account_label: label,
       teams: isLimited ? [...only] : [],
@@ -111,7 +114,9 @@ export function AgentForm({
             choices={accounts.map((one) => ({ id: one.label, name: one.label }))}
             value={label}
             onChange={setLabel}
-            hint={account && <HowItRuns account={account} href={accountsHref} />}
+            hint={account
+              ? <HowItRuns account={account} href={accountsHref} />
+              : accounts.length === 0 && <TextLink href={accountsHref} look="words">Add an account first</TextLink>}
           />
         </div>
         <Field
