@@ -576,6 +576,10 @@ pub(crate) fn ask(
     while (out.hear() | err.hear()) && !over(until) {
         thread::sleep(PAUSE);
     }
+    if out.is_too_long || err.is_too_long {
+        // The first part of it could say something that the rest takes back.
+        return Ok(Said::default());
+    }
     Ok(Said {
         code: asked.end(),
         out: out.text(),
@@ -588,6 +592,7 @@ struct Heard<R> {
     /// Nothing once that is over.
     from: Option<R>,
     text: Vec<u8>,
+    is_too_long: bool,
 }
 
 impl<R: Read + AsFd> Heard<R> {
@@ -601,6 +606,7 @@ impl<R: Read + AsFd> Heard<R> {
         Heard {
             from: from.filter(|from| never_waits(from).is_ok()),
             text: Vec::new(),
+            is_too_long: false,
         }
     }
 
@@ -614,7 +620,12 @@ impl<R: Read + AsFd> Heard<R> {
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                // It is over, or far longer than any answer.
+                // No answer that anybody knows is as long as that. A program that talks on isn't
+                // listened to until it is done: that could be never.
+                Ok(1..) => {
+                    self.is_too_long = true;
+                    self.from = None;
+                }
                 _ => self.from = None,
             }
         }

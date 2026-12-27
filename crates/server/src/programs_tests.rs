@@ -232,6 +232,24 @@ fn a_program_gets_nothing_on_its_input() {
     assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
 }
 
+/// Some programs go on after nobody hears them any more, and end as if all was well. What
+/// comes later could take back what they said first.
+#[test]
+fn one_that_talks_on_has_said_nothing_that_is_known() {
+    let says = |lines: usize| {
+        let script = format!(
+            "trap '' PIPE; echo 'Logged in using ChatGPT'; i=0; while [ $i -lt {lines} ]; do \
+             printf '%01000d\\n' 0 2>/dev/null; i=$((i+1)); done; exit 0"
+        );
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", &script]);
+        let said = ask(command, Duration::from_secs(60), &AtomicBool::new(false)).unwrap();
+        word(understood(AiProgram::Codex, &said))
+    };
+    assert_eq!(says(10), "plan");
+    assert_eq!(says(200), "not an answer");
+}
+
 /// With the server at its end, nobody even tries to start one: this one can't be, and nobody
 /// finds that out.
 #[test]
