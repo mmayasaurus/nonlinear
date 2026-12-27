@@ -748,7 +748,7 @@ What somebody else writes there goes to the owner's agent as a turn, on the owne
 ### Task 13d: One project moves to somebody else's Nonlinear for good *(after "Where it runs", its task on moving a home's carrier)*
 **Files:** Create: `crates/core/src/moving_out.rs`. Modify: `shares.rs`, `copies.rs`, `issue_aliases` in its table, `crates/server/src/moving.rs`. Test: `crates/core/tests/moving_out.rs`
 - [ ] **Step 1: Write the failing tests:** both press, and until then nothing moves; everything goes as a copy with its history of comments, files and versions, looked through as a copy is; everybody who has a share of it hears the new home by a message that the old one signed, and nobody pairs again who knows the new home already; the old one keeps the project archived, with where it went; numbers go on opening it there, unless its letters are taken: then it says so and gives new ones; stopped in the middle at 50 moments: one home at any time, never two and never none; changes on their way arrive at the new home; whoever gives it away keeps what they choose: to look, to change, or nothing.
-- [ ] **Step 2: Run, implement, run.** Expected: 7 passed. **Commit:** `git commit -m "core, server: hand a project over to another Nonlinear"`
+- [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Commit:** `git commit -m "core, server: hand a project over to another Nonlinear"`
 
 ### Task 13b: Their agents may take issues here, too *(last, with the word of both)*
 (Their agents in a *room* come earlier, with Task 7e. This is about taking issues.) Not begun before stage 10 is live, the first half has been in use for some weeks, and both sides have said yes, each in their own Nonlinear and for one project.
