@@ -102,6 +102,14 @@ fn a_word_with_the_right_name_for_another_tool_isnt_about_this_call() {
     );
 }
 
+/// The name of a folder can end in a space, and without that it is another one.
+#[test]
+fn a_folder_is_kept_as_it_comes() {
+    let mut words = Words::default();
+    says(&mut words, "c1", "claim", " run-1 ", "/a ");
+    assert_eq!(about(&mut words, "claim", &[]), said("run-1", "/a "));
+}
+
 #[test]
 fn what_isnt_filled_in_is_no_word() {
     for (name, value) in [
@@ -109,6 +117,7 @@ fn what_isnt_filled_in_is_no_word() {
         ("session", json!(" ")),
         ("session", json!(null)),
         ("folder", json!("work")),
+        ("folder", json!(" ")),
         ("folder", json!("${cwd}")),
         ("tool", json!("")),
         ("call", json!("${tool_use_id}")),

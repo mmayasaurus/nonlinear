@@ -1049,6 +1049,20 @@ fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
     }
 }
 
+#[test]
+fn a_folder_whose_name_ends_in_a_space_is_found() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let (a, _) = with_a_helper(&team, run);
+    let odd = team.server.folder(&format!("odd {} ", team.real("TST")));
+    fs::write(odd.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a.at(&odd), run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [id] }));
+    assert_eq!(who_has(&team, &id), "agent-b");
+}
+
 /// Whoever types a command in there is in the real folder, and so is a tool.
 #[test]
 fn a_link_into_somebodys_folder_is_that_folder() {

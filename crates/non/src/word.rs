@@ -29,12 +29,14 @@ pub(crate) struct Word {
 impl Word {
     /// Reads what a hook gives. Nothing if the program hasn't filled in all of it.
     fn read(given: &Map<String, Value>) -> Option<Word> {
-        let said = |name: &str| {
-            let said = given.get(name)?.as_str()?.trim();
+        let as_it_came = |name: &str| {
+            let said = given.get(name)?.as_str()?;
             // A program that doesn't know a name could leave it as it stands.
-            (!said.is_empty() && !said.contains("${")).then_some(said)
+            (!said.trim().is_empty() && !said.contains("${")).then_some(said)
         };
-        let folder = Path::new(said("folder")?);
+        let said = |name: &str| as_it_came(name).map(str::trim);
+        // A space at the end belongs to the folder's name.
+        let folder = Path::new(as_it_came("folder")?);
         // mcp__SERVER__TOOL, in both programs.
         let tool = said("tool")?.rsplit("__").next()?;
         Some(Word {
