@@ -14,6 +14,15 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 
+/// The program. The tests in `crates/proof` have it under a name of their own.
+const PROGRAM: &str = match (
+    option_env!("CARGO_BIN_EXE_nonlinear-server"),
+    option_env!("CARGO_BIN_EXE_proof-server"),
+) {
+    (Some(program), _) | (None, Some(program)) => program,
+    (None, None) => panic!("Cargo names one of the two to every test that needs it"),
+};
+
 pub const LONG: Duration = Duration::from_secs(60);
 pub const DATABASE: &str = "nonlinear.db";
 pub const LOG: &str = "nonlinear.db-wal";
@@ -38,7 +47,7 @@ impl Running {
     }
 
     pub fn begin_on(top: &Path, port: u16) -> Running {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nonlinear-server"))
+        let mut child = Command::new(PROGRAM)
             .env_clear()
             .env("HOME", top)
             .env("NONLINEAR_HOME", top.join("data"))
