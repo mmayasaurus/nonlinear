@@ -26,7 +26,7 @@ use serde_json::json;
 use common::between::{Answer, Asked, Between, Watch, sends_everybody_to};
 use common::running::{LONG, Place, Running};
 use common::timed::Timed;
-use common::{Agent, Look, NON, for_each};
+use common::{Agent, Look, NON, for_each, number};
 
 /// How many claim at once in the ordinary run and in the long one. The server lets 100 in at a
 /// time, and `non` waits 5 seconds at its door. So a Mac that needs more than about 7 seconds for
@@ -355,5 +355,6 @@ fn of_many_who_claim_an_issue_at_once_one_gets_it() {
 #[test]
 #[ignore = "takes minutes, see AGENTS.md"]
 fn of_many_who_claim_an_issue_at_once_one_gets_it_50_times() {
-    rounds("the long race", 50, LONG_RUN);
+    let count = number("ROUNDS", || 50);
+    rounds("the long race", count.try_into().unwrap(), LONG_RUN);
 }
