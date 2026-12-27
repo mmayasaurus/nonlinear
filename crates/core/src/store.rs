@@ -506,7 +506,7 @@ impl Store {
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Before anything of theirs is saved or answered.
-        crew::still_here(&outer, ctx)?;
+        crew::still_here(&outer, ctx.actor)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
         }
