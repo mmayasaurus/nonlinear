@@ -3060,7 +3060,7 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
     let told = |line, kind| app.send(json!({ "tell": notice(line, kind) }))["Ok"].clone();
     assert_eq!(told(1, "stuck"), "shown");
     let one = app.asked("notice");
-    assert!(one["name"].as_str().unwrap().ends_with("-1"), "{one}");
+    assert!(one["name"].as_str().unwrap().ends_with("-1-1-1"), "{one}");
     assert_eq!(
         one,
         json!({

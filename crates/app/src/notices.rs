@@ -273,8 +273,8 @@ impl Notices {
         all.extend(last.since.iter().cloned());
         match self.show(all) {
             Ok(shown) => {
-                // One with the same name has taken its place already. If not, this comes after
-                // that, so that there is never none of them.
+                // After that, so that there is never none of them. One with the same name has
+                // taken its place already.
                 if is_there && shown.name != last.name {
                     self.center.take_away(&[last.name]);
                 }
@@ -346,7 +346,7 @@ impl Notices {
     fn is_ours(&self, name: &str) -> bool {
         let line = name.strip_prefix(&*self.sign);
         let line = line.and_then(|line| line.strip_prefix('-'));
-        line.is_some_and(|line| line.parse::<i64>().is_ok())
+        line.is_some_and(|line| line.split('-').all(|part| part.parse::<i64>().is_ok()))
     }
 
     /// The lines that a notice stands for now, or will in a moment.

@@ -32,7 +32,7 @@ fn a_notice_says_what_happened_and_the_issue() {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.address, "/issues/TST-4");
-        assert_eq!((&*card.name, &*card.lines), ("one-4", &[4][..]));
+        assert_eq!((&*card.name, &*card.lines), ("one-4-4-1", &[4][..]));
         card.title
     });
     assert_eq!(
@@ -208,7 +208,7 @@ fn the_name_of_a_notice_doesnt_grow() {
         .map(|line| notice(line, NoticeKind::Asked))
         .collect();
     let card = Card::of(&all, "one", None);
-    assert_eq!(card.name, "one-1000");
+    assert_eq!(card.name, "one-1000-2999-2000");
     assert_eq!(card.lines.len(), 2_000);
 }
 

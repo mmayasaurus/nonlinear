@@ -812,11 +812,16 @@ fn the_old_one_goes_when_the_new_one_is_there() {
     b.notices.over(&[1]);
     b.tell(3, NoticeKind::Asked);
     b.time_goes_by();
-    // The second one took the place of the first, by its name.
     let did = b.mac.did.lock().unwrap().clone();
     assert_eq!(
         did,
-        ["show one-1", "show one-1", "show one-2", "take one-1"]
+        [
+            "show one-1-1-1",
+            "show one-1-2-2",
+            "take one-1-1-1",
+            "show one-2-3-2",
+            "take one-1-2-2",
+        ]
     );
 }
 
@@ -848,4 +853,22 @@ fn the_name_in_the_offer_is_clean_too() {
     b.notices.came_to_the_front();
     let by = b.heard().pop().unwrap().1["by"].clone();
     assert_eq!(by, format!("a {}…", "b".repeat(37)));
+}
+
+/// The Mac has a new one take the place of one with the same name.
+#[test]
+fn a_line_that_comes_again_much_later_takes_nothing_else_away() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    b.time_goes_by();
+    assert!(b.nothing_waits());
+    b.tell(1, NoticeKind::Asked);
+    assert_eq!(b.notices.there(), [1, 2]);
+    assert_eq!(b.there().len(), 2);
+    // The same one alone does.
+    b.time_goes_by();
+    b.tell(1, NoticeKind::Asked);
+    assert_eq!(b.there().len(), 2);
 }

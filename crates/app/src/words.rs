@@ -17,7 +17,8 @@ const NEAR: usize = 20;
 /// A notice as the Mac shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
-    /// By this the Mac knows it. One that gets the name of another takes its place.
+    /// By this the Mac knows it. One that gets the name of another takes its place, so two that
+    /// stand for other lines have other names.
     pub name: String,
     /// The lines that it stands for. The Mac keeps them, so that a later start of the app
     /// knows them too.
@@ -35,12 +36,13 @@ impl Card {
     pub fn of(all: &[MacNotice], sign: &str, above: Option<&'static str>) -> Card {
         let lines: Vec<_> = all.iter().map(|one| one.line).collect();
         let first = lines.first().copied().unwrap_or_default();
+        let last = lines.last().copied().unwrap_or_default();
         let (title, text) = match all {
             [one] => (happened(one), about(one)),
             _ => (how_many(all), the_others(all)),
         };
         Card {
-            name: format!("{sign}-{first}"),
+            name: format!("{sign}-{first}-{last}-{}", lines.len()),
             lines,
             title,
             above,
