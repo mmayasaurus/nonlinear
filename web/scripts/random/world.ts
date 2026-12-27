@@ -147,7 +147,10 @@ export class World {
         flight.net.shownAt = ok['at']
         flight.net.shown = this.data.events.slice(0, ok['at'])
       }
-      if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
+      if (flight.waits) {
+        this.#tell(flight.net)
+        flight.resolve({ ok, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
+      }
       flight.waits = false
     } catch (why) {
       this.#fate(flight, 'refused', why instanceof Error ? why.message : 'odd')
@@ -197,6 +200,7 @@ export class World {
         stream.at = this.at
         stream.first = false
         stream.net.heardAt = this.at
+        this.#tell(stream.net)
         stream.heard({ ok: changes as unknown as JsonValue, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
       } else stream.heard(null)
     }
@@ -233,6 +237,20 @@ export class World {
   lacking({ shown }: { shown: readonly object[] }, backup?: number): string[] {
     const { events } = backup === undefined ? this.data : (this.backups[backup] ?? this.data)
     return shown.flatMap((event, i) => (events[i] === event ? [] : [(event as Event).by ?? 'an agent']))
+  }
+
+  /** Whether this data has all of these events, each in its place. */
+  hasAll(events: readonly object[]): boolean {
+    return events.every((event, i) => this.data.events[i] === event)
+  }
+
+  #tell(net: Net) {
+    if (this.hasAll(net.told)) net.told = this.data.events.slice()
+  }
+
+  /** A window has found out that this is other data: from now on it knows this one. */
+  knowsAnew(net: Net) {
+    net.told = this.data.events.slice()
   }
 
   /** Whether it has the newest of them. */
@@ -514,6 +532,10 @@ export class Net implements Carrier {
       that one, themselves: other data can have another event under the same number. */
   shownAt = 0
   shown: readonly object[] = []
+  /** All events that this window was told of: each answer names the newest one that the data
+      has. An answer of other data, which lacks some of them, takes nothing away from that: the
+      window still shows what it was shown, until it has found out and loaded everything anew. */
+  told: readonly object[] = []
   /** Each time that it asked for the changes: of which start, since which event, and how many
       events that start had when it answered first, and how many calls the world had seen by
       then. `from` is all that the store knew of. */

@@ -44,7 +44,8 @@ export interface Tally {
   met: number
   /** How often a window said after a start that Nonlinear has other data. */
   held: number
-  /** Of those, how often the data had all that the window had got rows of: said for nothing. */
+  /** Of those, how often the data had every event that the window was ever told of: said for
+      nothing. */
   forNothing: number
 }
 
@@ -100,6 +101,9 @@ interface Win {
   /** What it has held back for that, each by its key in the window, and after which starts. */
   held: Set<string>
   saidAfter: Set<number>
+  /** All that it had been told of when the server last started, and what waited in it then. */
+  toldBefore: readonly object[]
+  waitedBefore: Set<string>
   /** Each start of the server with data that lacks the newest event of which this window had got
       rows: the number of that start, the event that its stream had told it of, where the older
       data ends, the event that it had rows of, and who did what is missing. Not by counting: older data can have grown
@@ -134,7 +138,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     const net = world.net(name)
     const store = new Store(net)
     store.start()
-    const win: Win = { name, net, store, isOpen: true, watches: false, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), lost: [] }
+    const win: Win = { name, net, store, isOpen: true, watches: false, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), toldBefore: [], waitedBefore: new Set(), lost: [] }
     wins.push(win)
     say(`${name} opens`)
     return win
@@ -222,25 +226,37 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     }
   }
 
+  /** What is not saved in a window, each by a name of its own: a change by its key, a draft by
+      where it is and what it says. */
+  const waitingIn = (win: Win, which: (says: string) => boolean = () => true): string[] => {
+    const drafts = win.store.allDrafts().flatMap(({ about, name: part, text }) => {
+      const state = win.store.drafts(about).states[part]
+      const says = state && 'says' in state ? state.says : ''
+      return state && state.state !== 'saved' && which(says) ? [`${about} ${part} ${text}`] : []
+    })
+    return [...win.store.unsaved().filter(({ says }) => which(says)).map(({ key }) => String(key)), ...drafts]
+  }
+
   /** Notes what each window holds back because Nonlinear has other data. */
   const noteHeld = () => {
     for (const win of wins) {
       if (!win.isOpen) continue
-      const before = win.held.size
       const held = win.store.unsaved().filter(({ says }) => says === words.otherData)
-      for (const { key } of held) win.held.add(String(key))
       for (const token of tokensIn(held.map(({ op }) => op))) win.heldBack.add(token)
       for (const { about, name: part, text } of win.store.allDrafts()) {
         const state = win.store.drafts(about).states[part]
-        if (!state || !('says' in state) || state.says !== words.otherData) continue
-        win.held.add(`${about} ${part} ${text}`)
-        for (const token of tokensIn(text)) win.heldBack.add(token)
+        if (state && 'says' in state && state.says === words.otherData) for (const token of tokensIn(text)) win.heldBack.add(token)
       }
-      // Once for each start, however much it holds back.
-      if (win.held.size === before || win.saidAfter.has(world.life)) continue
+      // What it took for other data at this start is what waited in it before the start. What
+      // somebody types later into what the window still shows is held back too, and is no
+      // judgement of its own. Once for each start, however much it is.
+      const fresh = waitingIn(win, (says) => says === words.otherData).filter((name) => !win.held.has(name))
+      for (const name of fresh) win.held.add(name)
+      if (!fresh.some((name) => win.waitedBefore.has(name)) || win.saidAfter.has(world.life)) continue
       win.saidAfter.add(world.life)
       tally.held += 1
-      if (win.lost.every((loss) => world.has(loss))) tally.forNothing += 1
+      if (world.hasAll(win.toldBefore)) tally.forNothing += 1
+      else world.knowsAnew(win.net)
     }
   }
 
@@ -395,6 +411,10 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const backup = how.backups && d < 0.35 && world.backups.length > 0 ? Math.floor(e * world.backups.length) : undefined
       const newKey = how.alwaysNewKey || (how.newKeys && d > 0.85)
       const before = backup === undefined ? undefined : world.backups[backup]?.events.length
+      for (const one of wins) {
+        one.toldBefore = one.net.told
+        one.waitedBefore = new Set(waitingIn(one))
+      }
       for (const one of wins) {
         if (before === undefined || world.has(one.net, backup)) continue
         one.lost.push({ start: world.life + 1, heard: one.net.heardAt, ends: before, shown: one.net.shown, by: world.lacking(one.net, backup) })
