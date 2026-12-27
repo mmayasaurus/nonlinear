@@ -32,7 +32,7 @@ pub struct ChangedSince {
     pub what: String,
     /// `null` for the team of an issue, for a claim that began since and would end, and for what
     /// came into a project or a team since and would go into the trash with it. `called` is
-    /// `claim` or `contents` then.
+    /// `claim` or `contents` then. Also for an account, whose `called` is `name`.
     pub field: Option<Field>,
     /// What a sentence calls it, after "the".
     pub called: String,

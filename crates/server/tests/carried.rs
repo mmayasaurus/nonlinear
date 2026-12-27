@@ -16,13 +16,14 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, Edit, Emptied, Field,
-    HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, ListFilter, MacShows,
-    Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, Report,
-    Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash,
-    Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    AccountMove, AccountRemoved, Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp,
+    Basics, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind,
+    CrewMember, Edit, Emptied, Field, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace,
+    IssueView, ListFilter, MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProjectLine, ProofFile, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash,
+    Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What,
+    WhichAccount, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -83,6 +84,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
             | WindowOp::AddAccount(_)
+            | WindowOp::RenameAccount { .. }
+            | WindowOp::RemoveAccount { .. }
+            | WindowOp::MoveCrew { .. }
             | WindowOp::Hooks
             | WindowOp::HookChange { .. }
             | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
@@ -1604,4 +1608,36 @@ async fn which_account_and_which_hooks() {
     let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
     assert!(!list[0].added && list[1].added);
     assert!(!home.join(".claude/settings.json").exists());
+
+    // Another name, another account for the agent, and then it goes.
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(id),
+    };
+    let rename = WindowOp::RenameAccount {
+        account: second,
+        label: "Another".into(),
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(rename)).await;
+    assert_eq!(events.len(), 1);
+    let usual = WhichAccount { id: None, ..second };
+    let to = |account| WindowOp::MoveCrew {
+        crew: vec![crew],
+        account,
+    };
+    let events: Vec<i64> = ask(&s, &window, Op::Window(to(usual))).await;
+    assert_eq!(events.len(), 1);
+    let _: Vec<i64> = ask(&s, &window, Op::Window(to(second))).await;
+    let remove = WindowOp::RemoveAccount {
+        account: second,
+        moves: vec![AccountMove {
+            crew,
+            account: usual,
+        }],
+    };
+    // It works with a key, so its program isn't asked. And this Mac has no Trash.
+    let removed: AccountRemoved = ask(&s, &window, Op::Window(remove)).await;
+    assert!(removed.left.unwrap().contains("the Mac's Trash"));
+    let runs_on: RunsOn = ask(&s, &a, Op::RunsOn).await;
+    assert_eq!(runs_on.label.as_deref(), Some("Claude"));
 }

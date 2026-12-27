@@ -2,7 +2,8 @@
 import type { AiProgram } from "./AiProgram.ts";
 
 /**
- * An account to add. It gets a folder of its own.
+ * An account to add. It gets a folder of its own. Only if the list has none for its program, it
+ * is the program's usual sign-in that comes back, under this name.
  */
 export type NewAccount = { label: string, program: AiProgram, 
 /**

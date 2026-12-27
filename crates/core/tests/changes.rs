@@ -23,9 +23,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewAccount, NewCrew,
-    NewHandoff, Part, ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind,
-    Trouble,
+    AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
+    NewAccount, NewCrew, NewHandoff, Part, ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot,
+    Start, Store, TrashKind, Trouble, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -1037,6 +1037,29 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| done(b.store.add_account(&owner(), &account, "x").unwrap()),
         &[("owner", "account.add", "", "Second")],
+    );
+    let second = WhichAccount {
+        program: AiProgram::Claude,
+        id: Some(1),
+    };
+    says(
+        &|| done(b.store.move_crew(&owner(), &[id(1)], second).unwrap()),
+        &[("owner", "crew.account", "", "Second")],
+    );
+    says(
+        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &[("owner", "account.rename", "Second", "Third")],
+    );
+    let moves = [AccountMove {
+        crew: id(1),
+        account: WhichAccount { id: None, ..second },
+    }];
+    says(
+        &|| b.store.remove_account(&owner(), second, &moves).unwrap(),
+        &[
+            ("owner", "crew.account", "Third", "Claude"),
+            ("owner", "account.remove", "Third", ""),
+        ],
     );
     let hooks = |added| b.store.note_hooks(&owner(), "claude", "Claude", added);
     says(

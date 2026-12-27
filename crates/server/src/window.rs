@@ -17,7 +17,7 @@ use crate::door::{App, blocking};
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
-use crate::{accounts, hooks};
+use crate::{accounts, hooks, removed};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -113,6 +113,35 @@ pub(crate) async fn answer(
         }
         WindowOp::AddAccount(new) => {
             at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
+        }
+        WindowOp::RenameAccount { account, label } => {
+            at_the_store(app, move |app| {
+                value(app.store.rename_account(&ctx, account, &label))
+            })
+            .await
+        }
+        WindowOp::MoveCrew { crew, account } => {
+            at_the_store(app, move |app| {
+                value(app.store.move_crew(&ctx, &crew, account))
+            })
+            .await
+        }
+        WindowOp::RemoveAccount { account, moves } => {
+            // All of it in one piece of work, which goes on if nobody waits for it any more. But
+            // it keeps its place among the calls only until the list has changed.
+            let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
+            let its = Arc::clone(&app);
+            let work = blocking(move || {
+                its.in_place()?;
+                let done = removed::from_the_list(&its, &ctx, account, &moves);
+                drop(place);
+                done?;
+                Ok(json!(removed::clear_away(&its, account)))
+            });
+            tokio::select! {
+                answer = work => answer?,
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
         }
         WindowOp::Hooks => {
             at_the_store(app, |app| {

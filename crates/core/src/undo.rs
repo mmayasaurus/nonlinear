@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::accounts::{name_back, todays_names};
 use crate::board::place_in_words;
 use crate::claims::holder;
 use crate::crew_settings::teams_in_words;
@@ -122,6 +123,11 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
             }
             Way::Untie => tie_again(tx, &event.after, false)?,
             Way::Tie => tie_again(tx, &event.before, true)?,
+            Way::Account => {
+                let (so, more) = name_back(tx, &event, at)?;
+                said.also.push((None, so));
+                went_too.extend(more);
+            }
             Way::Team => said.moving(move_back(tx, &event)?),
             Way::PutBack | Way::Trash => {
                 let back = *way == Way::PutBack;
@@ -207,15 +213,14 @@ fn way_back(conn: &Connection, kind: Kind, event: &Event) -> Result<Edit, CoreEr
     let mut changes = Vec::new();
     for (name, from) in fields {
         let field: Field = serde_json::from_value(json!(name))?;
-        let mut to = event.before["fields"][name].clone();
+        let (mut from, mut to) = (from.clone(), event.before["fields"][name].clone());
         if field == Field::DoneMeans {
             with_their_words(conn, event.issue.unwrap_or_default(), &mut to)?;
         }
-        changes.push(Change {
-            field,
-            from: from.clone(),
-            to,
-        });
+        if field == Field::Account {
+            todays_names(conn, event, &mut from, &mut to)?;
+        }
+        changes.push(Change { field, from, to });
     }
     Ok(Edit { what, changes })
 }

@@ -5,15 +5,17 @@ use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use nonlinear_core::{Account, CoreError, Ctx, Store};
-use nonlinear_wire::{AccountView, Accounts, NewAccount, RunsOn, SignInTo, SignedIn};
+use nonlinear_wire::{
+    AccountView, Accounts, CrewName, NewAccount, RunsOn, SignInTo, SignedIn, WhichAccount,
+};
 use uuid::Uuid;
 
 use crate::door::App;
-use crate::programs::{Places, Program, family_of, guide_of, look_at_all};
+use crate::programs::{Places, Program, guide_of, look_at_all};
 use crate::refusal::Refusal;
 
 /// In a copy that isn't the one that is used every day.
@@ -27,13 +29,24 @@ pub(crate) struct Asked {
     /// Held for as long as they are asked.
     last: Mutex<Option<(Instant, Accounts)>>,
     /// The server ends, and no program may outlive it.
-    stop: AtomicBool,
+    pub(crate) stop: AtomicBool,
 }
 
 impl Asked {
     /// Has every program that was started end, and starts no more.
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn is_over(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Nobody asks any of them for as long as this is held. What they said last is forgotten.
+    pub(crate) fn alone(&self) -> impl Drop + '_ {
+        let mut last: MutexGuard<_> = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = None;
+        last
     }
 
     /// Waits until the last one has.
@@ -61,8 +74,11 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
         Some(places) => look_at_all(places, &accounts, &app.asked.stop),
         None => accounts.iter().map(|_| not_asked()).collect(),
     };
+    // Last, because the programs can have taken their time.
+    let runs = app.store.at_work_on()?;
+    let all = accounts.into_iter().zip(programs);
     let answer = Accounts {
-        accounts: accounts.into_iter().zip(programs).map(view).collect(),
+        accounts: all.map(|one| view(one, &runs)).collect(),
         asked_at,
     };
     *last = Some((asked, answer.clone()));
@@ -78,9 +94,11 @@ fn not_asked() -> Program {
     }
 }
 
-fn view((account, program): (Account, Program)) -> AccountView {
+fn view((account, program): (Account, Program), runs: &[(WhichAccount, CrewName)]) -> AccountView {
+    let its = runs.iter().filter(|(on, _)| *on == account.which());
     AccountView {
-        family: family_of(&account).into(),
+        at_work: its.map(|(_, who)| who.clone()).collect(),
+        family: account.family().into(),
         guide: guide_of(&account).map(Into::into),
         id: account.id,
         label: account.label,
@@ -95,7 +113,7 @@ fn view((account, program): (Account, Program)) -> AccountView {
 
 /// Adds an account, with a new folder of its own that nothing else ever had: after going
 /// back to a backup the numbers begin again, but the old folders and sign-ins are still there.
-pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<i64, Refusal> {
+pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<Option<i64>, Refusal> {
     let places = app.settings.places.as_ref();
     let places = places.ok_or_else(|| Refusal::invalid(NOT_HERE))?;
     let name = format!("{}-{}", new.program.word(), Uuid::new_v4().simple());
@@ -113,8 +131,8 @@ pub(crate) fn add(app: &App, ctx: &Ctx, new: &NewAccount) -> Result<i64, Refusal
         ))
     })?;
     let added = app.store.add_account(ctx, new, &name);
-    // Refused, or a repeat of an earlier request: the folder made for it is nobody's. This
-    // only takes one that is empty.
+    // Refused, a repeat of an earlier request, or the usual sign-in that came back: the folder
+    // made for it is nobody's. This only takes one that is empty.
     let is_kept = || {
         let accounts = app.store.accounts();
         accounts.is_ok_and(|all| all.iter().any(|one| one.folder.as_ref() == Some(&name)))

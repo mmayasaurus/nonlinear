@@ -29,8 +29,9 @@ pub use call::{
     Reply, Saved, SettingsOf, names_its_run,
 };
 pub use crew::{
-    AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
-    HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, Became, CrewMember, CrewName,
+    HookChange, HookDoes, HookPlace, HookedPart, Lately, NewAccount, RunsOn, SignedIn,
+    WhichAccount,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};

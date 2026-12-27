@@ -82,12 +82,49 @@ pub enum SignedIn {
     Unknown(String),
 }
 
+/// Which account is meant. A program's usual sign-in has no number, so the program goes with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct WhichAccount {
+    pub program: AiProgram,
+    /// As in `AccountView`: `null` is the program's usual sign-in.
+    pub id: Option<i64>,
+}
+
+/// Where somebody of the crew goes when the account that they run on is removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AccountMove {
+    pub crew: i64,
+    /// The account that they get.
+    pub account: WhichAccount,
+}
+
+/// What `WindowOp::RemoveAccount` answers. The account isn't in the list any more, whatever this
+/// says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AccountRemoved {
+    /// What is still there of it and where, in whole sentences. `null` if all went well.
+    pub left: Option<String>,
+}
+
+/// Somebody of the crew, only by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CrewName {
+    pub id: i64,
+    pub name: String,
+}
+
 /// An account that agents run on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AccountView {
-    /// What `SignInTo::Ai` takes. `null` is the program's usual sign-in, which is always in
-    /// the list and was never added.
+    /// What `SignInTo::Ai` takes, and together with `program` what `WhichAccount` does. `null`
+    /// is the program's usual sign-in, which is in the list until the owner takes it out.
     pub id: Option<i64>,
     /// What a crew member's `account` names.
     pub label: String,
@@ -106,6 +143,10 @@ pub struct AccountView {
     pub own_key: bool,
     /// The page of its maker that says where that key goes.
     pub guide: Option<String>,
+    /// Whose program runs on it right now, by name, as far as Nonlinear knows. While there is
+    /// somebody it can't be removed. They can have been given another account since, and are here
+    /// until their program ends. Like `on_shift`, this changes without an event.
+    pub at_work: Vec<CrewName>,
 }
 
 /// What `WindowOp::Accounts` answers.
@@ -117,7 +158,8 @@ pub struct Accounts {
     pub asked_at: Ms,
 }
 
-/// An account to add. It gets a folder of its own.
+/// An account to add. It gets a folder of its own. Only if the list has none for its program, it
+/// is the program's usual sign-in that comes back, under this name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]

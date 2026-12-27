@@ -69,7 +69,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   watched INTEGER NOT NULL DEFAULT 0, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL, last_moved INTEGER NOT NULL,
   expires_at INTEGER NOT NULL, ended_at INTEGER,
   by_itself INTEGER NOT NULL DEFAULT 0, program_run TEXT, program_heard INTEGER, cleared_at INTEGER, cleared_in TEXT,
-  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0) STRICT;
+  run_ended_at INTEGER, run_before TEXT, took_over INTEGER NOT NULL DEFAULT 0,
+  account TEXT) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
 -- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
@@ -81,6 +82,8 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
 -- hooks give. It gets the place back once nobody else is at work here any more.
 -- took_over: it began when a command that named no run took over, and no run has taken it on since. Whoever typed
 -- that may have hooks, and the first one that comes from there counts.
+-- account: the AI account that its agent had when the run began, such as claude or claude/7. The agent can have been
+-- given another one since, and its program is still on this one.
 CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   kind TEXT NOT NULL CHECK(kind IN ('work','check')), crew_id INTEGER NOT NULL REFERENCES crew,
   session_id TEXT NOT NULL REFERENCES sessions, started_at INTEGER NOT NULL, last_heard INTEGER NOT NULL,

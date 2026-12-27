@@ -22,6 +22,8 @@ pub(crate) enum Way {
     Tie,
     /// An issue goes back to its team.
     Team,
+    /// An account gets back its name.
+    Account,
     /// Something comes out of the trash.
     PutBack,
     /// Or goes there again.
@@ -43,9 +45,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
+    ("move_crew", Ok(())),
     ("place", Ok(())),
     ("put_back", Ok(())),
     ("relate", Ok(())),
+    ("rename_account", Ok(())),
     ("rename_crew", Ok(())),
     ("set_status", Ok(())),
     ("stuck", Ok(())),
@@ -144,6 +148,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "empty_trash",
         Err("What was removed for good can't be taken back."),
     ),
+    (
+        "remove_account",
+        Err(
+            "The end of an account can't be taken back, because it is signed out, and its folder \
+             is in the Mac's Trash. Add the account again, and sign in.",
+        ),
+    ),
     // ---- Settings ----
     ("set_pref", Err(SETTING)),
     ("set_second_backup_folder", Err(SETTING)),
@@ -172,8 +183,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 ];
 
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
-const ACCOUNT: &str = "A new account can't be taken back. It stays in the list, and its folder with it. Choose \
-     another one for each agent that is on it.";
+const ACCOUNT: &str =
+    "A new account can't be taken back. Remove it on the page \"AI accounts\" instead.";
 const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
      away the hooks on the page about the crew instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
@@ -196,6 +207,7 @@ fn way(kind: &str) -> Way {
         "issue.relate" => Way::Untie,
         "issue.unrelate" => Way::Tie,
         "issue.team" => Way::Team,
+        "account.rename" => Way::Account,
         "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
         | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
         "attachment.put_back"

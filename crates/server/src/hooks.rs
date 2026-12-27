@@ -50,7 +50,7 @@ pub(crate) fn list(
     data: Option<&str>,
 ) -> Result<Vec<HookPlace>, CoreError> {
     let hooks = Hooks { places, data };
-    let all = all(places, &store.accounts()?);
+    let all = all(places, &with_settings(store)?);
     let (signs, since) = (store.hook_signs()?, store.hooks_added()?);
     let shown = all.iter().map(|place| {
         let (there, trouble) = match hooks.look(place) {
@@ -98,7 +98,7 @@ pub(crate) fn spoke(
         let same = own.zip(folder).is_some_and(|(own, it)| is_same(own, &it));
         same && place.program.word() == program
     };
-    match all(places, &store.accounts()?)
+    match all(places, &with_settings(store)?)
         .iter()
         .find(|one| is_it(one))
     {
@@ -199,6 +199,19 @@ fn changed_meanwhile() -> Refusal {
 
 // ---- Where they can be ----
 
+/// The accounts whose settings hooks can be in. Those of a usual sign-in are there also while the
+/// owner has it out of the list, and hooks that nobody saw couldn't be taken away.
+fn with_settings(store: &Store) -> Result<Vec<Account>, CoreError> {
+    let mut all = store.accounts()?;
+    for program in AiProgram::ALL {
+        let usual = Account::usual(program);
+        if !all.iter().any(|one| one.which() == usual.which()) {
+            all.push(usual);
+        }
+    }
+    Ok(all)
+}
+
 /// Every file that hooks can be in, whose folder there is or whose program.
 fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
     let mut all = Vec::new();
@@ -265,7 +278,7 @@ fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
 }
 
 fn find(places: &Places, store: &Store, id: &str) -> Result<Place, Refusal> {
-    let all = all(places, &store.accounts()?);
+    let all = all(places, &with_settings(store)?);
     all.into_iter().find(|place| place.id == id).ok_or_else(|| {
         Refusal::new(
             StatusCode::NOT_FOUND,
@@ -275,7 +288,7 @@ fn find(places: &Places, store: &Store, id: &str) -> Result<Place, Refusal> {
 }
 
 /// A path with `~` for the home folder.
-fn as_read(places: &Places, file: &Path) -> String {
+pub(crate) fn as_read(places: &Places, file: &Path) -> String {
     match file.strip_prefix(&places.home) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => file.display().to_string(),

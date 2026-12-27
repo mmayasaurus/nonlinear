@@ -260,3 +260,28 @@ fn the_real_places_are_made_from_the_environment() {
     assert!(found(&[("PATH", "/bin")]).is_none());
     assert!(found(&[("HOME", "")]).is_none());
 }
+
+/// What is told to sign out there and goes to the Trash is never anything else.
+#[test]
+fn only_a_folder_that_nonlinear_has_named_can_go() {
+    let places = Places::under(Path::new("/h"));
+    let name = format!("claude-{}", "0123456789abcdef".repeat(2));
+    assert_eq!(places.own_folder(&name), Some(places.accounts.join(&name)));
+    let (above, inside) = (format!("{name}/.."), format!("x/{name}"));
+    let (capitals, more) = (name.to_uppercase(), format!("{name} "));
+    let plain = [
+        "",
+        ".",
+        "..",
+        "/",
+        "claude",
+        "claude-",
+        "claude-..",
+        "../claude-x",
+        "other-1",
+    ];
+    let made = [above.as_str(), &inside, &capitals, &more];
+    for odd in plain.into_iter().chain(made) {
+        assert_eq!(places.own_folder(odd), None, "{odd}");
+    }
+}

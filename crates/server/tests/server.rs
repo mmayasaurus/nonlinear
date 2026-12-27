@@ -2810,6 +2810,9 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             op,
             WindowOp::SetPref { .. }
                 | WindowOp::AddAccount(_)
+                | WindowOp::RenameAccount { .. }
+                | WindowOp::RemoveAccount { .. }
+                | WindowOp::MoveCrew { .. }
                 | WindowOp::ChangeHooks { .. }
                 | WindowOp::SignIn { .. }
                 | WindowOp::AtLogin { on: Some(_) }

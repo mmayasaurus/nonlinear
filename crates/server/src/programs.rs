@@ -24,6 +24,7 @@ use nonlinear_wire::{AiProgram, SignedIn, before_the_folder, paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
+use uuid::Uuid;
 
 /// How long a program may take for one answer.
 const PATIENCE: Duration = Duration::from_secs(3);
@@ -150,6 +151,15 @@ impl Places {
         let name = account.folder.as_ref()?;
         Some(self.accounts.join(name))
     }
+
+    /// The folder of an account that is to go, by its name. Nothing if that isn't one that
+    /// Nonlinear gives: a damaged database mustn't lead anywhere else.
+    pub(crate) fn own_folder(&self, name: &str) -> Option<PathBuf> {
+        let (program, number) = name.split_once('-')?;
+        let is_ours = AiProgram::ALL.iter().any(|one| one.word() == program)
+            && Uuid::try_parse(number).is_ok_and(|id| id.simple().to_string() == number);
+        is_ours.then(|| self.accounts.join(name))
+    }
 }
 
 /// An AI program as it says that it is, for one account.
@@ -178,16 +188,6 @@ fn command_of(program: AiProgram) -> (&'static str, &'static [&'static str]) {
         AiProgram::Claude => ("claude", &["auth", "status"]),
         AiProgram::Codex => ("codex", &["login", "status"]),
         AiProgram::Antigravity => ("agy", &["login", "--status"]),
-    }
-}
-
-/// The model family of whoever runs on an account.
-pub(crate) fn family_of(account: &Account) -> &'static str {
-    match account.program {
-        AiProgram::Claude if account.own_key => "GLM",
-        AiProgram::Claude => "Claude",
-        AiProgram::Codex => "Codex",
-        AiProgram::Antigravity => "Gemini",
     }
 }
 
@@ -314,7 +314,7 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
         return unknown(format!(
             "It works with the key of your {} plan. You put that in yourself, so Nonlinear can't \
              check it.",
-            family_of(account)
+            account.family()
         ));
     }
     let words = command_of(account.program).1;
@@ -333,6 +333,60 @@ fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool)
             "{name} didn't answer in time. Ask again. If that doesn't help, start it once in \
              Terminal."
         )),
+    }
+}
+
+/// How many times as long signing out may take: the program may tell its maker.
+const SIGNING_OUT: u32 = 5;
+
+/// Has the program of an account sign out in the account's own folder, and asks it whether it
+/// has. The folder has to be there: without one, the program would sign out of its usual sign-in.
+/// The error is a sentence of Nonlinear's own.
+///
+/// For Claude: code.claude.com/docs/en/cli-reference, `claude auth logout`. That page doesn't say
+/// how it ends if it fails, so what `claude auth status` says afterwards is what counts. For
+/// Codex: learn.chatgpt.com/docs/auth, `codex logout`. Its source (`compute_store_key` in
+/// `codex-rs/login/src/auth/storage.rs`) finds the sign-in in the Keychain by the path of the
+/// folder, and so does Claude Code (`authentication`, "Credential management").
+pub(crate) fn sign_out(
+    places: &Places,
+    program: AiProgram,
+    folder: &Path,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let name = name_of(program);
+    let words: &[&str] = match program {
+        AiProgram::Claude => &["auth", "logout"],
+        AiProgram::Codex => &["logout"],
+        AiProgram::Antigravity => {
+            return Err(format!("{name} has one sign-in for the whole Mac."));
+        }
+    };
+    if !folder.is_dir() {
+        return Err("The folder isn't there.".into());
+    }
+    let path = places.find(command_of(program).0);
+    let path = path.ok_or_else(|| format!("Nonlinear didn't find {name} on this Mac."))?;
+    let start = |words: &[&str]| {
+        let mut command = starts(&path, words, program, Some(folder));
+        if program == AiProgram::Claude {
+            // A sign-in at the Console without a key is outside of the account's folder, for all
+            // accounts together, and `claude auth logout` would end that too (`authentication`,
+            // "Sign in without an API key"). So it gets to look for one where there is none.
+            command.env("ANTHROPIC_CONFIG_DIR", folder.join("no-profiles"));
+        }
+        command
+    };
+    let silent = |why| match why {
+        NoAnswer::NotStarted => format!("{name} is there but can't be started."),
+        NoAnswer::Silent => format!("{name} didn't answer in time."),
+    };
+    ask(start(words), places.patience * SIGNING_OUT, stop).map_err(silent)?;
+    let said = ask(start(command_of(program).1), places.patience, stop).map_err(silent)?;
+    match understood(program, &said) {
+        Some(SignedIn::No) => Ok(()),
+        Some(_) => Err(format!("{name} says that it is still signed in.")),
+        None => Err(format!("{name} doesn't say whether it is signed out.")),
     }
 }
 

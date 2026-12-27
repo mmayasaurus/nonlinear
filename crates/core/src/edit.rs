@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
@@ -279,6 +280,11 @@ fn means(tx: &Tx, field: Field, now: &Value, written: &Value) -> Result<bool, Co
     let who = |named: &Value| person_or_nobody(tx.conn, named);
     Ok(match field {
         Field::Lead | Field::Orchestrator | Field::CheckedBy => who(now)? == who(written)?,
+        // As names of accounts are compared everywhere.
+        Field::Account => match (now.as_str(), written.as_str()) {
+            (Some(now), Some(written)) => name_key(now) == name_key(written),
+            _ => same(now, written),
+        },
         // In any order and any capitals.
         Field::Teams => teams(now) == teams(written),
         _ => same(now, written),

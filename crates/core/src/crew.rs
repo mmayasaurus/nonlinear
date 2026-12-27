@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::accounts;
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::{ago, how_long};
 use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths, teams};
@@ -438,6 +439,9 @@ impl Store {
                     return Ok(None);
                 }
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
+            }
+            if session.run_ended_at.is_some() {
+                is_on_its_account(tx, crew, session)?;
             }
             take_run(tx, session, run)?;
             Ok(Some(session.id.clone()))
@@ -906,10 +910,14 @@ pub(crate) fn come_on_shift(
         |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
     let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
     if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
+        let same_run = session.external_id.is_some();
+        // One that `non run` starts is always another run, unless the session has its name.
+        if session.run_ended_at.is_some() || (on.wrapped && !same_run) {
+            is_on_its_account(tx, crew, session)?;
+        }
         if by_itself {
             take_run(tx, session, at.run.as_deref())?;
         } else {
-            let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
         return Ok(session.id.clone());
@@ -924,13 +932,24 @@ pub(crate) fn come_on_shift(
     start(tx, crew, on, at, by_itself)
 }
 
+/// Notes that another run goes on in a session. It is on the account that the agent has by now,
+/// which can be another one than that of the run before.
+fn is_on_its_account(tx: &Tx, crew: i64, session: &Session) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET account = ?1 WHERE id = ?2",
+        params![accounts::key_of(tx.conn, crew)?, session.id],
+    )?;
+    Ok(())
+}
+
 fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
     let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over,
+             account)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11, ?12)",
         params![
             id,
             crew,
@@ -942,7 +961,8 @@ fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<
             on.wrapped,
             tx.now,
             by_itself,
-            on.take_over && at.run.is_none()
+            on.take_over && at.run.is_none(),
+            accounts::key_of(tx.conn, crew)?
         ],
     )?;
     // Gives it its limit.
