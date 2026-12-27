@@ -743,6 +743,87 @@ fn the_name_of_a_folder_goes_once_its_agent_has_signed_off() {
     }
 }
 
+/// Several agents can be at work in folders that are called like the issue. The history says
+/// once that such a name is left, and once more when the last of them has gone. When one of
+/// them leaves before that, nothing is different for the owner, so nothing is said again.
+#[test]
+fn the_history_says_once_that_agents_are_still_at_work_in_such_folders() {
+    let b = Bench::quick();
+    let id = b.issue(&format!("Find the {WORD}"));
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let [a, c, d, e] = ["agent-a", "agent-c", "agent-d", "agent-e"].map(|name| {
+        let there = format!("{name}/{folder}");
+        works_in(&b, name, &there, Some(&there))
+    });
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let goes = ToTrash {
+        kind: TrashKind::Issue,
+        id: id.clone(),
+        held_by: Some("agent-a".into()),
+    };
+    b.store.trash_all(&owner_ctx(), &[goes]).unwrap();
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    let said = || {
+        let lines = b.store.history(None, None, 1000).unwrap().into_iter();
+        let about_it = lines.filter(|line| line.what == "trash.finished");
+        let mut said: Vec<String> = about_it.filter_map(|line| line.after).collect();
+        said.reverse();
+        said
+    };
+    let still = "Nothing of it is left but in the name of a folder where an agent is still at \
+                 work";
+    assert_eq!(said(), [still]);
+    let unfinished = || b.store.trashed().unwrap().unfinished;
+    let of_whom = || {
+        let sql = "SELECT count(*) FROM sessions WHERE instr(lower(folder), ?1)";
+        let read = b
+            .store
+            .read(|c| Ok(c.query_row(sql, [WORD], |r| r.get(0))?));
+        read.unwrap()
+    };
+    assert_eq!((of_whom(), unfinished()), (4, false));
+
+    // One of them leaves, then another, and one more before that is cleared away. Their folders
+    // go from the rows and from the files, as always. The owner was told what is so, and it
+    // still is.
+    for (leaves, left) in [(&a, 3), (&c, 2), (&d, 1)] {
+        b.store.sign_off(&leaves.ctx()).unwrap();
+        let at = newest_event(&b);
+        let reader = reads_on(&b);
+        assert!(!b.store.finish_emptying().unwrap());
+        assert_eq!((of_whom(), unfinished()), (left, false));
+        if left == 3 {
+            drop(reader);
+            assert!(b.store.finish_emptying().unwrap());
+            assert!(b.store.finish_emptying().unwrap());
+        }
+        assert_eq!((said(), newest_event(&b)), (vec![still.to_owned()], at));
+        assert_eq!((unfinished(), b.store.has_traces().unwrap()), (false, true));
+    }
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(said(), [still]);
+
+    // Something else that is removed meanwhile is an emptying of its own, with its own line.
+    let other = b.issue("Another one");
+    trash(&b, TrashKind::Issue, &other);
+    empty(&b, &[(TrashKind::Issue, &other)]);
+    assert_eq!((said(), unfinished()), (vec![still.to_owned(); 2], false));
+
+    // The last one leaves. Now there is something to finish, and something to say.
+    b.store.sign_off(&e.ctx()).unwrap();
+    let reader = reads_on(&b);
+    assert!(!b.store.finish_emptying().unwrap());
+    assert_eq!((of_whom(), unfinished()), (0, true));
+    drop(reader);
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(said(), [still, still, "Nothing of it is left"]);
+    assert!(!has_the_word(&b));
+    assert_eq!(
+        (unfinished(), b.store.has_traces().unwrap()),
+        (false, false)
+    );
+}
+
 // ---- Files ----
 
 /// An agent has sent a file and is about to attach it. The owner removes one with the same
