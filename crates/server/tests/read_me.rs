@@ -828,6 +828,12 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     says("Copy the one from there into its place, and start Nonlinear again.");
     copy_folder(&place.data.join("backups/files"), &place.data.join("files"));
     assert_eq!(content(&place.data.join("files")), files);
+    // A copy from before a start can be newer than every backup, and so can the files that are there.
+    says(
+        "If you took nonlinear.db from a folder in here, do that only if the folder \"files\" is gone \
+         from the data folder, or empty. If it isn't, leave it where it is: it may have newer files \
+         that no backup has.",
+    );
 }
 
 /// There are no copies, so one sentence is all the help there is. It is about two folders with

@@ -2475,6 +2475,91 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
     }
 }
 
+/// A copy from before a start can be newer than every backup. Then it knows attached files that no
+/// backup has, and those are still in their place. Whoever does what the page says keeps them.
+#[test]
+fn going_back_to_a_copy_keeps_the_files_that_no_backup_has() {
+    let mac = Mac::new();
+    let data = mac.data();
+    let mut attached = Vec::new();
+    mac.fill(|bench| {
+        let issue = bench.issue("work");
+        for what in ["in both", "only in the backups", "after the backup"] {
+            if what == "after the backup" {
+                bench.store.back_up().unwrap();
+            }
+            let (sha, _) = bench
+                .store
+                .save_blob(&owner_ctx(), what.as_bytes())
+                .unwrap();
+            let name = format!("{what}.txt");
+            let file = bench.store.attach(&owner_ctx(), &issue, &name, &sha);
+            attached.push((name, file.unwrap().id, format!("{}/{sha}", &sha[..2])));
+        }
+    });
+    // After a hard stop, the next start keeps a copy.
+    let mut app = mac.start();
+    let page = app.page();
+    let new = json!({ "create": { "issue": { "title": "after the backup too" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    assert!(app.signal("KILL"));
+    app.ended();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    let away = mac.dir.path().join("away");
+    fs::create_dir(&away).unwrap();
+    fs::rename(data.join("nonlinear.db"), away.join("nonlinear.db")).unwrap();
+    fs::rename(data.join("files").join(&attached[1].2), away.join("one")).unwrap();
+    let beside_the_backups = data.join("backups/files");
+    assert!(!beside_the_backups.join(&attached[2].2).exists());
+
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    let says = |words: &str| assert!(shown.contains(words), "{words}: {shown}");
+    // From here on only what the page says, and the text that it sends people to.
+    says("take what was created last: what is in the newest folder in “before-start”");
+    says("READ ME.txt in “before-start” says how, under WHAT TO DO");
+    let copies = data.join("before-start");
+    assert!(!copies.join("2").exists());
+    for name in ["nonlinear.db", "nonlinear.db-wal"] {
+        copy(&copies.join("1").join(name), &data.join(name));
+    }
+    if shown.contains("“files” out of Nonlinear’s folder") {
+        fs::rename(data.join("files"), away.join("files")).unwrap();
+        copy(&beside_the_backups, &data.join("files"));
+    }
+    app.click(&problem, "try again");
+
+    let page = app.page();
+    let open = |number: i64| {
+        let file = json!({ "id": number, "version": null });
+        app.call(&page, &json!({ "window": { "open_file": file } }))
+    };
+    let opened = open(attached[2].1);
+    assert_eq!(opened["status"], 200, "{opened}");
+    let asked = app.asked("open_file");
+    let text = fs::read_to_string(asked["path"].as_str().unwrap()).unwrap();
+    assert_eq!(text, "after the backup");
+    assert_eq!(open(attached[0].1)["status"], 200);
+    // This one was gone before. It is where the page says, and nothing from there is put over the
+    // others.
+    let (number, name) = (attached[1].1, &attached[1].2);
+    assert_eq!(open(number)["status"], 404);
+    says(
+        "If an attached file is missing once Nonlinear runs again, “backups” may have it. READ \
+         ME.txt says what to do then.",
+    );
+    assert!(beside_the_backups.join(name).is_file());
+    let text = fs::read_to_string(copies.join("READ ME.txt")).unwrap();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let leave = "If it isn't, leave it where it is: it may have newer files that no backup has.";
+    assert!(text.contains(leave), "{text}");
+}
+
 /// The time of the newest backup, as the clock of this Mac shows it.
 #[test]
 fn a_time_is_shown_as_the_mac_shows_it() {

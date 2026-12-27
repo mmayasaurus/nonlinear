@@ -490,6 +490,62 @@ fn whoever_goes_back_to_a_backup_is_told_where_the_attached_files_are() {
         };
         assert!(page(&copies).contains(copy), "{}", page(&copies));
     }
+    // But any of those can be newer than every backup, and so can the files that are there. No page
+    // takes those away.
+    let missing =
+        "If an attached file is missing once Nonlinear runs again, “backups” may have it. ";
+    let text = "READ ME.txt says what to do then.";
+    let stay = "Leave the folder “files” where it is all the same: it may have newer ones.";
+    let some = Remains {
+        files: 2,
+        only_in_backups: 1,
+        ..all_there.clone()
+    };
+    assert!(!page(&some).contains(missing));
+    let explained = Remains {
+        has_a_copy: true,
+        is_explained: true,
+        ..some.clone()
+    };
+    let without_a_backup = Remains {
+        newest_backup: None,
+        ..some.clone()
+    };
+    let only_a_copy = Remains {
+        has_a_copy: true,
+        ..without_a_backup.clone()
+    };
+    let from_an_upgrade = Remains {
+        before_upgrade: Some("before-upgrade-1.db".into()),
+        ..without_a_backup.clone()
+    };
+    for (remains, then) in [
+        (&explained, text),
+        (&only_a_copy, stay),
+        (&from_an_upgrade, stay),
+    ] {
+        let damaged = CantUse::Damaged.because(String::new());
+        let beside = CantUse::NoDatabase(Missing).because(String::new());
+        let at = at(folder, remains);
+        let mut all = vec![page(remains)];
+        all.extend([damaged, beside].map(|reason| {
+            let page = why(&reason, &at, When::AtTheStart);
+            holds(&page);
+            page.all_words()
+        }));
+        for all in all {
+            assert!(!all.contains("into its place"), "{all}");
+            let (_, for_good) = all.split_once("gone for good").unwrap();
+            let (_, after) = for_good.split_once("ry again").unwrap();
+            assert!(after.contains(&format!("{missing}{then}")), "{all}");
+        }
+        // Nobody has to look for a file if all are there.
+        let all_there = Remains {
+            only_in_backups: 0,
+            ..remains.clone()
+        };
+        assert!(!page(&all_there).contains("attached file"));
+    }
 
     // From here nobody can see what is in a second folder.
     let second = "In it is a folder whose name begins with “nonlinear-backup-”";

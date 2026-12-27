@@ -296,7 +296,10 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             small.push(match by_hand(remains) {
                 Some(how) => line_to_try_again(
                     format!("If it is gone for good, {how} Then "),
-                    ". What was done after that isn’t in it.",
+                    format!(
+                        ". What was done after that isn’t in it.{}",
+                        once_it_runs(remains)
+                    ),
                 ),
                 None => from_the_second_folder(remains),
             });
@@ -371,14 +374,35 @@ fn from_the_second_folder(remains: &Remains) -> Line {
 }
 
 /// Nobody can tell from here whether an attached file is missing, if there are any and no backup to
-/// compare them with. They stay where they are: some may be newer than a backup from somewhere else.
-/// Only after Nonlinear has started can somebody see it, so this comes after "try again".
+/// compare them with. They stay where they are: some may be newer than a backup from somewhere else,
+/// or than all of them. Only after Nonlinear has started can somebody see it, so this comes after
+/// "try again".
 fn once_it_runs(remains: &Remains) -> &'static str {
-    if remains.files == 0 || by_hand(remains).is_some() {
-        return "";
+    if remains.files == 0 {
+        ""
+    } else if by_hand(remains).is_none() {
+        " If an attached file is missing once Nonlinear runs again, quit it, move the folder “files” \
+         out of its folder, keep it, and copy the one from the second folder into its place."
+    } else if remains.only_in_backups == 0 || is_sent_to_a_backup(remains) {
+        ""
+    } else if is_sent_to_the_text(remains) {
+        " If an attached file is missing once Nonlinear runs again, “backups” may have it. READ \
+         ME.txt says what to do then."
+    } else {
+        " If an attached file is missing once Nonlinear runs again, “backups” may have it. Leave the \
+         folder “files” where it is all the same: it may have newer ones."
     }
-    " If an attached file is missing once Nonlinear runs again, quit it, move the folder “files” out \
-     of its folder, keep it, and copy the one from the second folder into its place."
+}
+
+/// The text beside the copies from before a start says what to do with one, or with a backup.
+fn is_sent_to_the_text(remains: &Remains) -> bool {
+    remains.has_a_copy && remains.is_explained
+}
+
+/// To a backup, and to nothing else. Any other copy can be newer than all of them, and know attached
+/// files that none of them has.
+fn is_sent_to_a_backup(remains: &Remains) -> bool {
+    remains.newest_backup.is_some() && !is_sent_to_the_text(remains)
 }
 
 fn out_of_the_second_folder(remains: &Remains) -> String {
@@ -402,9 +426,11 @@ fn out_of_the_second_folder(remains: &Remains) -> String {
     )
 }
 
-/// What a backup on this Mac has beside it, if the data folder has lost it.
+/// What a backup on this Mac has beside it, if the data folder has lost it. Files that may be newer
+/// than every backup stay in their place, and `once_it_runs` says the rest.
 fn attached_files(remains: &Remains) -> String {
-    if remains.only_in_backups == 0 {
+    let may_be_newer = remains.files > 0 && !is_sent_to_a_backup(remains);
+    if remains.only_in_backups == 0 || may_be_newer {
         return String::new();
     }
     if !remains.has_files_folder {
@@ -443,7 +469,7 @@ fn moved_out(names: &[String]) -> String {
 /// from. Nothing puts it back for them yet. The core says the same in its own words, in
 /// `go_on_from`.
 fn by_hand(remains: &Remains) -> Option<String> {
-    if remains.has_a_copy && remains.is_explained {
+    if is_sent_to_the_text(remains) {
         // The text says itself what has to be moved out first.
         return Some(format!(
             "take what was created last: what is in the newest folder in “before-start”, or \

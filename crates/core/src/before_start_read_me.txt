@@ -99,6 +99,11 @@ nonlinear-backup-. Stop Nonlinear. Move the folder "files" out of the data
 folder, if it is there, and keep it. Copy the one from there into its place, and
 start Nonlinear again.
 
+If you took nonlinear.db from a folder in here, do that only if the folder
+"files" is gone from the data folder, or empty. If it isn't, leave it where it
+is: it may have newer files that no backup has. What is missing then may still
+be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+
 To try another folder, begin again at 1. Keep what you moved out, each time. To
 undo this, do the same steps with the files that you moved out first.
 
