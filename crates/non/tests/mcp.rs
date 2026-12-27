@@ -199,7 +199,11 @@ fn it_looks_from_the_project_and_else_from_the_current_folder() {
     let said = mcp.does("whoami", json!({}));
     assert!(said.starts_with("You are \"agent-a\"."), "{said}");
     let project = b.folder.to_str().unwrap();
-    let mut mcp = Mcp::start(&nobody.with("CLAUDE_PROJECT_DIR", project));
+    // `non run` has started Claude Code here, so it is known which run asks.
+    let run = nobody
+        .with("CLAUDE_PROJECT_DIR", project)
+        .with("NONLINEAR_SESSION", "wrapper-1");
+    let mut mcp = Mcp::start(&run);
     let said = mcp.does("whoami", json!({}));
     assert!(said.starts_with("You are \"agent-b\"."), "{said}");
     // What the agent says itself goes before both.
@@ -262,6 +266,78 @@ fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     claude
         .with("CLAUDE_CODE_SESSION_ID", "run-2")
         .does(&["claim", &id]);
+}
+
+/// The other window works on, and what is meant for it isn't used up.
+#[test]
+fn a_look_without_a_word_counts_for_nobody() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let a = with_hooks(&team, "agent-a", run);
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    a.does(&["claim", &id]);
+    let ask = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let line = "Answered: TST-1. Run `non view TST-1`.";
+    let heard = || {
+        let issue = team.server.store.view_issue(&team.real(&id)).unwrap();
+        issue.claim.unwrap().last_heard
+    };
+    let before = heard();
+    // The second window in this folder. No hook speaks to its tools.
+    let mut second = Mcp::start(&a.with("CLAUDE_CODE_SESSION_ID", "run-2"));
+    for (tool, given, typed) in [
+        ("mine", json!({}), "non mine"),
+        ("whoami", json!({}), "non whoami"),
+        ("next", json!({ "limit": 3 }), "non next '--limit=3'"),
+        ("list", json!({ "mine": true }), "non list --mine"),
+    ] {
+        let said = second.fails(tool, given);
+        assert!(said.contains("which conversation"), "{tool}: {said}");
+        assert!(said.contains(&format!("\n{typed}\n")), "{tool}: {said}");
+        assert!(!said.contains(line), "{tool}: {said}");
+    }
+    // What is the same for everybody is shown, as to somebody without a name.
+    for (tool, given) in [
+        ("list", json!({})),
+        ("view", json!({ "id": id })),
+        ("ask_list", json!({})),
+    ] {
+        let said = second.does(tool, given);
+        assert!(!said.contains(line), "{tool}: {said}");
+        assert!(!said.contains("You have it"), "{tool}: {said}");
+    }
+    // It is no sign either that the first window is still at work.
+    assert_eq!(heard(), before);
+    assert!(a.does(&["mine"]).contains(line));
+}
+
+#[test]
+fn looks_from_two_places_at_once_never_get_what_is_for_the_other() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let (a, b) = (with_hooks(&team, "agent-a", run), team.agent("agent-b"));
+    a.does(&["claim", &id]);
+    let ask = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    for agent in [&a, &b] {
+        let name = team.real(agent.name.as_deref().unwrap());
+        fs::write(agent.folder.join(".fleet-agent"), name).unwrap();
+    }
+    let a = Agent { name: None, ..a };
+    let there = a.at(&b.folder);
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, run, "c1", "mine");
+    says_first(&mut mcp, &there, run, "c2", "mine");
+    // Whose call comes first, nobody can tell.
+    let said = mcp.fails("mine", json!({}));
+    assert!(said.contains("one after the other"), "{said}");
+    assert!(!said.contains(&id), "{said}");
+    says_first(&mut mcp, &a, run, "c3", "mine");
+    let said = mcp.does("mine", json!({}));
+    assert!(said.contains("Answered: TST-1."), "{said}");
 }
 
 #[test]
@@ -428,10 +504,15 @@ fn a_cleared_conversation_goes_on_with_its_issue_through_the_tools() {
         // The name that the program gave it at its start stays the old one.
         hook(&a, first, &first.ends(&a.folder, "clear"));
         hook(&a, second, &second.starts(&a.folder, "clear"));
-        // To look, it needs no word, and the old name is never said.
+        // The old name is never said, also not to look.
+        if second.program == "claude" {
+            let said = mcp.fails("mine", json!({}));
+            assert!(said.contains("which conversation"), "{said}");
+        }
+        says_first(&mut mcp, &a, second, "c2", "mine");
         let said = mcp.does("mine", json!({}));
         assert!(said.contains(&id), "{said}");
-        says_first(&mut mcp, &a, second, "c2", "comment");
+        says_first(&mut mcp, &a, second, "c3", "comment");
         mcp.does("comment", json!({ "id": id, "text": "Still here" }));
         // It is the same run as the agent's own commands and hooks are, so nobody is
         // kept out.

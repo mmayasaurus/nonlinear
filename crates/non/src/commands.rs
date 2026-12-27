@@ -166,7 +166,7 @@ pub(crate) fn who(
     Ok(named)
 }
 
-fn needs_somebody(command: &Command) -> bool {
+pub(crate) fn needs_somebody(command: &Command) -> bool {
     changes(command) || is_about_me(command)
 }
 

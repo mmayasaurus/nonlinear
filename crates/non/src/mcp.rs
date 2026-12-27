@@ -4,8 +4,9 @@
 //! A command starts anew each time and finds in its surroundings who asks, from where, and
 //! in which run. This is started once and lives as long as the program does. So what it
 //! was started with can be an old conversation's, or another folder's. The program's own
-//! hook says both right before each call. Without that word, whatever isn't known for a
-//! call is said to be not known, and then nothing is changed by it.
+//! hook says both right before each call. Without that word, it isn't known which run asks,
+//! and then the call counts for nobody: it changes nothing, uses up no notice and is no sign
+//! that anybody is at work.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -32,8 +33,9 @@ use tokio::io::Stdin;
 use tokio::runtime::Builder;
 use tokio::task::spawn_blocking;
 
+use crate::args::Command;
 use crate::client::home;
-use crate::commands::{Answer, Ready, changes, who};
+use crate::commands::{Answer, Ready, changes, needs_somebody, who};
 use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
 use crate::hook::{CLAUDE_STARTED_IN, whose};
@@ -319,17 +321,17 @@ fn asked(
             let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
             (place, Run::AsItSays)
         }
-        Said::Unclear if changes => {
+        Said::Unclear => {
             return Err(Failed::new(
                 "Two calls came at once from different places, and it can't be told which is \
                  which. So nothing was done. Do it again, one after the other.",
             ));
         }
-        Said::Nothing | Said::Unclear => {
+        Said::Nothing => {
             let is_named = folder.is_some();
             let folder = folder.map_or_else(started_in, Ok)?;
             let (place, run) = place::of_a_tool(&folder)?;
-            if changes && run == Run::NotKnown {
+            if run == Run::NotKnown && is_about_who_asks(command) {
                 return Err(which_conversation(&typed.line));
             }
             if changes && !is_named {
@@ -343,7 +345,12 @@ fn asked(
         }
     };
     let home = home()?;
-    let named = who(command, agent, &place)?;
+    // Under a name it would count for whoever is at work here under that name, and use up what
+    // there is to tell them.
+    let named = match run {
+        Run::NotKnown => None,
+        _ => who(command, agent, &place)?,
+    };
     let (mut ready, only_reads) = Ready::signed_in(command, home, place, named)?;
     let Answer {
         mut text,
@@ -363,6 +370,11 @@ fn asked(
     }
     let told = notice.map(|notice| Told { ready, notice });
     Ok(Came { text, code, told })
+}
+
+/// Whether the answer depends on who asks. If that isn't known, there is none.
+fn is_about_who_asks(command: &Command) -> bool {
+    needs_somebody(command) || matches!(command, Command::Whoami)
 }
 
 /// The folder that counts for a word. An agent can be in one that is nobody's, in the middle
