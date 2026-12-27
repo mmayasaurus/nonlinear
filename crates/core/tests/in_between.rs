@@ -1598,6 +1598,55 @@ fn two_changes_that_were_done_again_go_back_by_any_of_their_lines() {
     assert_eq!(asked, [""; 0]);
 }
 
+/// A limit was taken back by its first line, although another line had done it again. Then the
+/// owner sets the same limit by hand, and after that brings the older one back too. So both
+/// hold, and the newer one isn't lifted without a question.
+#[test]
+fn an_older_limit_that_came_back_since_holds_too() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        let to = |from: &Value, to: &Value| {
+            change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+        };
+        let back = |event: i64| undo(&b, event).unwrap().events[0];
+        let older = to(&was, &limited);
+        let again = back(back(older));
+        back(older);
+        let newer = to(&was, &limited);
+        // The older one had been taken back, and the newer one stands. So this asks.
+        let lifted = undo_anyway(&b, again).unwrap().events[0];
+        back(lifted);
+
+        let (over, _) = asked(&b, newer);
+        assert_eq!(over.len(), 1, "{what:?}: {over:?}");
+        assert_eq!(over[0].field, Some(field));
+        // The next one begins with what was there.
+        to(&limited, &was);
+    }
+}
+
+/// What the same undo has taken back already is no other decision. Here a call changed what an
+/// agent may do and the name of a team, and the name goes back first.
+#[test]
+fn what_goes_back_in_the_same_undo_asks_nobody() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        let other = What::Team("OTH".into());
+        let both = [
+            edit(what.clone(), field, was, limited),
+            edit(other, Field::Name, json!("Other"), json!("Renamed")),
+        ];
+        let made = b.store.edit(&owner_ctx(), &both).unwrap();
+        // Back, there again, and back by the line of the call itself.
+        let back = undo(&b, made[0]).unwrap();
+        let again = undo(&b, back.events[0]).unwrap();
+        let once_more = undo(&b, made[0]).unwrap();
+        for undone in [back, again, once_more] {
+            assert_eq!((undone.events.len(), undone.over), (2, vec![]), "{what:?}");
+        }
+    }
+}
+
 /// The owner limits something, lifts that and limits it again, takes all of it back and does all
 /// of it again. The last limit stands then, whichever line says so. So the first one isn't
 /// lifted without a question, neither by its own line nor by the one that did it again.
