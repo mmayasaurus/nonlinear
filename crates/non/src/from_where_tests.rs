@@ -4,12 +4,15 @@ use std::fs;
 use std::io::Read;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use tempfile::TempDir;
 
-use super::{Attachable, look};
+use super::{Attachable, look, opened};
 
 /// A folder where somebody works, with a harmless file in `d`, and a data folder beside it.
 struct Folders {
@@ -103,4 +106,21 @@ fn what_isnt_a_file_is_refused_with_its_path() {
         let last = why.lines().last().unwrap();
         assert_eq!(last, format!("> {}", path.display()));
     }
+}
+
+/// It can get the name of the file after the look at it, and before it is opened.
+#[test]
+fn what_isnt_a_file_by_the_time_it_is_opened_is_refused_and_keeps_nobody_waiting() {
+    let folders = Folders::new();
+    let pipe = folders.works.join("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    for instead in [pipe, folders.works.join("d")] {
+        let (says, hears) = mpsc::channel();
+        let path = instead.clone();
+        thread::spawn(move || says.send(opened(&path).is_err()));
+        let refused = hears.recv_timeout(Duration::from_secs(20));
+        assert_eq!(refused, Ok(true), "{}", instead.display());
+    }
+    assert!(opened(&folders.given).is_ok());
 }

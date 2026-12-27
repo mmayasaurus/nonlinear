@@ -9,10 +9,10 @@ use std::env;
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::AsFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use nix::fcntl::{FcntlArg, fcntl};
+use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nonlinear_wire::{EVERYDAY_FOLDER, quoted};
 
 /// A file that may be attached.
@@ -44,11 +44,13 @@ pub(crate) fn look(
     // Before it is opened: a pipe would keep that waiting.
     must_be_a_file(given)?;
     let (file, path) = opened(given).map_err(|_| {
-        about(
-            given,
-            "The file below can't be opened, so nothing was sent. Check that you're allowed to \
-             read it.",
-        )
+        must_be_a_file(given).err().unwrap_or_else(|| {
+            about(
+                given,
+                "The file below can't be opened, so nothing was sent. Check that you're allowed \
+                 to read it.",
+            )
+        })
     })?;
     not_from_the_data_folder(&path, home)?;
     if is_below(&path, here) {
@@ -94,9 +96,15 @@ fn not_from_the_data_folder(path: &Path, home: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The file, and where it is.
+/// The file, and where it is. Something else can have got its name since the look at it, so this
+/// asks once more, of what is open now. And it never waits, as it would at a pipe.
 fn opened(given: &Path) -> io::Result<(File, PathBuf)> {
-    let file = File::open(given)?;
+    let at_once = OFlag::O_NONBLOCK.bits();
+    let mut how = File::options();
+    let file = how.read(true).custom_flags(at_once).open(given)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let path = path_of(&file)?;
     Ok((file, path))
 }
