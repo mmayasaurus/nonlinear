@@ -3,8 +3,9 @@ import { I18nProvider } from 'react-aria-components/I18nProvider'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { fonts } from '../theme/fonts.ts'
-import { usualLook, useLook, type Look } from '../theme/look.ts'
+import { useLook, type Look } from '../theme/look.ts'
 import { themes } from '../theme/palettes.ts'
+import { asked } from './asked.ts'
 import { Board } from './board.tsx'
 import { Buttons } from './buttons.tsx'
 import { Days } from './days.tsx'
@@ -25,17 +26,6 @@ const say = (address: string) => {
 
 /** What the app has to say about the Mac's region: `gallery.html?region=en-AT`. */
 const region = new URLSearchParams(window.location.search).get('region')
-
-/** `gallery.html?theme=indigo&mode=dark&font=lexend` */
-function asked(): Look {
-  const from = new URLSearchParams(window.location.search)
-  const mode = from.get('mode')
-  return {
-    theme: from.get('theme') ?? usualLook.theme,
-    mode: mode === 'light' || mode === 'dark' ? mode : 'mac',
-    font: from.get('font') ?? usualLook.font,
-  }
-}
 
 export function Gallery() {
   const [look, setLook] = useState(asked)
