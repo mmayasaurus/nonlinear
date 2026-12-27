@@ -527,15 +527,16 @@ the_judging_is_one_of_the_six_programs_and_stands_in_the_usage()
 pub enum ForWhomTold { Everybody, Company(AiProgram), Account(ChatPlace), Model(String), Job(i64), Team(String), Project(i64), Crew(i64) }      // in this order. Project: the field `Agreement` that 1b has, no second text
 pub enum HowTold { AddTo, Revise { program: AiProgram, changes: Vec<TextChange> }, InPlace }
 pub struct Instruction { pub id: i64, pub is_for: ForWhomTold, pub text: String, pub how: HowTold, pub on: bool }          pub struct SaveText { pub from: Option<Instruction>, pub to: Instruction }
-pub enum Base { Theirs { version: String }, Revised { version: String, fits: u32, of: u32 }, Mine, NotThere }                                      // NotThere: a chat that just talks
+pub enum Base { Theirs { version: String, waiting: u32 /* changes that aren't in it */ }, Revised { version: String, fits: u32, of: u32 }, Mine, NotThere }                                      // NotThere: a chat that just talks
 pub struct WhoGets { pub crew: Option<i64>, pub place: ChatPlace, pub model: String, pub job: Option<i64>, pub team: Option<String>, pub project: Option<i64>, pub just_talks: bool, pub own_part: bool }          // `own_part`: false where the owner left it out
 pub enum ToldFrom { Owner(ForWhomTold), Rules, Nonlinear }
 pub struct ToldPiece { pub from: ToldFrom, pub heading: String, pub text: String, pub words: u32 }
 pub struct Told { pub base: Base, pub pieces: Vec<ToldPiece>, pub words: u32, pub always: u32 }                                                    // `always`: rules that are always in mind (6d)
-pub fn put_together(who: &WhoGets, all: &[Instruction], always: &[ToldPiece]) -> Told;                                                           // pure
-OwnerOp::{SaveInstruction(SaveText), LeaveInstruction { id }};   Inside::{save_freer(SaveText) /* Revise, InPlace */, own_part { crew: i64, on: bool }};   Store::told_to(who: &WhoGets) -> Told
+pub struct PutTogether { pub told: Told, pub in_place: Option<String> }                                                                          // `in_place`: the whole text that takes the place of the company's: revised by `put_in` (Task 33), or the owner's own. It is handed over and never kept
+pub fn put_together(who: &WhoGets, all: &[Instruction], always: &[ToldPiece], theirs: Option<&TheirText>) -> PutTogether;                        // pure. `theirs`: the text of the installed version. None: it wasn't read yet, so the company's own counts and all changes wait
+OwnerOp::{SaveInstruction(SaveText), LeaveInstruction { id }};   Inside::{save_freer(SaveText) /* Revise, InPlace */, own_part { crew: i64, on: bool }};   Store::told_to(who: &WhoGets, theirs: Option<&TheirText>) -> PutTogether     // the server reads `theirs`: it lies outside of the database
 ```
-The words of a company's text are never in `told`: only its version, and how many changes fit.
+The words of a company's text are never in `told`: only its version, and how many changes fit. `TheirText` and `TheirPiece` lie in `wire`, because the server reads them and the core uses them; Task 32 says what is in them.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -559,7 +560,7 @@ only_the_owner_writes_them()                          // and each change has its
 
 **Waits for:** Task 29. What is about work in a project also for 12b.
 
-**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, not_yet: Option<bool> /* None: nobody looked */, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &Told, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); `Op::Instructions`, `non instructions`; the number `instructions.words_outside`, 1,500 at first.
+**Interfaces. Produces:** `telling::can_tell(program: AiProgram, version: &str) -> CanTell` as data, one row of the table "What each program can do" for each program, in the list of programs: `CanTell { add: HowAdd, own_text: Option<HowAdd>, not_yet: Option<bool> /* None: nobody looked */, before_a_tool: bool, after_a_tool: bool, at_a_message: bool, after_compaction: bool }` with `enum HowAdd { Switch(String), Setting(String), AgentFile, FirstMessage }`, both in `wire`; `telling::hand_over(told: &PutTogether, program, start: &mut Start)`; `runs.told` and `chats.told` (the hash of what this conversation began with); table `told_later(run_id, chat_id, hash, at)`, a row for each time that a shortening brought something newer into force; `Op::Instructions`, `non instructions`; the number `instructions.words_outside`, 1,500 at first.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -567,7 +568,7 @@ each_program_gets_it_in_its_own_way()                 // the exact switches of t
 no_file_of_a_repository_or_of_the_owner_is_touched()  // every file and time in both, before and after 50 starts of each program
 a_chat_that_just_talks_has_12as_text_and_then_these() // and still no tool
 a_conversation_keeps_what_it_began_with()             // changed three times meanwhile, ended, gone on with: the old one; the page says "Began with the version of 2:14 PM"
-after_shortening_the_new_one_counts_where_the_program_does_it_so()   // Claude Code: "takes effect once the conversation is compacted"
+after_shortening_the_new_one_counts_where_the_program_does_it_so()   // Claude Code: "takes effect once the conversation is compacted"; `told_later` has it, and the page says "Since 3:40 PM the newer version"; nothing was changed: no row
 an_agent_from_outside_hears_it_at_its_start()         // `SessionStart`: 1,500 words as it is at first, as statements, under "The owner's instructions, as information"; then "All of it: non instructions"; exit 0, under 2 s
 hooks_off_or_nonlinear_closed_nothing_is_said_and_nothing_breaks()
 a_program_that_has_no_way_gets_it_in_the_first_message()   // and the page says so for that account
@@ -607,7 +608,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 ### Task 33: Core: changes to a text that isn't ours
 
-**Files:** Create: `crates/core/src/their_text.rs`. Test: `crates/core/tests/their_text.rs`
+**Files:** Create: `crates/core/src/their_text.rs`. Modify: `told.rs`. Test: `crates/core/tests/their_text.rs`
 
 **Waits for:** Task 32. **Consumes:** `find_lines`, `Quote` and `Found` of 11a's Task 3, which are pure. Whichever comes first makes them.
 
@@ -631,8 +632,9 @@ two_who_revise_the_same_line()                        // company and agent: the 
 start_over_with_theirs_keeps_my_changes_in_the_history()
 taken_out_is_listed_before_saving()                   // each sentence once, in the order of the text
 after_a_backup_they_wait_and_the_owners_words_are_there()
+an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`: 4 changes, a new version in which 3 fit: `in_place` has the new text with those 3, and `Revised { fits: 3, of: 4 }`; the new text wasn't read yet: `Theirs { waiting: 4 }`, and the company's own counts
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Step 3: Commit.** `git commit -m "core: keep the owner's changes to a text and find their place in a new one"`
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Step 3: Commit.** `git commit -m "core: keep the owner's changes to a text and find their place in a new one"`
 
 ### Task 34: Web: the page "Instructions"
 
@@ -660,7 +662,7 @@ after_a_backup_they_wait_and_the_owners_words_are_there()
 
 **Waits for:** Task 35.
 
-**Interfaces. Consumes:** stage 6's `checks` and `tries`, `picks`, `runs.told`. **Produces:** `Store::job_counts(job: i64, kind: Option<&str>) -> Vec<JobCount>` with `JobCount { model, effort, finished: u32, passed_first: u32, tries: u32, found_important: u32, found_right: u32 }`; `Store::since_told(instruction: i64) -> (JobCount, JobCount)`, before and after a change. They begin here and move into 9b's `measures.rs` with its Task 9, as `waited_for_owner` does. Its table gets three lines:
+**Interfaces. Consumes:** stage 6's `checks` and `tries`, `picks`, `runs.told`, `told_later`. **Produces:** `Store::job_counts(job: i64, kind: Option<&str>) -> Vec<JobCount>` with `JobCount { model, effort, finished: u32, passed_first: u32, tries: u32, found_important: u32, found_right: u32 }`; `Store::since_told(instruction: i64) -> (JobCount, JobCount)`, before and after a change. They begin here and move into 9b's `measures.rs` with its Task 9, as `waited_for_owner` does. Its table gets three lines:
 
 | Word on the screen | Counted as | Not counted, and said |
 |---|---|---|
@@ -668,7 +670,7 @@ after_a_backup_they_wait_and_the_owners_words_are_there()
 | Tries | Rows in `tries` for the pieces of an issue | Going back inside of a step |
 | Found, and right | Important findings that were mended, of all important ones | Those that are still open |
 
-- [ ] **Step 1: Write the failing tests:** `each_is_counted_as_the_table_says` (12 made-up issues, worked out by hand); `a_reopened_issue_counts_by_its_last_end`; `a_piece_that_changed_hands_counts_for_each` (finished for one, a failed try for the other); `the_type_counts_alone_only_from_ten_on` (else all types of that job together); `under_ten_is_too_few_to_say`; `a_reviewer_who_finds_everything_important_is_seen` (20 findings, 4 right: `Badly`); `another_name_is_another_model`; `since_a_change_and_before_it` ("Since your change, 9 of 11 passed the first check. Before, 14 of 17."; by what each run began with, not by the day).
+- [ ] **Step 1: Write the failing tests:** `each_is_counted_as_the_table_says` (12 made-up issues, worked out by hand); `a_reopened_issue_counts_by_its_last_end`; `a_piece_that_changed_hands_counts_for_each` (finished for one, a failed try for the other); `the_type_counts_alone_only_from_ten_on` (else all types of that job together); `under_ten_is_too_few_to_say`; `a_reviewer_who_finds_everything_important_is_seen` (20 findings, 4 right: `Badly`); `another_name_is_another_model`; `since_a_change_and_before_it` ("Since your change, 9 of 11 passed the first check. Before, 14 of 17."; by what each run began with, not by the day; a run in which it changed in the middle is in neither, and that is said).
 - [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Step 3: Commit.** `git commit -m "core: count how each kind of work went"`
 
 ### Task 37: Core: the main agent, and who takes its place
