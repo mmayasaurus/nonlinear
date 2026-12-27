@@ -40,6 +40,9 @@ const OWNERS_SHARE: usize = 6;
 const ANY_MOMENT: Duration = Duration::from_millis(20);
 /// A start that takes longer than this is told with what the server said meanwhile.
 const SLOW: Duration = Duration::from_secs(2);
+/// No command of an agent may take longer, however busy the Mac is. A stop and the start after
+/// it are part of that.
+const ONE_COMMAND: Duration = Duration::from_secs(30);
 /// What changes something. Everything else only looks, or says that a notice was read.
 const CHANGES: [&str; 13] = [
     "create", "claim", "comment", "handoff", "attach", "prove", "stuck", "unclaim", "done",
@@ -55,6 +58,7 @@ struct Change {
     who: String,
     issue: String,
     came: Came,
+    took: Duration,
 }
 
 /// What whoever asked for it was told.
@@ -266,8 +270,10 @@ struct Work {
     place: Place,
     between: Between,
     passing: Arc<Passing>,
-    /// How many changes have to be answered with yes.
+    /// How many changes have to be answered with yes, and by when. The check on GitHub ends after
+    /// 45 minutes, and then nobody would hear why.
     goal: usize,
+    until: Instant,
     known: Mutex<Known>,
     moved: Condvar,
     /// The port of the server and the key of its window, while there is one.
@@ -311,7 +317,30 @@ impl Work {
     fn is_over_with(&self, known: &Known) -> bool {
         let of_each = known.done.len() == Kind::ALL.len();
         let enough = known.done() >= self.goal + if of_each { 0 } else { 1000 };
-        enough || self.over.load(Ordering::SeqCst)
+        enough || self.over.load(Ordering::SeqCst) || self.until <= Instant::now()
+    }
+
+    /// Fails if the time was over before enough was done.
+    fn is_in_time(&self) {
+        let known = self.known();
+        let (done, late) = (known.done(), self.until <= Instant::now());
+        if !late || done >= self.goal {
+            return;
+        }
+        let slowest = known.changes.iter().max_by_key(|one| one.took);
+        let slowest = slowest.map(|one| {
+            let Change { number, kind, .. } = one;
+            format!(
+                "change {number}, {kind:?} on {}, with {:?}",
+                one.issue, one.took
+            )
+        });
+        drop(known);
+        panic!(
+            "the time is over, and only {done} of {} changes were done. The slowest was {}",
+            self.goal,
+            slowest.unwrap_or("none, because none came to an end".into())
+        );
     }
 
     /// Waits until so many changes are done, or it is over. On a busy Mac that may take long.
@@ -445,7 +474,13 @@ impl Worker<'_> {
         if kind == Kind::Attach {
             fs::write(self.agent.folder.join("file"), content(number)).unwrap();
         }
+        let since = Instant::now();
         let (code, document) = self.agent.json(&command);
+        let took = since.elapsed();
+        assert!(
+            took < ONE_COMMAND,
+            "change {number}, {kind:?} on {issue:?}, took {took:?}: {document}"
+        );
         let came = Came::of(code, &document);
         // Whoever files one hears its ID only now.
         let issue = match (kind, &came) {
@@ -458,6 +493,7 @@ impl Worker<'_> {
             who: self.name().into(),
             issue: issue.into(),
             came: came.clone(),
+            took,
         });
         came
     }
@@ -686,7 +722,9 @@ fn owner_works(work: &Work, mut dice: StdRng) {
             let edit = json!({ "what": { "issue": issue }, "changes": [change] });
             (issue, json!({ "edit": [edit] }))
         };
+        let since = Instant::now();
         let (came, answer) = as_the_owner(work, &op);
+        let took = since.elapsed();
         assert!(matches!(came, Came::Yes(_)), "{op}: {answer}");
         work.came(Change {
             number,
@@ -694,6 +732,7 @@ fn owner_works(work: &Work, mut dice: StdRng) {
             who: "owner".into(),
             issue,
             came,
+            took,
         });
     }
 }
@@ -771,9 +810,22 @@ impl Drop for Over<'_> {
     }
 }
 
+/// Ends everything if whoever has this ends because something is wrong. The others would only go
+/// on for as long as it takes.
+struct EndsAll<'a>(&'a Work);
+
+impl Drop for EndsAll<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.over.store(true, Ordering::SeqCst);
+            self.0.moved.notify_all();
+        }
+    }
+}
+
 /// Makes so many changes while the server is stopped hard so many times, and looks at what is
 /// there after that.
-fn run(goal: usize, stops: usize) {
+fn run(goal: usize, stops: usize, longest: Duration) {
     let seed = number("CHANCE", rand::random);
     println!("CHANCE={seed} gives the same choices again, but never quite the same moments");
     let mut dice = StdRng::seed_from_u64(seed);
@@ -783,6 +835,7 @@ fn run(goal: usize, stops: usize) {
         between: Between::new(Arc::clone(&passing)),
         passing,
         goal,
+        until: Instant::now() + longest,
         known: Mutex::default(),
         moved: Condvar::new(),
         window: Mutex::default(),
@@ -826,9 +879,13 @@ fn run(goal: usize, stops: usize) {
         let mut server = server;
         let mut longest = Duration::ZERO;
         scope.spawn(|| window_listens(&work));
-        let mut all = vec![scope.spawn(|| owner_works(&work, owners))];
+        let mut all = vec![scope.spawn(|| {
+            let _ends = EndsAll(&work);
+            owner_works(&work, owners);
+        })];
         for mut worker in workers {
             all.push(scope.spawn(move || {
+                let _ends = EndsAll(worker.work);
                 while !worker.work.is_over() {
                     worker.works();
                 }
@@ -836,6 +893,10 @@ fn run(goal: usize, stops: usize) {
         }
         for (stop, turn) in turns.into_iter().enumerate() {
             work.waits_for(turn);
+            work.is_in_time();
+            if work.over.load(Ordering::SeqCst) {
+                break;
+            }
             // The first one is of this kind each time, or a small run could be without one.
             if stop == 0 || dice.random_bool(0.5) {
                 work.passing.loses_one(|| work.stops_hard(&mut server));
@@ -854,8 +915,12 @@ fn run(goal: usize, stops: usize) {
         // `non` waits for 5 seconds.
         println!("after a stop there was a server again within {longest:?}");
         for one in all {
-            one.join().unwrap();
+            assert!(
+                one.join().is_ok(),
+                "somebody ended early, and said why above"
+            );
         }
+        work.is_in_time();
         // Until the window has heard of all that.
         let (_, key) = work.window.lock().unwrap().clone().unwrap();
         let newest = json!({ "window": { "changes_since": { "at": 0 } } });
@@ -1078,11 +1143,11 @@ fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
 
 #[test]
 fn what_was_answered_is_there_once_after_3_hard_stops() {
-    run(100, 3);
+    run(100, 3, Duration::from_mins(15));
 }
 
 #[test]
 #[ignore = "takes a minute, see AGENTS.md"]
 fn what_was_answered_is_there_once_after_20_hard_stops() {
-    run(1000, 20);
+    run(1000, 20, Duration::from_hours(2));
 }
