@@ -5,7 +5,7 @@ from accounts_more import AWAY, CODEX, GEMINI, GLM, KEY, LINK, ONE, TWO, swap, t
 from chats import SMALL, UL, purpose
 from daily import DOWN, page
 from issue import prop, value
-from routing import B, INFO, RUNS, card, column, far, flip, fold, info, intro, issue38, named, radios
+from routing import B, INFO, RUNS, card, changed, column, far, flip, fold, info, intro, issue38, named, radios
 from screens import MUT
 from teams import adding
 
@@ -156,23 +156,26 @@ def skillrow(p, s, first, cols):
     if got >= SELDOM and not opened:
         offer = f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 1px 16px; padding: 0 14px 12px 16px; line-height: 24px"><span>It only takes up room in those runs. Give it only when you say so?</span><span style="display: inline-flex; gap: 16px"><button aria-label="Yes, give {name} only when I say so" style="{LINK}">Yes, only then</button><button aria-label="Not now: {name}" style="{AWAY}">Not now</button></span></div>'
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><div style="{cols}; min-height: 54px; padding: 0 14px 0 16px"><span style="min-width: 0; line-height: 1.4"><span style="display: block; font-size: 15px; font-weight: 700">{name}</span><span style="display: block; {SMALL}; {MUT}">{what}</span></span>{pick}<span style="{SMALL}; {MUT}">{came}</span><span style="{SMALL}">{used}</span>{far(p)}</div>{offer}</li>'
-def skillstext(small=False):
-    text = intro(f"Skills are guides for one kind of work. Each run gets only those that fit it, at most {MOST}.", small).replace("margin: 0 0 18px", "margin: 0 0 3px")
-    return text + f'<p style="margin: 0 0 16px; {MUT}; text-wrap: pretty">With more, the programs shorten the list by themselves, and the one that is needed may be gone. An agent can still look for the others.</p>'
+def skillstext(small=False, most=HOWMANY[0]):
+    """The first sentence follows the setting. Why a number helps is said once on the page: here in a few words, and in full beside the setting."""
+    gets = "Each run gets all of them." if most == HOWMANY[-1] else f"Each run gets only those that fit it, at most {most}."
+    text = intro(f"Skills are guides for one kind of work. {gets}", small).replace("margin: 0 0 18px", "margin: 0 0 3px")
+    rest = "A program may shorten such a long list by itself." if most == HOWMANY[-1] else "So the right one isn’t lost among the others. An agent can still look for the rest."
+    return text + f'<p style="margin: 0 0 16px; {MUT}; text-wrap: pretty">{rest}</p>'
 PLUG = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Skills that are part of a plug-in aren’t in this list. They work only in the program the plug-in was made for.</p>'
-def skillsmore(p):
+def skillsmore(p, most=HOWMANY[0]):
     """What the folded line of the skills holds."""
-    return f'<div style="display: flex; align-items: center; gap: 14px; padding: 9px 14px 11px 41px; border-top: 1px solid var(--line)"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: block; {B}">How many skills a run gets at most</span><span style="display: block; {SMALL}; {MUT}; text-wrap: pretty">{MOST} at first. With more, the programs shorten the list by themselves, and the one that is needed may be gone.</span></span>{radios(p, "How many skills a run gets at most", HOWMANY[0], *HOWMANY)}</div>'
-def skillsbody(p, small=False, more=False):
+    return f'<div style="display: flex; align-items: center; gap: 14px; padding: 9px 14px 11px 41px; border-top: 1px solid var(--line)"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: block; {B}">How many skills a run gets at most</span><span style="display: block; {SMALL}; {MUT}; text-wrap: pretty">{MOST} at first. With more, the programs shorten the list by themselves, and the one that is needed may be gone.</span></span>{radios(p, "How many skills a run gets at most", most, *HOWMANY)}</div>'
+def skillsbody(p, small=False, more=False, most=HOWMANY[0]):
     cols = "display: grid; grid-template-columns: minmax(0, 1fr) 164px 124px 108px 13px; align-items: center; gap: 12px"
     heads = f'<li style="{cols}; min-height: 34px; padding: 0 14px 0 16px; background: var(--well); --ko: var(--well); {SMALL}; {B}"><span>{len(SKILLS) + len(OTHERS)} skills, for every account</span><span>{named("Agents get it")}</span><span>Found in</span><span>{named("Opened")}</span><span></span></li>'
     rows = [heads] + [skillrow(p, s, False, cols) for s in SKILLS]
     rows += [f'<li style="border-top: 1px solid var(--line)">{fold(p, f"{len(OTHERS)} more", "", f"{", ".join(list(OTHERS)[:3])}, and {len(OTHERS) - 3} others", f"<span style=\"{MUT}\">{WHEN[0]}</span>", pad=14)}</li>', adding(p, "Add a skill"),
-             f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", 1, "How many skills a run gets. You don’t need this.", open_=more, pad=14)}{skillsmore(p) if more else ""}</li>']
-    return column(top(p, "Skills") + skillstext(small) + card(rows, "Your skills") + PLUG, small)
-def Skills(more=False):
+             f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", 1, "How many skills a run gets. You don’t need this.", changed(1) if most != HOWMANY[0] else "", more, pad=14)}{skillsmore(p, most) if more else ""}</li>']
+    return column(top(p, "Skills") + skillstext(small, most) + card(rows, "Your skills") + PLUG, small)
+def Skills(more=False, most=HOWMANY[0]):
     p = Page()
-    return page("Skills, with all options" if more else "Skills", p, toolspage(p, skillsbody(p, more=more)))
+    return page("Skills, with all options" if more else "Skills", p, toolspage(p, skillsbody(p, more=more, most=most)))
 def SkillsFirst():
     """The first look: the skills are in the accounts, and one press brings them into one place."""
     p = Page()
@@ -250,5 +253,5 @@ def IssueSkills():
 # name: (title on the canvas, how it is drawn, small)
 T = [
  [("Tools", "Tools and skills", Tools, False), ("ToolsMore", "Tools and skills, with all options", lambda: Tools(more=True), False), ("ToolOpen", "A tool, opened", ToolOpen, False), ("ToolEverywhere", "Use a tool everywhere", ToolEverywhere, False), ("ToolEverywhereEach", "Use a tool everywhere, with the other way", lambda: ToolEverywhere(True), False), ("ToolKey", "A key that is made by hand", ToolKey, False), ("ToolAdd", "A suggestion, before it is added", ToolAdd, False), ("ToolsDark", "Tools and skills, dark", lambda: Tools(mode="Dark"), False), ("ToolsSmall", "Tools and skills, small window", lambda: Tools(True), True)],
- [("SkillsFirst", "Skills, at the first look", SkillsFirst, False), ("Skills", "Skills", Skills, False), ("SkillsMore", "Skills, with all options", lambda: Skills(True), False), ("IssueSkills", "The skills that an issue got", IssueSkills, False)],
+ [("SkillsFirst", "Skills, at the first look", SkillsFirst, False), ("Skills", "Skills", Skills, False), ("SkillsMore", "Skills, with all options", lambda: Skills(True, HOWMANY[1]), False), ("IssueSkills", "The skills that an issue got", IssueSkills, False)],
 ]

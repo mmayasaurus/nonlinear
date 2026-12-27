@@ -257,7 +257,8 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 | An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
 
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
-- Every account can be the main agent (`MainAgent`). What to know about one stands at it, as a fact, and the owner chooses. Only one's own models are gray there, with the reason.
+- Every account can be the main agent (`MainAgent`), and so can a model of one's own. What to know about one stands at it, as a fact, and the owner chooses. Choosing a model of one's own turns on "It works alone" for it, and the line says so.
+- No drawing of this set names a limit of Nonlinear's own any more. `JobsTurnOn` has the company's rule beside the tick for Google's plan and beside the switch for two Claude accounts, and `HandedWhy` gives the owner's own choice as the reason ("You haven't ticked Gemini").
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
 - The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, and those of the tools and skills are added to it in `tools.py`, each at most 240 characters. Warnings and money never hide in it.
@@ -289,7 +290,7 @@ The owner hasn't said yes to these yet.
 - What a tool may do is a choice of the owner's, for reading, changing and sending each: "Asks you first", "May do it by itself", "Never". At first what changes or sends something asks. It counts where the tool comes through Nonlinear. With an account's own tool the program decides, and Nonlinear can't see what is done with it.
 - Before a tool is added, the window says who made it, where it runs, and what it can do. "It can do on this Mac what you can do" stands only at a tool that runs on this Mac. One press adds it.
 - Skills are found in the accounts, and stay there until the owner brings them in (`SkillsFirst`). Then every account gets them, each run only those that fit, and the copy in the account is turned off.
-- How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it.
+- How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it. The first sentence of the page follows it (`SkillsMore` has 20).
 - A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
 - The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
 
@@ -322,7 +323,7 @@ The owner hasn't said yes to these yet.
 - The part is `companyrule` in `company.py`, and it looks the same everywhere. It begins in one of three ways: "Kimi's rule:", "Not clear at Anthropic:", "What Moonshot does:". Then what can happen, a link to the company's page, and the day on which it was read.
 - It always stands beside the choice, also while an account is added. Never behind a press or the little i, never in red, and it never says "you may not".
 - The choice that keeps the rule is set at first. One press changes it, and no second question comes.
-- `RuleSwitch` takes the place of the two choices in `AccountsSuggest` and `AccountsAuto` when it is built: a switch, off at first, at every company where the owner has two accounts.
+- `AccountsSuggest` and `AccountsAuto` keep their two choices and have the same part under them now. `RuleSwitch` shows it as one switch, off at first. Both stand for the same choice, at every company where the owner has two accounts: pick one form when it is built.
 - The words of each rule are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
 
 ### Stage 8: the canvas
