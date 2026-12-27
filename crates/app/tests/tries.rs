@@ -3,8 +3,12 @@
 //!
 //! ```sh
 //! (cd web && npm ci && npm run build)
-//! cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+//! CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 //! ```
+//!
+//! They have a build folder of their own. A build without `trial` takes no orders, so its windows
+//! would stand on the screen until somebody closes them. So each try looks first at what it is
+//! about to start.
 //!
 //! They open windows for some seconds each. Nothing of the owner's is touched: each try has a
 //! home and a data folder of its own, and what would be done outside of the app is only
@@ -12,10 +16,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::cell::Cell;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
@@ -39,6 +43,41 @@ static LONG: LazyLock<Duration> = LazyLock::new(|| {
 });
 /// Longer than the app takes to do what it shouldn't.
 const A_MOMENT: Duration = Duration::from_millis(700);
+
+/// What only a build for tries has in it: see `src/trial.rs`.
+const FOR_TRIES: &str = "This copy of Nonlinear takes orders from tries.";
+
+/// The app that the tries start. This is asked before each start, because another build can come
+/// into the same folder at any moment.
+fn program() -> &'static Path {
+    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+    assert!(
+        is_for_tries(program),
+        "nothing was started: {} isn't a build for tries, and its window would stay on the \
+         screen. Somebody built the app without `trial` into this folder. Give the tries a build \
+         folder of their own, and run them again",
+        program.display()
+    );
+    program
+}
+
+/// Looks into the program, and never starts it to find out.
+fn is_for_tries(program: &Path) -> bool {
+    /// Which file was looked at last, and what came of it. Reading all of it takes a moment.
+    static LAST: Mutex<Option<([i64; 4], bool)>> = Mutex::new(None);
+    let there = fs::metadata(program).unwrap();
+    let (which, long) = (there.ino().cast_signed(), there.len().cast_signed());
+    let it = [which, long, there.mtime(), there.mtime_nsec()];
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, is)) = last.filter(|(which, _)| *which == it) {
+        return is;
+    }
+    let mut look = Command::new("/usr/bin/grep");
+    let look = look.args(["-a", "-q", "-F", FOR_TRIES]).arg(program);
+    let is = look.status().unwrap().success();
+    *last = Some((it, is));
+    is
+}
 
 /// Somebody's Mac, with a home and a data folder.
 struct Mac {
@@ -70,7 +109,7 @@ impl Mac {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_nonlinear-app"));
+        let mut command = Command::new(program());
         command
             .env_clear()
             .env("HOME", self.dir.path().join("home"))
@@ -226,6 +265,36 @@ impl App {
 
     fn js(&self, window: &str, code: &str) -> Value {
         self.send(json!({ "do": "js", "window": window, "code": code }))
+    }
+
+    /// All that can be read in a window.
+    fn text(&self, window: &str) -> String {
+        let text = self.js(window, "document.body.innerText");
+        text.as_str().expect("a text").to_owned()
+    }
+
+    /// Clicks on the button that is called this.
+    fn click(&self, window: &str, button: &str) {
+        let code = format!(
+            "(() => {{
+               const all = [...document.querySelectorAll('button')];
+               const one = all.find((button) => button.textContent === {});
+               one?.click();
+               return Boolean(one)
+             }})()",
+            json!(button)
+        );
+        let text = || self.text(window);
+        assert_eq!(self.js(window, &code), true, "{button}: {}", text());
+    }
+
+    /// The page about a problem that comes after this one.
+    fn next_problem(&self, before: &str) -> String {
+        let next = until("another problem", || {
+            Some(self.window("problem-")).filter(|label| label != before)
+        });
+        self.loaded(&next);
+        next
     }
 
     /// Runs something that takes a while in the page, and waits for what comes of it.
@@ -454,6 +523,13 @@ fn what_came(mut stream: TcpStream) -> String {
     String::from_utf8_lossy(&some[..many]).into_owned()
 }
 
+/// The wrong build stood on somebody's screen once, for as long as each try waited for an answer.
+#[test]
+fn a_build_that_takes_no_orders_is_never_started() {
+    assert!(is_for_tries(program()));
+    assert!(!is_for_tries(Path::new("/usr/bin/true")));
+}
+
 /// Whether this Mac lets the app open a window at all. CI asks this first: without a window, the
 /// tries after it would only say the same, one by one.
 #[test]
@@ -563,6 +639,61 @@ fn no_frame_gets_the_key() {
         "{seen}"
     );
     assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+}
+
+/// The Mac itself says it, so this has the Mac read another setting for this one start. Whatever
+/// comes first of the arguments is what counts there (Apple: "The Argument Domain").
+#[test]
+fn the_page_gets_the_region_as_it_gets_the_key() {
+    let mac = Mac::new();
+    let with = |set: &str| {
+        let mut command = mac.command();
+        command.args(["-AppleLocale", set]);
+        App::start(command)
+    };
+    for (set, region) in [
+        ("de_AT", "AT"),
+        ("en_US@rg=gbzzzz", "GB"),
+        ("es_419", "419"),
+    ] {
+        let app = with(set);
+        let page = app.page();
+        let take = || app.js(&page, "String(window.givenRegion)");
+        assert_eq!(take(), region, "{set}");
+        // Whoever comes later finds nothing.
+        assert_eq!(app.js(&page, "'givenRegion' in window"), false);
+        if region != "AT" {
+            continue;
+        }
+        app.js(&page, "window.old = true; location.reload()");
+        until("the page again", || {
+            (app.js(&page, "typeof window.old") == "undefined").then_some(())
+        });
+        app.loaded(&page);
+        // A frame finds none, and what it does takes nothing from the page.
+        let seen = app.js_later(
+            &page,
+            "const frame = document.createElement('iframe');
+             document.body.append(frame);
+             return typeof frame.contentWindow.givenRegion",
+        );
+        assert_eq!(seen["value"], "undefined", "{seen}");
+        assert_eq!(take(), "AT");
+        // Nor does the page about a problem.
+        fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+        app.call(&page, &json!({ "window": "basics" }));
+        let problem = app.window("problem-");
+        app.loaded(&problem);
+        assert_eq!(app.js(&problem, "'givenRegion' in window"), false);
+        fs::rename(mac.dir.path().join("away"), mac.data()).unwrap();
+    }
+    // A Mac that names none, or something else.
+    for set in ["en", "en_'];alert(1)//"] {
+        let app = with(set);
+        let page = app.page();
+        assert_eq!(app.js(&page, "'givenRegion' in window"), false, "{set}");
+        assert_eq!(app.js(&page, "typeof window.givenKey"), "string");
+    }
 }
 
 // ---- Addresses ----
@@ -1426,6 +1557,33 @@ fn started_at_login_it_stays_out_of_sight_until_somebody_wants_it() {
     }
 }
 
+/// The Mac may open the app again by itself after somebody has logged in, because it was open before.
+/// The start at login comes second then. It isn't somebody who wants to see something.
+#[test]
+fn a_second_start_at_login_leaves_the_window_as_it_is() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    let app = mac.start();
+    let page = app.page();
+    let once_more = || {
+        let before = app.windows();
+        assert!(at_login(&mac).ended().success());
+        thread::sleep(A_MOMENT);
+        assert_eq!(app.windows(), before);
+        before[&page]["visible"].clone()
+    };
+    assert_eq!(once_more(), true);
+    app.with(&page, "red");
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    assert_eq!(once_more(), false);
+    // Whoever starts it by hand wants to see it.
+    assert!(mac.start().ended().success());
+    assert_eq!(app.window("page-"), page);
+    assert_eq!(once_more(), true);
+}
+
 /// A click that comes while it still starts isn't forgotten.
 #[test]
 fn whoever_wants_it_while_it_starts_at_login_gets_it() {
@@ -1471,9 +1629,7 @@ fn the_mac_is_told_to_start_it_out_of_sight() {
         read.args(["-extract", "ProgramArguments", "json", "-o", "-"]);
         serde_json::from_slice::<Value>(&read.arg(&file).output().unwrap().stdout).unwrap()
     };
-    let program = Path::new(env!("CARGO_BIN_EXE_nonlinear-app"))
-        .canonicalize()
-        .unwrap();
+    let program = program().canonicalize().unwrap();
     assert_eq!(told(), json!([program, "--at-login"]));
     assert_eq!(at_login(None), true);
     // The app was moved, and the file names the old place. The Mac starts nothing then.
@@ -1500,7 +1656,7 @@ fn from_a_passing_place_it_never_starts_at_login() {
     let folder = mac.dir.path().join("AppTranslocation/6B/d");
     fs::create_dir_all(&folder).unwrap();
     let program = folder.join("nonlinear-app");
-    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    fs::copy(self::program(), &program).unwrap();
     let like = mac.command();
     let mut command = Command::new(program);
     command
@@ -1848,11 +2004,7 @@ fn a_disk_that_takes_long_holds_nobody_up() {
     assert!(!has_problem());
     let problem = app.window("problem-");
     app.loaded(&problem);
-    let shown = app.js(
-        &problem,
-        "const button = document.querySelectorAll('button')[1]; button.click(); button.textContent",
-    );
-    assert_eq!(shown, "Show the folder in the Finder");
+    app.click(&problem, "Show the folder in the Finder");
     // The page answers while the disk doesn't.
     thread::sleep(A_MOMENT);
     assert_eq!(app.js(&problem, "1 + 1"), 2);
@@ -1886,21 +2038,21 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
         move_it(&data, away);
         app.call(&page, &json!({ "window": "basics" }));
         let mut problem = app.window("problem-");
+        app.loaded(&problem);
         // As often as somebody presses it.
-        for _ in 0..2 {
-            app.loaded(&problem);
-            let before = problem.clone();
+        for again in ["Try again", "try again"] {
             app.keys(&problem, &["Enter"]);
-            problem = until("another problem", || {
-                Some(app.window("problem-")).filter(|label| *label != before)
-            });
+            // The first button of the second page shows the folder, if that is there.
+            if only_the_database && again == "try again" {
+                app.asked("show_in_finder");
+                app.click(&problem, again);
+            }
+            problem = app.next_problem(&problem);
             assert_eq!(data.exists(), only_the_database);
             assert!(!data.join("nonlinear.db").exists());
             assert!(!data.join("server.json").exists());
         }
-        app.loaded(&problem);
-        let shown = app.js(&problem, "document.body.innerText");
-        let shown = shown.as_str().unwrap();
+        let shown = app.text(&problem);
         assert!(
             shown.contains("Your issues aren’t where they were"),
             "{shown}"
@@ -1910,7 +2062,8 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
         assert_eq!(shown.contains("Show the folder"), only_the_database);
         // Everything is there again as soon as the data is.
         move_it(away, &data);
-        app.js(&problem, "document.querySelector('button').click()");
+        let again = ["Try again", "try again"][usize::from(only_the_database)];
+        app.click(&problem, again);
         let old = std::mem::take(&mut page);
         page = until("a new page", || {
             let all = app.windows();
@@ -1930,6 +2083,312 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
             app.windows().get(&old).is_none().then_some(())
         });
     }
+}
+
+/// A home whose app has had this issue in its data folder, and was quit. Gives back the issue too.
+fn with_an_old_start() -> (Mac, String) {
+    let mac = Mac::new();
+    let mut issue = String::new();
+    mac.fill(|bench| {
+        issue = bench.issue("work");
+        bench.store.back_up().unwrap();
+    });
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    (mac, issue)
+}
+
+/// Nothing that begins an empty Nonlinear is there.
+#[track_caller]
+fn nothing_has_begun(data: &Path) {
+    for made in ["nonlinear.db-wal", "keys.json", "server.json"] {
+        assert!(!data.join(made).exists(), "{made}");
+    }
+}
+
+/// The app was quit, and what it had is gone when it is started the next time. A folder that is
+/// missing or empty looks as on the first day then.
+#[test]
+fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
+    let (mac, issue) = with_an_old_start();
+    let (data, away) = (mac.data(), mac.dir.path().join("away"));
+    let note = |make: &dyn Fn(&Path)| {
+        let mut notes = files_in(&mac.dir.path().join("home/Library/Application Support"));
+        notes.retain(|file| file.ends_with("had-a-database.txt"));
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        make(&notes[0]);
+    };
+    // As when some program has made one in the place of theirs.
+    let another = || {
+        let mut sqlite = Command::new("/usr/bin/sqlite3");
+        sqlite.env_clear().env("HOME", mac.dir.path().join("home"));
+        sqlite.arg(data.join("nonlinear.db"));
+        let made = sqlite.arg("CREATE TABLE notes(text)").status().unwrap();
+        assert!(made.success());
+    };
+    for what in [
+        "the folder",
+        "all that is in it",
+        "a note that is damaged",
+        "another database in its place",
+        "another database beside the backups",
+        "the database",
+    ] {
+        let has_backups = ["another database beside the backups", "the database"].contains(&what);
+        fs::rename(&data, &away).unwrap();
+        match what {
+            "all that is in it" => fs::create_dir(&data).unwrap(),
+            "a note that is damaged" => note(&|note| fs::write(note, [0xff, 0]).unwrap()),
+            "another database in its place" => {
+                fs::create_dir(&data).unwrap();
+                another();
+            }
+            _ if has_backups => {
+                fs::create_dir(&data).unwrap();
+                fs::rename(away.join("backups"), data.join("backups")).unwrap();
+                if what != "the database" {
+                    another();
+                }
+            }
+            _ => {}
+        }
+        let in_its_place = fs::read(data.join("nonlinear.db")).ok();
+        // It is shown at login too, where no window comes by itself otherwise.
+        let mut app = at_login(&mac);
+        let mut problem = app.window("problem-");
+        app.loaded(&problem);
+        let shown = app.text(&problem);
+        assert!(
+            shown.contains("Your issues aren’t where they were"),
+            "{what}: {shown}"
+        );
+        assert!(
+            shown.contains("Nonlinear has changed nothing"),
+            "{what}: {shown}"
+        );
+        assert_eq!(shown.contains("1 backup"), has_backups, "{shown}");
+        // Only where nothing is left can somebody begin anew, and not inside of what somebody made.
+        let may_begin = !has_backups && in_its_place.is_none();
+        assert_eq!(shown.contains("Begin with an empty"), may_begin, "{shown}");
+        if !may_begin {
+            app.js(&problem, "location.href = 'do:begin-anew'; 1");
+            thread::sleep(A_MOMENT);
+            assert!(app.does("alert").is_null(), "{what}");
+        }
+        let again = if data.exists() {
+            "try again"
+        } else {
+            "Try again"
+        };
+        // Whatever is pressed without looking.
+        for _ in 0..2 {
+            app.keys(&problem, &["Enter"]);
+            if data.exists() {
+                // That button shows the folder.
+                thread::sleep(A_MOMENT);
+                app.asked("show_in_finder");
+            } else {
+                problem = app.next_problem(&problem);
+            }
+            nothing_has_begun(&data);
+        }
+        app.click(&problem, again);
+        problem = app.next_problem(&problem);
+        nothing_has_begun(&data);
+        assert_eq!(app.windows().as_object().unwrap().len(), 1, "{what}");
+        assert_eq!(fs::read(data.join("nonlinear.db")).ok(), in_its_place);
+        // It is as it was as soon as everything is back.
+        if has_backups {
+            fs::rename(data.join("backups"), away.join("backups")).unwrap();
+        }
+        if data.exists() {
+            fs::remove_dir_all(&data).unwrap();
+        }
+        fs::rename(&away, &data).unwrap();
+        app.click(&problem, again);
+        let page = app.page();
+        let found = app.call(&page, &json!({ "view": { "id": issue } }));
+        assert_eq!(found["status"], 200, "{what}: {found}");
+        assert!(app.shut_down());
+        assert!(app.ended().success());
+    }
+}
+
+/// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
+/// asks. Only a click on the second button there is a yes.
+#[test]
+fn beginning_anew_takes_a_second_yes() {
+    const BEGIN: &str = "Begin with an empty Nonlinear…";
+    let (mac, issue) = with_an_old_start();
+    let (data, away) = (mac.data(), mac.dir.path().join("away"));
+    fs::rename(&data, &away).unwrap();
+    let mut app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    assert_eq!(
+        app.js(
+            &problem,
+            "[...document.querySelectorAll('button')].at(-1).textContent"
+        ),
+        BEGIN
+    );
+    for no in ["close_alert", "Cancel"] {
+        app.click(&problem, BEGIN);
+        let alert = app.alert();
+        assert_eq!(
+            alert["buttons"],
+            json!(["Cancel", "Begin with an empty one"])
+        );
+        let texts = alert["texts"].to_string();
+        assert!(texts.contains("look there first"), "{texts}");
+        // Return presses neither of them. The Mac gives a button of this name Escape instead.
+        assert_eq!(alert["return_presses"], Value::Null, "{alert}");
+        assert_eq!(app.does("return"), false);
+        // Nothing happens before the answer.
+        thread::sleep(A_MOMENT);
+        assert!(app.does("alert").is_object());
+        assert!(!data.exists(), "{no}");
+        match no {
+            "Cancel" => app.press(no),
+            _ => assert_eq!(app.does(no), true),
+        }
+        until("no question", || app.does("alert").is_null().then_some(()));
+        thread::sleep(A_MOMENT);
+        assert!(!data.exists(), "{no}");
+        assert_eq!(app.window("problem-"), problem, "{no}");
+    }
+    // What was asked is only about what was seen then: here it is back before the answer comes.
+    app.click(&problem, BEGIN);
+    app.alert();
+    fs::rename(&away, &data).unwrap();
+    app.press("Begin with an empty one");
+    let page = app.page();
+    let old = app.call(&page, &json!({ "view": { "id": issue } }));
+    assert_eq!(old["status"], 200, "{old}");
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    fs::rename(&data, &away).unwrap();
+
+    let mut app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    app.click(&problem, BEGIN);
+    app.alert();
+    app.press("Begin with an empty one");
+    let page = app.page();
+    let old = app.call(&page, &json!({ "view": { "id": issue } }));
+    assert_eq!(old["status"], 404, "{old}");
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    // The next start asks nothing: there is a database again.
+    mac.start().page();
+    // And the old one is as it was.
+    assert!(away.join("nonlinear.db").exists());
+}
+
+/// The note is about one folder. Whoever starts Nonlinear on another one has never had anything
+/// there.
+#[test]
+fn another_folder_begins_without_a_question() {
+    let (mac, _) = with_an_old_start();
+    let other = mac.dir.path().join("another");
+    let mut command = mac.command();
+    command.env("NONLINEAR_HOME", &other);
+    let app = App::start(command);
+    app.page();
+    assert!(other.join("nonlinear.db").exists());
+}
+
+/// Each of them is tried with real files in `src/reasons_tests.rs`. This is about what the owner
+/// sees of one, and that everything is there again after it was put right.
+#[test]
+fn a_refusal_of_the_core_has_a_page_with_steps() {
+    let (mac, issue) = with_an_old_start();
+    let database = mac.data().join("nonlinear.db");
+    let aside = mac.dir.path().join("aside");
+    fs::rename(&database, &aside).unwrap();
+    symlink(&aside, &database).unwrap();
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("nonlinear.db in Nonlinear’s folder: it is a link"),
+        "{shown}"
+    );
+    let steps = "[...document.querySelectorAll('#steps li')].map((one) => one.textContent)";
+    let steps = app.js(&problem, steps);
+    assert_eq!(steps.as_array().unwrap().len(), 2, "{steps}");
+    assert_eq!(steps[1], "Press Try again.");
+    let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
+    assert_eq!(
+        app.js(&problem, buttons),
+        json!(["Try again", "Show the folder in the Finder", "Quit"])
+    );
+    app.click(&problem, "Show the folder in the Finder");
+    assert_eq!(
+        app.asked("show_in_finder")["path"],
+        mac.data().to_str().unwrap()
+    );
+    // Only what the page has a button for is done, and this one has none to begin anew.
+    app.js(&problem, "location.href = 'do:begin-anew'; 1");
+    thread::sleep(A_MOMENT);
+    assert!(app.does("alert").is_null());
+    fs::remove_file(&database).unwrap();
+    fs::rename(&aside, &database).unwrap();
+    app.click(&problem, "Try again");
+    let page = app.page();
+    let found = app.call(&page, &json!({ "view": { "id": issue } }));
+    assert_eq!(found["status"], 200, "{found}");
+}
+
+/// There was nothing, so nobody may read that something is gone, or be asked to begin anew.
+#[test]
+fn a_first_start_that_fails_does_not_say_that_something_is_gone() {
+    let mac = Mac::new();
+    let closed = mac.dir.path().join("closed");
+    fs::create_dir(&closed).unwrap();
+    let data = closed.join("data");
+    fs::set_permissions(&closed, Permissions::from_mode(0o500)).unwrap();
+    let mut command = mac.command();
+    command.env("NONLINEAR_HOME", &data);
+    let app = App::start(command);
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    // Before anything is asked of it, or the folder of a try that fails could not be taken away.
+    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+    assert!(shown.contains("Nonlinear can’t start"), "{shown}");
+    assert!(!shown.contains("where they were"), "{shown}");
+    // There is no folder that could be shown.
+    let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
+    assert_eq!(app.js(&problem, buttons), json!(["Try again", "Quit"]));
+    app.click(&problem, "Try again");
+    app.page();
+    assert!(data.join("nonlinear.db").is_file());
+}
+
+/// Nobody can put that right in the window, so the only button is one that does something.
+#[test]
+fn a_copy_that_was_told_no_folder_says_what_it_is() {
+    let mac = Mac::new();
+    let mut command = mac.command();
+    command.env_remove("NONLINEAR_HOME");
+    let mut app = App::start(command);
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("This copy of Nonlinear is for tests"),
+        "{shown}"
+    );
+    assert!(!shown.contains("NONLINEAR_HOME"), "{shown}");
+    // Whoever builds it reads the log.
+    assert!(app.log().contains("NONLINEAR_HOME"), "{}", app.log());
+    app.click(&problem, "Quit");
+    assert!(app.ended().success());
 }
 
 // ---- What the page asks of the Mac ----
@@ -2154,6 +2613,51 @@ fn the_number_that_waits_is_on_the_icon() {
     until("no number", || (app.does("bar") == bar("")).then_some(()));
 }
 
+/// Nobody can answer anything while Nonlinear isn't running, and what the last server counted may be
+/// wrong by then.
+#[test]
+fn the_number_goes_away_when_nonlinear_has_stopped() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let shows = |number: &str| {
+        let badge = if number.is_empty() {
+            Value::Null
+        } else {
+            json!(number)
+        };
+        until(&format!("the number {number:?}"), || {
+            let both = (app.does("badge"), app.does("bar")["title"].clone());
+            (both == (badge.clone(), json!(number))).then_some(())
+        });
+    };
+    app.send(json!({ "waiting": 4 }));
+    shows("4");
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.call(&page, &json!({ "window": "basics" }));
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    shows("");
+    // The one that has stopped may still say something. Not even the next one shows that.
+    let too_late = || {
+        app.send(json!({ "waiting": 7, "of_start": 1 }));
+        thread::sleep(A_MOMENT);
+        shows("");
+    };
+    too_late();
+    fs::rename(&away, mac.data()).unwrap();
+    app.click(&problem, "Try again");
+    until("the next server", || {
+        let all = app.windows();
+        let mut labels = all.as_object()?.keys();
+        labels.any(|label| label == "page-2").then_some(())
+    });
+    too_late();
+    app.send(json!({ "waiting": 2 }));
+    shows("2");
+}
+
 /// The two run beside each other and have the same icon.
 #[test]
 fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
@@ -2316,7 +2820,7 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
     let inside = mac.dir.path().join("Nonlinear.app/Contents/MacOS");
     fs::create_dir_all(&inside).unwrap();
     let program = inside.join("nonlinear-app");
-    fs::copy(env!("CARGO_BIN_EXE_nonlinear-app"), &program).unwrap();
+    fs::copy(self::program(), &program).unwrap();
     fs::write(inside.join("non"), "program").unwrap();
     let link = mac.dir.path().join("home/.local/bin/non");
     let start = || {

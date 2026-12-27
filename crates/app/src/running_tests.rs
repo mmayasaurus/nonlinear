@@ -8,12 +8,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use nonlinear_core::CoreError;
+use nonlinear_core::{CantUse, CoreError};
 use nonlinear_server::{Desk, Log, StandIn};
 use nonlinear_wire::ServerFile;
 use tempfile::TempDir;
 
-use super::{Begun, Data as Found, Held, Hold, Running, answers, at_work, begin, close_last, look};
+use super::{Begun, Held, Hold, Running, answers, at_work, begin, close_last};
 use crate::given::{Data, Given, PORT};
 use crate::quit::AtWork;
 
@@ -36,16 +36,30 @@ struct Started {
     running: Running,
     hold: Hold,
     /// Gone without a word when the server is over and nobody was told that it ended by itself.
-    ended: Receiver<String>,
+    ended: Receiver<(String, Option<CantUse>)>,
 }
 
 fn start(given: &Given) -> Started {
     let (tell, ended) = mpsc::channel();
     // A panic in here would be in the server's thread, where no test sees it.
-    let by_itself = move |why: CoreError| tell.send(why.to_string()).unwrap();
+    let by_itself = move |why: CoreError| {
+        let words = why.to_string();
+        let kind = match why {
+            CoreError::CantUse { why, .. } => Some(why),
+            _ => None,
+        };
+        tell.send((words, kind)).unwrap();
+    };
     let hold = Hold::default();
     let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
-    let begun = begin(given, hold.take(LONG).unwrap(), desk, quiet(), by_itself);
+    let begun = begin(
+        given,
+        hold.take(LONG).unwrap(),
+        true,
+        desk,
+        quiet(),
+        by_itself,
+    );
     let Begun { running, is_new } = begun.unwrap();
     Started {
         is_new,
@@ -72,7 +86,7 @@ fn free() -> Held {
 /// Why another one can't start.
 fn refused(given: &Given) -> String {
     let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
-    let begun = begin(given, free(), desk, quiet(), |_| ());
+    let begun = begin(given, free(), true, desk, quiet(), |_| ());
     begun.err().unwrap().to_string()
 }
 
@@ -176,6 +190,7 @@ fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     let refused = begin(
         &given(&dir, Some(0)),
         free(),
+        true,
         |_| Arc::new(StandIn::default()),
         quiet(),
         move |_| tell.send(()).unwrap(),
@@ -185,46 +200,49 @@ fn a_folder_that_cant_be_used_is_told_before_anything_runs() {
     assert_eq!(told.recv_timeout(LONG), Err(RecvTimeoutError::Disconnected));
 }
 
-/// The folder is moved away while it runs.
+/// Something is moved away while it runs. The app has words of its own for each.
 #[test]
 fn whoever_shows_the_windows_hears_that_it_ended_by_itself() {
-    let dir = TempDir::new().unwrap();
-    let begun = start(&given(&dir, Some(0)));
-    let data = dir.path().join("data");
-    std::fs::rename(&data, dir.path().join("elsewhere")).unwrap();
-    // Any call notices it at once. Without one it would be the next round of the regular jobs.
-    let port: u16 = begun
-        .running
-        .ours
-        .origin()
-        .rsplit_once(':')
-        .unwrap()
-        .1
-        .parse()
-        .unwrap();
-    let words = format!(
-        "POST /v1/call HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {}\r\n\
-         content-type: application/json\r\nconnection: close\r\n",
-        begun.running.key
-    );
-    let call = r#"{"request_id":"8c5b1a9e-6a4f-4a35-9f3c-0f2f9b3f6d11","place":{"program":"window","folder":"/"},"op":{"window":"basics"}}"#;
-    let ask = || {
-        let mut to = TcpStream::connect(("127.0.0.1", port))?;
-        write!(to, "{words}content-length: {}\r\n\r\n{call}", call.len())?;
-        let mut answer = String::new();
-        to.read_to_string(&mut answer)?;
-        std::io::Result::Ok(answer)
-    };
-    // Nobody answers if one of those jobs was faster.
-    if let Ok(answer) = ask() {
-        assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let all_is_saved = true;
+    for (what, expected) in [
+        ("data", CantUse::FolderMoved),
+        ("data/nonlinear.db", CantUse::FolderMoved),
+        ("data/nonlinear.db-wal", CantUse::LogMoved { all_is_saved }),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let begun = start(&given(&dir, Some(0)));
+        std::fs::rename(dir.path().join(what), dir.path().join("elsewhere")).unwrap();
+        // Any call notices it at once. Without one it would be the next round of the regular jobs.
+        let origin = begun.running.ours.origin();
+        let port: u16 = origin.rsplit_once(':').unwrap().1.parse().unwrap();
+        let words = format!(
+            "POST /v1/call HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nauthorization: Bearer {}\r\n\
+             content-type: application/json\r\nconnection: close\r\n",
+            begun.running.key
+        );
+        let call = r#"{"request_id":"8c5b1a9e-6a4f-4a35-9f3c-0f2f9b3f6d11","place":{"program":"window","folder":"/"},"op":{"window":"basics"}}"#;
+        let ask = || {
+            let mut to = TcpStream::connect(("127.0.0.1", port))?;
+            to.set_read_timeout(Some(LONG))?;
+            write!(to, "{words}content-length: {}\r\n\r\n{call}", call.len())?;
+            let mut answer = String::new();
+            to.read_to_string(&mut answer)?;
+            std::io::Result::Ok(answer)
+        };
+        // Nobody answers if one of those jobs was faster.
+        if let Ok(answer) = ask() {
+            assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+            assert!(!answer.contains("NONLINEAR_HOME"), "{answer}");
+        }
+        let (why, kind) = begun.ended.recv_timeout(LONG).unwrap();
+        assert!(why.contains("moved"), "{why}");
+        assert_eq!(kind, Some(expected), "{what}");
+        // There is nothing left to stop, and nobody waits.
+        let since = Instant::now();
+        assert!(begun.running.stop());
+        assert!(since.elapsed() < Duration::from_secs(1));
+        assert!(begun.hold.end(LONG));
     }
-    let why = begun.ended.recv_timeout(LONG).unwrap();
-    assert!(why.contains("moved"), "{why}");
-    // There is nothing left to stop, and nobody waits.
-    let since = Instant::now();
-    assert!(begun.running.stop());
-    assert!(since.elapsed() < Duration::from_secs(1));
 }
 
 #[test]
@@ -328,7 +346,14 @@ fn a_server_that_never_came_up_leaves_the_file_of_the_one_before_it() {
     lock("uchg");
     let hold = Hold::default();
     let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
-    let begun = begin(&given, hold.take(LONG).unwrap(), desk, quiet(), |_| ());
+    let begun = begin(
+        &given,
+        hold.take(LONG).unwrap(),
+        true,
+        desk,
+        quiet(),
+        |_| (),
+    );
     let has_ended = hold.end(LONG);
     lock("nouchg");
     assert!(has_ended);
@@ -363,22 +388,46 @@ fn whoever_waits_for_it_closes_it() {
     assert_eq!(told.try_recv(), Ok(id));
 }
 
+/// Somebody has looked, and the folder went away in the moment after that. Opening makes it anew, so
+/// it is looked at once more when nobody else has it.
 #[test]
-fn looking_for_the_data_makes_nothing() {
+fn nothing_new_begins_unless_it_may() {
     let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
     let data = dir.path().join("data");
-    assert_eq!(look(&data), Found::NoFolder);
-    assert!(!data.exists());
-    std::fs::create_dir(&data).unwrap();
-    assert_eq!(look(&data), Found::NoDatabase);
-    // A folder that leads to a disk which isn't there.
-    let link = dir.path().join("link");
-    std::os::unix::fs::symlink(dir.path().join("disk"), &link).unwrap();
-    assert_eq!(look(&link), Found::NoFolder);
-    let begun = start(&given(&dir, Some(0)));
-    assert_eq!(look(&data), Found::There);
-    begun.stop();
-    assert_eq!(look(&data), Found::There);
-    std::fs::write(dir.path().join("a file"), "").unwrap();
-    assert_eq!(look(&dir.path().join("a file")), Found::CantTell);
+    let finds_nothing = || {
+        let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+        let why = begin(&given, free(), false, desk, quiet(), |_| ()).err();
+        let nothing = CantUse::NothingThere;
+        assert!(matches!(why, Some(CoreError::CantUse { why, .. }) if why == nothing));
+        for made in ["nonlinear.db-wal", "keys.json", "server.json"] {
+            assert!(!data.join(made).exists(), "{made}");
+        }
+    };
+    finds_nothing();
+    assert!(!data.join("nonlinear.db").exists());
+    // As big as nothing, as a copy leaves it that broke off.
+    std::fs::write(data.join("nonlinear.db"), "").unwrap();
+    finds_nothing();
+    assert_eq!(
+        std::fs::metadata(data.join("nonlinear.db")).unwrap().len(),
+        0
+    );
+    std::fs::remove_file(data.join("nonlinear.db")).unwrap();
+    start(&given).stop();
+    // One that is there is opened, whether or not a new one may begin.
+    let hold = Hold::default();
+    let desk = |_: &Path| -> Arc<dyn Desk> { Arc::new(StandIn::default()) };
+    let begun = begin(
+        &given,
+        hold.take(LONG).unwrap(),
+        false,
+        desk,
+        quiet(),
+        |_| (),
+    )
+    .unwrap();
+    assert!(!begun.is_new);
+    assert!(begun.running.stop());
+    assert!(hold.end(LONG));
 }

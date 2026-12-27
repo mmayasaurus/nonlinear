@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{io, thread};
 
 use nonlinear_core::{CoreError, Store, SystemClock};
 use nonlinear_server::{Desk, Log, Settings, Window, listen, serve_until};
@@ -19,6 +19,7 @@ use tokio::time::sleep;
 use crate::address::Ours;
 use crate::given::{Given, PORT};
 use crate::quit::AtWork;
+use crate::start::{Found, find};
 
 /// How long the end is waited for. The server itself gives up after 5 seconds for what still
 /// runs, and 10 for the database, so this is only for a disk that doesn't answer at all.
@@ -28,35 +29,6 @@ pub const TO_THE_END: Duration = Duration::from_secs(20);
 pub const TO_LET_GO: Duration = Duration::from_secs(5);
 /// How long the owner waits at most until they are asked whether they want to quit.
 const TO_LOOK: Duration = Duration::from_secs(2);
-
-/// The database in a data folder.
-const DATABASE: &str = "nonlinear.db";
-
-/// What is there of a data folder. Looking changes nothing.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Data {
-    There,
-    /// The folder is there, and has no database.
-    NoDatabase,
-    NoFolder,
-    /// Opening it says what is wrong.
-    CantTell,
-}
-
-/// Looks for the data before anything is opened, because opening makes what isn't there.
-pub fn look(folder: &Path) -> Data {
-    let missing = |path: &Path| match fs::metadata(path) {
-        Ok(_) => Some(false),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(true),
-        Err(_) => None,
-    };
-    match (missing(folder), missing(&folder.join(DATABASE))) {
-        (Some(true), _) => Data::NoFolder,
-        (Some(false), Some(true)) => Data::NoDatabase,
-        (Some(false), Some(false)) => Data::There,
-        _ => Data::CantTell,
-    }
-}
 
 /// Which server has the data folder. That can go on after a server has ended: a round of its
 /// regular jobs may be waiting for the disk, in a thread of its own.
@@ -146,17 +118,23 @@ pub struct Begun {
     pub is_new: bool,
 }
 
-/// Starts the server in the folder that it `held`, and comes back when it answers. `desk` is told the data folder. `ended`
-/// hears of it if the server ends by itself later on, and never if it was stopped.
+/// Starts the server in the folder that it `held`, and comes back when it answers. If there is no
+/// database, it makes one only if it `may_begin`. `desk` is told the data folder. `ended` hears of
+/// it if the server ends by itself later on, and never if it was stopped.
 pub fn begin(
     given: &Given,
     held: Held,
+    may_begin: bool,
     desk: impl FnOnce(&Path) -> Arc<dyn Desk>,
     log: Log,
     ended: impl FnOnce(CoreError) + Send + 'static,
 ) -> Result<Begun, CoreError> {
-    let home = given.data.open()?;
-    let is_new = !home.dir.join(DATABASE).exists();
+    let mut home = given.data.open()?;
+    if !may_begin {
+        // The folder may have gone away since somebody looked, and be a new one now.
+        home = home.only_what_is_there();
+    }
+    let is_new = matches!(find(&home.dir), Found::NoDatabase(_));
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
     let runtime = Runtime::new().map_err(failed)?;

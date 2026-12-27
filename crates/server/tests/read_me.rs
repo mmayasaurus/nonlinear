@@ -883,8 +883,8 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
                      with nonlinear.db from the data folder itself to another place, and keep \
                      them: they may be all that is left of your work. If you ever chose a second \
                      backup folder, copy nonlinear.db from the newest backup in it into the data \
-                     folder after that. If you didn't, the next start begins with an empty \
-                     database, without issues and agents. ";
+                     folder after that. If you didn't, Nonlinear can only begin again with an \
+                     empty database after that, without issues and agents. ";
         assert!(said.contains(words), "{said}");
         let kept = place.moves_the_database_out();
         if has_a_second {

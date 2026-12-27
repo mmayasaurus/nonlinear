@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, Attached, AttachedFile, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE, NewCrew,
-    NewIssue, ProofFile, Store,
+    Actor, Attached, AttachedFile, CantUse, CoreError, Ctx, FileView, Home, IssueView, MAX_FILE,
+    NewCrew, NewIssue, ProofFile, Store,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -642,8 +642,13 @@ fn a_newer_version_s_copies_are_left_alone() {
         .unwrap()
         .pragma_update(None, "user_version", 99)
         .unwrap();
-    let message = invalid(Store::open(Home::open(dir.path()).unwrap(), clock).map(|_| ()));
-    assert!(message.contains("newer version"), "{message}");
+    let refused = Store::open(Home::open(dir.path()).unwrap(), clock).err();
+    let is_newer = |why: &CantUse| *why == CantUse::Newer;
+    assert!(
+        matches!(&refused, Some(CoreError::CantUse { why, message })
+            if is_newer(why) && message.contains("newer version")),
+        "{refused:?}"
+    );
     assert!(left.exists());
 }
 

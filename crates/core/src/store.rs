@@ -18,11 +18,13 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
+use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::{
-    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, files,
+    Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
+    files,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -623,12 +625,25 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
-    let mut conn = Connection::open(home.database()?)?;
+    let database = home.database()?;
+    let mut how = OpenFlags::default();
+    if let Err(why) = home.may_begin() {
+        if home.size(DATABASE)?.is_none() {
+            return Err(why);
+        }
+        // It may go away right now, and SQLite would make a new one.
+        how.remove(OpenFlags::SQLITE_OPEN_CREATE);
+    }
+    let mut conn = Connection::open_with_flags(database, how)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version = known_version(&conn, home, migrations.len())?;
+    if version == 0 {
+        // Nonlinear gives it a number together with its first table.
+        home.may_begin()?;
+    }
     before_start::goes_by_its_own_log(&conn, home)?;
 
     // This comes first, so the copy below is written safely.
@@ -641,7 +656,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
     if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CoreError::Internal(about_path(
+        return Err(CantUse::UnsafeDisk.because(about_path(
             "The disk with the folder below can't keep the database safe. Choose a folder on this \
              computer.",
             &home.dir,
@@ -671,7 +686,7 @@ pub(crate) fn known_version(
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
     if version > newest {
-        return Err(CoreError::Invalid(about_path(
+        return Err(CantUse::Newer.because(about_path(
             "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
             &home.dir,
