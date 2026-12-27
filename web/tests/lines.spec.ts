@@ -114,6 +114,22 @@ test('a line that goes to another list and is gone the next moment makes the key
   await rests(page, await focused(page) ?? '')
 })
 
+test('whoever goes to a text while the keys rest writes all of it, new lines too', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', null)
+  await isFocused(page, 'LIN-3')
+  const text = page.getByRole('textbox', { name: 'Description' })
+  await text.click()
+  await page.keyboard.type('It was snowed in')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('and sent back')
+  await expect(text).toHaveValue('It was snowed in\nand sent back')
+  // On a line the keys still rest: each of these letters opens or takes away something there.
+  await line(page, 'LIN-3').focus()
+  await rests(page, 'LIN-3')
+})
+
 test('whoever goes to another line while the focus is on its way has it there, and it stays', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()

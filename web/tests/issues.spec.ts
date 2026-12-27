@@ -903,6 +903,27 @@ test('⌘F opens the search, and the arrow down leads to the first hit', async (
   await expect(page.getByRole('button', { name: 'Search in this view' })).toBeFocused()
 })
 
+for (const how of ['⌘F', 'a press']) {
+  test(`whoever goes to the search by ${how} while the keys rest loses no letter there`, async ({ page }) => {
+    await still(page, { layout: 'board' })
+    await row(page, 'TST-17').focus()
+    await others(page, 'TST-17', 'status', 7)
+    await isFocused(page, 'TST-23')
+    if (how === '⌘F') await page.keyboard.press('Meta+f')
+    else await page.getByRole('button', { name: 'Search in this view' }).click()
+    await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+    await page.keyboard.type('claim the same issue')
+    await expect(searchFor(page)).toHaveValue('claim the same issue')
+    // Enter there would lead to a card. That is no letter, so it waits for the pause.
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(100)
+    await expect(searchFor(page)).toBeFocused()
+    await pause(page)
+    await page.keyboard.press('Enter')
+    await isFocused(page, 'TST-14')
+  })
+}
+
 test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {
   for (const layout of ['list', 'board']) {
     await open(page, { layout })

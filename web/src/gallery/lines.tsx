@@ -21,7 +21,8 @@ const columns = [{ id: 'open', name: 'Open lines' }, { id: 'done', name: 'Done l
 /** Two lists that draw only what is in sight, as every list and board of ours does:
     `gallery.html?only=lines`. The element of a line that goes is used again there for another
     line. Agents move the lines: the tests say which, with the event `gallery-line`. S opens a
-    menu on a line, N a note, and D takes the line away. */
+    menu on a line, N a note, and D takes the line away. The text above them is for writing
+    while the keys of the lines rest. */
 export function Lines() {
   useLook({ ...usualLook, mode: 'light' })
   const [lines, setLines] = useState(all)
@@ -62,6 +63,7 @@ export function Lines() {
     <main className="gallery" tabIndex={-1}>
       <h1>Gallery: lines that agents move</h1>
       <Button>Somewhere else</Button>
+      <Field label="Description" lines={2} width={320} />
       <div
         className="gallery-lines"
         ref={around}
