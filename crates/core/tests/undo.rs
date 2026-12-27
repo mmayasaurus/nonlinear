@@ -134,6 +134,7 @@ const STAY: &str = "ask.answer ask.new ask.over ask.reopen ask.report ask.told a
     backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
     crew.key handoff.add issue.create label.create pref.set project.add proof.add
+    pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add trash.empty trash.finished";
 

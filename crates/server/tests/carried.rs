@@ -73,6 +73,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
+            | WindowOp::GitHub
+            | WindowOp::ReposToChoose
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::PickFolder { .. }

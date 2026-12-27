@@ -91,6 +91,10 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
 
+        // Nobody asks it yet.
+        WindowOp::GitHub => Ok(json!({ "gh": "off", "repos": [] })),
+        WindowOp::ReposToChoose => Ok(json!([])),
+
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {

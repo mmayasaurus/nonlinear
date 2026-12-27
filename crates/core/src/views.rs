@@ -12,6 +12,7 @@ use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
 use crate::issues::{area_key, find_issue, proof_level};
 use crate::proof::HAD_THE_WORK;
+use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
     Actor, AttachmentView, ClaimView, CommentView, CoreError, Ctx, DoneMeans, FileView, GoneFile,
@@ -170,6 +171,7 @@ pub(crate) fn issue_view(
                 waiting: false,
                 branch_name: String::new(),
                 links: Vec::new(),
+                pulls: Vec::new(),
                 created_by: String::new(),
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
@@ -189,6 +191,7 @@ pub(crate) fn issue_view(
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.links = links(conn, issue)?;
+    view.pulls = pulls_on(conn, issue)?;
     view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;

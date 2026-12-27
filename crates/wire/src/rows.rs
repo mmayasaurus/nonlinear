@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ClaimView, Ms, RetiredView};
+use crate::{ClaimView, Ms, PullMark, RetiredView};
 
 /// As much of an issue as a list or a card shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,8 @@ pub struct IssueRow {
     /// How many attachments it has.
     pub files: u32,
     pub comments: u32,
+    /// Its pull requests, by repository and then by number.
+    pub pulls: Vec<PullMark>,
     /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
     /// it changes at midnight, when nothing else does.
     pub due_on: Option<String>,

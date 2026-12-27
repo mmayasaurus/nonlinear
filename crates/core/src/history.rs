@@ -15,6 +15,7 @@ use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
+use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
@@ -196,10 +197,13 @@ fn words(
             return Ok((text("name"), outside));
         }
         "project.add" | "status.add" | "crew.add" => text("name"),
-        "issue.status" => text("status").map(|status| match stuck(side) {
-            Some(why) => format!("{status}, stuck: {why}"),
-            None => status,
+        "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
+            (Some(why), _) => format!("{status}, stuck: {why}"),
+            (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
+            (None, None) => status,
         }),
+        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),

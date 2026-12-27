@@ -55,6 +55,8 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             kind: TrashKind::Issue,
             id: "TST-1".into(),
         }),
+        WindowOp::GitHub,
+        WindowOp::ReposToChoose,
     ]
 }
 
@@ -83,5 +85,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         } => 14,
         WindowOp::Trash => 15,
         WindowOp::BeforeTrash(_) => 16,
+        WindowOp::GitHub => 17,
+        WindowOp::ReposToChoose => 18,
     }
 }

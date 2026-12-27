@@ -17,6 +17,7 @@ use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::{find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::prefs::all_prefs;
+use crate::pulls::pulls_of;
 use crate::sizes::at_once;
 use crate::store::newest_event;
 use crate::teams::{finishes, open_condition, team_id};
@@ -170,12 +171,14 @@ fn rows_where(
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
     let mut blockers = blockers_of(conn, &these)?;
+    let mut pulls = pulls_of(conn, &these)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
     let finished = found.into_iter().map(|mut one| {
         let id = one.id;
         one.row.labels = labels.remove(&id).unwrap_or_default();
         one.row.owners = owners.remove(&id).unwrap_or_default();
+        one.row.pulls = pulls.remove(&id).unwrap_or_default();
         one.row.claim = claims.remove(&id);
         let by = blockers.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
@@ -214,6 +217,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         children: (r.get(25)?, r.get(26)?),
         files: r.get(27)?,
         comments: r.get(28)?,
+        pulls: Vec::new(),
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,
@@ -261,7 +265,7 @@ fn flags(one: &Made, by: Vec<String>, with: Vec<String>) -> Vec<Flag> {
 // `these` is a list of such numbers as JSON. It always comes first, so that only
 // what belongs to them is read.
 
-type Hangs<T> = HashMap<i64, Vec<T>>;
+pub(crate) type Hangs<T> = HashMap<i64, Vec<T>>;
 
 /// Puts what a query gives, an issue's number and something of it, with each issue,
 /// in the order it came.

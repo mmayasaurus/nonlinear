@@ -166,3 +166,25 @@ CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- fro
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');
+
+-- ---- GitHub: pull requests, and the issues that they are about ----
+CREATE TABLE repos(id INTEGER PRIMARY KEY AUTOINCREMENT,
+  github_id INTEGER UNIQUE,                                   -- GitHub's own number: it stays when the name changes. Empty until
+                                                              -- the repository has a pull request that says it.
+  name TEXT NOT NULL COLLATE NOCASE,                          -- of today. Somebody else can take an old one, so only the number counts.
+  private INTEGER NOT NULL DEFAULT 1, default_branch TEXT) STRICT;
+CREATE TABLE repo_teams(team_id INTEGER NOT NULL REFERENCES teams, repo_id INTEGER NOT NULL REFERENCES repos,
+  linked_at INTEGER NOT NULL,                                 -- by GitHub's clock. What was closed by then doesn't count.
+  PRIMARY KEY(team_id, repo_id)) STRICT;                      -- teams.repos is what the owner chose, and this what came of it
+CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL REFERENCES repos, number INTEGER NOT NULL,
+  title TEXT NOT NULL, branch TEXT NOT NULL,                  -- from outside. Both are empty while it belongs to no issue.
+  state TEXT NOT NULL CHECK(state IN ('draft','open','merged','closed')),
+  into_default INTEGER NOT NULL,                              -- it goes into the main branch, or went there
+  from_outside INTEGER NOT NULL DEFAULT 0,                    -- from a copy of the repository, so anybody can have opened it
+  commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock
+  UNIQUE(repo_id, number)) STRICT;
+CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id INTEGER NOT NULL REFERENCES pull_requests,
+  -- Only one that finishes the issue moves it. With 'not' somebody has said that it isn't about the issue at all.
+  kind TEXT NOT NULL DEFAULT 'finishes' CHECK(kind IN ('finishes','part','related','not')),
+  PRIMARY KEY(issue_id, pull_id)) STRICT;
+CREATE INDEX issues_of_pull ON issue_pulls(pull_id);

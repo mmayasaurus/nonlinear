@@ -24,7 +24,8 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble,
+    ProofFile, PullState, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind,
+    Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -1020,6 +1021,46 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     the_rest_is_edited(b, id(0), &mut says);
     an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
     all_goes_into_the_trash(b, &ctx(0), &mut says);
+
+    // What GitHub says. The team has the repositories `a/b` and `c/d` by now.
+    let three = b.issue("With a pull request");
+    let see = |state| common::see_a_pull(b, "a/b", 7, &three, state);
+    says(
+        &|| see(PullState::Open),
+        &[
+            ("system", "pull.new", "", "Pull request 7 of a/b is open"),
+            (
+                "system",
+                "issue.status",
+                "To do",
+                "In review, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| see(PullState::Merged),
+        &[
+            (
+                "system",
+                "pull.change",
+                "",
+                "Pull request 7 of a/b was merged",
+            ),
+            (
+                "system",
+                "issue.status",
+                "In review",
+                "Needs a check, because of pull request 7",
+            ),
+        ],
+    );
+    says(
+        &|| common::see_a_new_name(b, "a/b", "a/c"),
+        &[
+            ("system", "repo.name", "a/b", "a/c"),
+            ("system", "team.repos", "a/b, c/d", "a/c, c/d"),
+        ],
+    );
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();

@@ -120,6 +120,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
+        Op::Window(WindowOp::GitHub) => ("github", Shows),
+        Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),

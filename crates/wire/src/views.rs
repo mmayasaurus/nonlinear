@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms};
+use crate::{GoneFile, Ms, PullView};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,6 +62,9 @@ pub struct IssueView {
     pub branch_name: String,
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
+    /// Its pull requests, by repository and then by number.
+    #[serde(default)]
+    pub pulls: Vec<PullView>,
     pub created_by: String,
     pub created_at: Ms,
     pub updated_at: Ms,

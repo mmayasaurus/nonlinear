@@ -6,6 +6,7 @@ import type { DoneMeans } from "./DoneMeans.ts";
 import type { FileView } from "./FileView.ts";
 import type { Handoff } from "./Handoff.ts";
 import type { Link } from "./Link.ts";
+import type { PullView } from "./PullView.ts";
 
 /**
  * Everything about one issue.
@@ -72,4 +73,8 @@ waiting: boolean, branch_name: string,
 /**
  * Every other issue this one is tied to, finished ones too.
  */
-links: Array<Link>, created_by: string, created_at: number, updated_at: number, finished_at: number | null, };
+links: Array<Link>, 
+/**
+ * Its pull requests, by repository and then by number.
+ */
+pulls: Array<PullView>, created_by: string, created_at: number, updated_at: number, finished_at: number | null, };

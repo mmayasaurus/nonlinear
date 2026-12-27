@@ -15,7 +15,7 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Basics, Clock, CopyKind, CoreError, Ctx, Flag, Home, IssueRow, IssueView, MAX_FILE,
-    NewCrew, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
+    NewCrew, PullMark, QUIET_UNSEEN, Rows, RowsPage, Sign, Store, TrashKind,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -121,6 +121,7 @@ fn five_thousand_rows_come_in_under_150_ms() {
         assert!(has(|flag| matches!(flag, Flag::SameFiles { .. })));
         assert!(has(|flag| matches!(flag, Flag::Blocked { .. })));
         assert_eq!(page.rows[4].comments, 4);
+        assert_eq!(page.rows[4].pulls.len(), 2);
         took
     });
     let took: Vec<Duration> = took.collect();
@@ -340,6 +341,13 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
         let (open, over): (Vec<_>, Vec<_>) = children.partition(|link| link.open);
         let met = view.done_means.iter().filter(|line| line.met_at.is_some());
         let with = warned.remove(id).unwrap_or_default();
+        let marks = view.pulls.iter().map(|pull| PullMark {
+            repo: pull.repo.clone(),
+            number: pull.number,
+            state: pull.state,
+            from_outside: pull.from_outside,
+        });
+        let marks = marks.collect();
         let same = IssueRow {
             id: view.id.clone(),
             team: view.team.clone(),
@@ -359,6 +367,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             children: (count(over.len()), count(open.len() + over.len())),
             files: count(view.attachments.len()),
             comments: count(view.comments.len()),
+            pulls: marks,
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,

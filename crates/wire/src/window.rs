@@ -55,6 +55,16 @@ pub enum WindowOp {
     NewWindow { address: String },
     /// Opens the program's own sign-in.
     SignIn { to: SignInTo },
+    /// Answers `GitHubNow`. A page that shows how the link is doing asks this again every 5
+    /// seconds for as long as it is open. That is how the server knows that somebody waits for
+    /// a sign-in, and looks for it more often. When something in the answer changes besides
+    /// the times, `Changes` names the part `teams`.
+    #[serde(rename = "github")]
+    GitHub,
+    /// Answers a list of `RepoChoice`: what whoever is signed in to GitHub can open, whoever
+    /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
+    /// asked for it each time, so it can take a few seconds.
+    ReposToChoose,
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },

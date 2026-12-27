@@ -112,6 +112,8 @@ enum Others {
     Around,
     /// Those that have a label, by the label's number.
     Wearing,
+    /// Those that have a pull request in a repository, by the repository's number.
+    OfRepo,
     /// All of a team and those that show something of one of them, by the team's number.
     OfTeam,
     /// Nobody can tell any more, because what they went by is gone.
@@ -127,7 +129,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
         | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
         | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.unrelate" | "proof.add" | "pull.change" | "pull.new" => (&[], Others::None),
+        // The name is on the mark of each of its pull requests.
+        "repo.name" => (&[], Others::OfRepo),
         "issue.create" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
         "claim.end" | "claim.start" => (&[], Others::SameFiles),
@@ -220,6 +224,7 @@ const SINCE: &str = "
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
+            WHEN 'repo.name' THEN after ->> 'repo'
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
@@ -355,6 +360,11 @@ impl Others {
             Others::Wearing => {
                 "SELECT issue_id FROM issue_labels
                  WHERE label_id IN (SELECT value FROM json_each(?1))"
+            }
+            Others::OfRepo => {
+                "SELECT issue_pulls.issue_id FROM json_each(?1) these
+                 CROSS JOIN pull_requests ON pull_requests.repo_id = these.value
+                 CROSS JOIN issue_pulls ON issue_pulls.pull_id = pull_requests.id"
             }
             Others::OfTeam => {
                 "WITH its(id, parent) AS MATERIALIZED (

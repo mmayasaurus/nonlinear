@@ -185,7 +185,7 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
     let (description, comment) = (WORDS.repeat(50), WORDS.repeat(10));
     let team = "(SELECT id FROM teams WHERE prefix = 'TST')";
     let crew = "(SELECT min(id) FROM crew) + i % 10";
-    let rows: [(i64, &str, String); 15] = [
+    let rows: [(i64, &str, String); 19] = [
         (
             12,
             "labels(id, team_id, grp, pick_one, name)",
@@ -268,6 +268,26 @@ fn fill(tx: &Tx, issues: i64) -> Result<(), CoreError> {
                 "i / 2 + 1, 'work', {crew}, (SELECT id FROM sessions WHERE crew_id = {crew}),
                  {now} - 2, {now} - 1, {now} - 1, {now}, {now} - 1, 'unclaimed'"
             ),
+        ),
+        (
+            1,
+            "repos(id, github_id, name)",
+            "1, 5, 'somebody/something'".into(),
+        ),
+        (1, "repo_teams", format!("{team}, 1, 0")),
+        // The second of each two is about the same issue.
+        (
+            all * 2,
+            "pull_requests(id, repo_id, number, title, branch, state, into_default, commit_id,
+                 updated_at)",
+            "i + 1, 1, i + 1, 'A title of a pull request', 'tst-' || (i / 2 + 1),
+             iif(i % 3, 'merged', 'open'), 1, printf('%040x', i), i"
+                .into(),
+        ),
+        (
+            all * 2,
+            "issue_pulls(issue_id, pull_id)",
+            "i / 2 + 1, i + 1".into(),
         ),
         // One issue in progress and one that needs a check, in every 50.
         (
