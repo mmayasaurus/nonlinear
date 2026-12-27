@@ -20,7 +20,8 @@
 //! Known to be missing:
 //! - Small things that the program lets another model do beside the conversation. They stand in
 //!   no answer, only in a sum of the whole session (`cost-state`) without a day, and with what
-//!   its helpers used in it. In the two sessions that was less than one percent.
+//!   its helpers used in it. In the two sessions that was 2 and 7 percent of what was read and
+//!   written, not counting what was read again.
 //! - Some versions write a small number for `input_tokens` before the real one is known.
 
 use jiff::Timestamp;
