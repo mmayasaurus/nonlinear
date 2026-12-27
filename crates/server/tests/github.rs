@@ -364,7 +364,13 @@ fn a_second_team_gets_what_is_open() {
         ..serde_json::from_value(json!({ "title": "Theirs" })).unwrap()
     };
     let id = s.store.create_issue(&owner_ctx(), new, true).unwrap();
-    gh.has(REPO, &[pull(7, "oth-1", BEFORE)]);
+    let page = answer(
+        200,
+        &[("Etag", "\"a\"")],
+        &lines(&[pull(7, "oth-1", BEFORE)]),
+    );
+    gh.prints(&open_of(REPO), 0, &page);
+    gh.prints_with(&all_of(REPO), Some("\"a\""), 0, &page);
     link(&s, &[], &[REPO]);
     until("the first look", || {
         !now(&s)["repos"][0]["looked_at"].is_null()

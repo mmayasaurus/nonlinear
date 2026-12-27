@@ -135,9 +135,9 @@ pub(crate) struct GitHub {
 /// What is known of a linked repository besides the database.
 #[derive(Debug, Clone, Default)]
 struct Known {
-    /// The address of the last answer, and its tag. If nothing has changed there, that costs
-    /// nothing of the limit.
-    tag: Option<(String, String)>,
+    /// The tag of the last answer. If nothing has changed since, that costs nothing of the
+    /// limit. It belongs to the address, and with another name all of this begins anew.
+    tag: Option<String>,
     /// All that changed before this has been seen.
     until: Option<Ms>,
     looked_at: Option<Ms>,
@@ -630,17 +630,10 @@ impl GitHub {
         // Without either of the first two nobody has ever looked, and then only what was closed
         // since this look began counts.
         let until = known.until.max(repo.known_until).or(open.answered_at);
-        let all_of_it = address("all");
-        let tag = known
-            .tag
-            .as_ref()
-            .filter(|(of, _)| !repo.whole && *of == all_of_it);
-        let tag = tag.map(|(_, tag)| tag.clone());
+        // Unchanged says nothing about what a team wants that wasn't there before.
+        let tag = known.tag.clone().filter(|_| !repo.whole);
         let mut all = Pulls::default();
-        if !self
-            .read(app, all_of_it.clone(), tag, until, &mut all)
-            .await?
-        {
+        if !self.read(app, address("all"), tag, until, &mut all).await? {
             return Ok(None);
         }
         let odd = open.odd + all.odd;
@@ -677,7 +670,7 @@ impl GitHub {
         };
         match saved {
             Ok(()) => Ok(Some(Seen {
-                tag: all.tag.map(|tag| (all_of_it, tag)),
+                tag: all.tag,
                 until: newest.max(until),
             })),
             // Another repository has this name now.
@@ -828,7 +821,7 @@ pub(crate) async fn follow(app: Arc<App>) {
 
 /// What a look has found out for the next one.
 struct Seen {
-    tag: Option<(String, String)>,
+    tag: Option<String>,
     until: Option<Ms>,
 }
 
