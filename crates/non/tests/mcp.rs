@@ -402,6 +402,54 @@ fn what_others_wrote_hides_nothing_and_never_goes_to_the_errors() {
     assert!(status.success(), "{status}");
 }
 
+/// A line with half of an emoji in it, as JavaScript writes one that it has cut, or with
+/// bytes that aren't UTF-8. Whoever asked would wait for ever.
+#[test]
+fn a_text_that_was_cut_in_the_middle_of_a_character_gets_an_answer() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let mut mcp = Mcp::start(&a);
+    let given = json!({ "id": id, "text": "Half: HERE", "folder": here(&a) });
+    let params = json!({ "name": "comment", "arguments": given });
+    let line = json!({ "jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": params });
+    let line = team.real(&line.to_string());
+    let (before, after) = line.split_once("HERE").unwrap();
+    for half in [&br"\ud83d"[..], br"\uDE00", b"\xf0\x9f"] {
+        mcp.write_bytes(&[before.as_bytes(), half, after.as_bytes(), b"\n"].concat());
+        let answer = mcp.read();
+        assert_eq!(answer["id"], 77, "{answer}");
+        assert!(!Answer::of(&answer).error, "{answer}");
+    }
+    let said = mcp.does("comments", json!({ "id": id }));
+    assert_eq!(said.matches("> Half: \u{fffd}").count(), 3, "{said}");
+    // Nothing else is lost, however long it is.
+    let long = "Größe \u{1f600} \\ud83d \\ ".repeat(3_000);
+    let given = json!({ "id": id, "text": long, "folder": here(&a) });
+    mcp.does("comment", given);
+    assert!(
+        mcp.does("comments", json!({ "id": id }))
+            .contains(long.trim_end())
+    );
+}
+
+/// More than anybody sends. It isn't kept, and the next call works.
+#[test]
+fn a_line_that_is_far_too_long_ends_nothing() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let mut mcp = Mcp::start(&a);
+    let text = "\u{e9}".repeat(9 * 1024 * 1024);
+    let given = json!({ "id": id, "text": text, "folder": here(&a) });
+    let answer = mcp.ask(
+        "tools/call",
+        json!({ "name": "comment", "arguments": given }),
+    );
+    assert!(answer["error"].is_object(), "{answer}");
+    assert!(mcp.does("view", json!({ "id": id })).contains("One"));
+}
+
 #[test]
 fn it_ends_when_its_input_ends_even_while_it_waits() {
     let team = Team::new();

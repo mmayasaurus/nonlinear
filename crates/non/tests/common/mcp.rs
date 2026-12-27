@@ -87,8 +87,13 @@ impl<'a> Mcp<'a> {
 
     pub fn write(&mut self, message: &Value) {
         let line = format!("{}\n", self.team.real(&message.to_string()));
+        self.write_bytes(line.as_bytes());
+    }
+
+    /// Exactly these, whatever they are.
+    pub fn write_bytes(&mut self, bytes: &[u8]) {
         let input = self.input.as_mut().unwrap();
-        input.write_all(line.as_bytes()).unwrap();
+        input.write_all(bytes).unwrap();
         input.flush().unwrap();
     }
 

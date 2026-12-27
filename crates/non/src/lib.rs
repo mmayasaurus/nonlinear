@@ -11,6 +11,7 @@ mod hooks;
 mod identity;
 mod input;
 mod mcp;
+mod mend;
 #[cfg(test)]
 mod mentions_tests;
 mod once;

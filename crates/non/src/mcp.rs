@@ -29,7 +29,7 @@ use rmcp::transport::async_rw::AsyncRwTransport;
 use rmcp::{ErrorData, ServerHandler, ServiceExt};
 use serde_json::{Map, Value};
 use tokio::fs::File;
-use tokio::io::Stdin;
+use tokio::io::{Stdin, stdin};
 use tokio::runtime::Builder;
 use tokio::task::spawn_blocking;
 
@@ -40,6 +40,7 @@ use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
 use crate::hook::{CLAUDE_STARTED_IN, whose};
 use crate::hooks::{Program, SERVER};
+use crate::mend::Mended;
 use crate::output::{To, What, as_text, for_a_protocol, print};
 use crate::place::{self, Run};
 use crate::tools::{self, FOLDER};
@@ -89,7 +90,7 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
         words: Mutex::default(),
     };
     let done = runtime.block_on(async {
-        let lines = AsyncRwTransport::new_server(tokio::io::stdin(), File::from_std(output));
+        let lines = AsyncRwTransport::new_server(Mended::new(stdin()), File::from_std(output));
         match tools.serve(Door { lines, untold }).await {
             Ok(running) => {
                 // However it ends, nobody is there any more.
@@ -117,7 +118,7 @@ struct Told {
 
 /// The way in and out. Once an answer with a notice has gone out, it says so.
 struct Door {
-    lines: AsyncRwTransport<RoleServer, Stdin, File>,
+    lines: AsyncRwTransport<RoleServer, Mended<Stdin>, File>,
     untold: Untold,
 }
 
