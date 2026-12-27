@@ -227,8 +227,8 @@ for each type. Those files are made. Never change one by hand.
 ## What is behind the screens
 
 Everything goes to the server and comes from it through `web/src/store/`. A screen never
-calls the server itself, and `check` refuses `fetch` and its like anywhere else. The parts
-of a screen get all they need as props. What puts a screen together takes it from the hooks
+calls the server itself, and `check` refuses `fetch` and its like anywhere else, and the
+browser's storage everywhere. The parts of a screen get all they need as props. What puts a screen together takes it from the hooks
 here. In a component, `const store = useStore()` gives the functions. They stay the same, so
 they can go into a list of dependencies.
 
@@ -328,6 +328,8 @@ else wrote meanwhile may be written over without a question.
   ```tsx
   store.call({ comment: { id, body } }).then(() => putAway('comment', body), () => {})
   ```
+  An issue that goes to another team gets another ID, and its drafts go with it. A screen that
+  still has the old ID reads and writes the same drafts: the store knows both.
 - `useAllDrafts`: every draft there is, for a list of them, the one that was saved last first.
   `about` and `name` are what it was written under. `at` is `null` while the server doesn't have it.
   ```tsx
@@ -335,22 +337,27 @@ else wrote meanwhile may be written over without a question.
   ```
 - **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
   window, inside `Toasts`. It says a short value that was refused, in red, with the server's
-  sentence, until somebody closes that. It asks which of two values stays. And as long as
-  anything else isn't saved, a bar at the bottom says so, with a list of all of it. That goes
-  for a change that Nonlinear hasn't answered after 5 seconds too. So an `edit` can end in
-  `.catch(() => {})`, with a word in it that says so.
+  sentence, until somebody closes that. It asks which of two values stays, with what is there
+  at that moment and who put it there. And as long as anything else isn't saved, a bar at the
+  bottom says so, with a list of all of it. That goes for a change that Nonlinear hasn't
+  answered after 5 seconds too. So an `edit` can end in `.catch(() => {})`, with a word in it
+  that says so. A dialog ends above the bar by itself. A list that goes down to the edge of the
+  window has to leave room for it.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
   leaves those out as long as the screen is there. **So show every one of them, not only the
   first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()` and
-  `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself any more. If somebody
-  else changed the field meanwhile it is `changed`, and `both` has the two values for
-  `BothValues`. Then `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes
-  the draft of that field, below what is written there already. Of an issue it is under its ID,
-  and of anything else under `project-7`. For two texts there is `answer('both')`: what is there,
-  and mine below it.
+  `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself any more.
   ```tsx
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
+  If somebody else changed the field meanwhile it is `changed`, and `both.mine` is what the
+  owner wanted. **`both.now` is what was there when the server said no, which can be long ago.
+  Show beside it what is there now,** from `useIssue` or `useRow`, **and hand what you showed
+  to the answer:** `answer('mine', shown)` or `answer('theirs', shown)`. The edit expects to
+  find that value, so no answer goes to a text that wasn't on the screen. A text that loses
+  becomes the draft of that field, below what is written there already. Of an issue it is under
+  its ID, and of anything else under `project-7`. For two texts there is `answer('both', shown)`:
+  what is there, and mine below it.
 - `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
   goes on showing them.
 - Sentences that the window says by itself about all this are in `web/src/store/words.ts`. Put
@@ -371,23 +378,38 @@ else wrote meanwhile may be written over without a question.
 
 **To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
 test gets a real server with data of its own, and a window opens as in the app. That takes
-about a third of a second. What a window complains about in its console fails the test, unless it
-`mayComplain`.
+about a third of a second.
 
 ```ts
-import { expect, test } from './nonlinear.ts'
+import { expect, picture, test } from './nonlinear.ts'
 test.use({ issues: 40 }) // from the core's bench, 5 at least. Without it: the team TST, agent-a, agent-b
-test('an agent takes an issue', async ({ nonlinear, openWindow }) => {
+test('an agent takes an issue', async ({ nonlinear, openWindow }, testInfo) => {
   const page = await openWindow({ path: '/issues', size: 'least', colorScheme: 'dark' })
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id: 'TST-14', anyway: false, with: [] } })
-  await nonlinear.kill() // or stop(), and startAgain(), also with what copyData() gave: a backup
+  await picture(page, testInfo.outputPath('taken.png'))
 })
 ```
 
+**Whatever a window writes into its console fails the test,** and so does an error in it.
+The pages are built as they ship, so React's own warnings, such as a missing `key`, are never
+there: an empty console says less than it seems.
+
+- A test in which the server says no, or is gone (`nonlinear.kill()`, `stop()`, and
+  `startAgain()`, also with what `copyData()` gave: a backup), opens its window with
+  `mayComplain: true`. Then the browser's own lines for an answer that is a no, and for a
+  request that failed, pass. Nothing else does.
+- What a test causes by its own doing, such as cutting an answer off, it names:
+  `causes: [/^info: Web Inspector blocked /]`.
+- **Take a picture with `picture(page, path)`, never with `page.screenshot()`.** It asks first
+  that the window has said nothing. And WebKit writes a line because of the picture itself,
+  which only `picture` leaves out.
+
 Each screen is looked at in the three `looks`: a light and a dark one, and Lexend in the smallest
-window. `expectWellMade` finds what keeps somebody out, words that are cut off, and what is too
-small to be pressed. What somebody hears who can't see it goes into `toMatchAriaSnapshot`.
+window. `expectWellMade` finds what keeps somebody out, words that are cut off or stand outside
+of the window, a field whose text has no room, and what is too small to be pressed. It doesn't
+find a single letter that is hard to read. What somebody hears who can't see it goes into
+`toMatchAriaSnapshot`.
 
 **Try each thing that a screen can change with `expectRefusalIsSaid`.** It has the server say no
 to the next change, and looks for the sentence in the window. The function does in the screen
@@ -420,11 +442,13 @@ be sent again when its answer got lost. It doesn't compile without one.
 
 **After a change to the store,** also run the random courses by hand. They break it in ways that
 nobody writes a test for: answers that come late or get lost, a server that comes back with a
-backup, windows that close. `npm test` runs a few of them with seeds that stay the same.
+backup, windows that close. No rule may break. `npm test` runs a few of them with seeds that
+stay the same.
 
 ```sh
 node scripts/random/run.ts --seeds 1-3000 --steps 150
 node scripts/random/run.ts --seed 993 --steps 150 --small   # the smallest course that still breaks
+node scripts/random/run.ts --tally --no-backups --no-new-keys   # how often a window takes the same data for other data
 ```
 
 Its first lines name the other kinds of run. If you change `scripts/random/course.ts`, say in
