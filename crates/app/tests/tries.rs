@@ -1690,10 +1690,16 @@ fn a_problem_at_the_start_is_shown_and_try_again_starts_anew() {
     app.loaded(&problem);
     let shown = app.js(&problem, "document.body.innerText");
     let shown = shown.as_str().unwrap();
-    assert!(shown.contains("Nonlinear can’t start"), "{shown}");
+    assert!(
+        shown.contains("There is a file in the place of the folder"),
+        "{shown}"
+    );
     assert!(shown.contains(mac.data().to_str().unwrap()), "{shown}");
     let buttons = "[...document.querySelectorAll('button')].map((one) => one.textContent)";
-    assert_eq!(app.js(&problem, buttons), json!(["Try again", "Quit"]));
+    assert_eq!(
+        app.js(&problem, buttons),
+        json!(["Try again", "Show where it was in the Finder", "Quit"])
+    );
     assert_eq!(
         app.js(&problem, "document.activeElement.textContent"),
         "Try again"
