@@ -332,13 +332,16 @@ impl Notices {
         if self.look() != Ok(MacShows::Unasked) || self.offered.says_so() {
             return;
         }
-        let Some(missed) = self.known().missed.clone() else {
+        // Taken, so that a second window that comes to the front meanwhile has none.
+        let Some(missed) = self.known().missed.take() else {
             return;
         };
         let by = missed.by.as_deref().map(|by| clean(by, NAME));
         let what = json!({ "what": missed.kind, "by": by, "at": missed.at });
         if self.page.tell_the_front(OFFER, &what) {
             self.has_offered();
+        } else {
+            self.known().missed.get_or_insert(missed);
         }
     }
 

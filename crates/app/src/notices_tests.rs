@@ -631,3 +631,17 @@ fn an_old_answer_of_the_mac_never_comes_last() {
     let last = b.heard().pop().unwrap();
     assert_eq!(last.1, "allowed");
 }
+
+#[test]
+fn two_windows_that_come_to_the_front_together_offer_it_once() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    b.tell(1, NoticeKind::Stuck);
+    b.in_front(true);
+    let notices = Arc::clone(&b.notices);
+    let the_other = move || notices.came_to_the_front();
+    *b.windows.before_it_hears.lock().unwrap() = Some(Box::new(the_other));
+    b.notices.came_to_the_front();
+    let heard = b.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+}
