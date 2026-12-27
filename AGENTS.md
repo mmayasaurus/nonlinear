@@ -68,6 +68,13 @@ many times, at other moments than usual:
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
 ```
 
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 
