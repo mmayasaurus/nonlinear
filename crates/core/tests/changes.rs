@@ -1509,6 +1509,7 @@ fn why_a_claim_ended_is_said_in_words() {
         "owner",
         "moved",
         "finished",
+        "merged",
         "waiting",
         "checked",
         "new status",

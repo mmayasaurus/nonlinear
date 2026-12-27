@@ -359,8 +359,12 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
-        // Nobody can claim it there.
-        ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
+        // Nobody can claim it there, or there is nothing left to do on it.
+        ("claim_ended", _)
+            if failed.detail["in_the_trash"] == true || failed.detail["is_over"] == true =>
+        {
+            others.into()
+        }
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),

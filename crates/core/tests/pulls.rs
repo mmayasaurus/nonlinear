@@ -12,8 +12,8 @@ use common::edits::{basics, change_it, set};
 use common::{create, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CoreError, Field, Followed, HistoryLine, Ms, PullMark, PullState, RepoFacts, RepoSeen,
-    RepoToAsk, SeenPull, TrashKind, What, is_repo_name,
+    CoreError, Field, Followed, HistoryLine, Ms, NewHandoff, PullMark, PullState, RepoFacts,
+    RepoSeen, RepoToAsk, SeenPull, StandDownCode, TrashKind, What, is_repo_name,
 };
 use serde_json::{Value, json};
 
@@ -853,6 +853,237 @@ fn a_look_without_news_writes_nothing() {
     let before = changes();
     b.store.saw_pulls(&nothing, &[]).unwrap();
     assert_eq!(changes(), before);
+}
+
+// ---- Whoever has the issue when it is merged ----
+
+/// What an agent hears whose claim ended with a merge, however it goes on.
+#[track_caller]
+fn hears(b: &Bench, agent: &Agent, id: &str, says: &str) {
+    let comment = b.store.comment(&agent.ctx(), id, "One thing is missing.");
+    comment.unwrap();
+    let with_a_comment = b.store.lost_claim(&agent.ctx(), id).unwrap();
+    assert_eq!(with_a_comment.as_deref(), Some(says));
+    for (call, refused) in [
+        (
+            "done",
+            b.store.done(&agent.ctx(), id, "It works.").map(drop),
+        ),
+        (
+            "stuck",
+            b.store.stuck(&agent.ctx(), id, Some("Hm.")).map(drop),
+        ),
+    ] {
+        let Err(CoreError::StandDown {
+            code,
+            message,
+            detail,
+        }) = refused
+        else {
+            panic!("{call}: {refused:?}");
+        };
+        assert_eq!((code, &*message), (StandDownCode::ClaimEnded, says));
+        assert_eq!(detail["reason"], "merged");
+    }
+}
+
+#[test]
+fn a_merge_ends_the_claim_with_a_handoff_and_says_so() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    for (number, kind, wanted, now_is) in [
+        (7, "feature", "needs_check", "needs a check now"),
+        (8, "chore", "done", "is done now"),
+    ] {
+        let id = with_lines(&b, kind, 0, 0);
+        claim(&b, &a, &id);
+        b.store.comment(&a.ctx(), &id, "Halfway there.").unwrap();
+        look(&b, &[pull(number, &id, 1)]);
+        let since = newest_event(&b);
+        look(&b, &[now(&pull(number, &id, 1), Merged, 2)]);
+        let view = b.store.view_issue(&id).unwrap();
+        assert_eq!((&*view.status_kind, view.claim), (wanted, None));
+        // Nobody has to look for where its work is.
+        let [handoff] = &view.handoffs[..] else {
+            panic!("{:?}", view.handoffs);
+        };
+        let reason = format!("Pull request {number} was merged, so it {now_is}.");
+        assert_eq!(handoff.reason.as_deref(), Some(&*reason));
+        assert!(handoff.automatic && handoff.branch.is_some());
+        assert!(handoff.tried.contains("Halfway there."));
+        let lines = history(&b, Some(&id), since);
+        let ended = ["system", "claim.end", "A pull request was merged"].map(String::from);
+        assert!(lines.contains(&ended), "{lines:?}");
+        hears(
+            &b,
+            &a,
+            &id,
+            &format!(
+                "Pull request {number} was merged, so {id} {now_is}. Your claim ended. Stop \
+                 working on it. If something is still missing, say so on the issue, or file a new \
+                 one."
+            ),
+        );
+    }
+    // If it wrote a handoff itself, that one stays as it is.
+    let id = b.issue("With its own words");
+    claim(&b, &a, &id);
+    let own = NewHandoff {
+        tried: "Everything.".into(),
+        works: "All of it.".into(),
+        next: String::new(),
+        branch: Some("mine".into()),
+    };
+    b.store.handoff(&a.ctx(), &id, own).unwrap();
+    look(&b, &[now(&pull(9, &id, 1), Merged, 2)]);
+    let view = b.store.view_issue(&id).unwrap();
+    let [handoff] = &view.handoffs[..] else {
+        panic!("{:?}", view.handoffs);
+    };
+    assert_eq!((&*handoff.tried, handoff.automatic), ("Everything.", false));
+    assert!(handoff.reason.as_deref().unwrap().contains("request 9 was"));
+}
+
+/// The last thing that happened needn't be the merge.
+#[test]
+fn an_agent_hears_which_pull_request_was_merged() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    let (one, two) = (pull(1, &id, 1), pull(2, &id, 1));
+    look(&b, &[one.clone(), two.clone()]);
+    look(&b, &[now(&one, Merged, 2)]);
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+    let moved = [followed(&id, 2, "review", "needs_check")];
+    assert_eq!(look(&b, &[now(&two, Closed, 3)]), moved);
+    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    assert!(says.starts_with("Pull request 1 was merged, so"), "{says}");
+    let handoffs = b.store.view_issue(&id).unwrap().handoffs;
+    let reason = handoffs[0].reason.as_deref().unwrap();
+    assert!(reason.starts_with("Pull request 1 was merged"), "{reason}");
+}
+
+/// The issue may be somewhere else by the time that the agent asks.
+#[test]
+fn what_an_agent_hears_of_a_merge_goes_by_how_the_issue_is_by_then() {
+    let b = bench();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    look(&b, &[now(&pull(7, &id, 1), Merged, 2)]);
+    b.clock.advance(3 * 60_000);
+    let ended = format!("Your claim on {id} ended 3 minutes ago: pull request 7 was merged.");
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    let theirs = format!("{ended} \"agent-c\" has it now, claimed ");
+    assert!(says.starts_with(&theirs), "{says}");
+    // The check failed, or the owner sent it back.
+    b.store.check(&c.ctx(), &id, false, "It fails.").unwrap();
+    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    let again = "Nobody has it now. If you're still working on it, claim it again.";
+    assert_eq!(says, format!("{ended} {again}"));
+    // It worked on it, so it may do that, and never hears of the old claim again.
+    claim(&b, &a, &id);
+    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+}
+
+/// An issue with a pull request of agent-a, that agent-b has by now.
+fn taken_over(b: &Bench, number: u32) -> (String, Agent, Agent) {
+    let agent = |name: &str, family: &str| b.agent(&format!("{name}{number}"), family);
+    let (first, second) = (agent("first-", "one"), agent("second-", "two"));
+    let id = with_lines(b, "feature", 1, 0);
+    claim(b, &first, &id);
+    look(b, &[pull(number, &id, 1)]);
+    b.store.unclaim(&first.ctx(), &id, None).unwrap();
+    (id, first, second)
+}
+
+fn may_check(b: &Bench, agent: &Agent, id: &str) -> bool {
+    match b.store.claim(&agent.ctx(), id, false, &[]) {
+        Ok(_) => true,
+        Err(CoreError::StandDown { code, .. }) => {
+            assert_eq!(code, StandDownCode::CantCheckOwnWork);
+            false
+        }
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+/// Whoever had the issue only once the pull request was open, and has written nothing on it,
+/// has not worked on what was merged.
+#[test]
+fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
+    let b = bench();
+    let (id, first, second) = taken_over(&b, 1);
+    claim(&b, &second, &id);
+    b.store
+        .comment(&second.ctx(), &id, "I look at it.")
+        .unwrap();
+    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    assert_eq!(status(&b, &id), "needs_check");
+    // It hears that it has to stop all the same, and it still gets a handoff.
+    let says = b.store.lost_claim(&second.ctx(), &id).unwrap().unwrap();
+    assert!(says.contains("Your claim ended. Stop working"), "{says}");
+    let view = b.store.view_issue(&id).unwrap();
+    assert!(view.handoffs.iter().any(|one| one.automatic));
+    assert!(!may_check(&b, &first, &id));
+    assert!(may_check(&b, &second, &id));
+}
+
+#[test]
+fn whoever_did_something_for_it_may_not_check_it() {
+    type Does = fn(&Bench, &Agent, &str);
+    let does: [(&str, Does); 6] = [
+        ("a handoff", |b, agent, id| {
+            let own = NewHandoff {
+                branch: Some("mine".into()),
+                ..NewHandoff::default()
+            };
+            b.store.handoff(&agent.ctx(), id, own).unwrap();
+        }),
+        ("proof of a line", |b, agent, id| {
+            let prove = b.store.prove(&agent.ctx(), id, Some(1), "Seen.", None);
+            prove.unwrap();
+        }),
+        ("proof", |b, agent, id| {
+            let prove = b.store.prove(&agent.ctx(), id, None, "Seen.", None);
+            prove.unwrap();
+        }),
+        ("how it was resolved", |b, agent, id| {
+            b.store.resolve(&agent.ctx(), id, "Like this.").unwrap();
+        }),
+        // Whose it is stands nowhere, so it can be its own.
+        ("another pull request", |b, _, id| {
+            look(b, &[pull(99, id, 1)]);
+            look(b, &[now(&pull(99, id, 1), Merged, 1)]);
+        }),
+        ("a tie", |b, agent, _| {
+            let by = format!("UPDATE issue_pulls SET by = {}", agent.id);
+            seed(b, "seed", &by);
+        }),
+    ];
+    for (what, does) in does {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        claim(&b, &second, &id);
+        does(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+        assert_eq!(status(&b, &id), "needs_check", "{what}");
+        assert!(!may_check(&b, &second, &id), "{what}");
+    }
+    // It had the issue before the pull request too.
+    let b = bench();
+    let (id, first, _) = taken_over(&b, 1);
+    claim(&b, &first, &id);
+    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    assert!(!may_check(&b, &first, &id));
+    // And with a claim that ended in another way it did the work, however short that was.
+    let (id, _, second) = taken_over(&b, 2);
+    claim(&b, &second, &id);
+    b.store.unclaim(&second.ctx(), &id, None).unwrap();
+    look(&b, &[now(&pull(2, &id, 1), Merged, 2)]);
+    assert!(!may_check(&b, &second, &id));
 }
 
 // ---- Which repositories ----

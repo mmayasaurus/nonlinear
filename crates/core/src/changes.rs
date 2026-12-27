@@ -397,7 +397,7 @@ impl Others {
 fn finished_by_the_retired(conn: &Connection, issues: &BTreeSet<i64>) -> Result<bool, CoreError> {
     let sql = "SELECT 1 FROM json_each(?1) these
                CROSS JOIN claims ON claims.issue_id = these.value
-                   AND claims.kind = 'work' AND claims.end_reason = 'finished'
+                   AND claims.kind = 'work' AND claims.end_reason IN ('finished', 'merged')
                JOIN crew ON crew.id = claims.crew_id AND crew.trashed_at IS NOT NULL";
     Ok(conn
         .prepare(sql)?

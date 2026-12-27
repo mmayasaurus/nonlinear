@@ -491,7 +491,7 @@ fn retired(conn: &Connection, since: Ms) -> Result<Vec<RetiredView>, CoreError> 
              (SELECT count(DISTINCT issue_id)
                  FROM issues CROSS JOIN claims ON claims.issue_id = issues.id
                  WHERE finished_at >= ?1 AND issues.trashed_at IS NULL AND crew_id = crew.id
-                     AND claims.kind = 'work' AND end_reason = 'finished')
+                     AND claims.kind = 'work' AND end_reason IN ('finished', 'merged'))
          FROM crew WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC, name_key",
     )?;
     let retired = statement

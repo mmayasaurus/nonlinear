@@ -38,7 +38,7 @@ impl Store {
         self.write(ctx, "handoff", &(id, &h), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             in_the_team(tx, &issue)?;
             may_leave_a_note(tx, &issue, "claim the check first, or leave a comment")?;
             let branch = h.branch.as_deref().unwrap_or_default();
@@ -84,7 +84,7 @@ impl Store {
         self.write(ctx, "prove", &(id, line, text, attachment), |tx| {
             fits?;
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             in_the_team(tx, &issue)?;
             // Whoever did the work had its claim ended when it said so, and may
             // still show that it works, unless somebody is checking it.
@@ -124,7 +124,7 @@ impl Store {
     pub fn done(&self, ctx: &Ctx, id: &str, text: &str) -> Result<Outcome, CoreError> {
         self.write(ctx, "done", &(id, text), |tx| {
             let issue = find_to_change(tx, id)?;
-            not_finished(tx.conn, &issue)?;
+            not_finished(tx, &issue)?;
             let says = !text.trim().is_empty();
             if tx.ctx.actor == Actor::System {
                 return Err(CoreError::Forbidden(format!(
@@ -144,6 +144,9 @@ impl Store {
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
             if status_kind(tx.conn, issue.id)? == NEEDS_CHECK {
+                if let Some(ended) = claims::ended_by_a_merge(tx, &issue)? {
+                    return Err(ended);
+                }
                 return Err(already_waits(tx, &issue)?);
             }
             free_or_mine(tx, issue.id)?;
@@ -224,7 +227,7 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             // The owner may add to a finished issue.
             if tx.ctx.actor != Actor::Owner {
-                not_finished(tx.conn, &issue)?;
+                not_finished(tx, &issue)?;
             }
             in_the_team(tx, &issue)?;
             not_checking(tx, &issue)?;
@@ -305,7 +308,7 @@ impl Store {
 /// The issue, if whoever asks may act on it as the one who works on it.
 fn open_to_act(tx: &Tx, id: &str) -> Result<Found, CoreError> {
     let issue = find_to_change(tx, id)?;
-    not_finished(tx.conn, &issue)?;
+    not_finished(tx, &issue)?;
     in_the_team(tx, &issue)?;
     free_or_mine(tx, issue.id)?;
     Ok(issue)
@@ -432,10 +435,30 @@ fn not_checking(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
 /// Whether a `crew` row had the work on the issue `?1`: by a claim to work on
 /// it, or by writing how it was resolved. An author is written as
 /// `Actor::author` writes it.
+///
+/// A claim that ended because a pull request was merged says nothing by itself. If all pull
+/// requests of the issue were known before it began, somebody else has opened them. Then it
+/// takes something that the agent wrote or tied to the issue: a handoff of its own, which is
+/// where its branch stands, or proof.
 macro_rules! had_the_work {
     () => {
         "(EXISTS(SELECT 1 FROM claims
-              WHERE issue_id = ?1 AND crew_id = crew.id AND kind = 'work')
+              WHERE issue_id = ?1 AND crew_id = crew.id AND kind = 'work'
+                AND (end_reason IS NOT 'merged'
+                  OR EXISTS(SELECT 1 FROM events
+                      WHERE events.issue_id = ?1 AND events.kind = 'pull.new'
+                        AND events.id > after_event AND events.id <= ended_event)
+                  OR EXISTS(SELECT 1 FROM handoffs
+                      WHERE handoffs.issue_id = ?1 AND NOT handoffs.automatic
+                        AND handoffs.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM comments
+                      WHERE comments.issue_id = ?1 AND comments.kind = 'proof'
+                        AND comments.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM done_means
+                      WHERE done_means.issue_id = ?1
+                        AND done_means.author = 'crew:' || crew.id)
+                  OR EXISTS(SELECT 1 FROM issue_pulls
+                      WHERE issue_pulls.issue_id = ?1 AND issue_pulls.by = crew.id)))
           OR EXISTS(SELECT 1 FROM comments
               WHERE issue_id = ?1 AND author = 'crew:' || crew.id AND kind = 'resolution'))"
     };
@@ -445,13 +468,13 @@ macro_rules! had_the_work {
 pub(crate) const HAD_THE_WORK: &str = had_the_work!();
 
 /// Who ever worked on an issue: whoever had the work, or left a handoff that
-/// wasn't a checker's.
+/// wasn't a checker's. An automatic one says no more than the claim that it is about.
 const WORKED_ON_IT: &str = concat!(
     "(",
     had_the_work!(),
     " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
           WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
-            AND claims.kind IS NOT 'check'))"
+            AND claims.kind IS NOT 'check' AND NOT handoffs.automatic))"
 );
 
 /// Whether a crew member ever worked on an issue.

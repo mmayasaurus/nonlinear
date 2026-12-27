@@ -7,7 +7,7 @@
 use nonlinear_wire::PullState;
 use rusqlite::Connection;
 
-use crate::claims::{self, Ending, NEEDS_CHECK, holder, status_kind};
+use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
 use crate::issues::{is_there, issue_name, proof_level};
 use crate::teams::{Way, move_issue};
 use crate::{CoreError, Followed, Tx};
@@ -63,7 +63,7 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
         return Ok(None);
     }
     let all = those_that_count(tx.conn, issue)?;
-    let has = |what: Counts| all.contains(&what);
+    let has = |what: Counts| all.iter().any(|(counts, _)| *counts == what);
     let way = Way {
         pull: Some(changed.pull),
         ..Way::default()
@@ -78,7 +78,12 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
         if has(Counts::Draft) {
             return Ok(None);
         }
-        finish(tx, issue, way)?;
+        // What changed last may be another one that was closed.
+        let merged = all.iter().filter(|(counts, _)| *counts == Counts::Merged);
+        let merged = merged.map(|(_, number)| *number);
+        let is_it = merged.clone().any(|number| number == changed.pull);
+        let last = merged.max().filter(|_| !is_it);
+        finish(tx, issue, way, last.unwrap_or(changed.pull))?;
     } else {
         if is_early || !changed.was_ready {
             return Ok(None);
@@ -95,16 +100,16 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     }))
 }
 
-/// How each pull request that finishes an issue counts, in the repositories that somebody
+/// How each pull request that finishes an issue counts, and its number, in the repositories that somebody
 /// still looks at.
 ///
 /// One that was merged only counts if it named the issue by then, and that is what the history
 /// has. A merge into the main branch also has to be newer than the issue's status: an older one
 /// has had its effect, and somebody has put the issue elsewhere since. That a pull request
 /// brought it to In review is no such change.
-fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<Counts>, CoreError> {
+fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<(Counts, u32)>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT pull_requests.state, into_default, from_outside
+        "SELECT pull_requests.state, into_default, from_outside, pull_requests.number
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
@@ -123,30 +128,26 @@ fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<Counts>, CoreEr
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;
-        all.push(Counts::of(state, row.get(1)?, row.get(2)?));
+        all.push((Counts::of(state, row.get(1)?, row.get(2)?), row.get(3)?));
     }
     Ok(all)
 }
 
-/// The work is in the main branch. The same rules as when an agent says that it is done.
-fn finish(tx: &Tx, issue: i64, way: Way) -> Result<(), CoreError> {
+/// The work is in the main branch. What the issue needs then goes by the same rules as when an
+/// agent says that it is done. Whoever has it by now hasn't said so, and maybe opened another
+/// one or none at all. So its claim ends with a handoff that says what happened.
+fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
     let unproven: bool = tx.conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND met_at IS NULL)",
         [issue],
         |r| r.get(0),
     )?;
-    if proof_level(tx.conn, issue)? == "checks" && !unproven {
-        // This ends the claim too.
-        return move_issue(tx, issue, "done", way);
-    }
+    let is_done = proof_level(tx.conn, issue)? == "checks" && !unproven;
+    let to = if is_done { "done" } else { NEEDS_CHECK };
+    claims::end_by_a_merge(tx, issue, merged, to)?;
     let way = Way {
         unstick: true,
         ..way
     };
-    // Moved first: ending a claim on work in progress would move it too.
-    move_issue(tx, issue, NEEDS_CHECK, way)?;
-    if let Some(claim) = holder(tx.conn, issue)? {
-        claims::end(tx, &claim, Ending::Finished, None)?;
-    }
-    Ok(())
+    move_issue(tx, issue, to, way)
 }

@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use common::events::{Session, claude, codex};
 use common::{Agent, Team};
 use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::{Change, Edit, Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
 use serde_json::{Value, json};
 
 /// What a hook prints for the agent to read, if anything.
@@ -344,6 +345,68 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
         a.does(&["comment", &id, "Still"]),
         format!("{on_it}\n{free}")
     );
+}
+
+/// The pull request of its issue was merged while it worked. Whatever it does next on the
+/// issue tells it that this is over, and not to claim it again.
+#[test]
+fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let prove = ["prove", &id, "It works"];
+    assert!(!a.does(&prove).contains("Your claim"));
+    let store = &team.server.store;
+    let link = Edit {
+        what: What::Team(team.real("TST")),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!(["somebody/something"]),
+        }],
+    };
+    store.edit(&owner_ctx(), &[link]).unwrap();
+    let repo = RepoSeen {
+        linked_as: "somebody/something".into(),
+        answered_at: 1000,
+        whole: true,
+        facts: Some(RepoFacts {
+            github_id: 5,
+            name: "somebody/something".into(),
+            private: true,
+            default_branch: "main".into(),
+        }),
+    };
+    let merged = SeenPull {
+        number: 7,
+        title: "Say hello".into(),
+        body: String::new(),
+        branch: team.real(&id),
+        base: "main".into(),
+        commit: "1234567".into(),
+        state: PullState::Merged,
+        from: Some("somebody/something".into()),
+        merged_at: Some(2000),
+        updated_at: 2000,
+    };
+    store.saw_pulls(&repo, &[merged]).unwrap();
+    let over = format!(
+        "Pull request 7 was merged, so {id} needs a check now. Your claim ended. Stop working on \
+         it. If something is still missing, say so on the issue, or file a new one.\n"
+    );
+    // What it adds to its work goes through.
+    for more in [
+        &["comment", &id, "One thing is missing"][..],
+        &prove,
+        &["handoff", &id, "--tried", "All of it"],
+        &["resolve", &id, "Like this"],
+    ] {
+        let said = a.does(more);
+        assert!(said.ends_with(&format!("\n\n{over}")), "{more:?}: {said}");
+    }
+    let refused = a.fails(2, &["done", &id, "It works"]);
+    assert_eq!(refused, format!("{over}What else there is: non next\n"));
 }
 
 /// The owner gave its issue to another agent while it worked, and nothing told it. Its

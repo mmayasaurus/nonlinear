@@ -408,6 +408,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "owner" => "The owner ended it",
         "moved" => "The owner gave the issue to someone else",
         "finished" => "It was done",
+        "merged" => "A pull request was merged",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",
