@@ -509,6 +509,37 @@ fn an_agent_that_was_retired_is_told_to_stand_down() {
     a.does(&["claim", &id]);
 }
 
+/// The owner has paused a project. Nothing of it is offered, and an agent that takes one of
+/// its issues by the ID reads that it is paused.
+#[test]
+fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let project = json!({ "team": "TST", "name": "For later", "state": "paused" });
+    let project = team.owner(json!({ "owner": { "add_project": project } }));
+    let id = team.issue_with(json!({ "title": "One", "project": project }));
+    a.does(&["sign-on"]);
+    let offered = a.does(&["next"]);
+    assert!(!offered.contains(&id), "{offered}");
+    assert!(
+        offered.contains("or that belong to a project that the owner has paused"),
+        "{offered}"
+    );
+    let claimed = a.does(&["claim", &id]);
+    assert_eq!(
+        claimed,
+        "TST-1 is yours. To read it: non brief TST-1\nTake care: the owner has paused its \
+         project, so it wasn't offered to you:\n> For later\nGo on only if you were told to \
+         take this issue.\n"
+    );
+    // An issue of a project that goes on says nothing of the kind.
+    let other = team.issue("Two");
+    assert_eq!(
+        a.does(&["claim", &other]),
+        "TST-2 is yours. To read it: non brief TST-2\n"
+    );
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();

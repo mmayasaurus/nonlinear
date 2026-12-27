@@ -171,8 +171,9 @@ pub(crate) fn nothing_next(in_an_area: bool) -> String {
         "There is nothing that you could claim now."
     };
     format!(
-        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, or that wait \
-         for an answer aren't offered. To see every open one: non list"
+        "{first}\nIssues that others have, that are blocked, stuck or in the backlog, that wait for \
+         an answer, or that belong to a project that the owner has paused aren't offered. To see \
+         every open one: non list"
     )
 }
 
@@ -202,6 +203,13 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         lines.push(format!(
             "There is a handoff on it from {}: non brief {id} --part handoff",
             show.at(handoff.at)
+        ));
+    }
+    if let Some(project) = &reply.paused_project {
+        lines.push(format!(
+            "Take care: the owner has paused its project, so it wasn't offered to you:\n{}\nGo \
+             on only if you were told to take this issue.",
+            quoted("", project)
         ));
     }
     if !reply.let_go.is_empty() {

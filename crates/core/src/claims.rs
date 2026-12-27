@@ -225,6 +225,7 @@ impl Store {
                     },
                     handoffs,
                     let_go,
+                    paused_project: paused_project(tx.conn, issue.id)?,
                 })
             };
             if let Some(claim) = holder(tx.conn, issue.id)? {
@@ -869,6 +870,14 @@ pub(crate) fn holding(
         })?
         .collect::<Result<_, _>>()?;
     Ok(held)
+}
+
+/// The name of an issue's project, if the owner has paused it. `next` offers nothing of
+/// such a project, and a claim on one of its issues says so.
+pub(crate) fn paused_project(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT p.name FROM issues i JOIN projects p ON p.id = i.project_id
+               WHERE i.id = ?1 AND p.state = 'paused' AND p.trashed_at IS NULL";
+    Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
 }
 
 /// The live claims of a session.
