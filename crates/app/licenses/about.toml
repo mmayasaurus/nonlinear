@@ -54,6 +54,16 @@ path = "LICENSE"
 license = "CC0-1.0"
 checksum = "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
 
+# Its file says first that a part of it is still under MIT, and has both texts. The page shows
+# all of it.
+[rmcp.clarify]
+license = "Apache-2.0"
+
+[[rmcp.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "0382b0057770ca05e9c350a50aa3b1c1fea84da0bc81d723bf00b9aa841be58a"
+
 [sync_wrapper.clarify]
 license = "Apache-2.0"
 

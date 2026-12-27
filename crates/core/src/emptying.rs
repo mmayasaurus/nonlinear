@@ -69,6 +69,9 @@ struct Unfinished {
     sessions: BTreeSet<String>,
     /// And no file either, so there is nothing to do until one of these has ended.
     only_folders: bool,
+    /// The history has said that only such a name is left, and nothing was removed since. So
+    /// it says nothing again when one of these has ended, as long as another one hasn't.
+    told: bool,
 }
 
 impl Unfinished {
@@ -77,6 +80,13 @@ impl Unfinished {
         self.round += 1;
         self.at = now;
         (self.written_anew, self.only_files, self.only_folders) = (false, false, false);
+    }
+
+    /// Whether the owner knows all that is so: only names of folders are left in which agents
+    /// are still at work. One of those agents may have left since, and its folder is on its
+    /// way out.
+    fn is_about_folders(&self) -> bool {
+        self.only_folders || self.told && !self.sessions.is_empty()
     }
 
     fn of(conn: &Connection) -> Result<Option<Unfinished>, CoreError> {
@@ -103,9 +113,11 @@ pub(crate) fn files_that_stay(conn: &Connection, dir: &Path) -> Result<FilesThat
 }
 
 /// Whether something was removed whose traces can still be there. The name of a folder that an
-/// agent is at work in doesn't count: there is nothing that anybody could do about that.
+/// agent is at work in doesn't count: there is nothing that anybody could do about that. And
+/// while one of several such agents is still at work, the folder of one that has left doesn't
+/// count either. The history says nothing about that one, so nobody would hear when it is gone.
 pub(crate) fn is_unfinished(conn: &Connection) -> Result<bool, CoreError> {
-    Ok(Unfinished::of(conn)?.is_some_and(|todo| !todo.only_folders))
+    Ok(Unfinished::of(conn)?.is_some_and(|todo| !todo.is_about_folders()))
 }
 
 impl Store {
@@ -221,7 +233,10 @@ impl Store {
         }
         // Before the change, because it looks at the disk.
         let in_backups = self.has_copies_from(todo.at);
-        let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
+        // One line for the emptying, and one when the last such agent has gone. In between it is
+        // only a note of the program's own. Whatever changes either of the two has another round.
+        let is_said = !(todo.told && !todo.sessions.is_empty());
+        let finish = |tx: &Tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
             let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
             let Some(mut now) = now else {
@@ -238,15 +253,20 @@ impl Store {
                 tx.conn
                     .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
             }
-            tx.event(
-                "trash.finished",
-                None,
-                Value::Null,
-                json!({ "files": files, "in_backups": in_backups, "at_work": at_work }),
-            )?;
+            if is_said {
+                tx.event(
+                    "trash.finished",
+                    None,
+                    Value::Null,
+                    json!({ "files": files, "in_backups": in_backups, "at_work": at_work }),
+                )?;
+            }
             Ok(true)
-        })?;
-        Ok(finished)
+        };
+        match is_said {
+            true => self.write(&SYSTEM, "finish_emptying", &(), finish),
+            false => self.without_history(finish),
+        }
     }
 
     /// Whether all that is left are files that stay, each for a reason that `files_that_stay`
@@ -279,6 +299,7 @@ impl Store {
             if !over.is_empty() {
                 forget_where(tx.conn, &over)?;
                 now.sessions.retain(|session| !over.contains(session));
+                now.told |= now.only_folders;
                 now.begins(tx.now);
                 now.save(tx)?;
             }
@@ -488,6 +509,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.begins(tx.now);
+    todo.told = false;
 
     copies_of_comments(tx, &going)?;
     proofs_of_checks(tx, &going)?;
@@ -641,9 +663,12 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
-        // No two statuses of a team have the same name.
+        // No two statuses of a team have the same name, not even for a moment, and somebody can
+        // have called one by the number of another. No name that anybody gives begins with a
+        // space: see `readable_name`.
         TrashKind::Team,
-        "UPDATE statuses SET name = id WHERE team_id IN (SELECT value FROM json_each(:these))",
+        "UPDATE statuses SET name = ' ' || id
+         WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
