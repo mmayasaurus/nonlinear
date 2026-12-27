@@ -13,6 +13,7 @@ use axum::extract::{ConnectInfo, Request};
 use axum::serve::Listener;
 use nonlinear_core::testing::Bench;
 use tokio::io::{AsyncRead, ReadBuf};
+use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
@@ -78,11 +79,11 @@ async fn who_makes_way_and_who_does_not() {
 /// Whoever always has something more to say never lets the server wait, so the second alone would
 /// spare them for ever.
 #[tokio::test(start_paused = true)]
-async fn whoever_goes_on_asking_without_a_key_is_young_for_three_answers() {
+async fn whoever_goes_on_asking_without_a_key_is_young_for_twelve_answers() {
     let link = Link::default();
-    for answers in 0..6 {
+    for answers in 0..15 {
         link.facts().moved = Instant::now();
-        assert_eq!(link.makes_way(), answers > 3, "after {answers} answers");
+        assert_eq!(link.makes_way(), answers > 12, "after {answers} answers");
         link.facts().told = false;
         let working = link.working();
         assert!(
@@ -272,6 +273,75 @@ async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
             .is_ok_and(|answer| answer.starts_with("HTTP/1.1 200 "))
     };
     assert_eq!(answers.iter().filter(good).count(), CONNECTIONS + 1);
+    serving.abort();
+}
+
+/// Asks how the server is, without a key, and waits for all of the answer. None comes on a
+/// connection that had to make way.
+fn is_answered(mut on: &TcpStream) -> bool {
+    let host = on.peer_addr().unwrap();
+    if write!(on, "GET /v1/health HTTP/1.1\r\nHost: {host}\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut answer = Vec::new();
+    let mut piece = [0; 4096];
+    while !answer.ends_with(b"}") {
+        match on.read(&mut piece) {
+            Ok(0) | Err(_) => return false,
+            Ok(read) => answer.extend_from_slice(&piece[..read]),
+        }
+    }
+    answer.starts_with(b"HTTP/1.1 200 ")
+}
+
+/// The window's page takes its files like this, one after the other and without a key, while
+/// agents wait for room. It is sure of twelve answers. Waiting for each of them gives it no more
+/// than those, or a flood that waits would keep the agents out.
+///
+/// The clock moves only between two answers. So it makes no difference how fast the computer is.
+#[tokio::test(start_paused = true)]
+async fn whoever_waits_for_each_answer_gets_twelve_without_a_key_and_then_makes_way() {
+    // Longer than the one that waits for room takes to ask again, and no silence yet.
+    const PAUSE: Duration = Duration::from_millis(60);
+    let b = Bench::new();
+    let settings = Settings {
+        log: Log::new(|_| ()),
+        ..Settings::default()
+    };
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Arc::new(App::new(Arc::new(b.store), address.port(), settings).unwrap());
+    let mut few = Few::new(listener, PATIENCE);
+    few.room = Arc::new(Semaphore::new(1));
+    let service = app.router().into_make_service_with_connect_info::<Link>();
+    let serving = tokio::spawn(axum::serve(few, service).into_future());
+    let connect = || {
+        let stream = TcpStream::connect(address).unwrap();
+        stream.set_read_timeout(Some(PATIENCE.longest)).unwrap();
+        Arc::new(stream)
+    };
+    // The clock stands still for as long as this takes.
+    let asks = |on: &Arc<TcpStream>| {
+        let on = Arc::clone(on);
+        tokio::task::spawn_blocking(move || is_answered(&on))
+    };
+
+    let since = Instant::now();
+    let page = connect();
+    assert!(asks(&page).await.unwrap());
+    // There is room for one. So this one waits, and tells the page to go as soon as it can.
+    let agent = connect();
+    for answer in 2..=12 {
+        sleep(PAUSE).await;
+        assert!(asks(&page).await.unwrap(), "number {answer} got lost");
+    }
+    // One more begins while it is still young. After that it goes, although its second isn't over.
+    sleep(PAUSE).await;
+    assert!(asks(&page).await.unwrap());
+    sleep(PAUSE).await;
+    assert!(since.elapsed() < YOUNG);
+    assert!(!asks(&page).await.unwrap());
+    assert!(asks(&agent).await.unwrap());
     serving.abort();
 }
 

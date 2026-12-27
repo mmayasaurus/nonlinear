@@ -28,10 +28,17 @@ const CONNECTIONS: usize = 100;
 /// counts in which the server waits for what the other end has to say. Whoever has
 /// said it can't help it if the server is slow.
 const YOUNG: Duration = Duration::from_secs(1);
-/// It has at most so many answers without a good key in that time. Whoever always has one more
-/// question never lets the server wait, and would stay for ever. `non` asks one before it shows
-/// its key.
-const STRANGE: u32 = 3;
+/// So many answers a connection is sure of in that time without a good key. Whoever always has
+/// one more question never lets the server wait, and would stay for ever.
+///
+/// It is 12 because of the window's page. That takes itself and its files without a key, 11
+/// together, and maybe all over one connection. When this was 3, some of them got no answer
+/// while many agents crowded in. `tests/pages.rs` counts them. `non` asks one question before
+/// it shows its key.
+///
+/// The count never begins anew. It was tried to let it, each time that the server had to wait.
+/// Then a flood of wrong keys kept agents out for five seconds and longer.
+pub const STRANGE: u32 = 12;
 /// Nothing happens on one that has been silent for this long. A flood of them,
 /// or a web page, would otherwise keep every agent waiting.
 const SILENT: Duration = Duration::from_millis(100);

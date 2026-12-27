@@ -4,6 +4,9 @@
 
 mod common;
 
+#[cfg(feature = "pages")]
+use std::collections::BTreeSet;
+
 use common::open::{Got, Open, holds, open};
 use nonlinear_core::testing::owner_ctx;
 use serde_json::json;
@@ -213,4 +216,37 @@ fn the_page_is_what_was_built() {
         count += 1;
     }
     assert!(count > 0);
+}
+
+/// What it takes before it shows its key: itself, what it names, and what its styles name. A
+/// browser takes a font only once a word needs it, so it may be fewer. Whatever the script asks
+/// for by itself isn't counted.
+#[cfg(feature = "pages")]
+#[test]
+fn the_page_starts_with_no_more_files_than_a_connection_gets_without_a_key() {
+    let s = open();
+    let page = get(&s, "/");
+    let mut files: BTreeSet<String> = assets(&page).into_iter().collect();
+    let is_style = |name: &&String| name.ends_with(".css");
+    let styles: Vec<String> = files.iter().filter(is_style).cloned().collect();
+    assert!(!styles.is_empty(), "{files:?}");
+    for style in styles {
+        let style = String::from_utf8(get(&s, &style).body).unwrap();
+        for rest in style.split("url(").skip(1) {
+            let name = rest.split(')').next().unwrap().trim_matches(['"', '\'']);
+            if !name.starts_with("data:") {
+                files.insert(name.to_owned());
+            }
+        }
+    }
+    let count = 1 + files.len();
+    assert!(
+        count <= usize::try_from(nonlinear_server::STRANGE).unwrap(),
+        "The page takes {count} files at its start, itself included, and a connection is sure of \
+         only {} answers without a key. So some of them can get lost while many agents crowd in. \
+         Let the page take fewer at its start, for example by putting files together. Or raise \
+         STRANGE in crates/server/src/listen.rs, and see that a flood without a key still keeps \
+         no agent out for longer than a second. The files: {files:?}",
+        nonlinear_server::STRANGE
+    );
 }
