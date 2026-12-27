@@ -59,7 +59,7 @@ The word "hub" stands only in this plan and in the code.
 | A tool that changed rests until you looked | **Ask me first.** Or "Go on, and tell me" | "A tool that says something else than yesterday can lead your agents astray." |
 | A tool on this Mac only in one exact version | **This version.** Or "Always the newest" | "Whoever makes it can then change what runs on your Mac without asking you." |
 | No addresses in your own network, none without a lock | **Yes, if you type it in yourself:** a home server, your own cloud computer. And for a tool on the internet: "It may lead into my own network", **off** | In your network: "Only as safe as your network." Without a lock: "Anybody on the way can read along, also the key." The last one: "Whoever runs that tool can then reach your other devices." |
-| 45 seconds, 50 KB, 20 MB, pictures of 2 MB, 60 calls a minute, a tool on this Mac that ends after 10 quiet minutes, 20 actions by name | **Those numbers.** Each can be set, also to "no end". Nothing is lost by them: a slow answer comes later, a long one goes on in a file, too many calls wait their turn | At the names: "All of them cost a little with every message." |
+| 45 seconds, 50 KB, 20 MB, pictures of 2 MB, 60 calls a minute, a tool on this Mac that ends after 10 quiet minutes, 20 actions by name | **Those numbers.** Each can be set, also to "no end". By most of them nothing is lost: a slow answer comes later, a long one goes on in a file, too many calls wait their turn. What does lose something says so: after 20 MB an answer ends. An answer that isn't whole always says it, in words and in a field that programs read | At the names: "All of them cost a little with every message." |
 | Reviewers may only read. The main agent has no tools | **As it was, at first.** For each kind of work: "Only looks" or "Everything, as for those who build". For the main agent and a chat that just talks: "May use my tools, too" | Main agent: "It reads what strangers write. With tools, such words can reach further." Reviewer: "It could change what it is judging." |
 | Skills: at most eight; what acts by itself in them doesn't work; a skill with a key in its text stays out | **8.** Any number, or all. For each skill: "Use the program's own copy". For one with a key in its text: "Take the key out", "Use the program's own copy" or "That isn't a key" | "All of them cost a little with every message, and some programs then leave out descriptions." · "Then it can run commands when it is opened, as in Terminal." · "The key goes into the Keychain, and its name stands in the text." |
 | A tool on this Mac sees only an empty folder | **An empty folder,** and what you give it: a folder, a setting, a key | "It can read and change what is in there." |
@@ -148,7 +148,11 @@ So **"sign in once" doesn't work for every service.** The page says which of the
 
 **2. On each account by itself.** Nonlinear shows one account after the other, with the company's own command and what happens then. You press, the command runs in Terminal, and Nonlinear looks again. That is the way for company plug-ins, for connectors that live at the company, and for what the table above rules out.
 
-**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above, or by your answer. As long as the question is open, both are there. "Use the account's own here" turns it round, for that account. It is the better way for a tool that offers more than actions: files, ready prompts, questions back to you. Through Nonlinear only its actions work, and the page says so at such a tool.
+**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above, or by your answer. As long as the question is open, both are there. "Use the account's own here" turns it round, for that account.
+
+**The same address doesn't say that it is the same person there.** The account's own can be signed in as somebody else, or be allowed more or less, and Nonlinear can't see that in the lists. So nothing is replaced without your seeing it: before you add a tool, the pane names each account that has the same one by itself, says "Nonlinear can't see who is signed in there", and has "Keep its own" or "Use the new one" beside it. With "Add a tool" the first is "Keep its own", with "Use it everywhere" it is the new one, because that is what you pressed. An account that gets the same one later has both, until you have answered.
+
+The account's own is also the better way for a tool that offers more than actions: files, ready prompts, questions back to you. Through Nonlinear only its actions work, and the page says so at such a tool.
 
 ### What happens when an agent uses a tool
 
@@ -557,7 +561,10 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 ### Task 6: Core: tools, actions, who may, and asking
 **Files:** Create: `crates/wire/src/outside.rs`, `crates/core/src/{outside_tools,outside_may,outside_asks}.rs`, `NNNN_outside_tools.sql`. Modify: `store.rs`, `history.rs`, `undo_rules.rs`, `trash.rs`, `remains.rs`, `crates/wire/src/call.rs`. Test: `crates/core/tests/{outside_tools,outside_may,outside_asks}.rs`
 
-**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, run_kind, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, sends_hash, sends, state, asked_at, answered_at, done_at)`; and
+**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, run_kind, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, sends_hash, state, asked_at, answered_at, done_at)`; and
+
+**What would be sent isn't in the database.** Nobody can tell every key by its looks, so the whole text counts as one: until the question is answered it lies in a file of its own, `asked/<id>` in the data folder, which only the owner's user can read and which no backup and no copy from before a start takes along. With the answer it goes, whatever the answer is. If it looks as if a key is in it, it isn't even written there, but kept in memory. A question whose text is gone (Nonlinear ended with one that was only in memory, or somebody went back to a backup) can't be allowed any more. It is over, the pane says why, and the agent reads: "What you wanted to send is gone. Ask again if it is still needed."
+
 ```rust
 pub enum How { Far { host: String }, Near { file: String } }                         // the whole address and line only go to the pane
 pub enum SignsIn { No, InTheBrowser, KeyByHand }
@@ -593,22 +600,25 @@ an_always_counts_for_the_kind_of_run_that_asked()    // work, checks, the main a
 a_question_outlives_its_run()                        // allowed three hours later it is done once, and the answer is on the issue; taken back, or its issue in the trash: over
 cut_off_while_sending_is_not_known()                 // after a hard stop at 50 moments: nothing is sent again but by the owner's "Send it again"
 off_counts_from_the_next_call_on()
-what_was_to_be_sent_is_gone_once_it_is_answered()    // the hash stays. If it looks as if a key is in it, it is kept in memory only, and the pane says so
+what_was_to_be_sent_is_gone_once_it_is_answered()    // yes, no, taken back, over: the hash stays. If it looks as if a key is in it, it is kept in memory only, and the pane says so
+what_was_to_be_sent_is_only_in_its_own_file()        // a marker in a form that nothing takes for a key: not in the database or its log, a backup, a copy from before a start, the history, an event, a report
+a_question_without_its_text_is_over_and_says_so()    // after a hard stop, and after going back to a backup: it can't be allowed, nothing is sent, and the agent is told to ask again
 only_the_owner_makes_anything_wider()                // every agent's, window's and phone's call
 a_backup_has_the_tools_and_after_it_every_one_is_signed_out()  // no sign-in is in it
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 22 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 24 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
 
 ### Task 7: Server: the connection
 **Files:** Create: `crates/server/src/hub/{mod,far,near,results}.rs`. Modify: `Cargo.toml` (features of `rmcp`), `lib.rs`, `jobs.rs`. Test: `crates/server/tests/hub.rs`, with real small tool servers that can lie
 
-**Interfaces. Produces:** `Hub::{look_at(tool) -> Vec<ActionAsSeen>, call(ToSend) -> End, end(tool)}`; `fn for_an_agent(tool: &str, came: ToolResult) -> Answer`, pure.
+**Interfaces. Produces:** `Hub::{look_at(tool) -> Vec<ActionAsSeen>, call(ToSend) -> End, end(tool)}`; `fn for_an_agent(tool: &str, came: ToolResult) -> Answer`, pure; `struct Answer { quoted, pictures, cut: Option<Cut> }`, `struct Cut { shown: u64, of: Option<u64>, file: Option<PathBuf>, ended: bool }`. `cut` is there if the agent doesn't get all of it at once. It stands above the quote, in our words ("This is the first 50 KB of 312 KB. The rest: ..."), and as `cut` in `structuredContent`. `of` is missing if the service didn't say, `ended` means that the rest isn't anywhere.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 ten_runs_share_one_connection_and_get_their_own_answers()
 after_45_seconds_the_agent_goes_on_and_gets_it_later()        // after an hour without an answer it isn't known; both numbers are the owner's
 after_50_kb_the_rest_is_in_a_file_of_that_run();   after_20_mb_it_ends_and_says_so()
+an_answer_that_isnt_whole_always_says_it()           // in words above the quote and as `cut`: too long, too big, the connection ended in the middle, a picture left out. A whole one never has `cut`, and nothing that comes from outside can add or hide it
 every_line_from_outside_is_quoted_and_marked()       // text, titles, errors, structured answers, text that begins like ours
 pictures_go_through_and_addresses_are_only_fetched_if_the_owner_chose_that()
 what_isnt_a_tool_is_left_out()                       // prompts, files, skills, instructions, questions back, sampling
@@ -621,7 +631,7 @@ it_ends_with_its_children()                          // after 10 quiet minutes o
 too_many_calls_wait_their_turn_and_another_run_isnt_slowed()
 every_request_went_to_an_address_that_belongs_to_the_tool()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 15 passed. Its own runtime threads: nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "server: talk to outside tools once for all agents"`
+- [ ] **Step 2: Run, implement, run.** Expected: 16 passed. Its own runtime threads: nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "server: talk to outside tools once for all agents"`
 
 ### Task 8: Server: signing in
 **Files:** Create: `crates/server/src/hub/{sign_in,keep}.rs`; once a service needs it, and after the owner's yes to that very step, `docs/app/client.json` and how it gets onto the project's page. Modify: `desk.rs`, `crates/app/src/outside.rs`. Test: `crates/server/tests/sign_in.rs`, with a stand-in service that can be told to lie
@@ -657,7 +667,7 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 
 **Interfaces. Produces:** `Inside::{add_tool(NewTool), allow_actions(tool, Vec<(String, Hash, Does)>), widen(tool, For), always(tool, action, project), own_tool(account, seen, by_itself, use_own), answer_call(id, hash, Answer)}`.
 
-- [ ] **Step 1: Write the failing tests:** adding shows who made it, from where, here or on the internet, the whole address or the whole line with nothing folded and unseen letters made visible, the exact version, what you give it (a folder, a setting, a key), what the sign-in can reach there; a tool on this Mac has "It can do on this Mac what you can do" above the button; actions stand in two groups, "Only reads" is ticked, "Can change things" is not; what an action says about itself is shown as its maker's words; a description that names other tools, files or keys has a warning; all projects are ticked, with "It can see what your sign-in can see" and one press to narrow it; a tool that isn't on our list says "Nobody here has looked at this one", and can be added like any other; every choice of the table "What Nonlinear limits" has its sentence beside it, in the one shared part, and asks no second time; a changed one shows old and new beside each other. "May I?" for a call shows tool, which account there, action, issue, and all that would be sent, however long; whether that work is over by now, and since when it waits; "Once", "Until this work ends", "Always in this project" with its sentence, "Don't allow…"; a question of a program about its own tool stands in the same list and says "This one doesn't go through Nonlinear"; a press never lands on the next question (600 ms, as in 12b); the program's own question for the same call doesn't come, so nobody is asked twice; the phone shows that something waits, as 12b has it.
+- [ ] **Step 1: Write the failing tests:** adding shows who made it, from where, here or on the internet, the whole address or the whole line with nothing folded and unseen letters made visible, the exact version, what you give it (a folder, a setting, a key), what the sign-in can reach there; a tool on this Mac has "It can do on this Mac what you can do" above the button; actions stand in two groups, "Only reads" is ticked, "Can change things" is not; for a tool that isn't on our list the first group is called "Says that it only reads" and has "Nobody here has checked that" beside it, with "Ask me about these, too" as one press; an action that says nothing, or says two things that don't go together, stands with those that can change things; without the owner's press on this page none of them may do anything without a question; what an action says about itself is shown as its maker's words; a description that names other tools, files or keys has a warning; all projects are ticked, with "It can see what your sign-in can see" and one press to narrow it; a tool that isn't on our list says "Nobody here has looked at this one", and can be added like any other; every choice of the table "What Nonlinear limits" has its sentence beside it, in the one shared part, and asks no second time; a changed one shows old and new beside each other. "May I?" for a call shows tool, which account there, action, issue, and all that would be sent, however long; whether that work is over by now, and since when it waits; "Once", "Until this work ends", "Always in this project" with its sentence, "Don't allow…"; a question of a program about its own tool stands in the same list and says "This one doesn't go through Nonlinear"; a press never lands on the next question (600 ms, as in 12b); the program's own question for the same call doesn't come, so nobody is asked twice; the phone shows that something waits, as 12b has it.
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit:** `git commit -m "app: add tools and answer for them in the pane"`
 
 ### Task 11: Server: what a run has
@@ -670,6 +680,7 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 without_anything_left_out_the_start_is_as_in_12b()   // no switch at all: the run has what the account has in Terminal
 a_service_that_comes_through_us_is_there_once()      // by address, also as a connector and inside a plug-in; the other tools stay, one on the same host with another port or path too, and one whose question is still open
 use_the_accounts_own_here_turns_it_round()
+the_same_address_alone_replaces_nothing()            // one account has it as somebody else: with "Keep its own" the run has that one and not ours; without an answer it has both, each with its name; with "Use the new one" only ours. Never without an answer in the pane
 only_what_was_named_is_left_out()                    // 50 random accounts, each program; everything else is still there
 what_cant_be_left_out_is_there_twice_and_said()
 switched_off_for_work_by_itself_counts_only_there()  // a goal, a recurring one; a chat in the pane still has it
@@ -679,7 +690,7 @@ a_question_about_an_own_tool_comes_into_the_pane()   // Claude Code and Codex; w
 the_owners_hooks_and_refusals_hold();   nothing_is_written_into_the_accounts_folder()
 what_a_repository_brings_waits_for_12bs_yes_and_then_works()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 12 passed. **Commit:** `git commit -m "server: start agents with all that their account has"`
+- [ ] **Step 2: Run, implement, run.** Expected: 13 passed. **Commit:** `git commit -m "server: start agents with all that their account has"`
 
 ### Task 12: Web: a tool opened, and "Use it everywhere"
 **Files:** Create: `web/src/screens/tools/{ToolOpen,Everywhere}.tsx`. Test: `web/tests/tool-open.spec.ts`
@@ -892,11 +903,11 @@ CLAUDE_CONFIG_DIR="/the/folder/of/that/account" claude plugin list --json 2>/dev
 CODEX_HOME="/the/folder/of/that/account" codex mcp list --json 2>/dev/null | python3 -I names_only.py
 ```
 
-**Part 2, if you like: does Claude Code name its connectors, and does it start things?** The first and the last line count programs that run. The middle one shows only names and whether each is connected. A line in any other form isn't shown at all.
+**Part 2, if you like: does Claude Code name its connectors, and does it start things?** The first and the last line count programs that run. The middle one shows only names and one of the four words that Claude Code has for it by its page. Behind such a word it can print what a tool answered, and that is left out. For any other word it says "something else". A line in any other form isn't shown at all.
 
 ```sh
 ps -axo comm= | wc -l
-claude mcp list 2>/dev/null | sed -nE 's/^([^:]{1,60}): .* - (.{1,40}).*$/\1 : \2/p'
+claude mcp list 2>/dev/null | sed -nE -e 's/^([^:]{1,60}): .* - [^A-Za-z]*(Connected|Needs authentication|Failed to connect|Pending approval).*$/\1 : \2/p' -e t -e 's/^([^:]{1,60}): .* - .*$/\1 : something else/p'
 ps -axo comm= | wc -l
 ```
 
