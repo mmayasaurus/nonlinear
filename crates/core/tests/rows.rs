@@ -347,7 +347,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             state: pull.state,
             from_outside: pull.from_outside,
         });
-        let marks = marks.collect();
+        let marks = marks.take(10).collect();
         let same = IssueRow {
             id: view.id.clone(),
             team: view.team.clone(),
@@ -368,6 +368,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             files: count(view.attachments.len()),
             comments: count(view.comments.len()),
             pulls: marks,
+            pulls_in_all: count(view.pulls.len()),
             due_on: view.due_on.clone(),
             order: row.order,
             outside: view.outside,

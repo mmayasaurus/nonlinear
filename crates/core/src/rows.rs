@@ -178,7 +178,7 @@ fn rows_where(
         let id = one.id;
         one.row.labels = labels.remove(&id).unwrap_or_default();
         one.row.owners = owners.remove(&id).unwrap_or_default();
-        one.row.pulls = pulls.remove(&id).unwrap_or_default();
+        (one.row.pulls, one.row.pulls_in_all) = pulls.remove(&id).unwrap_or_default();
         one.row.claim = claims.remove(&id);
         let by = blockers.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
@@ -218,6 +218,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         files: r.get(27)?,
         comments: r.get(28)?,
         pulls: Vec::new(),
+        pulls_in_all: 0,
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,

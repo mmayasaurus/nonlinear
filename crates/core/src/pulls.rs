@@ -9,7 +9,7 @@
 //! for as long as the pull request belongs to an issue: a branch is often called like its
 //! issue, and nothing of that may be left once the issue was removed for good.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use nonlinear_wire::{PullMark, PullState, PullView, as_seen};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -20,7 +20,6 @@ use crate::history::one;
 use crate::issues::known_issue;
 use crate::pull_ids::named_in;
 use crate::pull_moves::{Changed, Counts, follow};
-use crate::rows::Hangs;
 use crate::store::SYSTEM;
 use crate::things::Thing;
 use crate::{CoreError, Field, Ms, Store, Tx, What};
@@ -30,6 +29,9 @@ use crate::{CoreError, Field, Ms, Store, Tx, What};
 const TEXT: usize = 500;
 /// How long each half of a repository's name can be. GitHub allows 39 and 100.
 const HALF: usize = 100;
+
+/// How many marks a row has at most.
+const IN_A_ROW: usize = 10;
 
 /// What the history says of one that came to name an issue when it was merged already. It is
 /// shown there, and never counts for the issue: `pull_moves.rs` asks for a merge in the history.
@@ -886,7 +888,8 @@ pub(crate) fn forget_unlinked(
 // ---- What is shown ----
 
 /// The pull requests of an issue, apart from those of which somebody said that they aren't
-/// about it. `these` is a list of the numbers of issues.
+/// about it. `these` is a list of the numbers of issues. Anybody can open as many as they
+/// like, so those of the repository itself come first.
 const SHOWN: &str = "
     SELECT issue_pulls.issue_id, repos.name, pull_requests.number, pull_requests.state,
         pull_requests.from_outside, pull_requests.title, pull_requests.branch
@@ -894,21 +897,30 @@ const SHOWN: &str = "
     CROSS JOIN issue_pulls ON issue_pulls.issue_id = these.value AND issue_pulls.kind <> 'not'
     CROSS JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
     CROSS JOIN repos ON repos.id = pull_requests.repo_id
-    ORDER BY repos.name, pull_requests.number";
+    ORDER BY pull_requests.from_outside, pull_requests.number DESC, repos.name";
 
-/// The marks for the rows of these issues, all with one question.
-pub(crate) fn pulls_of(conn: &Connection, these: &str) -> Result<Hangs<PullMark>, CoreError> {
+/// The marks for the rows of these issues, all with one question: the first few of each, and
+/// how many there are.
+pub(crate) fn pulls_of(
+    conn: &Connection,
+    these: &str,
+) -> Result<HashMap<i64, (Vec<PullMark>, u32)>, CoreError> {
     let mut statement = conn.prepare(SHOWN)?;
     let mut rows = statement.query([these])?;
-    let mut found = Hangs::new();
+    let mut found: HashMap<i64, (Vec<PullMark>, u32)> = HashMap::new();
     while let Some(row) = rows.next()? {
+        let (marks, in_all) = found.entry(row.get(0)?).or_default();
+        *in_all += 1;
+        if marks.len() == IN_A_ROW {
+            continue;
+        }
         let mark = PullMark {
             repo: row.get(1)?,
             number: row.get(2)?,
             state: state_of(&row.get::<_, String>(3)?)?,
             from_outside: row.get(4)?,
         };
-        found.entry(row.get(0)?).or_default().push(mark);
+        marks.push(mark);
     }
     Ok(found)
 }

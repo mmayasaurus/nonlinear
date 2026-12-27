@@ -25,6 +25,7 @@ const row: IssueRow = {
   files: 0,
   comments: 0,
   pulls: [],
+  pulls_in_all: 0,
   due_on: null,
   order: 1,
   outside: false,

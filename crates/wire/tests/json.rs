@@ -232,7 +232,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
         "pulls": [{ "repo": "somebody/something", "number": 7, "state": "draft",
                     "from_outside": false }],
-        "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
+        "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
     });
     let read: IssueRow = from_value(row.clone()).unwrap();

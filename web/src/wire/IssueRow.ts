@@ -56,9 +56,14 @@ children: [number, number],
  */
 files: number, comments: number, 
 /**
- * Its pull requests, by repository and then by number.
+ * Its first 10 pull requests: those of the repository itself first, and then by number,
+ * the highest first.
  */
 pulls: Array<PullMark>, 
+/**
+ * How many pull requests it has, with those that aren't in `pulls`.
+ */
+pulls_in_all: number, 
 /**
  * Such as `2026-12-31`. Whoever shows the row says whether that is over:
  * it changes at midnight, when nothing else does.

@@ -62,7 +62,8 @@ pub struct IssueView {
     pub branch_name: String,
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
-    /// Its pull requests, by repository and then by number.
+    /// All its pull requests: those of the repository itself first, and then by number, the
+    /// highest first.
     #[serde(default)]
     pub pulls: Vec<PullView>,
     pub created_by: String,

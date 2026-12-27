@@ -46,8 +46,11 @@ pub struct IssueRow {
     /// How many attachments it has.
     pub files: u32,
     pub comments: u32,
-    /// Its pull requests, by repository and then by number.
+    /// Its first 10 pull requests: those of the repository itself first, and then by number,
+    /// the highest first.
     pub pulls: Vec<PullMark>,
+    /// How many pull requests it has, with those that aren't in `pulls`.
+    pub pulls_in_all: u32,
     /// Such as `2026-12-31`. Whoever shows the row says whether that is over:
     /// it changes at midnight, when nothing else does.
     pub due_on: Option<String>,

@@ -75,6 +75,7 @@ waiting: boolean, branch_name: string,
  */
 links: Array<Link>, 
 /**
- * Its pull requests, by repository and then by number.
+ * All its pull requests: those of the repository itself first, and then by number, the
+ * highest first.
  */
 pulls: Array<PullView>, created_by: string, created_at: number, updated_at: number, finished_at: number | null, };

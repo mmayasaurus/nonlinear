@@ -2,8 +2,6 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use std::cmp::Reverse;
-
 use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -16,7 +14,7 @@ use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
 use crate::views::{Text, shown};
-use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap, PullView};
+use crate::{Actor, CoreError, Ctx, IssueView, Ms, Overlap};
 
 /// How many agents nearby are shown.
 const NEARBY: usize = 10;
@@ -253,11 +251,10 @@ impl About<'_> {
         Ok(lines)
     }
 
-    /// The pull requests with the highest numbers, and how many others there are. Whoever wrote
-    /// their titles, each counts as from outside.
+    /// The first few pull requests, and how many others there are. Whoever wrote their titles,
+    /// each counts as from outside.
     fn pulls(&self) -> Vec<String> {
-        let mut all: Vec<&PullView> = self.view.pulls.iter().collect();
-        all.sort_by_key(|pull| Reverse(pull.number));
+        let all = &self.view.pulls;
         let named = all.iter().take(PULLS_NAMED);
         let mut lines: Vec<String> = named
             .map(|pull| field(&pull.label(), &pull.title, true))
