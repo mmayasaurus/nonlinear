@@ -121,6 +121,7 @@ Use the command `non`. Put `--agent NAME` after `non`, with the name that the ow
 - Finished: `non done ABC-12 "What you did, and how you know"`.
 - Not finished: `non handoff --tried "…" --works "…" --next "…" ABC-12`, then `non unclaim ABC-12`.
 - At the end: `non sign-off`.
-- Exit code 2 means stand down: don't repeat it, take something else.
+- Exit code 2 means stand down: don't repeat it, take something else. If it says that the
+  owner retired you, stop all work.
 - "Nonlinear isn't running": carry on, and try again later. All commands: `non --help`.
 ```

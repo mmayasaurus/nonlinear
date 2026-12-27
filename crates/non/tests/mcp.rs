@@ -238,6 +238,27 @@ fn an_agent_works_from_the_first_look_to_the_end() {
     mcp.does("sign_off", json!({ "folder": here(&a) }));
 }
 
+/// The sentence for an agent that the owner retired says to stand down itself. A tool says
+/// it as a command does, and not a second time above it.
+#[test]
+fn a_retired_agent_that_uses_a_tool_is_told_once_to_stand_down() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    a.does(&["sign-on"]);
+    let mut mcp = Mcp::start(&a);
+    let name = nonlinear_wire::name_key(&team.real("agent-a"));
+    let crew = team.server.store.crew_keys_by_name().unwrap();
+    let (crew, _) = crew.into_iter().find(|(_, key)| *key == name).unwrap();
+    let it = json!({ "kind": "crew", "id": crew.to_string() });
+    team.owner(json!({ "owner": { "trash": [it] } }));
+    let as_typed = a.fails(2, &["next"]);
+    assert!(as_typed.contains("STAND DOWN: stop working."), "{as_typed}");
+    for tool in ["next", "mine"] {
+        let said = mcp.fails(tool, json!({ "folder": here(&a) }));
+        assert_eq!(said, as_typed.trim_end(), "{tool}");
+    }
+}
+
 #[test]
 fn claiming_a_taken_issue_says_to_stand_down() {
     let team = Team::new();
