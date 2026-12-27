@@ -95,7 +95,7 @@ fn tool_in(
     Ok((place_in(folder, said, false)?, run))
 }
 
-pub(crate) fn gone() -> String {
+fn gone() -> String {
     "The folder you're in can't be looked at. It may not exist any more. Go to one that does, \
      then try again."
         .into()

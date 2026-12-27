@@ -612,6 +612,74 @@ fn what_the_agent_says_about_its_folder_goes_first() {
     assert!(said.contains("elsewhere agent-a"), "{said}");
 }
 
+/// An agent whose folder says who it is, and a folder beside it that is nobody's.
+fn beside_nobodys<'a>(team: &'a Team, session: Session) -> (Agent<'a>, Agent<'a>) {
+    let a = with_hooks(team, "agent-a", session);
+    fs::write(a.folder.join(".fleet-agent"), team.real("agent-a")).unwrap();
+    let a = Agent { name: None, ..a };
+    let folder = team
+        .server
+        .folder(&format!("nobody's {}", team.real("TST")));
+    let there = a.at(&folder);
+    (a, there)
+}
+
+#[test]
+fn a_folder_that_is_nobodys_counts_for_the_one_where_the_program_started() {
+    let team = Team::new();
+    let run = claude("run-1");
+    let (a, there) = beside_nobodys(&team, run);
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &there, run, "c1", "claim");
+    mcp.does("claim", json!({ "ids": [first] }));
+    // Whoever says it, it is the same folder.
+    says_first(&mut mcp, &there, run, "c2", "claim");
+    mcp.does("claim", json!({ "ids": [second], "folder": here(&there) }));
+    for id in [&first, &second] {
+        assert_eq!(who_has(&team, id), "agent-a");
+    }
+    // It is the run that the agent's own commands are in.
+    a.does(&["comment", &second, "Still here"]);
+}
+
+#[test]
+fn a_folder_that_is_gone_leads_to_saying_one() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let run = claude("run-1");
+    let gone = |name: &str| {
+        let folder = team.server.folder(&format!("{name} {}", team.real("TST")));
+        (folder.clone(), move || fs::remove_dir(&folder).unwrap())
+    };
+    // Where a program was started that says no folder.
+    let (folder, goes) = gone("gone");
+    let mut mcp = Mcp::start(&a.at(&folder));
+    goes();
+    // Where Claude Code was started, and where its hook says that the agent is.
+    let (folder, goes) = gone("gone too");
+    let there = a.at(&folder);
+    let mut claude_mcp = Mcp::start(&there.with("CLAUDE_PROJECT_DIR", folder.to_str().unwrap()));
+    says_first(&mut claude_mcp, &there, run, "c1", "claim");
+    goes();
+    let claim = json!({ "ids": [id] });
+    for said in [
+        mcp.fails("view", json!({ "id": id })),
+        claude_mcp.fails("claim", claim),
+        claude_mcp.fails("view", json!({ "id": id })),
+    ] {
+        assert!(said.contains("is gone"), "{said}");
+        assert!(said.contains("do the same again with `folder`"), "{said}");
+    }
+    assert_eq!(who_has(&team, &id), json!(null));
+    for mcp in [&mut mcp, &mut claude_mcp] {
+        mcp.does("view", json!({ "id": id, "folder": here(&a) }));
+    }
+    says_first(&mut claude_mcp, &a, run, "c2", "claim");
+    claude_mcp.does("claim", json!({ "ids": [id], "folder": here(&a) }));
+}
+
 #[test]
 fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     let team = Team::new();

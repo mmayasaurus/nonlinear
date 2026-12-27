@@ -39,11 +39,11 @@ use crate::commands::{Answer, Ready, changes, needs_somebody, who};
 use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
 use crate::hook::{CLAUDE_STARTED_IN, whose};
-use crate::hooks::SERVER;
+use crate::hooks::{Program, SERVER};
 use crate::output::{To, What, as_text, for_a_protocol, print};
 use crate::place::{self, Run};
 use crate::tools::{self, FOLDER};
-use crate::word::{HOOK, Said, Word, Words};
+use crate::word::{HOOK, Said, Words};
 
 /// What an agent reads before it looks at any tool. Codex goes by the first 512 characters
 /// when it decides whether this is of use.
@@ -317,7 +317,8 @@ fn asked(
     let (place, run) = match said {
         Said::Word(word) => {
             // What the agent says itself goes before that, as if it had gone there first.
-            let folder = folder.unwrap_or_else(|| at_work_in(agent, &word));
+            let folder = folder.unwrap_or(word.folder);
+            let folder = there(at_work_in(agent, folder, word.program))?;
             let place = place::of_a_hook(&folder, word.program.name(), &word.session)?;
             (place, Run::AsItSays)
         }
@@ -329,7 +330,7 @@ fn asked(
         }
         Said::Nothing => {
             let is_named = folder.is_some();
-            let folder = folder.map_or_else(started_in, Ok)?;
+            let folder = there(folder.or_else(started_in).unwrap_or_default())?;
             let (place, run) = place::of_a_tool(&folder)?;
             if run == Run::NotKnown && is_about_who_asks(command) {
                 return Err(which_conversation(&typed.line));
@@ -377,21 +378,33 @@ fn is_about_who_asks(command: &Command) -> bool {
     needs_somebody(command) || matches!(command, Command::Whoami)
 }
 
-/// The folder that counts for a word. An agent can be in one that is nobody's, in the middle
-/// of its work. Its hooks go by where it started then, and so do its tools.
-fn at_work_in(agent: Option<&str>, word: &Word) -> PathBuf {
-    let whose = whose(agent, word.folder.clone(), word.program);
-    whose.map_or_else(|| word.folder.clone(), |(_, folder)| folder)
+/// The folder that counts for an agent in this one. It can be nobody's, in the middle of the
+/// agent's work. Its hooks go by where it started then, and so do its tools, whoever has said
+/// the folder.
+fn at_work_in(agent: Option<&str>, folder: PathBuf, program: Program) -> PathBuf {
+    let whose = whose(agent, folder.clone(), program);
+    whose.map_or(folder, |(_, folder)| folder)
+}
+
+/// This folder, if it is there. The agent may well be in another one, which nobody has said:
+/// the one where its program was started can be gone, such as a worktree that was taken away.
+fn there(folder: PathBuf) -> Result<PathBuf, Failed> {
+    if folder.is_dir() {
+        return Ok(folder);
+    }
+    Err(Failed::new(format!(
+        "The folder that your program was started in, or says that you're in, is gone or can't \
+         be looked at. So nothing was done. Say where you are: do the same again with \
+         `{FOLDER}`, the whole path of the folder you work in."
+    )))
 }
 
 /// Where to look from, if nobody says it: the folder in which Claude Code was started, or
-/// else the one in which this was.
-fn started_in() -> Result<PathBuf, String> {
+/// else the one in which this was. Nothing if that is gone.
+fn started_in() -> Option<PathBuf> {
     let project = env::var_os(CLAUDE_STARTED_IN).map(PathBuf::from);
-    match project.filter(|project| project.is_absolute()) {
-        Some(project) => Ok(project),
-        None => env::current_dir().map_err(|_| place::gone()),
-    }
+    let project = project.filter(|project| project.is_absolute());
+    project.or_else(|| env::current_dir().ok())
 }
 
 /// Claude Code tells this program the name of the conversation in which it started it, and
