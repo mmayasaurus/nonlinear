@@ -544,6 +544,8 @@ test('the title of an issue counts each time that its ID is named', () => {
     ['a title as people write it, 7,000 times', 'TST-14 '.repeat(7_000), usual],
     ['a title in Hebrew, 7,000 times', 'TST-14 '.repeat(7_000), 'הסוכן לא מצא את הקובץ בענף הראשי, ולכן עצר את העבודה. '.repeat(4)],
     ['a short text, and a title of 1,000 letters', 'TST-14 '.repeat(150), 'word '.repeat(200)],
+    // No title is longer than 500 letters, and that is enough.
+    ['a title of 500 letters, 1,000 times', 'TST-14 '.repeat(1_000), 'word '.repeat(100)],
     ['a title that changes its script with each letter, 200 times', 'TST-14 '.repeat(200), mixed],
     ['in a table', `|a|b|c|\n|-|-|-|\n${'|TST-14|TST-14|TST-14|\n'.repeat(800)}`, 'word '.repeat(50)],
     ['in titles', `# ${'TST-14 '.repeat(41)}\n\n`.repeat(160), 'word '.repeat(50)],

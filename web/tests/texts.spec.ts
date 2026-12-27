@@ -117,6 +117,10 @@ const hebrew = many('הסוכן לא מצא את הקובץ README.md בענף m
 const titled: Record<string, readonly [text: string, title: string]> = {
   'an issue with a title of 250 letters, 7,000 times': [many('TST-14 '), many('word ', 250)],
   'an issue with a title as people write it, as often as it may be': [many('TST-14 '), 'Say who has it'],
+  // As long as a title may be.
+  'an issue with a title of 500 letters, 1,000 times': [many('TST-14 ', 7_000), many('word ', 500)],
+  'the same in two scripts': [many('TST-14 ', 7_000), letters(0, 500)['hebrew and arabic'] ?? ''],
+  'a title of 500 letters, as often as it may be': ['TST-14 '.repeat(35), many('word ', 500)],
   'an issue with a Hebrew title, 7,000 times': [many('TST-14 '), hebrew],
   'the same 1,000 times': [many('TST-14 ', 7_000), hebrew],
   'the same as often as it may be': ['TST-14 '.repeat(100), hebrew],
