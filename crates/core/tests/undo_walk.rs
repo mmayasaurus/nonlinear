@@ -177,6 +177,9 @@ struct Walk {
     world: World,
     /// How many words were made up. None is there twice.
     words: usize,
+    /// The events that the last call answered and that the history offers no way back from:
+    /// those of a filing.
+    answered: Vec<i64>,
 }
 
 impl Walk {
@@ -213,7 +216,11 @@ impl Walk {
             };
             b.store.add_label_to_team(&owner_ctx(), label).unwrap();
         }
-        let mut walk = Walk { world, words: 0 };
+        let mut walk = Walk {
+            world,
+            words: 0,
+            answered: Vec::new(),
+        };
         for (team, project) in [("OTH", theirs), ("TST", second)] {
             let mut new = new_issue("In a project");
             new.team = Some(team.into());
@@ -250,8 +257,18 @@ impl Walk {
         these.map(|(at, _)| at).collect()
     }
 
+    /// The events of the last call that can be taken back: the lines that the history offers,
+    /// and what a filing answered.
+    fn can(&self, lines: &[HistoryLine]) -> Vec<i64> {
+        let offered = lines.iter().filter(|line| line.can_undo);
+        let mut can: Vec<i64> = offered.map(|line| line.event).collect();
+        can.extend(&self.answered);
+        can
+    }
+
     /// Asks for it, as somebody would who sees what is there. A refusal is fine too.
     fn call(&mut self, call: &Call) {
+        self.answered.clear();
         let word = self.word();
         let (b, owner) = (&self.world.b, owner_ctx());
         let there = |at: usize| {
@@ -413,8 +430,11 @@ impl Walk {
                     files: (0..*files).map(file).collect(),
                     ..new_issue(&word)
                 };
-                let filed = b.store.create_issue(&owner, new, false);
-                self.world.issues.extend(filed);
+                // As the window files it: with the event to take back.
+                if let Ok(filed) = b.store.file(&owner, new, false) {
+                    self.answered = filed.events;
+                    self.world.issues.push(filed.id);
+                }
             }
             Call::Join(from, into) => {
                 let labels = (one_of(&basics.labels, from), one_of(&basics.labels, into));
@@ -764,6 +784,12 @@ fn has_the_name(why: &str) -> bool {
         || why.starts_with("There is another label \"")
 }
 
+/// A filing isn't taken back once something has happened to the issue, whoever did it.
+fn has_happened(why: &str) -> bool {
+    why.starts_with("Something has happened to ")
+        && why.ends_with(" Put it into the trash instead: there you see first what goes along.")
+}
+
 // ---- With something else in between ----
 
 /// What can stand in the way of a call that is taken back, once others did something. Each of
@@ -796,6 +822,7 @@ fn is_in_the_way(why: &str) -> bool {
         " is finished, so it can't be stuck.",
     ];
     has_the_name(why)
+        || has_happened(why)
         || ends.iter().any(|end| why.ends_with(end))
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
@@ -1072,11 +1099,11 @@ proptest! {
             the_trash_hides_what_is_in_it(&walk, &now);
             let lines = lines_after(b, was.at);
             retired |= retires(&lines);
-            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
+            let can = walk.can(&lines);
             if can.is_empty() {
                 prop_assert_eq!(another(&there, &values(b), false), [""; 0], "{:?}", lines);
             } else {
-                done.push((which, which.get(&can).event, there, values(b)));
+                done.push((which, *which.get(&can), there, values(b)));
             }
         }
         let b = &walk.world.b;
@@ -1084,7 +1111,7 @@ proptest! {
         for (which, event, there, _) in done.iter().rev() {
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
-                Err(why) if has_the_name(&why) => return Ok(()),
+                Err(why) if has_the_name(&why) || has_happened(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
@@ -1098,7 +1125,7 @@ proptest! {
         for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
             let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
-                Err(why) if has_the_name(&why) => return Ok(()),
+                Err(why) if has_the_name(&why) || has_happened(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
             };
             prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
@@ -1138,7 +1165,7 @@ proptest! {
             let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
             walk.call(call);
             let lines = lines_after(&walk.world.b, at);
-            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
+            let can = walk.can(&lines);
             if can.is_empty() {
                 continue;
             }
@@ -1159,7 +1186,7 @@ proptest! {
             let b = &walk.world.b;
             let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
             let live = claims(b, true);
-            let event = which.get(&can).event;
+            let event = *which.get(&can);
             let mut undone = undo(b, event);
             let mut asked = Vec::new();
             if undone.is_err() {

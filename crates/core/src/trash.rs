@@ -640,6 +640,9 @@ pub(crate) fn turn_around(
     if is_crew {
         return retired::retire_again(tx, &name, one.id, event.id, step);
     }
+    if event.kind == "issue.create" {
+        as_it_was_filed(tx.conn, &one, step)?;
+    }
     // Whoever has an issue by now stands in the question, and that claim is over already.
     nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
@@ -654,4 +657,36 @@ pub(crate) fn turn_around(
         format!("{name} is in the trash{again}.{went}"),
         Vec::from_iter(more),
     ))
+}
+
+/// Refuses to take back that an issue was filed once anything has happened to it: a line in
+/// its history, or something that hangs on it. Nobody is asked here. The trash shows first what
+/// goes along, and that is the way then.
+///
+/// Taking this very filing back, and that back again, isn't something that has happened to it.
+fn as_it_was_filed(conn: &Connection, one: &Binned, step: &[i64]) -> Result<(), CoreError> {
+    let (first, last) = (step.first().copied(), step.last().copied());
+    // A tie has a line in the history of both issues, and so has everything else that is
+    // said on an issue. A part is only in its own, and what was removed for good or never had
+    // a line is still in its table.
+    let sql = "WITH RECURSIVE back_and_forth(step) AS (
+                   SELECT ?2 UNION
+                   SELECT events.step FROM events JOIN back_and_forth
+                       ON events.undoes = back_and_forth.step)
+               SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > ?3
+                       AND (step IS NULL OR step NOT IN (SELECT step FROM back_and_forth)))
+                   OR EXISTS(SELECT 1 FROM issues WHERE parent_id = ?1)
+                   OR EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1)
+                   OR EXISTS(SELECT 1 FROM asks WHERE issue_id = ?1)";
+    let happened: bool = conn.query_row(sql, params![one.id, first, last], |r| r.get(0))?;
+    if !happened {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "Something has happened to {} since. Put it into the trash instead: there you see first \
+         what goes along.",
+        one.name
+    )))
 }

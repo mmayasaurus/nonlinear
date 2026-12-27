@@ -52,7 +52,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("call_owner", Ok(())),
     ("join_labels", Ok(())),
-    // A new issue goes into the trash, with all that it was filed with.
+    // Only by the owner who has just filed it, see `Verdict::filed`.
     ("create_issue", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
@@ -204,8 +204,8 @@ fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "owner.name" => Way::Called,
         "label.join" | "label.unjoin" => Way::Joined,
-        // Taking back that an issue was filed puts it into the trash. Nothing else is new in a
-        // way that the trash can take.
+        // Taking back that an issue was filed puts it into the trash, as long as nothing has
+        // happened to it. Nothing else is new in a way that the trash can take.
         "issue.create" => Way::Trash,
         "attachment.trash" | "brain.trash" | "comment.trash" | "crew.retire" | "issue.trash"
         | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
@@ -240,6 +240,10 @@ pub(crate) struct Verdict {
     pub undone: bool,
     /// Something about somebody of the crew is among them.
     pub of_the_crew: bool,
+    /// An issue was filed by this. The history offers no way back from that: the trash is
+    /// for it, and shows first what goes along. Whoever has just filed it can still take it
+    /// back, by the event that the filing answered.
+    filed: bool,
     refused: Option<&'static str>,
 }
 
@@ -253,6 +257,11 @@ impl Verdict {
         self.refused.or_else(came_along)
     }
 
+    /// Whether the history offers to take this event back.
+    pub(crate) fn is_offered(&self, event: i64) -> bool {
+        !self.filed && self.why_not(event).is_none()
+    }
+
     /// Whether something went into the trash or came back.
     pub(crate) fn is_of_the_trash(&self) -> bool {
         is_of_the_trash(&self.ways)
@@ -263,7 +272,8 @@ impl Verdict {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
-                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 actor = 'owner'
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
@@ -271,7 +281,7 @@ impl Verdict {
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
-        let (mut refused, mut of_the_crew) = (None, false);
+        let (mut refused, mut of_the_crew, mut filed) = (None, false, false);
         // Of each event, whether it changed the labels of something.
         let (mut worn, mut joined) = (Vec::new(), false);
         while let Some(row) = rows.next()? {
@@ -296,6 +306,13 @@ impl Verdict {
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            if kind == "issue.create" {
+                filed = true;
+                // What somebody else filed isn't the owner's to take back like this.
+                if !row.get::<_, bool>(7)? {
+                    refused = refused.or(Some(NEW));
+                }
+            }
             match kind.as_str() {
                 "issue.status" => moved.push((id, issue)),
                 "issue.trash" | "issue.put_back" if !along => {
@@ -325,6 +342,7 @@ impl Verdict {
             ways,
             undone,
             of_the_crew,
+            filed,
             refused: refused.or(undone.then_some(UNDONE)),
         })
     }

@@ -124,12 +124,15 @@ const GO_BACK: &str = "brain.check_again_on brain.checked_by brain.text comment.
     project.starts_on project.state status.hidden status.position status.rename
     team.agents_check team.name team.proof_rules team.repos";
 
-/// Those of the trash go back too. `trash.rs` holds how. An issue that was filed goes there
-/// when that is taken back.
+/// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
-    comment.put_back comment.trash crew.bring_back crew.retire issue.create issue.put_back
+    comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
     issue.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
+
+/// That an issue was filed has no way back in the history. Whoever has just filed it can
+/// take it back by the event that the filing answered, and `filed.rs` holds that.
+const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
@@ -149,7 +152,7 @@ fn can_go_back(kind: &str) -> bool {
 /// Whoever adds a kind of event or a call has to say whether it can be taken back.
 #[test]
 fn every_kind_and_every_call_is_thought_of() {
-    let known: BTreeSet<String> = [GO_BACK, OF_THE_TRASH, STAY]
+    let known: BTreeSet<String> = [GO_BACK, OF_THE_TRASH, NOT_OFFERED, STAY]
         .iter()
         .flat_map(|kinds| kinds.split_whitespace())
         .map(Into::into)

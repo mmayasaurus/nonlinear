@@ -58,7 +58,9 @@ impl Store {
         // was filed never changes.
         let events = self.read(|conn| {
             let issue = find_issue(conn, &id)?.id;
-            let sql = "SELECT id FROM events WHERE issue_id = ?1 AND kind = 'issue.create'";
+            // Only the owner's own filing can be taken back.
+            let sql = "SELECT id FROM events
+                       WHERE issue_id = ?1 AND kind = 'issue.create' AND actor = 'owner'";
             let mut statement = conn.prepare(sql)?;
             let found = statement.query_map([issue], |r| r.get(0))?;
             Ok(found.collect::<Result<Vec<i64>, _>>()?)

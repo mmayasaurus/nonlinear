@@ -103,7 +103,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             after: after.map(|text| given_back(&text)),
             can_undo: verdict
                 .as_ref()
-                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+                .is_some_and(|verdict| verdict.is_offered(event)),
             undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }

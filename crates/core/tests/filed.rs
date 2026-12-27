@@ -5,11 +5,12 @@
 mod common;
 
 use common::asked::{lines_after, undo};
-use common::bin::{held, trashed};
-use common::edits::{basics, events_after, invalid, kinds, row, status};
-use common::{new_issue, newest_event, seed};
+use common::bin::{attach, trashed};
+use common::edits::{basics, edit, events_after, invalid, row, status};
+use common::{create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{CoreError, Ctx, IssueView, NewFile, NewIssue, TrashKind};
+use nonlinear_core::{CoreError, Ctx, Field, IssueView, NewFile, NewIssue, TrashKind, What};
+use serde_json::json;
 
 fn view(b: &Bench, id: &str) -> IssueView {
     b.store.view_issue(id).unwrap()
@@ -328,26 +329,46 @@ fn sent_twice_with_the_same_request_it_is_there_once() {
     assert_eq!(counts(&b), after);
 }
 
+/// The history offers no Undo beside a filing: the trash is for that, and there it is shown
+/// first what goes along.
 #[test]
-fn one_undo_takes_all_of_it_back_and_one_more_brings_all_of_it_again() {
+fn the_history_shows_no_undo_beside_a_filing() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let at = newest_event(&b);
-    let id = b
-        .store
-        .create_issue(&owner_ctx(), with_everything(&b, &a), false)
+    let new = with_everything(&b, &a);
+    b.store.create_issue(&owner_ctx(), new, false).unwrap();
+    b.store
+        .create_issue(&a.ctx(), new_issue("By an agent"), false)
         .unwrap();
     let lines = lines_after(&b, at);
-    // The line that says that it was filed is the one to take back. The others came with it.
-    let can: Vec<_> = lines.iter().map(|line| line.can_undo).collect();
-    assert_eq!(can, [true, false, false, false, false, false]);
+    assert_eq!(lines.len(), 7);
+    assert_eq!(lines[0].what, "issue.create");
+    assert!(lines.iter().all(|line| !line.can_undo), "{lines:?}");
+}
+
+const HAPPENED: &str = "Something has happened to TST-1 since. Put it into the trash instead: \
+                        there you see first what goes along.";
+
+/// What the owner has just filed can be taken back by the event that the filing answered, for
+/// "TST-1 is filed. Undo". One more brings all of it again.
+#[test]
+fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let at = newest_event(&b);
+    let new = with_everything(&b, &a);
+    let filed = b.store.file(&owner_ctx(), new, false).unwrap();
+    let id = filed.id;
+    let lines = lines_after(&b, at);
+    // The others only came with it.
     let with_it = undo(&b, lines[1].event).unwrap_err().to_string();
     assert_eq!(
         with_it,
         "This only came with another change. Take that one back, and this goes with it."
     );
     let before = common::asked::all(&b);
-    let undone = undo(&b, lines[0].event).unwrap();
+    let undone = undo(&b, filed.events[0]).unwrap();
     assert_eq!(undone.message, "TST-1 is in the trash.");
     // It shows nowhere, and the trash has it with all that is on it.
     assert!(b.store.view_issue(&id).is_err());
@@ -360,39 +381,94 @@ fn one_undo_takes_all_of_it_back_and_one_more_brings_all_of_it_again() {
     );
     assert_eq!(binned.holds.files, 2);
     // Taking that back brings it again as it was filed.
-    undo(&b, undone.events[0]).unwrap();
+    let again = undo(&b, undone.events[0]).unwrap();
     assert_eq!(common::asked::all(&b), before);
     let issue = view(&b, &id);
     assert_eq!(issue.status_kind, "review");
     assert_eq!((issue.owners.len(), issue.attachments.len()), (2, 2));
     assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
+    // Going back and forth like this isn't something that has happened to it: both ways
+    // are still open, by the newest event and by the first.
+    undo(&b, again.events[0]).unwrap();
+    assert!(b.store.view_issue(&id).is_err());
+    let back = newest_event(&b);
+    undo(&b, back).unwrap();
+    undo(&b, filed.events[0]).unwrap();
+    assert!(b.store.view_issue(&id).is_err());
 }
 
-/// The trash doesn't take what somebody works on, whichever way it is asked.
+/// As soon as something has happened to the issue, the filing isn't taken back any more,
+/// and nobody is asked: the trash shows first what goes along.
 #[test]
-fn an_issue_that_somebody_has_taken_since_isnt_taken_back() {
+fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
+    type Happens = fn(&Bench, &Agent, &str);
+    let cases: [(&str, Happens); 9] = [
+        ("a claim", |b, a, id| {
+            b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        }),
+        ("a claim that is over", |b, a, id| {
+            b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+            b.store.unclaim(&a.ctx(), id, None).unwrap();
+        }),
+        ("a comment", |b, a, id| {
+            b.store.comment(&a.ctx(), id, "Seen.").unwrap();
+        }),
+        ("a file", |b, a, id| {
+            attach(b, &a.ctx(), id, "notes.txt", b"Notes.");
+        }),
+        ("a tie", |b, _, id| {
+            let other = create(b, new_issue("Another one"));
+            b.store.relate(&owner_ctx(), &other, "blocks", id).unwrap();
+        }),
+        ("a part", |b, a, id| {
+            let part = NewIssue {
+                parent: Some(id.into()),
+                ..new_issue("A part of it")
+            };
+            b.store.create_issue(&a.ctx(), part, false).unwrap();
+        }),
+        ("a question", |b, a, id| {
+            b.store.ask(&a.ctx(), question(id)).unwrap();
+        }),
+        ("another title", |b, _, id| {
+            let what = What::Issue(id.into());
+            let title = edit(what, Field::Title, json!("Soon changed"), json!("Changed"));
+            b.store.edit(&owner_ctx(), &[title]).unwrap();
+        }),
+        ("the trash and back by hand", |b, _, id| {
+            b.store.trash(&owner_ctx(), TrashKind::Issue, id).unwrap();
+            b.store
+                .put_back(&owner_ctx(), TrashKind::Issue, id)
+                .unwrap();
+        }),
+    ];
+    for (what, happens) in cases {
+        let b = Bench::quick();
+        let a = b.agent("agent-a", "one");
+        let new = new_issue("Soon changed");
+        let filed = b.store.file(&owner_ctx(), new, false).unwrap();
+        happens(&b, &a, &filed.id);
+        let after = (common::asked::all(&b), newest_event(&b));
+        assert_eq!(invalid(undo(&b, filed.events[0])), HAPPENED, "{what}");
+        // And no yes changes that.
+        let anyway = b.store.undo(&owner_ctx(), filed.events[0], Some("yes"));
+        assert_eq!(invalid(anyway), HAPPENED, "{what}");
+        assert_eq!((common::asked::all(&b), newest_event(&b)), after, "{what}");
+    }
+    // One that went into the trash by hand is there already, and that is all there is to say.
     let b = Bench::quick();
-    let a = b.agent("agent-a", "one");
-    let at = newest_event(&b);
-    let id = b
-        .store
-        .create_issue(&owner_ctx(), new_issue("Soon taken"), false)
+    let filed = b.store.file(&owner_ctx(), new_issue("Soon gone"), false);
+    let filed = filed.unwrap();
+    b.store
+        .trash(&owner_ctx(), TrashKind::Issue, &filed.id)
         .unwrap();
-    let filed = events_after(&b, at);
-    assert_eq!(kinds(&filed), ["issue.create"]);
-    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    let (words, by) = held(undo(&b, filed[0].id));
-    assert!(
-        words.starts_with("TST-1 can't go to the trash now: agent-a has TST-1."),
-        "{words}"
-    );
-    assert_eq!(by[0].crew, "agent-a");
-    assert_eq!(view(&b, &id).claim.unwrap().crew, "agent-a");
+    let there = invalid(undo(&b, filed.events[0]));
+    assert_eq!(there, "TST-1 is in the trash already.");
 }
 
-/// What an agent filed can be taken back by the owner in the same way.
+/// What an agent filed isn't the owner's to take back like this. The trash is for that.
 #[test]
-fn what_an_agent_filed_goes_into_the_trash_by_an_undo_too() {
+fn what_an_agent_filed_cant_be_taken_back() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let at = newest_event(&b);
@@ -400,16 +476,21 @@ fn what_an_agent_filed_goes_into_the_trash_by_an_undo_too() {
         files: vec![sent(&b, &a.ctx(), "notes.txt", b"Notes.")],
         ..new_issue("By an agent")
     };
-    let id = b.store.create_issue(&a.ctx(), new, false).unwrap();
-    let filed = events_after(&b, at);
-    let refused = b.store.undo(&a.ctx(), filed[0].id, None);
+    let filed = b.store.file(&a.ctx(), new, false).unwrap();
+    assert_eq!((filed.id.as_str(), filed.events.len()), ("TST-1", 0));
+    let made = events_after(&b, at);
+    assert_eq!(made[0].kind, "issue.create");
+    let refused = b.store.undo(&a.ctx(), made[0].id, None);
     assert!(
         matches!(refused, Err(CoreError::Forbidden(_))),
         "{refused:?}"
     );
-    undo(&b, filed[0].id).unwrap();
-    assert!(b.store.view_issue(&id).is_err());
-    assert_eq!(trashed(&b).len(), 1);
+    assert_eq!(
+        invalid(undo(&b, made[0].id)),
+        "Something new can't be taken back. Put it in the trash instead."
+    );
+    assert_eq!(view(&b, &filed.id).attachments.len(), 1);
+    assert!(trashed(&b).is_empty());
 }
 
 /// The window says "TST-1 is filed. Undo", so it has to hear which event that is.
