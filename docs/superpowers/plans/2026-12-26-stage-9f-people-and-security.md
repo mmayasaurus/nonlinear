@@ -282,7 +282,7 @@ Those of 1b, 2 and 9e, with these additions:
 - **A person alone notices nothing of parts two and three:** no "Members" in the menu, no "Share…", no "Shared with me", no role, no empty lists. A test compares the screens before and after.
 - **Names and mail addresses of people** are only in the database and its backups. Not in the log file of the server, not in the online copy, not in a webhook without words. The other side learns the name that the owner gave themselves for sharing, and no address.
 - **Tests use** `person-a`, `person-b` and the team prefix `TST`. Two Nonlinears in a test are two data folders and two ports on this Mac, with `wrangler dev --local` between them.
-- **The log has no switch.** Nobody can turn it off, because it is what everybody else trusts. How long it is kept can be set. By age only what stood in lines on ways in, rights and settings goes, never the history of an issue. The line itself stays, with its time and its kind. Each time that lines are emptied, by age or with the trash, the next seal names them. So what was emptied by the owner's choice is known from what somebody changed.
+- **The log has no switch.** Nobody can turn it off, because it is what everybody else trusts. How long it is kept can be set. By age only what stood in lines on ways in, rights and settings goes, never the history of an issue. The line itself stays, with its time and its kind. Each time that lines are emptied, by age or with the trash, the next seal names them, and the seals from before still fit (Task 2, "What a seal covers"). So what was emptied by the owner's choice is known from what somebody changed.
 - New package, part three only: `openidconnect` (4.1.0 of 31 October 2026, MIT). What comes with it is looked up at Task 14. It speaks through `ureq` as set up in stage 2, not through a client of its own.
 
 ## Review Focus
@@ -348,7 +348,7 @@ Part one waits for 1b, and for 9e's Tasks 2 and 3. Without stage 2 or 10 their l
 - [ ] **Step 3 (owner):** Say yes to the drawings, and answer question 1. **Commit:** `git commit -m "docs: draw who can get in, and the log"`
 
 ### Task 2: Core: the doors, the log and its seals
-**Files:** Create: `crates/core/src/{doors,log,seals}.rs`, `log.sql`. Modify: `crew.rs`, `prefs.rs`, `apps.rs`, `crates/server/src/{jobs,door,keyring}.rs`, `AGENTS.md` (what stood in lines of the log that are older than the owner chose is one more thing that the program takes away by itself). The triggers of `events` stay as they are: they let what stood in a line become `{"removed":true}`, as emptying the trash does, and never let a line go. Test: `crates/core/tests/{doors,log,seals}.rs`. **Interfaces, produces:** tables `refusals(hour, door, why, times, PRIMARY KEY(hour, door, why))`, `seals(up_to INTEGER PRIMARY KEY, hash BLOB, at)`, `closed_keys(hash BLOB PRIMARY KEY, at)`.
+**Files:** Create: `crates/core/src/{doors,log,seals}.rs`, `log.sql`. Modify: `crew.rs`, `prefs.rs`, `apps.rs`, `crates/server/src/{jobs,door,keyring}.rs`, `AGENTS.md` (what stood in lines of the log that are older than the owner chose is one more thing that the program takes away by itself). The triggers of `events` stay as they are: they let what stood in a line become `{"removed":true}`, as emptying the trash does, and never let a line go. Test: `crates/core/tests/{doors,log,seals}.rs`. **Interfaces, produces:** tables `refusals(hour, door, why, times, PRIMARY KEY(hour, door, why))`, `seals(up_to INTEGER PRIMARY KEY, hash BLOB, at)`, `marks(event_id INTEGER PRIMARY KEY, salt BLOB, mark BLOB NOT NULL)`, `emptied(event_id INTEGER PRIMARY KEY, why, at)`, `closed_keys(hash BLOB PRIMARY KEY, at)`.
 ```rust
 pub enum DoorKind { Window, Agent(i64), App(i64), Phone(i64), Person(i64), CloudAgent(i64), Goes(i64) }      // Goes: a service we speak to
 pub struct Door { pub kind: DoorKind, pub name: String, pub may: String, pub teams: Option<Vec<String>>, pub last_heard: Option<Ms>, pub made_at: Ms, pub open: bool }
@@ -357,6 +357,12 @@ Store::doors(&self, ctx: &Ctx) -> Result<Vec<Door>, CoreError>;       Store::clo
 Store::log(&self, ctx: &Ctx, f: &LogFilter) -> Result<Page<LogLine>, CoreError>;
 Store::seal(&self, now: Ms) -> Result<Option<Seal>, CoreError>;       Store::check_seals(&self, noted: &[Seal]) -> Result<Checked, CoreError>;
 ```
+**What a seal covers,** so that emptying a line by the owner's choice doesn't break the seals from before:
+- When a seal is made, each new line gets a *mark*: a hash over 16 bytes of chance (the salt) and what stands in the line. The seal is a hash over the seal before it, and for each line its number, time, kind and mark, and then over the rows that `emptied` got since.
+- **Emptying** goes in this order, in one transaction: seal first, so that no line goes that was never sealed; then what stood in the line becomes `{"removed":true}`, its salt goes, and `emptied` gets a row; then a new seal. The mark stays. Without the salt nobody can find out from the mark what stood there, not even by trying "yes" and "no".
+- **Looking:** for a line that has its text, the mark is made anew from text and salt and compared. For an emptied one the mark that is kept is used, and `emptied` has to name it. So every seal from before can still be made anew and compared. A line that says "removed" and isn't named there is a changed line.
+- *What stays possible:* a program that opens the database's file can empty lines and write the row in `emptied` as we do. It can't do that quietly: each emptying is a line of the log itself, with how many and why, and the owner can see that it wasn't theirs. It can't put other words in their place.
+
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 every_kind_of_key_is_a_door()                        // a match over everything that `auth.rs` can call a caller
@@ -367,8 +373,12 @@ being_turned_away_is_counted_by_the_hour()           // 10,000 wrong keys: one r
 a_changed_line_a_missing_line_and_a_new_line_in_between_are_noticed()
 a_seal_doesnt_slow_a_change_down()                   // 100,000 events, in a job, never inside somebody's change
 an_old_backup_is_known_as_older_not_as_false()       a_seal_survives_an_upgrade_of_the_database()
+lines_that_are_too_old_are_emptied_and_every_seal_still_fits()      // also after the trash was emptied, and with 50 seals before and after
+an_emptied_line_that_nobody_named_is_noticed()       other_words_in_an_emptied_line_are_noticed()
+the_mark_of_an_emptied_line_tells_nothing()          // its salt is gone, in the file and in its log
+stopped_in_the_middle_of_emptying_it_is_all_or_nothing()
 ```
-- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 11 passed. The log is a way of reading `events`. There is no second history. It is kept for good at first, not for 90 days as in Linear, and by the owner's setting for a number of years (one more test: `lines_that_are_too_old_are_emptied_and_the_seals_still_fit`, also after the trash was emptied). **Commit:** `git commit -m "core, server: list every way in, and seal the history"`
+- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 15 passed. The log is a way of reading `events`. There is no second history. It is kept for good at first, not for 90 days as in Linear, and by the owner's setting for a number of years. **Commit:** `git commit -m "core, server: list every way in, and seal the history"`
 
 ### Task 3: Retire a team, and what an agent may read
 **Files:** Create: `crates/core/src/retired.rs`. Modify: `log.sql` (`teams.retired_at`, `crew.reads` as `every` or `own`), `teams.rs`, `next.rs`, `access.rs`, `reach.rs`, `web/src/screens/team/`. Test: `crates/core/tests/retired.rs`, `web/tests/retired.spec.ts`
