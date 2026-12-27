@@ -12,14 +12,15 @@ fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
         base: "main".into(),
         commit: String::new(),
         state: PullState::Open,
-        from: None,
+        from: Some("a/b".into()),
+        by_a_person: true,
         merged_at: None,
         updated_at: 0,
     }
 }
 
 fn named(branch: &str, title: &str, body: &str) -> Vec<String> {
-    let named = named_in(&pull(branch, title, body));
+    let named = named_in(&pull(branch, title, body), false);
     named.iter().map(|one| one.id()).collect()
 }
 
@@ -111,4 +112,117 @@ fn a_revert_names_nothing() {
 fn nobody_names_thousands() {
     let body: String = (1..5000).map(|n| format!("Fixes TST-{n} ")).collect();
     assert_eq!(named("", "", &body).len(), 20);
+}
+
+/// Whoever merges it sees the title and the name of the branch, and those are about all that
+/// somebody looks at.
+#[test]
+fn what_a_stranger_or_a_program_writes_below_the_title_names_nothing() {
+    let named = |from_outside: bool, by_a_person: bool| {
+        let one = SeenPull {
+            by_a_person,
+            ..pull("tst-1", "Say hello (TST-2)", "Fixes TST-3")
+        };
+        let named = named_in(&one, from_outside);
+        named.iter().map(|one| one.id()).collect::<Vec<_>>()
+    };
+    assert_eq!(named(false, true), ["TST-1", "TST-2", "TST-3"]);
+    for (from_outside, by_a_person) in [(true, true), (false, false), (true, false)] {
+        assert_eq!(named(from_outside, by_a_person), ["TST-1", "TST-2"]);
+    }
+}
+
+#[test]
+fn a_description_only_counts_where_it_is_in_sight() {
+    for shown in [
+        "Fixes TST-1",
+        "Hello.\r\n\r\nFixes TST-1\r\n",
+        "<!-- What does it do? -->\n\nFixes TST-1",
+        "<!--\nWhat\n\ndoes it do?\n-->\nFixes TST-1",
+        "One <!-- two --> three. Fixes TST-1",
+        "Renames `a` to ``b`c``. Fixes TST-1.",
+        "It is about `<details>`. Fixes TST-1",
+        "```rust\nlet a = 1;\n```\nFixes TST-1",
+        "~~~\na\n~~~~\n\nFixes TST-1",
+        "> Somebody said so.\n\nFixes TST-1",
+        "[a]: https://example.com\n\nFixes TST-1",
+        "## Fixes TST-1",
+        "- One\n  - Fixes TST-1",
+        "1. Fixes TST-1",
+        "2 < 3, and Fixes TST-1",
+        "Fixes TST-1, see [there](https://example.com \"a title\")",
+        "Fixes TST-1 | `a",
+        "T\u{200b}ST-9. Fixes TST-1",
+    ] {
+        assert_eq!(named("", "", shown), ["TST-1"], "{shown}");
+    }
+    for (what, hidden) in [
+        ("a comment", "<!-- fixes TST-1 fixes TST-2 -->"),
+        ("one that ends on another line", "<!--\n\nfixes TST-1\n-->"),
+        ("what stands behind one", "<!--\n--> fixes TST-1"),
+        ("one in a line", "Hello <!-- fixes TST-1 --> there"),
+        ("one that never ends", "Hello.\n\n<!-- one\n\nfixes TST-1"),
+        (
+            "one that begins in a line",
+            "Hello <!-- one\n\nfixes TST-1 -->",
+        ),
+        ("one in a list", "- a\n  <!--\n-->\nfixes TST-1"),
+        (
+            "the end of one in code",
+            "`<!--`\n```\n-->\nfixes TST-1\n```",
+        ),
+        ("a definition", "[//]: # (fixes TST-1)"),
+        ("one on three lines", "[a]:\n/b\n\"fixes TST-1\""),
+        ("one in a list", "- [a]: /b\n  'fixes TST-1'"),
+        ("a footnote", "[^1]: fixes TST-1"),
+        ("the rest of one", "[^1]: one\n\n    fixes TST-1"),
+        ("folded away", "<details>\n\nfixes TST-1\n\n</details>"),
+        (
+            "in capitals",
+            "<DETAILS open=''><summary>a</summary>\n\nfixes TST-1",
+        ),
+        (
+            "the end in code",
+            "<details>\n\n`</details>`\n\nfixes TST-1",
+        ),
+        ("behind half of code", "a ` b <details>\n\nfixes TST-1"),
+        ("behind a quote", "> a\n<details>\n\nfixes TST-1"),
+        ("in a list", "- <details>\n\nfixes TST-1"),
+        (
+            "a quote in HTML",
+            "<blockquote>\n\nfixes TST-1\n\n</blockquote>",
+        ),
+        ("a tag", "<a title=\"fixes TST-1\">a</a>"),
+        ("a tag on two lines", "Hello <img alt=\"\nfixes TST-1\">"),
+        ("a picture", "![fixes TST-1](/a.png)"),
+        ("the title of a link", "[a](/b \"fixes TST-1\")"),
+        ("the same on two lines", "[a](/b\n\"fixes TST-1\")"),
+        ("a quote", "> fixes TST-1"),
+        ("a quote in a quote", ">> fixes TST-1"),
+        ("a quote in a list", "- > fixes TST-1"),
+        ("a quote that goes on", "> a\nfixes TST-1"),
+        ("behind a line that isn't empty", "> a\n\u{a0}\nfixes TST-1"),
+        ("code", "```\nfixes TST-1\n```"),
+        ("code that never ends", "~~~\n\nfixes TST-1"),
+        ("code below a quote", "> a\n```\n\nfixes TST-1"),
+        ("a shorter end", "````\n```\nfixes TST-1"),
+        ("another end", "```\n~~~\nfixes TST-1"),
+        ("an end with words", "```\n``` a\nfixes TST-1"),
+        ("no beginning of code", "``` a`b\n```\nfixes TST-1"),
+        ("code in a list", "- a\n  ```\n```\nfixes TST-1"),
+        ("the same", "- ```\n  fixes TST-1\n  ```"),
+        ("code by spaces", "    fixes TST-1"),
+        ("code by a tab", "a\n\n\tfixes TST-1"),
+        ("code by spaces in a list", "-      fixes TST-1"),
+        ("code in a line", "Hello `fixes TST-1`"),
+        ("code with two", "Hello ``fixes TST-1 ` a``"),
+        ("half of it in another line", "- a `\n- ` fixes TST-1 `"),
+        ("behind a stroke", "\\` a ` fixes TST-1 `"),
+        ("a formula", "$\\phantom{fixes TST-1}$"),
+        ("struck out", "~~fixes TST-1~~"),
+        ("too many cells", "| a |\n|---|\n| a | fixes TST-1 |"),
+        ("with single ends of lines", "> a\rfixes TST-1"),
+    ] {
+        assert_eq!(named("", "", hidden), [""; 0], "{what}: {hidden:?}");
+    }
 }

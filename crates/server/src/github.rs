@@ -32,11 +32,16 @@ use crate::window::Window;
 
 /// What is wanted of each pull request, one on a line. Without this an answer has many times
 /// as much in it.
-const PULLS: &str = ".[]|{number,title,body,state,draft,merged_at,updated_at,\
+const PULLS: &str = ".[]|{number,title,body,state,draft,merged_at,updated_at,by:.user.type,\
     branch:.head.ref,commit:.head.sha,from:.head.repo.full_name,base:.base.ref,\
     repo:.base.repo.full_name,repo_id:.base.repo.id,private:.base.repo.private,\
     default_branch:.base.repo.default_branch}";
 const REPOS: &str = ".[]|{full_name,private,pushed_at,archived}";
+
+/// The type of an account that is a person's. The others are `Bot` and `Organization`, by the
+/// schemas that GitHub publishes for its webhooks. The page about pull requests names no values,
+/// so whatever else stands there is no person.
+const A_PERSON: &str = "User";
 
 /// How many pages of pull requests are read in one look, at 50 each.
 const PAGES: usize = 40;
@@ -886,6 +891,8 @@ struct Line {
     commit: String,
     from: Option<String>,
     base: String,
+    /// What kind of account has opened it.
+    by: Option<String>,
     repo: String,
     repo_id: i64,
     private: bool,
@@ -915,6 +922,7 @@ impl Line {
             commit: self.commit,
             state,
             from: self.from,
+            by_a_person: self.by.as_deref() == Some(A_PERSON),
             merged_at: self.merged_at.map(|at| at.0),
             updated_at: self.updated_at.0,
         };

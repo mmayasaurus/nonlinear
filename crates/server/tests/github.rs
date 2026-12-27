@@ -239,7 +239,7 @@ fn pull(number: u32, branch: &str, updated_at: &str) -> Value {
     json!({
         "number": number, "title": "Say hello", "body": null, "state": "open", "draft": false,
         "merged_at": null, "updated_at": updated_at, "branch": branch, "commit": "1234567",
-        "from": REPO, "base": "main", "repo": REPO, "repo_id": 1000, "private": false,
+        "from": REPO, "by": "User", "base": "main", "repo": REPO, "repo_id": 1000, "private": false,
         "default_branch": "main",
     })
 }
@@ -907,6 +907,37 @@ fn an_answer_that_was_cut_off_is_none() {
     assert_eq!(status(&s, &id), "todo");
     gh.prints(&all_of(REPO), 0, &page);
     until("it to be in review", || status(&s, &id) == "review");
+}
+
+/// A program for new versions of packages copies the notes of the package into its description,
+/// and strangers wrote those.
+#[test]
+fn only_a_person_can_name_an_issue_in_a_description() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let ids = [1, 2, 3, 4].map(|n| s.issue(&format!("Issue {n}")));
+    let by = |number: u32, by: Value| {
+        let mut one = pull(number, "a-branch", BEFORE);
+        (one["by"], one["body"]) = (by, json!(format!("Fixes TST-{number}")));
+        one
+    };
+    let mut no_word = by(3, json!(null));
+    no_word.as_object_mut().unwrap().remove("by");
+    let all = [
+        by(1, json!("Bot")),
+        by(2, json!(null)),
+        no_word,
+        by(4, json!("User")),
+    ];
+    gh.has(REPO, &all);
+    link(&s, &[], &[REPO]);
+    until("the last to be in review", || {
+        status(&s, &ids[3]) == "review"
+    });
+    for id in &ids[..3] {
+        assert_eq!(status(&s, id), "todo");
+        assert!(s.store.view_issue(id).unwrap().pulls.is_empty());
+    }
 }
 
 /// GitHub gives up on a question that takes it too long, so one large repository is enough.

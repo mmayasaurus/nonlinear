@@ -56,6 +56,7 @@ fn pull(number: u32, branch: &str, at: Ms) -> SeenPull {
         commit: format!("commit-{number}"),
         state: Open,
         from: Some(REPO.into()),
+        by_a_person: true,
         merged_at: None,
         updated_at: LINKED + at * 1000,
     }
@@ -164,6 +165,49 @@ fn fixes_in_the_description_links_and_a_mention_doesnt() {
     assert_eq!((shown(&b, &one), status(&b, &one)), (vec![], "todo".into()));
     assert_eq!(shown(&b, &two), [(1, Open)]);
     assert_eq!(status(&b, &two), "review");
+}
+
+/// Whoever merges it may never see what is written below the title.
+#[test]
+fn a_description_from_a_copy_or_of_a_program_does_nothing() {
+    let b = bench();
+    let ids = [1, 2, 3].map(|_| with_lines(&b, "chore", 0, 0));
+    let words = |one: &SeenPull, body: &str| SeenPull {
+        body: body.into(),
+        ..one.clone()
+    };
+    let from_a_copy = SeenPull {
+        from: Some("stranger/something".into()),
+        ..pull(1, "a-branch", 1)
+    };
+    let of_a_program = SeenPull {
+        by_a_person: false,
+        ..pull(2, "a-branch", 1)
+    };
+    let in_a_comment = words(&pull(3, "a-branch", 1), "<!-- fixes TST-3 -->");
+    for (at, state) in (1..).zip([Draft, Open, Closed, Open, Merged]) {
+        let all = [
+            now(&words(&from_a_copy, "Fixes TST-1"), state, at),
+            now(&words(&of_a_program, "Fixes TST-2"), state, at),
+            now(&in_a_comment, state, at),
+        ];
+        assert_eq!(look(&b, &all), [], "{state:?}");
+    }
+    for id in &ids {
+        assert_eq!((shown(&b, id), status(&b, id)), (vec![], "todo".into()));
+    }
+    // In the title it is at the top of the page.
+    let titled = SeenPull {
+        title: "TST-1 Say hello".into(),
+        ..pull(4, "a-branch", 6)
+    };
+    let titled = SeenPull {
+        from: from_a_copy.from,
+        ..titled
+    };
+    look(&b, &[titled.clone()]);
+    let moved = [followed(&ids[0], 4, "todo", "done")];
+    assert_eq!(look(&b, &[now(&titled, Merged, 7)]), moved);
 }
 
 #[test]
@@ -514,12 +558,10 @@ fn what_is_written_into_a_merged_one_moves_nothing() {
         history(&b, Some(&ids[0]), since),
         [["system", "pull.new", line]]
     );
-    // In the text, and between the merge and the next look.
+    // Between the merge and the next look.
     let two = from_a_copy(2);
     look(&b, slice::from_ref(&two));
-    let mut text = now(&two, Merged, 3);
-    text.body = format!("Fixes {}", ids[1]);
-    assert_eq!(look(&b, &[text]), []);
+    assert_eq!(look(&b, &[named(&two, &ids[1], 3)]), []);
     is_only_shown(&ids[1], 2);
     // Nobody has ever seen it open.
     assert_eq!(look(&b, &[named(&from_a_copy(3), &ids[2], 3)]), []);

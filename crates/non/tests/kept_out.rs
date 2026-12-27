@@ -387,6 +387,7 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
         commit: "1234567".into(),
         state: PullState::Merged,
         from: Some("somebody/something".into()),
+        by_a_person: true,
         merged_at: Some(2000),
         updated_at: 2000,
     };

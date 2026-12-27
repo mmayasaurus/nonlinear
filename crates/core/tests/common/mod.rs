@@ -190,6 +190,7 @@ pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullS
         commit: "1234567".into(),
         state,
         from: Some(repo.into()),
+        by_a_person: true,
         merged_at: (state == PullState::Merged).then_some(2000),
         updated_at: 2000,
     };

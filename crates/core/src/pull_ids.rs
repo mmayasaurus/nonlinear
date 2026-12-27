@@ -4,6 +4,7 @@
 use nonlinear_wire::is_invisible;
 
 use crate::SeenPull;
+use crate::pull_text::in_sight;
 
 /// How many issues one pull request can name. A description can hold thousands.
 const NAMED: usize = 20;
@@ -28,14 +29,22 @@ impl Named {
 
 /// The IDs in the name of the branch and in the title, and those in the description that come
 /// right after a word such as "Fixes". Each once, in capitals.
-pub(crate) fn named_in(pull: &SeenPull) -> Vec<Named> {
+///
+/// Whoever merges it sees the title and the branch at the top of GitHub's page. The description
+/// only counts if somebody who works in the repository wrote it, and only what is in sight
+/// there. A program copies what strangers wrote, such as the notes of a package.
+pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<Named> {
     let seen = |text: &str| -> String { text.chars().filter(|c| !is_invisible(*c)).collect() };
     let title = seen(&pull.title);
     if title.starts_with(REVERT) {
         return Vec::new();
     }
     let mut all: Vec<Named> = Vec::new();
-    let (branch, body) = (seen(&pull.branch), seen(&pull.body));
+    let branch = seen(&pull.branch);
+    let body = match pull.by_a_person && !from_outside {
+        true => seen(&in_sight(&pull.body)),
+        false => String::new(),
+    };
     let anywhere = [&branch, &title].into_iter().flat_map(|text| ids(text));
     let after_fixes = ids(&body).filter(|(at, _)| ends_with_fixes(&body[..*at]));
     for (_, named) in anywhere.chain(after_fixes) {

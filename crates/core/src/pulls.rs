@@ -74,6 +74,8 @@ pub struct SeenPull {
     pub state: PullState,
     /// The repository that its branch is in. Nothing if that is gone.
     pub from: Option<String>,
+    /// GitHub says that a person has opened it. Otherwise it was a program, or nobody knows.
+    pub by_a_person: bool,
     pub merged_at: Option<Ms>,
     pub updated_at: Ms,
 }
@@ -320,13 +322,15 @@ impl<'a> Look<'a> {
         if is_old && was.is_none() {
             return Ok(None);
         }
-        let ties = self.ties(conn, seen, was.as_ref().map(|was| was.id), counts_for)?;
+        let from = seen.from.as_deref();
+        let from_outside = from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name));
+        let pull = was.as_ref().map(|was| was.id);
+        let ties = self.ties(conn, seen, from_outside, pull, counts_for)?;
         let is_tied = !ties.new.is_empty() || !ties.stay.is_empty();
         let text = |text: &str| match is_tied {
             true => clean(text),
             false => String::new(),
         };
-        let from = seen.from.as_deref();
         // The main branch can get another name after the merge.
         let merged = was.as_ref().map(|was| &was.now);
         let merged = merged.filter(|was| was.state == PullState::Merged);
@@ -335,7 +339,7 @@ impl<'a> Look<'a> {
             branch: text(&seen.branch),
             state: seen.state,
             into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
-            from_outside: from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name)),
+            from_outside,
         };
         let pull = Pull {
             seen,
@@ -351,6 +355,7 @@ impl<'a> Look<'a> {
         &self,
         conn: &Connection,
         seen: &SeenPull,
+        from_outside: bool,
         pull: Option<i64>,
         counts_for: impl Fn(&Linked) -> bool,
     ) -> Result<Ties, CoreError> {
@@ -361,7 +366,7 @@ impl<'a> Look<'a> {
             .collect::<Result<_, _>>()?;
         let mut ties = Ties::default();
         let mut named = BTreeSet::new();
-        for one in named_in(seen) {
+        for one in named_in(seen, from_outside) {
             // Whoever wrote it may have meant anything. What is no issue's ID says nothing.
             let (issue, shows) = match known_issue(conn, &one.id()) {
                 Ok(found) => found,

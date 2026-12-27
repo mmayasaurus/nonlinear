@@ -53,6 +53,7 @@ mod projects;
 mod proof;
 mod pull_ids;
 mod pull_moves;
+mod pull_text;
 mod pulls;
 mod relations;
 mod remains;
