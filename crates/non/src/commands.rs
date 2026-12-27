@@ -913,6 +913,7 @@ impl Ready {
             let why = Failed::new("This one wasn't tried, because Nonlinear went away before.");
             results.push(json!({ "id": id, "error": why.json() }));
             untried.push(id);
+            failures = true;
         }
         if !unsure.is_empty() || !untried.is_empty() {
             say(To::Errors, &summed_up(&taken, &unsure, &untried));

@@ -637,6 +637,50 @@ fn many_claims_at_a_slow_server_end_in_time_too() {
     assert!(fake.asked().len() < ids.len(), "{said}");
 }
 
+/// Some of them worked, and that isn't all that was asked for.
+#[test]
+fn claims_that_werent_tried_are_no_success() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "3");
+    let (home, _fake) = with_fake(&a, |_| {
+        thread::sleep(Duration::from_millis(500));
+        // Whatever it says, it is a yes.
+        Says::ok(json!({}))
+    });
+    let mut command = a.command(&["mcp"]);
+    command.env("NONLINEAR_HOME", home);
+    let mut mcp = Mcp::of(&team, command);
+    mcp.begin("2025-11-25");
+    let ids: Vec<String> = (1..=20).map(|number| format!("TST-{number}")).collect();
+    let said = mcp.fails("claim", json!({ "ids": ids, "folder": here(&a) }));
+    assert!(said.contains("TST-1 is yours."), "{said}");
+    assert!(said.contains("These weren't tried: "), "{said}");
+}
+
+/// The program would stop waiting by itself, and its agent would only read that a tool took
+/// too long.
+#[test]
+fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
+    let team = Team::new();
+    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "15");
+    let (first, second) = (team.issue("One"), team.issue("Two"));
+    let (home, fake) = hanging(&a);
+    let mut command = a.command(&["mcp"]);
+    command.env("NONLINEAR_HOME", home);
+    let mut mcp = Mcp::of(&team, command);
+    mcp.begin("2025-11-25");
+    let given = json!({ "ids": [first, second], "folder": here(&a) });
+    let said = mcp.fails("claim", given);
+    assert!(said.contains("Nonlinear hasn't answered for "), "{said}");
+    assert!(
+        said.contains("It isn't known whether you got TST-1."),
+        "{said}"
+    );
+    assert!(said.contains("These weren't tried: TST-2."), "{said}");
+    // Not a second time, and not for the second one.
+    assert_eq!(fake.asked().len(), 1);
+}
+
 #[test]
 fn it_speaks_the_protocol_in_which_each_conversation_has_its_own_program() {
     let team = Team::new();
