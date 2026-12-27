@@ -22,7 +22,7 @@ use crate::proof::may_take_check;
 use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
-use crate::teams::{Status, finishes, move_to};
+use crate::teams::{Status, Way, finishes, move_issue, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
     Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
@@ -1178,7 +1178,11 @@ fn end_with(
         Ending::Moved | Ending::Overruled | Ending::NewStatus | Ending::Finished | Ending::Merged
     );
     if !claim.check && !stays && status_kind(tx.conn, claim.issue)? == "progress" {
-        move_to(tx, claim.issue, "todo")?;
+        let way = Way {
+            let_go: true,
+            ..Way::default()
+        };
+        move_issue(tx, claim.issue, "todo", way)?;
     }
     crew::end_with_last_claim(tx, &claim.session)
 }

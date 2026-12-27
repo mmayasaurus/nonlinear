@@ -150,12 +150,14 @@ pub(crate) const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = '
         IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
 
 /// When somebody last gave the issue another status by hand: the owner or an agent, also by
-/// claiming it, letting it go, or taking back a move to another team. What a pull request did
-/// isn't by hand, and neither is what Nonlinear does by itself, such as ending a claim that
-/// nobody was heard from.
+/// claiming it, by a verdict, or by taking back a move to another team. What a pull request did
+/// isn't by hand. Neither is the way back to To do when a claim ends, whoever ended it: most
+/// agents are gone right after they opened their pull request, and that says nothing about the
+/// work.
 fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError> {
     let sql = format!(
         "SELECT at FROM events WHERE issue_id = ?1 AND actor <> 'system' AND {MOVED}
+             AND after ->> 'let_go' IS NULL
          ORDER BY id DESC LIMIT 1"
     );
     let at = conn.query_row(&sql, [issue], |r| r.get(0));

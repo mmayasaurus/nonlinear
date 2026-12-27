@@ -1235,29 +1235,87 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
     }
 }
 
-/// Claiming an issue and letting it go move it as well.
+/// Claiming an issue moves it as well: somebody has begun with it.
 #[test]
 fn an_agent_moves_an_issue_by_hand_with_its_claim() {
     let b = bench();
     let a = b.agent("agent-a", "one");
-    let (claimed, let_go) = (with_lines(&b, "chore", 0, 0), with_lines(&b, "chore", 0, 0));
-    claim(&b, &a, &let_go);
-    let both = [pull(1, &claimed, 5), pull(2, &let_go, 5)];
-    look(&b, &both.each_ref().map(|one| now(one, Draft, 5)));
+    let id = with_lines(&b, "chore", 0, 0);
+    let one = pull(1, &id, 5);
+    look(&b, &[now(&one, Draft, 5)]);
     second_at(&b, 20);
-    claim(&b, &a, &claimed);
-    b.store.unclaim(&a.ctx(), &let_go, None).unwrap();
+    claim(&b, &a, &id);
     second_at(&b, 30);
-    assert_eq!(
-        look(&b, &both.each_ref().map(|one| now(one, Merged, 10))),
-        []
-    );
-    assert_eq!(
-        (status(&b, &claimed), status(&b, &let_go)),
-        ("progress".into(), "todo".into())
-    );
+    assert_eq!(look(&b, &[now(&one, Merged, 10)]), []);
+    assert_eq!(status(&b, &id), "progress");
     // Whoever has it goes on.
-    assert!(b.store.view_issue(&claimed).unwrap().claim.is_some());
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+}
+
+/// Most agents end right after they opened their pull request, and nobody has looked yet. That
+/// says nothing about the work.
+#[test]
+fn a_claim_that_ends_is_no_move_by_hand() {
+    type Ends = fn(&Bench, &Agent, &str);
+    let ways: [(&str, Ends); 5] = [
+        ("let go", |b, a, id| {
+            b.store.unclaim(&a.ctx(), id, Some("Opened it.")).unwrap();
+        }),
+        ("signed off", |b, a, _| b.store.sign_off(&a.ctx()).unwrap()),
+        ("ended by the owner", |b, _, id| {
+            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+        }),
+        ("retired", |b, a, _| trash(b, TrashKind::Crew, a.id)),
+        ("run out", |b, _, _| {
+            b.pass(3 * 60 * 60_000);
+            b.store.tick().unwrap();
+        }),
+    ];
+    for (what, ends) in ways {
+        for state in [Open, Merged] {
+            let b = bench();
+            let a = b.agent("agent-a", "one");
+            let id = with_lines(&b, "chore", 0, 0);
+            claim(&b, &a, &id);
+            second_at(&b, 20);
+            ends(&b, &a, &id);
+            assert_eq!(status(&b, &id), "todo", "{what}");
+            let one = pull(1, &id, 10);
+            second_at(&b, 60);
+            look(&b, &[now(&one, state, 11)]);
+            let wanted = if state == Open { "review" } else { "done" };
+            assert_eq!(status(&b, &id), wanted, "{what}, {state:?}");
+        }
+    }
+}
+
+/// These say something about the work.
+#[test]
+fn a_failed_check_and_a_status_of_the_owners_are_by_hand() {
+    let b = bench();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let failed = with_lines(&b, "feature", 0, 0);
+    claim(&b, &a, &failed);
+    let chosen = with_lines(&b, "feature", 0, 0);
+    let one = pull(1, &failed, 10);
+    second_at(&b, 20);
+    b.store.done(&a.ctx(), &failed, "It works.").unwrap();
+    claim(&b, &c, &failed);
+    b.store
+        .check(&c.ctx(), &failed, false, "It fails.")
+        .unwrap();
+    // The owner takes it from whoever has it, and says where it goes.
+    claim(&b, &a, &chosen);
+    set_status(&b, &chosen, "todo");
+    second_at(&b, 60);
+    let both = [
+        now(&one, Merged, 11),
+        now(&pull(2, &chosen, 10), Merged, 11),
+    ];
+    assert_eq!(look(&b, &both), []);
+    for id in [&failed, &chosen] {
+        assert_eq!(status(&b, id), "todo");
+    }
 }
 
 /// Only its team is another one then. It has no other status.
