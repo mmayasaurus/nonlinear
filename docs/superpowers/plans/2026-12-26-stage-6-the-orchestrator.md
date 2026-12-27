@@ -115,15 +115,16 @@ It ends everything that Nonlinear started. Sessions that you opened yourself in 
 
 ### Your own models
 
-A model that belongs to no AI account, on this Mac or on another computer of yours (12a, 12b), can't be an orchestrator. It can be a worker only with the agent that looks after it (12b), and that one has to be in the yes too, on an account, and not be the orchestrator. If that one rests, retires or is signed out, your own model stops after its turn. It never merges and never checks. Its pieces are always checked by the one who looks after it, and it takes one of the four places like everybody.
+A model that belongs to no AI account, on this Mac or on another computer of yours (12a, 12b), can be a worker, a checker and the orchestrator, **each if you turned that on for it.** All three are off at first, with the sentence: "Small models make more mistakes, and some don't stop at anything. Nobody looks at the work before you do." Only you set it, in the pane.
 
-**Where it runs makes no difference to what it may do.** The yes names it with its computer: "your model on gpu-box. What it reads of the project goes there." Three things follow from where it runs:
+- **As a worker** it has at first somebody who looks after it: an agent on an account, who has to be in the yes too, isn't the orchestrator, and checks its pieces. If that one rests, retires or is signed out, the model stops after its turn. Set to "It works alone", it needs nobody. Its pieces are then checked by the rules of the goal, like everybody's. It takes one of the places like everybody.
+- **As a checker or a second opinion** it is one of the owner's choice, and the proof says "Checked by your own model on gpu-box".
+- **As the orchestrator** it gets the same tools as any other. Whether it uses them well is said and not decided by us.
+- **Where it runs makes no difference to what it may do.** The yes names it with its computer: "your model on gpu-box. What it reads of the project goes there." On this Mac the questions about memory come first. Elsewhere there are none, and each computer has a line of its own.
+- *If its computer doesn't answer,* the run rests and is tried again like a company's service that is down (the table above). It never goes to an account or a key by itself.
+- *If it costs by use* (Ollama's cloud, or a computer that you marked so), the yes says "Costs money by use" and the day's limit for agents, or "No limit". A rented computer costs what its company asks, whether a goal runs or not, and Nonlinear can't see that.
 
-- *On this Mac* the questions about memory come first, and one waits for the other in line. *Elsewhere* there are none, and each computer has a line of its own.
-- *If its computer doesn't answer,* the run rests and is tried again like a company's service that is down (the table above). The piece waits. It never goes to an account or a key by itself.
-- *If it costs by use* (Ollama's cloud, or a computer that you marked so), the yes says "Costs money by use", and the day's limit for agents holds (12a). Without a limit it can't be in a goal. A rented computer costs what its company asks, whether a goal runs or not, and Nonlinear can't see that.
-
-A worker on an account may ask such a model for help (12b, Task 15b), if you turned that on for it. That is no worker, takes none of the four places, and its answer is never a proof or a second opinion.
+A worker may ask such a model for help (12b, Task 15b), if you turned that on for it. That takes none of the places, and the answer counts for no proof.
 
 ### How others do it, and what we take from it
 
@@ -289,7 +290,7 @@ May::Leads(&'static str)                                               // beside
 ```rust
 a_project_has_none_until_the_owner_picks_one()        // and nothing anywhere has a name for it
 name_face_and_model_are_this_projects_own()           // the same crew member in two projects; the crew page keeps its own
-a_model_of_this_mac_is_refused_with_a_reason()        // also when the crew member is moved to one later
+one_of_the_owners_own_models_leads_only_with_that_right()   // off at first; also when the crew member is moved to one later. No agent can give it
 it_may_order_and_assign_issues_of_its_project()       // and no other agent may, nor it in another project
 an_issue_that_somebody_has_keeps_its_words()          // priority, labels, order: yes. Title, description, touches: no, a comment instead
 what_only_the_owner_changes_stays_so()                // goes through every field: type, status, project, proof level, done means, flag, goal, agreement
@@ -414,7 +415,7 @@ The plan itself never comes out of the chat. It is made in a thinking turn (Task
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_plan_makes_no_issues()                              // and `next`, search and the board know nothing of it
-every_problem_is_named_at_once()                      // a circle, an unknown `after`, over 20, no "Done means", somebody who isn't allowed in the team, one of the owner's own models alone
+every_problem_is_named_at_once()                      // a circle, an unknown `after`, over 20, no "Done means", somebody who isn't allowed in the team, one of the owner's own models without that right
 the_seal_is_over_everything_that_is_shown()           // one letter, one order, one name: another seal. The same plan twice: the same
 the_proof_that_each_piece_needs_is_shown_not_chosen() // from the team's rules by type; "only automatic checks" is marked
 two_pieces_that_touch_the_same_files_are_put_in_order_or_named()
@@ -669,10 +670,10 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Files:** Modify: `goals/{plan,covered,next}.rs`, `limits.rs`. Test: `crates/core/tests/looked_after.rs` (12b's, grows)
 
-**Waits for:** Task 18, and 12b's Task 16. If 12b found that such models don't do well enough in the crew, this task falls away, and plans refuse them. Helpers stay.
+**Waits for:** Task 18, and 12b's Task 16. How well such models did there is said in the plan, and stops nobody.
 
-- [ ] **Step 1: Write the failing tests:** a plan with one, but without the one that looks after it, is refused with a word; that one has to be on an account, in the yes, and not the orchestrator; it checks each piece, and nobody else's check takes its place but the owner's; it rests, is retired or signed out in the middle: the owner's own model ends its turn and waits, and nobody steps in without being asked; it is never a checker, a second opinion or an orchestrator, and never takes over a piece from somebody by `HandOver`, only by a plan; on this Mac one at a time, unless 12a's line allows more, and on another computer as many as it takes; a wait in that line is no hanging and no failed try; wherever it runs, the same rules, by one test for each place; its computer doesn't answer: the run rests, is tried again after 1, 5 and 15 minutes and then every 30, that is no failed try, and nobody on an account or a key takes over; where it costs by use, the yes says so, and without a limit for the day the plan is refused with a word; a helper that a worker asks takes no place and starts nobody; it takes one of the four places; before one on this Mac starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
-- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: one of the owner's own models works in a goal only with somebody who looks after it"`
+- [ ] **Step 1: Write the failing tests:** without the right "may work in goals" a plan with one waits for that right, and the button for it is the owner's; *with somebody who looks after it:* that one is on an account, in the yes, and not the orchestrator, and checks each piece; it rests, is retired or signed out in the middle: the model ends its turn and waits; *alone:* its pieces go by the goal's own rules, and the page says "Works alone"; as a checker, a second opinion or the orchestrator only with that right, and a plan that has it in such a place without the right asks for it; no agent, no text and no plan gives a right; on this Mac one at a time, unless 12a's line allows more, and on another computer as many as it takes; a wait in that line is no hanging and no failed try; wherever it runs, the same rules, by one test for each place; its computer doesn't answer: the run rests, is tried again after 1, 5 and 15 minutes and then every 30, that is no failed try, and nobody on an account or a key takes over; where it costs by use, the yes says so, with the limit of the day or "No limit"; a helper that a worker asks takes no place and starts nobody; it takes one of the four places; before one on this Mac starts, 12a's `before` is asked, and too little memory is a wait; its worktree has no internet, whatever the yes says about addresses, unless the owner turned it on for it.
+- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core: let the owner's own models work, check and lead in a goal, if the owner turned it on"`
 
 ### Task 22: Web: the Plan page with goals
 
@@ -710,7 +711,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 | Second opinions from a different model family | 18 |
 | Nonlinear stops starting agents when a limit is close (1.4) | 15 |
 | Accept proof, empty the trash, change settings, add crew: owner only (2.9) | 2, 3, 11 |
-| The owner's own models never work alone, wherever they run (12b) | 2, 21 |
+| The owner's own models: somebody looks after them at first, and the owner can change that (12b) | 2, 21 |
 | Costs nothing (2.1) | 15 |
 | Never block an agent, never lose work (2.1) | 14, 16, 20 |
 | "Choosing the model for each job" (`docs/linear-parity.md`) | 10, 11 |
