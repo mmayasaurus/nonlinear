@@ -255,6 +255,7 @@ fn json_is_valid_for_every_command() {
     assert_eq!(events.as_array().unwrap().len(), 1);
     json(&a, &["mine"]);
     json(&a, &["areas"]);
+    assert_eq!(json(&a, &["projects"]), json!([]));
     json(&a, &["list"]);
     json(&a, &["comment", "TST-1", "Going on."]);
     let attached = json(&a, &["attach", "TST-1", file]);
@@ -294,7 +295,7 @@ fn json_is_valid_for_every_command() {
     json(&b, &["claim", "TST-2"]);
     json(&b, &["unclaim", "TST-2"]);
     json(&b, &["sign-off"]);
-    assert_eq!(done.len(), 28, "{done:?}");
+    assert_eq!(done.len(), 29, "{done:?}");
 
     // Refusals, wrong command lines and help are documents too.
     let error = |code: i32, stand_down: Value, words: &[&str]| {

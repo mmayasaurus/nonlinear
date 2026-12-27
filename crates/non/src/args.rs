@@ -108,6 +108,9 @@ pub(crate) enum Command {
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
     },
+    /// The projects of your teams, each with its number and how many issues are open
+    #[command(after_help = "Example:\n  non projects")]
+    Projects,
     /// What you have claimed or own, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,

@@ -1,0 +1,44 @@
+//! The projects as somebody needs them who wants to put an issue into one.
+
+use nonlinear_wire::{ProjectLine, name_key};
+
+use crate::teams::open_condition;
+use crate::{Actor, CoreError, Ctx, Store};
+
+impl Store {
+    /// The projects of the teams that an agent works in, by team and name, each with how
+    /// many of its issues are open. For everybody else those of all teams.
+    pub fn projects(&self, ctx: &Ctx) -> Result<Vec<ProjectLine>, CoreError> {
+        let crew = match ctx.actor {
+            Actor::Crew(id) => Some(id),
+            _ => None,
+        };
+        self.read(|conn| {
+            let open = open_condition("statuses.kind");
+            let mut statement = conn.prepare(&format!(
+                "SELECT projects.id, teams.prefix, projects.name, state,
+                     (SELECT count(*) FROM issues JOIN statuses ON statuses.id = status_id
+                      WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open})
+                 FROM projects JOIN teams ON teams.id = projects.team_id
+                 WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL
+                   -- As `may_work_in` says it.
+                   AND (NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
+                        OR EXISTS(SELECT 1 FROM crew_teams
+                                  WHERE crew_id = ?1 AND team_id = teams.id))"
+            ))?;
+            let mut projects: Vec<ProjectLine> = statement
+                .query_map([crew], |r| {
+                    Ok(ProjectLine {
+                        id: r.get(0)?,
+                        team: r.get(1)?,
+                        name: r.get(2)?,
+                        state: r.get(3)?,
+                        open: r.get(4)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            projects.sort_by_cached_key(|one| (one.team.clone(), name_key(&one.name), one.id));
+            Ok(projects)
+        })
+    }
+}

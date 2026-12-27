@@ -6,7 +6,7 @@ use std::path::Path;
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Op, Place, ProofFile, Reply, Saved, quoted,
+    NewIssue, NextItem, Op, Place, ProjectLine, ProofFile, Reply, Saved, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -102,6 +102,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Projects
         | Command::Mine
         | Command::View { .. }
         | Command::Comments { .. }
@@ -362,6 +363,18 @@ impl Ready {
                     format!(
                         "{}\n\nTo see the issues of one: non list --area AREA",
                         show.areas(&areas)
+                    )
+                })
+            }
+            Command::Projects => {
+                self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
+                    if projects.is_empty() {
+                        return "There is no project in your teams. Only the owner adds one."
+                            .into();
+                    }
+                    format!(
+                        "{}\n\nTo put an issue into one: non edit ID --project NUMBER",
+                        show.projects(&projects)
                     )
                 })
             }

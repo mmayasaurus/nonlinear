@@ -152,6 +152,7 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Projects
         | Command::Mine
         | Command::View { .. }
         | Command::Comments { .. }

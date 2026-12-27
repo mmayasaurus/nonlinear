@@ -777,6 +777,48 @@ fn a_label_takes_the_place_of_the_other_one_in_its_group() {
 }
 
 #[test]
+fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
+    let team = alone();
+    let a = team.agent("agent-a");
+    let nothing = "There is no project in your teams. Only the owner adds one.\n";
+    assert_eq!(a.does(&["projects"]), nothing);
+    team.server
+        .store
+        .add_team(&owner_ctx(), "OTH", "Other")
+        .unwrap();
+    let add = |prefix: &str, name: &str, state: &str| {
+        let project = json!({ "team": prefix, "name": name, "state": state });
+        team.owner(json!({ "owner": { "add_project": project } }))
+    };
+    add("OTH", "Not its own", "started");
+    let (beta, alpha) = (
+        add("TST", "Beta", "started"),
+        add("TST", "alpha", "planned"),
+    );
+    // One is done, and doesn't count.
+    let number = beta.to_string();
+    for title in ["One", "Two", "Done"] {
+        let id = a.ok(&["create", title, "--project", &number]);
+        a.does(&["claim", id.as_str().unwrap()]);
+    }
+    let owner = json!({ "mark_done": { "id": "TST-3", "text": "Seen" } });
+    team.owner(json!({ "owner": owner }));
+    assert_eq!(
+        a.does(&["projects"]),
+        format!(
+            "Project {alpha} of TST, planned, 0 open issues. It is called:\n> alpha\n\nProject \
+             {beta} of TST, started, 2 open issues. It is called:\n> Beta\n\nTo put an issue into \
+             one: non edit ID --project NUMBER\n"
+        )
+    );
+    let line = json!({ "id": beta, "team": "TST", "name": "Beta", "state": "started", "open": 2 });
+    assert_eq!(a.ok(&["projects"])[1], line);
+    // Whoever has no name only looks, and sees those of every team.
+    let all = team.nobody().ok(&["projects"]);
+    assert_eq!(all.as_array().unwrap().len(), 3, "{all}");
+}
+
+#[test]
 fn a_new_issue_goes_into_its_project_and_says_what_it_waits_for() {
     let team = Team::new();
     let a = team.agent("agent-a");

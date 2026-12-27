@@ -319,6 +319,21 @@ pub struct NextItem {
     pub overlaps: Vec<Overlap>,
 }
 
+/// A project as somebody needs it who wants to put an issue into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ProjectLine {
+    /// The number that `NewIssue` and an edit take.
+    pub id: i64,
+    /// The prefix of its team.
+    pub team: String,
+    pub name: String,
+    /// `planned`, `started`, `paused`, `completed` or `canceled`.
+    pub state: String,
+    /// How many of its issues are open.
+    pub open: u32,
+}
+
 /// Why an issue is offered, in the order they come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

@@ -66,6 +66,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
+        Op::Projects => ("projects", Looks),
         Op::View { .. } => ("view", Looks),
         Op::Comments { .. } => ("comments", Looks),
         Op::File { .. } => ("file", Looks),
@@ -515,6 +516,7 @@ impl Asked<'_> {
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
+            Op::Projects => value(store.projects(ctx)),
             Op::Mine => {
                 let mine = ListFilter {
                     mine: true,

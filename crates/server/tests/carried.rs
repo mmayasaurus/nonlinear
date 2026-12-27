@@ -18,8 +18,8 @@ use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
     CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me,
     Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, Sign,
-    SignInTo, Start, What, WindowOp,
+    Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile, Report, Reported, Role, Rows, RowsPage,
+    Saved, Sign, SignInTo, Start, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -34,6 +34,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Projects => what_is_added_to_a_team,
         Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
@@ -1019,6 +1020,15 @@ async fn what_is_added_to_a_team() {
         due_on: Some("2027-01-31".into()),
     };
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
+    let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
+    let line = ProjectLine {
+        id: number,
+        team: "TST".into(),
+        name: "The project".into(),
+        state: "started".into(),
+        open: 0,
+    };
+    assert_eq!(there, [line]);
     let text = |column: &str| -> String {
         s.one(&format!(
             "SELECT {column} FROM projects WHERE id = {number}"

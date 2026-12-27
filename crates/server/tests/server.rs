@@ -482,6 +482,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Projects, true),
     ]
 }
 
@@ -523,6 +524,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
         Op::EditIssue { .. } => 33,
+        Op::Projects => 34,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }

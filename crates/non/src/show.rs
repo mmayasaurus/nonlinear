@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, Handoff, Hit,
-    IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    IssueView, LET_GO, NextItem, NextKind, ProjectLine, name_key, quoted, quoted_from,
 };
 
 use crate::edit::number_of;
@@ -135,6 +135,21 @@ impl Show {
             field(&format!("{count} in the area"), area, false)
         };
         apart(areas.iter().map(one).collect())
+    }
+
+    pub(crate) fn projects(&self, projects: &[ProjectLine]) -> String {
+        let one = |project: &ProjectLine| {
+            let open = usize::try_from(project.open).unwrap_or(usize::MAX);
+            let label = format!(
+                "Project {} of {}, {}, {}. It is called",
+                project.id,
+                project.team,
+                project.state,
+                counted(open, "open issue")
+            );
+            field(&label, &project.name, false)
+        };
+        apart(projects.iter().map(one).collect())
     }
 
     /// Where an issue stands, in one line of ours.

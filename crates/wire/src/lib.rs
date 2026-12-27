@@ -37,7 +37,7 @@ pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
+    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};

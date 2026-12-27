@@ -49,6 +49,7 @@ mod notices;
 mod overlaps;
 mod people;
 mod prefs;
+mod project_lines;
 mod projects;
 mod proof;
 mod relations;
@@ -89,8 +90,9 @@ pub use nonlinear_wire::{
     ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff,
     HeldIssue, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me,
     Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, Role,
-    Rows, RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView, VersionView, What,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report,
+    Reported, Role, Rows, RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView,
+    VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;

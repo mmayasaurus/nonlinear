@@ -108,6 +108,9 @@ pub enum Op {
     Areas {
         team: Option<String>,
     },
+    /// The projects of the teams that the caller works in, by team and name. Answers a list
+    /// of `ProjectLine`.
+    Projects,
     /// What the caller has claimed or owns, in any team, as `IssueView`.
     Mine,
     /// Answers an `IssueView`.
