@@ -46,7 +46,7 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
   your name, from your first `sign-on` in that conversation on. In Codex it doesn't yet. A
   new conversation, also one after `/clear`, signs on again. One that ended and is taken up
   again counts from your next command on. If a helper in your conversation signs on under a
-  name of its own, sign on yourself as well, or your hooks count for it.
+  name of its own, sign on yourself before it does, or your hooks count for it.
 - **Text:** use quotes. Put options before the ID, because some commands take everything after
   it as text. For text with `` ` `` or `$` use single quotes, or `-` and standard input.
 
