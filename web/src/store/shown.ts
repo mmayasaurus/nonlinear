@@ -131,7 +131,7 @@ function changedRow(row: IssueRow, { field, to }: Change, rows: Rows, basics: Na
 
 const isAbout = ({ what }: Edit, id: string) => 'issue' in what && what.issue === id
 
-/** A row with a change on top. */
+/** A row with a change on top. The phone needs this one too (stage 2), so it stays exported. */
 export function rowWith(row: IssueRow, op: Op, rows: Rows, basics: Named, now: number): IssueRow {
   if (typeof op === 'string') return row
   if ('edit' in op) {
@@ -197,7 +197,8 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
   }
 }
 
-/** Everything about an issue, with a change on top. */
+/** Everything about an issue, with a change on top. The phone needs this one too (stage 2),
+    so it stays exported. */
 export function viewWith(view: IssueView, op: Op, basics: Named, now: number): IssueView {
   if (typeof op === 'string') return view
   if ('edit' in op) {
