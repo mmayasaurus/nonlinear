@@ -252,7 +252,12 @@ fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result
 }
 
 /// Refuses it, or only notes it for whoever takes something back.
-fn changed(thing: &Thing, field: Field, now: Value, purpose: Purpose) -> Result<(), CoreError> {
+pub(crate) fn changed(
+    thing: &Thing,
+    field: Field,
+    now: Value,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     if let Purpose::TakeBack {
         event,
         since: Some(since),

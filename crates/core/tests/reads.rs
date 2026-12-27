@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::slice;
 use std::time::{Duration, Instant};
 
-use common::asked::{lines_after, undo};
+use common::asked::{lines_after, undo, undo_anyway};
 use common::edits::{agent_in, change_it, new_project};
 use common::{DAY, MINUTE, create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
@@ -924,17 +924,8 @@ fn a_check_of_a_line_has_its_time_and_goes_back_with_it() {
     let first = b.store.now();
     let by_owner = check(None, Some("owner"));
     assert_eq!(checked(), (Some("owner".into()), Some(first)));
-    // The same again changes nothing, and somebody else is a new check.
+    // Somebody else is a new check.
     b.pass(DAY);
-    change_it(
-        &b,
-        What::Fact(id),
-        Field::CheckedBy,
-        json!("owner"),
-        json!("owner"),
-    )
-    .unwrap();
-    assert_eq!(checked(), (Some("owner".into()), Some(first)));
     let second = b.store.now();
     let by_agent = check(Some("owner"), Some("agent-a"));
     assert_eq!(checked(), (Some("agent-a".into()), Some(second)));
@@ -1295,40 +1286,88 @@ fn the_owners_answer_closes_a_notice_and_decides_nothing() {
     assert_eq!(b.store.open_asks().unwrap().len(), 1);
 }
 
-/// Whoever checked a line before and looks at it again has to take the name away and put it
-/// back, in two steps. The same name again says nothing new, and one step can't do both.
+/// Whoever checked a line before and looks at it again says so with the same name. That
+/// moves the day in one step, and the history has a line of it that can be taken back.
 #[test]
-fn checking_a_line_again_takes_two_steps_today() {
+fn checking_a_line_again_moves_the_day() {
     let b = Bench::quick();
     let id = owner_learns(&b, "rule", "Be kind.", None);
-    let by = |from: Option<&str>, to: Option<&str>| Change {
+    let again = Change {
         field: Field::CheckedBy,
-        from: json!(from),
-        to: json!(to),
+        from: json!("owner"),
+        to: json!("owner"),
     };
-    let checks = |changes: Vec<Change>| {
+    let checks = |change: &Change| {
         let edit = Edit {
             what: What::Fact(id),
-            changes,
+            changes: vec![change.clone()],
         };
-        b.store.edit(&owner_ctx(), &[edit])
+        b.store.edit(&owner_ctx(), &[edit]).unwrap()
     };
+    let day = || fact(&b, id).checked_at;
     let first = b.store.now();
-    checks(vec![by(None, Some("owner"))]).unwrap();
+    checks(&Change {
+        from: json!(null),
+        ..again.clone()
+    });
+    assert_eq!(day(), Some(first));
+
     b.pass(DAY);
-    checks(vec![by(Some("owner"), Some("owner"))]).unwrap();
-    assert_eq!(fact(&b, id).checked_at, Some(first));
-    let at_once = checks(vec![by(Some("owner"), None), by(None, Some("owner"))]);
-    assert_eq!(
-        at_once.unwrap_err().to_string(),
-        format!(
-            "This asks twice for fact number {id} to have another name of who checked it. Say \
-             once what it should be."
-        )
-    );
-    checks(vec![by(Some("owner"), None)]).unwrap();
-    checks(vec![by(None, Some("owner"))]).unwrap();
-    let line = fact(&b, id);
-    let again = (Some("owner"), Some(first + DAY));
-    assert_eq!((line.checked_by.as_deref(), line.checked_at), again);
+    let at = newest_event(&b);
+    let second = checks(&again);
+    assert_eq!(second.len(), 1, "one step, and it can be taken back");
+    assert_eq!(day(), Some(first + DAY));
+    assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
+    let told = b.store.changes_since(at).unwrap();
+    assert_eq!(told.parts, vec![Part::Brain]);
+    let lines = lines_after(&b, at);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!((lines[0].event, lines[0].can_undo), (second[0], true));
+    // The name is the same on both sides. That it is a line at all says that the day moved.
+    let sides = [lines[0].before.as_deref(), lines[0].after.as_deref()];
+    assert_eq!(lines[0].what, "brain.checked_by");
+    assert_eq!(sides, [Some("owner"); 2]);
+    // At the same moment once more there is nothing new to say.
+    assert_eq!(checks(&again), Vec::<i64>::new());
+
+    // Taken back it has the day before, and that taken back the later day again.
+    let undone = undo(&b, second[0]).unwrap();
+    assert_eq!(day(), Some(first));
+    let redone = undo(&b, undone.events[0]).unwrap();
+    assert_eq!(day(), Some(first + DAY));
+    assert_eq!(redone.events.len(), 1);
+
+    // A third check since then isn't lost without a word: the owner is asked first.
+    b.pass(DAY);
+    let third = checks(&again);
+    assert_eq!(day(), Some(first + 2 * DAY));
+    let asked = undo(&b, redone.events[0]).unwrap_err();
+    assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
+    assert_eq!(day(), Some(first + 2 * DAY));
+    undo_anyway(&b, redone.events[0]).unwrap();
+    assert_eq!(day(), Some(first));
+    // The newest one goes back by itself, as any last change does.
+    b.pass(DAY);
+    let fourth = checks(&again);
+    undo(&b, fourth[0]).unwrap();
+    assert_eq!(day(), Some(first));
+    let _ = third;
+
+    // The first check of all, taken back after a later one, would take that one along.
+    let b = Bench::quick();
+    let id = owner_learns(&b, "rule", "Be kind.", None);
+    let edit = |change: &Change| Edit {
+        what: What::Fact(id),
+        changes: vec![change.clone()],
+    };
+    let first = Change {
+        from: json!(null),
+        ..again.clone()
+    };
+    let first = b.store.edit(&owner_ctx(), &[edit(&first)]).unwrap();
+    b.pass(DAY);
+    b.store.edit(&owner_ctx(), &[edit(&again)]).unwrap();
+    let asked = undo(&b, first[0]).unwrap_err();
+    assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
+    assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
 }
