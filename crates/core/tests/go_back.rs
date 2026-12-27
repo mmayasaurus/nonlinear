@@ -658,6 +658,144 @@ fn a_damaged_database_is_no_reason_not_to_go_back() {
     is_from_the_backup(&p.store);
 }
 
+/// Two backups in one hour, and then none for more than two days: both are still listed, and
+/// by the rules the next backup takes the older one away. Gives back the older one.
+fn an_old_backup_whose_time_is_up(p: &Place) -> Snapshot {
+    issue(&p.store, "one");
+    let chosen = p.store.back_up().unwrap();
+    p.clock.advance(5 * 60_000);
+    issue(&p.store, "two");
+    let later = p.store.back_up().unwrap();
+    // The Mac sleeps for over two days, and no backup is made meanwhile.
+    p.clock.advance(2 * 24 * 3_600_000 + 10 * 60_000);
+    let listed = p.store.snapshots().unwrap();
+    assert!(listed.contains(&chosen) && listed.contains(&later));
+    chosen
+}
+
+/// The backup of now is made first, and every backup takes away the old ones whose time is
+/// up. Never the one that Nonlinear is going back to.
+#[test]
+fn the_backup_of_now_never_takes_away_the_backup_that_was_chosen() {
+    let mut p = place();
+    let chosen = an_old_backup_whose_time_is_up(&p);
+    assert_eq!(
+        p.store
+            .not_in_backup(&chosen.dir)
+            .unwrap()
+            .map(|n| n.issues),
+        Some(1)
+    );
+
+    let ready = p.store.get_ready_to_go_back(&chosen.dir).unwrap();
+    assert_eq!(ready.to, chosen.at);
+    assert!(ready.backed_up.is_some());
+    assert!(p.store.snapshots().unwrap().contains(&chosen));
+
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    assert!(p.store.after_going_back().unwrap().is_some());
+    assert_eq!(titles(&p.store), "one");
+}
+
+/// The same in the second folder, which has a copy of each backup.
+#[test]
+fn nor_does_it_take_away_the_second_copy_of_the_backup_that_was_chosen() {
+    let p = place();
+    let elsewhere = p.top.path().join("second");
+    fs::create_dir(&elsewhere).unwrap();
+    p.store
+        .set_second_backup_folder(&owner_ctx(), Some(&elsewhere))
+        .unwrap();
+    let chosen = an_old_backup_whose_time_is_up(&p);
+    let own = p.store.second_folder().unwrap().unwrap().own;
+    let copy = own.join(chosen.dir.file_name().unwrap());
+    assert!(copy.join("nonlinear.db").is_file());
+
+    let ready = p.store.get_ready_to_go_back(&chosen.dir).unwrap();
+    assert!(copy.join("nonlinear.db").is_file(), "the second copy");
+    assert!(chosen.dir.join("nonlinear.db").is_file(), "the first copy");
+    ready.give_up();
+
+    // It was only kept for that long. The next backup goes by the rules again.
+    p.clock.advance(3_600_000);
+    p.store.back_up().unwrap();
+    assert!(!copy.exists() && !chosen.dir.exists());
+}
+
+/// Nothing new can be made beside the data folder while this is held.
+struct NoRoom<'a>(&'a Path);
+
+impl NoRoom<'_> {
+    fn set(&self, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(self.0, fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
+
+impl Drop for NoRoom<'_> {
+    fn drop(&mut self) {
+        self.set(0o755);
+    }
+}
+
+/// Whoever was refused holds nothing back either.
+#[test]
+fn a_backup_is_only_kept_from_the_rules_while_nonlinear_goes_back_to_it() {
+    let p = place();
+    let chosen = an_old_backup_whose_time_is_up(&p);
+    let no_room = NoRoom(p.top.path());
+    let failed = p
+        .store
+        .get_ready_to_go_back_with(&chosen.dir, |step| {
+            if step == Step::BackedUp {
+                no_room.set(0o555);
+            }
+        })
+        .unwrap_err()
+        .to_string();
+    drop(no_room);
+    // The backup that was chosen is still there, so this is true.
+    assert!(failed.contains("nothing was changed"), "{failed}");
+    assert!(chosen.dir.join("nonlinear.db").is_file());
+    assert_eq!(beside(p.top.path()), [] as [&str; 0]);
+
+    p.clock.advance(3_600_000);
+    p.store.back_up().unwrap();
+    assert!(!chosen.dir.exists());
+}
+
+/// "Nothing was changed" is only said when that is so. If the backup that was chosen is gone
+/// by the time something fails, the words say that.
+#[test]
+fn nothing_was_changed_is_never_said_when_the_chosen_backup_is_gone() {
+    let p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    p.clock.advance(61_000);
+    // Something else takes it away, after the backup of now and before it is copied.
+    let gone = p.top.path().join("gone");
+    let failed = p
+        .store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::BackedUp {
+                fs::rename(&snapshot.dir, &gone).unwrap();
+            }
+        })
+        .unwrap_err()
+        .to_string();
+    assert!(
+        failed.starts_with("Nonlinear didn't go back to the backup."),
+        "{failed}"
+    );
+    assert!(!failed.contains("nothing was changed"), "{failed}");
+    assert!(
+        failed.contains("The backup that you chose isn't there any more"),
+        "{failed}"
+    );
+    assert_eq!(beside(p.top.path()), ["gone"]);
+}
+
 #[test]
 fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
     let mut p = place();

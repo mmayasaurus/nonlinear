@@ -47,6 +47,34 @@ pub(crate) struct Running {
     /// Why the last backup of this run didn't work, in its own words. Nothing if it did, or
     /// if none was tried yet.
     failed: Mutex<Option<String>>,
+    /// When the backups were made that Nonlinear is going back to, or needs for it. No backup
+    /// takes one of them away meanwhile, in neither folder.
+    held: Mutex<Vec<Ms>>,
+}
+
+/// Keeps backups from being taken away for as long as this is there.
+pub(crate) struct Held<'a> {
+    running: &'a Running,
+    times: Vec<Ms>,
+}
+
+impl Held<'_> {
+    /// Keeps the backup of this time as well.
+    pub(crate) fn also(&mut self, at: Ms) {
+        lock(&self.running.held).push(at);
+        self.times.push(at);
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut held = lock(&self.running.held);
+        for at in &self.times {
+            if let Some(place) = held.iter().position(|one| one == at) {
+                held.swap_remove(place);
+            }
+        }
+    }
 }
 
 impl Running {
@@ -136,6 +164,19 @@ impl Store {
     #[cfg(feature = "testing")]
     pub fn back_up_with(&self, written: impl Fn(&Path)) -> Result<Snapshot, CoreError> {
         self.back_up_in_steps(&written)
+    }
+
+    /// Keeps the backup of this time from being taken away by the rules, in both folders,
+    /// until what this gives back is dropped. A backup that is clearing the data folder's
+    /// backups at this moment finishes first, so whoever looks the backup up after this
+    /// finds what stays.
+    pub(crate) fn hold_backup(&self, at: Ms) -> Held<'_> {
+        let mut held = Held {
+            running: &self.running,
+            times: Vec::new(),
+        };
+        held.also(at);
+        held
     }
 
     /// The snapshots in the data folder, newest first.
@@ -331,7 +372,9 @@ impl Store {
     /// Clears the old ones among the first copies, now that `made` counts.
     fn clear_own(&self, now: Ms, made: &Path) {
         if self.may_go_on() {
-            clear_old(&self.backups(), now, made);
+            // Whoever wants to keep one waits until this is through. It is on the disk of
+            // the data folder, so it doesn't take for ever.
+            clear_old(&self.backups(), now, made, &lock(&self.running.held));
         }
     }
 
@@ -353,7 +396,11 @@ impl Store {
         let from = first.snapshot.dir.join(DATABASE);
         match make(&order, |db| copy_file(&from, db, top), written) {
             Ok(made) => {
-                clear_old(top, now, &made.snapshot.dir);
+                // Nobody waits for this disk, which may never answer. So one that is kept
+                // from this very moment on can still go here: it is the second copy, and
+                // the first one, which Nonlinear goes back to, can't.
+                let held = lock(&self.running.held).clone();
+                clear_old(top, now, &made.snapshot.dir, &held);
                 Second::Copied(made)
             }
             Err(error) => Second::Failed(error),
@@ -456,11 +503,13 @@ impl Store {
 
 /// Takes away the snapshots in a backup folder whose time is up. Only for after
 /// a new one counts. What can't be listed or removed stays, and is tried again
-/// after the next backup.
-fn clear_old(top: &Path, now: Ms, made: &Path) {
+/// after the next backup. Those that are `held` stay whatever the rules say.
+fn clear_old(top: &Path, now: Ms, made: &Path, held: &[Ms]) {
     if let Ok(all) = snapshots_in(top) {
         let times: Vec<Ms> = all.iter().map(|snapshot| snapshot.at).collect();
-        take_away_old(&all, made, &no_longer_needed(&times, now));
+        let mut gone = no_longer_needed(&times, now);
+        gone.retain(|at| !held.contains(at));
+        take_away_old(&all, made, &gone);
     }
     take_away_emptied(top, now, made);
 }

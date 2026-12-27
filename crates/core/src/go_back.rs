@@ -175,13 +175,28 @@ impl Store {
     }
 
     fn ready_in_steps(&self, snapshot: &Path, at: &dyn Fn(Step)) -> Result<GoingBack, CoreError> {
-        let all = self.snapshots()?;
-        let Some(found) = all.iter().find(|one| one.dir == snapshot) else {
-            return Err(CoreError::NotFound(
+        let no_such = || {
+            CoreError::NotFound(
                 "That isn't one of the backups in Nonlinear's data folder, so nothing was changed. \
                  Choose one from the list of backups."
                     .into(),
-            ));
+            )
+        };
+        let all = self.snapshots()?;
+        let wanted = all.iter().find(|one| one.dir == snapshot);
+        let wanted = wanted.ok_or_else(no_such)?;
+        // From before it is looked up for good until it is copied: the backup of now, which
+        // comes first, takes away the old ones whose time is up, and so does any other backup
+        // meanwhile. Never this one.
+        let mut held = self.hold_backup(wanted.at);
+        let all = self.snapshots()?;
+        let found = all.iter().find(|one| one.dir == snapshot);
+        let found = found.ok_or_else(no_such)?;
+        // "Nothing was changed" is only said if the backup that was chosen is still there.
+        let refused = |why: &CoreError| {
+            let listed = self.snapshots();
+            let is_there = listed.is_ok_and(|all| all.iter().any(|one| one.dir == snapshot));
+            not_gone_back(why, is_there.then_some(snapshot))
         };
         if let Some(moved) = self.moved() {
             return Err(CoreError::Internal(about_path(
@@ -199,8 +214,11 @@ impl Store {
             // There can be no backup of it, and going back is what is left to do then. The
             // folder with the damaged database is kept whole.
             Err(why) if why.is_damage() => None,
-            Err(why) => return Err(not_gone_back(&why)),
+            Err(why) => return Err(refused(&why)),
         };
+        if let Some(made) = &backed_up {
+            held.also(made.at);
+        }
         at(Step::BackedUp);
 
         let ending = self.free_ending()?;
@@ -216,14 +234,14 @@ impl Store {
             name: NOTE,
             bytes: &serde_json::to_vec(&note)?,
         };
-        let (copy, restored) = build_beside(&found.dir, self.dir(), &ending, &first)
-            .map_err(|why| not_gone_back(&why))?;
+        let (copy, restored) =
+            build_beside(&found.dir, self.dir(), &ending, &first).map_err(|why| refused(&why))?;
         at(Step::Copied);
 
         let ended = self.end_claims_in(&copy, found.at).map_err(|why| {
             // It is ours, and nobody else knows of it.
             let _ = take_away_leftover(&copy);
-            not_gone_back(&why)
+            refused(&why)
         })?;
         at(Step::Ready);
         Ok(GoingBack {
@@ -679,11 +697,20 @@ fn on_when(at: Ms, now: Ms) -> String {
     }
 }
 
-/// Why nothing came of it, in words that say that nothing was changed.
-fn not_gone_back(why: &CoreError) -> CoreError {
-    let words = format!(
-        "Nonlinear didn't go back to the backup, and nothing was changed. What went wrong: {why}"
-    );
+/// Why nothing came of it. The words say that nothing was changed if the backup that was
+/// chosen is still there, which is what `chosen` says, and that it is gone if it isn't.
+fn not_gone_back(why: &CoreError, chosen: Option<&Path>) -> CoreError {
+    let words = match chosen {
+        Some(_) => format!(
+            "Nonlinear didn't go back to the backup, and nothing was changed. What went wrong: \
+             {why}"
+        ),
+        None => format!(
+            "Nonlinear didn't go back to the backup. The backup that you chose isn't there any \
+             more. Everything else is as it was: your data folder wasn't changed. Choose another \
+             backup from the list. What went wrong: {why}"
+        ),
+    };
     match why {
         CoreError::NotFound(_) => CoreError::NotFound(words),
         CoreError::Invalid(_) | CoreError::CantUse { .. } => CoreError::Invalid(words),
