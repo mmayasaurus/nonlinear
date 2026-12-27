@@ -66,6 +66,16 @@ function text(any: (below: number) => number, from: readonly (readonly string[])
   return all
 }
 
+/** The letters and marks in these parts of Unicode, as this Node knows them. */
+export function lettersIn(...parts: readonly (readonly [from: number, to: number])[]): string[] {
+  return parts.flatMap(([from, to]) => range(from, to - from + 1)).filter((sign) => /[\p{L}\p{M}]/u.test(sign))
+}
+
+/** So many of these letters by chance, in words of that size. */
+export function words(from: readonly string[], size: number, length: number, seed = 1): string {
+  return text(numbers(seed), [from], size, length)
+}
+
 /** For each of a few pairs of scripts, words in which they change with each letter. In a long
     text most of these change too often to get a format. A short one can be just below that. */
 export function letters(size: number, length = 49_000, seed = size): Record<string, string> {

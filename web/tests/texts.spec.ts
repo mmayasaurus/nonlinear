@@ -1,6 +1,6 @@
 import { devices, expect, test, type Page } from '@playwright/test'
 import { isCI, MOST, openGallery } from './gallery.ts'
-import { letters, oddTexts } from './texts.ts'
+import { letters, lettersIn, oddTexts, words } from './texts.ts'
 
 // No text may hold the window up. That can only be measured here, with the page's real rules
 // and with what WebKit needs to lay a text out: more than once the parser was quick in Node,
@@ -198,6 +198,44 @@ test('no text of many odd ones holds the window up', async ({ page }) => {
   const slowest = took.sort(([one], [other]) => other - one).map(([ms, name]) => `${String(ms).padStart(6)} ms  ${name}`)
   if (process.env['TEXTS'] !== undefined) process.stdout.write(`${slowest.slice(0, 40).join('\n')}\n`)
   expect(slowest.slice(0, took.filter(([ms]) => ms >= MOST).length)).toEqual([])
+})
+
+/** Every block of Unicode that has letters or marks was tried once, by hand: all its letters
+    and marks by chance in words of 38, and for the scripts with a list of common letters also
+    those alone. These took longest, and Malayalam and Gujarati took longest before a text
+    could be refused for what it costs to lay out. Where the blocks begin and end is from
+    `Blocks.txt`, version 18.0.0, © Unicode, Inc., under the Unicode License v3. Its text is
+    in `web/unicode/LICENSE.txt`. */
+const slowest: Record<string, readonly (readonly [from: number, to: number])[]> = {
+  'Combining Half Marks': [[0xfe20, 0xfe2f]],
+  'Arabic, the common letters': [[0x60c, 0x60c], [0x61b, 0x61b], [0x61f, 0x6d5], [0x6f0, 0x6f9]],
+  'Kannada, the common letters': [[0xc82, 0xcef]],
+  'Latin Extended Additional': [[0x1e00, 0x1eff]],
+  'Tamil': [[0xb80, 0xbff]],
+  'CJK Symbols and Punctuation': [[0x3000, 0x303f]],
+  'Arabic Extended-A': [[0x8a0, 0x8ff]],
+  'Gurmukhi': [[0xa00, 0xa7f]],
+  'Oriya, the common letters': [[0xb01, 0xb43], [0xb47, 0xb4d], [0xb5c, 0xb6f]],
+  'Devanagari, the common letters': [[0x901, 0x96f]],
+  'Malayalam': [[0xd00, 0xd7f]],
+  'Gujarati': [[0xa80, 0xaff]],
+}
+
+test('the letters of no block of Unicode hold the window up', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  for (const [name, parts] of Object.entries(slowest)) {
+    const from = lettersIn(...parts)
+    expect(from.length, name).toBeGreaterThan(10)
+    const title = words(from, 38, 46_400)
+    await expectSoon(page, `${name}, in a narrow column`, [words(from, 38, 48_000)], NARROW)
+    // The side panel with five quotes inside each other. A piece of 16 letters fits into no line there.
+    await expectSoon(page, `${name}, 100 pixels`, [words(from, 38, 48_000)], 100)
+    await expectSoon(page, `${name}, words of 20, 100 pixels`, [words(from, 20, 48_000)], 100)
+    await expectSoon(page, `${name}, a title that four links show, deep in quotes`, [`${'> '.repeat(32)}${'[a] '.repeat(4)}\n\n[a]: https://b.example "${title}"`])
+    const comments = Array.from({ length: 20 }, (_, i) => words(from, 38, 5_000, i + 1))
+    await expectSoon(page, `${name}, a page of twenty`, comments, NARROW)
+  }
 })
 
 test('twenty texts together take no longer than one', async ({ page }) => {
