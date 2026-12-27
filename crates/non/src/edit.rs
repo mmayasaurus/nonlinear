@@ -150,7 +150,7 @@ fn makes_sense(edits: &Edits) -> Result<(), Failed> {
     ];
     for (what, is_set, name) in set_and_cleared {
         if is_set && clear.contains(&what) {
-            return Err(twice(&format!("--{name}"), &format!("--clear {name}"), ""));
+            return Err(twice(&format!("--{name}"), &format!("--clear {name}"), "."));
         }
     }
     let pairs: [(_, _, _, Same); 3] = [

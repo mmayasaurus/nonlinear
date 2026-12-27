@@ -687,7 +687,12 @@ impl Ready {
             blocked_by: blocked_by.clone(),
         };
         self.change(command, op, |_, id: String| {
-            format!("{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}")
+            if blocked_by.is_empty() {
+                return format!(
+                    "{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
+                );
+            }
+            format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
         })
     }
 

@@ -82,8 +82,13 @@ impl<'a> Tie<'a> {
 
     fn between(from: Found, kind: &'a str, to: Found) -> Result<Tie<'a>, CoreError> {
         if from.id == to.id {
+            let what = match kind {
+                "blocks" => "block",
+                "duplicate" => "be a duplicate of",
+                _ => "be related to",
+            };
             return Err(CoreError::Invalid(format!(
-                "{} can't be related to itself.",
+                "{} can't {what} itself.",
                 from.name
             )));
         }

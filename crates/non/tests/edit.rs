@@ -739,6 +739,28 @@ fn a_value_that_doesnt_fit_says_how_to_leave_it_empty() {
     }
 }
 
+#[test]
+fn what_it_says_fits_what_was_typed() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("Mine");
+    a.does(&["claim", &id]);
+    let said = a.fails(1, &["edit", &id, "--blocked-by", &id]);
+    assert_eq!(said, "TST-1 can't block itself.\n");
+    let said = a.fails(1, &["edit", &id, "--due", "2027-01-15", "--clear", "due"]);
+    assert!(said.ends_with(" Say one of them.\n"), "{said}");
+    for command in [&["edit", id.as_str()][..], &["create", "A title"]] {
+        let said = a.fails(1, &[command, &["--project", "One"]].concat());
+        assert!(
+            said.contains("it has to be a number: `non projects` lists them"),
+            "{said}"
+        );
+    }
+    let said = a.does(&["create", "It waits", "--blocked-by", &id]);
+    let then = "TST-2\nIt is filed. To take it once what blocks it is finished: non claim TST-2\n";
+    assert_eq!(said, then);
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {

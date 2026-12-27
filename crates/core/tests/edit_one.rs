@@ -98,7 +98,7 @@ fn what_is_refused_about_the_one_leaves_the_other_as_it_was() {
         ),
         (&["TST-99"], &[], "There is no issue TST-99."),
         (&[], &["TST-99"], "There is no issue TST-99."),
-        (&[mine.as_str()], &[], "TST-1 can't be related to itself."),
+        (&[mine.as_str()], &[], "TST-1 can't block itself."),
         (
             &["tst-3"],
             &["TST-3"],
@@ -109,6 +109,14 @@ fn what_is_refused_about_the_one_leaves_the_other_as_it_was() {
             waits(&b, ctx, &mine, &labeled, [on, off])
         });
         assert_eq!(error.to_string(), why);
+    }
+    for (kind, what) in [
+        ("related", "be related to"),
+        ("duplicate", "be a duplicate of"),
+    ] {
+        let itself = |ctx: &Ctx| b.store.relate(ctx, &mine, kind, &mine);
+        let error = nothing_changes(&b, &a.ctx(), itself);
+        assert_eq!(error.to_string(), format!("TST-1 can't {what} itself."));
     }
     // The other way round: what blocks it is fine, and the field isn't.
     let other = b.issue("Another");

@@ -363,7 +363,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "ID")]
         parent: Option<String>,
         /// The number of the project that it goes into
-        #[arg(long, value_name = "NUMBER")]
+        #[arg(long, value_name = "NUMBER", value_parser = project)]
         project: Option<i64>,
         /// An issue that has to be finished first. Repeat it for each
         #[arg(long = "blocked-by", value_name = "ID")]
@@ -402,7 +402,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "SOURCE")]
         source: String,
         /// The number of the project that it is about
-        #[arg(long, value_name = "NUMBER")]
+        #[arg(long, value_name = "NUMBER", value_parser = project)]
         project: Option<i64>,
     },
 }
@@ -441,7 +441,7 @@ pub(crate) struct Edits {
     #[arg(long, value_name = "AREA")]
     pub area: Option<String>,
     /// The number of the project that it goes into
-    #[arg(long, value_name = "NUMBER")]
+    #[arg(long, value_name = "NUMBER", value_parser = project)]
     pub project: Option<i64>,
     /// The issue that this is a part of
     #[arg(long, value_name = "ID")]
@@ -507,6 +507,12 @@ fn priority(text: &str) -> Result<u8, String> {
          a word"
             .into()
     })
+}
+
+/// Reads the number of a project. Somebody who knows its name hears where the number is.
+fn project(text: &str) -> Result<i64, String> {
+    let number = text.parse();
+    number.map_err(|_| "it has to be a number: `non projects` lists them".into())
 }
 
 /// Reads an estimate. Words such as `nan` are numbers for Rust, and JSON has none for them:
