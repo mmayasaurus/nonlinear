@@ -1,0 +1,201 @@
+//! Changing one issue together with what it waits for: all of it in one step, or nothing.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::edits::{change, kinds, left, new_project, nothing_changes};
+use common::new_issue;
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{Change, CoreError, Ctx, Field, IssueView};
+use serde_json::json;
+
+fn view(b: &Bench, id: &str) -> IssueView {
+    b.store.view_issue(id).unwrap()
+}
+
+fn claim(b: &Bench, agent: &Agent, id: &str) {
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+}
+
+/// Says what `id` waits for from now on, and what not any more.
+fn waits(
+    b: &Bench,
+    ctx: &Ctx,
+    id: &str,
+    changes: &[Change],
+    [on, off]: [&[&str]; 2],
+) -> Result<Vec<i64>, CoreError> {
+    let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
+    b.store.edit_issue(ctx, id, changes, &ids(on), &ids(off))
+}
+
+fn urgent() -> [Change; 1] {
+    [change(Field::Priority, json!(0), json!(1))]
+}
+
+#[test]
+fn fields_and_what_blocks_it_change_in_one_step() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (mine, one, two) = (b.issue("Mine"), b.issue("One"), b.issue("Two"));
+    claim(&b, &a, &mine);
+    let edit = |on: &[&str], off: &[&str]| {
+        left(&b, || {
+            waits(&b, &a.ctx(), &mine, &urgent(), [on, off]).unwrap()
+        })
+    };
+    let (said, events) = edit(&[&one, &two], &[]);
+    assert_eq!(
+        kinds(&events),
+        [
+            "issue.priority",
+            "issue.relate",
+            "issue.relate",
+            "issue.relate",
+            "issue.relate"
+        ]
+    );
+    // Only what is in this issue's own history. The other ends have theirs.
+    assert_eq!(said, [events[0].id, events[2].id, events[4].id]);
+    let issue = view(&b, &mine);
+    assert_eq!(issue.priority, 1);
+    assert_eq!(issue.blocked_by, [one.as_str(), two.as_str()]);
+
+    // Once more, and it is so already.
+    let (said, events) = edit(&[&one, &two], &[]);
+    assert_eq!((said.len(), events.len()), (0, 0));
+
+    let (said, events) = edit(&[], &[&one]);
+    assert_eq!(kinds(&events), ["issue.unrelate", "issue.unrelate"]);
+    assert_eq!(said.len(), 1);
+    assert_eq!(view(&b, &mine).blocked_by, [two.as_str()]);
+    let (said, events) = edit(&[], &[&one]);
+    assert_eq!((said.len(), events.len()), (0, 0));
+}
+
+#[test]
+fn what_is_refused_about_the_one_leaves_the_other_as_it_was() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (mine, next, last) = (b.issue("Mine"), b.issue("Next"), b.issue("Last"));
+    claim(&b, &a, &mine);
+    for (from, to) in [(&mine, &next), (&next, &last)] {
+        b.store.relate(&owner_ctx(), from, "blocks", to).unwrap();
+    }
+    let labeled = [
+        change(Field::Priority, json!(0), json!(1)),
+        change(
+            Field::Labels,
+            json!(null),
+            json!({ "add": ["New one"], "remove": [] }),
+        ),
+    ];
+    for (on, off, why) in [
+        (
+            &[last.as_str()][..],
+            &[][..],
+            "That would make a circle: TST-3 blocks TST-1, which blocks TST-2, which blocks TST-3.",
+        ),
+        (&["TST-99"], &[], "There is no issue TST-99."),
+        (&[], &["TST-99"], "There is no issue TST-99."),
+        (&[mine.as_str()], &[], "TST-1 can't be related to itself."),
+        (
+            &["tst-3"],
+            &["TST-3"],
+            "This asks for TST-1 to be blocked by TST-3 and not to be. Say one of the two.",
+        ),
+    ] {
+        let error = nothing_changes(&b, &a.ctx(), |ctx| {
+            waits(&b, ctx, &mine, &labeled, [on, off])
+        });
+        assert_eq!(error.to_string(), why);
+    }
+    // The other way round: what blocks it is fine, and the field isn't.
+    let other = b.issue("Another");
+    let stale = [change(Field::Priority, json!(3), json!(1))];
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        waits(&b, ctx, &mine, &stale, [&[&other], &[]])
+    });
+    assert!(matches!(error, CoreError::Changed { .. }), "{error:?}");
+}
+
+/// Being allowed to change the other one isn't enough here, as it is for a tie by itself.
+#[test]
+fn an_agent_says_what_blocks_only_an_issue_that_it_may_change() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "one"));
+    let (mine, theirs, nobodys) = (b.issue("Mine"), b.issue("Theirs"), b.issue("Nobody's"));
+    claim(&b, &a, &mine);
+    claim(&b, &z, &theirs);
+    let tries = [
+        (&theirs, "\"agent-b\" has TST-2, so only"),
+        (&nobodys, "You neither have TST-3 nor filed it"),
+    ];
+    for (id, why) in tries {
+        for ties in [
+            [&[mine.as_str()][..], &[][..]],
+            [&[], &[mine.as_str()]],
+            // Nothing at all is asked for, and it still isn't theirs to change.
+            [&[], &[]],
+        ] {
+            let error = nothing_changes(&b, &a.ctx(), |ctx| waits(&b, ctx, id, &[], ties));
+            assert!(error.to_string().starts_with(why), "{error}");
+        }
+    }
+    waits(&b, &a.ctx(), &mine, &[], [&[&theirs, &nobodys], &[]]).unwrap();
+    // Taking away what somebody else said is fine on an issue of its own.
+    waits(&b, &a.ctx(), &mine, &[], [&[], &[&theirs]]).unwrap();
+    assert_eq!(view(&b, &mine).blocked_by, [nobodys.as_str()]);
+}
+
+#[test]
+fn an_agent_puts_its_issue_into_a_project_of_its_team() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Here"))
+        .unwrap();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let mut there = new_project("There");
+    there.team = "OTH".into();
+    let there = b.store.add_project(&owner_ctx(), there).unwrap();
+    let id = b.issue("Mine");
+    let put =
+        |from: Option<i64>, to: Option<i64>| vec![change(Field::Project, json!(from), json!(to))];
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        waits(&b, ctx, &id, &put(None, Some(project)), [&[], &[]])
+    });
+    let why = "You neither have TST-1 nor filed it";
+    assert!(error.to_string().starts_with(why), "{error}");
+    claim(&b, &a, &id);
+    for to in [Some(project), None] {
+        let from = view(&b, &id).project;
+        waits(&b, &a.ctx(), &id, &put(from, to), [&[], &[]]).unwrap();
+        assert_eq!(view(&b, &id).project, to);
+    }
+    nothing_changes(&b, &a.ctx(), |ctx| {
+        waits(&b, ctx, &id, &put(None, Some(there)), [&[], &[]])
+    });
+}
+
+#[test]
+fn a_new_issue_says_what_it_waits_for_or_isnt_filed() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let file = |ctx: &Ctx, title: &str, on: &[&String]| {
+        let on: Vec<String> = on.iter().map(|id| (*id).clone()).collect();
+        b.store.file_issue(ctx, new_issue(title), false, &on)
+    };
+    let id = file(&a.ctx(), "It waits", &[&one, &two, &one]).unwrap();
+    assert_eq!(view(&b, &id).blocked_by, [one.as_str(), two.as_str()]);
+    let nobody = "TST-99".to_owned();
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        file(ctx, "For what isn't there", &[&one, &nobody])
+    });
+    assert_eq!(error.to_string(), "There is no issue TST-99.");
+    // Its number wasn't used up.
+    let next = file(&a.ctx(), "The next one", &[]).unwrap();
+    assert_eq!(next, "TST-4");
+}

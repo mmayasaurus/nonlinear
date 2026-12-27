@@ -1229,7 +1229,7 @@ fn a_parent_cant_be_its_own_child() {
 // ---- Who may ----
 
 /// The fields that an agent may change on an issue of its own.
-const FOR_AGENTS: [Field; 9] = [
+const FOR_AGENTS: [Field; 10] = [
     Field::Title,
     Field::Description,
     Field::Area,
@@ -1238,6 +1238,7 @@ const FOR_AGENTS: [Field; 9] = [
     Field::DueOn,
     Field::Labels,
     Field::Touches,
+    Field::Project,
     Field::Parent,
 ];
 
@@ -1327,7 +1328,7 @@ fn agents_change_only_what_they_may() {
             b.store.unclaim(&holder.ctx(), "TST-1", None).unwrap();
         }
     }
-    assert_eq!(said, 5 * 9);
+    assert_eq!(said, 5 * 8);
     let line = cases
         .iter()
         .find(|case| case.0 == Field::DoneMeans)

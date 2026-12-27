@@ -27,6 +27,7 @@ mod edit;
 mod edit_events;
 mod edit_forms;
 mod edit_issue;
+mod edit_one;
 mod edit_rules;
 mod error;
 mod events;

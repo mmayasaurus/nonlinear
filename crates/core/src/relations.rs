@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::access::{in_the_team, may_change_one_of};
 use crate::issues::{Found, find_issue, issue_name, touch};
+use crate::sizes::changed_at_once;
 use crate::{CoreError, Ctx, Store, Tx};
 
 const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
@@ -57,6 +58,10 @@ impl<'a> Tie<'a> {
         let from = find_issue(tx.conn, from)?;
         let to = find_issue(tx.conn, to)?;
         may_change_one_of(tx, &from, &to)?;
+        Tie::between(from, kind, to)
+    }
+
+    fn between(from: Found, kind: &'a str, to: Found) -> Result<Tie<'a>, CoreError> {
         if from.id == to.id {
             return Err(CoreError::Invalid(format!(
                 "{} can't be related to itself.",
@@ -131,6 +136,37 @@ fn remove_relation(tx: &Tx, tie: &Tie) -> Result<(), CoreError> {
         return Ok(());
     }
     tie.note(tx, "issue.unrelate", false)
+}
+
+/// Says which issues block this one from now on, and which don't any more. What is so
+/// already stays. Whoever calls this has made sure that the issue may be changed.
+pub(crate) fn set_blockers(
+    tx: &Tx,
+    issue: &Found,
+    blocked_by: &[String],
+    not_blocked_by: &[String],
+) -> Result<(), CoreError> {
+    changed_at_once(blocked_by.len() + not_blocked_by.len())?;
+    let ties = |ids: &[String]| -> Result<Vec<Tie>, CoreError> {
+        let tie = |id: &String| Tie::between(find_issue(tx.conn, id)?, "blocks", issue.clone());
+        ids.iter().map(tie).collect()
+    };
+    let (on, off) = (ties(blocked_by)?, ties(not_blocked_by)?);
+    let is_off = |tie: &&Tie| off.iter().any(|other| other.from.id == tie.from.id);
+    if let Some(both) = on.iter().find(is_off) {
+        return Err(CoreError::Invalid(format!(
+            "This asks for {} to be blocked by {} and not to be. Say one of the two.",
+            issue.name, both.from.name
+        )));
+    }
+    // First, because one of these may be all that would close a circle.
+    for tie in &off {
+        remove_relation(tx, tie)?;
+    }
+    for tie in &on {
+        insert_relation(tx, tie)?;
+    }
+    Ok(())
 }
 
 /// The shortest way from `start` to `end` along "blocks", both included, if
