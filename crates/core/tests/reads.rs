@@ -781,7 +781,12 @@ fn the_shared_brain_of_a_project_is_what_counts_there() {
         last_used_by: None,
     };
     assert_eq!(rule, written);
-    assert_eq!(fact(&b, of_team).author, "agent-a");
+    // What an agent learned is its own line, and no report of what the owner said.
+    let learned = fact(&b, of_team);
+    assert_eq!(
+        (learned.author.as_str(), learned.reported),
+        ("agent-a", false)
+    );
     // A decision has the question behind it, and where that was asked.
     let line = fact(&b, decision);
     assert_eq!(
@@ -886,7 +891,14 @@ fn the_shared_brain_leaves_out_the_trash() {
             .move_to_team(&owner_ctx(), slice::from_ref(&issue), "OTH");
         *moved.borrow_mut() = to.unwrap().issues[0].to.clone();
     });
-    assert_eq!(asked().issue, Some(moved.into_inner()));
+    let moved = moved.into_inner();
+    assert_eq!(asked().issue.as_ref(), Some(&moved));
+    // With that team in the trash the issue is there too. The decision stays where it was
+    // made.
+    told(&|| trash(TrashKind::Team, "OTH"));
+    assert_eq!((asked().ask, asked().issue), (ask, None));
+    told(&|| put_back(TrashKind::Team, "OTH"));
+    assert_eq!(asked().issue, Some(moved));
 
     // A line in the trash.
     told(&|| trash(TrashKind::Fact, &everywhere.to_string()));
