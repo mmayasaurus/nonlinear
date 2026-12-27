@@ -13,9 +13,10 @@ const DAY: Ms = 24 * HOUR;
 /// How long every reading is kept. After that the last one of each day stays.
 const ALL_KEPT: Ms = 8 * DAY;
 
-/// How far back the speed is taken from: the last hours, or a whole day if a limit grows so
-/// slowly that a few hours say nothing.
-const LOOK_BACK: [Ms; 2] = [3 * HOUR, DAY];
+/// How far back the speed is taken from: the last hours, and nothing else. A whole day has long
+/// pauses in it. Whatever is too slow to be seen in these few hours hardly runs out within a
+/// week.
+const LOOK_BACK: Ms = 3 * HOUR;
 /// With less than this nobody can tell a speed: readings, the time between them, and how much
 /// was used meanwhile, in percent. The programs say whole percents, so one more can be next to
 /// nothing.
@@ -37,9 +38,10 @@ pub struct Reading {
     pub at: Ms,
 }
 
-/// When a limit is used up, if it goes on being used as fast as in the last hours. Nothing if
-/// it begins again before that, if nothing of it was used lately, if it is used up already, and
-/// whenever there is too little to tell. The readings are those of one limit, in any order.
+/// When a limit is used up, if it goes on being used as fast as in the last three hours. Nothing
+/// if it begins again before that, if hardly anything of it was used in these hours, if it is
+/// used up already, and whenever there is too little to tell. The readings are those of one
+/// limit, in any order.
 pub fn runs_out(readings: &[Reading], now: Ms) -> Option<Ms> {
     let known = |one: &&Reading| one.used.is_finite() && one.at <= now;
     let mut readings: Vec<&Reading> = readings.iter().filter(known).collect();
@@ -55,24 +57,18 @@ pub fn runs_out(readings: &[Reading], now: Ms) -> Option<Ms> {
         .rposition(|two| began_again(two[0], two[1]))
         .map_or(0, |before| before + 1);
     let since = &readings[began..];
-    for (step, back) in LOOK_BACK.into_iter().enumerate() {
-        let from = since.partition_point(|one| one.at < last.at - back);
-        let seen = &since[from..];
-        let first = *seen.first()?;
-        let (grew, took) = (last.used - first.used, last.at - first.at);
-        if step == 0 && took >= APART && grew <= 0.0 {
-            return None;
-        }
-        if seen.len() < READINGS || took < APART || grew < GREW {
-            continue;
-        }
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        let left = ((100.0 - last.used) / grew * took as f64) as Ms;
-        // By the last reading it can be over already. Nobody has said so yet.
-        let at = last.at.saturating_add(left).max(now + MINUTE);
-        return last.full_again.is_none_or(|again| at < again).then_some(at);
+    let from = since.partition_point(|one| one.at < last.at - LOOK_BACK);
+    let seen = &since[from..];
+    let first = *seen.first()?;
+    let (grew, took) = (last.used - first.used, last.at - first.at);
+    if seen.len() < READINGS || took < APART || grew < GREW {
+        return None;
     }
-    None
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let left = ((100.0 - last.used) / grew * took as f64) as Ms;
+    // By the last reading it can be over already. Nobody has said so yet.
+    let at = last.at.saturating_add(left).max(now + MINUTE);
+    last.full_again.is_none_or(|again| at < again).then_some(at)
 }
 
 fn began_again(before: &Reading, after: &Reading) -> bool {
@@ -136,7 +132,7 @@ impl Store {
                 .collect::<Result<_, _>>()?;
             let mut limits = Vec::new();
             for name in names {
-                let readings = readings(conn, &account, &name, at - DAY)?;
+                let readings = readings(conn, &account, &name, at - LOOK_BACK)?;
                 let newest = readings.iter().find(|one| one.at == at);
                 limits.extend(newest.map(|one| LimitView {
                     name,

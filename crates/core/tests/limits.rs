@@ -103,16 +103,59 @@ fn with_too_little_to_tell_it_says_nothing() {
 }
 
 #[test]
-fn a_slow_limit_goes_by_the_whole_day() {
-    // One percent every four hours, for twenty.
-    let readings: Vec<Reading> = (0..=20)
+fn only_the_last_three_hours_say_how_fast_it_goes() {
+    // One percent every four hours is no speed of the last hours, however long it goes on.
+    let slow: Vec<Reading> = (0..=20)
         .map(|hour| Reading {
             used: f64::from(90 + hour / 4),
             full_again: None,
             at: NOW - i64::from(20 - hour) * HOUR,
         })
         .collect();
-    about(runs_out(&readings, NOW), NOW + 20 * HOUR);
+    assert_eq!(runs_out(&slow, NOW), None);
+
+    // 60 percent in two hours last night, and ten hours of nothing after that.
+    let mut night = every_ten_minutes(&[20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], None);
+    for one in &mut night {
+        one.at -= 10 * HOUR;
+    }
+    let this_morning = |used: &[f64]| {
+        let mut readings = night.clone();
+        readings.extend(every_ten_minutes(used, None));
+        runs_out(&readings, NOW)
+    };
+    assert_eq!(this_morning(&[80.0]), None);
+    assert_eq!(this_morning(&[80.0, 80.0, 80.0]), None);
+    assert_eq!(this_morning(&[80.0, 84.0, 88.0]), None);
+    assert_eq!(this_morning(&[80.0, 80.0, 80.0, 80.0, 81.0]), None);
+    assert_eq!(this_morning(&[99.9; 9]), None);
+    // Half an hour of this morning is enough.
+    about(this_morning(&[80.0, 82.0, 84.0, 86.0]), NOW + 70 * MINUTE);
+    // Three hours to the minute count, and nothing before that.
+    let ends = |back: i64| {
+        let at = |used, before| Reading {
+            used,
+            full_again: None,
+            at: NOW - before,
+        };
+        let readings = [
+            at(50.0, back),
+            at(58.0, 2 * HOUR),
+            at(59.0, HOUR),
+            at(60.0, 0),
+        ];
+        runs_out(&readings, NOW)
+    };
+    about(ends(3 * HOUR), NOW + 12 * HOUR);
+    about(ends(3 * HOUR + 1), NOW + 40 * HOUR);
+}
+
+#[test]
+fn it_never_runs_out_in_the_past() {
+    // 5 percent in ten minutes, and one is left. That was 40 minutes ago.
+    let fast = every_ten_minutes(&[84.0, 89.0, 94.0, 99.0], None);
+    let later = NOW + 40 * MINUTE;
+    assert_eq!(runs_out(&fast, later), Some(later + MINUTE));
 }
 
 fn limit(name: &str, used: f64) -> Limit {
