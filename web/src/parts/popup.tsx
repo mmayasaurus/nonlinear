@@ -1,4 +1,5 @@
 import {
+  use,
   useEffect,
   useRef,
   useState,
@@ -70,8 +71,10 @@ export function Popup({
     stays: () => dialog.current?.querySelector('.field-box') !== null,
   })
   const { height, hold } = useHeld()
+  // It can hang in another small window, and then what is off there is off here too.
+  const around = use(AllOff)
   const inside = (
-    <AllOff value={reasonOf(button)}>
+    <AllOff value={reasonOf(button) ?? around}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
         {({ close }) => (typeof children === 'function' ? children(close) : children)}
       </Dialog>
