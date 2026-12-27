@@ -4,7 +4,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changesOf, eachChange, isDraftKey, isTyped, prefOf, prefThing, thingsOf } from './ops.ts'
+import { asFrom, bothTexts, changesOf, draftAbout, eachChange, isDraftKey, isTyped, prefOf, prefThing, thingsOf, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -24,6 +24,8 @@ export interface Unsaved {
   op: Op
   state: 'saving' | 'only_here' | 'refused' | 'changed'
   says: string
+  /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
+  needsYou: boolean
   /** `about`: an issue's ID, or what the thing is and its name. */
   both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
@@ -76,7 +78,7 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
-  keepDraft: (issue: string, field: Field, draft: { from: string; text: string }) => void
+  keepDraft: (about: string, field: Field, draft: { from: string; text: string }) => void
   draw: () => void
   /** How long is waited before the next try, by the number of the last one. */
   pause: (tries: number) => number
@@ -97,14 +99,15 @@ export class Line {
     this.#around = around
   }
 
-  /** Puts a change in line. It comes back once the server has it. */
-  add(op: Op): Promise<JsonValue> {
-    return new Promise((kept, broken) => {
+  /** Puts a change in line. `answer` comes once the server has it. */
+  add(op: Op): { key: number; answer: Promise<JsonValue> } {
+    const key = ++this.#count
+    const answer = new Promise<JsonValue>((kept, broken) => {
       const tell: Tell[] = [{ kept, broken }]
       const pref = prefOf(op)
       if (pref) tell.push(...this.#passed(prefThing(pref.key)))
       const one: Waiting = {
-        key: ++this.#count,
+        key,
         id: crypto.randomUUID(),
         op,
         things: thingsOf(op),
@@ -121,6 +124,7 @@ export class Line {
       this.#around.draw()
       this.send()
     })
+    return { key, answer }
   }
 
   /** Of a choice, and of a draft, only the last one counts. Takes out those before it that
@@ -243,7 +247,7 @@ export class Line {
     // it twice.
     if (isOnItsWay(one) || this.#around.forGood() !== undefined || !this.#all.includes(one)) return
     this.#take(one)
-    this.add(op).catch(() => {
+    this.add(op).answer.catch(() => {
       // It is in the line again, with the new reason.
     })
   }
@@ -267,9 +271,10 @@ export class Line {
     // Two that aren't texts can't be put into one. Then nothing is decided.
     if (which === 'both' && !texts) return
     if (which === 'theirs') {
-      if (texts && mine && 'issue' in mine.what) {
-        this.#around.keepDraft(mine.what.issue, field, { from: texts.now, text: texts.mine })
-      }
+      // Of a list, the lines that somebody wrote. Of what was only picked, nothing.
+      const written = mine ? writtenIn({ edit: [{ what: mine.what, changes: [mine.change] }] }) : []
+      const draft = texts ? { from: texts.now, text: texts.mine } : { from: '', text: written.map(({ text }) => text).join('\n') }
+      if (mine && draft.text !== '') this.#around.keepDraft(draftAbout(mine.what), field, draft)
       this.#drop(one)
       return
     }
@@ -300,10 +305,13 @@ export class Line {
     for (const one of this.#all) if (one.state !== 'said') one.untilLoad = 0
   }
 
-  /** What shows on top of what the server said, the last one last. */
+  /** What shows on top of what the server said, the last one last. Not what was meant for other
+      data: the same ID can be another issue there. */
   onTop(): Op[] {
     const isOnTop = (one: Waiting) =>
-      (one.state !== 'refused' && one.state !== 'changed') || one.untilLoad > 0 || isDraft(one)
+      isDraft(one) ||
+      one.untilLoad > 0 ||
+      (one.state !== 'refused' && one.state !== 'changed' && one.held !== words.otherData)
     return this.#all.filter(isOnTop).map(({ op }) => op)
   }
 
@@ -338,6 +346,7 @@ export class Line {
       key,
       op,
       ...this.#stateOf(one),
+      needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow } = this.#around

@@ -270,6 +270,8 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     expect(await saved).toEqual(new Lost(words.otherData))
     expect(store.rows()).toHaveLength(1)
     expect(server.rows.get('TST-1')?.title).toBe(other)
+    // Nor does the row say so: in the other data it can be another issue.
+    expect(store.row('TST-1')?.title).toBe(other)
     expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
     expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a sentence')
     expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
@@ -741,4 +743,64 @@ test('all drafts in one list, the last one first, and with those that aren’t s
     ['TST-1', 'comment', true],
   ])
   expect(store.allDrafts()).toBe(lines)
+})
+
+test('what somebody shows by themselves is left out for the others, as long as they do', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('edit')
+  for (const id of ['TST-1', 'TST-2']) {
+    const refused = outcome(store.edit(edit(id, 'title', `The issue ${id}`, 'Mine')))
+    held(server).refuse(400, 'No.')
+    expect(await refused).toBeInstanceOf(Refused)
+  }
+  await until('both to be taken back', () => store.rows().every(({ title }) => title !== 'Mine'))
+  const names = () => store.unshown().map(({ op }) => /TST-\d/.exec(JSON.stringify(op))?.[0])
+  expect(names()).toEqual(['TST-1', 'TST-2'])
+  let told = 0
+  const end = store.subscribe(() => told++)
+  const gone = store.showsItself(({ op }) => JSON.stringify(op).includes('TST-1'))
+  expect(names()).toEqual(['TST-2'])
+  // Nothing is forgotten by it.
+  expect(store.unsaved()).toHaveLength(2)
+  expect(store.hasUnsaved()).toBe(true)
+  gone()
+  expect(names()).toEqual(['TST-1', 'TST-2'])
+  expect(told).toBe(2)
+  expect(store.unshown()).toBe(store.unshown())
+  end()
+})
+
+test('whoever sends something can find it among what isn’t saved', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const { key, answer } = store.send({ comment: { id: 'TST-1', body: ' ' } })
+  expect(store.unsaved().map((it) => [it.key, it.state])).toEqual([[key, 'saving']])
+  held(server).refuse(400, 'A comment needs words.')
+  expect(await outcome(answer)).toBeInstanceOf(Refused)
+  expect(store.unsaved().map((it) => [it.key, it.says])).toEqual([[key, 'A comment needs words.']])
+  // What the server doesn't remember is in no line.
+  expect(store.send({ owner: 'back_up_now' }).key).toBeUndefined()
+})
+
+test('what somebody wrote and then let the other one win is kept as a draft, wherever it was', async () => {
+  const [lines] = edit('TST-1', 'done_means', [], [{ id: 1 }, { text: 'It holds' }, { text: 'It is quick' }])
+  const clashes: [Edit | undefined, Field, JsonValue][] = [
+    [{ what: { project: 7 }, changes: [{ field: 'goal', from: 'Old', to: 'My goal' }] }, 'goal', 'Theirs'],
+    [lines, 'done_means', []],
+    [edit('TST-2', 'priority', 1, 2)[0], 'priority', 3],
+  ]
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  for (const [op, field, now] of clashes) {
+    const refused = outcome(store.edit(op ? [op] : []))
+    held(server).refuse(409, 'Another one by now.', { what: 'x', field, now })
+    await refused
+    store.unsaved()[0]?.answer('theirs')
+  }
+  expect(store.drafts('project-7').drafts).toEqual({ goal: { from: 'Theirs', text: 'My goal' } })
+  expect(store.drafts('TST-1').drafts).toEqual({ done_means: { from: '', text: 'It holds\nIt is quick' } })
+  expect(store.drafts('TST-2').drafts).toEqual({})
 })

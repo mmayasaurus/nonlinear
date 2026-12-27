@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { Button, IconButton, Lead } from './button.tsx'
@@ -77,8 +77,9 @@ function onChange(tell: () => void) {
 }
 
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
-    is put into a place that it knows already. */
-export function Toasts() {
+    is put into a place that it knows already. `children` stay above them, such as a
+    `NotSavedBar`, and no toast ever pushes those out. */
+export function Toasts({ children }: { children?: ReactNode }) {
   const all = useSyncExternalStore(onChange, () => shown, () => shown)
   const { now, waiting } = staying(all)
   return (
@@ -90,6 +91,7 @@ export function Toasts() {
       data-react-aria-top-layer
     >
       <div role="status" aria-live="polite" aria-relevant="additions" aria-atomic="false">
+        {children}
         {all
           .filter((one) => !one.stays || now.includes(one))
           .map((one) => (

@@ -3,6 +3,7 @@ import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { callName } from './calls.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
 
@@ -21,6 +22,12 @@ export function prefOf(op: Op) {
 /** What the name of a draft begins with. The server keeps those apart from the choices. */
 export const DRAFT = 'draft.'
 export const isDraftKey = (key: string) => key.startsWith(DRAFT)
+
+/** What a draft for one thing is about: `TST-14`, and of anything else `project-7`. */
+export function draftAbout(what: What): string {
+  const [[kind, name] = ['', '']] = Object.entries(what)
+  return kind === 'issue' ? String(name) : `${kind}-${String(name)}`
+}
 
 export const prefThing = (key: string) => `pref ${key}`
 
@@ -91,4 +98,51 @@ export function asFrom(field: Field, now: JsonValue): JsonValue {
 /** One below the other. Those of one line stay one line. */
 export function bothTexts(there: string, mine: string, field: Field): string {
   return field === 'title' ? `${there} ${mine}` : `${there.trimEnd()}\n\n${mine}`
+}
+
+/** What a call has in it. */
+export function insideOf(op: Op): Record<string, JsonValue> {
+  let inside: unknown = op
+  for (const name of ['owner', 'window', callName(op)]) {
+    if (typeof inside === 'object' && inside !== null && name in inside) inside = (inside as Record<string, unknown>)[name]
+  }
+  return typeof inside === 'object' && inside !== null ? (inside as Record<string, JsonValue>) : {}
+}
+
+export interface Written {
+  /** What it was written into: a `Field`, or what the call calls it. */
+  key: string
+  text: string
+}
+
+/** Fields besides the long texts into which somebody writes words of their own. */
+const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'area', 'family', 'account', 'touches', 'done_means'])
+/** Where a call has something that was picked and not written. Whatever isn't in here counts as
+    written: rather a word too many than one that is lost. */
+const picked: ReadonlySet<string> = new Set([
+  'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'due_on', 'move_to', 'to', 'folder', 'key',
+])
+
+/** Every text in a call that somebody would have to write once more if it were gone. */
+export function writtenIn(op: Op): Written[] {
+  const pref = prefOf(op)
+  if (pref) return isDraftKey(pref.key) ? textsIn('text', pref.value, new Set(['from'])) : []
+  const changes = changesOf(op)
+  if (changes.length > 0) {
+    return changes.flatMap(({ change: { field, to } }) =>
+      isTyped(field) || alsoWritten.has(field) ? textsIn(field, to, picked) : [],
+    )
+  }
+  return textsIn('', insideOf(op), picked)
+}
+
+function textsIn(key: string, value: JsonValue, without: ReadonlySet<string>): Written[] {
+  if (typeof value === 'string') return without.has(key) || value.trim() === '' ? [] : [{ key, text: value }]
+  if (Array.isArray(value)) return value.flatMap((one) => textsIn(key, one, without))
+  if (typeof value !== 'object' || value === null) return []
+  // The lines of a list are called by the list.
+  return Object.entries(value).flatMap(([name, one]) =>
+    textsIn(name === 'text' && key !== '' ? key : name, one ?? null, without),
+  )
 }

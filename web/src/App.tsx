@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { I18nProvider } from 'react-aria-components/I18nProvider'
+import { NotSaved } from './not-saved.tsx'
 import { Toasts } from './parts/toast.tsx'
 import { StoreProvider, usePref, useStore } from './store/hooks.tsx'
 import type { Store } from './store/store.ts'
@@ -77,7 +78,9 @@ function Window() {
       <main tabIndex={-1}>
         <h1>Nonlinear</h1>
       </main>
-      <Toasts />
+      <Toasts>
+        <NotSaved />
+      </Toasts>
     </>
   )
 }

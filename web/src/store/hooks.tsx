@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
@@ -105,6 +105,72 @@ export function useUnsaved(about?: What): readonly Unsaved[] {
   const all = useSeen((store) => store.unsaved())
   const named = about && JSON.stringify(about)
   return useMemo(() => (named === undefined ? all : all.filter(({ op }) => isAbout(op, named))), [all, named])
+}
+
+/** The same of one thing, for a screen that shows all of it by itself: what it is, why, and what
+    can be done. As long as it is there, `<NotSaved />` leaves those out. */
+export function useUnsavedHere(about: What): readonly Unsaved[] {
+  const store = useStore()
+  const named = JSON.stringify(about)
+  // Before anything is on the screen, or it would be said twice for a moment.
+  useLayoutEffect(() => store.showsItself(({ op }) => isAbout(op, named)), [store, named])
+  return useUnsaved(about)
+}
+
+/** What isn't saved, and no screen shows by itself. */
+export function useUnshown(): readonly Unsaved[] {
+  return useSeen((store) => store.unshown())
+}
+
+export interface Sending {
+  /** Sends it. `then` comes once the server has it, also if the form is gone by then. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O>) => void) => void
+  isSaving: boolean
+  /** Why the server said no, in its own words. */
+  refused: string | undefined
+  /** Lets go of what was refused, when somebody closes the form without it. */
+  forget: () => void
+}
+
+/** For a form that sends one thing: what its parts ask for. If the form goes before the answer
+    is there, `<NotSaved />` shows what was refused. */
+export function useSend(): Sending {
+  const store = useStore()
+  const unsaved = useUnsaved()
+  const [sent, setSent] = useState<{ key: number | undefined; refused?: string }>()
+  const one = unsaved.find(({ key }) => key === sent?.key)
+  const key = sent?.key
+  useLayoutEffect(
+    () => (key === undefined ? undefined : store.showsItself((other) => other.key === key && other.state !== 'changed')),
+    [store, key],
+  )
+  // Not if somebody has decided about it elsewhere.
+  const refused = one || sent?.key === undefined ? sent?.refused : undefined
+  const forget = () => {
+    if (one?.needsYou === true) one.drop()
+    setSent(undefined)
+  }
+  return {
+    isSaving: sent !== undefined && sent.refused === undefined,
+    refused,
+    forget,
+    send: (op, then) => {
+      forget()
+      const { key: mine, answer } = store.send(op)
+      setSent({ key: mine })
+      const isMine = (now: typeof sent) => now?.key === mine
+      answer.then(
+        (said) => {
+          setSent((now) => (isMine(now) ? undefined : now))
+          then?.(said)
+        },
+        (why: unknown) => {
+          const says = why instanceof Error ? why.message : String(why)
+          setSent((now) => (isMine(now) ? { key: mine, refused: says } : now))
+        },
+      )
+    },
+  }
 }
 
 function isAbout(op: Op, about: string): boolean {

@@ -166,6 +166,9 @@ export class Store {
   #draftLines: readonly DraftLine[] | undefined
   #linesBefore: readonly DraftLine[] = []
 
+  readonly #showers = new Set<{ which: (one: Unsaved) => boolean }>()
+  #unshown: readonly Unsaved[] = []
+
   #closed = false
   #stream: AbortController | undefined
   #wake: (() => void) | undefined
@@ -566,8 +569,14 @@ export class Store {
 
   /** Any call. What changes something goes in line, and comes back only when the server has it. */
   readonly call = <O extends Op>(op: O): Promise<AnswerTo<O>> => {
-    const answer = kindOf(op) === 'changes' ? this.#line.add(op) : this.#askOnce(op)
-    return answer as Promise<AnswerTo<O>>
+    return this.send(op).answer
+  }
+
+  /** The same, for whoever shows by themselves what becomes of it: `key` finds it in `unsaved`.
+      What changes nothing, or can't be sent twice, is never in there and has none. */
+  readonly send = <O extends Op>(op: O): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const sent = kindOf(op) === 'changes' ? this.#line.add(op) : { key: undefined, answer: this.#askOnce(op) }
+    return sent as { key: number | undefined; answer: Promise<AnswerTo<O>> }
   }
 
   async #askOnce(op: Op): Promise<JsonValue> {
@@ -612,14 +621,14 @@ export class Store {
     return (row as unknown as Partial<Record<Field, JsonValue>> | undefined)?.[field]
   }
 
-  readonly #keepDraft = (issue: string, field: Field, draft: Draft) => {
-    this.write(issue, field, draft)
+  readonly #keepDraft = (about: string, field: Field, draft: Draft) => {
+    this.write(about, field, draft)
   }
 
   // ---- Choices and drafts ----
 
   readonly setPref = (key: string, value: JsonValue) => {
-    this.#line.add({ window: { set_pref: { key, value } } }).catch(() => {
+    this.#line.add({ window: { set_pref: { key, value } } }).answer.catch(() => {
       // It is in the list of what isn't saved, with the reason.
     })
   }
@@ -713,6 +722,20 @@ export class Store {
   readonly basics = (): SharedBasics | undefined => this.#seen.basics
   readonly unsaved = (): readonly Unsaved[] => this.#seen.unsaved
 
+  /** Some part of the window shows these by itself, until what comes back is called. */
+  readonly showsItself = (which: (one: Unsaved) => boolean): (() => void) => {
+    const mine = { which }
+    this.#showers.add(mine)
+    this.#draw()
+    return () => {
+      this.#showers.delete(mine)
+      this.#draw()
+    }
+  }
+
+  /** What isn't saved, and nobody else shows. */
+  readonly unshown = (): readonly Unsaved[] => this.#unshown
+
   /** Whether closing the window now would lose something, also a letter that was just typed. */
   readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#line.hasUnsaved()
 
@@ -775,6 +798,8 @@ export class Store {
       unsaved: this.#line.unsaved(),
     }
     this.#seen = see(there, this.#seen)
+    const isShown = (one: Unsaved) => [...this.#showers].some(({ which }) => which(one))
+    this.#unshown = this.#seen.unsaved.filter((one) => !isShown(one))
     this.#draftsBefore = new Map([...this.#draftsBefore, ...this.#drafts].slice(-KEPT * 10))
     this.#drafts = new Map()
     this.#draftLines = undefined

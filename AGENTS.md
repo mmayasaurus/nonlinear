@@ -266,6 +266,12 @@ if that takes an hour because the server is away. If the server says no, it brea
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
+- `useSend`: the same for a form, with what its parts ask for. The function at the end runs once
+  the server has it, also if the form is gone by then. `forget` is for "Cancel" after a no.
+  ```tsx
+  const { send, isSaving, refused, forget } = useSend()
+  send({ owner: { add_crew: agent } }, close)
+  ```
 - `sendFile` and `fetchFile`: a file, and how far it is. With `first` only so many bytes come, and
   `isWhole` says whether that was all.
   ```tsx
@@ -294,17 +300,23 @@ if that takes an hour because the server is away. If the server says no, it brea
   ```tsx
   const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
   ```
-- `useUnsaved`: every change that the server doesn't have, of one thing or of all. Each has a
-  `state`, `says` in one sentence, and `again()` and `drop()`. If somebody else changed the field
-  meanwhile it is `changed`, and `both` has the two values for `BothValues`. Then
-  `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes a draft. For two
-  texts there is `answer('both')`: what is there, and mine below it.
+- **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
+  window, inside `Toasts`. It says a short value that was refused once, in red, with the server's
+  sentence. It asks which of two values stays. And as long as anything else isn't saved, a bar at
+  the bottom says so, with a list of all of it. So an `edit` can end in `.catch(() => {})`, with a
+  word in it that says so.
+- `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
+  leaves those out as long as the screen is there. So show each of them. A change has a `state`,
+  `says` in one sentence, and `again()` and `drop()`. `needsYou`: it doesn't go by itself any
+  more. If somebody else changed the field meanwhile it is `changed`, and `both` has the two
+  values for `BothValues`. Then `answer('mine')` or `answer('theirs')` ends it. A text that loses
+  becomes a draft, of an issue under its ID and of anything else under `project-7`. For two texts
+  there is `answer('both')`: what is there, and mine below it.
   ```tsx
-  const unsaved = useUnsaved({ issue: 'TST-14' })
+  const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
-
-Not there yet: a part that shows by itself whatever isn't saved, wherever somebody is in the
-window. Until it is, a screen that changes something has to show what `useUnsaved` says.
+- `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
+  goes on showing them.
 
 **When Nonlinear doesn't answer.**
 
@@ -325,12 +337,12 @@ a second. What a window complains about in its console fails the test, unless it
 
 ```ts
 import { expect, test } from './nonlinear.ts'
-test.use({ issues: 40 }) // from the core's bench. Without it: the team TST, agent-a, agent-b
+test.use({ issues: 40 }) // from the core's bench, 5 at least. Without it: the team TST, agent-a, agent-b
 test('an agent takes an issue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/issues', size: 'least', colorScheme: 'dark' })
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id: 'TST-14', anyway: false, with: [] } })
-  await nonlinear.kill() // or stop(), and startAgain()
+  await nonlinear.kill() // or stop(), and startAgain(), also with what copyData() gave: a backup
 })
 ```
 

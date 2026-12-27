@@ -75,7 +75,7 @@ for (const { theme, mode } of palettes) {
     const said = await openGallery(page, { theme, mode })
     const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
-    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'The command menu']) {
+    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
       await press(name)
       await expectNoBarriers(page, '.dialog-frame')
       await page.keyboard.press('Escape')

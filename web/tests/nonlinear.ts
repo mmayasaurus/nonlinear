@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -28,7 +28,7 @@ export interface Asks {
 }
 
 export class Nonlinear implements Asks {
-  readonly #there: There
+  #there: There
   #process: ChildProcess
 
   private constructor(there: There, process: ChildProcess) {
@@ -36,9 +36,10 @@ export class Nonlinear implements Asks {
     this.#process = process
   }
 
-  /** `issues`: how many the bench makes. Without any there are only the team `TST`,
-      `agent-a` and `agent-b`. */
+  /** `issues`: how many the bench makes, 5 at least. Without any there are only the team
+      `TST`, `agent-a` and `agent-b`. */
   static async start(scratch: string, issues = 0): Promise<Nonlinear> {
+    if (issues > 0 && issues < 5) throw new Error('The bench makes 5 issues at least. For fewer, take none and create them.')
     const { process, there } = await run(scratch, ['new', String(issues)])
     return new Nonlinear(there, process)
   }
@@ -53,12 +54,25 @@ export class Nonlinear implements Asks {
     await this.#end('SIGKILL')
   }
 
-  /** At the same address and with the same key, so that a page that is open finds it. The app
-      makes a new key at each start: for that, give `another`. */
-  async startAgain({ key = this.#there.key }: { key?: string } = {}) {
-    const { folder, port } = this.#there
+  /** At the same address and with the same key, so that a page that is open finds it.
+      - `key`: another one. The app makes a new one at each start, and then the windows that
+        are open are over.
+      - `folder`: one from `copyData`, as if the owner had gone back to a backup. */
+  async startAgain({ key = this.#there.key, folder = this.#there.folder }: { key?: string; folder?: string } = {}) {
+    const { port } = this.#there
     const { process } = await run(join(folder, '..'), ['again', folder, String(port), key])
     this.#process = process
+    this.#there = { folder, port, key }
+  }
+
+  /** Everything as it is now, to go back to later. It is stopped for that and started again. */
+  async copyData(): Promise<string> {
+    const { folder } = this
+    const copy = `${folder}-before`
+    await this.stop()
+    cpSync(folder, copy, { recursive: true })
+    await this.startAgain()
+    return copy
   }
 
   get address(): string {
