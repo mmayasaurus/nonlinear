@@ -59,6 +59,96 @@ test('the rest of a word does nothing on the next card', async ({ page }) => {
   await expect(page.getByRole('menu', { name: 'TST-2' })).toBeVisible()
 })
 
+test('after an answer of one\'s own that takes the card away, the next key is for the next card', async ({ page }) => {
+  await start(page)
+  for (const answer of ['keys', 'pointer']) {
+    await card(page, 'TST-1').focus()
+    // This question belongs to its card, and goes with it.
+    await keys(page, 'q')
+    await soon(page)
+    const trash = page.getByRole('dialog', { name: 'agent-a has this' }).getByRole('button', { name: 'Put it in the trash' })
+    if (answer === 'keys') {
+      await trash.focus()
+      await keys(page, 'Enter')
+    } else {
+      await trash.click()
+    }
+    await until(page, card(page, 'TST-2'))
+    await expect(card(page, 'TST-1'), answer).toHaveCount(0)
+    // Nobody else closed it, so nothing is kept back.
+    await keys(page, 's')
+    await soon(page)
+    await expect(page.getByRole('menu', { name: 'TST-2' }), answer).toBeVisible()
+    await keys(page, 'Escape')
+    await soon(page)
+    await tell(page, 'gallery-all-back')
+    await page.clock.runFor(500)
+  }
+})
+
+test('a letter is no answer, also if its card goes while the key is still being handled', async ({ page }) => {
+  await start(page)
+  // The owner of the first card, in a list to search in. It belongs to the card and goes with it.
+  await card(page, 'TST-1').focus()
+  await keys(page, 'Tab', 'Tab', 'Tab', 'Enter')
+  await soon(page)
+  await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
+  await tell(page, 'gallery-first-goes-with-the-next-key')
+  await keys(page, 'a')
+  await until(page, card(page, 'TST-2'))
+  await expect(card(page, 'TST-1')).toHaveCount(0)
+  await expect(pop(page)).toHaveCount(0)
+  for (const key of ['s', 'q', 'Enter']) {
+    await keys(page, key)
+    await page.clock.runFor(300)
+    await expect(pop(page), key).toHaveCount(0)
+    await expect(page.getByRole('dialog'), key).toHaveCount(0)
+  }
+})
+
+test('a press into a field is no answer, also if its card goes while the press is still being handled', async ({ page }) => {
+  await start(page)
+  // The owner of the first card, in a list to search in. It belongs to the card and goes with it.
+  await card(page, 'TST-1').focus()
+  await keys(page, 'Tab', 'Tab', 'Tab', 'Enter')
+  await soon(page)
+  const search = page.getByRole('searchbox', { name: 'Find somebody' })
+  await expect(search).toBeFocused()
+  await tell(page, 'gallery-first-goes-with-the-next-press')
+  // Somebody presses into the line to search with, to write there. The line is gone before the
+  // pointer goes up again, so that happens beside everything.
+  const line = await search.boundingBox()
+  if (!line) throw new Error('The line to search with has no place.')
+  await page.mouse.move(line.x + line.width / 2, line.y + line.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(1, 1)
+  await page.mouse.up()
+  await until(page, card(page, 'TST-2'))
+  await expect(card(page, 'TST-1')).toHaveCount(0)
+  await expect(pop(page)).toHaveCount(0)
+  for (const key of ['s', 'q', 'Enter']) {
+    await keys(page, key)
+    await page.clock.runFor(300)
+    await expect(pop(page), key).toHaveCount(0)
+    await expect(page.getByRole('dialog'), key).toHaveCount(0)
+  }
+})
+
+test('a press of a moment ago is no answer to what closes now', async ({ page }) => {
+  await start(page)
+  await card(page, 'TST-1').focus()
+  await keys(page, 'f')
+  await soon(page)
+  // Somebody presses into the line to search with, and is about to write.
+  await page.getByRole('searchbox', { name: 'Find a label' }).click()
+  await tell(page, 'gallery-first-goes')
+  await until(page, card(page, 'TST-2'))
+  await expect(pop(page)).toHaveCount(0)
+  await keys(page, 's')
+  await page.clock.runFor(300)
+  await expect(pop(page)).toHaveCount(0)
+})
+
 test('Tab and Esc work all the time', async ({ page }) => {
   await start(page)
   await card(page, 'TST-1').focus()
