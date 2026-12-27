@@ -210,13 +210,13 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 
 - [ ] **Step 1: Read this plan against the code as it is by then,** and correct it. Above all `judge`, `rule` and `Needs`, the reading methods of `Store`, `links` from 1c and `Safe` from 2.
 - [ ] **Step 2: Write the threat model before any code:** the table "The attacks first", each line with the test that shows it. An agent of another model family reads only that file and the short design, and names what is missing. Each point is answered there.
-- [ ] **Step 3: Try on this Mac,** with made-up data:
+- [ ] **Step 3: Try on this Mac,** with made-up data. The line on `ureq` comes first, because Task 7 waits for it:
 
 | Question | If not |
 |---|---|
 | Does `RunEvent::Opened` (it is in Tauri 2.13) bring `nonlinear://` links to the running app, and to one that has to start first? | `tauri-plugin-deep-link`, after reading its license |
 | Does a bookmark with a line of code open our link on a page with a strict policy, such as GitHub's? In Safari, Chrome and Firefox | Only the extension there; in Safari, "copy the address, press the shortcut of stage 4" |
-| Can `ureq` be told which address to connect to, after we looked at it? Its page calls the part "resolver" and says that it may change without notice | Look up and connect ourselves, and hand `ureq` the open connection; pin the version |
+| Can `ureq` be told which address to connect to, after we looked at it? Its page calls the part "resolver" and says that it may change without notice **It can: read in the source of 3.6.0, not tried yet.** Try it here with the version that is in `Cargo.lock` by then. If not: the second way in Task 7. **Task 7 doesn't begin before this line has its answer in the notes** |
 | Can `schemars` describe our types well enough for OpenAPI 3.1? | Write the description by hand, and keep the test that compares it with real answers |
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
@@ -282,16 +282,32 @@ pub enum Goes { ThisMac, Internet }      pub enum Form { Standard, Slack, Discor
 pub fn where_to(url: &str, goes: Goes, found: &[IpAddr]) -> Result<SocketAddr, NotThere>;      // pure
 pub fn sign(secret: &Secret, id: &str, at: i64, body: &[u8]) -> String;                        // `v1,` + base64 of HMAC-SHA256 over id.at.body
 pub fn wait(fails: u32) -> Duration;                                                           // 5 s, 5 min, 30 min, 2 h, then 6 h
+pub trait Names { fn look_up(&self, host: &str, port: u16) -> io::Result<Vec<IpAddr>>; }        // the Mac's own, or a stand-in
+struct Checked { goes: Goes, names: Arc<dyn Names> }                                           // our `Resolver`: looks up, asks `where_to`, gives back that one address
 Store::to_tell(&self, webhook: i64, limit: u32) -> Result<Vec<Telling>, CoreError>;
 pub struct Telling { pub event: i64, pub what: &'static str, pub issue: Option<String>, pub team: Option<String>, pub at: Ms, pub who: Who, pub words: Option<Words> }
 ```
+**Waits for:** the answer to the line on `ureq` in Task 1, Step 3.
+
+**The address that was looked at is the address that is connected to.** Two ways, and `where_to` is the same in both:
+
+1. **`ureq` with a resolver of our own.** `Agent::with_parts(config, connector, resolver)` is public. The resolver is `ureq::unversioned::resolver::Resolver`; its `resolve(&self, uri, config, timeout)` gives back `ResolvedSocketAddrs`. The connector is a chain of `ureq`'s own parts, and `TcpConnector` connects to those addresses and looks nothing up again:
+```rust
+let config = Config::builder().proxy(None).max_redirects(0).max_idle_connections(0).https_only(goes == Goes::Internet).tls_config(tls).build();   // `tls`: the Mac's own, as in stage 2
+Agent::with_parts(config, ().chain(TcpConnector::default()).chain(NativeTlsConnector::default()), Checked { goes, names })
+```
+   Each of the three zeros is needed. `proxy(None)`: without it `ureq` takes a proxy from the environment, and then the proxy looks the name up and not we. `max_redirects(0)`: none is followed, and the answer comes back as it is. `max_idle_connections(0)`: no open connection is used a second time, so each one is looked up and checked once. The certificate is still checked against the name, not the address. All that is below `unversioned` may change, by its page only "in *minor* version bumps, not patch", so `ureq` is pinned exactly (stage 2 does that already).
+2. **If that is gone some day: we connect, and `hyper` speaks.** `where_to`, then `tokio::net::TcpStream::connect(address)`, then `tokio-native-tls` (0.3.1, MIT) with the name for the certificate, then `hyper::client::conn::http1::handshake(TokioIo::new(stream))`. That part of `hyper` knows no names, no redirects and no proxy: "Connecting to a host, pooling connections, and the like are not handled at this level." `hyper` and `hyper-util` are in `Cargo.lock` already, through axum; `hyper` needs its feature `client`. `tokio-native-tls` would be new.
+
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 every_change_is_told_once_and_in_order()                 // 500 changes, the receiver fails 40 times, the server is stopped hard 20 times
 two_days_of_sleep_lose_nothing_and_flood_nobody()        // at most 5 a second, the oldest first
 the_signature_is_the_one_in_the_standards_example()
 private_addresses_are_refused_in_every_way_of_writing()  // 127.1, 0x7f.1, ::ffff:10.0.0.1, fe80::, fc00::, 100.64.0.0/10, 169.254.169.254
-a_name_that_changes_its_address_goes_where_it_was_checked()
+a_name_that_is_public_first_and_127_0_0_1_then_never_gets_there()     // a name server of our own that gives the two answers in turn; a trap on 127.0.0.1 counts 0, and the connector writes down where it went
+each_connection_is_looked_up_once_and_checked()          // also the second one to the same name, and the one after a failure
+a_proxy_in_the_environment_isnt_used()                   // HTTPS_PROXY, ALL_PROXY
 a_forward_is_a_failure_and_isnt_followed()               the_answer_is_never_kept()     // 1 MB of it, or one that never ends: 10 seconds, then gone
 this_mac_means_this_mac_and_never_nonlinear_itself()
 without_words_no_word_is_sent()                          // marker words in titles, comments, names of agents, projects and labels
@@ -299,7 +315,7 @@ three_days_of_failures_stop_it_and_tell_the_owner()      gone_stops_it_at_once()
 an_issue_in_the_trash_and_one_put_back_are_both_told()
 no_address_or_secret_is_in_a_log_an_event_or_a_backup()
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 13 passed. One thread of its own. Nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "core, server: tell other programs what happened"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 15 passed. One thread of its own. Nothing else waits for it, and the server doesn't when it stops. **Commit:** `git commit -m "core, server: tell other programs what happened"`
 
 ### Task 8: The page for webhooks
 **Files:** Create: `web/src/screens/connections/webhooks/`. Test: `web/tests/webhooks.spec.ts`
@@ -477,6 +493,6 @@ People with keys of their own, sharing a thing that stays live, and asking the o
 ## Read for this plan, on 2026-12-26
 
 - **Linear's pages:** API and Webhooks; Security & Access; MCP server; MCP connectors; Third-Party App Approvals; Exporting Data; Import Guide; the importers for GitHub Issues, Jira, Asana, Shortcut and Linear; Slack, Discord, Microsoft Teams, GitLab, Origin, Sentry, Airbyte, Google Sheets, Zapier, Notion, Salesforce; Figma, Zendesk, Intercom, Front, Gong, Jira, GitHub (the part on company versions); Automations; `linear.app/developers/{webhooks,graphql}`; the integrations page; the readme of its command-line importer (GitHub, and files of Jira, Asana, Shortcut, Pivotal Tracker, Trello, GitLab and Linear).
-- **Others:** the Standard Webhooks text (`github.com/standard-webhooks/standard-webhooks`); the MCP text of 2026-07-28 on signing in (programs started on the same computer take their key from their surroundings, not from a sign-in page); Slack's Socket Mode; Slack's limits of free workspaces; OWASP on formulas in tables; VS Code on publishing and on installing from a file; Chrome's page on registering (a one-time fee); Mozilla on signing; Zapier's prices; the page of ureq's resolver.
+- **Others:** the Standard Webhooks text (`github.com/standard-webhooks/standard-webhooks`); the MCP text of 2026-07-28 on signing in (programs started on the same computer take their key from their surroundings, not from a sign-in page); Slack's Socket Mode; Slack's limits of free workspaces; OWASP on formulas in tables; VS Code on publishing and on installing from a file; Chrome's page on registering (a one-time fee); Mozilla on signing; Zapier's prices; the page of ureq's resolver. On 2026-12-27 the source of `ureq` 3.6.0, which `Cargo.lock` has: `agent.rs` (`with_parts`), `run.rs` (`connect`), `pool.rs`, `config.rs`, `unversioned/{mod,resolver}.rs`, `unversioned/transport/{mod,tcp}.rs`, `tls/native_tls.rs`; that of `hyper` 1.13.1 (`client/conn/`); `crates.io/crates/tokio-native-tls`. `ureq` 3.6.1 came out on 2026-12-26 and wasn't read. Nothing of it was tried.
 - **For Tasks 10b and 10c, on 2026-12-27.** These pages were read through a tool that sums up, so read them again before building: RFC 9180, part 9.5 (`www.rfc-editor.org/rfc/rfc9180.txt`); the package `age` 0.13.0 (`docs.rs/age/latest/age/`, its pages on `scrypt`, and `crates.io/crates/age`); the format (`github.com/C2SP/C2SP`, `age.md`); the readme and the word list of `github.com/FiloSottile/age` (its comment names the BIP39 list); gitleaks (`github.com/gitleaks/gitleaks`); the page of `regex` (`docs.rs/regex/latest/regex/`); `hpke` 0.15.3 (`docs.rs/crate/hpke/latest`). **Not found or not looked up:** an audit of the package `age`; what it brings along, and under which licenses; how many patterns gitleaks has and whether `regex` reads them all.
 - **In the code:** `auth.rs`, `call.rs`, `door.rs`, `keyring.rs`, `events.rs`, `access.rs`, `claims.rs` (`may_work_in`), `views.rs`, `search.rs`, `duplicates.rs`, `0001_init.sql`.
