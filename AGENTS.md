@@ -246,7 +246,9 @@ When you build a screen:
   somebody has written something is the exception. It stays, and its card comes back into
   sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the
   page has the focus: its `<main>` needs `tabIndex={-1}`. A question names its issue. Its
-  `onClose` says that it is closed, not that nobody answered.
+  `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
+  the list, one for all its rows, and not in each row: one that goes away with its row
+  looks as if it had closed by itself.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
@@ -258,9 +260,11 @@ When you build a screen:
   filtered away.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. The parts see to that. A screen only calls `restKeys`
-  from `web/src/parts/hanging.ts` itself where it takes something away that none of the
-  hooks below is on.
+  word would change the next card. They don't rest if an answer inside of it took its card
+  away in the same moment: a press with the pointer, or Enter or Space on a button. A
+  letter is never an answer. The parts see to all of that. A screen only calls `restKeys`
+  from `web/src/parts/hanging.ts` itself, where it takes something away while somebody may
+  be typing and none of the hooks below is on it.
 - **A press on what has just come up** comes by itself, for everything that takes a
   press: what came to lie under a pointer that hasn't moved takes no press until the pointer
   has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
@@ -335,11 +339,15 @@ When you build a screen:
   wait for the server: the end comes back together with the `from` that it was given.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
-  link in a text is only words. Never set `location`.
+  link in a text is only words. Never set `location`. Its `issue` is asked for the IDs in
+  a text each time that the text is drawn: let it look up what the window has already,
+  and never ask the server. It may be a new function each time.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
-  others.
+  others. A text that only ran out of time gets one more try with half as much again,
+  when nothing else waits and nothing was drawn for three seconds. A text that the parser
+  can't finish takes all of that too, so the second try stays well under a second.
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
@@ -352,9 +360,37 @@ When you build a screen:
   `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
   so if a new part isn't there. A new place in a part that is there you have to put in
   yourself.
+- **Whoever adds something to `Markdown`:** a text may show four times what was written,
+  and 20,000 on top. One place holds that: `countAll` in `web/src/parts/markdown.tsx`
+  counts every piece and every letter right before the text is drawn. So whatever a text
+  shows has to be a part of it by then, as the title of an issue is. A part that gets words
+  from the page or from anywhere else while it is drawn is never counted, and one comment
+  can hold the window up with it. The test "whatever a text refers to" in
+  `markdown.test.tsx` holds what is really drawn against the count. It lists every thing
+  that may be in a text: put a new one there, and into the texts that it draws. What the
+  window knows is asked in `useKnown`, before the text is read. `check` refuses `useLinks`
+  anywhere else in `markdown.tsx`. It can't see a part that asks in another way.
+- **Letters that WebKit takes long for:** `common` in `web/src/parts/long-words.tsx` lists
+  the letters in which people write long words. Only a word of those stays whole up to
+  forty letters. A word with any other costly letter gets places to break after twenty,
+  and all of it counts as the worst that was measured for any letter. So a letter that
+  nobody thought of is slow to get its format, but never slow to show. That has a price
+  for whoever writes in such letters: a text that waits for its turn, or gets no format,
+  shows only its beginning at first, as much as takes ten milliseconds by that count.
+  That is 150 to 300 of these letters. The rest comes with a button. So a script that
+  people write whole comments in belongs on the list, if it is fast enough. Whoever puts a
+  range into the list measures it first, in whole words of 38 and of 20 by chance, in
+  four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
+  46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
+  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  has these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
-  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the
+  fonts of the window, as `gallery.html?only=texts` has them: in a browser's own font
+  some letters take less than half as long. And put something that can be pressed on
+  the page before the text. With the first such thing React Aria adds a style sheet, and
+  WebKit lays out everything a second time.
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets

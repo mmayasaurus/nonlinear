@@ -9,7 +9,8 @@ export interface LinksAround {
   /** Opens a page of the internet, outside of the window. It is only ever given `http:`
       and `https:`. */
   openLink: (address: string) => void
-  /** What the window knows about an issue. Nothing if there is no such issue. */
+  /** What the window knows about an issue. Nothing if there is no such issue. A text asks this
+      for its IDs each time that it is drawn, so it has to be a quick look at what is there. */
   issue: (id: string) => { title: string; href: string } | undefined
 }
 
@@ -23,6 +24,12 @@ export function LinksProvider({ children, openLink, issue }: LinksAround & { chi
 
 export function useLinks(): LinksAround | undefined {
   return use(Around)
+}
+
+/** Only what opens a page outside, for a part of a text. Such a part asks the window nothing
+    while it is drawn: what a text shows of the window is asked once and counted. */
+export function useOpenLink(): LinksAround['openLink'] | undefined {
+  return use(Around)?.openLink
 }
 
 /** No host has more than 253 letters, and working one out that has takes long. */

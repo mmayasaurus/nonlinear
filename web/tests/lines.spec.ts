@@ -217,6 +217,22 @@ test('what hangs on a line closes when that line goes out of sight, and the keys
   await rests(page, 'LIN-2')
 })
 
+test('that is so from the first moment, before a picture has shown it', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-61').focus()
+  // The menu is there, and before the next picture its line is gone. On a busy Mac that is long.
+  const wasOpen = await line(page, 'LIN-61').evaluate(async (one) => {
+    one.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true }))
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    const list = one.closest('[role=grid]')
+    if (list) list.scrollTop = 1000
+    return document.querySelector('.pop') !== null
+  })
+  expect(wasOpen).toBe(true)
+  await expect(line(page, 'LIN-90')).toBeVisible()
+  await expect(pop(page)).toHaveCount(0)
+})
+
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {
   await open(page)
   await line(page, 'LIN-2').focus()

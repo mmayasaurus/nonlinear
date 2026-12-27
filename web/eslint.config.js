@@ -32,6 +32,13 @@ const bareTitle = {
   message: 'Show a title in <Title>, from src/parts/title.tsx, or in <Words> or <Found>.',
 }
 
+// A text shows what it asked the window about: the title of an issue, for one. All of that is
+// asked in one place and counted there, so that no text can show much more than was written.
+const askedWhileDrawn = {
+  selector: 'CallExpression[callee.name=useLinks]:not(FunctionDeclaration[id.name=useKnown] CallExpression)',
+  message: 'A part of a text asks the window nothing while it is drawn. Ask in useKnown, where it is counted, or take useOpenLink.',
+}
+
 // So a part shows nothing that it is given without it, not even a label: a field can have a
 // name that somebody gave it. `MenuItem` puts its own words into it.
 const bareText = {
@@ -66,6 +73,10 @@ export default defineConfig(
     // One says only words of ours, and the other sees to its texts by itself.
     ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],
     rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, bareText] },
+  },
+  {
+    files: ['src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, askedWhileDrawn] },
   },
   {
     files: ['src/gallery/**'],

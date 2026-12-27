@@ -52,6 +52,48 @@ function keepBack(event: KeyboardEvent) {
   restKeys()
 }
 
+/** Where somebody gave an answer in this very turn: pressed something with the pointer, or
+    with Enter or Space, where nothing is written. One turn later nobody remembers it. */
+let answered: EventTarget | null = null
+let turn: MessageChannel | undefined
+let isListening = false
+
+function notePress(event: Event) {
+  answered = isAnswer(event) ? event.target : null
+  // A message comes when this turn is over, and everything that the press led to is done. A
+  // timer could come much later.
+  turn ??= new MessageChannel()
+  turn.port1.onmessage = () => {
+    answered = null
+  }
+  turn.port2.postMessage(null)
+}
+
+/** A letter is never an answer: it may be the middle of a word. Enter and Space are part of a
+    word too, in a field. And a press with the pointer into a field only puts the cursor there:
+    whoever does that is about to write. */
+function isAnswer(event: Event): boolean {
+  const { target } = event
+  const isWritten =
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
+  if (isWritten) return false
+  return !(event instanceof KeyboardEvent) || event.key === 'Enter' || event.key === ' '
+}
+
+/** From the first time that something opens, and for good: several things can be open at once,
+    and each press is little work. */
+function listenForPresses() {
+  if (isListening) return
+  isListening = true
+  for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) window.addEventListener(press, notePress, true)
+}
+
+/** Whether what closes now does so because of an answer inside of something that hangs: one
+    that takes its own card away, for example. Then nobody is in the middle of a word. What
+    another one does, an agent or the server, mostly comes in a turn of its own. If it comes
+    right behind a key, that key was a letter or it was not: only this tells them apart. */
+const isOwnDoing = () => answered instanceof Element && answered.closest('.pop') !== null
+
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
   on: () => Element | null | undefined
@@ -68,7 +110,8 @@ interface HangingProps {
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
     away or out of sight, or can't be used any more, and then it closes and says so. Nobody
-    asked for that, so the keys rest.
+    asked for that, so the keys rest. They don't if an answer inside of it took away what it
+    hangs on.
 
     Only what somebody has written something in stays then, and what it hangs on comes back
     into sight, if it is still there.
@@ -93,7 +136,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    restKeys()
+    if (!isOwnDoing()) restKeys()
     change(false)
   })
   const tell = useEffectEvent(change)
@@ -107,16 +150,20 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
 
   useEffect(() => {
     if (!isOpen) return
+    listenForPresses()
     isClosed.current = false
     let its = what()
     const line = lineOf(its)
     const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
-    let before = place()
-    // It may be out of sight already when this opens. Only if it goes there, that counts.
+    const first = place()
+    let before = first
+    // It may be out of sight already when this opens. Only if it goes there, that counts. It
+    // can also go before anything has looked, and then it isn't where it was.
     let wasSeen = false
     const seeing = new IntersectionObserver((seen) => {
-      if (seen.at(-1)?.isIntersecting) wasSeen = true
-      else if (wasSeen && !(mayStay() && isBrought())) close()
+      const its = seen.at(-1)
+      if (its?.isIntersecting) wasSeen = true
+      else if ((wasSeen || hasMoved(first, its?.boundingClientRect)) && !(mayStay() && isBrought())) close()
     })
     if (its) seeing.observe(its)
     // Once for each picture, and only while it is open. Nothing tells when something has
@@ -137,7 +184,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
         }
       }
       const now = place()
-      if (now?.x !== before?.x || now?.y !== before?.y) {
+      if (hasMoved(before, now)) {
         // React Aria places everything anew then. Its documentation says so of the window's
         // size only, and has no other way. hanging.spec.ts holds that it works.
         window.dispatchEvent(new Event('resize'))
@@ -177,6 +224,10 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   }, [mustClose])
 
   return { open: { isOpen, onOpenChange: change }, restoreFocus }
+}
+
+function hasMoved(from: DOMRectReadOnly | undefined, to: DOMRectReadOnly | undefined): boolean {
+  return from?.x !== to?.x || from?.y !== to?.y
 }
 
 /** Why the button of a menu or a small window is off, if it is. */

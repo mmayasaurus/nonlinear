@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import { endings, endsClaim } from './ends.ts'
-import { isAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 
 function row(id: string) {
   const found = madeUp.find((one) => one.id === id)
@@ -86,4 +86,27 @@ test('which claims would end, of several issues', () => {
   expect(crew(toStatus(rows, [3], known))).toEqual([['TST-21', 'agent-c', 'To do'], ['TST-14', 'agent-a', 'To do']])
   expect(crew(toStatus(rows, [5], known))).toEqual([])
   expect(crew(toPriority(rows, 4))).toEqual([])
+})
+
+test('a change is one’s own only if it came as it was sent, and nothing else with it', () => {
+  const low = toPriority([free], 4)
+  const done = toStatus([free], [7], known)
+  const finished = { ...free, status: 7, status_kind: 'done', finished_at: 1, updated_at: 2, flags: [] }
+  expect(isOnlyAsSent(free, { ...free, priority: 4, updated_at: 2 }, low)).toBe(true)
+  // Not yet, and not if nothing was sent for it.
+  expect(isOnlyAsSent(free, free, low)).toBe(false)
+  expect(isOnlyAsSent(free, { ...free, priority: 4 }, [])).toBe(false)
+  // What a status brings with it is no change of somebody else.
+  expect(isOnlyAsSent(busy, { ...busy, status: 7, status_kind: 'done', finished_at: 1, claim: null, flags: [] }, toStatus([busy], [7], known))).toBe(true)
+  expect(isOnlyAsSent(free, finished, done)).toBe(true)
+  // An agent finished it in the same step, or gave it a label, another title or a day.
+  expect(isOnlyAsSent(free, { ...finished, priority: 4 }, low)).toBe(false)
+  const others: Partial<typeof free>[] = [{ labels: [3] }, { title: 'Another one' }, { due_on: '2026-12-31' }, { owners: [] }, { project: 2 }]
+  for (const more of others) {
+    expect(isOnlyAsSent(free, { ...free, priority: 4, ...more }, low), JSON.stringify(more)).toBe(false)
+  }
+  // Or took it, which only a move from here could end.
+  const claim = { crew: 'agent-b', kind: 'work', since: 1, last_heard: 1, running_quiet: false }
+  expect(isOnlyAsSent(free, { ...free, priority: 4, claim }, low)).toBe(false)
+  expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
 })

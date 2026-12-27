@@ -61,3 +61,19 @@ export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
     return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
   })
 }
+
+/** What whoever changes an issue names. All else that a row has follows from these, or only
+    counts something. */
+const named = ['title', 'type', 'area', 'status', 'priority', 'due_on', 'project', 'parent', 'owners', 'labels'] as const
+
+/** Whether an issue is by now as it was sent from here, and nobody else changed it in the same
+    step. Only then it was the one who sits here who took it away, if it is gone. `before` is
+    what it was like when that was sent. */
+export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Edit[]): boolean {
+  const sent = new Set<string>(edits.flatMap(({ changes }) => changes.map(({ field }) => field)))
+  if (sent.size === 0 || !edits.every((edit) => isAsSent(row, edit))) return false
+  const isSame = (field: (typeof named)[number]) => JSON.stringify(before[field]) === JSON.stringify(row[field])
+  // A move can end a claim. Nothing else that is sent from here gives one or takes one away.
+  const isClaimLeft = sent.has('status') || before.claim?.crew === row.claim?.crew
+  return isClaimLeft && named.every((field) => sent.has(field) || isSame(field))
+}
