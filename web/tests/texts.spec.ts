@@ -83,6 +83,8 @@ const rows: Record<string, string> = {
   'hidden hyphens in a table': `|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|${many('\u00ad')}|b|c|d|e|f|`,
   '4,000 lines of a list': '- a word\n'.repeat(3_990),
   '5,000 cells': `|${'some words|'.repeat(50)}\n|${'-|'.repeat(50)}\n${'b\n'.repeat(98)}`,
+  'a long title that 1,000 links take': `${'[a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
+  'a long title that 1,000 pictures take': `${'![x][a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
 }
 
 test('no text holds the window up, laid out and all', async ({ page }) => {

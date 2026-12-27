@@ -420,7 +420,8 @@ function IssueLink({ id }: { id: string }) {
 /** Cells of all tables of one text together. In a row that is too short the missing ones
     are put in, so a few thousand characters can make millions of cells. */
 const MOST_CELLS = 5_000
-/** Letters of all addresses together. One that is written once can be used in every word. */
+/** Letters of all addresses and their titles together. One that is written once can be used in
+    every word. */
 const MOST_IN_ADDRESSES = 200_000
 
 /** A character by its number, as the parser has it. `null` is the end. */
@@ -491,24 +492,27 @@ function stopIfItGrows() {
   return (tree: { children: unknown[] }) => {
     let cells = 0
     const used: string[] = []
-    const addresses = new Map<string, number>()
+    const written = new Map<string, number>()
     const open: unknown[] = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
-      const { type, align, children = [], identifier = '', url = '' } = next as {
+      const { type, align, children = [], identifier = '', url = '', title } = next as {
         type?: string
         align?: unknown[]
         children?: unknown[]
         identifier?: string
         url?: string
+        title?: string | null
       }
       if (type === 'table') cells += (align?.length ?? 0) * children.length
-      if (type === 'definition') addresses.set(identifier, url.length)
-      if (type === 'linkReference' || type === 'imageReference') used.push(identifier)
       if (cells > MOST_CELLS) throw new RangeError('This text has too many cells.')
+      // Of two with the same name the first one counts, and capitals are no other name.
+      const name = identifier.toUpperCase()
+      if (type === 'definition' && !written.has(name)) written.set(name, url.length + (title?.length ?? 0))
+      if (type === 'linkReference' || type === 'imageReference') used.push(name)
       open.push(...children)
     }
-    const letters = used.reduce((sum, name) => sum + (addresses.get(name) ?? 0), 0)
-    if (letters > MOST_IN_ADDRESSES) throw new RangeError('This text has too much in its addresses.')
+    const taken = used.reduce((sum, name) => sum + (written.get(name) ?? 0), 0)
+    if (taken > MOST_IN_ADDRESSES) throw new RangeError('This text has too much in its addresses.')
   }
 }
 

@@ -448,6 +448,26 @@ test('nothing is cut in the middle of an emoji', () => {
   }
 })
 
+test('what a link takes from another place counts each time', () => {
+  const long = 'x'.repeat(40_000)
+  const often = (use: string) => `${`${use} `.repeat(1_000)}\n\n`
+  const address = 'https://a.com/'
+  for (const [name, text] of Object.entries({
+    'a title': `${often('[a]')}[a]: ${address} "${long}"`,
+    'the title of a picture': `${often('![x][a]')}[a]: ${address} "${long}"`,
+    'an address and its title': `${often('[a]')}[a]: ${address}${'y'.repeat(150)} "${'x'.repeat(150)}"`,
+    'a name in capitals': `${often('[A]')}[a]: ${address} "${long}"`,
+    'the first of two with the same name': `${often('[a]')}[a]: ${address} "${long}"\n[a]: ${address}`,
+    'one in a quote before it': `${often('[a]')}> [a]: ${address} "${long}"\n\n[A]: ${address}`,
+  })) {
+    expect(drawn(text).includes('markdown-written'), name).toBe(true)
+  }
+  // The second one is never used, and neither is one that nobody names.
+  for (const text of [`${often('[a]')}[a]: ${address}\n[a]: ${address} "${long}"`, `${often('[a]')}[a]: ${address}\n[b]: ${address} "${long}"`]) {
+    expect(drawn(text).includes('markdown-written')).toBe(false)
+  }
+})
+
 /** Which of these texts, drawn together, get their format. */
 const together = (texts: readonly string[]) =>
   renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)
