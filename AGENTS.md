@@ -215,10 +215,24 @@ When you build a screen:
   from the page or from anywhere else while it is drawn is never counted, and one comment
   can hold the window up with it. The test "whatever a text refers to" in
   `markdown.test.tsx` holds what is really drawn against the count. It lists every thing
-  that may be in a text: put a new one there, and into the texts that it draws.
+  that may be in a text: put a new one there, and into the texts that it draws. What the
+  window knows is asked in `useKnown`, before the text is read. `check` refuses `useLinks`
+  anywhere else in `markdown.tsx`. It can't see a part that asks in another way.
+- **Letters that WebKit takes long for:** `common` in `web/src/parts/long-words.tsx` lists
+  the letters in which people write long words. Only a word of those stays whole up to
+  forty letters. A word with any other costly letter gets places to break after twenty,
+  and counts as the worst that was measured for any letter. So a letter that nobody
+  thought of is slow to get its format, but never slow to show. Whoever puts a range
+  into the list measures it first, in whole words of 38 by chance, in three shapes:
+  48,000 letters in a column of 186 pixels, a title of 46,400 letters that four links
+  show inside of 32 quotes, and a page of twenty comments of 5,000.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
-  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the
+  fonts of the window, as `gallery.html?only=texts` has them: in a browser's own font
+  some letters take less than half as long. And put something that can be pressed on
+  the page before the text. With the first such thing React Aria adds a style sheet, and
+  WebKit lays out everything a second time.
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
