@@ -88,13 +88,33 @@ INFO = {
 }
 assert not [k for k, t in INFO.items() if len(t) > 240], "The little i has at most 240 characters."
 I_ = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.150"></circle><circle cx="8" cy="5.150" r=".9" fill="currentColor"></circle><path d="M8 7.400v3.700" stroke="currentColor" stroke-width="1.450" stroke-linecap="round"></path></svg>'
+# A closed text is there all the time, but hidden, and comes when the mouse or the keyboard is at its i. It lies over everything and isn't
+# cut off by the box that the i stands in. It hangs below its i, or above it where there is no room, and never goes over the window's edge.
+TIPS = """.i{anchor-scope:--i}.i>button{anchor-name:--i}
+.i>.tip{display:none;position:fixed;z-index:7;margin:4px 0;position-anchor:--i;top:anchor(bottom);left:8px;right:8px;justify-self:anchor-center;position-try-fallbacks:flip-block;position-visibility:always}
+.i>.tip::before{content:"";position:absolute;inset:-4px;z-index:-1}
+.i:hover>.tip,.i>button:focus+.tip{display:block}"""
 def info(about, open_=""):
     """The little i. Its text comes when the mouse rests on it, when the keyboard is at it, and on a press. `open_`: where the text stands while it is open."""
     text = INFO[about]
     id_ = f"about-{list(INFO).index(about) + 1}"
-    tip = f'<span role="tooltip" id="{id_}" style="position: absolute; z-index: 6; {open_}; box-sizing: border-box; width: max-content; max-width: 316px; padding: 9px 14px 11px; border-radius: 9px; background: var(--ink); color: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .28); {SMALL}; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-wrap: pretty">{text}</span>' if open_ else ""
+    place = f'style="position: absolute; z-index: 6; {open_}; ' if open_ else 'class="tip" style="'
+    tip = f'<span role="tooltip" id="{id_}" {place}box-sizing: border-box; width: max-content; max-width: 316px; padding: 9px 14px 11px; border-radius: 9px; background: var(--ink); color: var(--card); box-shadow: 0 8px 24px rgba(10, 14, 20, .28); {SMALL}; font-weight: 400; line-height: 1.5; text-align: left; white-space: normal; text-wrap: pretty">{text}</span>'
     look = "background: var(--sel); color: var(--ink)" if open_ else f"background: none; {MUT}"
-    return f'<span style="position: relative; flex: none; display: inline-flex; vertical-align: middle"><button aria-label="About “{about}”" {f"aria-expanded=\"true\" aria-describedby=\"{id_}\"" if open_ else f"title=\"{text}\""} style="width: 24px; height: 22px; margin: -2px 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; {look}">{I_}</button>{tip}</span>'
+    return f'<span {"" if open_ else "class=\"i\" "}style="position: relative; flex: none; display: inline-flex; vertical-align: middle"><button aria-label="About “{about}”" aria-expanded="{"true" if open_ else "false"}" aria-describedby="{id_}" style="width: 24px; height: 22px; margin: -2px 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; {look}">{I_}</button>{tip}</span>'
+def apart(html):
+    """The same i can stand twice on one page. Then the second one gets an id of its own: about-3, about-3-2."""
+    seen = {}
+    def own(m):
+        n = seen[m[2]] = seen.get(m[2], 0) + (m[1] == "aria-describedby")  # an i names its text first, and then comes the text
+        return f'{m[1]}="{m[2]}{f"-{n}" if n > 1 else ""}"'
+    return re.sub(r'\b(aria-describedby|id)="(about-\d+)"', own, html)
+def told(draw):
+    """A finished drawing, with what the i in it needs. Every drawing of this file goes through here, at the end."""
+    def drawn():
+        html = apart(draw())
+        return swap(html, "\n</style>", f"\n{TIPS}\n</style>") if 'class="i"' in html else html
+    return drawn
 def named(t, about="", open_=""):
     """The name of an option, with its i."""
     return f'<span style="display: inline-flex; align-items: center; gap: 1px">{t}{info(about or t, open_)}</span>'
@@ -674,3 +694,4 @@ R = [
  [("Instructions", "What agents are told before they begin", Instructions, False), ("InstructionsFirst", "Instructions, as they are at first", lambda: Instructions(True), False), ("InstructionsEdit", "Writing instructions", InstructionsEdit, False), ("InstructionsEditMore", "Writing instructions, with all options", lambda: InstructionsEdit(True), False), ("InstructionsSeen", "What one agent really gets", InstructionsSeen, False), ("InstructionsRevise", "Revising what the company wrote", InstructionsRevise, False), ("InstructionsChanged", "The company’s text has changed", InstructionsChanged, False), ("PreferencesInfo", "The little i in the settings", PreferencesInfo, False)],
  [("IssueSteps", "An issue on its way", IssueSteps, False), ("IssueRunsOn", "What an issue runs on", IssueRunsOn, False)],
 ]
+R = [[(name, title_, told(draw), small) for name, title_, draw, small in row] for row in R]
