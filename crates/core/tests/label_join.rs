@@ -748,6 +748,27 @@ fn a_join_isnt_taken_back_while_its_second_label_is_in_the_trash() {
     assert_eq!((worn(&b, &id), newest_event(&b)), there);
 }
 
+/// One issue can hold up the way back of a whole join. Then the refusal says which one.
+#[test]
+fn a_way_back_that_one_issue_holds_up_names_it() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let ids = ["One", "Two", "Three"].map(|title| issue(&b, title, &[old]));
+    let events = join(&b, old, new).unwrap();
+    let away = [ids[1].clone()];
+    b.store.move_to_team(&owner_ctx(), &away, "OTH").unwrap();
+    let names_it = format!(
+        "OTH-1 can't have its labels as they were. The labels name number {old}, and this team \
+         has no such label."
+    );
+    assert_eq!(invalid(undo(&b, events[0])), names_it);
+    // In the trash as well.
+    trash(&b, TrashKind::Issue, "OTH-1");
+    assert_eq!(invalid(undo(&b, events[0])), names_it);
+    assert_eq!(worn(&b, &ids[0]), set_of(&[new]));
+}
+
 /// A label on a thousand issues is joined in one step, and that step is short.
 #[test]
 fn a_label_on_a_thousand_issues_is_joined_in_one_step() {

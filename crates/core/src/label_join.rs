@@ -17,7 +17,7 @@ use crate::issues::{is_there, touch};
 use crate::label_names::{OWNER_CHECKS, in_group, own_look};
 use crate::labels::{Labels, On, note_swap, put_on, shown_now, take_off};
 use crate::store::newest_event;
-use crate::things::Thing;
+use crate::things::{Thing, begin};
 use crate::trash::{Binned, put_in};
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
@@ -286,6 +286,22 @@ pub(crate) fn lies_in_the_trash(conn: &Connection, event: &Event) -> Result<bool
         }
         None => false,
     })
+}
+
+/// A refusal for one of the many things that a join changed, with the name of that thing
+/// before it. Without it nobody could tell which one stands in the way. `event` is what
+/// changed its labels.
+pub(crate) fn held_up_by(conn: &Connection, event: &Event, why: CoreError) -> CoreError {
+    let CoreError::Invalid(words) = &why else {
+        return why;
+    };
+    match wearer_of(event).map(|on| on.called(conn)) {
+        Some(Ok(what)) => CoreError::Invalid(format!(
+            "{} can't have its labels as they were. {words}",
+            begin(&what)
+        )),
+        _ => why,
+    }
 }
 
 /// Gives something in the trash the labels again that an event of a join took off it, and

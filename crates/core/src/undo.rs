@@ -22,7 +22,7 @@ use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
 use crate::issues::{is_there, issue_name};
-use crate::label_join::{can_be_parted, lies_in_the_trash, turned_around, worn_again};
+use crate::label_join::{can_be_parted, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::moved_issues::{Moving, move_back};
 use crate::owner_name::called_again;
 use crate::relations::tie_again;
@@ -127,13 +127,15 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 edit_in(tx, &[back], purpose)?;
             }
             Way::Worn(kind) => {
-                if lies_in_the_trash(tx.conn, &event)? {
-                    went_too.extend(worn_again(tx, &event)?);
+                let done = if lies_in_the_trash(tx.conn, &event)? {
+                    worn_again(tx, &event).map(|more| went_too.extend(more))
                 } else {
                     // The line about the two labels says what this is a part of.
                     let back = way_back(tx.conn, *kind, &event)?;
-                    edit_in(tx, &[back], purpose)?;
-                }
+                    edit_in(tx, &[back], purpose)
+                };
+                // One of many can hold up all of it, so the refusal says which.
+                done.map_err(|why| held_up_by(tx.conn, &event, why))?;
             }
             Way::Joined => {
                 let (so, more) = turned_around(tx, &event, &step)?;
