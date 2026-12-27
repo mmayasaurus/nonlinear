@@ -1,0 +1,205 @@
+use nonlinear_server::{MacNotice, NoticeKind};
+use nonlinear_wire::is_readable_line;
+
+use super::{Card, clean, lines_of};
+
+pub fn notice(line: i64, kind: NoticeKind) -> MacNotice {
+    MacNotice {
+        line,
+        at: 1_000 + line,
+        kind,
+        by: Some("agent-a".into()),
+        issue: Some(format!("TST-{line}")),
+        title: Some(format!("The issue {line}")),
+    }
+}
+
+const ALL: [NoticeKind; 9] = [
+    NoticeKind::Asked,
+    NoticeKind::Reported,
+    NoticeKind::Stuck,
+    NoticeKind::NeedsYourCheck,
+    NoticeKind::NeedsSomebody,
+    NoticeKind::FromNonlinear,
+    NoticeKind::SentBack,
+    NoticeKind::Finished,
+    NoticeKind::PullMerged,
+];
+
+#[test]
+fn a_notice_says_what_happened_and_the_issue() {
+    let titles = ALL.map(|kind| {
+        let card = Card::of(&[notice(4, kind)], None);
+        assert_eq!(card.text, "TST-4, The issue 4");
+        assert_eq!(card.address, "/issues/TST-4");
+        assert_eq!(card.name, "lines-4");
+        card.title
+    });
+    assert_eq!(
+        titles,
+        [
+            "agent-a asks you something",
+            "agent-a passed on your answer",
+            "agent-a is stuck",
+            "Something needs your check",
+            "An issue needs somebody",
+            "Nonlinear itself has trouble",
+            "agent-a sent work back",
+            "agent-a finished an issue",
+            "A pull request is merged",
+        ]
+    );
+}
+
+#[test]
+fn what_isnt_known_is_left_out() {
+    let mut bare = notice(4, NoticeKind::Stuck);
+    (bare.by, bare.title) = (None, None);
+    let card = Card::of(std::slice::from_ref(&bare), None);
+    assert_eq!((&*card.title, &*card.text), ("An agent is stuck", "TST-4"));
+    // A name that shows as nothing is none.
+    bare.by = Some(" \u{200b}".into());
+    bare.title = Some("\u{202e}\n".into());
+    assert_eq!(Card::of(std::slice::from_ref(&bare), None), card);
+    let mut own = notice(5, NoticeKind::FromNonlinear);
+    (own.by, own.issue, own.title) = (None, None, None);
+    let card = Card::of(&[own], None);
+    assert_eq!(card.text, "Open Nonlinear to see what it is.");
+    assert_eq!(card.address, "/waiting");
+}
+
+#[test]
+fn several_are_a_number_and_no_titles() {
+    let of = |all: &[(i64, NoticeKind)]| {
+        let all: Vec<_> = all.iter().map(|&(line, kind)| notice(line, kind)).collect();
+        let card = Card::of(&all, None);
+        (card.title, card.text, card.address, card.name)
+    };
+    let four = |title: &str, text: &str, address: &str, name: &str| {
+        (title.into(), text.into(), address.into(), name.into())
+    };
+    use NoticeKind::{Asked, Finished, PullMerged, Stuck};
+    assert_eq!(
+        of(&[(4, Asked), (5, Stuck), (9, Stuck)]),
+        four(
+            "3 things need you",
+            "Open Nonlinear to see them.",
+            "/waiting",
+            "lines-4-5-9"
+        )
+    );
+    // Nothing that is stuck stands under "Waiting on you".
+    assert_eq!(of(&[(4, Stuck), (5, Stuck)]).2, "/inbox");
+    assert_eq!(
+        of(&[(4, Finished), (5, PullMerged)]),
+        four(
+            "2 things happened",
+            "Open Nonlinear to see them.",
+            "/inbox",
+            "lines-4-5"
+        )
+    );
+    assert_eq!(
+        of(&[(4, Asked), (5, Finished)]),
+        four(
+            "1 thing needs you",
+            "And 1 more happened. Open Nonlinear to see them.",
+            "/waiting",
+            "lines-4-5"
+        )
+    );
+    // All about one issue: there it is.
+    let mut same = [notice(4, Asked), notice(5, Stuck)];
+    same[1].issue = same[0].issue.clone();
+    assert_eq!(Card::of(&same, None).address, "/issues/TST-4");
+}
+
+/// The address goes into the notice, and comes back with a click.
+#[test]
+fn an_issue_that_is_none_leads_nowhere_else() {
+    for odd in [
+        "",
+        "TST-1/../x",
+        "TST 1",
+        "//example.com",
+        "TST-1?a",
+        "TST-é",
+    ] {
+        let mut one = notice(4, NoticeKind::Stuck);
+        one.issue = Some(odd.into());
+        assert_eq!(Card::of(&[one], None).address, "/waiting", "{odd}");
+    }
+}
+
+#[test]
+fn a_title_is_one_line_that_can_be_read() {
+    for (title, shown) in [
+        ("two\nlines\tand\r\nmore", "two lines and more"),
+        (
+            "one\u{2028}two\u{2029}three\u{85}four",
+            "one two three four",
+        ),
+        ("a \u{202e}back\u{202c}wards", "a backwards"),
+        ("a\u{2066}b\u{2069}c\u{200f}", "abc"),
+        ("\u{1b}[31mred\0", "[31mred"),
+        ("hid\u{200b}den\u{feff}", "hidden"),
+        ("tag\u{e0041}\u{e0042}", "tag"),
+        ("  spaces   everywhere ", "spaces everywhere"),
+        ("שלום and مرحبا", "שלום and مرحبا"),
+        (
+            "a family 👩\u{200d}👩\u{200d}👧",
+            "a family 👩\u{200d}👩\u{200d}👧",
+        ),
+        ("a heart ❤\u{fe0f}", "a heart ❤\u{fe0f}"),
+        // One joiner goes, and then another one stands where none may.
+        ("a\u{200d}\u{200b}\u{200d}b", "ab"),
+    ] {
+        assert_eq!(clean(title, 100), shown, "{title:?}");
+    }
+    assert_eq!(clean(&"a".repeat(100), 100), "a".repeat(100));
+    assert_eq!(clean(&"a".repeat(101), 100), format!("{}…", "a".repeat(99)));
+    assert_eq!(clean("one two three", 8), "one two…");
+}
+
+/// Whatever somebody writes. The characters are those that turn, hide, join or break.
+#[test]
+fn no_title_gets_around_that() {
+    let odd: Vec<char> = "ab \n\r\t\0\u{1b}\u{85}\u{ad}\u{61c}\u{180e}\u{200b}\u{200c}\u{200d}\
+        \u{200e}\u{202a}\u{202e}\u{2028}\u{2029}\u{2060}\u{2066}\u{2069}\u{fe0f}\u{feff}\
+        \u{e0001}\u{e0067}\u{e007f}\u{e0100}🏴❤漢ا"
+        .chars()
+        .collect();
+    let mut number: u64 = 7;
+    for _ in 0..20_000 {
+        let mut next = || {
+            // Marsaglia's xorshift.
+            number ^= number << 13;
+            number ^= number >> 7;
+            number ^= number << 17;
+            usize::try_from(number >> 33).unwrap()
+        };
+        let long = next() % 30;
+        let title: String = (0..long).map(|_| odd[next() % odd.len()]).collect();
+        let shown = clean(&title, 12);
+        assert!(is_readable_line(&shown), "{title:?} became {shown:?}");
+        assert!(shown.chars().count() <= 12, "{title:?} became {shown:?}");
+        assert_eq!(shown.trim(), shown);
+    }
+}
+
+#[test]
+fn a_name_says_which_lines_it_stands_for() {
+    assert_eq!(lines_of("lines-4"), Some(vec![4]));
+    assert_eq!(lines_of("lines-4-15-7"), Some(vec![4, 15, 7]));
+    for other in ["", "lines", "lines-", "lines-4-", "lines-x", "one", "4"] {
+        assert_eq!(lines_of(other), None, "{other}");
+    }
+}
+
+#[test]
+fn a_copy_for_tests_says_so() {
+    let one = [notice(4, NoticeKind::Asked)];
+    assert_eq!(Card::of(&one, None).above, None);
+    let above = Some("A copy for tests");
+    assert_eq!(Card::of(&one, above).above, above);
+}

@@ -147,6 +147,10 @@ impl Outside for Told {
         self.answer(json!({ "show_inside": folder }));
         Ok(())
     }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.answer(json!({ "open_notice_settings": crate::bundle::notice_settings() }));
+        Ok(())
+    }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         self.answer(json!({ "run_in_terminal": program }));
         Ok(())

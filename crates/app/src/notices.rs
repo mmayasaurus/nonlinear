@@ -1,0 +1,350 @@
+//! Notices on the Mac: whether one comes, when several become one, and when they go away again.
+//!
+//! Nothing here speaks with the Mac or with a window. Both are behind a trait, and so is the
+//! time. What a notice says is in `words.rs`, and the Mac's own interface in `mac.rs`.
+//!
+//! The Mac takes a notice without an error although the owner has turned them off. So it is
+//! asked each time before one is shown. And a no isn't the last word: whoever clicks the
+//! Mac's question itself, and not "Allow", has said no, and the switch in the Mac's settings
+//! that opens then can still be turned on. So it is looked at again.
+//!
+//! None of this may be called on the main thread: it waits for the Mac and for the page.
+
+use std::fs;
+use std::io::{self, ErrorKind, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use nonlinear_server::{Log, MacNotice, Told};
+use nonlinear_wire::MacShows;
+use serde_json::{Value, json};
+use tempfile::NamedTempFile;
+
+use crate::outside::Outside;
+use crate::words::{Card, NAME, clean, lines_of};
+
+/// What comes within this time after a notice becomes one with it.
+const TOGETHER: Duration = Duration::from_secs(30);
+/// How often the Mac is looked at after a no, and how many times: for two minutes.
+const AGAIN: Duration = Duration::from_secs(3);
+const TIMES: u32 = 40;
+
+// The events that the page hears. Each is a `CustomEvent` with something in `detail`.
+
+/// What the Mac says about notices has changed: a `MacShows`. For every window.
+pub const CHANGED: &str = "nonlinear:notices";
+/// Something happened while this window was in front: `{ title, text, address }`, in the words
+/// of a notice. The page shows a toast, and a press on it leads to the address.
+pub const TOLD: &str = "nonlinear:told";
+/// The first thing happened that would have been worth a notice, and the Mac hasn't asked the
+/// owner yet: `{ what, by, at }`. The page asks whether the Mac should, and says that it does
+/// with `preventDefault`. After that this never comes again.
+pub const OFFER: &str = "nonlinear:offer-notices";
+
+/// The part of the Mac that shows notices. Each of these waits until the Mac has answered,
+/// but only `ask` waits for the owner. An error is what the Mac said.
+pub trait Center: Send + Sync {
+    fn says(&self) -> Result<MacShows, String>;
+    /// Has the Mac ask the owner. What they said is in `says` after that.
+    fn ask(&self) -> Result<(), String>;
+    fn show(&self, card: &Card) -> Result<(), String>;
+    /// The names of all notices that stand in Notification Center.
+    fn there(&self) -> Result<Vec<String>, String>;
+    fn take_away(&self, names: &[String]);
+}
+
+/// Our own windows, as far as they have to do with notices.
+pub trait Page: Send + Sync {
+    /// Whether the owner has one of them in front, with our page in it.
+    fn is_in_front(&self) -> bool;
+    /// Says something to the page in front. True if it took it.
+    fn tell_the_front(&self, event: &str, detail: &Value) -> bool;
+    /// Says something to all of them, and doesn't wait.
+    fn tell_all(&self, event: &str, detail: &Value);
+}
+
+/// Does something after a while, on a thread of its own.
+pub type Later = Box<dyn Fn(Duration, Box<dyn FnOnce() + Send>) + Send + Sync>;
+
+pub struct Notices {
+    pub center: Arc<dyn Center>,
+    pub page: Arc<dyn Page>,
+    pub outside: Arc<dyn Outside>,
+    pub later: Later,
+    pub offered: Offered,
+    pub log: Log,
+    /// What a copy for tests says of itself in each notice.
+    pub above: Option<&'static str>,
+    /// Held while something is done with notices on the Mac, so that one thing comes after the
+    /// other. Never while the owner is waited for.
+    pub coming: Mutex<Option<Coming>>,
+    /// Only held for a moment.
+    pub known: Mutex<Known>,
+}
+
+/// A notice that was shown a moment ago, and what came since.
+pub struct Coming {
+    name: String,
+    shown: Vec<MacNotice>,
+    since: Vec<MacNotice>,
+}
+
+#[derive(Default)]
+pub struct Known {
+    /// What the Mac said last.
+    says: Option<MacShows>,
+    /// The first thing that nobody was told, because the Mac hasn't asked yet.
+    missed: Option<MacNotice>,
+    /// Of the two minutes that count. New ones end the ones before.
+    round: u64,
+}
+
+impl Notices {
+    /// Tells the owner, on the Mac or in the page.
+    pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
+        if self.page.is_in_front() {
+            self.say_in_the_page(std::slice::from_ref(notice));
+            return Ok(Told::InThePage);
+        }
+        let mut coming = self.coming();
+        match self.look()? {
+            MacShows::Allowed => {}
+            MacShows::Unasked => {
+                let mut known = self.known();
+                known.missed.get_or_insert_with(|| notice.clone());
+                return Ok(Told::Unasked);
+            }
+            MacShows::Off => return Ok(Told::Off),
+            MacShows::Unable => return Ok(Told::Unable),
+        }
+        if let Some(coming) = &mut *coming {
+            coming.since.retain(|one| one.line != notice.line);
+            coming.since.push(notice.clone());
+            return Ok(Told::WithOthers);
+        }
+        *coming = Some(self.show(vec![notice.clone()])?);
+        Ok(Told::Shown)
+    }
+
+    fn show(self: &Arc<Self>, all: Vec<MacNotice>) -> Result<Coming, String> {
+        let card = Card::of(&all, self.above);
+        self.center.show(&card)?;
+        let me = Arc::clone(self);
+        (self.later)(TOGETHER, Box::new(move || me.put_together()));
+        Ok(Coming {
+            name: card.name,
+            shown: all,
+            since: Vec::new(),
+        })
+    }
+
+    /// One notice takes the place of the last one, and stands for what came since too. If the
+    /// owner has clicked the last one or thrown it away, it isn't in it any more.
+    fn put_together(self: &Arc<Self>) {
+        let mut coming = self.coming();
+        let Some(last) = coming.take() else { return };
+        if last.since.is_empty() {
+            return;
+        }
+        if self.page.is_in_front() {
+            drop(coming);
+            self.say_in_the_page(&last.since);
+            return;
+        }
+        // Turned off meanwhile. Then nobody would see it.
+        if self.look() != Ok(MacShows::Allowed) {
+            return;
+        }
+        let there = self.center.there().unwrap_or_default();
+        let is_there = there.contains(&last.name);
+        let mut all = if is_there { last.shown } else { Vec::new() };
+        all.retain(|one| last.since.iter().all(|new| new.line != one.line));
+        all.extend(last.since);
+        match self.show(all) {
+            Ok(shown) => {
+                // After that, so that there is never none of them.
+                if is_there && shown.name != last.name {
+                    self.center.take_away(&[last.name]);
+                }
+                *coming = Some(shown);
+            }
+            Err(why) => self
+                .log
+                .line(format!("a notice couldn't be shown on the Mac: {why}")),
+        }
+    }
+
+    fn say_in_the_page(&self, all: &[MacNotice]) {
+        let card = Card::of(all, None);
+        let words = json!({ "title": card.title, "text": card.text, "address": card.address });
+        self.page.tell_the_front(TOLD, &words);
+    }
+
+    /// The lines that a notice stands for now, or will in a moment.
+    pub fn there(&self) -> Vec<i64> {
+        let coming = self.coming();
+        let there = self.center.there().unwrap_or_default();
+        let names = there.iter().filter_map(|name| lines_of(name));
+        let mut lines: Vec<i64> = names.flatten().collect();
+        if let Some(coming) = &*coming {
+            lines.extend(coming.since.iter().map(|one| one.line));
+        }
+        lines.sort_unstable();
+        lines.dedup();
+        lines
+    }
+
+    /// Takes away each notice of which all lines are over.
+    pub fn over(&self, over: &[i64]) {
+        let mut coming = self.coming();
+        if let Some(coming) = &mut *coming {
+            coming.since.retain(|one| !over.contains(&one.line));
+            // What is put together later counts only what still is so.
+            coming.shown.retain(|one| !over.contains(&one.line));
+        }
+        let mut there = self.center.there().unwrap_or_default();
+        there.retain(|name| {
+            lines_of(name).is_some_and(|lines| lines.iter().all(|line| over.contains(line)))
+        });
+        if !there.is_empty() {
+            self.center.take_away(&there);
+        }
+    }
+
+    /// Asks the Mac how it is now, and says so to every page if that is something new.
+    pub fn look(&self) -> Result<MacShows, String> {
+        let says = self.center.says()?;
+        let last = self.known().says.replace(says);
+        if last.is_some_and(|last| last != says) {
+            self.page.tell_all(CHANGED, &json!(says));
+        }
+        Ok(says)
+    }
+
+    /// Has the Mac ask the owner, unless it has already.
+    pub fn ask(self: &Arc<Self>) -> Result<MacShows, String> {
+        match self.look()? {
+            MacShows::Unasked => {}
+            says => return Ok(says),
+        }
+        self.has_offered();
+        let asked = self.center.ask();
+        let says = self.look()?;
+        if let (Err(why), MacShows::Unasked) = (asked, says) {
+            return Err(why);
+        }
+        if says != MacShows::Allowed {
+            self.look_for_two_minutes();
+        }
+        Ok(says)
+    }
+
+    pub fn open_settings(self: &Arc<Self>) -> Result<(), String> {
+        self.outside.open_notice_settings()?;
+        self.look_for_two_minutes();
+        Ok(())
+    }
+
+    fn look_for_two_minutes(self: &Arc<Self>) {
+        let round = {
+            let mut known = self.known();
+            known.round += 1;
+            known.round
+        };
+        self.look_again(round, TIMES);
+    }
+
+    fn look_again(self: &Arc<Self>, round: u64, times: u32) {
+        if times == 0 {
+            return;
+        }
+        let me = Arc::clone(self);
+        let look = move || {
+            let counts = me.known().round == round;
+            if counts && me.look() != Ok(MacShows::Allowed) {
+                me.look_again(round, times - 1);
+            }
+        };
+        (self.later)(AGAIN, Box::new(look));
+    }
+
+    /// One of our windows is in front now.
+    pub fn came_to_the_front(&self) {
+        if self.look() != Ok(MacShows::Unasked) || self.offered.says_so() {
+            return;
+        }
+        let Some(missed) = self.known().missed.clone() else {
+            return;
+        };
+        let by = missed.by.as_deref().map(|by| clean(by, NAME));
+        let what = json!({ "what": missed.kind, "by": by, "at": missed.at });
+        if self.page.tell_the_front(OFFER, &what) {
+            self.has_offered();
+        }
+    }
+
+    /// The owner has been told once that the Mac can do this. After "Not now" it stands in
+    /// Preferences.
+    fn has_offered(&self) {
+        self.known().missed = None;
+        if let Err(error) = self.offered.keep() {
+            // Without the error's own words, which may have a path in them.
+            self.log.line(format!(
+                "couldn't note that notices were offered, so they will be offered once more \
+                 ({})",
+                error.kind()
+            ));
+        }
+    }
+
+    fn coming(&self) -> MutexGuard<'_, Option<Coming>> {
+        self.coming.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A note in the app's own settings folder: the owner was asked whether the Mac should tell
+/// them something.
+pub struct Offered {
+    /// Nothing if nobody can say where the app's settings are.
+    path: Option<PathBuf>,
+}
+
+impl Offered {
+    pub fn in_the_settings(folder: Option<PathBuf>) -> Offered {
+        Offered {
+            path: folder.map(|folder| folder.join("offered-notices.txt")),
+        }
+    }
+
+    /// No only if there is no note. If nobody can say, nobody is asked again and again.
+    fn says_so(&self) -> bool {
+        let looked = self.path.as_ref().map(fs::symlink_metadata);
+        !matches!(looked, Some(Err(error)) if error.kind() == ErrorKind::NotFound)
+    }
+
+    fn keep(&self) -> io::Result<()> {
+        if self.says_so() {
+            return Ok(());
+        }
+        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
+        let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
+        fs::create_dir_all(folder)?;
+        let mut new = NamedTempFile::new_in(folder)?;
+        new.write_all(
+            b"Nonlinear has asked once whether the Mac should tell you when an agent needs you.\n\
+              As long as this file is here, it doesn't ask again by itself. You can turn notices\n\
+              on in Preferences.\n",
+        )?;
+        new.persist(path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "notices_tests.rs"]
+pub mod notices_tests;

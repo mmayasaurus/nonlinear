@@ -1,0 +1,514 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use nonlinear_server::{Log, NoticeKind, Told};
+use nonlinear_wire::MacShows;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::{CHANGED, Center, Known, Later, Notices, OFFER, Offered, Page, TOLD};
+use crate::outside::Outside;
+use crate::quit::{Answer, Question};
+use crate::words::Card;
+use crate::words::words_tests::notice;
+
+/// A Mac that is made up. It does what the real one was seen to do: it takes a notice without
+/// an error also when it shows none.
+struct MadeUp {
+    says: Mutex<Result<MacShows, String>>,
+    /// What the owner says when they are asked.
+    answer: Mutex<Result<MacShows, String>>,
+    there: Mutex<Vec<Card>>,
+    /// All that were ever shown.
+    shown: Mutex<Vec<Card>>,
+    asked: Mutex<u32>,
+    refuses: AtomicBool,
+}
+
+impl Center for MadeUp {
+    fn says(&self) -> Result<MacShows, String> {
+        self.says.lock().unwrap().clone()
+    }
+    fn ask(&self) -> Result<(), String> {
+        *self.asked.lock().unwrap() += 1;
+        let answer = self.answer.lock().unwrap().clone()?;
+        *self.says.lock().unwrap() = Ok(answer);
+        Ok(())
+    }
+    fn show(&self, card: &Card) -> Result<(), String> {
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err("no".into());
+        }
+        self.shown.lock().unwrap().push(card.clone());
+        let mut there = self.there.lock().unwrap();
+        there.retain(|one| one.name != card.name);
+        there.push(card.clone());
+        Ok(())
+    }
+    fn there(&self) -> Result<Vec<String>, String> {
+        let there = self.there.lock().unwrap();
+        Ok(there.iter().map(|card| card.name.clone()).collect())
+    }
+    fn take_away(&self, names: &[String]) {
+        let mut there = self.there.lock().unwrap();
+        there.retain(|card| !names.contains(&card.name));
+    }
+}
+
+/// Our windows, made up too.
+#[derive(Default)]
+struct Windows {
+    in_front: AtomicBool,
+    /// The page doesn't know the events.
+    is_deaf: AtomicBool,
+    heard: Mutex<Vec<(String, Value)>>,
+}
+
+impl Page for Windows {
+    fn is_in_front(&self) -> bool {
+        self.in_front.load(Ordering::SeqCst)
+    }
+    fn tell_the_front(&self, event: &str, detail: &Value) -> bool {
+        let takes = self.is_in_front() && !self.is_deaf.load(Ordering::SeqCst);
+        if takes {
+            self.tell_all(event, detail);
+        }
+        takes
+    }
+    fn tell_all(&self, event: &str, detail: &Value) {
+        let mut heard = self.heard.lock().unwrap();
+        heard.push((event.into(), detail.clone()));
+    }
+}
+
+/// Nothing outside of the app is needed here but the Mac's settings.
+#[derive(Default)]
+struct Settings(Mutex<u32>);
+
+impl Outside for Settings {
+    fn open_link(&self, _: &str) -> Result<(), String> {
+        unreachable!()
+    }
+    fn open_file(&self, _: &Path) -> Result<(), String> {
+        unreachable!()
+    }
+    fn show_in_finder(&self, _: &Path) -> Result<(), String> {
+        unreachable!()
+    }
+    fn show_inside(&self, _: &Path) -> Result<(), String> {
+        unreachable!()
+    }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        *self.0.lock().unwrap() += 1;
+        Ok(())
+    }
+    fn run_in_terminal(&self, _: &Path) -> Result<(), String> {
+        unreachable!()
+    }
+    fn choose_folder(&self, _: &str) -> Option<PathBuf> {
+        unreachable!()
+    }
+    fn choose_place(&self, _: &str) -> Option<PathBuf> {
+        unreachable!()
+    }
+    fn at_login(&self, _: Option<bool>) -> Result<bool, String> {
+        unreachable!()
+    }
+    fn ask(&self, _: &Question) -> Option<Answer> {
+        unreachable!()
+    }
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+struct Bench {
+    dir: TempDir,
+    mac: Arc<MadeUp>,
+    windows: Arc<Windows>,
+    settings: Arc<Settings>,
+    /// What comes later, and after how long.
+    later: Arc<Mutex<Vec<(Duration, Work)>>>,
+    notices: Arc<Notices>,
+}
+
+/// On this Mac notices are allowed, and another program is in front.
+fn bench() -> Bench {
+    let dir = TempDir::new().unwrap();
+    let mac = Arc::new(MadeUp {
+        says: Mutex::new(Ok(MacShows::Allowed)),
+        answer: Mutex::new(Ok(MacShows::Allowed)),
+        there: Mutex::default(),
+        shown: Mutex::default(),
+        asked: Mutex::default(),
+        refuses: AtomicBool::new(false),
+    });
+    let (windows, settings) = (Arc::<Windows>::default(), Arc::<Settings>::default());
+    let later = Arc::<Mutex<Vec<(Duration, Work)>>>::default();
+    let queue = Arc::clone(&later);
+    let come_later: Later = Box::new(move |after, work| queue.lock().unwrap().push((after, work)));
+    let notices = Arc::new(Notices {
+        center: Arc::clone(&mac) as _,
+        page: Arc::clone(&windows) as _,
+        outside: Arc::clone(&settings) as _,
+        later: come_later,
+        offered: Offered::in_the_settings(Some(dir.path().join("settings"))),
+        log: Log::standard(),
+        above: None,
+        coming: Mutex::default(),
+        known: Mutex::new(Known::default()),
+    });
+    Bench {
+        dir,
+        mac,
+        windows,
+        settings,
+        later,
+        notices,
+    }
+}
+
+impl Bench {
+    fn tell(&self, line: i64, kind: NoticeKind) -> Told {
+        self.notices.tell(&notice(line, kind)).unwrap()
+    }
+
+    /// The next thing that waits for its time comes now. Gives back how long it would have been.
+    fn time_goes_by(&self) -> Duration {
+        let (after, work) = self.later.lock().unwrap().remove(0);
+        work();
+        after
+    }
+
+    fn nothing_waits(&self) -> bool {
+        self.later.lock().unwrap().is_empty()
+    }
+
+    fn there(&self) -> Vec<String> {
+        let there = self.mac.there.lock().unwrap();
+        there.iter().map(|card| card.title.clone()).collect()
+    }
+
+    fn how_often_shown(&self) -> usize {
+        self.mac.shown.lock().unwrap().len()
+    }
+
+    fn mac_says(&self, says: MacShows) {
+        *self.mac.says.lock().unwrap() = Ok(says);
+    }
+
+    fn in_front(&self, is: bool) {
+        self.windows.in_front.store(is, Ordering::SeqCst);
+    }
+
+    /// What the page has heard since this was asked last.
+    fn heard(&self) -> Vec<(String, Value)> {
+        std::mem::take(&mut *self.windows.heard.lock().unwrap())
+    }
+}
+
+fn changed(to: &str) -> [(String, Value); 1] {
+    [(CHANGED.to_owned(), json!(to))]
+}
+
+const HALF_A_MINUTE: Duration = Duration::from_secs(30);
+
+#[test]
+fn the_first_one_comes_at_once_and_the_others_become_one_with_it() {
+    let b = bench();
+    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.there(), ["agent-a asks you something"]);
+    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::WithOthers);
+    assert_eq!(b.tell(3, NoticeKind::Stuck), Told::WithOthers);
+    assert_eq!(b.there(), ["agent-a asks you something"]);
+    assert_eq!(b.notices.there(), [1, 2, 3]);
+    assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+    assert_eq!(b.there(), ["3 things need you"]);
+    assert_eq!(b.notices.there(), [1, 2, 3]);
+    assert_eq!(b.how_often_shown(), 2);
+}
+
+#[test]
+fn one_after_the_time_is_one_of_its_own() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+    assert!(b.nothing_waits());
+    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::Shown);
+    assert_eq!(
+        b.there(),
+        ["agent-a asks you something", "agent-a is stuck"]
+    );
+}
+
+/// Many of them would else be one banner after the other.
+#[test]
+fn as_long_as_more_come_there_is_one_for_all_of_them() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["3 things need you"]);
+    b.time_goes_by();
+    assert!(b.nothing_waits());
+    assert_eq!(b.how_often_shown(), 3);
+}
+
+/// The Inbox puts the same thing about the same issue into one line.
+#[test]
+fn a_line_that_comes_again_counts_once() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(1, NoticeKind::Asked);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+}
+
+#[test]
+fn what_the_owner_has_clicked_isnt_counted_again() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Stuck);
+    b.mac.there.lock().unwrap().clear();
+    b.time_goes_by();
+    assert_eq!(b.there(), ["agent-a is stuck"]);
+}
+
+/// The Mac takes it without an error, and nobody ever sees it.
+#[test]
+fn nothing_is_shown_while_the_mac_shows_none() {
+    for (says, told) in [
+        (MacShows::Unasked, Told::Unasked),
+        (MacShows::Off, Told::Off),
+        (MacShows::Unable, Told::Unable),
+    ] {
+        let b = bench();
+        b.mac_says(says);
+        assert_eq!(b.tell(1, NoticeKind::Asked), told);
+        assert_eq!((b.how_often_shown(), b.nothing_waits()), (0, true));
+        assert_eq!(*b.mac.asked.lock().unwrap(), 0);
+    }
+    // Turned off while some wait to become one.
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.mac_says(MacShows::Off);
+    b.time_goes_by();
+    assert_eq!(b.how_often_shown(), 1);
+    assert!(b.nothing_waits());
+}
+
+#[test]
+fn what_goes_wrong_is_said_and_the_next_one_comes() {
+    let b = bench();
+    b.mac.refuses.store(true, Ordering::SeqCst);
+    let one = notice(1, NoticeKind::Asked);
+    assert_eq!(b.notices.tell(&one), Err("no".into()));
+    b.mac.refuses.store(false, Ordering::SeqCst);
+    assert_eq!(b.tell(2, NoticeKind::Asked), Told::Shown);
+    *b.mac.says.lock().unwrap() = Err("gone".into());
+    assert_eq!(b.notices.tell(&one), Err("gone".into()));
+}
+
+#[test]
+fn while_the_window_is_in_front_the_page_says_it() {
+    let b = bench();
+    b.in_front(true);
+    assert_eq!(b.tell(7, NoticeKind::Stuck), Told::InThePage);
+    let words = json!({
+        "title": "agent-a is stuck", "text": "TST-7, The issue 7", "address": "/issues/TST-7",
+    });
+    assert_eq!(b.heard(), [(TOLD.to_owned(), words)]);
+    assert_eq!(b.how_often_shown(), 0);
+    // The owner comes to the window before several became one.
+    b.in_front(false);
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(3, NoticeKind::Asked);
+    b.in_front(true);
+    b.time_goes_by();
+    let heard = b.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0].1["title"], "2 things need you");
+    assert_eq!(b.how_often_shown(), 1);
+}
+
+#[test]
+fn what_is_over_goes_away_from_the_mac() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.time_goes_by();
+    b.tell(2, NoticeKind::Asked);
+    b.tell(3, NoticeKind::Asked);
+    b.tell(4, NoticeKind::Asked);
+    b.notices.over(&[1, 4]);
+    // One that hasn't come yet never does.
+    assert_eq!(b.notices.there(), [2, 3]);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    // One for several stays as long as one of them counts.
+    b.notices.over(&[1, 2, 4]);
+    assert_eq!(b.there().len(), 1);
+    b.notices.over(&[2, 3]);
+    assert!(b.there().is_empty());
+}
+
+#[test]
+fn what_is_over_isnt_counted_in_the_next_one() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.time_goes_by();
+    b.notices.over(&[1]);
+    b.tell(3, NoticeKind::Asked);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    assert_eq!(b.notices.there(), [2, 3]);
+}
+
+/// Another start of the app has shown it, and nobody here knows more than its name.
+#[test]
+fn one_from_an_earlier_start_goes_away_too() {
+    let b = bench();
+    let old = |lines: &[i64]| {
+        let all = lines.iter().map(|&line| notice(line, NoticeKind::Asked));
+        Card::of(&all.collect::<Vec<_>>(), None)
+    };
+    let mut other = old(&[9]);
+    other.name = "something else".into();
+    *b.mac.there.lock().unwrap() = vec![old(&[1, 2]), old(&[3]), other];
+    assert_eq!(b.notices.there(), [1, 2, 3]);
+    b.notices.over(&[1, 2]);
+    assert_eq!(b.notices.there(), [3]);
+    b.notices.over(&[3]);
+    assert_eq!(b.mac.there.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_mac_asks_only_when_the_owner_wants_it_to() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    assert_eq!(b.notices.look(), Ok(MacShows::Unasked));
+    assert_eq!(b.notices.ask(), Ok(MacShows::Allowed));
+    assert_eq!(b.heard(), changed("allowed"));
+    assert!(b.nothing_waits());
+    // The Mac asks once ever.
+    for says in [MacShows::Allowed, MacShows::Off, MacShows::Unable] {
+        b.mac_says(says);
+        assert_eq!(b.notices.ask(), Ok(says));
+    }
+    assert_eq!(*b.mac.asked.lock().unwrap(), 1);
+}
+
+/// A click on the question itself is a no, and opens the settings, where the switch is.
+#[test]
+fn after_a_no_it_is_looked_at_again_for_two_minutes() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    *b.mac.answer.lock().unwrap() = Ok(MacShows::Off);
+    assert_eq!(b.notices.ask(), Ok(MacShows::Off));
+    assert_eq!(b.heard(), changed("off"));
+    for _ in 0..10 {
+        b.time_goes_by();
+    }
+    assert_eq!(b.heard(), []);
+    b.mac_says(MacShows::Allowed);
+    b.time_goes_by();
+    assert_eq!(b.heard(), changed("allowed"));
+    assert!(b.nothing_waits());
+
+    // Without a yes it ends. With the button for the settings it begins anew, and only once.
+    b.mac_says(MacShows::Off);
+    b.notices.open_settings().unwrap();
+    b.time_goes_by();
+    b.notices.open_settings().unwrap();
+    assert_eq!(*b.settings.0.lock().unwrap(), 2);
+    let (mut long, mut times) = (Duration::ZERO, 0);
+    while !b.nothing_waits() {
+        long += b.time_goes_by();
+        times += 1;
+    }
+    // One of them is the first round, which finds out that it doesn't count any more.
+    assert_eq!((times, long), (41, Duration::from_secs(123)));
+}
+
+#[test]
+fn a_question_that_the_mac_cant_ask_is_an_error() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    *b.mac.answer.lock().unwrap() = Err("not for this one".into());
+    assert_eq!(b.notices.ask(), Err("not for this one".into()));
+    assert!(b.nothing_waits());
+}
+
+#[test]
+fn a_window_that_comes_to_the_front_looks_again() {
+    let b = bench();
+    b.mac_says(MacShows::Off);
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), []);
+    b.mac_says(MacShows::Allowed);
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), changed("allowed"));
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), []);
+}
+
+#[test]
+fn the_offer_comes_once_and_only_after_something_was_missed() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    b.in_front(true);
+    b.notices.came_to_the_front();
+    // What the owner saw in the window wasn't missed.
+    b.tell(1, NoticeKind::Asked);
+    b.notices.came_to_the_front();
+    assert!(b.heard().iter().all(|(event, _)| event != OFFER));
+
+    b.in_front(false);
+    b.tell(2, NoticeKind::Stuck);
+    b.tell(3, NoticeKind::Asked);
+    b.in_front(true);
+    // A page that doesn't know the event, or isn't there yet.
+    b.windows.is_deaf.store(true, Ordering::SeqCst);
+    b.notices.came_to_the_front();
+    b.windows.is_deaf.store(false, Ordering::SeqCst);
+    b.notices.came_to_the_front();
+    let missed = json!({ "what": "stuck", "by": "agent-a", "at": 1_002 });
+    assert_eq!(b.heard(), [(OFFER.to_owned(), missed)]);
+
+    // "Not now". That holds for later starts too.
+    b.in_front(false);
+    b.tell(4, NoticeKind::Asked);
+    b.in_front(true);
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), []);
+    let folder = b.dir.path().join("settings");
+    assert!(Offered::in_the_settings(Some(folder)).says_so());
+    assert_eq!(*b.mac.asked.lock().unwrap(), 0);
+}
+
+#[test]
+fn nobody_is_offered_what_the_mac_does_already() {
+    let b = bench();
+    b.mac_says(MacShows::Unasked);
+    b.tell(1, NoticeKind::Asked);
+    b.in_front(true);
+    b.mac_says(MacShows::Allowed);
+    b.notices.came_to_the_front();
+    assert_eq!(b.heard(), changed("allowed"));
+}
+
+/// Then nobody could ever note it, and the owner would be asked at each start.
+#[test]
+fn without_a_place_for_the_note_nothing_is_offered() {
+    assert!(Offered::in_the_settings(None).says_so());
+}

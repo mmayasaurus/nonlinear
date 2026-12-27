@@ -25,6 +25,7 @@ mod no_inspector {
 
 mod address;
 mod app;
+mod bundle;
 mod desk;
 mod given;
 mod life;
@@ -33,6 +34,7 @@ mod login;
 mod mac;
 mod menu;
 mod note;
+mod notices;
 mod outside;
 mod problem;
 mod quit;
@@ -45,6 +47,7 @@ mod start;
 mod trial;
 mod turn;
 mod windows;
+mod words;
 
 use std::process::ExitCode;
 

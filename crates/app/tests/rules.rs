@@ -331,6 +331,10 @@ fn only_one_file_reaches_other_programs() {
         ("open_link", "open_url(url, None::<&str>)"),
         ("open_file", "open_path(path, None::<&str>)"),
         ("show_in_finder", "reveal_item_in_dir(path)"),
+        (
+            "open_notice_settings",
+            "open_url(bundle::notice_settings(), None::<&str>)",
+        ),
         ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
         ("at_login", "login::at_login(&self.app, on)"),
         ("ask", "mac::ask(question)"),
