@@ -5,7 +5,13 @@ import type { Counts } from "./Counts.ts";
 /**
  * What a program read and wrote.
  */
-export type ProgramTokens = { program: AiProgram, counts: Counts, 
+export type ProgramTokens = { program: AiProgram, 
+/**
+ * Of Claude it is never all. The page has to say so wherever these are shown: "Claude Code
+ * also uses a small model for side jobs. That isn't in these numbers." The program writes
+ * down only how much that was in a whole session, and not on which day.
+ */
+counts: Counts, 
 /**
  * The first day that is known of it, whatever span is asked for. Programs take their
  * old files away, so before that day there may have been more.

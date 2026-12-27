@@ -95,6 +95,9 @@ pub struct AgentTokens {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProgramTokens {
     pub program: AiProgram,
+    /// Of Claude it is never all. The page has to say so wherever these are shown: "Claude Code
+    /// also uses a small model for side jobs. That isn't in these numbers." The program writes
+    /// down only how much that was in a whole session, and not on which day.
     pub counts: Counts,
     /// The first day that is known of it, whatever span is asked for. Programs take their
     /// old files away, so before that day there may have been more.
