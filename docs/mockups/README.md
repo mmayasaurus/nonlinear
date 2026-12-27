@@ -27,6 +27,7 @@ The approved look, and the scripts that draw it.
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
+- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one sign-in for all of them, three suggestions; the library of skills
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -261,6 +262,16 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - The box "What should be different?" is on top of Ways of working and Instructions.
 - The text in `InstructionsRevise` was written for the drawing. It is not the text of Codex.
 - NON-38 is only in these drawings: the main agent files it in `HandedOn`, and `IssueSteps` shows it 48 minutes later.
+
+### Tools and skills (from stage 9e, moved forward)
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| What is connected, on which accounts, and three suggestions | `Tools`, `ToolsDark`, `ToolsSmall` |
+| One sign-in for all accounts | `ToolEverywhere` |
+| The library of skills | `Skills` |
 
 ### Stage 8: the canvas
 
