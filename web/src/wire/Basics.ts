@@ -21,7 +21,12 @@ crew: Array<CrewView>,
 /**
  * Without the drafts: see `WindowOp::Drafts`.
  */
-prefs: { [key in string]: JsonValue }, copy: CopyKind, 
+prefs: { [key in string]: JsonValue }, 
+/**
+ * The names of what the owner chose and can't be read any more: Nonlinear only
+ * writes JSON there. They are left out of `prefs`, and the window says so.
+ */
+unread: Array<string>, copy: CopyKind, 
 /**
  * The last event that is in here.
  */

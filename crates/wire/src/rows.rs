@@ -182,6 +182,10 @@ pub struct Basics {
     pub crew: Vec<CrewView>,
     /// Without the drafts: see `WindowOp::Drafts`.
     pub prefs: BTreeMap<String, Value>,
+    /// The names of what the owner chose and can't be read any more: Nonlinear only
+    /// writes JSON there. They are left out of `prefs`, and the window says so.
+    #[serde(default)]
+    pub unread: Vec<String>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,

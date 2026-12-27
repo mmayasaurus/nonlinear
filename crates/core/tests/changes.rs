@@ -412,7 +412,7 @@ fn changes_name_each_part_once() {
     assert_eq!(pref, part(&[Part::Prefs]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
     let draft = |value| b.store.set_pref(&owner_ctx(), "draft.TST-1.comment", value);
-    let written = parts(&|| draft(json!({ "text": "Hm" })).unwrap());
+    let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
     assert_eq!(written, part(&[Part::Drafts]));
     let away = parts(&|| draft(json!(null)).unwrap());
     assert_eq!(away, part(&[Part::Drafts]));

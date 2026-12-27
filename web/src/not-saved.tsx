@@ -30,6 +30,9 @@ const isBusy = () =>
   document.activeElement?.matches('textarea, [contenteditable], input:not([type="checkbox"], [type="radio"])') === true ||
   document.querySelector('.veil, .popup, .pop') !== null
 
+/** The names of what couldn't be read that were said already, for as long as the page is there. */
+const toldUnread = new Set<string>()
+
 type Both = NonNullable<Unsaved['both']>
 type Clashing = Unsaved & { both: Both }
 const isClashing = (one: Unsaved | undefined): one is Clashing => one?.state === 'changed' && one.both !== undefined
@@ -66,6 +69,17 @@ export function NotSaved() {
     onChange()
     return store.subscribe(onChange)
   }, [store])
+
+  // What the owner chose and nobody can read any more is left out by the server. That is said
+  // once for each, and stays until somebody has read it.
+  const { unread } = basics
+  useEffect(() => {
+    for (const name of unread) {
+      if (toldUnread.has(name)) continue
+      toldUnread.add(name)
+      toast({ text: words.keptCantBeRead(name), note: words.isLeftOut, wrong: true, stays: true })
+    }
+  }, [unread])
 
   // The menu of the Mac asks for a page. If nobody took that, the address would be loaded anew,
   // and what isn't saved would be gone.

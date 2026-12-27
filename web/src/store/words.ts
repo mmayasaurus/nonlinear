@@ -44,6 +44,8 @@ export const words = {
   anotherByNow: (name: string) => `The ${name} is another one by now`,
   inAnotherWindow: (name: string) => `You changed the ${name} in another window`,
   beforeYou: (who: string, name: string) => `${who} changed the ${name} before you`,
+  keptCantBeRead: (name: string) => `What was kept as “${name}” can’t be read any more.`,
+  isLeftOut: 'It is left out, and the usual is taken. Choose it again and it is kept.',
   changedAgain: 'It was changed again while you were looking.',
   youElsewhere: 'You, in another window',
   thereNow: 'There now',

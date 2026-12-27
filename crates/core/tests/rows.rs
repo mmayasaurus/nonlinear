@@ -990,6 +990,143 @@ fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
     );
 }
 
+/// Nonlinear always writes JSON there. If one of them is broken all the same, the window
+/// still opens, and is told which.
+#[test]
+fn what_cant_be_read_of_what_is_kept_is_left_out_and_named() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    set("list", json!({ "by": "priority" }));
+    set("theme", json!("dark"));
+    set(
+        "draft.TST-1.comment",
+        json!({ "from": "", "text": "Begun" }),
+    );
+    set(
+        "draft.TST-2.comment",
+        json!({ "from": "", "text": "Begun too" }),
+    );
+    assert_eq!(basics(&b).unread, [""; 0]);
+    let by_hand = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let broken = "UPDATE prefs SET value = 'no JSON' WHERE key IN ('list', 'draft.TST-2.comment')";
+    assert_eq!(by_hand.execute(broken, []).unwrap(), 2);
+
+    let all = basics(&b);
+    assert_eq!(all.prefs.keys().collect::<Vec<_>>(), ["theme"]);
+    assert_eq!(all.unread, ["list"]);
+    assert_eq!(b.store.pref("list").unwrap(), None);
+    // A draft may be somebody's words. So it is shown as it is, as the text of the draft.
+    let said = |drafts: Vec<nonlinear_core::DraftView>| {
+        let mut all: Vec<_> = drafts.into_iter().map(|one| (one.key, one.value)).collect();
+        all.sort_by(|one, other| one.0.cmp(&other.0));
+        all
+    };
+    let there = [
+        (
+            "draft.TST-1.comment".to_string(),
+            json!({ "from": "", "text": "Begun" }),
+        ),
+        (
+            "draft.TST-2.comment".to_string(),
+            json!({ "from": "", "text": "no JSON" }),
+        ),
+    ];
+    assert_eq!(said(b.store.drafts().unwrap()), there);
+    let both = ["draft.TST-1.comment".into(), "draft.TST-2.comment".into()];
+    assert_eq!(said(b.store.drafts_named(&both).unwrap()), there);
+
+    // It can be chosen anew, and then nothing is wrong with it.
+    set("list", json!({ "by": "status" }));
+    assert_eq!(basics(&b).unread, [""; 0]);
+    assert_eq!(basics(&b).prefs["list"], json!({ "by": "status" }));
+    set("draft.TST-2.comment", json!(null));
+    assert_eq!(b.store.drafts().unwrap().len(), 1);
+}
+
+#[test]
+fn the_name_that_something_is_kept_under_shows_all_that_it_is() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    for key in [
+        "list\nheight",
+        "list\u{0}",
+        "tab\there",
+        "the\u{200f}me",
+        "draft.TST-1.\u{202e}tnemmoc",
+        "draft.TST-1.\u{2066}comment",
+    ] {
+        assert_eq!(
+            invalid(set(key, json!({ "from": "", "text": "x" }))),
+            "The name that something is kept under can’t have a line end in it, or a sign \
+             that doesn’t show.",
+            "{key:?}"
+        );
+    }
+    // What is there under such a name from before can still be taken away.
+    let by_hand = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let odd = "INSERT INTO prefs(key, value, updated_at) VALUES('odd' || char(10), '1', 0)";
+    by_hand.execute(odd, []).unwrap();
+    assert_eq!(basics(&b).prefs.len(), 1);
+    set("odd\n", json!(null)).unwrap();
+    assert_eq!(basics(&b).prefs.len(), 0);
+}
+
+#[test]
+fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    for other in [
+        json!("Only a text"),
+        json!(1),
+        json!(["a", "b"]),
+        json!({ "text": "Without what stood there" }),
+        json!({ "from": "" }),
+        json!({ "from": null, "text": "x" }),
+        json!({ "from": "", "text": 1 }),
+        json!({ "from": "", "text": "x", "more": true }),
+    ] {
+        assert_eq!(
+            invalid(set("draft.TST-1.comment", other.clone())),
+            "A draft is the text that somebody began to write, with the text that stood there \
+             before.",
+            "{other}"
+        );
+    }
+    assert_eq!(b.store.drafts().unwrap().len(), 0);
+    set("draft.TST-1.comment", json!({ "from": "", "text": "x" })).unwrap();
+    set("draft.TST-1.comment", json!(null)).unwrap();
+    // What the owner chose can have any form.
+    set("list", json!(["a", 1, { "more": true }])).unwrap();
+}
+
+#[test]
+fn there_can_be_two_thousand_drafts_and_no_more() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    let text = || json!({ "from": "", "text": "Begun" });
+    let by_hand = rusqlite::Connection::open(b.dir.path().join("nonlinear.db")).unwrap();
+    let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
+                INSERT INTO prefs(key, value, updated_at)
+                SELECT 'draft.TST-' || i || '.comment', '{\"from\":\"\",\"text\":\"Begun\"}', 0 FROM n";
+    assert_eq!(by_hand.execute(many, []).unwrap(), 1999);
+    set("draft.new.1", text()).unwrap();
+    assert_eq!(
+        invalid(set("draft.new.2", text())),
+        "There are 2,000 drafts already. Send some of them or throw them away, and then begin \
+         this one again."
+    );
+    // One that is there can still be gone on with, and a choice is no draft.
+    set(
+        "draft.new.1",
+        json!({ "from": "", "text": "Begun, and more" }),
+    )
+    .unwrap();
+    set("list", json!(1)).unwrap();
+    // One less, and there is room for one.
+    set("draft.TST-7.comment", json!(null)).unwrap();
+    set("draft.new.2", text()).unwrap();
+}
+
 #[test]
 fn what_the_owner_chose_has_a_limit() {
     let b = Bench::quick();

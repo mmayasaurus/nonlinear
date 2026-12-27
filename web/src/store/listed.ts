@@ -36,7 +36,7 @@ const statuses = (['todo', 'progress', 'review', 'done'] as const).map((kind, i)
 /** One team, `TST`, and nothing else. */
 export const fewBasics: Basics = {
   teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }],
-  projects: [], labels: [], crew: [], prefs: {}, copy: 'test', at: 1,
+  projects: [], labels: [], crew: [], prefs: {}, unread: [], copy: 'test', at: 1,
 }
 
 /** A call that waits for the test to answer it. */

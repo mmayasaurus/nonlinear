@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 
+use nonlinear_wire::is_readable_line;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::sizes::{ATTACH, PREF, PREF_KEY, WHOLE, at_most, at_once};
-use crate::{Actor, CoreError, Ctx, DraftView, Store};
+use crate::{Actor, CoreError, Ctx, DraftView, Store, Tx};
 
 /// What the name of a draft begins with.
 const DRAFT: &str = "draft.";
@@ -29,9 +30,25 @@ impl Store {
         let fits = fits(key, &value, &text);
         self.write(ctx, "set_pref", &(key, &value), |tx| {
             fits?;
+            let is_there = tx
+                .conn
+                .prepare("SELECT 1 FROM prefs WHERE key = ?1")?
+                .exists([key])?;
+            // What is there and can't be read is another value than any.
             let there = pref(tx.conn, key)?;
-            if there.as_ref().unwrap_or(&Value::Null) == &value {
+            if is_there == !value.is_null() && there.as_ref().unwrap_or(&Value::Null) == &value {
                 return Ok(());
+            }
+            if !is_there && key.starts_with(DRAFT) {
+                let count = format!("SELECT count(*) FROM prefs WHERE {DRAFTS}");
+                let drafts: i64 = tx.conn.query_row(&count, [], |r| r.get(0))?;
+                if drafts >= DRAFTS_AT_MOST {
+                    return Err(CoreError::Invalid(
+                        "There are 2,000 drafts already. Send some of them or throw them away, \
+                         and then begin this one again."
+                            .into(),
+                    ));
+                }
             }
             if value.is_null() {
                 tx.conn.execute("DELETE FROM prefs WHERE key = ?1", [key])?;
@@ -71,7 +88,7 @@ impl Store {
             while let Some(row) = rows.next()? {
                 drafts.push(DraftView {
                     key: row.get(0)?,
-                    value: serde_json::from_str(&row.get::<_, String>(1)?)?,
+                    value: stored_draft(row.get(1)?),
                     at: row.get(2)?,
                 });
             }
@@ -95,7 +112,7 @@ impl Store {
             while let Some(row) = rows.next()? {
                 drafts.push(DraftView {
                     key: row.get(0)?,
-                    value: serde_json::from_str(&row.get::<_, String>(1)?)?,
+                    value: stored_draft(row.get(1)?),
                     at: row.get(2)?,
                 });
             }
@@ -104,11 +121,94 @@ impl Store {
     }
 }
 
+/// What is kept under a name. Nonlinear only writes JSON there: what isn't is as good as
+/// nothing, and `unread` names it.
 fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
     let sql = "SELECT value FROM prefs WHERE key = ?1";
     let text: Option<String> = conn.query_row(sql, [key], |r| r.get(0)).optional()?;
-    Ok(text.as_deref().map(serde_json::from_str).transpose()?)
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
+
+/// A draft as it is kept. Nonlinear only writes JSON there. What isn't is shown as it is,
+/// as the text of the draft: it may be somebody's words, and nothing of them is hidden.
+fn stored_draft(stored: String) -> Value {
+    serde_json::from_str(&stored).unwrap_or_else(|_| json!({ "from": "", "text": stored }))
+}
+
+/// What a draft is: the text that somebody began to write, and the text that stood there
+/// before, so that an edit can say later what it expects to find.
+fn as_draft(value: &Value) -> Option<(&str, &str)> {
+    let all = value.as_object()?;
+    let (from, text) = (all.get("from")?.as_str()?, all.get("text")?.as_str()?);
+    (all.len() == 2).then_some((from, text))
+}
+
+/// What the owner has begun to write for an issue goes with it when it gets another ID,
+/// in the same step, and back with it too. Nothing is written over: where a draft of that
+/// name is there already, the text that comes is added below it, and to a title behind
+/// it. What is no draft by its form stays where it is.
+pub(crate) fn take_drafts_along(tx: &Tx, old: &str, new: &str) -> Result<(), CoreError> {
+    let (from, end) = (format!("{DRAFT}{old}."), format!("{DRAFT}{old}/"));
+    let mut statement = tx
+        .conn
+        .prepare("SELECT key, value FROM prefs WHERE key >= ?1 AND key < ?2 ORDER BY key")?;
+    let comes: Vec<(String, String)> = statement
+        .query_map([&from, &end], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (key, stored) in comes {
+        let name = &key[from.len()..];
+        let there = format!("{DRAFT}{new}.{name}");
+        let coming: Option<Value> = serde_json::from_str(&stored).ok();
+        let Some((_, text)) = coming.as_ref().and_then(as_draft) else {
+            continue;
+        };
+        let kept = pref(tx.conn, &there)?;
+        let both = match kept.as_ref().map(as_draft) {
+            // Only an empty place is simply filled.
+            None => None,
+            Some(Some((_, kept))) if kept.trim().is_empty() => None,
+            Some(Some((_, kept))) if kept.contains(text) => Some(None),
+            Some(Some((before, kept))) => {
+                let both = match name {
+                    "title" => format!("{kept} {text}"),
+                    _ => format!("{}\n\n{text}", kept.trim_end()),
+                };
+                Some(Some(json!({ "from": before, "text": both })))
+            }
+            // Something else is kept under that name. Then this one stays where it is.
+            Some(None) => continue,
+        };
+        match both {
+            None => {
+                tx.conn
+                    .execute("DELETE FROM prefs WHERE key = ?1", [&there])?;
+                tx.conn.execute(
+                    "UPDATE prefs SET key = ?1, updated_at = ?2 WHERE key = ?3",
+                    params![there, tx.now, key],
+                )?;
+            }
+            Some(both) => {
+                if let Some(both) = both {
+                    tx.conn.execute(
+                        "UPDATE prefs SET value = ?1, updated_at = ?2 WHERE key = ?3",
+                        params![both.to_string(), tx.now, there],
+                    )?;
+                }
+                tx.conn
+                    .execute("DELETE FROM prefs WHERE key = ?1", [&key])?;
+            }
+        }
+        // Both names: a window takes the one off and asks for the other.
+        for told in [&key, &there] {
+            tx.event("draft.set", None, Value::Null, json!({ "pref": told }))?;
+        }
+    }
+    Ok(())
+}
+
+/// How many drafts there can be. Each is a text of the owner's, and the window keeps all
+/// that it has in its memory.
+const DRAFTS_AT_MOST: i64 = 2_000;
 
 fn fits(key: &str, value: &Value, text: &str) -> Result<(), CoreError> {
     let refuse = |why: String| Err(CoreError::Invalid(why));
@@ -120,8 +220,27 @@ fn fits(key: &str, value: &Value, text: &str) -> Result<(), CoreError> {
             "The name that something is kept under can be {PREF_KEY} bytes at most."
         ));
     }
+    // What is there under any name can be taken away.
+    if value.is_null() {
+        return Ok(());
+    }
+    // A name is shown, in the list of drafts and where something isn't saved.
+    if !is_readable_line(key) {
+        return refuse(
+            "The name that something is kept under can’t have a line end in it, or a sign \
+             that doesn’t show."
+                .into(),
+        );
+    }
     // A draft can be as long as what it is a draft of, and so can what stood there before.
     if key.starts_with(DRAFT) {
+        if as_draft(value).is_none() {
+            return refuse(
+                "A draft is the text that somebody began to write, with the text that stood \
+                 there before."
+                    .into(),
+            );
+        }
         return each_text(value, &|text| {
             at_most(WHOLE, text, "What you began to write", ATTACH)
         });
@@ -148,18 +267,26 @@ fn each_text(
     }
 }
 
-/// All but the drafts, which have a list of their own.
-pub(crate) fn all_prefs(conn: &Connection) -> Result<BTreeMap<String, Value>, CoreError> {
+/// What the owner chose: all but the drafts, which have a list of their own. And the names
+/// of those that can't be read, in the order of the names. Nonlinear only writes JSON
+/// there, but one that is broken all the same must not keep the window from opening: it
+/// is left out, and the window says so.
+pub(crate) type Chosen = (BTreeMap<String, Value>, Vec<String>);
+
+pub(crate) fn all_prefs(conn: &Connection) -> Result<Chosen, CoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT key, value FROM prefs WHERE NOT ({DRAFTS})"
+        "SELECT key, value FROM prefs WHERE NOT ({DRAFTS}) ORDER BY key"
     ))?;
     let mut rows = statement.query([])?;
-    let mut prefs = BTreeMap::new();
+    let (mut prefs, mut unread) = (BTreeMap::new(), Vec::new());
     while let Some(row) = rows.next()? {
-        prefs.insert(
-            row.get(0)?,
-            serde_json::from_str(&row.get::<_, String>(1)?)?,
-        );
+        let key: String = row.get(0)?;
+        match serde_json::from_str(&row.get::<_, String>(1)?) {
+            Ok(value) => {
+                prefs.insert(key, value);
+            }
+            Err(_) => unread.push(key),
+        }
     }
-    Ok(prefs)
+    Ok((prefs, unread))
 }

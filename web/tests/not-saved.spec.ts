@@ -376,6 +376,33 @@ test('a text that is written from right to left stands at the right, line by lin
   expect((await edges(text, hebrew)).right).toBeLessThan(3)
 })
 
+test('a choice that can’t be read any more is said once, and the window is there all the same', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true, path: '/' })
+  await here(page)
+  // The server leaves such a one out and names it. Here the test names one for it.
+  await page.route('**/v1/call', async (route) => {
+    if (!JSON.stringify(route.request().postDataJSON()).includes('"window":"basics"')) return route.fallback()
+    const answer = await route.fetch()
+    const said = (await answer.json()) as { ok: { unread: string[] } }
+    said.ok.unread = ['list.height']
+    await route.fulfill({ response: answer, json: said })
+  })
+  await page.reload()
+  await here(page)
+  const said = page.locator('.toast')
+  await expect(said).toHaveCount(1)
+  await expect(said).toContainText('What was kept as “list.height” can’t be read any more.')
+  await expect(said.locator('.toast-note')).toHaveText('It is left out, and the usual is taken. Choose it again and it is kept.')
+  await expect(page.getByRole('row').first()).toBeVisible()
+  // It stays until somebody has read it, and isn't said a second time when the basics come anew.
+  await said.getByRole('button', { name: 'Close' }).click()
+  await page.evaluate(() => {
+    ;(window as unknown as { store: Store }).store.setPref('other', 1)
+  })
+  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.pref('other'))).toBe(1)
+  await expect(said).toHaveCount(0)
+})
+
 test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

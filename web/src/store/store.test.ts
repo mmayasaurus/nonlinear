@@ -561,6 +561,29 @@ test('once its stream has ended, a window sends nothing more on its word, also w
   expect(sent()).toBe(1)
 })
 
+test('a window whose stream has ended doesn’t wait for what it had asked before it looks for the server again', async () => {
+  const server = one()
+  const store = await open(server)
+  // Something changes, and the rows that the window asks for because of it don't come.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  // The stream ends, and the server is gone. What was asked stays without an answer.
+  server.cut()
+  server.isGone = true
+  expect(server.held).toHaveLength(1)
+  // It says that Nonlinear is away, and not for a minute more that all is well.
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  expect(store.unsaved()[0]).toMatchObject({ state: 'only_here', says: words.onlyHere })
+  // The server is back, and the old question still has no answer.
+  server.byHand.clear()
+  server.isGone = false
+  expect(await saved).toBe('kept')
+  expect(store.standing().is).toBe('here')
+  expect(store.row('TST-2')?.priority).toBe(1)
+})
+
 test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
   const server = one()
   server.byHand.add('edit')
@@ -901,6 +924,68 @@ test('an answer is for the value that the question showed, and for no other', as
   ;(await clash('The last one', 'TST-2'))?.answer('theirs')
   await until('the other draft', () => store.drafts('TST-2').drafts['title'] !== undefined)
   expect(store.drafts('TST-2').drafts['title']).toEqual({ from: 'Of the refusal', text: 'The last one' })
+})
+
+/** A screen has the issue open under the ID that it had, and the answer names the one that it
+    has now. */
+async function learnsTheNewId(server: Listed, store: Store) {
+  server.answers['view'] = () => ({ id: 'OTH-1', title: 'In another team now' })
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  let has = false
+  store.subscribe(() => (has ||= store.answered({ view: { id: 'TST-1' } }).answer !== undefined))
+  await until('the issue to be shown', () => has)
+}
+
+test('what is written for an issue that has another ID by now is kept under that ID', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  // The screen still says the old ID, as a page does that was open before the move.
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  // It is read under either.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+  expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Hello')
+  store.putAway('TST-1', 'comment', 'Hello')
+  await until('the draft to be put away', () => !server.drafts.has('draft.OTH-1.comment'))
+  expect(store.drafts('TST-1').drafts).toEqual({})
+})
+
+test('the window that moves an issue knows its new ID from the answer', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers['move_to_team'] = () => [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }]
+  await store.call({ owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } })
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+})
+
+test('what was begun under the old ID goes along as soon as the window knows the new one', async () => {
+  const server = one()
+  // One text is still being typed, and one is saved under the old ID: the server has moved
+  // its drafts before that one got there.
+  const store = await open(server, { typing: 60_000 })
+  store.write('TST-1', 'comment', 'Still being typed')
+  store.write('TST-1', 'description', 'Saved too late')
+  store.saveDrafts()
+  await until('the late one', () => server.drafts.has('draft.TST-1.description'))
+  store.write('TST-1', 'comment', 'Still being typed, and more')
+  // Another window wrote under the new ID meanwhile.
+  const other = await open(server)
+  other.write('OTH-1', 'description', 'There already')
+  await until('the other one', () => store.drafts('OTH-1').drafts['description'] !== undefined)
+
+  await learnsTheNewId(server, store)
+  // Nothing is written over: it is added below.
+  const textOf = (key: string) => (server.drafts.get(key)?.value as { text?: string } | undefined)?.text
+  await until('both in one', () => textOf('draft.OTH-1.description') === 'There already\n\nSaved too late')
+  await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.description'))
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Still being typed, and more')
+  store.saveDrafts()
+  await until('what was typed', () => server.drafts.has('draft.OTH-1.comment'))
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
 })
 
 test('nothing is sent while it isn’t known whether the server has other data', async () => {

@@ -79,8 +79,8 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
 
 function shared(basics: Basics | undefined, before: SharedBasics | undefined): SharedBasics | undefined {
   if (!basics) return undefined
-  const { teams, projects, labels, crew, copy } = basics
-  const now = { teams, projects, labels, crew, copy }
+  const { teams, projects, labels, crew, copy, unread } = basics
+  const now = { teams, projects, labels, crew, copy, unread }
   return before && same(before, now) ? before : now
 }
 

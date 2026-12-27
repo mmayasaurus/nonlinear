@@ -96,12 +96,14 @@ impl Store {
     /// `copy` is what whoever opened the store knows of it.
     pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
         self.read(|conn| {
+            let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
                 teams: teams(conn)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn)?,
-                prefs: all_prefs(conn)?,
+                prefs,
+                unread,
                 copy,
                 at: newest_event(conn)?,
             })

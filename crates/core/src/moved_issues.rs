@@ -9,6 +9,7 @@ use crate::claims::end_in_another_team;
 use crate::issues::{Found, find_issue, touch};
 use crate::label_names::in_group;
 use crate::labels::{Labels, On, Worn, put_on, take_off};
+use crate::prefs::take_drafts_along;
 use crate::sizes::changed_at_once;
 use crate::teams::{first_status, team_id};
 use crate::{Actor, CoreError, Ctx, MovedIssue, Store, Tx};
@@ -117,6 +118,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         params![issue.name, issue.id],
     )?;
     touch(tx, issue.id)?;
+    take_drafts_along(tx, &issue.name, &id)?;
     // All that is needed to put it back.
     tx.event(
         "issue.team",
