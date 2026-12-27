@@ -278,6 +278,13 @@ export function Presses() {
             >
               Do it
             </MenuItem>
+            <MenuItem
+              onAction={() => {
+                say('did something else')
+              }}
+            >
+              Do something else
+            </MenuItem>
           </Menu>
           <Popup label="A note" button={<Button>Open a note</Button>}>
             <Field label="A note" value={note} onChange={setNote} />

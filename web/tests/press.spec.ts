@@ -508,7 +508,8 @@ test('a press that is held back shows on a row of the list, where the ring is dr
 test('a press that is held back shows on a line of a menu', async ({ page }) => {
   await openStill(page, { only: 'press' })
   const opens = button(page, 'Open a menu')
-  const line = page.getByRole('menuitem', { name: 'Do it' })
+  // Not the first line: that one has the focus when a key opens the menu, and its ring.
+  const line = page.getByRole('menuitem', { name: 'Do something else' })
   await opens.focus()
   await page.keyboard.press('Enter')
   const at = await middle(line)
@@ -524,6 +525,7 @@ test('a press that is held back shows on a line of a menu', async ({ page }) => 
   await page.clock.runFor(100)
   await expect(pressed(page)).toHaveCount(0)
   await expect(line).toHaveAttribute('data-press-held')
+  await expect(line).not.toHaveAttribute('data-focus-visible')
   expect(await ringOf(line)).toBe('solid 2px -2px')
 })
 
@@ -561,6 +563,9 @@ test.describe('the same element is another line now', () => {
       await page.clock.runFor(100)
       await expect(pressed(page)).toHaveCount(0)
       expect(heldIn(said)).toHaveLength(1)
+      // The line turns its own outline off, as a screen does that draws its ring itself. The
+      // sign shows all the same.
+      if (list === 'lines') expect(await ringOf(first(page))).toBe('solid 2px 2px')
     })
 
     test(`${what}: ten seconds later it takes the first press`, async ({ page }) => {
