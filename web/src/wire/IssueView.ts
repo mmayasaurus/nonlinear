@@ -74,7 +74,6 @@ waiting: boolean, branch_name: string,
  */
 links: Array<Link>, created_by: string, 
 /**
- * Who wrote the description last, and who the lines of "done means", if that isn't
- * whoever filed it.
+ * Who wrote the description as it is now, if that isn't whoever filed it.
  */
-described_by?: string | null, lined_by?: string | null, created_at: number, updated_at: number, finished_at: number | null, };
+described_by?: string | null, created_at: number, updated_at: number, finished_at: number | null, };

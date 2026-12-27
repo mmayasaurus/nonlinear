@@ -10,7 +10,11 @@ export type DoneMeans = {
  * Its number, which it keeps when it is moved or gets other words. A proof names a
  * line by its place instead, counted from 1.
  */
-id: number, text: string, met_at: number | null, proof: string | null, 
+id: number, text: string, 
+/**
+ * Who wrote that text, if that isn't whoever filed the issue.
+ */
+written_by?: string | null, met_at: number | null, proof: string | null, 
 /**
  * Who proved it.
  */

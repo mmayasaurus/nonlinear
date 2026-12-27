@@ -63,12 +63,9 @@ pub struct IssueView {
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
     pub created_by: String,
-    /// Who wrote the description last, and who the lines of "done means", if that isn't
-    /// whoever filed it.
+    /// Who wrote the description as it is now, if that isn't whoever filed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub described_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lined_by: Option<String>,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
@@ -165,6 +162,9 @@ pub struct DoneMeans {
     /// line by its place instead, counted from 1.
     pub id: i64,
     pub text: String,
+    /// Who wrote that text, if that isn't whoever filed the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
     /// Who proved it.

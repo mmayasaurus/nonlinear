@@ -121,11 +121,7 @@ pub(crate) fn issue_view(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level,
-             (SELECT actor FROM events WHERE issue_id = i.id AND kind = 'issue.description'
-                  ORDER BY id DESC LIMIT 1),
-             (SELECT actor FROM events WHERE issue_id = i.id AND kind = 'issue.done_means'
-                  ORDER BY id DESC LIMIT 1)
+             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -175,17 +171,21 @@ pub(crate) fn issue_view(
                 branch_name: String::new(),
                 links: Vec::new(),
                 created_by: String::new(),
-                described_by: r.get(24)?,
-                lined_by: r.get(25)?,
+                described_by: None,
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
             Ok((view, touches, created_by, r.get::<_, bool>(22)?))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
-    for by in [&mut view.described_by, &mut view.lined_by] {
-        let another = by.take().filter(|by| *by != created_by);
-        *by = another.map(|by| shown(conn, by)).transpose()?;
+    let another = |by: Option<String>| {
+        let another = by.filter(|by| *by != created_by);
+        another.map(|by| shown(conn, by)).transpose()
+    };
+    view.described_by = another(who_described(conn, issue)?)?;
+    view.done_means = done_means(conn, issue)?;
+    for line in &mut view.done_means {
+        line.written_by = another(line.written_by.take())?;
     }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
@@ -199,7 +199,6 @@ pub(crate) fn issue_view(
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.links = links(conn, issue)?;
-    view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
@@ -481,13 +480,48 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     Ok(files)
 }
 
+/// Who changed the description to what it is now, if anybody has. Whoever takes a change back
+/// only brings an older text back, so then it is whoever had written that.
+fn who_described(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT actor, undoes FROM events
+         WHERE issue_id = ?1 AND kind = 'issue.description' AND id < ?2
+         ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut before = i64::MAX;
+    loop {
+        let last = statement
+            .query_row([issue, before], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        match last {
+            // A step has the number of its first event.
+            Some((_, Some(taken_back))) => before = taken_back,
+            Some((actor, None)) => return Ok(Some(actor)),
+            None => return Ok(None),
+        }
+    }
+}
+
+/// Whoever first gave a line the words that it has, or nothing if it had them when the issue
+/// was filed. Ticking it, moving it or bringing those words back makes nobody their author.
+const WHO_WROTE_A_LINE: &str = "
+    (SELECT CASE WHEN EXISTS(SELECT 1 FROM json_each(events.before, '$.fields.done_means') was
+                 WHERE was.value ->> 'id' = done_means.id
+                   AND was.value ->> 'text' = done_means.text)
+             THEN NULL ELSE events.actor END
+     FROM events WHERE events.issue_id = done_means.issue_id AND events.kind = 'issue.done_means'
+       AND EXISTS(SELECT 1 FROM (SELECT value FROM json_each(events.before, '$.fields.done_means')
+                     UNION ALL SELECT value FROM json_each(events.after, '$.fields.done_means'))
+                 WHERE value ->> 'id' = done_means.id AND value ->> 'text' = done_means.text)
+     ORDER BY events.id LIMIT 1)";
+
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
              attachments.id, attachments.name, done_means.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, done_means.id, gone.id, gone.emptied_at IS NOT NULL
+             {}, done_means.id, gone.id, gone.emptied_at IS NOT NULL, {WHO_WROTE_A_LINE}
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
@@ -507,6 +541,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
                 by: r.get(3)?,
                 attachment: attached(r, 4)?,
                 gone_file: gone_file(r, 10)?,
+                written_by: r.get(12)?,
             })
         })?
         .collect::<Result<_, _>>()?;

@@ -8,8 +8,8 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, by_an_agent, name_key, quoted, quoted_by,
-    quoted_from,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, by_an_agent, lines_by_agents, name_key,
+    quoted, quoted_by, quoted_from,
 };
 
 use crate::time::Times;
@@ -326,9 +326,11 @@ impl Show {
             issue.done_means.len()
         )];
         // Once for all of them, which have the line for outside each.
-        let by = issue.lined_by.as_ref().unwrap_or(&issue.created_by);
-        let by = self.another(by).filter(|_| !issue.outside);
-        lines.extend(by.map(by_an_agent));
+        let by = issue.done_means.iter().map(|line| {
+            let by = line.written_by.as_ref().unwrap_or(&issue.created_by);
+            self.another(by).filter(|_| !issue.outside)
+        });
+        lines.extend(lines_by_agents(by));
         for (number, line) in (1..).zip(&issue.done_means) {
             let file = line.attachment.is_some() || line.gone_file.is_some();
             let shown = line.proof.is_some() || file;

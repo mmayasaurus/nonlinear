@@ -2,7 +2,9 @@
 //! line, so that none of it can pass for a heading or for something Nonlinear
 //! says.
 
-use nonlinear_wire::{BRANCH_NAME, FILES, LET_GO, by_an_agent, name_key, quoted_by};
+use nonlinear_wire::{
+    BRANCH_NAME, FILES, LET_GO, by_an_agent, lines_by_agents, name_key, quoted_by,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::brief::{Entry, Part, Share};
@@ -304,9 +306,11 @@ impl About<'_> {
         let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
         let first = (!first.is_empty()).then(|| first.join(" "));
         // Once for all the lines, which have the line for outside each.
-        let by = self.view.lined_by.as_ref().unwrap_or(&self.view.created_by);
-        let marked = none.is_none() && !self.is_outside(Text::Own);
-        let by = self.another(by).filter(|_| marked).map(by_an_agent);
+        let by = self.view.done_means.iter().map(|line| {
+            let by = line.written_by.as_ref().unwrap_or(&self.view.created_by);
+            self.another(by).filter(|_| !self.is_outside(Text::Own))
+        });
+        let by = lines_by_agents(by);
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {

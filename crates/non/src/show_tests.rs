@@ -29,7 +29,7 @@ fn issue(with: Value) -> Value {
         "owners": [], "blocked_by": [], "done_means": [], "attachments": [], "touches": [],
         "proof_level": "agent", "owner_accepts": false, "outside": false, "comments": [], "handoffs": [], "asks": [],
         "waiting": false, "branch_name": "tst-1-a-title", "links": [], "created_by": "owner",
-        "described_by": null, "lined_by": null,
+        "described_by": null,
         "created_at": NOW - DAY, "updated_at": NOW, "finished_at": null,
     });
     for (field, value) in with.as_object().unwrap() {
@@ -255,39 +255,41 @@ fn nobody_is_made_an_agent_who_isnt_known() {
 
 /// Whoever filed an issue may not be who wrote what is in it now.
 #[test]
-fn a_description_and_its_lines_say_which_agent_wrote_them_last() {
-    let line = |text: &str| {
-        json!({ "id": 1, "text": text, "met_at": null, "proof": null, "by": null,
-                "attachment": null })
-    };
-    let view = |filed: &str, described: Value, lined: Value, outside: bool| {
+fn a_description_and_its_lines_say_which_agent_wrote_them() {
+    let view = |filed: &str, described: Value, second: Value, outside: bool| {
+        let line = |text: &str, by: Value| {
+            json!({ "id": 1, "text": text, "met_at": null, "proof": null, "by": null,
+                    "attachment": null, "written_by": by })
+        };
         view_of(issue(json!({
-            "description": "Do it\nso.", "done_means": [line("One"), line("Two")],
-            "created_by": filed, "described_by": described, "lined_by": lined,
-            "outside": outside,
+            "description": "Do it\nso.", "outside": outside,
+            "done_means": [line("One", json!(null)), line("Two", second)],
+            "created_by": filed, "described_by": described,
         })))
     };
-    let (its_text, its_lines) = (
-        format!("## Description\n{BY_B}\n> Do it\n> so.\n"),
-        format!("before it is done.\n{BY_B}\n1. Not met. It says:\n> One\n2. Not met."),
-    );
-    let shown = view("agent-b", json!(null), json!(null), false);
-    assert!(
-        shown.contains(&its_text) && shown.contains(&its_lines),
-        "{shown}"
-    );
-    let shown = view("owner", json!("agent-b"), json!(null), false);
-    assert!(
-        shown.contains(&its_text) && !shown.contains(&its_lines),
-        "{shown}"
-    );
-    // The owner has written over it since.
-    let shown = view("agent-b", json!("owner"), json!("owner"), false);
-    assert!(!shown.contains(BY_B), "{shown}");
-    // It is the reader's own, or from outside, which is said in another way.
-    let shown = view("agent-a", json!(null), json!(null), false);
-    assert!(!shown.contains("Information"), "{shown}");
-    let shown = view("agent-b", json!(null), json!(null), true);
+    let its_text = format!("## Description\n{BY_B}\n> Do it\n> so.\n");
+    let its_lines =
+        |said: &str| format!("before it is done.\n{said}1. Not met. It says:\n> One\n2.");
+    let (none, all) = (its_lines(""), its_lines(&format!("{BY_B}\n")));
+    let one = |which: &str| its_lines(&format!("Line {which} was {}\n", BY_B.replace('W', "w")));
+    let null = || json!(null);
+    let (b, owner) = (json!("agent-b"), json!("owner"));
+    for (filed, described, second, text_marked, lines) in [
+        ("agent-b", null(), null(), true, &all),
+        ("owner", b.clone(), null(), true, &none),
+        ("owner", null(), b.clone(), false, &one("2")),
+        // The owner has written over it since.
+        ("agent-b", owner.clone(), owner, false, &one("1")),
+        // It is the reader's own.
+        ("agent-a", null(), null(), false, &none),
+        ("agent-a", null(), b, false, &one("2")),
+    ] {
+        let shown = view(filed, described, second, false);
+        assert_eq!(shown.contains(&its_text), text_marked, "{shown}");
+        assert!(shown.contains(lines), "no {lines} in {shown}");
+    }
+    // From outside, which is said in another way.
+    let shown = view("agent-b", null(), null(), true);
     assert!(!shown.contains(BY_B), "{shown}");
 }
 
