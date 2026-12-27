@@ -293,6 +293,7 @@ fn the_database_is_gone_and_its_log_isnt() {
                 "has 1 file and 1 backup, but",
                 "still has some of your newest work",
                 "Only if it is gone for good, move ",
+                "Then try again.",
                 "changed nothing",
                 "put it back and try again",
                 // Only the old one is moved out, and what is in the log with it.
@@ -523,7 +524,8 @@ fn an_empty_database_is_in_the_place_of_theirs() {
             "has 1 file and 1 backup, but the database with your issues is empty",
             "move nonlinear.db out of Nonlinear’s folder, and keep it. Then copy nonlinear.db from \
              the newest backup",
-            "First move everything out of that folder, and keep it",
+            "First move everything out of that folder, and keep it. Then try again.",
+            "If the Finder asks, let it replace the empty one",
         ],
     );
     let nothing_left = Remains::default();
@@ -576,6 +578,10 @@ fn every_other_reason_has_words_of_its_own() {
         When::WhileItRan => "Nonlinear has stopped",
     };
     assert!(titles.iter().all(|(title, when)| *title == expected(*when)));
+    // It has stopped already, so nobody has to quit it first.
+    let moved = CantUse::FolderMoved.because(String::new());
+    let moved = why(&moved, &at(folder, &remains), When::WhileItRan);
+    says(&moved, &["Next time, quit Nonlinear before"]);
     // Whoever is told that everything is saved must not put an old log back.
     let saved = CantUse::LogMoved { all_is_saved: true }.because(String::new());
     let saved = why(&saved, &at(folder, &remains), When::WhileItRan).all_words();
@@ -642,7 +648,11 @@ fn a_folder_without_its_database_says_what_is_left() {
     assert!(!problem.offers(WayOut::BeginAnew));
     says(
         &problem,
-        &["First move everything out of that folder, and keep it"],
+        &[
+            "First move everything out of that folder, and keep it. Then try again.",
+            // The Finder would move it, and that backup would be empty.
+            "Hold the Option key while you drag it",
+        ],
     );
     holds(&problem);
     let many = Remains {

@@ -39,6 +39,9 @@ pub enum When {
 const NOT_WHERE_THEY_WERE: &str = "Your issues aren’t where they were";
 const CHANGED_NOTHING: &str = "Nonlinear has changed nothing.";
 const TRY_AGAIN: &str = "Press Try again.";
+/// Without that key, the Finder moves what is dragged to another place on the same disk, and the
+/// backup would lose its database ("Mac keyboard shortcuts" at Apple).
+const COPIED: &str = "Hold the Option key while you drag it, so that it is copied and not moved.";
 const WITHOUT_IT: &str = "Your agents can carry on with their work. They just can’t tell \
                           Nonlinear about it until it runs again.";
 
@@ -213,7 +216,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                     WayOut::ShowPlace.label(),
                     name_of(at.folder)
                 ),
-                ". What was done after that isn’t in it.",
+                format!(". {COPIED} What was done after that isn’t in it."),
             ));
             problem.small.push(begin_anew());
             problem
@@ -253,9 +256,10 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 None => from_the_second_folder(remains),
             });
             // By hand, because the new one would thin out the backups of the old one.
-            small.push(line(
+            small.push(line_to_try_again(
                 "Do you want to begin anew, without your old issues? First move everything out of \
-                 that folder, and keep it.",
+                 that folder, and keep it. Then ",
+                ".",
             ));
             database_is_gone(words, small)
         }
@@ -292,9 +296,19 @@ fn if_you_moved_it(remains: &Remains, now: Ms) -> Line {
     let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
         format!("The newest backup is from {}. ", from_when(one.at, now))
     });
+    // An empty one may be in the way.
+    let replaced = if remains
+        .of_a_database
+        .iter()
+        .any(|name| name == "nonlinear.db")
+    {
+        " If the Finder asks, let it replace the empty one."
+    } else {
+        ""
+    };
     line_to_try_again(
         format!("{newest}If you moved the database yourself, put it back and "),
-        ". It is called nonlinear.db.",
+        format!(". It is called nonlinear.db.{replaced}"),
     )
 }
 
@@ -307,7 +321,7 @@ fn from_the_second_folder(remains: &Remains) -> Line {
              newest backup in there into Nonlinear’s folder, and ",
             moved_out(remains)
         ),
-        ". What was done after that isn’t in it.",
+        format!(". {COPIED} What was done after that isn’t in it."),
     )
 }
 
@@ -342,14 +356,15 @@ fn by_hand(remains: &Remains) -> Option<String> {
     let how = if let Some(newest) = &remains.newest_backup {
         let name = newest.dir.file_name().unwrap_or_default();
         format!(
-            "copy nonlinear.db from the newest backup into Nonlinear’s folder. It is in \
+            "copy nonlinear.db from the newest backup into Nonlinear’s folder. {COPIED} It is in \
              “backups”, in the folder “{}”.",
             name.to_string_lossy()
         )
     } else if remains.has_a_copy {
-        "copy every file whose name begins with nonlinear.db from the newest folder in \
-         “before-start” into Nonlinear’s folder."
-            .into()
+        format!(
+            "copy every file whose name begins with nonlinear.db from the newest folder in \
+             “before-start” into Nonlinear’s folder. {COPIED}"
+        )
     } else {
         let name = remains.before_upgrade.as_ref()?;
         format!(
@@ -368,7 +383,7 @@ fn by_hand_or_elsewhere(remains: &Remains) -> String {
             "there is no backup that Nonlinear can find. Keep every file in its folder: they may \
              be all that is left of your work. If you ever chose a second folder for backups, \
              {}copy nonlinear.db from the newest backup in that second folder into Nonlinear’s \
-             folder.",
+             folder. {COPIED}",
             moved_out(remains)
         )
     })
@@ -492,7 +507,7 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
 
 fn quit_first(mut problem: Problem) -> Problem {
     problem.small.push(line(
-        "Before you change something in Nonlinear’s folder, quit Nonlinear.",
+        "Next time, quit Nonlinear before you change something in its folder.",
     ));
     problem
 }
@@ -558,7 +573,7 @@ fn without_its_database(lacking: Lacking, at: &Place) -> Problem {
     let instead = by_hand_or_elsewhere(at.remains);
     let small = vec![
         if_you_moved_it(at.remains, at.now),
-        line(format!("Only if it is gone for good, {instead}")),
+        line_to_try_again(format!("Only if it is gone for good, {instead} Then "), "."),
     ];
     database_is_gone(words, small)
 }
