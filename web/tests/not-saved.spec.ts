@@ -824,3 +824,34 @@ test('a comment that is sent twice before the answer is there is one comment, an
   const comments = await nonlinear.call({ comments: { id: 'TST-1' } })
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
+
+test('“There now” is what the server has, also while another change of the owner’s to that field waits', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'title', title, 'Written by agent-a.')
+  await edit(page, change('title', title, 'Mine.'))
+  const both = page.getByRole('alertdialog', { name: 'agent-a changed the title before you' })
+  const there = both.getByRole('region', { name: 'There now' })
+  await expect(there).toContainText('Written by agent-a.')
+  // The owner changes the same title once more from elsewhere in the window, and that gets no
+  // answer for now. The window shows it everywhere at once.
+  const held: Route[] = []
+  await page.route('**/v1/call', (route) => {
+    if (!JSON.stringify(route.request().postDataJSON()).includes('Mine, another way.')) return route.continue()
+    held.push(route)
+    return undefined
+  })
+  await edit(page, change('title', 'Written by agent-a.', 'Mine, another way.'))
+  await expect.poll(() => held.length).toBe(1)
+  await expect(page.getByRole('row', { name: free })).toContainText('Mine, another way.')
+  // Not as what is there: under the agent's name stands what the agent wrote.
+  await expect(there).toContainText('Written by agent-a.')
+  await expect(there).not.toContainText('Mine, another way.')
+  await expect(there.locator('h3 small')).toContainText('agent-a')
+  await expect(both).not.toContainText('It was changed again while you were looking.')
+  // Once the server has it, that is what is there.
+  await held[0]?.continue()
+  await expect(page.getByRole('alertdialog').getByRole('region', { name: 'There now' })).toContainText('Mine, another way.')
+})
+

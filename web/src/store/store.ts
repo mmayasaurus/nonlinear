@@ -800,6 +800,10 @@ export class Store {
 
   readonly answered = (op: Op): Answered<JsonValue> => this.#asked.get(JSON.stringify(op))?.seen ?? nothingYet
 
+  /** The same as the server gave it, without what waits in this window on top. For whoever
+      shows what is there beside what the owner wants in its place. */
+  readonly said = (op: Op): Answered<JsonValue> => this.#asked.get(JSON.stringify(op))?.said ?? nothingYet
+
   /** Any call. What changes something goes in line, and comes back only when the server has it. */
   readonly call = <O extends Op>(op: O): Promise<AnswerTo<O>> => {
     return this.send(op).answer
