@@ -7,6 +7,7 @@
 
 mod common;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::asked::{Asked, all, ask, asked, lines_after, undo};
@@ -21,6 +22,7 @@ use nonlinear_core::{
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
+use proptest::test_runner::TestRunner;
 use serde_json::{Value, json};
 
 /// What the owner can take back: all of `Asked`, and what else the window can do.
@@ -1178,4 +1180,131 @@ proptest! {
             limits.extend(lines.filter(|line| line.can_undo).map(|line| line.event));
         }
     }
+}
+
+// ---- Whether somebody has to be asked ----
+
+/// What the owner does about one setting that says what agents may do.
+#[derive(Debug, Clone)]
+enum OfASetting {
+    /// Sets it to one of its values.
+    Set(usize),
+    /// Takes back a line of it, and says yes or no if there is a question.
+    TakeBack(Index, bool),
+}
+
+/// A line of the history of a setting.
+struct Line {
+    event: i64,
+    /// Which decision it is about, and whether that one holds since this line. A decision is
+    /// what the owner set by hand. Taking it back and doing it again are about the same one.
+    decision: usize,
+    holds: bool,
+    /// The values before it and after it.
+    values: [Value; 2],
+    /// Which decisions held right after it.
+    held: Vec<bool>,
+}
+
+/// The owner is asked if another decision was made since the line that is taken back and holds,
+/// or if one that held then doesn't any more. And otherwise nobody is asked. The test keeps its
+/// own list of what holds.
+#[test]
+fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
+    let steps = prop::collection::vec(
+        prop_oneof![
+            2 => (0..3_usize).prop_map(OfASetting::Set),
+            5 => (any::<Index>(), prop::bool::weighted(0.7))
+                .prop_map(|(which, yes)| OfASetting::TakeBack(which, yes)),
+        ],
+        10..40,
+    );
+    // To open a database is what takes time. So all share one, and each has a team or an agent
+    // of its own.
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let count = Cell::new(0);
+    let walk = |(of_an_agent, steps): (bool, Vec<OfASetting>)| {
+        count.set(count.get() + 1);
+        let (what, field, all) = if of_an_agent {
+            let agent = b.agent(&format!("agent-{}", count.get()), "one").id;
+            let all = vec![json!([]), json!(["OTH"]), json!(["TST"])];
+            (What::Crew(agent), Field::Teams, all)
+        } else {
+            let team = format!("T{}", count.get());
+            b.store.add_team(&owner_ctx(), &team, &team).unwrap();
+            let all = vec![json!(true), json!(false)];
+            (What::Team(team), Field::AgentsCheck, all)
+        };
+        questions_about(&b, &what, field, &all, &steps)
+    };
+    let mut runner = TestRunner::new(worlds(100));
+    let found = runner.run(&(any::<bool>(), steps), walk);
+    found.unwrap_or_else(|found| panic!("{found}"));
+}
+
+/// Takes these steps with one setting that has the first of these values.
+fn questions_about(
+    b: &Bench,
+    what: &What,
+    field: Field,
+    all: &[Value],
+    steps: &[OfASetting],
+) -> Result<(), TestCaseError> {
+    let set = |from: &Value, to: &Value| {
+        let one = edit(what.clone(), field, from.clone(), to.clone());
+        b.store.edit(&owner_ctx(), &[one]).unwrap()
+    };
+    let mut now = all[0].clone();
+    let mut lines: Vec<Line> = Vec::new();
+    let mut holds: Vec<bool> = Vec::new();
+    for step in steps {
+        let (events, decision, is_on, to) = match step {
+            OfASetting::Set(to) => {
+                let to = all[to % all.len()].clone();
+                holds.push(false);
+                (set(&now, &to), holds.len() - 1, true, to)
+            }
+            OfASetting::TakeBack(which, yes) => {
+                let Some(line) = one_of(&lines, which) else {
+                    continue;
+                };
+                let [before, after] = &line.values;
+                let mut held = line.held.clone();
+                held.resize(holds.len(), false);
+                let expected = now != *before && (now != *after || held != holds);
+                let undone = match undo(b, line.event) {
+                    // Taken back already.
+                    Err(CoreError::Invalid(_)) => continue,
+                    Err(CoreError::ChangedSince { shown, .. }) => {
+                        prop_assert!(expected, "a question without need");
+                        if !yes {
+                            continue;
+                        }
+                        let yes = b.store.undo(&owner_ctx(), line.event, Some(&shown));
+                        yes.unwrap()
+                    }
+                    undone => {
+                        prop_assert!(!expected, "nobody was asked");
+                        undone.unwrap()
+                    }
+                };
+                (undone.events, line.decision, !line.holds, before.clone())
+            }
+        };
+        // It is what it should be, so to set it to that changes nothing.
+        prop_assert_eq!(set(&to, &to), [0_i64; 0]);
+        if let [event] = events[..] {
+            holds[decision] = is_on;
+            lines.push(Line {
+                event,
+                decision,
+                holds: is_on,
+                values: [now, to.clone()],
+                held: holds.clone(),
+            });
+        }
+        now = to;
+    }
+    Ok(())
 }

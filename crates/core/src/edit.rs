@@ -23,7 +23,7 @@ use crate::people::person_or_nobody;
 use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::{Thing, same};
-use crate::undo_rules::{events_of_step, is_undone};
+use crate::undo_rules::{events_of_step, held_after};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Store, Tx, What};
 use crate::{
     crew_settings, edit_forms, edit_issue, label_settings, projects, team_settings, texts,
@@ -222,8 +222,10 @@ fn compare(
 /// can be just as an older decision left it, and that still isn't the owner's last word: taking
 /// the older one back would lift the newer one too, and nobody would have been asked.
 ///
-/// What was taken back itself doesn't stand. And taking back something later is no new
-/// decision: so a chain of changes goes back one by one, and nobody is asked on the way.
+/// So another decision counts if it holds now and didn't right after this event, or the other
+/// way round. One that was taken back meanwhile and done again, or made and taken back, is as
+/// it was then, by whichever of its lines that was done. So a chain of changes goes back one by
+/// one, and nobody is asked on the way.
 fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result<bool, CoreError> {
     let Purpose::TakeBack { event, .. } = purpose else {
         return Ok(false);
@@ -235,16 +237,19 @@ fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result
     // nothing that whoever takes it back has written so far.
     let (name, _) = thing.kind.in_events();
     let mut later = tx.conn.prepare(
-        "SELECT later.step, later.undoes > it.step FROM events it, events later
+        "SELECT DISTINCT later.step, it.step FROM events it, events later
          WHERE it.id = ?1 AND later.id > it.id AND later.after -> 'fields' -> ?2 IS NOT NULL
            AND later.after ->> ?3 = ?4",
     )?;
     let mut rows = later.query(params![event, name_of(field), name, thing.id])?;
+    // Before what this call has done so far.
+    let last = tx.call.map_or(i64::MAX, |call| call.step - 1);
     while let Some(row) = rows.next()? {
-        let (step, takes_back_a_later_one): (Option<i64>, Option<bool>) =
-            (row.get(0)?, row.get(1)?);
-        let was_taken_back = step.map(|step| is_undone(tx.conn, step)).transpose()?;
-        if was_taken_back != Some(true) && takes_back_a_later_one != Some(true) {
+        // Without a step nobody can take it back, so it stands.
+        let (Some(step), Some(then)) = (row.get(0)?, row.get(1)?) else {
+            return Ok(true);
+        };
+        if held_after(tx.conn, step, last)? != held_after(tx.conn, step, then)? {
             return Ok(true);
         }
     }

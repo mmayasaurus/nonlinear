@@ -1564,6 +1564,108 @@ fn taking_back_the_last_word_on_what_agents_may_do_asks_nobody() {
     }
 }
 
+/// The owner changes something twice, takes both changes back and does both again. Then both go
+/// back once more, the later one first, each by its own line or by the one that did it again.
+/// Nobody has decided anything else on the way, so nobody is asked, whichever lines the owner
+/// takes.
+#[test]
+fn two_changes_that_were_done_again_go_back_by_any_of_their_lines() {
+    let b = two_teams();
+    let mut asked = Vec::new();
+    for (what, field, [was, limited, other], _) in rulings(&b) {
+        for lines in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let to = |from: &Value, to: &Value| {
+                change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+            };
+            let back = |event: i64| undo(&b, event).unwrap().events[0];
+            let first = to(&was, &limited);
+            let second = to(&limited, &other);
+            let (second_back, first_back) = (back(second), back(first));
+            let (first_again, second_again) = (back(first_back), back(second_back));
+
+            let earlier = [first, first_again][lines[0]];
+            let later = [second, second_again][lines[1]];
+            for (event, value) in [(later, &limited), (earlier, &was)] {
+                if undo(&b, event).is_err() {
+                    asked.push(format!("{what:?} by the lines {lines:?}"));
+                    undo_anyway(&b, event).unwrap();
+                }
+                let same = [edit(what.clone(), field, value.clone(), value.clone())];
+                b.store.edit(&owner_ctx(), &same).unwrap();
+            }
+        }
+    }
+    assert_eq!(asked, [""; 0]);
+}
+
+/// The owner limits something, lifts that and limits it again, takes all of it back and does all
+/// of it again. The last limit stands then, whichever line says so. So the first one isn't
+/// lifted without a question, neither by its own line nor by the one that did it again.
+#[test]
+fn a_limit_that_was_done_again_still_stands() {
+    let b = two_teams();
+    for (what, field, [was, limited, _], _) in rulings(&b) {
+        for line in [0, 1] {
+            let to = |from: &Value, to: &Value| {
+                change_it(&b, what.clone(), field, from.clone(), to.clone()).unwrap()[0]
+            };
+            let back = |event: i64| undo(&b, event).unwrap().events[0];
+            let first = to(&was, &limited);
+            let made = [first, to(&limited, &was), to(&was, &limited)];
+            let mut taken_back = made.map(|_| 0);
+            for at in [2, 1, 0] {
+                taken_back[at] = back(made[at]);
+            }
+            let again = taken_back.map(back);
+
+            let (over, _) = asked(&b, [first, again[0]][line]);
+            assert_eq!(over.len(), 1, "{what:?} by line {line}: {over:?}");
+            assert_eq!(over[0].field, Some(field));
+            // The next one begins with what was there.
+            to(&limited, &was);
+        }
+    }
+}
+
+/// What says nothing about what agents may do never asks as long as it is as the change left
+/// it. So it doesn't matter there by which line something goes back.
+#[test]
+fn names_and_titles_go_back_by_any_of_their_lines() {
+    let b = two_teams();
+    let issue = create(&b, new_issue("Zero"));
+    let project = b.store.add_project(&owner_ctx(), new_project("Zero"));
+    let label = NewLabel {
+        team: None,
+        group: None,
+        name: "Zero".into(),
+        color: None,
+    };
+    let label = b.store.add_label_to_team(&owner_ctx(), label);
+    for (what, field) in [
+        (What::Issue(issue), Field::Title),
+        (What::Project(project.unwrap()), Field::Name),
+        (What::Label(label.unwrap()), Field::Name),
+    ] {
+        for lines in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+            let to = |from: &str, to: &str| {
+                change_it(&b, what.clone(), field, json!(from), json!(to)).unwrap()[0]
+            };
+            let back = |event: i64| {
+                let undone = undo(&b, event).unwrap();
+                assert_eq!(undone.over, [], "{what:?} by the lines {lines:?}");
+                undone.events[0]
+            };
+            let (first, second) = (to("Zero", "One"), to("One", "Two"));
+            let (second_back, first_back) = (back(second), back(first));
+            let (first_again, second_again) = (back(first_back), back(second_back));
+            back([second, second_again][lines[1]]);
+            back([first, first_again][lines[0]]);
+            let same = [edit(what.clone(), field, json!("Zero"), json!("Zero"))];
+            b.store.edit(&owner_ctx(), &same).unwrap();
+        }
+    }
+}
+
 /// The owner limits something again by taking back two older changes, with a yes to each.
 /// Those are the owner's last words on it, and they stand. So a still older limit that left
 /// the same isn't lifted without a question.
