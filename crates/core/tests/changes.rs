@@ -23,8 +23,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble,
+    Actor, Changes, CoreError, Ctx, HistoryLine, Home, InboxFilter, IssueRow, NewCrew, NewHandoff,
+    Part, ProofFile, QUIET, ReadLines, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind,
+    Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -278,6 +279,8 @@ fn changes_name_each_issue_once() {
     };
     let set = |id: &str, kind: &str| b.store.set_status(&owner_ctx(), id, kind).unwrap();
     let say = |id: &str| b.store.comment(&owner_ctx(), id, "Hm.").map(drop).unwrap();
+    // What can make a line of the inbox, or change how many things wait, names that too.
+    let with_inbox = |ids: &[&str]| (only(ids).0, vec![Part::Inbox]);
 
     let many = after(&b, || {
         say(&two);
@@ -285,7 +288,7 @@ fn changes_name_each_issue_once() {
         say(&two);
         b.store.stuck(&owner_ctx(), &two, Some("Why?")).unwrap();
     });
-    assert_eq!(many, only(&[&one, &two]));
+    assert_eq!(many, with_inbox(&[&one, &two]));
     // Both ends.
     assert_eq!(
         after(&b, || relate(&two, "related", &one)),
@@ -293,8 +296,8 @@ fn changes_name_each_issue_once() {
     );
     // A claim that ends by itself.
     let claimed = after(&b, || claim(&b, &a, &one));
-    assert_eq!(claimed, only(&[&one]));
-    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), only(&[&one]));
+    assert_eq!(claimed, with_inbox(&[&one]));
+    assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_inbox(&[&one]));
 
     // The row of a parent counts its children, and which of them are finished.
     let mut below = new_issue("Below the first");
@@ -302,25 +305,31 @@ fn changes_name_each_issue_once() {
     let mut child = String::new();
     let made = after(&b, || child = create(&b, below));
     assert_eq!(made, only(&[&one, &child]));
-    assert_eq!(after(&b, || set(&child, "done")), only(&[&one, &child]));
+    assert_eq!(
+        after(&b, || set(&child, "done")),
+        with_inbox(&[&one, &child])
+    );
     assert_eq!(after(&b, || say(&child)), only(&[&child]));
     // Once this one is finished, that one is free.
     assert_eq!(
         after(&b, || relate(&two, "blocks", &one)),
         only(&[&one, &two])
     );
-    assert_eq!(after(&b, || set(&two, "canceled")), only(&[&one, &two]));
-    assert_eq!(after(&b, || set(&one, "review")), only(&[&one]));
+    assert_eq!(
+        after(&b, || set(&two, "canceled")),
+        with_inbox(&[&one, &two])
+    );
+    assert_eq!(after(&b, || set(&one, "review")), with_inbox(&[&one]));
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
-    assert_eq!(after(&b, || claim(&b, &a, &mine)), only(&[&mine]));
+    assert_eq!(after(&b, || claim(&b, &a, &mine)), with_inbox(&[&mine]));
     assert_eq!(
         after(&b, || claim(&b, &z, &theirs)),
-        only(&[&mine, &theirs])
+        with_inbox(&[&mine, &theirs])
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
-    assert_eq!(let_go, only(&[&mine, &theirs]));
+    assert_eq!(let_go, with_inbox(&[&mine, &theirs]));
     assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
@@ -339,6 +348,7 @@ fn changes_name_each_issue_once() {
         Part::Crew,
         Part::Brain,
         Part::Asks,
+        Part::Inbox,
         Part::Trash,
     ];
     assert_eq!(renamed, (names, parts));
@@ -385,12 +395,13 @@ fn changes_name_each_part_once() {
     assert_eq!(fact, part(&[Part::Brain]));
     let z = b.agent("agent-b", "one");
     let asked = parts(&|| b.store.ask(&z.ctx(), question(&id)).map(drop).unwrap());
-    assert_eq!(asked, with(&[Part::Asks]));
+    // What waits for the owner is counted beside the inbox.
+    assert_eq!(asked, with(&[Part::Asks, Part::Inbox]));
     // An answer makes a decision.
     let answered = parts(&|| b.store.answer(&owner_ctx(), 1, "Yes.").unwrap());
-    assert_eq!(answered, with(&[Part::Brain, Part::Asks]));
+    assert_eq!(answered, with(&[Part::Brain, Part::Asks, Part::Inbox]));
     let notice = parts(&|| b.store.system_notice("Look here.").unwrap());
-    assert_eq!(notice, part(&[Part::Asks]));
+    assert_eq!(notice, part(&[Part::Asks, Part::Inbox]));
     let elsewhere = TempDir::new().unwrap();
     let backups = parts(&|| {
         let chosen = Some(elsewhere.path());
@@ -840,6 +851,15 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     let ask = || done(b.store.ask(&ctx(0), question(two)).unwrap());
     says(&ask, &[("agent-a", "ask.new", "", "Which one?")]);
+    // The owner has seen the line that says so.
+    says(
+        &|| {
+            let all = b.store.inbox(InboxFilter::Everything, None, 1).unwrap();
+            let newest = ReadLines::These(vec![all.lines[0].id]);
+            done(b.store.mark_read(&owner(), &newest).unwrap());
+        },
+        &[("owner", "inbox.read", "", "1 line of the inbox")],
+    );
     says(
         &|| {
             done(

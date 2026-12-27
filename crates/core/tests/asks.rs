@@ -588,6 +588,58 @@ fn the_pick_is_one_of_the_choices() {
     with(&["red", "blue"], None).unwrap();
 }
 
+/// Everything after the first line of a choice explains it. What is answered, picked and
+/// compared is the first line.
+#[test]
+fn a_choice_can_have_an_explanation_below_its_first_line() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str], pick: Option<&str>| {
+        let mut new = new_ask("TST-1", "For how long?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        new.pick = pick.map(Into::into);
+        b.store.ask(&a.ctx(), new)
+    };
+    let day = " A day \r\n\n  Then they go by themselves.\nNobody has to tidy up.  ";
+    let never = "Never\nThey stay until you close them.";
+    // The pick names a choice by its first line, with or without what explains it.
+    let id = with(&[day, never, "Ask me"], Some("A day\nBecause it is short.")).unwrap();
+    let asked = shown(&b, "TST-1", id);
+    assert_eq!(
+        asked.choices,
+        [
+            "A day\nThen they go by themselves.\nNobody has to tidy up.",
+            never,
+            "Ask me"
+        ]
+    );
+    assert_eq!(asked.pick.as_deref(), Some("A day"));
+    let wrong = invalid(with(&[day, never], Some("They stay until you close them.")));
+    assert_eq!(
+        wrong,
+        "The pick has to be one of the choices: \"A day\", \"Never\"."
+    );
+    // Two choices with the same first line are the same choice, whatever explains them.
+    let twice = invalid(with(&[never, "Never\nBecause I like them."], None));
+    assert_eq!(twice, "The choice \"Never\" is there twice.");
+    // Both parts together have the room that a choice always had.
+    let long = format!("Never\n{}", "x".repeat(995));
+    assert_eq!(
+        invalid(with(&[&long], None)),
+        "A choice with what explains it can be 1,000 characters at most. Make it shorter."
+    );
+    with(&[&long[..1000]], None).unwrap();
+
+    // The answer is the choice, not what explained it. Other words stay as they are.
+    owner_says(&b, id, never);
+    assert_eq!(shown(&b, "TST-1", id).answer.as_deref(), Some("Never"));
+    owner_says(&b, id, "Never\nBut ask me again in May.");
+    let answer = shown(&b, "TST-1", id).answer;
+    assert_eq!(answer.as_deref(), Some("Never\nBut ask me again in May."));
+    let second = with(&[day, never], None).unwrap();
+    reports(&b, &a, &second.to_string(), Some(day));
+    assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("A day"));
+}
+
 #[test]
 fn an_exact_repeat_of_an_open_question_is_not_added_twice() {
     let (b, a, z) = two();

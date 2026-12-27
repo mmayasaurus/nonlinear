@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What};
+use nonlinear_core::{
+    CopyKind, Ctx, Edit, Field, Flag, GAP, InboxFilter, NewAsk, NewIssue, Part, What,
+};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -133,8 +135,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Backups => {
                 rows("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key")
             }
-            // Nothing is ever in it yet.
-            Part::Inbox => String::new(),
+            // Every line, and the numbers that are shown beside it.
+            Part::Inbox => {
+                let all = b.store.inbox(InboxFilter::Everything, None, 1000).unwrap();
+                format!("{:?} {:?}", all.lines, all.numbers)
+            }
             // Until when backups have it goes by files too.
             Part::Trash => {
                 let trash = b.store.trashed().unwrap();

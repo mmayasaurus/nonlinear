@@ -416,6 +416,11 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
     b.store.claim(one, &id, false, &[]).unwrap();
     b.store.ask(one, question(&id)).unwrap();
     b.store.claim(other, &beside, false, &[]).unwrap();
+    // Whatever else it hasn't heard by now is told before, so that the next one is about
+    // this move alone.
+    if let Some(notice) = b.store.notice_for(crew).unwrap() {
+        b.store.told(crew, &notice).unwrap();
+    }
     says(
         &|| {
             let ids = [id.clone()];

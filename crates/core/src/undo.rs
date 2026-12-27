@@ -18,6 +18,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::field_words;
+use crate::inbox;
 use crate::issues::{is_there, issue_name};
 use crate::moved_issues::{Moving, move_back};
 use crate::relations::tie_again;
@@ -158,6 +159,10 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
     }
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
+    // What the owner was told about it isn't so any more, or is so again.
+    if let Some(call) = tx.call {
+        inbox::count_anew(tx, call.step)?;
+    }
     let message = match events.as_slice() {
         [] => "It is as it was before already, so nothing changed.".into(),
         _ => said.message(tx.conn, &had, &over)?,

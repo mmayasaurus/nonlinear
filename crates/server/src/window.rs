@@ -87,6 +87,21 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::Waiting => at_the_store(app, move |app| value(app.store.waiting())).await,
+        WindowOp::Inbox {
+            filter,
+            before,
+            limit,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.inbox(filter, before, limit))
+            })
+            .await
+        }
+        WindowOp::Numbers => at_the_store(app, move |app| value(app.store.numbers())).await,
+        WindowOp::MacNotices => {
+            at_the_store(app, move |app| value(app.store.mac_notice_kinds())).await
+        }
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }

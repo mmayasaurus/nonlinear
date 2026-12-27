@@ -1759,6 +1759,9 @@ fn every_column_with_a_text_is_thought_of() {
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
         ("claims", "end_reason kind session_id"),
         ("comments", "author kind"),
+        // A line of the inbox has no words: which of a few kinds it is, and the numbers of
+        // the events that it is about. It goes with its issue.
+        ("inbox", "events kind"),
         ("attachment_versions", "author"),
         ("done_means", "author"),
         // And the numbers of the comments that it quotes.

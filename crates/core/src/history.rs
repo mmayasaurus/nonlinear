@@ -272,6 +272,10 @@ fn words(
             _ => format!("{replies} replies older than 7 days"),
         }),
         "pref.set" => text("pref"),
+        "inbox.read" => number("lines").map(|lines| match lines {
+            1 => "1 line of the inbox".into(),
+            _ => format!("{lines} lines of the inbox"),
+        }),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| "Nothing of it is left".into()),
         // A column that was numbered again has only numbers in it. Anything else is

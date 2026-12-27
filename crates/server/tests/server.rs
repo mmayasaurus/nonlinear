@@ -297,6 +297,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
+        news: Vec::new(),
     };
     let ask = NewAsk {
         issue: id(),

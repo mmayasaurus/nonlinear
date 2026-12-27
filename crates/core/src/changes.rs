@@ -123,22 +123,28 @@ enum Others {
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
-        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
-        | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
-        | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
+        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "proof.add" => (&[], Others::None),
-        "issue.create" | "issue.status" => (&[], Others::Tied),
+        // What a line of the inbox says, and whether only the owner can accept the work.
+        "comment.body" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        "issue.create" => (&[], Others::Tied),
+        // Finished, or it waits for a check, or doesn't any more.
+        "issue.status" => (&[Part::Inbox], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
-        "claim.end" | "claim.start" => (&[], Others::SameFiles),
+        // Nobody has it any more, or somebody checks it now.
+        "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks, Part::Trash], Others::Naming),
+        "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "team.agents_check" | "team.proof_rules" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -167,6 +173,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 Part::Crew,
                 Part::Brain,
                 Part::Asks,
+                Part::Inbox,
                 Part::Trash,
             ],
             Others::Named,
@@ -175,9 +182,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Brain], Others::None)
         }
         "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
-        "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told" => {
-            (&[Part::Asks], Others::None)
+        // What waits for the owner is counted with the inbox.
+        "ask.answer" | "ask.new" | "ask.reopen" | "ask.report" => {
+            (&[Part::Asks, Part::Inbox], Others::None)
         }
+        "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
+        "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" => (&[Part::Prefs], Others::None),
         // Nothing of these is shown.
@@ -185,12 +195,14 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[], Others::None)
         }
         // The questions on it don't show without it either.
-        "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
-        "attachment.put_back"
-        | "attachment.trash"
-        | "comment.put_back"
-        | "comment.trash"
-        | "trash.finished" => (&[Part::Trash], Others::None),
+        "issue.put_back" | "issue.trash" => {
+            (&[Part::Trash, Part::Asks, Part::Inbox], Others::Around)
+        }
+        // What a comment says isn't told while it is in the trash.
+        "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
+        "attachment.put_back" | "attachment.trash" | "trash.finished" => {
+            (&[Part::Trash], Others::None)
+        }
         "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],

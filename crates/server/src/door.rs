@@ -473,6 +473,7 @@ fn and_also(also: Option<String>, notice: Option<Notice>) -> Option<Notice> {
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
+        news: Vec::new(),
     });
     let line = match rest.line.is_empty() {
         true => also,

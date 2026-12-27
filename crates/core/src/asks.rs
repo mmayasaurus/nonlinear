@@ -12,17 +12,23 @@ use serde_json::{Value, json};
 use crate::access::find_to_change;
 use crate::brain;
 use crate::error::given_back;
-use crate::issues::{Found, issue_name, optional, quoted, touch};
+use crate::inbox::{self, About};
+use crate::issues::{Found, breaks_line, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
-use crate::{Actor, AskView, CoreError, Ctx, Ms, NewAsk, Store, Tx};
+use crate::{Actor, AskView, CoreError, Ctx, InboxKind, Ms, NewAsk, Store, Tx};
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
 
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
+
+/// For how long "Waiting on you" still shows what was answered or closed.
+const LATELY: Ms = 24 * 60 * 60_000;
+/// And an answer that an agent passed on, if the owner says nothing to it.
+const PASSED_ON: Ms = 7 * LATELY;
 
 /// A question as a change needs it.
 struct Question {
@@ -85,7 +91,7 @@ impl Store {
                 return Err(CoreError::Invalid("A question can't be empty.".into()));
             }
             let pick = clean_pick(new.pick.as_deref(), &choices)?;
-            let choices = serde_json::to_string(&choices)?;
+            let choices_json = serde_json::to_string(&choices)?;
             let same: Option<i64> = tx
                 .conn
                 .query_row(
@@ -97,7 +103,7 @@ impl Store {
                         issue.id,
                         crew,
                         new.question,
-                        choices,
+                        choices_json,
                         pick,
                         new.reason,
                         new.meanwhile
@@ -116,7 +122,7 @@ impl Store {
                     issue.id,
                     crew,
                     new.question,
-                    choices,
+                    choices_json,
                     pick,
                     new.reason,
                     new.meanwhile,
@@ -131,6 +137,7 @@ impl Store {
                 Value::Null,
                 json!({ "ask": id, "crew": crew, "question": new.question }),
             )?;
+            inbox::tell(tx, InboxKind::Asked, About::issue(issue.id).ask(id))?;
             Ok(id)
         })
     }
@@ -162,6 +169,7 @@ impl Store {
                 return Err(CoreError::Invalid("An answer can't be empty.".into()));
             }
             let question = find(tx, ask)?;
+            let answer = chosen(&question.choices, answer);
             if !question.open
                 && question.reported_by.is_none()
                 && question.answer.as_deref() == Some(answer)
@@ -175,10 +183,11 @@ impl Store {
             let at = question.change_time(tx.now);
             tx.conn.execute(
                 "UPDATE asks SET answer = ?1, answered_at = ?2, reported_by = NULL,
-                     closed_at = ?2, told_at = NULL, decision_id = ?3
+                     closed_at = ?2, told_at = NULL, decision_id = ?3, closed_itself = 0
                  WHERE id = ?4",
                 params![answer, at, decision, ask],
             )?;
+            inbox::question_is_over(tx, ask)?;
             record(
                 tx,
                 "ask.answer",
@@ -236,6 +245,7 @@ impl Store {
                 return Err(CoreError::Invalid(open_again(&[&issue.name])));
             }
             let words = answer.filter(|words| !words.trim().is_empty());
+            let words = words.map(|words| chosen(&question.choices, words));
             if words.is_none() && question.crew != Some(crew) {
                 return Err(CoreError::Invalid(format!(
                     "Only the agent that asked question {ask} can pass an answer on without \
@@ -268,6 +278,10 @@ impl Store {
                     "decision": decision,
                 }),
             )?;
+            // It needs no answer any more, but the owner should see what they are said to
+            // have said.
+            inbox::question_is_over(tx, ask)?;
+            inbox::tell(tx, InboxKind::Reported, About::issue(issue.id).ask(ask))?;
             let found = views(tx.conn, "a.id = ?1", [ask])?.pop();
             found.map(|(view, _)| view).ok_or_else(|| no_question(ask))
         })
@@ -298,6 +312,7 @@ impl Store {
                  WHERE id = ?2",
                 [question.change_time(tx.now), ask],
             )?;
+            inbox::question_waits_again(tx, ask)?;
             record(
                 tx,
                 "ask.reopen",
@@ -352,7 +367,9 @@ pub(crate) fn add_notice_of(tx: &Tx, text: &str, at: Ms) -> Result<(), CoreError
         None,
         Value::Null,
         json!({ "ask": id, "question": text }),
-    )
+    )?;
+    // Nonlinear says this itself, whoever's request set it off.
+    inbox::tell_anyway(tx, InboxKind::FromNonlinear, About::notice(id))
 }
 
 /// Closes one of Nonlinear's own notices, because it is no longer so. That is
@@ -364,10 +381,12 @@ pub(crate) fn close_notice(tx: &Tx, ask: i64, answer: &'static str) -> Result<()
         ..*tx
     };
     tx.conn.execute(
-        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2
+        "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2,
+             closed_itself = 1
          WHERE id = ?3",
         params![answer, tx.now, ask],
     )?;
+    inbox::question_is_over(&tx, ask)?;
     tx.event(
         "ask.answer",
         None,
@@ -404,18 +423,38 @@ fn fits(new: &NewAsk) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The choices trimmed, in the order given, each of them there once.
-fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
+/// What a choice is answered with: its first line. The lines after it explain it.
+pub(crate) fn first_line(choice: &str) -> &str {
+    choice.split(breaks_line).next().unwrap_or(choice).trim()
+}
+
+/// A choice as it is kept: its first line, and below it the explanation if there is one,
+/// both without what is empty around them.
+fn clean_choice(given: &str) -> Option<String> {
+    let given = optional(Some(given))?;
+    // Nothing is empty before it, so it begins where the choice does.
+    let first = first_line(given);
+    let explained = given.get(first.len()..)?.trim();
+    Some(if explained.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first}\n{explained}")
+    })
+}
+
+/// The choices trimmed, in the order given, each of them there once. Two are the same if
+/// their first lines are, whatever explains them.
+fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
     let mut choices = Vec::new();
     let mut seen = HashSet::new();
     for choice in given {
-        at_most(LINE, choice, "A choice", SHORTER)?;
-        let choice = optional(Some(choice))
+        at_most(LINE, choice, "A choice with what explains it", SHORTER)?;
+        let choice = clean_choice(choice)
             .ok_or_else(|| CoreError::Invalid("A choice can't be empty.".into()))?;
-        if !seen.insert(choice) {
+        if !seen.insert(first_line(&choice).to_owned()) {
             return Err(CoreError::Invalid(format!(
                 "The choice \"{}\" is there twice.",
-                given_back(choice)
+                given_back(first_line(&choice))
             )));
         }
         if choices.len() == CHOICES {
@@ -428,23 +467,42 @@ fn clean_choices(given: &[String]) -> Result<Vec<&str>, CoreError> {
     Ok(choices)
 }
 
-/// With choices, a pick is one of them, trimmed as they are. Without, it is any
-/// text, as given.
-fn clean_pick<'a>(pick: Option<&'a str>, choices: &[&str]) -> Result<Option<&'a str>, CoreError> {
+/// With choices, a pick is the first line of one of them. Without, it is any text, as
+/// given.
+fn clean_pick<'a>(
+    pick: Option<&'a str>,
+    choices: &'a [String],
+) -> Result<Option<&'a str>, CoreError> {
     let Some(pick) = pick else {
         return Ok(None);
     };
     if choices.is_empty() {
         return Ok(Some(pick));
     }
-    let pick = pick.trim();
-    if !choices.contains(&pick) {
-        return Err(CoreError::Invalid(format!(
-            "The pick has to be one of the choices: \"{}\".",
-            given_back(&choices.join("\", \""))
-        )));
+    let mut firsts = choices.iter().map(|choice| first_line(choice));
+    match firsts.find(|first| *first == first_line(pick.trim())) {
+        Some(first) => Ok(Some(first)),
+        None => {
+            let firsts: Vec<&str> = choices.iter().map(|choice| first_line(choice)).collect();
+            Err(CoreError::Invalid(format!(
+                "The pick has to be one of the choices: \"{}\".",
+                given_back(&firsts.join("\", \""))
+            )))
+        }
     }
-    Ok(Some(pick))
+}
+
+/// An answer that is one of the choices word for word, with what explains it, is that
+/// choice: its first line. Anything else is the answer as it was given.
+fn chosen<'a>(choices: &[String], answer: &'a str) -> &'a str {
+    let whole = clean_choice(answer);
+    match choices
+        .iter()
+        .find(|choice| Some(*choice) == whole.as_ref())
+    {
+        Some(_) => first_line(answer.trim()),
+        None => answer,
+    }
 }
 
 /// All the questions about an issue, oldest first, and whether one is open.
@@ -452,6 +510,20 @@ pub(crate) fn of_issue(conn: &Connection, issue: i64) -> Result<(Vec<AskView>, b
     let found = views(conn, "a.issue_id = ?1", [issue])?;
     let waiting = found.iter().any(|(_, open)| *open);
     Ok((found.into_iter().map(|(view, _)| view).collect(), waiting))
+}
+
+/// What "Waiting on you" shows, oldest first: the questions and notices that are open,
+/// what agents passed on lately, and what was answered or closed in the last day.
+pub(crate) fn for_the_owner(conn: &Connection, now: Ms) -> Result<Vec<AskView>, CoreError> {
+    // The second half is for the index, which knows only what is closed.
+    let found = views(
+        conn,
+        "(a.closed_at IS NULL OR (a.closed_at IS NOT NULL
+              AND a.closed_at >= iif(a.reported_by IS NULL, ?1, ?2)))
+          AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+        [now - LATELY, now - PASSED_ON],
+    )?;
+    Ok(found.into_iter().map(|(view, _)| view).collect())
 }
 
 /// Whether a crew member waits for an answer on an issue.
@@ -477,7 +549,7 @@ fn views(
         "SELECT a.id, t.prefix || '-' || i.number, c.name, a.question, a.choices, a.pick,
              a.reason, a.meanwhile, a.asked_at, a.answer, a.answered_at,
              iif(a.reported_by IS NULL, NULL, coalesce(r.name, 'crew:' || a.reported_by)),
-             a.reopened_at, a.closed_at IS NULL
+             a.reopened_at, a.closed_at IS NULL, a.closed_itself
          FROM asks a
          LEFT JOIN issues i ON i.id = a.issue_id
          LEFT JOIN teams t ON t.id = i.team_id
@@ -501,6 +573,7 @@ fn views(
             answered_at: r.get(10)?,
             reported_by: r.get(11)?,
             reopened_at: r.get(12)?,
+            closed_itself: r.get(14)?,
         };
         Ok((view, r.get::<_, String>(4)?, r.get::<_, bool>(13)?))
     })?;

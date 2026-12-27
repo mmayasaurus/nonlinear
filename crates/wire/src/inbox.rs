@@ -1,0 +1,202 @@
+//! What the owner is told: what waits for them, and what happened while they were away.
+//!
+//! What needs an answer or a check stands under "Waiting on you", and never in the Inbox
+//! too. So nothing is counted twice.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{AskView, IssueView, Ms};
+
+/// What a line is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum InboxKind {
+    /// An agent asked the owner something.
+    Asked,
+    /// An agent passed on what the owner said in chat.
+    Reported,
+    /// An agent said why an issue is stuck.
+    Stuck,
+    /// An agent's work is finished, and only the owner can accept it.
+    NeedsYourCheck,
+    /// Whoever had an issue has it no more, and it isn't finished.
+    NeedsSomebody,
+    /// Nonlinear itself has trouble.
+    FromNonlinear,
+    /// An agent checked the work and found that it isn't done.
+    SentBack,
+    /// An agent finished an issue.
+    Finished,
+    /// A pull request was merged. Nothing writes this one yet.
+    PullMerged,
+}
+
+impl InboxKind {
+    pub const ALL: [InboxKind; 9] = [
+        InboxKind::Asked,
+        InboxKind::Reported,
+        InboxKind::Stuck,
+        InboxKind::NeedsYourCheck,
+        InboxKind::NeedsSomebody,
+        InboxKind::FromNonlinear,
+        InboxKind::SentBack,
+        InboxKind::Finished,
+        InboxKind::PullMerged,
+    ];
+
+    /// As it is stored, and as it is written here.
+    pub fn name(self) -> &'static str {
+        match self {
+            InboxKind::Asked => "asked",
+            InboxKind::Reported => "reported",
+            InboxKind::Stuck => "stuck",
+            InboxKind::NeedsYourCheck => "needs_your_check",
+            InboxKind::NeedsSomebody => "needs_somebody",
+            InboxKind::FromNonlinear => "from_nonlinear",
+            InboxKind::SentBack => "sent_back",
+            InboxKind::Finished => "finished",
+            InboxKind::PullMerged => "pull_merged",
+        }
+    }
+
+    /// The kind with this name, if there is one.
+    pub fn named(name: &str) -> Option<InboxKind> {
+        InboxKind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// Whether it stands under "Waiting on you". Then it is never in the Inbox.
+    pub fn waits(self) -> bool {
+        match self {
+            InboxKind::Asked
+            | InboxKind::Reported
+            | InboxKind::NeedsYourCheck
+            | InboxKind::FromNonlinear => true,
+            InboxKind::Stuck
+            | InboxKind::NeedsSomebody
+            | InboxKind::SentBack
+            | InboxKind::Finished
+            | InboxKind::PullMerged => false,
+        }
+    }
+
+    /// Whether it makes a notice on the Mac as long as the owner hasn't chosen otherwise.
+    pub fn notifies_at_first(self) -> bool {
+        match self {
+            InboxKind::Asked
+            | InboxKind::Stuck
+            | InboxKind::NeedsYourCheck
+            | InboxKind::FromNonlinear => true,
+            InboxKind::Reported
+            | InboxKind::NeedsSomebody
+            | InboxKind::SentBack
+            | InboxKind::Finished
+            | InboxKind::PullMerged => false,
+        }
+    }
+}
+
+/// One thing that happened. It has no words of its own: `by` and `text` are read from what
+/// it is about, each time. A line about something in the trash isn't given at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct InboxLine {
+    pub id: i64,
+    /// When it happened, or happened last.
+    pub at: Ms,
+    pub kind: InboxKind,
+    /// The issue's ID of today. Only a notice of Nonlinear itself has none.
+    pub issue: Option<String>,
+    /// The question's number, for what is about one.
+    pub ask: Option<i64>,
+    /// Who did it, by the name of today. Nobody if it was Nonlinear itself.
+    pub by: Option<String>,
+    /// What was said about it: why it is stuck, what the check found, what was done, why
+    /// the agent let go, or the question. A long text only begins here. Nothing if that
+    /// was a comment that is in the trash.
+    pub text: Option<String>,
+    /// Somebody outside may have written some of `text`.
+    pub outside: bool,
+    /// The number of the pull request.
+    pub pull: Option<u32>,
+    /// How often it happened within ten minutes. Those are one line.
+    pub count: u32,
+    pub read_at: Option<Ms>,
+    /// Since when it doesn't wait any more. Only for what waits for the owner.
+    pub done_at: Option<Ms>,
+}
+
+/// Which lines to give.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum InboxFilter {
+    /// What stands in the Inbox: what happened, and needs no answer and no check.
+    Happened,
+    /// Those too that stand under "Waiting on you".
+    Everything,
+}
+
+/// How many things need the owner. The sidebar, the icon and the menu bar all show these,
+/// and nobody works them out again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Numbers {
+    /// What waits for an answer or a check: open questions, notices of Nonlinear itself,
+    /// and issues that only the owner can accept. An answer that an agent passed on isn't
+    /// in it.
+    pub waiting: u32,
+    /// The lines of the Inbox that weren't read. Nothing that waits is among them.
+    pub unread: u32,
+}
+
+/// Some lines of the Inbox, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct InboxPage {
+    pub lines: Vec<InboxLine>,
+    pub numbers: Numbers,
+    /// The last event that is in here.
+    pub at: i64,
+}
+
+/// Everything under "Waiting on you".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Waiting {
+    /// The open questions and notices, the answers that agents passed on in the last 7
+    /// days, and what was answered or closed in the last day. The oldest first.
+    pub asks: Vec<AskView>,
+    /// The issues that need the owner's check.
+    pub checks: Vec<IssueView>,
+    pub numbers: Numbers,
+    /// The last event that is in here.
+    pub at: i64,
+}
+
+/// Which lines the owner has read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReadLines {
+    /// The lines with these numbers, 1,000 at most.
+    These(Vec<i64>),
+    /// Every line of the Inbox up to this one, which is the newest that was shown. What
+    /// came after it stays unread.
+    UpTo(i64),
+}
+
+/// Something that is worth a notice on the Mac.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WorthNotice {
+    /// The number of its line.
+    pub line: i64,
+    pub at: Ms,
+    pub kind: InboxKind,
+    pub issue: Option<String>,
+    /// The issue's title.
+    pub title: Option<String>,
+    /// Somebody outside wrote the title.
+    pub outside: bool,
+}

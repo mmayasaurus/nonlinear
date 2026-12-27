@@ -4,6 +4,7 @@
 mod asked;
 mod call;
 mod edit;
+mod inbox;
 mod quote;
 mod rows;
 mod server_file;
@@ -24,6 +25,9 @@ pub use call::{
     names_its_run,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use inbox::{
+    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
+};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
@@ -42,7 +46,7 @@ pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
+    NoticeMove, NoticeNews, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};

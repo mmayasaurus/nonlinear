@@ -15,6 +15,7 @@ use crate::access::find_to_change;
 use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
+use crate::inbox::{self, About};
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
@@ -24,8 +25,8 @@ use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
-    Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
-    TrashKind, Tx,
+    Actor, ClaimReply, CoreError, Ctx, HeldIssue, InboxKind, Limits, Ms, Sign, Spot, StandDownCode,
+    Store, TrashKind, Tx,
 };
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
@@ -925,6 +926,13 @@ struct Ended {
 }
 
 impl Ended {
+    /// As something that is told, and not a refusal of what was asked.
+    fn as_news(self) -> String {
+        let to_go_on = self.to_go_on.trim_end_matches(" first.");
+        let stop = if to_go_on.is_empty() { "" } else { "." };
+        format!("{}{to_go_on}{stop}", self.message)
+    }
+
     fn refusal(self) -> CoreError {
         CoreError::StandDown {
             code: StandDownCode::ClaimEnded,
@@ -1025,13 +1033,22 @@ impl Store {
                 return Ok(None);
             }
             let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-            Ok(ended.filter(|ended| ended.lost).map(|ended| {
-                let to_go_on = ended.to_go_on.trim_end_matches(" first.");
-                let stop = if to_go_on.is_empty() { "" } else { "." };
-                format!("{}{to_go_on}{stop}", ended.message)
-            }))
+            Ok(ended.filter(|ended| ended.lost).map(Ended::as_news))
         })
     }
+}
+
+/// What an agent is told about a claim that it lost, whatever it does next: when it ended
+/// and why, who has the issue now, and what to do to go on.
+pub(crate) fn how_it_was_lost(
+    conn: &Connection,
+    when: (Ms, Limits),
+    issue: i64,
+    crew: i64,
+) -> Result<Option<String>, CoreError> {
+    let holder = holder(conn, issue)?;
+    let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
+    Ok(ended.map(Ended::as_news))
 }
 
 // ---- Starting and ending ----
@@ -1041,17 +1058,26 @@ impl Store {
 /// claim's number.
 fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
     let expires = tx.now + limit_of(tx, session)?;
+    // Its agent has to hear of a claim that it didn't take itself.
+    let given = (tx.ctx.actor == Actor::Owner).then_some(0);
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-             last_moved, expires_at, after_event, after_comment)
+             last_moved, expires_at, after_event, after_comment, given)
          SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
              (SELECT coalesce(max(id), 0) FROM events),
-             (SELECT coalesce(max(id), 0) FROM comments)
+             (SELECT coalesce(max(id), 0) FROM comments), ?6
          FROM sessions WHERE id = ?4
          RETURNING id, crew_id",
-        params![issue, tx.now, expires, session, kind_name(check)],
+        params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    // It has the issue again, so how it lost it before is no news any more. By the issue,
+    // which has few claims, whatever else has ended.
+    tx.conn.execute(
+        "UPDATE claims INDEXED BY claims_by_issue SET end_untold = NULL
+         WHERE issue_id = ?1 AND crew_id = ?2 AND end_untold = 1",
+        [issue, crew],
     )?;
     tx.event(
         "claim.start",
@@ -1091,11 +1117,13 @@ fn end_with(
     words: Option<&str>,
     note: Option<&str>,
 ) -> Result<(), CoreError> {
+    // What its agent did itself, it knows.
+    let untold = (ending.whose() == Whose::Lost).then_some(1);
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
-             ended_event = (SELECT coalesce(max(id), 0) FROM events)
+             ended_event = (SELECT coalesce(max(id), 0) FROM events), end_untold = ?4
          WHERE id = ?3",
-        params![tx.now, ending.reason(), claim.id],
+        params![tx.now, ending.reason(), claim.id, untold],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
     let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
@@ -1110,6 +1138,15 @@ fn end_with(
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
         json!({ "reason": ending.reason(), "words": words }),
     )?;
+    // The work isn't finished, and nobody has it now. One that waits for an answer is
+    // told about as a question.
+    let left_open = matches!(
+        ending,
+        Ending::Quiet | Ending::Unclaimed | Ending::SignedOff | Ending::TakenOver | Ending::Lapsed
+    );
+    if !claim.check && left_open {
+        inbox::tell(tx, InboxKind::NeedsSomebody, About::issue(claim.issue))?;
+    }
     // One that is moved goes straight to whoever has it next. A status that somebody
     // chose stands, and one that is finished doesn't come back.
     let stays = matches!(

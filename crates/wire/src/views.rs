@@ -264,10 +264,14 @@ pub struct AskView {
     pub reported_by: Option<String>,
     /// When the owner last rejected a reported answer to it.
     pub reopened_at: Option<Ms>,
+    /// Nonlinear closed it itself, because what it was about is over. Then `answer` is
+    /// what Nonlinear says to that, and nothing that the owner said.
+    #[serde(default)]
+    pub closed_itself: bool,
 }
 
-/// What an agent hasn't heard: what became of its questions, and which of its issues have
-/// another ID now.
+/// What an agent hasn't heard: what became of its questions, which of its issues have
+/// another ID now, and what the owner did about an issue that it has or had.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
@@ -278,6 +282,27 @@ pub struct Notice {
     /// The issues that it is about because they went to another team.
     #[serde(default)]
     pub moves: Vec<NoticeMove>,
+    /// What else it is about: an issue that the agent was given, a comment of the owner's
+    /// on one that it has, and a claim that it lost.
+    #[serde(default)]
+    pub news: Vec<NoticeNews>,
+}
+
+/// One thing in a notice that is about a claim of the agent's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NoticeNews {
+    /// The claim's number.
+    pub claim: i64,
+    /// The owner gave the agent this issue.
+    #[serde(default)]
+    pub given: bool,
+    /// The newest comment of the owner's that is told about.
+    #[serde(default)]
+    pub comment: Option<i64>,
+    /// The claim ended, and not by the agent's own doing.
+    #[serde(default)]
+    pub ended: bool,
 }
 
 /// An issue that an agent has and that went to another team.

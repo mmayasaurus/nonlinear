@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::edit_events::Said;
+use crate::inbox::{self, About};
 use crate::issues::touch;
-use crate::{CoreError, Field, Ms, Tx};
+use crate::{CoreError, Field, InboxKind, Ms, Tx};
 
 /// Why an issue is stuck, as it is stored, and as the history keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,8 +55,13 @@ pub(crate) fn set_stuck(tx: &Tx, issue: i64, stuck: Option<Stuck>) -> Result<(),
         ],
     )?;
     touch(tx, issue)?;
+    let is_stuck = stuck.is_some();
     Said::of_issue(issue)
         .note("reason", json!(was), json!(is))
         .field(Field::NotStuck, json!(before), json!(stuck))
-        .save(tx, "issue.stuck")
+        .save(tx, "issue.stuck")?;
+    if is_stuck {
+        inbox::tell(tx, InboxKind::Stuck, About::issue(issue))?;
+    }
+    Ok(())
 }

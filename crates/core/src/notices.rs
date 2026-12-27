@@ -1,4 +1,6 @@
-//! Telling an agent what its questions have come to, and what its issues are called now.
+//! Telling an agent what its questions have come to, what its issues are called now, and
+//! what the owner did about an issue that it has or had: gave it to the agent, said
+//! something on it, or ended its claim. Each is told once, at the agent's next command.
 //!
 //! Looking and marking are two steps, because a reply can get lost on its way:
 //! a notice may be heard twice, and is never lost.
@@ -8,9 +10,11 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use crate::claims::how_it_was_lost;
+use crate::issues::quoted_from;
 use crate::sizes::NEWS;
 use crate::store::SYSTEM;
-use crate::{CoreError, Ms, Notice, NoticeAsk, NoticeMove, Store};
+use crate::{CoreError, Limits, Ms, Notice, NoticeAsk, NoticeMove, NoticeNews, Store};
 
 /// Something the asker hasn't heard yet.
 struct News {
@@ -28,16 +32,35 @@ impl Store {
     /// Every reply asks this. A failure means "no notice", and must never fail
     /// the reply that the notice would go with.
     pub fn notice_for(&self, crew: i64) -> Result<Option<Notice>, CoreError> {
-        let (news, moves) = self.read(|conn| Ok((news(conn, crew)?, moves(conn, crew)?)))?;
-        if news.is_empty() && moves.is_empty() {
+        let when = (self.now(), self.limits());
+        let (news, moves, claims) = self.read(|conn| {
+            Ok((
+                news(conn, crew)?,
+                moves(conn, crew)?,
+                of_claims(conn, crew, when)?,
+            ))
+        })?;
+        if news.is_empty() && moves.is_empty() && claims.is_empty() {
             return Ok(None);
         }
         let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
         lines.extend((!news.is_empty()).then(|| line(&news)));
+        lines.extend(commented(&claims));
+        let lost = claims.iter().filter(|one| one.about.ended);
+        lines.extend(lost.map(|one| one.says.clone()));
+        // A title never stands inside a sentence, so what has one comes last, each on
+        // lines of its own.
+        let mut parts = Vec::new();
+        if !lines.is_empty() {
+            parts.push(lines.join(" "));
+        }
+        let given = claims.iter().filter(|one| one.about.given);
+        parts.extend(given.map(|one| one.says.clone()));
         Ok(Some(Notice {
-            line: lines.join(" "),
+            line: parts.join("\n"),
             asks: news.into_iter().map(|one| one.about).collect(),
             moves: moves.into_iter().map(|one| one.about).collect(),
+            news: claims.into_iter().map(|one| one.about).collect(),
         }))
     }
 
@@ -53,7 +76,8 @@ impl Store {
                 )));
             }
         }
-        if notice.moves.len() > NEWS {
+        // Three things can be said about each claim.
+        if notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
             return Err(CoreError::Invalid(format!(
                 "A notice is about {NEWS} issues at most. Give back the one you got."
             )));
@@ -67,6 +91,11 @@ impl Store {
             }
             for about in asks.values() {
                 if untold(conn, crew, about)?.is_some() {
+                    return Ok(true);
+                }
+            }
+            for about in &notice.news {
+                if unheard_of(conn, crew, about)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -107,9 +136,147 @@ impl Store {
                     json!({ "ask": about.ask, "crew": crew }),
                 )?;
             }
+            for about in &notice.news {
+                let Some(issue) = unheard_of(tx.conn, crew, about)? else {
+                    continue;
+                };
+                tx.conn.execute(
+                    "UPDATE claims SET given = iif(?2 AND given = 0, 1, given),
+                         end_untold = iif(?3, NULL, end_untold),
+                         told_comment = max(coalesce(told_comment, 0), coalesce((
+                             SELECT max(comments.id) FROM comments
+                             WHERE comments.issue_id = claims.issue_id AND comments.id <= ?4), 0))
+                     WHERE id = ?1",
+                    params![about.claim, about.given, about.ended, about.comment],
+                )?;
+                tx.event(
+                    "claim.told",
+                    Some(issue),
+                    Value::Null,
+                    json!({ "claim": about.claim, "crew": crew }),
+                )?;
+            }
             Ok(())
         })
     }
+}
+
+/// Something about a claim that its agent hasn't heard, and the words for it.
+struct OfClaim {
+    about: NoticeNews,
+    /// The issue's ID.
+    name: String,
+    says: String,
+}
+
+/// A comment of the owner's that the holder of a claim hasn't heard of. What was there
+/// when the claim began is in the brief.
+const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.author = 'owner'
+    AND comments.trashed_at IS NULL
+    AND comments.id > max(claims.after_comment, coalesce(claims.told_comment, 0))";
+
+/// What a crew member hasn't heard about its claims: which issues the owner gave it, on
+/// which of its issues the owner said something, and which claims it lost. Never more of
+/// each than can be marked at once. Nothing about an issue in the trash, apart from the
+/// claim that ended because it went there.
+fn of_claims(conn: &Connection, crew: i64, when: (Ms, Limits)) -> Result<Vec<OfClaim>, CoreError> {
+    let mut all = Vec::new();
+    let news = |claim, name: String, says| OfClaim {
+        about: NoticeNews {
+            claim,
+            given: false,
+            comment: None,
+            ended: false,
+        },
+        name,
+        says,
+    };
+    let there = "i.trashed_at IS NULL AND t.trashed_at IS NULL";
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside
+         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given = 0 AND {there}
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
+        let says = format!(
+            "The owner gave you {name}. Run `non brief {name}`, then work on it. Its title:\n{}",
+            quoted_from(&title, row.get(3)?)
+        );
+        let mut one = news(row.get(0)?, name, says);
+        one.about.given = true;
+        all.push(one);
+    }
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, t.prefix || '-' || i.number,
+             (SELECT max(comments.id) FROM comments WHERE {UNHEARD_COMMENT}) AS newest
+         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND newest IS NOT NULL AND {there}
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        let mut one = news(row.get(0)?, row.get(1)?, String::new());
+        one.about.comment = row.get(2)?;
+        all.push(one);
+    }
+    let mut statement = conn.prepare(
+        "SELECT claims.id, claims.issue_id, t.prefix || '-' || i.number
+         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.end_untold = 1
+         ORDER BY claims.id",
+    )?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew)? else {
+            continue;
+        };
+        let mut one = news(row.get(0)?, row.get(2)?, says);
+        one.about.ended = true;
+        all.push(one);
+    }
+    let mut counts = [0; 3];
+    all.retain(|one| {
+        let kind = match &one.about {
+            NoticeNews { given: true, .. } => 0,
+            NoticeNews { ended: true, .. } => 1,
+            _ => 2,
+        };
+        counts[kind] += 1;
+        counts[kind] <= NEWS
+    });
+    Ok(all)
+}
+
+/// One sentence for all the issues that the owner said something on.
+fn commented(claims: &[OfClaim]) -> Option<String> {
+    let on = claims.iter().filter(|one| one.about.comment.is_some());
+    let names: Vec<&str> = on.map(|one| one.name.as_str()).collect();
+    let run = match names.as_slice() {
+        [] => return None,
+        [only] => format!("Run `non comments {only}`."),
+        _ => "Run `non comments` with each ID.".into(),
+    };
+    Some(format!(
+        "The owner commented on {}. {run}",
+        names.join(", ")
+    ))
+}
+
+/// The issue of a piece of news that still waits to be marked: the claim is the crew
+/// member's, and what is said of it is so and hasn't been heard.
+fn unheard_of(conn: &Connection, crew: i64, about: &NoticeNews) -> Result<Option<i64>, CoreError> {
+    let sql = format!(
+        "SELECT claims.issue_id FROM claims
+         WHERE claims.id = ?1 AND claims.crew_id = ?2 AND (
+             (?3 AND claims.given = 0 AND claims.ended_at IS NULL)
+             OR (?4 AND claims.end_untold = 1)
+             OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= ?5))"
+    );
+    let values = params![about.claim, crew, about.given, about.ended, about.comment];
+    Ok(conn.query_row(&sql, values, |r| r.get(0)).optional()?)
 }
 
 /// The issue of a question that still waits to be marked: the crew member asked

@@ -16,6 +16,7 @@ use crate::claims::{
     not_finished, status_kind, wrong_team,
 };
 use crate::edit_events::Said;
+use crate::inbox::{self, About};
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::store::newest_event;
@@ -24,7 +25,8 @@ use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, InboxKind, Ms, NewHandoff, Outcome, ProofFile, StandDownCode,
+    Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -166,10 +168,16 @@ impl Store {
             }
             // Moved first: ending a claim on work in progress would move it too.
             hand_to_checkers(tx, issue.id)?;
+            let moved = newest_event(tx.conn)?;
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 claims::end(tx, &claim, Ending::Finished, None)?;
             }
             let owners = only_the_owner_checks(tx, &issue, &level)?;
+            if owners {
+                let said = inbox::said_in_this_change(tx, issue.id)?;
+                let about = About::issue(issue.id).comment(said);
+                inbox::tell_about(tx, InboxKind::NeedsYourCheck, about, moved)?;
+            }
             // Work that checks alone would have passed still needs a look.
             let level = if owners { "owner" } else { "agent" };
             Ok(Outcome::NeedsCheck {
@@ -689,7 +697,9 @@ fn send_back(tx: &Tx, issue: &Found, mine: Option<Held>, text: &str) -> Result<(
         before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }
-    tx.event("check.fail", Some(issue.id), before, after)
+    tx.event("check.fail", Some(issue.id), before, after)?;
+    let about = About::issue(issue.id).comment(Some(comment));
+    inbox::tell(tx, InboxKind::SentBack, about)
 }
 
 /// Refuses a handoff with a text that is too long.

@@ -329,10 +329,15 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
     let due = || b.store.notice_for(both.id).unwrap();
     let notice = due().unwrap();
     assert_eq!(notice.line, "TST-1 is OTH-1 now.");
+    // The other one lost its issue, and hears that instead.
+    let lost = b.store.notice_for(one.id).unwrap().unwrap();
     assert_eq!(
-        b.store.notice_for(one.id).unwrap(),
-        None,
-        "it lost that one"
+        (lost.moves.len(), &*lost.line),
+        (
+            0,
+            "Your claim on OTH-2 ended less than a minute ago: the issue went to another team. \
+             Nobody has it now. If you're still working on it, claim it again."
+        )
     );
     // Somebody else's mark is none.
     b.store.told(one.id, &notice).unwrap();

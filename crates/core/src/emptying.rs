@@ -503,6 +503,16 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        // A line of the inbox has no words, only what it is about. That is gone.
+        TrashKind::Issue,
+        "DELETE FROM inbox WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Comment,
+        "UPDATE inbox SET comment_id = NULL
+         WHERE comment_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Comment,
         "UPDATE comments SET body = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",

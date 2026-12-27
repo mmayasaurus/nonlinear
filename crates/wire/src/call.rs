@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -298,6 +298,8 @@ pub enum OwnerOp {
     RejectReport {
         ask: i64,
     },
+    /// The owner has read these lines of the Inbox. Answers how many of them were unread.
+    MarkRead(ReadLines),
     /// Moves the claim on an issue to the crew member `move_to`, or ends it if
     /// that is `null`.
     EndClaim {

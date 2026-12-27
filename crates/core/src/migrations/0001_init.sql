@@ -87,13 +87,18 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   last_moved INTEGER NOT NULL, expires_at INTEGER NOT NULL, handoff_asked_at INTEGER, ended_at INTEGER, end_reason TEXT,
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
   after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
-  told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
+  told_event INTEGER,                                         -- the last move to another team that its agent has heard of
+  told_comment INTEGER,                                       -- and the last comment of the owner's
+  given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
+                                                              -- gave it: 0 until the agent has heard so, then 1
+  end_untold INTEGER) STRICT;                                 -- 1 from when it was lost until its agent has heard so
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
 CREATE INDEX live_claims_by_expiry ON claims(expires_at) WHERE ended_at IS NULL;
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
+CREATE INDEX claims_end_untold ON claims(crew_id) WHERE end_untold = 1;  -- what every reply looks up
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,
@@ -116,10 +121,12 @@ CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up 
 CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
   answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
-  decision_id INTEGER REFERENCES brain, reopened_at INTEGER) STRICT;
+  decision_id INTEGER REFERENCES brain, reopened_at INTEGER,
+  closed_itself INTEGER NOT NULL DEFAULT 0) STRICT;           -- Nonlinear closed its own notice. The owner said nothing.
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
+CREATE INDEX asks_closed ON asks(closed_at) WHERE closed_at IS NOT NULL;  -- what was answered lately
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
   at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
@@ -164,6 +171,24 @@ CREATE INDEX trashed_comments ON comments(trashed_at) WHERE trashed_at IS NOT NU
 CREATE INDEX trashed_attachments ON attachments(trashed_at) WHERE trashed_at IS NOT NULL;
 CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NULL;  -- what goes into the trash with one
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
+-- What the owner is told: one line for each thing that happened. A line has no words of its own. Who did it and what
+-- was said are read from the event and the comment that it names, each time. So a line never says more than they do,
+-- and what goes into the trash or is removed from there leaves nothing behind in here.
+CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,                                        -- when it happened, or happened last
+  first_at INTEGER NOT NULL,                                  -- and first: the same again within ten minutes is one line
+  kind TEXT NOT NULL CHECK(kind IN ('asked','reported','stuck','needs_your_check','needs_somebody','from_nonlinear',
+    'sent_back','finished','pull_merged')),
+  issue_id INTEGER REFERENCES issues, ask_id INTEGER REFERENCES asks, comment_id INTEGER REFERENCES comments,
+  event_id INTEGER NOT NULL,                                  -- the newest event that it is about and wasn't taken back
+  events TEXT NOT NULL,                                       -- all the events that it is about, as a list of numbers
+  count INTEGER NOT NULL DEFAULT 1,                           -- how many of them weren't taken back. None: not shown.
+  read_at INTEGER,
+  done_at INTEGER) STRICT;                                    -- since when it doesn't wait for the owner any more
+CREATE INDEX inbox_by_issue ON inbox(issue_id);               -- what an undo, an emptying and a new line look up
+CREATE INDEX inbox_by_ask ON inbox(ask_id) WHERE ask_id IS NOT NULL;  -- the line of a question that was answered
+-- The number beside "Inbox", without reading a line that was read.
+CREATE INDEX inbox_unread ON inbox(kind, issue_id) WHERE read_at IS NULL AND count > 0;
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT NOT NULL, actor TEXT NOT NULL, input_hash BLOB NOT NULL,
   reply TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, tokenize = 'porter unicode61');

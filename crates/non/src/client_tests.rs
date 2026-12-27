@@ -328,6 +328,7 @@ fn what_was_told_is_said_once_and_briefly() {
             changed_at: 2,
         }],
         moves: Vec::new(),
+        news: Vec::new(),
     };
     for answer in [false, true] {
         let fake = Fake::on(home.path(), move |_| {

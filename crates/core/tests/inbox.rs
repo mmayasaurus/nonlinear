@@ -1,0 +1,907 @@
+//! What the owner is told: what waits for them, and what happened while they were away.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::bin::{empty, put_back, trash};
+use common::edits::{invalid, row};
+use common::{MINUTE, newest_event, question, seed};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, ReadLines, Rows,
+    TrashKind, Trouble,
+};
+use serde_json::json;
+
+const HAPPENED: InboxFilter = InboxFilter::Happened;
+const EVERYTHING: InboxFilter = InboxFilter::Everything;
+
+/// A word that nothing else has in it.
+const WORD: &str = "zyrkonflux";
+
+/// The lines, the oldest first.
+fn lines(b: &Bench, filter: InboxFilter) -> Vec<InboxLine> {
+    let mut lines = b.store.inbox(filter, None, 1000).unwrap().lines;
+    lines.reverse();
+    lines
+}
+
+/// Each line in short: its kind, its issue, who did it and what was said.
+fn short(lines: &[InboxLine]) -> Vec<(InboxKind, &str, &str, &str)> {
+    fn text(text: &Option<String>) -> &str {
+        text.as_deref().unwrap_or("")
+    }
+    let mut all = Vec::new();
+    for line in lines {
+        all.push((
+            line.kind,
+            text(&line.issue),
+            text(&line.by),
+            text(&line.text),
+        ));
+    }
+    all
+}
+
+fn numbers(b: &Bench) -> (u32, u32) {
+    let Numbers { waiting, unread } = b.store.numbers().unwrap();
+    (waiting, unread)
+}
+
+fn one<T: rusqlite::types::FromSql>(b: &Bench, sql: &str) -> T {
+    let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+    read.unwrap()
+}
+
+/// An agent takes an issue and says that it is done.
+fn finishes(b: &Bench, agent: &Agent, id: &str, words: &str) {
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+    b.store.done(&agent.ctx(), id, words).unwrap();
+}
+
+fn stuck(b: &Bench, agent: &Agent, id: &str, why: &str) {
+    b.store.stuck(&agent.ctx(), id, Some(why)).unwrap();
+}
+
+fn asks(b: &Bench, agent: &Agent, id: &str, words: &str) -> i64 {
+    let new = NewAsk {
+        question: words.into(),
+        ..question(id)
+    };
+    b.store.ask(&agent.ctx(), new).unwrap()
+}
+
+/// Only the owner checks in this team from now on.
+fn the_owner_checks(b: &Bench) {
+    seed(b, "seed", "UPDATE teams SET agents_check = 0");
+}
+
+// ---- What is written, and when ----
+
+/// Each line is about an event of the very call that it tells of.
+#[test]
+fn each_kind_is_written_in_the_same_change_as_what_it_is_about() {
+    let b = Bench::new();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let ids = ["One", "Two", "Three", "Four"].map(|title| b.issue(title));
+    let [first, second, third, fourth] = &ids;
+
+    // Stuck, asked, and an answer passed on.
+    b.store.claim(&a.ctx(), first, false, &[]).unwrap();
+    stuck(&b, &a, first, "The import stops.");
+    let ask = asks(&b, &a, first, "Which one?");
+    b.store
+        .report_answer(&a.ctx(), &ask.to_string(), Some("The blue one."))
+        .unwrap();
+    // Nobody has it any more.
+    b.store
+        .unclaim(&a.ctx(), first, Some("I can't go on."))
+        .unwrap();
+    // A check by another agent that fails, and one that passes.
+    finishes(&b, &a, second, "It is built.");
+    b.store.claim(&z.ctx(), second, false, &[]).unwrap();
+    b.store
+        .check(&z.ctx(), second, false, "The button does nothing.")
+        .unwrap();
+    finishes(&b, &a, third, "It is built too.");
+    b.store.claim(&z.ctx(), third, false, &[]).unwrap();
+    b.store.check(&z.ctx(), third, true, "It works.").unwrap();
+    // Work that only the owner can accept.
+    the_owner_checks(&b);
+    finishes(&b, &a, fourth, "Ready for you.");
+    // And Nonlinear itself.
+    b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
+
+    let all = lines(&b, EVERYTHING);
+    let notice = "Nonlinear can't do its regular housekeeping. Until it can, an issue stays with \
+                  an agent that has stopped. Check that the disk has free space. It is tried \
+                  again every 30 seconds.";
+    assert_eq!(
+        short(&all),
+        [
+            (InboxKind::Stuck, "TST-1", "agent-a", "The import stops."),
+            (InboxKind::Asked, "TST-1", "agent-a", "Which one?"),
+            (InboxKind::Reported, "TST-1", "agent-a", "The blue one."),
+            (
+                InboxKind::NeedsSomebody,
+                "TST-1",
+                "agent-a",
+                "I can't go on."
+            ),
+            (
+                InboxKind::SentBack,
+                "TST-2",
+                "agent-b",
+                "The button does nothing."
+            ),
+            (InboxKind::Finished, "TST-3", "agent-b", "It works."),
+            (
+                InboxKind::NeedsYourCheck,
+                "TST-4",
+                "agent-a",
+                "Ready for you."
+            ),
+            (InboxKind::FromNonlinear, "", "", notice),
+        ]
+    );
+    // The event of each, and the call that made it.
+    let about: Vec<(String, String)> = b
+        .store
+        .read(|c| {
+            let sql = "SELECT e.kind, e.op FROM inbox l JOIN events e ON e.id = l.event_id
+                       ORDER BY l.id";
+            let mut statement = c.prepare(sql)?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .unwrap();
+    let about: Vec<(&str, &str)> = about.iter().map(|(kind, op)| (&**kind, &**op)).collect();
+    assert_eq!(
+        about,
+        [
+            ("issue.stuck", "stuck"),
+            ("ask.new", "ask"),
+            ("ask.report", "report_answer"),
+            ("claim.end", "unclaim"),
+            ("check.fail", "check"),
+            ("issue.status", "check"),
+            ("issue.status", "done"),
+            ("ask.new", "trouble"),
+        ]
+    );
+    // What stands in the Inbox is what needs no answer and no check.
+    let happened = lines(&b, HAPPENED);
+    let kinds: Vec<InboxKind> = happened.iter().map(|line| line.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            InboxKind::Stuck,
+            InboxKind::NeedsSomebody,
+            InboxKind::SentBack,
+            InboxKind::Finished
+        ]
+    );
+}
+
+/// A call that is refused leaves no line, as it leaves nothing else.
+#[test]
+fn what_is_refused_leaves_no_line() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let refused = b.store.stuck(&a.ctx(), &id, Some("  "));
+    assert_eq!(invalid(refused), "Say why it is stuck.");
+    let refused = b.store.done(&a.ctx(), &id, "");
+    assert_eq!(invalid(refused), "Say what you did.");
+    assert_eq!(lines(&b, EVERYTHING), []);
+    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 0);
+}
+
+/// They know what they did.
+#[test]
+fn the_owners_own_changes_write_no_line() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    let [first, second, third] = &ids;
+    the_owner_checks(&b);
+    let own = owner_ctx;
+
+    b.store
+        .stuck(&own(), first, Some("I have to think."))
+        .unwrap();
+    b.store.done(&own(), first, "Done by hand.").unwrap();
+    b.store.claim(&a.ctx(), second, false, &[]).unwrap();
+    b.store.end_claim(&own(), second, None).unwrap();
+    b.store.set_status(&own(), second, "done").unwrap();
+    assert_eq!(lines(&b, EVERYTHING), []);
+
+    // What an agent did is told, and what the owner says to it isn't.
+    finishes(&b, &a, third, "Ready.");
+    b.store.check(&own(), third, false, "Not yet.").unwrap();
+    finishes(&b, &a, third, "Ready now.");
+    b.store.check(&own(), third, true, "Accepted.").unwrap();
+    let all = lines(&b, EVERYTHING);
+    assert_eq!(
+        short(&all),
+        [(InboxKind::NeedsYourCheck, "TST-3", "agent-a", "Ready now.")]
+    );
+    assert_eq!(all[0].count, 2);
+}
+
+// ---- What waits ----
+
+#[test]
+fn a_question_that_is_answered_marks_its_line_done() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let ask = asks(&b, &a, &id, "Which one?");
+    let done = |b: &Bench| -> Vec<(InboxKind, bool)> {
+        let all = lines(b, EVERYTHING);
+        all.iter()
+            .map(|line| (line.kind, line.done_at.is_some()))
+            .collect()
+    };
+    assert_eq!(done(&b), [(InboxKind::Asked, false)]);
+    b.clock.advance(MINUTE);
+    b.store.answer(&owner_ctx(), ask, "The blue one.").unwrap();
+    assert_eq!(done(&b), [(InboxKind::Asked, true)]);
+    let line = &lines(&b, EVERYTHING)[0];
+    assert_eq!((line.ask, line.done_at), (Some(ask), Some(b.clock.now())));
+
+    // An answer that an agent passes on closes the question too. If the owner never said
+    // that, the question waits again, and what was passed on is over.
+    let second = asks(&b, &a, &id, "And how large?");
+    b.store
+        .report_answer(&a.ctx(), &second.to_string(), Some("Large."))
+        .unwrap();
+    assert_eq!(
+        done(&b),
+        [
+            (InboxKind::Asked, true),
+            (InboxKind::Asked, true),
+            (InboxKind::Reported, false)
+        ]
+    );
+    b.store.reject_report(&owner_ctx(), second).unwrap();
+    assert_eq!(
+        done(&b),
+        [
+            (InboxKind::Asked, true),
+            (InboxKind::Asked, false),
+            (InboxKind::Reported, true)
+        ]
+    );
+}
+
+/// What Nonlinear closes itself doesn't read as an answer of the owner's.
+#[test]
+fn a_notice_that_closes_itself_says_so() {
+    let b = Bench::new();
+    b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
+    b.store.tell_trouble(Trouble::OldReplies, true).unwrap();
+    let open = b.store.waiting().unwrap().asks;
+    assert_eq!(open.len(), 2);
+    assert!(open.iter().all(|ask| !ask.closed_itself));
+
+    b.store.answer(&owner_ctx(), open[0].id, "I know.").unwrap();
+    b.store.tell_trouble(Trouble::OldReplies, false).unwrap();
+    let over = b.store.waiting().unwrap();
+    let said: Vec<(Option<&str>, bool)> = over
+        .asks
+        .iter()
+        .map(|ask| (ask.answer.as_deref(), ask.closed_itself))
+        .collect();
+    assert_eq!(
+        said,
+        [(Some("I know."), false), (Some("This works again."), true)]
+    );
+    assert_eq!(over.numbers.waiting, 0);
+    let all = lines(&b, EVERYTHING);
+    assert!(all.iter().all(|line| line.done_at.is_some()), "{all:?}");
+}
+
+/// The number is worked out from what waits, in one place. Whatever shows a list of it shows
+/// as many.
+#[test]
+fn what_waits_is_counted_once_and_never_stands_in_the_inbox() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    let [first, second, third] = &ids;
+    the_owner_checks(&b);
+    assert_eq!(numbers(&b), (0, 0));
+
+    // One issue with a question and a reason why it is stuck: one thing waits, and one
+    // thing happened.
+    b.store.claim(&a.ctx(), first, false, &[]).unwrap();
+    let ask = asks(&b, &a, first, "Which one?");
+    stuck(&b, &a, first, "I wait for your answer.");
+    assert_eq!(numbers(&b), (1, 1));
+    // Work that needs the owner's check, and trouble of Nonlinear's own.
+    finishes(&b, &a, second, "Ready for you.");
+    b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
+    assert_eq!(numbers(&b), (3, 1));
+
+    let waiting = b.store.waiting().unwrap();
+    let open = waiting.asks.iter().filter(|ask| ask.answered_at.is_none());
+    assert_eq!(open.count(), 2);
+    let checks: Vec<&str> = waiting.checks.iter().map(|issue| &*issue.id).collect();
+    assert_eq!(checks, ["TST-2"]);
+    assert_eq!(waiting.numbers, b.store.numbers().unwrap());
+    // The board shows the same ones.
+    let rows = b.store.rows(Rows::Current { team: None }).unwrap().rows;
+    let flagged = |flag: &Flag| rows.iter().filter(|row| row.flags.contains(flag)).count();
+    assert_eq!(flagged(&Flag::NeedsYourCheck), 1);
+    assert_eq!(flagged(&Flag::WaitingOnYou), 1);
+
+    // Nothing of it stands in the Inbox, and the Inbox counts nothing of it.
+    let page = b.store.inbox(HAPPENED, None, 100).unwrap();
+    assert_eq!(
+        short(&page.lines),
+        [(
+            InboxKind::Stuck,
+            "TST-1",
+            "agent-a",
+            "I wait for your answer."
+        )]
+    );
+    assert_eq!(page.numbers, waiting.numbers);
+
+    // An answer that an agent passes on needs none, so it isn't in the number.
+    b.store
+        .report_answer(&a.ctx(), &ask.to_string(), Some("The blue one."))
+        .unwrap();
+    assert_eq!(numbers(&b), (2, 1));
+    let waiting = b.store.waiting().unwrap();
+    let said: Vec<Option<&str>> = waiting
+        .asks
+        .iter()
+        .map(|ask| ask.reported_by.as_deref())
+        .collect();
+    assert_eq!(said, [Some("agent-a"), None]);
+
+    // Accepting the work and closing the notice leave nothing.
+    b.store
+        .check(&owner_ctx(), second, true, "Accepted.")
+        .unwrap();
+    let notice = waiting.asks[1].id;
+    b.store.answer(&owner_ctx(), notice, "Closed.").unwrap();
+    assert_eq!(numbers(&b), (0, 1));
+    // While somebody checks it, it doesn't wait for the owner.
+    seed(&b, "seed", "UPDATE teams SET agents_check = 1");
+    finishes(&b, &a, third, "Ready.");
+    assert_eq!(numbers(&b), (0, 1));
+}
+
+/// What was answered or closed stays for a day, and what an agent passed on for a week.
+#[test]
+fn what_is_over_leaves_waiting_on_you_after_a_while() {
+    const DAY: i64 = 24 * 60 * MINUTE;
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    let (first, second) = (asks(&b, &a, &id, "One?"), asks(&b, &a, &id, "Two?"));
+    b.store.answer(&owner_ctx(), first, "Yes.").unwrap();
+    b.store
+        .report_answer(&a.ctx(), &second.to_string(), Some("No."))
+        .unwrap();
+    let shown = |b: &Bench| -> Vec<i64> {
+        let asks = b.store.waiting().unwrap().asks;
+        asks.iter().map(|ask| ask.id).collect()
+    };
+    b.sleep(DAY - MINUTE);
+    assert_eq!(shown(&b), [first, second]);
+    b.sleep(2 * MINUTE);
+    assert_eq!(shown(&b), [second]);
+    b.sleep(6 * DAY);
+    assert_eq!(shown(&b), [0; 0]);
+}
+
+// ---- The same again ----
+
+#[test]
+fn five_of_the_same_kind_within_ten_minutes_are_one_line_with_a_count() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let (id, other) = (b.issue("One"), b.issue("Other"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    for at in 1..=5 {
+        stuck(&b, &a, &id, &format!("Reason {at}."));
+        b.clock.advance(2 * MINUTE);
+    }
+    // Another issue, and another kind, are other lines.
+    stuck(&b, &a, &other, "This one too.");
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let all = lines(&b, HAPPENED);
+    assert_eq!(
+        short(&all),
+        [
+            (InboxKind::Stuck, "TST-1", "agent-a", "Reason 5."),
+            (InboxKind::Stuck, "TST-2", "agent-a", "This one too."),
+            (
+                InboxKind::NeedsSomebody,
+                "TST-1",
+                "agent-a",
+                "Its agent let it go."
+            ),
+        ]
+    );
+    let counts: Vec<u32> = all.iter().map(|line| line.count).collect();
+    assert_eq!(counts, [5, 1, 1]);
+    // It has the time of the last one.
+    assert_eq!(all[0].at, b.clock.now() - 2 * MINUTE);
+    assert_eq!(numbers(&b).1, 3);
+
+    // Ten minutes after the first, it is a new line.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    stuck(&b, &a, &id, "Reason 6.");
+    let all = lines(&b, HAPPENED);
+    let of_it = all
+        .iter()
+        .filter(|line| line.kind == InboxKind::Stuck && line.issue.as_deref() == Some("TST-1"));
+    let counts: Vec<u32> = of_it.map(|line| line.count).collect();
+    assert_eq!(counts, [5, 1]);
+}
+
+/// The owner has read it, and then it happens again.
+#[test]
+fn a_line_that_was_read_is_new_again_when_it_happens_again() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    stuck(&b, &a, &id, "First.");
+    let line = lines(&b, HAPPENED)[0].id;
+    let read = b
+        .store
+        .mark_read(&owner_ctx(), &ReadLines::These(vec![line]));
+    assert_eq!(read.unwrap(), 1);
+    assert_eq!(numbers(&b).1, 0);
+    b.clock.advance(MINUTE);
+    stuck(&b, &a, &id, "Second.");
+    let all = lines(&b, HAPPENED);
+    assert_eq!((all.len(), all[0].count, all[0].read_at), (1, 2, None));
+    assert_eq!(numbers(&b).1, 1);
+}
+
+// ---- Read ----
+
+#[test]
+fn the_owner_marks_lines_as_read() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three", "Four"].map(|title| b.issue(title));
+    for id in &ids[..3] {
+        stuck(&b, &a, id, "Why.");
+    }
+    asks(&b, &a, &ids[0], "Which one?");
+    let all = lines(&b, HAPPENED);
+    assert_eq!(numbers(&b), (1, 3));
+
+    // Only the owner, and a number that isn't one changes nothing.
+    let these = ReadLines::These(vec![all[1].id, 999]);
+    let refused = b.store.mark_read(&a.ctx(), &these);
+    assert!(
+        matches!(refused, Err(CoreError::Forbidden(_))),
+        "{refused:?}"
+    );
+    let at = newest_event(&b);
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 1);
+    let read: Vec<bool> = lines(&b, HAPPENED)
+        .iter()
+        .map(|line| line.read_at.is_some())
+        .collect();
+    assert_eq!(read, [false, true, false]);
+    assert_eq!(numbers(&b), (1, 2));
+    let said = b.store.history(None, None, 1).unwrap().remove(0);
+    assert_eq!(
+        (
+            said.event,
+            &*said.what,
+            said.after.as_deref(),
+            said.can_undo
+        ),
+        (at + 1, "inbox.read", Some("1 line of the inbox"), false)
+    );
+    // Again, and nothing is written.
+    assert_eq!(b.store.mark_read(&owner_ctx(), &these).unwrap(), 0);
+    assert_eq!(newest_event(&b), at + 1);
+
+    // "Mark all as read" is all that was shown. What came after that stays new, and so
+    // does what is in the trash.
+    stuck(&b, &a, &ids[3], "This came later.");
+    trash(&b, TrashKind::Issue, &ids[2]);
+    let up_to = ReadLines::UpTo(all[2].id);
+    assert_eq!(b.store.mark_read(&owner_ctx(), &up_to).unwrap(), 1);
+    assert_eq!(numbers(&b), (1, 1));
+    put_back(&b, TrashKind::Issue, &ids[2]);
+    assert_eq!(numbers(&b), (1, 2));
+    // What waits isn't read by that: it is answered.
+    let asked: Option<i64> = one(&b, "SELECT read_at FROM inbox WHERE kind = 'asked'");
+    assert_eq!(asked, None);
+    let why = b.store.undo(&owner_ctx(), at + 1, false);
+    assert_eq!(
+        invalid(why),
+        "That you have read something can't be taken back. It stays in the inbox, where you \
+         find it again."
+    );
+}
+
+/// The newest come first, and the next ones are asked for from the last one.
+#[test]
+fn the_inbox_comes_in_pages() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids: Vec<String> = (0..7).map(|at| b.issue(&format!("Issue {at}"))).collect();
+    for id in &ids {
+        stuck(&b, &a, id, "Why.");
+    }
+    let page = |before| {
+        let page = b.store.inbox(HAPPENED, before, 3).unwrap();
+        let ids: Vec<String> = page.lines.iter().filter_map(|l| l.issue.clone()).collect();
+        (ids, page.lines.last().map(|line| line.id))
+    };
+    let (first, last) = page(None);
+    assert_eq!(first, ["TST-7", "TST-6", "TST-5"]);
+    let (second, last) = page(last);
+    assert_eq!(second, ["TST-4", "TST-3", "TST-2"]);
+    let (third, last) = page(last);
+    assert_eq!(third, ["TST-1"]);
+    assert_eq!(page(last).0, [""; 0]);
+    let too_many = b.store.inbox(HAPPENED, None, 1001);
+    assert_eq!(
+        invalid(too_many),
+        "At most 1,000 lines of the inbox can be read at once. Ask for fewer."
+    );
+}
+
+/// A log of 2 MB in a comment isn't sent with every line.
+#[test]
+fn a_long_text_only_begins_in_its_line() {
+    let b = Bench::new();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("One");
+    finishes(&b, &a, &id, "Built.");
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let long = "é".repeat(5000);
+    b.store.check(&z.ctx(), &id, false, &long).unwrap();
+    let text = lines(&b, HAPPENED).remove(0).text.unwrap();
+    assert_eq!(text.chars().count(), 2000);
+    assert!(text.ends_with('…'));
+    // One that is exactly as long is whole.
+    let just = "é".repeat(2000);
+    finishes(&b, &a, &id, "Built again.");
+    b.clock.advance(11 * MINUTE);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, false, &just).unwrap();
+    let all = lines(&b, HAPPENED);
+    assert_eq!(all[1].text.as_deref(), Some(&*just));
+}
+
+// ---- Taken back ----
+
+#[test]
+fn a_line_goes_with_an_undo_and_comes_back_when_that_is_taken_back() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let said = b.store.stuck(&a.ctx(), &id, Some("The import stops."));
+    let said = said.unwrap()[0];
+    assert_eq!(numbers(&b).1, 1);
+
+    let undone = b.store.undo(&owner_ctx(), said, false).unwrap();
+    assert_eq!(lines(&b, HAPPENED), []);
+    assert_eq!(numbers(&b).1, 0);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
+    // The owner takes that back too, so it is stuck as the agent said.
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let all = lines(&b, HAPPENED);
+    assert_eq!(
+        short(&all),
+        [(InboxKind::Stuck, "TST-1", "agent-a", "The import stops.")]
+    );
+    assert_eq!(numbers(&b).1, 1);
+    assert_eq!(row(&b, &id).flags, [Flag::Stuck]);
+}
+
+/// A line that stands for several things loses only what was taken back.
+#[test]
+fn one_of_several_in_a_line_is_taken_back_and_the_others_stay() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let first = b.store.stuck(&a.ctx(), &id, Some("First.")).unwrap()[0];
+    b.clock.advance(MINUTE);
+    let second = b.store.stuck(&a.ctx(), &id, Some("Second.")).unwrap()[0];
+    assert_eq!(lines(&b, HAPPENED)[0].count, 2);
+
+    b.store.undo(&owner_ctx(), second, false).unwrap();
+    let all = lines(&b, HAPPENED);
+    assert_eq!(
+        short(&all),
+        [(InboxKind::Stuck, "TST-1", "agent-a", "First.")]
+    );
+    assert_eq!((all[0].count, all[0].at), (1, b.clock.now() - MINUTE));
+    b.store.undo(&owner_ctx(), first, false).unwrap();
+    assert_eq!(lines(&b, HAPPENED), []);
+}
+
+// ---- The trash ----
+
+/// Everything that is left of a word in the database, as `emptied.rs` looks for it: the
+/// table and the column of each text that has it.
+fn left_of(b: &Bench, word: &str) -> Vec<String> {
+    let read = b.store.read(|conn| {
+        let mut statement = conn.prepare(
+            "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+             WHERE t.type = 'table' AND t.name NOT LIKE 'search%' AND c.type = 'TEXT'",
+        )?;
+        let columns = statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        let mut left = Vec::new();
+        for (table, column) in columns {
+            let sql = format!(
+                "SELECT '{table}.{column}' FROM {table} WHERE instr(lower({column}), lower(?1))"
+            );
+            let mut statement = conn.prepare(&sql)?;
+            let found = statement.query_map([word], |r| r.get(0))?;
+            left.extend(found.collect::<Result<Vec<String>, _>>()?);
+        }
+        Ok(left)
+    });
+    read.unwrap()
+}
+
+/// An issue with all that can be told of it: a question, a reason why it is stuck, a check
+/// that failed, and work that waits for the owner. Each has the word in it.
+fn told_of(b: &Bench) -> (String, i64) {
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue(&format!("About {WORD}"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    stuck(b, &a, &id, &format!("Stuck on {WORD}."));
+    asks(b, &a, &id, &format!("What is {WORD}?"));
+    b.store
+        .done(&a.ctx(), &id, &format!("Built {WORD}."))
+        .unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store
+        .check(&z.ctx(), &id, false, &format!("No {WORD} there."))
+        .unwrap();
+    let comments = b.store.view_issue(&id).unwrap().comments;
+    let found = comments.iter().rfind(|one| one.body.starts_with("No "));
+    let found = found.unwrap().id;
+    the_owner_checks(b);
+    finishes(b, &a, &id, &format!("Now {WORD} is there."));
+    (id, found)
+}
+
+#[test]
+fn what_is_in_the_trash_has_no_line_and_is_counted_nowhere() {
+    let b = Bench::new();
+    let (id, found) = told_of(&b);
+    let before = lines(&b, EVERYTHING);
+    let kinds: Vec<InboxKind> = before.iter().map(|line| line.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            InboxKind::Stuck,
+            InboxKind::Asked,
+            InboxKind::SentBack,
+            InboxKind::NeedsYourCheck
+        ]
+    );
+    assert_eq!(numbers(&b), (2, 2));
+
+    // A comment in the trash isn't read anywhere, so its line says who and what, not the
+    // words.
+    trash(&b, TrashKind::Comment, found);
+    let without = lines(&b, HAPPENED);
+    assert_eq!(
+        short(&without),
+        [
+            (
+                InboxKind::Stuck,
+                "TST-1",
+                "agent-a",
+                &*format!("Stuck on {WORD}.")
+            ),
+            (InboxKind::SentBack, "TST-1", "agent-b", ""),
+        ]
+    );
+    put_back(&b, TrashKind::Comment, found);
+    assert_eq!(lines(&b, EVERYTHING), before);
+
+    trash(&b, TrashKind::Issue, &id);
+    assert_eq!(lines(&b, EVERYTHING), []);
+    assert_eq!(numbers(&b), (0, 0));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
+    let waiting = b.store.waiting().unwrap();
+    assert_eq!((waiting.asks.len(), waiting.checks.len()), (0, 0));
+    // The work was the agent's, so the owner isn't told that nobody has it.
+    put_back(&b, TrashKind::Issue, &id);
+    let back = lines(&b, EVERYTHING);
+    let kinds_back: Vec<InboxKind> = back.iter().map(|line| line.kind).collect();
+    assert_eq!(kinds_back, kinds);
+    assert_eq!(numbers(&b).1, 2);
+
+    // A team in the trash takes all of it along.
+    trash(&b, TrashKind::Team, "TST");
+    assert_eq!(lines(&b, EVERYTHING), []);
+    assert_eq!(numbers(&b), (0, 0));
+}
+
+/// No line has words of its own, so nothing has to be taken out of one.
+#[test]
+fn what_is_removed_for_good_leaves_no_word_and_no_line() {
+    let b = Bench::quick();
+    let (id, _) = told_of(&b);
+    let other = b.issue("Another one");
+    let a = b.agent("agent-c", "one");
+    stuck(&b, &a, &other, "This one stays.");
+    let in_the_inbox = |b: &Bench| -> Vec<String> {
+        let left = left_of(b, WORD);
+        left.into_iter()
+            .filter(|at| at.starts_with("inbox."))
+            .collect()
+    };
+    assert!(left_of(&b, WORD).len() > 5);
+    assert_eq!(in_the_inbox(&b), [""; 0]);
+    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 5);
+
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+    let left: Vec<InboxLine> = lines(&b, EVERYTHING);
+    assert_eq!(
+        short(&left),
+        [(InboxKind::Stuck, "TST-2", "agent-c", "This one stays.")]
+    );
+    assert_eq!(one::<i64>(&b, "SELECT count(*) FROM inbox"), 1);
+    assert_eq!(numbers(&b), (0, 1));
+}
+
+/// A comment alone is removed, and its line stays without it.
+#[test]
+fn a_comment_that_is_removed_for_good_takes_its_words_out_of_the_line() {
+    let b = Bench::quick();
+    let (_, found) = told_of(&b);
+    trash(&b, TrashKind::Comment, found);
+    empty(&b, &[(TrashKind::Comment, &found)]);
+    let all = lines(&b, HAPPENED);
+    assert_eq!(
+        (all[1].kind, all[1].text.as_deref(), all[1].by.as_deref()),
+        (InboxKind::SentBack, None, Some("agent-b"))
+    );
+    let named: i64 = one(
+        &b,
+        "SELECT count(*) FROM inbox WHERE comment_id IS NOT NULL",
+    );
+    assert_eq!(named, 1);
+}
+
+// ---- Notices on the Mac ----
+
+#[test]
+fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two"].map(|title| b.issue(title));
+    let at_first = [
+        InboxKind::Asked,
+        InboxKind::Stuck,
+        InboxKind::NeedsYourCheck,
+        InboxKind::FromNonlinear,
+    ];
+    assert_eq!(b.store.mac_notice_kinds().unwrap(), at_first);
+
+    b.store.claim(&a.ctx(), &ids[0], false, &[]).unwrap();
+    stuck(&b, &a, &ids[0], "Why.");
+    let ask = asks(&b, &a, &ids[0], "Which one?");
+    b.store.unclaim(&a.ctx(), &ids[0], None).unwrap();
+    b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
+    let worth = |after| {
+        let notices = b.store.worth_a_notice(after, 10).unwrap();
+        let of = |notice: &nonlinear_core::WorthNotice| (notice.kind, notice.title.clone());
+        notices.iter().map(of).collect::<Vec<_>>()
+    };
+    let title = || Some("One".to_owned());
+    assert_eq!(
+        worth(0),
+        [
+            (InboxKind::Stuck, title()),
+            (InboxKind::Asked, title()),
+            (InboxKind::FromNonlinear, None)
+        ]
+    );
+    // From the last one that was told.
+    let told = b.store.worth_a_notice(0, 1).unwrap()[0].line;
+    assert_eq!(worth(told).len(), 2);
+    // What is over or read by then is worth none.
+    b.store.answer(&owner_ctx(), ask, "The blue one.").unwrap();
+    let all = ReadLines::UpTo(i64::MAX);
+    b.store.mark_read(&owner_ctx(), &all).unwrap();
+    assert_eq!(worth(0), [(InboxKind::FromNonlinear, None)]);
+
+    // The owner chooses otherwise. What they say nothing about stays as it was.
+    let chosen = json!({ "from_nonlinear": false, "needs_somebody": true, "other": 1 });
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices", chosen)
+        .unwrap();
+    assert_eq!(
+        b.store.mac_notice_kinds().unwrap(),
+        [
+            InboxKind::Asked,
+            InboxKind::Stuck,
+            InboxKind::NeedsYourCheck,
+            InboxKind::NeedsSomebody
+        ]
+    );
+    b.clock.advance(11 * MINUTE);
+    b.store.claim(&a.ctx(), &ids[1], false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &ids[1], None).unwrap();
+    assert_eq!(
+        worth(0),
+        [(InboxKind::NeedsSomebody, Some("Two".to_owned()))]
+    );
+    // Something that isn't a choice counts as none.
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices", json!("all"))
+        .unwrap();
+    assert_eq!(b.store.mac_notice_kinds().unwrap(), at_first);
+}
+
+// ---- How long it takes ----
+
+/// The numbers and the first page of the Inbox, after a long time of work. By far the most
+/// of it is SQLite, which isn't made fast in a debug build.
+#[test]
+fn the_numbers_and_the_first_page_come_in_under_50_ms() {
+    let b = Bench::quick();
+    b.fill(5000);
+    // 50,000 lines about the issues that are there, a tenth of them unread, and a few of
+    // them about what waits. Each is about an event, as a real one is.
+    seed(
+        &b,
+        "seed",
+        "WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < 50000)
+         INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events, read_at)
+         SELECT at, at,
+             CASE at % 7 WHEN 0 THEN 'stuck' WHEN 1 THEN 'needs_somebody' WHEN 2 THEN 'sent_back'
+                 WHEN 3 THEN 'needs_your_check' ELSE 'finished' END,
+             1 + at % (SELECT max(id) FROM issues),
+             1 + at % (SELECT max(id) FROM events), '[1]', iif(at % 10 = 0, NULL, at)
+         FROM n;
+         UPDATE issues SET trashed_at = 1 WHERE id % 50 = 0;",
+    );
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
+    // The best of a few, because whatever else this computer does takes time too.
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        let numbers = b.store.numbers().unwrap();
+        let page = b.store.inbox(HAPPENED, None, 50).unwrap();
+        let took = since.elapsed();
+        assert_eq!(page.lines.len(), 50);
+        assert_eq!(page.numbers, numbers);
+        assert!(
+            numbers.unread > 3000 && numbers.unread < 5000,
+            "{numbers:?}"
+        );
+        took
+    });
+    let took: Vec<Duration> = took.collect();
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+    // The number is the one that counting each line by itself gives.
+    let slow: u32 = one(
+        &b,
+        "SELECT count(*) FROM inbox l JOIN issues i ON i.id = l.issue_id
+         WHERE l.read_at IS NULL AND i.trashed_at IS NULL
+           AND l.kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
+    );
+    assert_eq!(b.store.numbers().unwrap().unread, slow);
+}

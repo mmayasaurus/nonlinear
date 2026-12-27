@@ -105,6 +105,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::RenameCrew { .. }) => ("rename crew", Owner),
         Op::Owner(OwnerOp::Answer { .. }) => ("answer", Owner),
         Op::Owner(OwnerOp::RejectReport { .. }) => ("reject report", Owner),
+        Op::Owner(OwnerOp::MarkRead(_)) => ("mark read", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
@@ -119,6 +120,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::Waiting) => ("waiting", Shows),
+        Op::Window(WindowOp::Inbox { .. }) => ("inbox", Shows),
+        Op::Window(WindowOp::Numbers) => ("numbers", Shows),
+        Op::Window(WindowOp::MacNotices) => ("mac notices", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -532,15 +537,15 @@ impl Asked<'_> {
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
+            // In a backup nothing is noted, not even who read a line of the shared brain.
+            Op::Brief { id, part } if self.app.is_only_looked_at() => {
+                value(store.look_at_brief(ctx, &id, part.as_deref()))
+            }
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
             Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
-            // In a backup nothing is noted, not even who read a line of the shared brain.
-            Op::Brief { id, part } if self.app.is_only_looked_at() => {
-                value(store.look_at_brief(ctx, &id, part.as_deref()))
-            }
             Op::Attach { issue, name, sha } => value(store.attach(ctx, &issue, &name, &sha)),
             Op::Prove {
                 id,
@@ -615,6 +620,7 @@ impl Asked<'_> {
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
+            OwnerOp::MarkRead(which) => value(store.mark_read(ctx, &which)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
             OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
             OwnerOp::Undo { event, anyway } => value(keys.undo(store, ctx, event, anyway)),
