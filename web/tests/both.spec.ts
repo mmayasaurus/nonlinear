@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { MOST, openGallery } from './gallery.ts'
 import { letters, oddTexts } from './texts.ts'
 
 // Two texts side by side, of any length and kind. The window with them has to come up fast, and
@@ -7,8 +7,6 @@ import { letters, oddTexts } from './texts.ts'
 //
 // `BOTH=500 npx playwright test tests/both.spec.ts` looks through that many odd texts and says
 // how long each of the slowest took.
-
-const MOST = 1_000
 
 /** Shows these two, and says for how long nothing else happened, in milliseconds. */
 const show = (page: Page, one: string, other: string) =>

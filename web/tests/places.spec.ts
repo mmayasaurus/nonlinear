@@ -1,12 +1,11 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { MOST, openGallery } from './gallery.ts'
 import { letters } from './texts.ts'
 
 // Anybody can write a title, a name or a reason, and WebKit takes long for some words of 500
 // letters: 20 of them in lines of their own take five seconds. So every part puts what it is
 // given into `Words`. `src/gallery/any-parts.tsx` has all places where such a text can stand.
 
-const MOST = 1_000
 /** Those that took longest of all kinds, each in its own way. */
 const HARDEST = ['hebrew and arabic', 'latin and tags', 'vowel signs and bengali']
 /** No piece of a word that went through `Words` is as long as this. */
