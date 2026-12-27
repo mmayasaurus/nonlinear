@@ -223,8 +223,8 @@ impl ServerHandler for Tools {
         let said = self.words().about(&asked.name, &names);
         let (all, agent) = (Arc::clone(&self.all), self.agent.clone());
         // Each has a thread of its own, because the server may let it wait.
-        let came = spawn_blocking(move || work(&all, agent.as_deref(), &asked.name, given, said));
-        let Came { text, code, told } = came.await.unwrap_or_else(|_| crashed());
+        let came = apart(move || work(&all, agent.as_deref(), &asked.name, given, said));
+        let Came { text, code, told } = came.await;
         if let Some(told) = told {
             let mut untold = self.untold.lock().unwrap_or_else(PoisonError::into_inner);
             untold.insert(context.id, told);
@@ -253,6 +253,11 @@ impl From<Failed> for Came {
             told: None,
         }
     }
+}
+
+/// Does something in a thread of its own.
+async fn apart(work: impl FnOnce() -> Came + Send + 'static) -> Came {
+    spawn_blocking(work).await.unwrap_or_else(|_| crashed())
 }
 
 /// A crash ends one call and not the program. Where it was goes to the errors.
@@ -380,3 +385,7 @@ fn which_conversation(line: &str) -> Failed {
          hooks show --program claude"
     ))
 }
+
+#[cfg(test)]
+#[path = "mcp_tests.rs"]
+mod mcp_tests;

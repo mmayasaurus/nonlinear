@@ -430,6 +430,9 @@ fn a_cleared_conversation_goes_on_with_its_issue_through_the_tools() {
         // The name that the program gave it at its start stays the old one.
         hook(&a, first, &first.ends(&a.folder, "clear"));
         hook(&a, second, &second.starts(&a.folder, "clear"));
+        // To look, it needs no word, and the old name is never said.
+        let said = mcp.does("mine", json!({}));
+        assert!(said.contains(&id), "{said}");
         says_first(&mut mcp, &a, second, "c2", "comment");
         mcp.does("comment", json!({ "id": id, "text": "Still here" }));
         // It is the same run as the agent's own commands and hooks are, so nobody is
