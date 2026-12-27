@@ -19,7 +19,8 @@ Read these before you change anything. The project owner is "the owner".
   attached for a day, and what a backup folder keeps of an attached file once no
   backup, no other copy of the database and the database itself needs it any
   more. That is set aside in the backup folder first, in `set-aside`, and goes a
-  day later. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  day later, together with the `._` file that the Mac puts beside it on some
+  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
