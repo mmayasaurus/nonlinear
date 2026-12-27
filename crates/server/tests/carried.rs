@@ -15,13 +15,12 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, FactView, Field,
-    HeldIssue, HistoryBy, HistoryLine, Hit, IssueRow, IssueView, ListFilter, Me, MovedToTeam,
-    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op,
-    Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash,
-    Sign, SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What,
-    WindowOp,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, BrainPage, Change,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
+    HistoryBy, HistoryLine, Hit, IssueRow, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
+    Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
+    Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1570,7 +1569,7 @@ async fn what_the_screens_read() {
         let fact: i64 = ask(&s, &window, learn).await;
         facts.push(fact);
     }
-    let brain = async |project: Option<i64>, before: Option<i64>, limit: u32| -> Vec<FactView> {
+    let brain = async |project: Option<i64>, before: Option<i64>, limit: u32| -> BrainPage {
         let op = WindowOp::Brain {
             project,
             before,
@@ -1578,14 +1577,19 @@ async fn what_the_screens_read() {
         };
         ask(&s, &window, Op::Window(op)).await
     };
-    let lines = brain(Some(project), None, 10).await;
+    let page = brain(Some(project), None, 10).await;
+    assert!(!page.more);
+    let lines = page.lines;
     let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
     assert_eq!(texts, ["Be honest.", "Be kind."]);
     assert_eq!(lines[1].project, Some(project));
     assert_eq!(lines[1].source.as_deref(), Some("The owner said so."));
-    assert_eq!(brain(Some(project), None, 1).await, lines[..1]);
-    assert_eq!(brain(Some(project), Some(facts[1]), 10).await, lines[1..]);
-    assert_eq!(brain(None, None, 10).await, lines);
+    // A page says whether there are older lines, and those come with `before`.
+    let first = brain(Some(project), None, 1).await;
+    assert_eq!((&first.lines[..], first.more), (&lines[..1], true));
+    let rest = brain(Some(project), Some(facts[1]), 10).await;
+    assert_eq!((&rest.lines[..], rest.more), (&lines[1..], false));
+    assert_eq!(brain(None, None, 10).await.lines, lines);
 
     // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
     let id = || ids[0].clone();

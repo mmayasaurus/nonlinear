@@ -157,7 +157,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
 /// chosen from these lines by the project and the team that each of them names. Without who
 /// used a line last, which no event tells.
 fn whole_brain(b: &Bench) -> String {
-    let mut lines = b.store.brain(None, None, 1000).unwrap();
+    let mut lines = b.store.brain(None, None, 1000).unwrap().lines;
     for line in &mut lines {
         (line.last_used_at, line.last_used_by) = (None, None);
     }

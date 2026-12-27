@@ -43,6 +43,18 @@ pub struct FactView {
     pub last_used_by: Option<String>,
 }
 
+/// One page of the shared brain, the newest lines first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct BrainPage {
+    /// As many as were asked for at most, and fewer if they are long: a page ends at about
+    /// 400,000 bytes. It has one line at least, however long that one is.
+    pub lines: Vec<FactView>,
+    /// There are older lines than these. Ask for them with `before`, the number of the last
+    /// line here.
+    pub more: bool,
+}
+
 /// The question behind a decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

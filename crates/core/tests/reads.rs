@@ -674,7 +674,9 @@ fn what_an_issue_itself_says_names_it_when_it_changes() {
 // ---- The shared brain ----
 
 fn brain(b: &Bench, project: Option<i64>) -> Vec<FactView> {
-    b.store.brain(project, None, 1000).unwrap()
+    let page = b.store.brain(project, None, 1000).unwrap();
+    assert!(!page.more, "more than a page");
+    page.lines
 }
 
 /// The numbers of the lines, the newest first.
@@ -835,16 +837,20 @@ fn the_shared_brain_of_a_project_is_what_counts_there() {
     assert_eq!(fact(&b, of_team).author, "agent-z");
 
     // A page at a time.
+    // Each page says whether there are older lines, so nobody has to ask to find out.
     let page = |before, limit| {
-        let lines = b.store.brain(Some(mine), before, limit).unwrap();
-        lines.iter().map(|line| line.id).collect::<Vec<i64>>()
+        let page = b.store.brain(Some(mine), before, limit).unwrap();
+        let lines = page.lines.iter().map(|line| line.id);
+        (lines.collect::<Vec<i64>>(), page.more)
     };
     let all = lines_of(&b, Some(mine));
     assert_eq!(all.len(), 5);
-    assert_eq!(page(None, 2), all[..2]);
-    assert_eq!(page(Some(all[1]), 2), all[2..4]);
-    assert_eq!(page(Some(all[3]), 2), all[4..]);
-    assert_eq!(page(Some(all[4]), 2), [0; 0]);
+    assert_eq!(page(None, 2), (all[..2].to_vec(), true));
+    assert_eq!(page(Some(all[1]), 2), (all[2..4].to_vec(), true));
+    assert_eq!(page(Some(all[3]), 2), (all[4..].to_vec(), false));
+    assert_eq!(page(Some(all[4]), 2), (Vec::new(), false));
+    assert_eq!(page(None, 5), (all.clone(), false));
+    assert_eq!(page(None, 4), (all[..4].to_vec(), true));
     let too_many = b.store.brain(None, None, 1001).unwrap_err();
     assert!(matches!(too_many, CoreError::Invalid(_)), "{too_many:?}");
 }
@@ -985,9 +991,10 @@ fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
         let since = Instant::now();
         let page = b.store.brain(Some(1), None, 1000).unwrap();
         let took = since.elapsed();
-        assert_eq!(page.len(), 1000);
-        let size = serde_json::to_string(&page).unwrap().len();
-        assert!(size < 500_000, "{size} bytes");
+        // A thousand of these are a little more than a page holds.
+        let size = serde_json::to_string(&page.lines).unwrap().len();
+        assert!(size <= PAGE + 1000, "{size} bytes");
+        assert!(page.lines.len() > 900 && page.more, "{}", page.lines.len());
         took
     });
     let took: Vec<Duration> = took.collect();
@@ -996,12 +1003,55 @@ fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
     let (mut before, mut all) = (None, 0);
     loop {
         let page = b.store.brain(Some(1), before, 1000).unwrap();
-        let Some(last) = page.last() else {
+        all += page.lines.len();
+        if !page.more {
             break;
-        };
-        (before, all) = (Some(last.id), all + page.len());
+        }
+        before = page.lines.last().map(|line| line.id);
     }
     assert_eq!(all, 5000);
+}
+
+/// About how many bytes a page of the shared brain has at most, as it is sent.
+const PAGE: usize = 400_000;
+
+/// A line can be very long, and an agent may write many of them. A page ends at a size too,
+/// with one line on it at least, and says that there is more.
+#[test]
+fn a_page_of_the_shared_brain_ends_at_a_size_and_says_that_there_is_more() {
+    let b = Bench::quick();
+    // Twelve lines of 100,000 letters, and between them one that alone is more than a page.
+    let lines = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12)
+        INSERT INTO brain(team_id, kind, text, author, at)
+        SELECT 1, 'learned',
+            replace(printf('%.*c', 100000, 'x'), 'x', iif(i = 6, char(119070), 'x')), 'owner', i
+        FROM n";
+    common::seed(&b, "seed", lines);
+    let (mut before, mut seen, mut pages) = (None, Vec::new(), Vec::new());
+    loop {
+        let page = b.store.brain(None, before, 1000).unwrap();
+        let size = serde_json::to_string(&page.lines).unwrap().len();
+        assert!(!page.lines.is_empty(), "a page has one line at least");
+        assert!(size <= PAGE || page.lines.len() == 1, "{size} bytes");
+        pages.push(page.lines.len());
+        seen.extend(page.lines.iter().map(|line| line.id));
+        if !page.more {
+            break;
+        }
+        before = page.lines.last().map(|line| line.id);
+    }
+    // Three fit, the long one stands alone, and the last page says that it is the last.
+    assert_eq!(pages, [3, 3, 1, 3, 2]);
+    assert_eq!(seen, [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    // What is left out for its size isn't read: it is as quick as the page is small.
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        b.store.brain(None, None, 1000).unwrap();
+        since.elapsed()
+    });
+    let took: Vec<Duration> = took.collect();
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
 }
 
 // ---- The search ----

@@ -10,7 +10,11 @@ use crate::rows::rows_in_order;
 use crate::search::one_line;
 use crate::sizes::{LINE, SHORTER, at_most, at_once};
 use crate::teams::team_id;
-use crate::{CoreError, FactAsk, FactView, IssueRow, Spent, Store};
+use crate::{BrainPage, CoreError, FactAsk, FactView, IssueRow, Spent, Store};
+
+/// About how many bytes a page of the shared brain has at most, as it is sent. One line that
+/// is longer than that is a page by itself.
+const PAGE: usize = 400_000;
 
 /// The number of the crew member that a column of the brain `b` names, in which somebody
 /// stands as a comment's author does: `owner`, or `crew:` and the number. Nothing if it is
@@ -24,13 +28,14 @@ impl Store {
     /// project itself, those of its team that are for no project, and those for everywhere.
     /// That is what a brief of an issue there goes by. Without a project it is all of the
     /// shared brain. The trash is left out. `before` is the number of a line: only what is
-    /// older than that one is given.
+    /// older than that one is given. A page has `limit` lines at most, and fewer if they are
+    /// long. It says whether there are older ones.
     pub fn brain(
         &self,
         project: Option<i64>,
         before: Option<i64>,
         limit: u32,
-    ) -> Result<Vec<FactView>, CoreError> {
+    ) -> Result<BrainPage, CoreError> {
         at_once(limit as usize, "lines of the shared brain")?;
         self.read(|conn| {
             let team = project.map(|project| team_of(conn, project)).transpose()?;
@@ -61,9 +66,10 @@ impl Store {
                         OR b.project_id IS NULL AND (b.team_id = :team OR b.team_id IS NULL))
                  ORDER BY b.id DESC LIMIT :limit"
             ))?;
+            // One more than was asked for, to know whether there is more.
             let values = named_params! {
                 ":before": before.unwrap_or(i64::MAX), ":project": project, ":team": team,
-                ":limit": limit,
+                ":limit": i64::from(limit) + 1,
             };
             let lines = statement.query_map(values, |r| {
                 let ask: Option<i64> = r.get(8)?;
@@ -93,7 +99,24 @@ impl Store {
                     last_used_by: r.get(16)?,
                 })
             })?;
-            Ok(lines.collect::<Result<_, _>>()?)
+            // A line can be very long. What doesn't fit the page any more isn't read.
+            let mut page = BrainPage {
+                lines: Vec::new(),
+                more: false,
+            };
+            // The two brackets of the list, less the comma that the first line has none of.
+            let mut size = 1;
+            for line in lines {
+                let line = line?;
+                size += serde_json::to_string(&line).map_or(0, |sent| sent.len() + 1);
+                let full = page.lines.len() == limit as usize || size > PAGE;
+                if full && !page.lines.is_empty() {
+                    page.more = true;
+                    break;
+                }
+                page.lines.push(line);
+            }
+            Ok(page)
         })
     }
 

@@ -36,11 +36,12 @@ pub enum WindowOp {
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
     // ---- What the screens read beside the rows ----
-    /// Answers a list of `FactView`, the newest first: the shared brain as it counts in the
+    /// Answers a `BrainPage`, the newest lines first: the shared brain as it counts in the
     /// project with this number. Those are the lines of the project itself, those of its
     /// team that are for no project, and those for everywhere. Without a project it is all
     /// of the shared brain. `before` is the number of a line: only what is older than that
-    /// one is given. 1,000 at most. Ask again after a change that names the part `brain`.
+    /// one is given. 1,000 at most, and fewer if they are long: the page says whether there
+    /// are more. Ask again after a change that names the part `brain`.
     Brain {
         project: Option<i64>,
         before: Option<i64>,
