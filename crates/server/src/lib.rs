@@ -48,7 +48,7 @@ pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
-pub use usage::{Counted, Source, count_tokens};
+pub use usage::{Counted, Source, read_session_files};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 

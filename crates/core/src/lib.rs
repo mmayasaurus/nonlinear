@@ -112,8 +112,8 @@ pub use nonlinear_wire::{
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{
     Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens, KnownLimits,
-    Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats, StuckTimes, TokenDay,
-    Tokens, Took, WorkDay, WorkStats,
+    Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats, StuckTimes,
+    TokenDay, Tokens, Took, WorkDay, WorkStats,
 };
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use remains::{FOR_OTHERS, Remains, what_remains};

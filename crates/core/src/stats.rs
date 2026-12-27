@@ -22,7 +22,7 @@ use crate::stats_times::{
 };
 use crate::teams::{finishes, team_id};
 use crate::{
-    Actor, Agent, AgentStats, Behind, Checks, CoreError, HowLong, Ms, ProjectStats, Store,
+    Actor, Agent, AgentStats, Behind, Checks, CoreError, HowLong, Lasted, Ms, ProjectStats, Store,
     StuckTimes, Took, WorkDay, WorkStats,
 };
 
@@ -138,6 +138,14 @@ impl<'a> Span<'a> {
 
     pub(crate) fn days(&self) -> impl Iterator<Item = Date> + use<> {
         each_day(self.first, self.last)
+    }
+
+    /// From the beginning of its first day to the end of its last one, or until now.
+    pub(crate) fn whole_days(&self) -> Time {
+        let begins = beginning_of(self.first, self.zone).unwrap_or(self.from);
+        let next = self.last.tomorrow().ok();
+        let ends = next.and_then(|next| beginning_of(next, self.zone));
+        (begins, ends.unwrap_or(self.now).min(self.now))
     }
 
     pub(crate) fn day_of(&self, at: Ms) -> Option<Date> {
@@ -583,7 +591,11 @@ impl All {
         };
         Ok(StuckTimes {
             times: all.of,
-            longest: all.longest.into_iter().next(),
+            longest: all.longest.into_iter().next().map(|one| Lasted {
+                id: one.id,
+                title: one.title,
+                lasted: one.took,
+            }),
         })
     }
 

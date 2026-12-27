@@ -849,11 +849,11 @@ fn how_often_somebody_was_stuck_and_the_longest_time() {
     assert_eq!(all.times.count, 3);
     assert_eq!(ids(&all.times), [&*one, &two]);
     let longest = all.longest.unwrap();
-    assert_eq!((&*longest.id, longest.took), (&*one, 30 * MINUTE));
+    assert_eq!((&*longest.id, longest.lasted), (&*one, 30 * MINUTE));
     // One that still is goes on until now.
     b.pass(HOUR);
     let longest = stats(&b).stuck.longest.unwrap();
-    assert_eq!((&*longest.id, longest.took), (&*two, 75 * MINUTE));
+    assert_eq!((&*longest.id, longest.lasted), (&*two, 75 * MINUTE));
     // By when it began.
     let since = stats_from(&b, b.clock.now() - 70 * MINUTE).stuck;
     assert_eq!((since.times.count, since.longest), (0, None));
@@ -872,7 +872,7 @@ fn a_mark_that_comes_back_goes_on_from_where_it_was() {
     b.pass(10 * MINUTE);
     let stuck = stats(&b).stuck;
     assert_eq!(stuck.times.count, 1);
-    assert_eq!(stuck.longest.unwrap().took, 30 * MINUTE);
+    assert_eq!(stuck.longest.unwrap().lasted, 30 * MINUTE);
     undo(&b, back.events[0]).unwrap();
     assert_eq!(stats(&b).stuck.times.count, 1);
 }

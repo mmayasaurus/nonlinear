@@ -4,7 +4,7 @@ mod claude;
 mod codex;
 mod tokens;
 
-pub use tokens::{Counted, Source, count_tokens};
+pub use tokens::{Counted, Source, read_session_files};
 
 use sha2::{Digest, Sha256};
 

@@ -18,8 +18,9 @@ use crate::{
     ProgramTokens, Store, TokenDay, Tokens,
 };
 
-/// The programs whose session files are read.
-const COUNTED: [AiProgram; 2] = [AiProgram::Claude, AiProgram::Codex];
+/// The programs whose session files are read, and how people call them.
+const COUNTED: [(AiProgram, &str); 2] =
+    [(AiProgram::Claude, "Claude"), (AiProgram::Codex, "Codex")];
 /// How many issues are listed one by one.
 const LISTED: usize = 7;
 
@@ -40,12 +41,16 @@ impl Store {
             let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
             let rows = rows(conn, &days)?;
             let (issues, other_issues) = by_issue(conn, &rows)?;
+            let (begins, ends) = span.whole_days();
             Ok(Tokens {
                 is_counting: is_counting(conn)?,
+                from: begins,
+                to: ends,
                 days: by_day(conn, &span, days, &rows)?,
                 agents: by_agent(conn, &span, &rows)?,
                 no_agent: some(rows.iter().filter(|row| row.crew == 0)),
                 programs: by_program(conn, &rows)?,
+                counted_programs: COUNTED.map(|(_, name)| name.to_owned()).into(),
                 models: by_model(rows.iter()),
                 issues,
                 other_issues,
@@ -203,7 +208,7 @@ fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTok
 }
 
 fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, CoreError> {
-    let one = |program: AiProgram| {
+    let one = |(program, _): (AiProgram, &str)| {
         let sql = "SELECT
                  (SELECT count(*) FROM token_odd JOIN token_folders ON token_folders.id = folder_id
                   WHERE program = ?1),

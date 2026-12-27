@@ -75,8 +75,8 @@ pub struct Counts {
 pub struct TokenDay {
     /// Such as `2026-12-27`, where the Mac was when it was counted.
     pub day: String,
-    /// Read and written, without what was read again. `null`: nobody knows whether there was
-    /// anything on that day, which isn't the same as 0.
+    /// Read and written, without what was read again. `null`: nobody knows how much it was or
+    /// whether there was anything at all on that day, which isn't the same as 0.
     pub tokens: Option<i64>,
 }
 
@@ -145,6 +145,10 @@ pub struct OtherTokens {
 pub struct Tokens {
     /// Whether the owner has turned counting on. What was counted before stays.
     pub is_counting: bool,
+    /// What this is about: from when to when. Each day counts as a whole, the last one until
+    /// now if it is today.
+    pub from: Ms,
+    pub to: Ms,
     /// The oldest first, and none left out.
     pub days: Vec<TokenDay>,
     /// In the crew's order. Behind them those who are retired, if there is something of theirs.
@@ -153,6 +157,8 @@ pub struct Tokens {
     /// sessions are among it.
     pub no_agent: Option<Counts>,
     pub programs: Vec<ProgramTokens>,
+    /// Whose files are read, by the names that people know: "Claude" and "Codex".
+    pub counted_programs: Vec<String>,
     /// The ones with the most first.
     pub models: Vec<ModelTokens>,
     /// The ones with the most, those first.
@@ -238,6 +244,15 @@ pub struct ProjectStats {
     pub at_work: Ms,
 }
 
+/// How long an issue was stuck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Lasted {
+    pub id: String,
+    pub title: String,
+    pub lasted: Ms,
+}
+
 /// How often somebody was stuck.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -245,7 +260,7 @@ pub struct StuckTimes {
     /// `count` is how many times. An issue can be stuck several times.
     pub times: Behind,
     /// The longest one, until now if it still is.
-    pub longest: Option<Took>,
+    pub longest: Option<Lasted>,
 }
 
 /// What became of the checks.
@@ -283,7 +298,8 @@ pub struct WorkStats {
     /// By team and name. Those on which there was nothing to do and nothing is open are left
     /// out.
     pub projects: Vec<ProjectStats>,
-    /// How long questions waited until the owner answered. `null`: none was answered.
+    /// How long questions waited until the owner answered. `null`: none was answered in this
+    /// time. That doesn't say that none was asked.
     pub waited: Option<HowLong>,
     /// From the first time that somebody claimed an issue until it was done, nights and
     /// pauses included. `null`: none was claimed and finished.

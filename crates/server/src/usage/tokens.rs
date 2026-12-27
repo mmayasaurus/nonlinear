@@ -95,7 +95,7 @@ pub struct Counted {
 /// of its own. `stop` is asked all the time, and once it says yes, this ends soon.
 ///
 /// Refused if the owner doesn't want tokens counted. Then no folder is even looked for.
-pub fn count_tokens(
+pub fn read_session_files(
     store: &Store,
     sources: &[Source],
     zone: &TimeZone,

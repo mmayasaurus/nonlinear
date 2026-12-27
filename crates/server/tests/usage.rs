@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, Tokens};
-use nonlinear_server::{Counted, Source, count_tokens};
+use nonlinear_server::{Counted, Source, read_session_files};
 use serde_json::{Value, json};
 
 /// Stands in every made-up conversation, in names of folders and of files. It must never get
@@ -47,7 +47,7 @@ impl World {
     }
 
     fn try_look(&self) -> Result<Counted, CoreError> {
-        count_tokens(&self.b.store, &self.sources(), &TimeZone::UTC, &|| false)
+        read_session_files(&self.b.store, &self.sources(), &TimeZone::UTC, &|| false)
     }
 
     fn tokens(&self) -> Tokens {
@@ -196,7 +196,7 @@ fn while_it_is_off_no_file_is_looked_at() {
         asked.set(asked.get() + 1);
         false
     };
-    let off = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &stop);
+    let off = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &stop);
     assert!(matches!(off, Err(CoreError::Forbidden(_))), "{off:?}");
     assert_eq!(
         (asked.get(), w.of(AiProgram::Claude)),
@@ -218,7 +218,7 @@ fn turned_off_in_the_middle_it_ends_and_counts_nothing_more() {
         w.b.store.count_tokens(&owner_ctx(), false).unwrap();
         false
     };
-    let ended = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &turn_off);
+    let ended = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &turn_off);
     assert!(matches!(ended, Err(CoreError::Forbidden(_))), "{ended:?}");
     assert_eq!(w.of(AiProgram::Claude), Counts::default());
 }
@@ -389,6 +389,50 @@ fn what_was_copied_from_another_session_counts_there() {
     w.look();
     assert_eq!(w.of(AiProgram::Claude), counts(120, 0, 0, 2));
     assert_eq!(per_run(&w), [(RUN.into(), 20), (OTHER.into(), 100)]);
+
+    // Whichever way they come out of the folder, the first one is read first.
+    let w = World::new();
+    for nr in 0..8 {
+        let line = |run| [w.answer(run, &format!("msg_{nr}"), [1, 0, 0, 0])];
+        write(&w.claude(&format!("first-{nr}.jsonl")), &line(RUN));
+        write(&w.claude(&format!("copy-{nr}.jsonl")), &line(OTHER));
+    }
+    w.look();
+    assert_eq!(per_run(&w), [(RUN.into(), 8)]);
+}
+
+#[test]
+fn folders_are_looked_into_only_so_deep() {
+    let w = World::new();
+    let sessions = w.home.path().join(".codex/sessions");
+    let deep = |folders: usize| {
+        sessions
+            .join(vec!["f"; folders].join("/"))
+            .join("one.jsonl")
+    };
+    write(
+        &deep(8),
+        &[meta(T1), turn(None), w.count([1, 0, 0], [1, 0, 0])],
+    );
+    write(
+        &deep(9),
+        &[meta(T2), turn(None), w.count([10, 0, 0], [10, 0, 0])],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex).read, 1);
+}
+
+#[test]
+fn what_is_kept_for_later_can_be_said_in_two_parts() {
+    let w = World::new();
+    let mut line = w.answer(RUN, "msg_1", [1, 0, 0, 0]);
+    let usage = line["message"]["usage"].as_object_mut().unwrap();
+    usage.remove("cache_creation_input_tokens");
+    usage["cache_creation"] =
+        json!({ "ephemeral_5m_input_tokens": 30, "ephemeral_1h_input_tokens": 400 });
+    write(&w.claude("one.jsonl"), &[line]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 431);
 }
 
 /// A part of an answer, as it stands in the `iterations` of its line.
@@ -714,6 +758,8 @@ fn codex_says_the_sum_and_what_the_last_request_took() {
             meta(T1),
             turn(Some(T2)),
             json!({ "type": "event_msg", "payload": { "type": "token_count", "info": null } }),
+            // What another session had used until then, and nothing since.
+            w.count([700, 0, 70], [0, 0, 0]),
             w.count([1000, 200, 50], [1000, 200, 50]),
             // The same again, as it comes when only the limits have changed.
             w.count([1000, 200, 50], [1000, 200, 50]),
@@ -1236,7 +1282,7 @@ fn cut_off_anywhere_it_comes_to_the_same() {
                 left.set(left.get().max(1) - 1);
                 is_over
             };
-            let look = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &stop).unwrap();
+            let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &stop).unwrap();
             looks += 1;
             // Even without any patience each look gets a line further.
             assert!(looks < 500, "it gets no further");
@@ -1269,7 +1315,7 @@ fn others_can_save_and_look_while_it_counts() {
         }
         false
     };
-    let look = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &meanwhile);
+    let look = read_session_files(&w.b.store, &w.sources(), &TimeZone::UTC, &meanwhile);
     assert!(look.unwrap().is_done);
     assert_eq!((made.get(), w.of(AiProgram::Claude).read), (5, 50));
 }
@@ -1548,7 +1594,7 @@ fn much_of_it_is_counted_while_others_go_on() {
     let longest = thread::scope(|scope| {
         let counting = scope.spawn(move || {
             let began = Instant::now();
-            let look = count_tokens(store, &sources, &TimeZone::UTC, &|| false).unwrap();
+            let look = read_session_files(store, &sources, &TimeZone::UTC, &|| false).unwrap();
             over.store(true, Ordering::SeqCst);
             (look, began.elapsed())
         });

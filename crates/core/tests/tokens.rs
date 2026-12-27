@@ -340,8 +340,17 @@ fn an_answer_is_on_the_day_of_the_clock_on_the_wall() {
             ("2024-03-12", Some(0))
         ]
     );
-    // A day counts as a whole.
+    // A day counts as a whole, and it says so.
     let half = tokens_from(&b, wall("2024-03-10T12:00"));
+    assert_eq!(
+        (half.from, half.to),
+        (wall("2024-03-10T00:00"), b.clock.now())
+    );
+    let (from, to) = (wall("2024-03-10T12:00"), wall("2024-03-10T13:00"));
+    let one = b.store.tokens_in(&zone(), from, to).unwrap();
+    let day = (wall("2024-03-10T00:00"), wall("2024-03-11T00:00"));
+    assert_eq!((one.from, one.to), day);
+    assert_eq!(one.counted_programs, ["Claude", "Codex"]);
     assert_eq!(days(&half)[0], ("2024-03-10", Some(33)));
     assert_eq!(half.programs[0].counts.read, 40);
     assert_eq!(half.programs[0].since.as_deref(), Some("2024-03-09"));
@@ -474,6 +483,36 @@ fn adds_up(all: &Tokens) {
     let others = all.other_issues.map_or(0, |one| one.tokens);
     let issues = issues + others + all.no_issue.as_ref().map_or(0, much);
     assert_eq!([programs, models, agents, issues], [sum; 4]);
+}
+
+#[test]
+fn an_answer_in_the_very_moment_that_a_claim_ends_isnt_for_that_issue() {
+    let b = counting();
+    let agent = agent_in(&b, "agent-a", "run-a");
+    let id = b.issue("one");
+    let began = b.clock.now();
+    claim(&b, &agent, &id);
+    b.pass(MINUTE);
+    b.store.unclaim(&agent.ctx(), &id, None).unwrap();
+    let sql = "SELECT started_at, ended_at FROM claims";
+    let claimed = b
+        .store
+        .read(|c| Ok(c.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))?));
+    let (start, end): (Ms, Ms) = claimed.unwrap();
+    assert!(began <= start && start < end);
+    save(
+        &b,
+        "f",
+        &[
+            answer(1, "run-a", start - 1),
+            answer(2, "run-a", start),
+            answer(3, "run-a", end - 1),
+            answer(4, "run-a", end),
+        ],
+    );
+    let all = tokens(&b);
+    assert_eq!(all.issues[0].tokens, 22);
+    assert_eq!(all.no_issue, Some(counts(20, 2, 0, 1)));
 }
 
 #[test]
