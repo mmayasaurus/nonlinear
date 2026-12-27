@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -42,6 +42,7 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
   /** Nothing as long as nobody has written one. Then it goes along with the kind. */
   const [typed, setTyped] = useState<string | null>(null)
   const [sent, setSent] = useState<string | null>(null)
+  const form = useId()
 
   const countOf = ({ program, own_key }: Kind) =>
     accounts.filter((one) => one.program === program && one.own_key === own_key).length
@@ -76,13 +77,14 @@ export function AccountAdd({ accounts, isSaving = false, off, refused, onAdd, on
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} onPress={save}>
+          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
             {kind.own_key ? 'Add it' : 'Add and sign in…'}
           </Button>
         </>
       }
     >
       <form
+        id={form}
         className="account-add"
         onSubmit={(event) => {
           event.preventDefault()

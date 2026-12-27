@@ -14,7 +14,7 @@ import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { CrewView } from '../wire/CrewView.ts'
 import type { NewCrew } from '../wire/NewCrew.ts'
-import { accounts as allAccounts, hookPlaces, linesOf, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
+import { accounts as allAccounts, hookPlaces, linesOf, longMembers, members as allMembers, pullsOf, retired as allRetired } from './crew-samples.ts'
 import './crew.css'
 
 const links: CrewLinks = {
@@ -56,6 +56,7 @@ export function CrewScreens() {
 function Strips() {
   return (
     <main className="crew-strips" tabIndex={-1}>
+      <h1 className="unseen">What four agents are working on</h1>
       {['agent-a', 'agent-b', 'agent-c', 'agent-h'].map((name) => {
         const member = allMembers.find(({ crew }) => crew.name === name)
         return member && (
@@ -79,12 +80,25 @@ const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefine
 
 function Window({ place }: { place: string }) {
   const [crew, setCrew] = useState({
-    members: asked.has('empty') ? [] : allMembers,
+    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : allMembers,
     retired: asked.has('retired') ? allRetired : [],
   })
   const [accounts, setAccounts] = useState<Account[]>(() =>
     allAccounts.map((one) => (asked.has('paid') && one.program === 'codex' ? { ...one, signed_in: 'paid_key' } : one)))
   const [open, setOpen] = useState<Open | null>(null)
+  // As when agents go on working while somebody looks: the first issue goes to the second agent.
+  useEffect(() => {
+    const onPass = () => {
+      setCrew(({ members: [one, two, ...others], retired }) => {
+        if (!one || !two) return { members: [], retired }
+        const [gives, ...keeps] = one.work.has
+        const has = gives ? [{ ...gives, status_kind: 'review', flags: ['stuck' as const] }, ...two.work.has] : two.work.has
+        return { members: [{ ...one, work: { ...one.work, has: keeps } }, { ...two, work: { ...two.work, has } }, ...others], retired }
+      })
+    }
+    window.addEventListener('gallery-pass', onPass)
+    return () => { window.removeEventListener('gallery-pass', onPass) }
+  }, [])
   const close = () => { setOpen(null) }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
   const [page, id] = place.split('/')

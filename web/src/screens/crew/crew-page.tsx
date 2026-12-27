@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
@@ -36,6 +36,15 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
+  // When the strip closes, whoever had the focus in it goes back to the agent it was about.
+  const last = useRef(chosen)
+  useEffect(() => {
+    const before = last.current
+    last.current = chosen
+    if (chosen !== null || before === null || document.activeElement !== document.body) return
+    const row = list.current?.querySelector<HTMLElement>(`[data-agent="${String(before)}"] .crew-line`)
+    ;(row ?? list.current)?.focus()
+  }, [chosen])
   const add = (
     <Button look="primary" icon="plus" onPress={onAdd} off={off}>
       Add an agent
@@ -135,7 +144,7 @@ function Member({ member: { crew, on_shift, last_heard, work }, href, isChosen, 
   // On the ground of the one that is chosen some colors would be hard to read.
   const now = { color: `var(--${isChosen && color !== 'mut' ? 'ink' : color})` }
   return (
-    <li className="crew-row" data-chosen={isChosen || undefined}>
+    <li className="crew-row" data-agent={crew.id} data-chosen={isChosen || undefined}>
       <Leads href={href} className="crew-line crew-columns">
         <span className="crew-who">
           <Portrait name={crew.name} face={crew.portrait} size={38} silent />
@@ -181,7 +190,7 @@ function Retired({ one: { crew, retired_at, finished }, onBringBack, off }: { on
           {finished === 1 ? 'issue' : 'issues'} in the last 30 days.
         </small>
       </span>
-      <Button icon="undo" onPress={onBringBack} off={off} label={`Bring ${crew.name} back`}>
+      <Button icon="undo" onPress={onBringBack} off={off} label={`Bring back ${crew.name}`}>
         Bring back
       </Button>
     </li>

@@ -82,6 +82,12 @@ export const members: CrewMember[] = [
   }, false),
 ]
 
+/** The longest name there can be, and what comes with it. */
+export const longMembers = members.map((one, i): CrewMember => (i > 1 ? one : {
+  ...one,
+  crew: { ...one.crew, name: (i === 0 ? 'agentwithoutaspace' : 'agent with many words ').repeat(6).slice(0, 100).trim(), strengths: 'Everythingthatnobodyelsewantstodo and also what somebody else would like to do, but has no time for' },
+}))
+
 export const retired: RetiredMember[] = [
   { crew: agent(9, 'i', 'Claude', 'sheep-tan-face', 'Everything small', 'Claude, account 2'), retired_at: before(0.1), finished: 2 },
 ]

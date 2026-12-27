@@ -17,8 +17,8 @@
       gap: 15px;
     }
     .swatches-row {
-      gap: 3px 11px;
-      margin: 0 -5px;
+      gap: 3px 10px;
+      margin-left: -5px;
     }
   }
   .agent-two {

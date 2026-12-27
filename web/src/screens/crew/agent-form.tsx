@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Swatches } from '../../parts/choices.tsx'
@@ -48,6 +48,7 @@ export function AgentForm({
   const [isLimited, setIsLimited] = useState(only.length > 0)
   /** The name that the server said no to. Another one may be fine. */
   const [sent, setSent] = useState<string | null>(null)
+  const form = useId()
 
   const account = accounts.find((one) => one.label === label)
   const wanted = name.trim()
@@ -76,13 +77,14 @@ export function AgentForm({
       actions={
         <>
           <Button onPress={onClose}>Cancel</Button>
-          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} onPress={save}>
+          <Button look="primary" isDisabled={waits} isPending={isSaving} off={off} type="submit" form={form}>
             {was ? 'Save' : waits ? 'Add' : `Add ${wanted}`}
           </Button>
         </>
       }
     >
       <form
+        id={form}
         className="agent-form"
         onSubmit={(event) => {
           event.preventDefault()
