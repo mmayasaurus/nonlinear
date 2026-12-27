@@ -700,7 +700,10 @@ fn ci_runs_the_tries_about_what_a_page_can_reach() {
             "the_page_about_a_problem_can_call_nothing_either",
             "the_page_gets_the_key_once_for_each_load_and_it_works",
             "the_page_gets_the_region_as_it_gets_the_key",
+            "the_page_offers_notices_and_hears_when_the_mac_allows_them",
             "trying_again_while_the_data_is_away_begins_nothing_new",
+            "what_the_page_in_front_doesnt_take_comes_as_a_notice",
+            "while_a_window_is_in_front_the_page_says_it",
             "without_the_list_a_window_comes_all_the_same",
         ]
     );
