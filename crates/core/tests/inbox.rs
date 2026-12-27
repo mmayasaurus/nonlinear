@@ -11,7 +11,7 @@ use common::{MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, Part, ReadLines,
-    Rows, TrashKind, Trouble,
+    Rows, SignOn, TrashKind, Trouble,
 };
 use serde_json::json;
 
@@ -290,6 +290,158 @@ fn a_notice_that_closes_itself_says_so() {
     assert_eq!(over.numbers.waiting, 0);
     let all = lines(&b, EVERYTHING);
     assert!(all.iter().all(|line| line.done_at.is_some()), "{all:?}");
+}
+
+/// Nonlinear closed its own notice, and then the owner says something to it. That answer is
+/// the owner's, and nothing says any more that the notice closed itself.
+#[test]
+fn what_the_owner_says_to_a_notice_that_closed_itself_is_the_owners_answer() {
+    let b = Bench::new();
+    b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
+    let notice = b.store.open_asks().unwrap()[0].id;
+    b.store.tell_trouble(Trouble::Housekeeping, false).unwrap();
+    let shown = |b: &Bench| {
+        let ask = b.store.waiting().unwrap().asks.remove(0);
+        (ask.answer, ask.closed_itself)
+    };
+    assert_eq!(shown(&b), (Some("This works again.".into()), true));
+    b.store.answer(&owner_ctx(), notice, "Seen.").unwrap();
+    assert_eq!(shown(&b), (Some("Seen.".into()), false));
+}
+
+/// Work that an agent checks doesn't wait for the owner, whoever checks in that team by
+/// now. Once the agent lets the check go, it does. Letting a check go leaves no work
+/// open, so no line says that the issue needs somebody.
+#[test]
+fn a_check_that_an_agent_has_taken_doesnt_wait_for_the_owner() {
+    let b = Bench::new();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("One");
+    finishes(&b, &a, &id, "Built.");
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    the_owner_checks(&b);
+    assert_eq!(numbers(&b).0, 0);
+    assert_eq!(b.store.waiting().unwrap().checks.len(), 0);
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    assert_eq!(numbers(&b).0, 1);
+    assert_eq!(b.store.waiting().unwrap().checks.len(), 1);
+    assert_eq!(lines(&b, EVERYTHING), []);
+}
+
+/// Each way in which work is left open and nobody has it makes its line. What the line
+/// says when the agent gave no words is told from how the claim ended.
+#[test]
+fn every_way_of_leaving_work_open_says_that_it_needs_somebody() {
+    let left = |leave: &dyn Fn(&Bench, &Agent)| {
+        let b = Bench::new();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("One");
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        leave(&b, &a);
+        let all = lines(&b, EVERYTHING);
+        let said: Vec<(InboxKind, String, String, String)> = short(&all)
+            .into_iter()
+            .map(|(kind, issue, by, text)| (kind, issue.into(), by.into(), text.into()))
+            .collect();
+        said
+    };
+    let needs = |text: &str| {
+        vec![(
+            InboxKind::NeedsSomebody,
+            "TST-1".to_owned(),
+            "agent-a".to_owned(),
+            text.to_owned(),
+        )]
+    };
+    let signed_off = left(&|b, a| b.store.sign_off(&a.ctx()).unwrap());
+    assert_eq!(signed_off, needs("Its agent signed off."));
+    let new_session = left(&|b, a| {
+        let elsewhere = SignOn {
+            program: "test".into(),
+            folder: "/tmp/elsewhere".into(),
+            worktree: None,
+            external_id: None,
+            hooked: true,
+            wrapped: false,
+            take_over: true,
+        };
+        b.store.sign_on(&a.ctx(), elsewhere).unwrap();
+    });
+    assert_eq!(new_session, needs("Its agent started a new session."));
+    let quiet = left(&|b, _| b.pass(60 * MINUTE));
+    assert_eq!(
+        quiet,
+        needs("Nothing was heard from its agent for too long.")
+    );
+}
+
+/// What an agent says that it did can be somebody else's text. Then the line says so, as
+/// the comment does.
+#[test]
+fn a_line_says_when_somebody_outside_wrote_its_text() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let (id, other) = (b.issue("One"), b.issue("Two"));
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Built.");
+    stuck(&b, &a, &other, "No key.");
+    let outside = |b: &Bench| -> Vec<bool> {
+        let all = lines(b, EVERYTHING);
+        all.iter().map(|line| line.outside).collect()
+    };
+    assert_eq!(outside(&b), [false, false]);
+    seed(&b, "seed", "UPDATE comments SET outside = 1");
+    assert_eq!(outside(&b), [true, false]);
+}
+
+/// A line reads its text from a comment. If that goes into the trash or comes back, the
+/// line says something else, so whoever shows the Inbox has to hear of it.
+#[test]
+fn a_comment_that_goes_into_the_trash_names_the_inbox() {
+    let b = Bench::new();
+    let id = b.issue("One");
+    let comment = b.store.comment(&owner_ctx(), &id, "A word.").unwrap();
+    let inbox_since = |at: i64| {
+        let changes = b.store.changes_since(at).unwrap();
+        changes.parts.contains(&Part::Inbox)
+    };
+    let at = newest_event(&b);
+    trash(&b, TrashKind::Comment, comment);
+    assert!(inbox_since(at));
+    let at = newest_event(&b);
+    put_back(&b, TrashKind::Comment, comment);
+    assert!(inbox_since(at));
+}
+
+/// The table takes the kinds that the wire names, and no other word. So a line can't be
+/// written that no window could read.
+#[test]
+fn the_table_takes_only_the_kinds_that_there_are() {
+    let b = Bench::new();
+    let line = |kind: &str| {
+        b.store.write(&owner_ctx(), "seed", &kind, |tx| {
+            tx.conn.execute(
+                "INSERT INTO inbox(at, first_at, kind, event_id, events)
+                 VALUES(1, 1, ?1, 1, '[1]')",
+                [kind],
+            )?;
+            tx.event("seed", None, json!(null), json!(null))
+        })
+    };
+    for kind in InboxKind::ALL {
+        line(kind.name()).unwrap();
+    }
+    for word in ["something", "Stuck", ""] {
+        let refused = line(word).unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            "That change breaks one of the database's rules, so nothing was saved."
+        );
+    }
+    assert_eq!(
+        one::<i64>(&b, "SELECT count(*) FROM inbox"),
+        InboxKind::ALL.len() as i64
+    );
 }
 
 /// The number is worked out from what waits, in one place. Whatever shows a list of it shows

@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{NewAsk, NewIssue, Notice, NoticeNews, ToTrash, TrashId, TrashKind};
+use nonlinear_core::{NewAsk, NewIssue, Notice, NoticeNews, SignOn, ToTrash, TrashId, TrashKind};
 use serde_json::Value;
 
 const HEARD: &str = "Answered: TST-1. Run `non view TST-1`.";
@@ -659,6 +659,61 @@ fn a_lost_claim_that_a_refusal_tells_of_is_told_with_that_answer() {
     );
     assert_eq!(both.news.len(), 2);
     mark(&b, &a, &both);
+    assert_eq!(due(&b, &a), None);
+}
+
+/// An agent starts a new session somewhere else and takes over from the one that had its
+/// claim. It asked for that itself, and was told what it lets go of before it did.
+#[test]
+fn a_new_session_of_its_own_is_no_news_to_an_agent() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    let elsewhere = SignOn {
+        program: "test".into(),
+        folder: "/tmp/elsewhere".into(),
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: true,
+    };
+    b.store.sign_on(&a.ctx(), elsewhere).unwrap();
+    assert_eq!(
+        one::<i64>(&b, "SELECT count(*) FROM claims WHERE ended_at IS NULL"),
+        0
+    );
+    assert_eq!(due(&b, &a), None);
+}
+
+/// A notice is about 100 things of a kind at most, so that it can be marked at once. The
+/// rest comes with the next one.
+#[test]
+fn a_notice_is_never_about_more_than_a_hundred_of_a_kind() {
+    let (b, a, _) = two();
+    let ids: Vec<String> = (0..104).map(|at| b.issue(&format!("Issue {at}"))).collect();
+    let all = 1 + ids.len();
+    for id in ["TST-1".to_owned()].iter().chain(&ids) {
+        b.store.end_claim(&owner_ctx(), id, Some(a.id)).unwrap();
+    }
+    let hears_of = |b: &Bench| {
+        let notice = due(b, &a).unwrap();
+        mark(b, &a, &notice);
+        notice.news.len()
+    };
+    assert_eq!((hears_of(&b), hears_of(&b)), (100, all - 100));
+    assert_eq!(due(&b, &a), None);
+    // The same for what it lost, and for what the owner said, each counted by itself.
+    for id in &ids {
+        b.store.comment(&owner_ctx(), id, "A word.").unwrap();
+    }
+    b.store.comment(&owner_ctx(), "TST-1", "A word.").unwrap();
+    assert_eq!((hears_of(&b), hears_of(&b)), (100, all - 100));
+    for id in &ids {
+        b.store.end_claim(&owner_ctx(), id, None).unwrap();
+        b.store.comment(&owner_ctx(), "TST-1", "One more.").unwrap();
+    }
+    b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    assert_eq!((hears_of(&b), hears_of(&b)), (100, all - 100));
     assert_eq!(due(&b, &a), None);
 }
 
