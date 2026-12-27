@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.4, 2.8, 2.9 and 2.13, and what the owner asked for on 2026-12-27. It takes the place of Task 14 of [stage 9e](2026-12-26-stage-9e-connections.md). It builds on stage 1b (accounts), [12b](2026-12-26-stage-12-chats.md) (runner and pane), [stage 6](2026-12-26-stage-6-the-orchestrator.md) (a key for each run) and, for skills, on the plan "Who does what, and ways of working" (jobs and instructions, on its way into main).
 
-**In plain words, for the owner:** an agent can use more than files and commands if somebody connects it to other services, such as GitHub or a calendar. Today you do that once for each account, in each company's own way, and nobody shows you what is where. After this plan there is a page "Tools and skills". It shows what your accounts have already. "Use it everywhere" connects a service once, and every agent that Nonlinear starts can use it, whichever account it runs on. And your agents stop carrying a long list of guides around: Nonlinear gives each one the few that fit its work.
+**In plain words, for the owner:** an agent can use more than files and commands if somebody connects it to other services, such as GitHub or a calendar. Today you do that once for each account, in each company's own way, and nobody shows you what is where. After this plan there is a page "Tools and skills". It shows what your accounts have already. "Use it everywhere" connects a service once, and every agent that Nonlinear starts can use it, whichever account it runs on. For GitHub that means a key that you make by hand on GitHub's page, and a few services, such as Figma, let in only apps that they chose. Those stay with each account. And your agents stop carrying a long list of guides around: Nonlinear gives each one the few that fit its work.
 
 ## The words
 
@@ -78,7 +78,7 @@ What isn't known is said so: "Not known. Kimi has no way to ask." Never a guess.
 
 | Program | Its tools | Its plug-ins | Its skills | Connectors of the account |
 |---|---|---|---|---|
-| Claude Code | The list in its own file, `mcpServers` only. "Check now": `claude mcp list`, which shows whether each is connected. It has no form for programs that is documented | `claude plugin list --json` | Folders `skills/` of the account, and those of its plug-ins | Load by themselves with the plan's sign-in. Only "Check now" may show them: tried in Task 1 |
+| Claude Code | The list in its own file, `mcpServers` only, and the same list under each folder, shown as "In one folder only". "Check now": `claude mcp list`, which shows whether each is connected. It has no form for programs that is documented | `claude plugin list --json` | Folders `skills/` of the account, and those of its plug-ins | Load by themselves with the plan's sign-in. Only "Check now" may show them: tried in Task 1 |
 | Codex | `codex mcp list --json` | `codex plugin list --json` | `skills/list` of its app server | `app/list` of its app server: there, and turned on or not |
 | Antigravity | `agy mcp list` (text), or its file `mcp_config.json` | `agy plugin list --json` | Folders `~/.gemini/config/skills`, `~/.agents/skills` | None found |
 | Grok Build | `grok mcp list --json` | To look up | `grok inspect --json` | Named in its guide, not explained |
@@ -143,18 +143,20 @@ So that a run has what you see on the page, the account's own tools and skills h
 
 | Program | Only our tool server | The account's connectors | The account's own skills | Shown by |
 |---|---|---|---|---|
-| Claude Code | `--strict-mcp-config --mcp-config …` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | `--setting-sources` without `user`, which also keeps synced plug-ins out, and `disableBundledSkills` | Its first line: `mcp_servers`, `tools`, `plugins`, `skills` |
+| Claude Code | `--strict-mcp-config --mcp-config …` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | `--disable-slash-commands`: "Disable all skills and commands for this session". Your own hooks and what you forbade stay on | Its first line: `mcp_servers`, `tools`, `plugins`, `skills` |
 | Codex | Each entry `enabled = false`, one by one | `apps._default.enabled = false`, `features.apps = false` | `skills.include_instructions = false`, `skills.bundled.enabled = false` | `mcpServerStatus/list` for that thread |
 | Antigravity | **No switch for one run.** Only the refusal `mcp(…)` for each | None found | None for one run | Nothing. So the page says "This account also uses its own tools" |
 | Grok Build | A `GROK_HOME` of ours with the plan's sign-in, or none | Not explained | `GROK_CLAUDE_MCPS_ENABLED=false`, `GROK_CLAUDE_SKILLS_ENABLED=false`, the same for Cursor; `[skills] ignore` | `grok inspect --json` |
 | Kimi Code | No switch for one run found | None | `--skills-dir` with an empty folder takes the place of all | Nothing found |
 | Muse Code | `run.toolset` with only `mcp__nonlinear__*` | None | Not found | To try |
 
+**Not taken for Claude Code: `--setting-sources` without `user`.** It would keep skills and plug-ins out as well, but also your own hooks and your rules on what is forbidden. Those have to hold in every run. So a plug-in's hooks and helpers still load, and the page names such plug-ins.
+
 **Where it can't be shown, the page says so** and names the tools that stay on. Nothing is promised. One gap is known: Claude Code's first line leaves out skills that hide themselves from its menu. So what Task 3 saw in the account is held against it, too.
 
 **Skills are turned off last.** Until the library is there (part C), the account's own skills stay on, or agents would have none at all. The page says so. Task 16 turns them off, together with the first skills from the library.
 
-A repository can bring tools and skills, too. In a `claude -p` run Claude Code connects the tools of a repository's `.mcp.json` and follows what its skills may do without asking, **even in a folder that nobody trusts yet.** 12b lists such files and asks before the first start. Skills in a repository join that list here, with what each may do by itself.
+A repository can bring tools and skills, too. In a `claude -p` run Claude Code connects the tools of a repository's `.mcp.json` and follows what its skills may do without asking, **even in a folder that nobody trusts yet.** 12b lists such files and asks before the first start. Skills in a repository join that list here, with what each may do by itself. From Task 16 on they come in like all others: brought into the library once, for that project.
 
 **The account's own tools can be let in, by hand:** for one project, one by one, after a look (decision 4). They then go around Nonlinear. The page says: "Nonlinear can't see what is done with it, and it doesn't ask here."
 
@@ -201,11 +203,11 @@ In sight: what is connected, what needs a hand, "Add a tool", and three suggesti
 | Way | License, language, alive? | What it has | What speaks against it |
 |---|---|---|---|
 | **agentgateway** (Linux Foundation) | Apache-2.0, Rust. 1.8.1 from 2026-12-01 | Joins many tool servers into one, rules, watching | Made for servers and Kubernetes. A program of its own beside ours, set up by a file. I found no page on one person signing in to a service with the sign-in in the Mac's Keychain. One of its own notes names a mended flaw in which connections kept sign-ins across routes |
-| **ToolHive** (Stacklok) | Apache-2.0, Go. 0.82.0 from 2026-12-23 | Signs in to services, runs each tool in a closed box | Local tools need Docker, Podman or Apple's containers. Changes that break things come almost weekly (0.78 did). Its rules know nothing of our projects and runs |
+| **ToolHive** (Stacklok) | Apache-2.0, Go. 0.82.0 from 2026-12-23 | Signs in to services, runs each tool in a closed box | Local tools need Docker, Podman or Apple's containers. It changes fast, and 0.78 broke what was set up before. Its rules know nothing of our projects and runs |
 | **Docker's gateway** | MIT. **Archived on 2026-12-17** | | Nobody looks after it any more |
 | **mcpproxy-go** | MIT, Go. 0.79.1 from 2026-12-27 | The nearest by idea: search for tools, new and changed ones wait for a yes, the Keychain | A program of its own with a page of its own on a port, two places with one truth each. Its notes speak of telemetry. Reading or writing isn't decided by our projects, runs and pane |
 | **McpMux** | **GPL-3.0,** Rust | Keychain, a set of tools for each folder | The license can't be in our app. Version 0.0.x |
-| **MCPlex**, **mcp-proxy** (two small ones in Rust) | MIT or Apache-2.0 | The first: sign-in and Keychain, one person. The second can be built in | The first is a beta with a changed copy of `rmcp`. The second has no sign-in to services. Each is made by one person |
+| **MCPlex**, **mcp-proxy** (two small ones in Rust) | MIT or Apache-2.0 | The first: sign-in and Keychain, one person. The second can be built in | The first is a beta with a changed copy of `rmcp`. The second has no sign-in to services. Each has one owner on crates.io |
 | **Our own, with `rmcp`** *(my pick)* | Apache-2.0, Rust. The official kit, and in our app already | It speaks both sides of MCP. It has the whole sign-in: finding the service, the open form of it, renewing, and a place where our Keychain is put in. It refuses private addresses while it looks for the sign-in | We write the joining, the asking and the rules, and have to attack them |
 
 **Why our own:** the hard and dangerous part, the sign-in and the protocol, is the official kit's, and we don't write it. What is left is what no other has, and what everything here hangs on: which run of which project asks, your press in the pane, fingerprints in our database, our history, our trash. Each of the others would run beside Nonlinear as a second program with its own list and its own rules, and we would still have to write ours on top. **That needs your yes** (decision 1).
@@ -373,10 +375,11 @@ each_form_that_the_owners_look_showed_is_read()      // and one with a field mor
 a_list_that_nobody_can_read_says_not_known()         // half a file, 20 MB, a program that hangs (5 seconds), one that isn't there
 the_files_with_sign_ins_are_never_opened()           // the test's folder has them as pipes that would hang
 nothing_is_written_into_an_accounts_folder()         // every file has the same bytes and time as before
+a_tool_for_one_folder_only_says_so()                 // never "missing", and the folder is named only if it is a project here
 two_accounts_of_one_company_dont_mix()
 eight_accounts_are_looked_at_together_within_6_seconds()
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. What was seen is kept in memory only, with its time: "Looked 3 minutes ago". **Commit:** `git commit -m "server: ask each account which tools and skills it has"`
+- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. What was seen is kept in memory only, with its time: "Looked 3 minutes ago". **Commit:** `git commit -m "server: ask each account which tools and skills it has"`
 
 ### Task 4: Web: the page
 **Files:** Create: `web/src/screens/tools/Tools.tsx`. Modify: the tabs of "Crew and accounts", `web/src/gallery/`. Test: `web/tests/tools.spec.ts`
@@ -407,7 +410,7 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 
 | Expected | If not |
 |---|---|
-| Claude Code names only `nonlinear`, no plug-in and no skill, and still pays with the plan. Our hooks, handed over with `--settings`, run | Each skill and plug-in off by name (`skillOverrides`, `enabledPlugins`), from what Task 3 saw |
+| Claude Code names only `nonlinear` and no skill, and still pays with the plan. The owner's hooks and refusals hold, and so do ours. Do our two tools for skills work with `--disable-slash-commands`? | A refusal for `Skill`, or each skill and plug-in off by name (`skillOverrides`, `enabledPlugins` in `--settings`), from what Task 3 saw |
 | Codex names only `nonlinear` | That account says "also uses its own tools" |
 | Does "one connector on, the rest off" work? Claude Code: `deniedMcpServers` for each of the others. Codex: `apps.<id>.enabled` | Decision 4's "let in" isn't offered for that program |
 | Antigravity: does a refusal for `mcp(…)` hold in the way 12b talks with it? | As above |
@@ -517,7 +520,7 @@ a_service_that_lets_in_only_its_own_apps_says_so()   // before anything opens
 
 **Interfaces. Produces:** `only_ours::switches(program, version, let_in: &[LetIn]) -> Switches`, data, one row for each program; `only_ours::holds(first: &FirstLine, want: &Want) -> Holds { Yes, AlsoHas(Vec<String>), CantTell }`.
 
-- [ ] **Step 1: Write the failing tests:** the command line and environment are exactly the expected ones; a first line that names something else ends the run before the first word is sent, and says what it was; the account's own skills stay on until Task 16, and the page says so; `CantTell` isn't `Yes`: the page and the pane say "This account also uses its own tools"; our own hooks still run; a tool let in for project A is on there and nowhere else; a new version of a program, or a new tool in the account since the last look, is looked at again; a repository's own tools and skills stand in 12b's list with what each may do by itself, and a change in them asks again; nothing is written into the account's folder; agents that the owner opened keep everything of theirs.
+- [ ] **Step 1: Write the failing tests:** the command line and environment are exactly the expected ones; a first line that names something else ends the run before the first word is sent, and says what it was; the account's own skills stay on until Task 16, and the page says so; `CantTell` isn't `Yes`: the page and the pane say "This account also uses its own tools"; our own hooks still run, and so do the owner's, and what the owner forbade stays forbidden; a tool let in for project A is on there and nowhere else; a new version of a program, or a new tool in the account since the last look, is looked at again; a repository's own tools and skills stand in 12b's list with what each may do by itself, and a change in them asks again; nothing is written into the account's folder; agents that the owner opened keep everything of theirs.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server: start agents with the tools that the page shows"`
 
 ### Task 12: Web: a tool opened, and "Use it everywhere"
@@ -611,7 +614,7 @@ twenty_times_given_and_never_opened_is_suggested()   // only counting where it w
 
 # A look at your own accounts (Task 1)
 
-**It only looks.** It installs nothing, changes nothing, signs in nowhere and sends no message to a model, so it uses nothing of your plans. It shows names, on or off, and the host of an address. Keys, whole addresses and command lines are thrown away before anything is shown, and nothing is saved. Part 2 lets Claude Code try its own tools for a moment. You can leave it out.
+**It only looks.** It installs nothing, changes nothing, signs in nowhere and sends no message to a model, so it uses nothing of your plans. Tools that were added for one folder only aren't shown. It shows names, on or off, and the host of an address. Keys, whole addresses and command lines are thrown away before anything is shown, and nothing is saved. Part 2 lets Claude Code try its own tools for a moment. You can leave it out.
 
 Whoever gives it to the owner first writes the real folders of second accounts into the lines that begin with `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, on this Mac and not in the repository.
 
@@ -693,7 +696,7 @@ This plan changes none of them. Whoever builds a part changes its lines then.
 | [9e](2026-12-26-stage-9e-connections.md), Task 14 "Outside tools for agents" | Falls away. It becomes parts A and B here. Its table `tool_servers` is now `outside_tools`. "A key goes into that one program's environment" holds only for tools on this Mac | When this plan is in main |
 | 9e, "What you get", "The attacks first", the lanes, "What can run side by side" | The row "Tools for your agents" and both lines on tools point here. 14 is gone from the picture | The same |
 | 9e, Global Constraints | "Three places may speak to the internet" becomes four, with `hub/`. "No new packages" gets the packages of `rmcp`'s new features | Task 7 |
-| [12](2026-12-26-stage-12-chats.md), 12b's Task 12 | The runner takes its switches from `only_ours.rs`. The list of what a repository brings also has skills, with what each may do by itself. Hooks go along with `--settings`, because the account's own settings are off | With 12b, Task 11 here |
+| [12](2026-12-26-stage-12-chats.md), 12b's Task 12 | The runner takes its switches from `only_ours.rs`. The list of what a repository brings also has skills, with what each may do by itself. The account's own hooks and refusals stay on | With 12b, Task 11 here |
 | 12b's Task 15 | "May I?" also shows calls to outside tools. For those the program's own question is off | Task 10 |
 | 12a | Nothing. Chats that just talk stay without any tool | |
 | [Stage 6](2026-12-26-stage-6-the-orchestrator.md), Task 3 | `for_run` gets the outside tools for each kind of run. A look at the first line isn't enough for "our tools and no others", because outside tools come through our own server | Task 9 |
