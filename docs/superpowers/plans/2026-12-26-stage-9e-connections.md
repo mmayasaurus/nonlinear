@@ -509,6 +509,8 @@ One source is one branch, with its own reviewer. **None is begun before question
 ### Task 15: Named services, one by one
 **Files:** for each: `crates/server/src/services/<name>.rs`, a line in `services.sql`'s table `connections(id, service, name, settings, state, looked_at, up_to, writes_back)`, `web/src/screens/connections/services/<name>.tsx`, `docs/notes/service-<name>.md`
 
+**Whether agents may sign in for you** when an account here was signed out is a choice at each account. The plan for tools has it.
+
 **One service is one branch, and begins with the owner's word.** What each can be without a door, from Linear's pages and the services' own, read on 2026-12-26:
 
 | Service | What Linear's does | Ours | Needs |
@@ -523,7 +525,6 @@ One source is one branch, with its own reviewer. **None is begun before question
 | Jira | Keeps issues and projects in step, one way or both; numbers drift apart | Import only (Task 13), and links with state | An account |
 | Figma | Issues made from inside Figma by a plugin; designs shown in issues | A link with its title. A design inside a page is stage 7. No plugin: it would need a way in | An account |
 | Notion | Shows issues inside Notion, nothing the other way | A link to the page with its title | An account |
-| Every account that is signed in | | "If this account gets signed out, may your agents sign in for you?" is asked at each, as the plan for tools has it: "Ask me each time" first | |
 | Google Sheets, Airbyte | Sheets filled each hour; all tables for a data store | The folder of Task 10 | Nothing |
 | Zapier | Triggers and actions | Triggers only, and only on Zapier's paid plans | Costs money |
 | Zendesk, Intercom, Front, Salesforce | Issue from a customer's message, a note back when it is done | After 9d has customers, and only with somebody who has an account | Costs money |
