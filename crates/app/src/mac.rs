@@ -13,7 +13,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use nonlinear_core::Ms;
 use nonlinear_server::Log;
-use objc2::rc::Retained;
+use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
@@ -32,7 +32,7 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{
-    NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
+    NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSFileManager, NSLocale,
     NSNotificationCenter, NSObject, NSString, NSURL,
 };
 use objc2_web_kit::{
@@ -223,6 +223,22 @@ pub fn show_on_the_icon(waiting: u32) {
         let icon = NSApplication::sharedApplication(main).dockTile();
         icon.setBadgeLabel(label.as_deref());
     }
+}
+
+/// Puts a file or a folder into the Trash of whoever uses this Mac, and gives back where it is
+/// now. That is Apple's own call for it, from Foundation: `trashItemAtURL:resultingItemURL:error:`
+/// of `NSFileManager`. Its shared manager may be asked on any thread (Apple, "FileManager",
+/// `default`). If it can't be done, the thing stays where it is.
+pub fn to_the_trash(path: &Path) -> Result<PathBuf, String> {
+    autoreleasepool(|_| {
+        let url = NSURL::from_file_path(path).ok_or("Its path can't be read.")?;
+        let mut there = None;
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, Some(&mut there))
+            .map_err(|error| error.localizedDescription().to_string())?;
+        let there = there.and_then(|url| url.to_file_path());
+        there.ok_or_else(|| "The Mac doesn't say where it is now.".into())
+    })
 }
 
 /// How long ago somebody used a key, the mouse or a tablet, as the Mac itself counts it. This

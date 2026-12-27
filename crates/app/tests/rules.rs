@@ -335,6 +335,7 @@ fn only_one_file_reaches_other_programs() {
             "open_notice_settings",
             "open_url(bundle::notice_settings(), None::<&str>)",
         ),
+        ("to_the_trash", "mac::to_the_trash(folder).map(drop)"),
         ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
         ("at_login", "login::at_login(&self.app, on)"),
         ("ask", "mac::ask(question)"),
@@ -343,7 +344,7 @@ fn only_one_file_reaches_other_programs() {
         let (_, body) = after.split_once(" {\n").unwrap();
         let (body, _) = body.split_once("\n    }").unwrap();
         let expected = match what {
-            "ask" | "at_login" => how.to_owned(),
+            "ask" | "at_login" | "to_the_trash" => how.to_owned(),
             _ => format!("{how}.map_err(|error| error.to_string())"),
         };
         assert_eq!(body.trim(), expected, "{what}");

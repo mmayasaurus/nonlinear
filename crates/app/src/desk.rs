@@ -143,6 +143,11 @@ impl Desk for Mac {
         })
     }
 
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        // The server says the rest, and where the folder still is.
+        self.outside.to_the_trash(folder)
+    }
+
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.notices.tell(notice).map_err(|error| {
             format!("The Mac couldn't show a notice. Nonlinear itself has it. Details: {error}")

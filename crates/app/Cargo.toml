@@ -94,6 +94,7 @@ objc2-foundation = { workspace = true, features = [
     "NSEnumerator",
     "NSFormatter",
     "NSError",
+    "NSFileManager",
     "NSLocale",
     "NSNotification",
     "NSOperation",

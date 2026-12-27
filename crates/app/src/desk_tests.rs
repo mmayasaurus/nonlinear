@@ -45,6 +45,10 @@ impl Outside for Noted {
         self.note(format!("inside {}", folder.display()));
         Ok(())
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.note(format!("trash {}", folder.display()));
+        Ok(())
+    }
     fn open_notice_settings(&self) -> Result<(), String> {
         self.note("notice settings");
         Ok(())

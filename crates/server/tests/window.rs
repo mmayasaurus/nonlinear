@@ -1088,6 +1088,9 @@ impl Desk for Waiting {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.desk.show_in_finder(path)
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.desk.to_the_trash(folder)
+    }
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.desk.tell(notice)
     }
@@ -1242,6 +1245,10 @@ impl Desk for Held {
         Ok(())
     }
     fn show_in_finder(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
+    fn to_the_trash(&self, _: &Path) -> Result<(), String> {
         self.take();
         Ok(())
     }

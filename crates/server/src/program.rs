@@ -125,12 +125,13 @@ async fn serve_a_browser(store: Arc<Store>, port: u16) -> Result<(), CoreError> 
             let _ = say(&asked);
         }
     });
+    let places = pretended(env::var_os(PRETENDS), env::var_os("HOME"))?;
     desk.prepare(Answers {
         folder: folder.map(PathBuf::from),
+        trash: places.as_ref().map(|places| places.home.join(".Trash")),
         ..Answers::default()
     });
     let window = Window::new(Arc::new(desk), CopyKind::Test)?;
-    let places = pretended(env::var_os(PRETENDS), env::var_os("HOME"))?;
     let stop = asked_to_stop()?;
     let listener = listen(port).await?;
     let failed = |error: io::Error| {

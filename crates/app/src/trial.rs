@@ -194,6 +194,10 @@ impl Outside for Told {
         self.answer(json!({ "show_inside": folder }));
         Ok(())
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.answer(json!({ "to_the_trash": folder }));
+        Ok(())
+    }
     fn open_notice_settings(&self) -> Result<(), String> {
         self.answer(json!({ "open_notice_settings": crate::bundle::notice_settings() }));
         Ok(())
