@@ -57,7 +57,7 @@ export interface PaneGroup {
 }
 
 export interface PaneListRef {
-  /** Gives the focus to the line that is open. */
+  /** Gives the focus to the line that is open, or to the first one if that is gone. */
   focus: () => void
 }
 
@@ -77,7 +77,8 @@ export function PaneList({ label, groups, open, onOpen, ref }: PaneListProps) {
   const list = useRef<HTMLDivElement>(null)
   useImperativeHandle(ref, () => ({
     focus: () => {
-      list.current?.querySelector<HTMLElement>('[role=option][aria-selected=true]')?.focus()
+      const line = (which: string) => list.current?.querySelector<HTMLElement>(`[role=option]${which}`)
+      ;(line('[aria-selected=true]') ?? line(''))?.focus()
     },
   }))
   return (

@@ -146,6 +146,8 @@ test('accepting needs no words, and says what it does', async ({ page }) => {
   await button(page, 'Accept').click()
   await toast(page, 'Accepted: Accepted.')
   await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
+  // Its line is gone too, so the first one has the focus. It isn't opened by that.
+  await expect(page.getByRole('option').first()).toBeFocused()
 })
 
 test('sending back needs words, and takes along what is written already', async ({ page }) => {

@@ -99,7 +99,7 @@ export function Inbox(props: InboxProps) {
               onOpen(next)
               // Whoever goes on has read the one before, also the first, which opened by itself.
               const read = all.filter(({ id, read_at: at }) => at === null && (id === next || id === shown?.id)).map(({ id }) => id)
-              if (read.length > 0) onRead(read)
+              if (read.length > 0 && off === undefined) onRead(read)
             }}
           />
         </div>
