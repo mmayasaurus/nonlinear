@@ -5,8 +5,9 @@
  */
 export type ChatFind = { 
 /**
- * Only those that have all of these words, in their name or in what was said. Empty
- * for every chat.
+ * Only those that have all of these words in their name, or all of them in one
+ * message. Words that stand in different messages don't find a chat. Empty for every
+ * chat. If none of the words has a letter or a digit, nothing is found.
  */
 words: string, 
 /**

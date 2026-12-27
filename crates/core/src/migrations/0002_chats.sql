@@ -24,6 +24,8 @@ CREATE TABLE chats(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFA
   emptied_at INTEGER,
   CHECK(emptied_at IS NOT NULL OR (program IS NULL) <> (mac_model IS NULL)),
   CHECK(account IS NULL OR program IS NOT NULL)) STRICT;
+-- The list of chats, whichever was used last first. It is asked for after every message.
+CREATE INDEX chats_by_use ON chats(used_at DESC, id DESC) WHERE trashed_at IS NULL;
 -- What was said. said_by: owner, model or note. state: whole, waits, coming, stopped or failed.
 -- failed: why. model: who answered. answers: the message that an answer is to. The words stand
 -- last, so that the rest is read without them.
@@ -31,8 +33,8 @@ CREATE TABLE chat_said(id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT
   said_by TEXT NOT NULL, state TEXT NOT NULL, failed TEXT, model TEXT, answers INTEGER,
   at INTEGER NOT NULL, words TEXT NOT NULL DEFAULT '') STRICT;
 CREATE INDEX chat_said_by_chat ON chat_said(chat_id, id);     -- the end of a chat, and backward from there
--- What a start looks for: answers that were coming, and messages that were never sent.
-CREATE INDEX chat_said_unfinished ON chat_said(state) WHERE state IN ('coming', 'waits');
+-- What a start looks for: the answers that were coming. The query asks with the same words.
+CREATE INDEX chat_said_coming ON chat_said(id) WHERE state = 'coming';
 CREATE TABLE chat_files(id INTEGER PRIMARY KEY AUTOINCREMENT, said_id INTEGER NOT NULL REFERENCES chat_said,
   name TEXT NOT NULL, sha TEXT NOT NULL, size INTEGER NOT NULL) STRICT;
 CREATE INDEX chat_files_by_said ON chat_files(said_id);

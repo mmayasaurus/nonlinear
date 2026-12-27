@@ -154,29 +154,37 @@ impl Store {
     }
 
     /// The chats, whichever was used last first: all of them, or those with these words
-    /// in their name or in one message. What is in the trash is only counted.
+    /// in their name or in one message. What is in the trash is only counted. If words are
+    /// given and none of them has a letter or a digit, nothing is found.
     pub fn chats(&self, find: &ChatFind) -> Result<ChatList, CoreError> {
         at_most(LINE, &find.words, "A search", "Look for fewer words.")?;
         at_once(find.limit as usize, "chats")?;
         let limit = if find.limit == 0 { LISTED } else { find.limit };
         self.read(|conn| {
             let typed = all_typed(&find.words);
+            if typed.is_empty() && !find.words.trim().is_empty() {
+                // Something was looked for, and none of it is a word. As every other search:
+                // nothing is found, and not everything.
+                return Ok(ChatList {
+                    chats: Vec::new(),
+                    in_trash: 0,
+                });
+            }
             if !typed.is_empty() {
                 let Found { chats, in_trash } = chat_search::found(conn, &typed, limit)?;
+                let one = format!("SELECT {SHOWN} FROM chats WHERE id = ?1");
+                let mut one = conn.prepare(&one)?;
                 let rows = chats.into_iter().map(|(chat, found)| {
-                    let mut row = kept(conn, chat)?.row;
+                    let mut row = one.query_row([chat], row_of)?;
                     row.found = Some(found);
                     Ok(row)
                 });
                 let chats = rows.collect::<Result<_, CoreError>>()?;
                 return Ok(ChatList { chats, in_trash });
             }
-            let mut statement = conn.prepare(&format!(
-                "SELECT {COLUMNS} FROM chats WHERE trashed_at IS NULL
-                 ORDER BY used_at DESC, id DESC LIMIT ?1"
-            ))?;
+            let mut statement = conn.prepare(&listed())?;
             let chats = statement
-                .query_map([limit], |r| Ok(Kept::read(r)?.row))?
+                .query_map([limit], row_of)?
                 .collect::<Result<_, _>>()?;
             let sql = "SELECT count(*) FROM chats
                        WHERE trashed_at IS NOT NULL AND emptied_at IS NULL";
@@ -242,9 +250,49 @@ pub(crate) fn said_of(tx: &Tx, kind: &str, chat: i64) -> Result<(), CoreError> {
     tx.event(kind, None, Value::Null, json!({ "chat": chat }))
 }
 
-/// What a query has to give for `Kept::read`.
+/// What a query has to give for `row_of`: what a list shows of a chat. How it is set and what
+/// its instructions are isn't among that, so a list never reads them. Whoever opens a chat
+/// gets them with it.
+const SHOWN: &str = "id, name, program, account, mac_model, model, used_at";
+/// What a query has to give for `Kept::read`: the same, and the rest behind it.
 const COLUMNS: &str = "id, name, program, account, mac_model, model, used_at, tuning, \
                        instructions, their_id, trashed_at, emptied_at";
+
+/// The chats that aren't in the trash, whichever was used last first, `?1` of them at most.
+/// An index has them in this order.
+pub(crate) fn listed() -> String {
+    format!(
+        "SELECT {SHOWN} FROM chats WHERE trashed_at IS NULL
+         ORDER BY used_at DESC, id DESC LIMIT ?1"
+    )
+}
+
+/// What a list shows of a chat.
+fn row_of(r: &Row) -> rusqlite::Result<ChatRow> {
+    let program: Option<String> = r.get(2)?;
+    let program: Option<AiProgram> =
+        program.and_then(|name| serde_json::from_value(Value::String(name)).ok());
+    let place = match (program, r.get::<_, Option<i64>>(4)?) {
+        (Some(program), _) => ChatPlace::Account {
+            program,
+            account: r.get(3)?,
+        },
+        // A program that this version doesn't know has no model here either.
+        (None, model) => ChatPlace::Mac {
+            model: model.unwrap_or_default(),
+        },
+    };
+    Ok(ChatRow {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        place,
+        model: r.get(5)?,
+        used_at: r.get(6)?,
+        // Only the server knows more.
+        state: ChatState::Quiet,
+        found: None,
+    })
+}
 
 /// A chat as it is kept.
 pub(crate) struct Kept {
@@ -259,30 +307,8 @@ pub(crate) struct Kept {
 
 impl Kept {
     fn read(r: &Row) -> rusqlite::Result<Kept> {
-        let program: Option<String> = r.get(2)?;
-        let program: Option<AiProgram> =
-            program.and_then(|name| serde_json::from_value(Value::String(name)).ok());
-        let place = match (program, r.get::<_, Option<i64>>(4)?) {
-            (Some(program), _) => ChatPlace::Account {
-                program,
-                account: r.get(3)?,
-            },
-            // A program that this version doesn't know has no model here either.
-            (None, model) => ChatPlace::Mac {
-                model: model.unwrap_or_default(),
-            },
-        };
         Ok(Kept {
-            row: ChatRow {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                place,
-                model: r.get(5)?,
-                used_at: r.get(6)?,
-                // Only the server knows more.
-                state: ChatState::Quiet,
-                found: None,
-            },
+            row: row_of(r)?,
             tuning: r.get(7)?,
             instructions: r.get(8)?,
             their_id: r.get(9)?,

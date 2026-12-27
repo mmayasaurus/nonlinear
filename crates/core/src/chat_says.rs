@@ -38,6 +38,8 @@ const SAID_AT_ONCE: usize = 50;
 const WORDS_AT_ONCE: usize = 1_000_000;
 /// How much of its first words a chat is called by.
 const NAME_SHOWN: usize = 60;
+/// The answers that are still coming, the oldest first. An index has the same condition.
+const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id";
 
 /// The words of answers that have come and aren't saved yet.
 #[derive(Default)]
@@ -358,9 +360,7 @@ impl Store {
     /// were. A message that still waits stays so: nobody sends it by itself after a start.
     pub fn chats_were_cut_off(&self) -> Result<u32, CoreError> {
         self.write(&SYSTEM, "chats_were_cut_off", &(), |tx| {
-            let mut statement = tx
-                .conn
-                .prepare("SELECT id FROM chat_said WHERE state = 'coming' ORDER BY id")?;
+            let mut statement = tx.conn.prepare(COMING)?;
             let coming = statement
                 .query_map([], |r| r.get(0))?
                 .collect::<Result<Vec<i64>, _>>()?;

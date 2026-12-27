@@ -12,7 +12,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::bin::{attach, empty, held, not_found, open, put_back, trash, trashed};
-use common::{DAY, MINUTE, new_issue, newest_event};
+use common::{DAY, MINUTE, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx, HistoryLine,
@@ -1374,6 +1374,51 @@ fn by_itself_is_never_a_usual_setting() {
         b.store.tuning_usual(&ON_AN_ACCOUNT, "model-a").unwrap(),
         kept
     );
+}
+
+#[test]
+fn a_search_without_a_letter_finds_nothing() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    say(&b, chat, "A star * and a dash - and a face 🙂.");
+    let gone = new_chat(&b);
+    say(&b, gone, "Another one.");
+    trash(&b, TrashKind::Chat, &gone.to_string());
+    for words in ["🙂", "*", "-", " - * ", "\"\"", "…"] {
+        let find = ChatFind {
+            words: words.into(),
+            limit: 0,
+        };
+        let found = b.store.chats(&find).unwrap();
+        assert_eq!((found.chats.len(), found.in_trash), (0, 0), "{words:?}");
+    }
+    // Without words it is the list of all of them.
+    for words in ["", "  ", "\n"] {
+        let find = ChatFind {
+            words: words.into(),
+            limit: 0,
+        };
+        let found = b.store.chats(&find).unwrap();
+        assert_eq!((found.chats.len(), found.in_trash), (1, 1), "{words:?}");
+    }
+}
+
+/// The list is asked for after every message, so it reads nothing that it doesn't show. A
+/// chat whose settings and instructions can't be read is listed and found as any other.
+#[test]
+fn the_list_of_chats_reads_no_settings_and_no_instructions() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    say(&b, chat, &format!("About {WORD}."));
+    let sql = format!(
+        "UPDATE chats SET tuning = CAST(x'ff' AS TEXT), instructions = CAST(x'ff' AS TEXT)
+         WHERE id = {chat}"
+    );
+    seed(&b, "chat.tune", &sql);
+    assert!(b.store.chat(chat, None).is_err());
+    let listed = b.store.chats(&ChatFind::default()).unwrap().chats;
+    assert_eq!(listed[0].id, chat);
+    assert_eq!(find(&b, WORD), [chat]);
 }
 
 #[test]

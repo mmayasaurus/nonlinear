@@ -44,8 +44,9 @@ pub struct NewChat {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ChatFind {
-    /// Only those that have all of these words, in their name or in what was said. Empty
-    /// for every chat.
+    /// Only those that have all of these words in their name, or all of them in one
+    /// message. Words that stand in different messages don't find a chat. Empty for every
+    /// chat. If none of the words has a letter or a digit, nothing is found.
     pub words: String,
     /// How many at most. 0 means 1,000, which is also the most.
     pub limit: u32,

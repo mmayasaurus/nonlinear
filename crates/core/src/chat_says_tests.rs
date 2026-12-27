@@ -1,4 +1,5 @@
-//! What can't be seen from outside about how the words of answers are saved.
+//! What can't be seen from outside about chats: how the words of answers are saved, and how
+//! the database goes about what it is asked.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::mpsc;
@@ -50,4 +51,37 @@ fn one_saves_words_at_a_time() {
         assert_eq!(saved.unwrap(), [0; 0]);
     });
     assert_eq!(words(&b), "One two");
+}
+
+/// How SQLite goes about a query.
+fn plan(b: &Bench, sql: &str) -> String {
+    let read = b.store.read(|c| {
+        let mut statement = c.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+        let steps = statement.query_map([], |r| r.get::<_, String>(3))?;
+        Ok(steps.collect::<Result<Vec<_>, _>>()?.join("\n"))
+    });
+    read.unwrap()
+}
+
+/// At a start, the answers that were still coming are found without reading every message.
+#[test]
+fn the_answers_that_are_coming_are_found_by_an_index() {
+    let b = Bench::quick();
+    let plan = plan(&b, super::COMING);
+    assert!(plan.contains("INDEX chat_said_coming"), "{plan}");
+    assert!(!plan.contains("SCAN chat_said\n"), "{plan}");
+    assert!(!plan.ends_with("SCAN chat_said"), "{plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+}
+
+/// The list of chats is read in its order, as far as it is asked for, and nothing is sorted.
+#[test]
+fn the_list_of_chats_is_read_by_an_index_in_its_order() {
+    let b = Bench::quick();
+    let listed = crate::chats::listed();
+    // And it asks for nothing that a list doesn't show.
+    assert!(!listed.contains("tuning") && !listed.contains("instructions"));
+    let plan = plan(&b, &listed.replace("?1", "50"));
+    assert!(plan.contains("INDEX chats_by_use"), "{plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "{plan}");
 }
