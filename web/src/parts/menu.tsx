@@ -3,6 +3,7 @@ import {
   useEffect,
   useEffectEvent,
   useRef,
+  useState,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -31,7 +32,6 @@ import { reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
-import { Scroller } from './scroller.tsx'
 import { TickBox } from './tick.tsx'
 import './press.ts'
 import './pop.css'
@@ -183,17 +183,42 @@ export function Searched({
       {search ? (
         <Autocomplete {...(filter && { filter: contains })} {...(onSearch && { onInputChange: onSearch })}>
           <SearchLine words={search} note={searchNote} />
-          {/* The keys stay in the line above, so no line of the list ever has the focus. If the
-              list scrolls, Tab has to get to it all the same, and the arrows scroll it then. */}
-          <Scroller label={`What “${search}” found`} className="pop-scroll">
-            {children}
-          </Scroller>
+          <Reached>{children}</Reached>
         </Autocomplete>
       ) : (
         children
       )}
       {foot && <div className="pop-foot"><AnyWords>{foot}</AnyWords></div>}
     </>
+  )
+}
+
+/** Below a line to search with, the keys stay in that line, and no line of the list ever has
+    the focus. So if the list scrolls, nothing in it could be reached without the pointer.
+    Then Tab gets to the list itself, and the arrow keys and Enter go on there. React Aria
+    takes the list out of the way of Tab, and says so anew when it draws. */
+function Reached({ children }: { children: ReactNode }) {
+  const [watch] = useState(() => (box: HTMLDivElement | null) => {
+    const list = box?.querySelector<HTMLElement>('.pop-lines')
+    if (!list) return
+    const look = () => {
+      const reach = list.scrollHeight > list.clientHeight ? 0 : -1
+      if (list.tabIndex !== reach) list.tabIndex = reach
+    }
+    const sizes = new ResizeObserver(look)
+    sizes.observe(list)
+    const changes = new MutationObserver(look)
+    changes.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] })
+    look()
+    return () => {
+      sizes.disconnect()
+      changes.disconnect()
+    }
+  })
+  return (
+    <div ref={watch} className="pop-reached">
+      {children}
+    </div>
   )
 }
 

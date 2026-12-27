@@ -45,18 +45,13 @@
     overflow: auto;
     outline: none;
   }
-  /* Below a line to search with, what is around the list scrolls: Tab gets to that. */
-  .pop-scroll {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
+  /* Below a line to search with: it only says that Tab gets to the list if that scrolls. */
+  .pop-reached {
+    display: contents;
 
-    &:focus-visible {
+    > .pop-lines:focus-visible {
       outline: 2px solid var(--acc);
       outline-offset: -2px;
-    }
-    .pop-lines {
-      overflow: visible;
     }
   }
 

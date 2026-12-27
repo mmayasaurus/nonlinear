@@ -427,19 +427,29 @@ test.describe('smaller parts', () => {
   })
 
   test('Tab gets to a list that scrolls below a line to search with, and a section has its mark', async ({ page }) => {
-    // With the clock of the Mac: WebKit scrolls in steps of its own.
-    await openGallery(page, { only: 'shared' })
+    await open(page)
     await button(page, 'Give it to…').click()
     await expect(page.getByRole('searchbox', { name: 'Find somebody' })).toBeFocused()
     await expect(page.locator('.pop-title svg')).toHaveCount(1)
+    // It says so once it has found out that it scrolls.
+    const list = page.getByRole('menu', { name: 'Give it to' })
+    await expect(list).toHaveAttribute('tabindex', '0')
     await page.keyboard.press('Tab')
-    const list = page.getByRole('group', { name: 'What “Find somebody” found' })
     await expect(list).toBeFocused()
-    const before = await list.evaluate((one) => one.scrollTop)
-    await expect(async () => {
-      await page.keyboard.press('ArrowDown')
-      expect(await list.evaluate((one) => one.scrollTop)).toBeGreaterThan(before)
-    }).toPass()
+    // The keys go on there: the arrows through the lines, and Enter takes one.
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveCount(1)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  })
+
+  test('a list that doesn’t scroll stays out of the way of Tab', async ({ page }) => {
+    await open(page)
+    await button(page, 'Give it to…').click()
+    await page.getByRole('searchbox', { name: 'Find somebody' }).fill('agent-30')
+    await expect(page.getByRole('menuitem')).toHaveCount(1)
+    await expect(page.getByRole('menu', { name: 'Give it to' })).toHaveAttribute('tabindex', '-1')
   })
 
   test('nothing about such a list is in anybody’s way', async ({ page }) => {
@@ -582,7 +592,7 @@ test.describe('a list below a line to search with', () => {
   /** Whether the line that the keys are at is in sight, in what scrolls around it. */
   const isInSight = (page: Page) =>
     page.locator('.pop-line[data-focused]').evaluate((line) => {
-      const [it, box] = [line.getBoundingClientRect(), line.closest('.pop-scroll')?.getBoundingClientRect()]
+      const [it, box] = [line.getBoundingClientRect(), line.closest('.pop-lines')?.getBoundingClientRect()]
       return box !== undefined && it.top >= box.top - 1 && it.bottom <= box.bottom + 1
     })
 
@@ -593,10 +603,10 @@ test.describe('a list below a line to search with', () => {
       await expect(page.getByRole('searchbox')).toBeFocused()
       for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowDown')
       await expect(page.locator('.pop-line[data-focused]')).toHaveText(line)
-      expect(await isInSight(page)).toBe(true)
+      await expect.poll(() => isInSight(page)).toBe(true)
       for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowUp')
       await expect(page.locator('.pop-line[data-focused]')).toHaveText('agent-5')
-      expect(await isInSight(page)).toBe(true)
+      await expect.poll(() => isInSight(page)).toBe(true)
     })
   }
 })
