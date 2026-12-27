@@ -219,6 +219,36 @@ fn a_file_that_changed_meanwhile_isnt_written() {
     assert_eq!(fs::read_to_string(b.settings()).unwrap(), "{}");
 }
 
+/// `non hooks show` also has a hook for the tools of `non mcp`, which the owner can put in by
+/// hand. The app never adds it: an older Codex that finds this kind runs none in that file. And
+/// where it is, it stays.
+#[test]
+fn the_hook_for_the_tools_is_left_to_the_owner() {
+    let b = bench(CopyKind::Test, |places| {
+        fs::create_dir(places.home.join(".codex")).unwrap();
+    });
+    let file = b.home.join(".codex/hooks.json");
+    for place in ["claude", "codex"] {
+        let lines = b.look(place, "add").lines.join("\n");
+        assert!(!lines.contains("mcp_tool"), "{lines}");
+    }
+    b.does("codex", "add");
+    let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    let theirs = json!({
+        "matcher": "mcp__nonlinear__[a-z].*",
+        "hooks": [{ "type": "mcp_tool", "server": "nonlinear", "tool": "Hook", "timeout": 5 }],
+    });
+    let list = value["hooks"]["PreToolUse"].as_array_mut().unwrap();
+    list.push(theirs.clone());
+    fs::write(&file, format!("{value:#}\n")).unwrap();
+    let place = b.place("codex");
+    assert!(place.added && !place.outdated, "{place:?}");
+    // It moves up, and Codex asks for its approval again as for any other.
+    assert_eq!(b.does("codex", "take_away").moves, 1);
+    let left: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(left, json!({ "hooks": { "PreToolUse": [theirs] } }));
+}
+
 /// Taking the right to write away, or locking it in the Finder, is how somebody says no.
 #[test]
 fn a_file_that_may_not_be_changed_stays_and_leaves_no_copy() {

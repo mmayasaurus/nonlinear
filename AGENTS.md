@@ -116,6 +116,8 @@ beside them for the hooks. It refuses your real home folder. If you changed some
   can write at the same moment, and nothing of that may be lost.
 - Nobody else's hook changes its place in a list. Codex remembers an approval by the place, and
   quietly doesn't run a hook that has moved.
+- The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
+  before 0.148.0 that finds one runs no hook in that file.
 
 ## The Mac app
 
