@@ -554,17 +554,17 @@ fn two_pull_requests_must_both_merge() {
     );
     // One that is closed isn't waited for.
     let id = b.issue("Two");
-    let (one, two) = (pull(3, &id, 1), pull(4, &id, 1));
+    let (one, two) = (pull(3, &id, 11), pull(4, &id, 11));
     look(&b, &[one.clone(), two.clone()]);
-    look(&b, &[now(&one, Merged, 2)]);
+    look(&b, &[now(&one, Merged, 12)]);
     assert_eq!(status(&b, &id), "review");
-    look(&b, &[now(&two, Closed, 3)]);
+    look(&b, &[now(&two, Closed, 13)]);
     assert_eq!(status(&b, &id), "needs_check");
     // Both in one look are one step.
     let id = b.issue("Three");
-    let (one, two) = (pull(5, &id, 1), pull(6, &id, 1));
+    let (one, two) = (pull(5, &id, 21), pull(6, &id, 21));
     look(&b, &[one.clone(), two.clone()]);
-    let both = [now(&two, Merged, 2), now(&one, Merged, 2)];
+    let both = [now(&two, Merged, 22), now(&one, Merged, 22)];
     assert_eq!(look(&b, &both), [followed(&id, 6, "review", "needs_check")]);
 }
 
@@ -883,12 +883,12 @@ fn a_merge_still_counts_when_another_one_was_ready_after_it() {
     assert_eq!(look(&b, &[now(&two, Closed, 3)]), moved);
     // The second was a draft until then.
     let id = b.issue("Two");
-    let (one, two) = (pull(3, &id, 1), pull(4, &id, 1));
-    look(&b, &[now(&one, Draft, 1), now(&two, Draft, 1)]);
-    look(&b, &[now(&one, Merged, 2)]);
+    let (one, two) = (pull(3, &id, 11), pull(4, &id, 11));
+    look(&b, &[now(&one, Draft, 11), now(&two, Draft, 11)]);
+    look(&b, &[now(&one, Merged, 12)]);
     assert_eq!(status(&b, &id), "todo", "a draft is still to come");
-    look(&b, &[now(&two, Open, 3)]);
-    look(&b, &[now(&two, Closed, 4)]);
+    look(&b, &[now(&two, Open, 13)]);
+    look(&b, &[now(&two, Closed, 14)]);
     assert_eq!(status(&b, &id), "needs_check");
 }
 
@@ -1276,6 +1276,22 @@ fn a_merge_into_another_branch_brings_nothing_into_review() {
     set_status(&b, &id, "progress");
     assert_eq!(look(&b, &[now(&one, Merged, 10)]), []);
     assert_eq!(status(&b, &id), "progress");
+}
+
+/// Its number was free when somebody wrote it into a title, and Nonlinear sees all of it late.
+#[test]
+fn a_merge_from_before_the_issue_was_filed_finishes_nothing() {
+    let b = bench();
+    second_at(&b, 20);
+    let id = with_lines(&b, "chore", 0, 0);
+    second_at(&b, 30);
+    assert_eq!(look(&b, &[now(&pull(1, &id, 5), Merged, 10)]), []);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("todo".into(), vec![(1, Merged)])
+    );
+    look(&b, &[now(&pull(2, &id, 31), Merged, 32)]);
+    assert_eq!(status(&b, &id), "done");
 }
 
 /// GitHub answers from more than one computer, and one of them can be behind.

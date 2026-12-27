@@ -166,7 +166,8 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError>
 /// somebody still looks at.
 ///
 /// A merge into the main branch only counts if it is newer than what somebody did by hand. An
-/// older one has had its effect, or came too late for it.
+/// older one has had its effect, or came too late for it. And none can finish an issue that was
+/// filed after it.
 fn those_that_count(
     conn: &Connection,
     issue: i64,
@@ -178,7 +179,8 @@ fn those_that_count(
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
              AND (pull_requests.state <> 'merged' OR NOT into_default
-                 OR merged_at IS NOT NULL AND (?2 IS NULL OR merged_at > ?2))",
+                 OR merged_at > max(coalesce(?2, 0),
+                     (SELECT created_at FROM issues WHERE issues.id = ?1)))",
     )?;
     let mut rows = statement.query(params![issue, by_hand])?;
     let mut all = Vec::new();
