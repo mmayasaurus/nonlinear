@@ -3140,6 +3140,18 @@ fn of_two_clicks_the_last_one_counts() {
     }
 }
 
+/// The window changes on the main thread, a moment after the look at which click was the last one.
+#[test]
+fn a_click_that_comes_in_that_moment_counts() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    hears(&app, &page, &json!(["go", "/waiting"]));
+    // The first one would have been there before it.
+    assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
+}
+
 /// Another notice may be on its way just then, and the Mac takes its time with it.
 #[test]
 fn a_click_doesnt_wait_for_a_mac_that_hangs() {

@@ -137,6 +137,15 @@ pub fn sooner(long: Duration) -> Duration {
         .max(1)
 }
 
+/// A click on a notice that comes while the next one is on its way.
+static NEXT_CLICK: Mutex<Option<String>> = Mutex::new(None);
+
+/// Its address, once.
+pub fn next_click() -> Option<String> {
+    let mut next = NEXT_CLICK.lock().unwrap_or_else(PoisonError::into_inner);
+    next.take()
+}
+
 // ---- What the app would do outside of itself ----
 
 /// Writes down what would have been done, and answers what was prepared.
@@ -299,6 +308,8 @@ pub fn listen(
                     .over(&serde_json::from_value::<Vec<i64>>(lines.clone()).unwrap_or_default());
                 json!(notices.there())
             } else if let Some(address) = order.get("click_notice") {
+                *NEXT_CLICK.lock().unwrap_or_else(PoisonError::into_inner) =
+                    order["then"].as_str().map(str::to_owned);
                 clicked(address.as_str().map(str::to_owned));
                 json!(true)
             } else if let Some(hold) = order["hold_the_store"].as_bool() {

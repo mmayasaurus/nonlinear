@@ -230,7 +230,15 @@ fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Send + Sync + 'static {
                 let address = me.still_there(address.as_deref().unwrap_or(WAITING_ON_YOU));
                 // Of several clicks the last one counts, however long the disk took for each.
                 if me.clicks.load(Ordering::SeqCst) == click {
-                    me.go(&address);
+                    // A try has the next click come right here, too late for that look.
+                    #[cfg(feature = "trial")]
+                    if let Some(next) = crate::trial::next_click() {
+                        clicked(&me.app)(Some(next));
+                        while me.clicks.load(Ordering::SeqCst) == click {
+                            thread::sleep(Duration::from_millis(1));
+                        }
+                    }
+                    me.go(&address, Some(click));
                 }
                 // Last, because it waits for the Mac if another notice is just on its way.
                 me.notices.was_clicked();
@@ -751,11 +759,16 @@ impl Nonlinear {
 
     /// Shows one of our pages in the first window. The page there hears of it as an event, and
     /// changes to it by itself, or stays if something in it isn't saved yet. If it doesn't know
-    /// the event, the address is loaded.
-    fn go(self: &Arc<Self>, address: &str) {
+    /// the event, the address is loaded. `click` is the number of the click that leads there, if one
+    /// does.
+    fn go(self: &Arc<Self>, address: &str, click: Option<u64>) {
         let address = address.to_owned();
         // In one step, so that no window is made meanwhile that shows something else.
         self.on_main(move |me| {
+            // Clicks are counted on the main thread, so none comes between this and the window.
+            if click.is_some_and(|click| me.clicks.load(Ordering::SeqCst) != click) {
+                return;
+            }
             let label = {
                 let life = me.life();
                 matches!(life.now, Now::Running(_)).then(|| format!("{PAGE}{}", life.number))
@@ -869,8 +882,8 @@ impl Nonlinear {
     fn chosen(self: &Arc<Self>, entry: Entry) {
         match entry {
             Entry::Open => self.show(),
-            Entry::NewIssue => self.go(NEW_ISSUE),
-            Entry::Waiting => self.go(WAITING_ON_YOU),
+            Entry::NewIssue => self.go(NEW_ISSUE, None),
+            Entry::Waiting => self.go(WAITING_ON_YOU, None),
             Entry::Licenses => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
