@@ -1757,7 +1757,7 @@ fn every_column_with_a_text_is_thought_of() {
         // The words of a fact are gone. Who looked at them isn't.
         ("brain", "author checked_by kind"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
-        ("claims", "end_reason kind session_id"),
+        ("claims", "end_reason ended_by kind session_id"),
         ("comments", "author kind"),
         ("attachment_versions", "author"),
         ("done_means", "author"),

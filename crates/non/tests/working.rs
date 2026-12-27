@@ -446,6 +446,29 @@ fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
     assert_eq!(refused["error"]["detail"]["by_owner"], true, "{refused}");
 }
 
+/// The owner can finish an issue that an agent is at work on. Nothing refuses the agent's
+/// next comment, so that is where it hears that the issue isn't its own any more.
+#[test]
+fn an_agent_whose_issue_the_owner_finished_hears_it_when_it_comments() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    team.owner(json!({ "owner": { "mark_done": { "id": id, "text": "It is fine." } } }));
+    let said = a.does(&["comment", &id, "Half of it."]);
+    assert_eq!(
+        last(&said),
+        "Your claim on TST-1 ended less than a minute ago: the owner finished it. Nobody has \
+         it now."
+    );
+    // Its own "done" is no news to it.
+    let own = team.issue("Two");
+    a.does(&["claim", &own]);
+    a.does(&["done", &own, "It works"]);
+    let said = a.does(&["comment", &own, "One more thing."]);
+    assert!(!said.contains("Your claim"), "{said}");
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();

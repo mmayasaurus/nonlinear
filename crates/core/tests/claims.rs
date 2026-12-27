@@ -1830,7 +1830,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     let back = take_over(&b, &a, "elsewhere");
     claim(&back.ctx());
     set_status(&b, &id, "done");
-    told(&back.ctx(), "finished", "the issue was finished");
+    told(&back.ctx(), "finished", "the owner finished it");
 }
 
 #[test]
