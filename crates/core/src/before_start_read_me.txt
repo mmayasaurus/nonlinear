@@ -91,6 +91,11 @@ what you lost, leave everything as it is.
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
+Don't empty the trash until you know that you stay with it. The files that are
+attached to issues are there only once, whichever database is in the data
+folder. One that you remove for good now can be missing later, if you go back to
+what you moved out.
+
 To try another folder, begin again at 1. Keep what you moved out, each time. To
 undo this, do the same steps with the files that you moved out first.
 
