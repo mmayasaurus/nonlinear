@@ -90,7 +90,7 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
               key={text}
               label={`${name}, the text`}
               text={text}
-              pieces={pieces?.[side as 0 | 1] ?? [{ text, differs: false }]}
+              pieces={pieces?.[side as 0 | 1]}
             />
             <Button onPress={onPress}>{press}</Button>
           </section>
@@ -113,8 +113,19 @@ const FIRST = { characters: 50_000, milliseconds: 50 }
 const MORE = { characters: 1_000_000, milliseconds: 500 }
 
 /** A long text is scrolled, and the keys have to get there too. All of it can be reached,
-    because somebody picks between the two. */
-function InParts({ label, text, pieces }: { label: string; text: string; pieces: readonly Piece[] }) {
+    because somebody picks between the two, or decides whether it may go. */
+export function InParts({
+  label,
+  text,
+  pieces = [{ text, differs: false }],
+  className = 'both-words',
+}: {
+  label: string
+  text: string
+  /** The same text, with what differs from the other one. */
+  pieces?: readonly Piece[] | undefined
+  className?: string
+}) {
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
   const box = useRef<HTMLDivElement>(null)
   const shown = ends.at(-1) ?? 0
@@ -122,7 +133,7 @@ function InParts({ label, text, pieces }: { label: string; text: string; pieces:
   const next = rest > 0 ? endOfPart(text, shown, MORE) - shown : 0
   const say = (much: number) => much.toLocaleString('en-US')
   return (
-    <div ref={box} className="both-words" role="group" aria-label={label} tabIndex={0}>
+    <div ref={box} className={className} role="group" aria-label={label} tabIndex={0}>
       {ends.map((end, i) => (
         <div key={end}>
           {between(pieces, ends[i - 1] ?? 0, end).map((piece, at) => {

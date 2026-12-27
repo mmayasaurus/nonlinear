@@ -10,6 +10,7 @@ import { Found } from '../parts/found.tsx'
 import { Keys } from '../parts/keys.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
+import { NotSavedList, type NotSavedLine } from '../parts/not-saved.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
 import { Segments } from '../parts/segments.tsx'
@@ -114,6 +115,14 @@ const choices = (look: 'cards' | 'lines', more: { name?: string; note?: string; 
   />
 )
 
+const notSaved = (more: Partial<NotSavedLine>) => (
+  <NotSavedList
+    lines={[{ id: 1, what: 'The title of TST-14', says: 'It is too long.', texts: [], onDrop: nothing, ...more }]}
+    isOpen
+    onClose={nothing}
+  />
+)
+
 /** Every place in a part where a text can stand that somebody may have written, each one by
     itself. A test puts words in there for which the browser takes long. */
 export const places: Record<string, Words> = {
@@ -180,6 +189,11 @@ export const places: Record<string, Words> = {
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
   ),
+  'NotSavedList, what it is': (text) => notSaved({ what: text }),
+  'NotSavedList, why': (text) => notSaved({ says: text }),
+  'NotSavedList, the text': (text) => notSaved({ texts: [{ name: 'title', text }] }),
+  'NotSavedList, the name of a text': (text) =>
+    notSaved({ texts: [{ name: text, text: 'One' }, { name: 'title', text: 'Two' }] }),
   'Picker, nothing picked': (text) => picker({}, { none: text }),
   'Picker, name': (text) => picker({ name: text }, { isOpen: true }),
   'Picker, note': (text) => picker({ note: text }, { isOpen: true }),

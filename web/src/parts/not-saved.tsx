@@ -1,9 +1,9 @@
 import { StatusMark } from '../icons/marks.tsx'
 import { Icon } from '../icons/icon.tsx'
+import { AnyWords } from './any-words.tsx'
+import { InParts } from './both-values.tsx'
 import { Button, Lead } from './button.tsx'
 import { Dialog } from './dialog.tsx'
-import { Words } from './long-words.tsx'
-import { Scroller } from './scroller.tsx'
 import './toast.css'
 import './not-saved.css'
 
@@ -83,15 +83,13 @@ export function NotSavedList({
       <ul className="not-saved">
         {lines.map(({ id, what, says, texts, onBoth, onAgain, onDrop }) => (
           <li key={id} aria-label={what}>
-            <h3>
-              <Words>{what}</Words>
-            </h3>
-            <p>{says}</p>
+            <h3><AnyWords>{what}</AnyWords></h3>
+            <p><AnyWords>{says}</AnyWords></p>
             {texts.map(({ name, text }, i) => (
-              <Scroller key={i} label={`${what}: ${name}`} className="not-saved-text">
-                {texts.length > 1 && <small>{name}</small>}
-                <Words>{text}</Words>
-              </Scroller>
+              <div key={i}>
+                {texts.length > 1 && <small><AnyWords>{name}</AnyWords></small>}
+                <InParts key={text} label={`${what}: ${name}`} text={text} className="not-saved-text" />
+              </div>
             ))}
             {(onBoth ?? onAgain ?? onDrop) && (
               <div className="not-saved-answers">
