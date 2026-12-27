@@ -2,11 +2,20 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
+import { Brain } from '../screens/brain/brain.tsx'
+import type { BrainLine } from '../screens/brain/line.ts'
+import { Inbox } from '../screens/inbox/inbox.tsx'
+import type { InboxLine } from '../screens/inbox/lines.ts'
+import { groupMine } from '../screens/mine/group.ts'
+import { MyIssues } from '../screens/mine/mine.tsx'
+import { ProjectScreen } from '../screens/project/top.tsx'
 import { Waiting } from '../screens/waiting/waiting.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { CrewView } from '../wire/CrewView.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
+import type { ProjectView } from '../wire/ProjectView.ts'
 import type { TeamView } from '../wire/TeamView.ts'
 import { Part, Row } from './part.tsx'
 import './screens-waiting.css'
@@ -110,8 +119,11 @@ function useMadeUp() {
     takes,
     off,
     drafts,
-    onDraft: (key: string, text: string) => {
-      setDrafts((all) => ({ ...all, [key]: text }))
+    onDraft: (key: string, text: string | null) => {
+      setDrafts((all) => {
+        const others = Object.entries(all).filter(([one]) => one !== key)
+        return Object.fromEntries(text === null ? others : [...others, [key, text]])
+      })
     },
   }
 }
@@ -178,12 +190,167 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
   )
 }
 
+// ---------- Inbox ----------
+
+const dayOf = (at: number) => new Date(at).toLocaleDateString('sv')
+const project = (id: number, name: string, color: string): ProjectView => ({
+  id, team: 'TST', name, goal: '', color, state: 'started', priority: 0, labels: [], lead: 'agent-a', starts_on: null, due_on: null,
+  health: null, orchestrator: null, shown_name: null,
+  agreement: 'No two agents ever do the same work, and the owner can always see who has what. Write in plain English. If you need a technical word, explain it.',
+})
+const claims = project(1, 'Claims and status', 'prog')
+const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and feel', 'check')]
+
+const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
+  id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
+  parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0,
+  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, finished_at: null, ...more,
+})
+const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false })
+const late = dayOf(now - 2 * DAY)
+const finishedAt = (at: number) => ({ status_kind: 'done', finished_at: at })
+const rows: IssueRow[] = [
+  row(18, 'Answer a question from the lock screen', { owners: ['Sam'], project: 2, priority: 2 }),
+  row(26, 'A calendar that shows due dates and night shifts', { owners: ['Sam'], project: 3, updated_at: now - DAY }),
+  row(21, 'Bring issues over from another tracker', { status_kind: 'progress', priority: 2, claim: has('agent-c'), due_on: late, flags: ['stuck', 'waiting_on_you', 'flagged'] }),
+  row(17, 'Claims expire when an agent goes quiet', { priority: 2, flags: ['flagged'] }),
+  row(37, 'Drag a card between columns with the keyboard'),
+  row(23, 'Show pull request checks on the card', { due_on: late }),
+  row(12, 'Drag a card between columns', { status_kind: 'review', claim: has('agent-b') }),
+  row(9, 'Draw the pencil icon set', { status_kind: 'review', priority: 4, flags: ['waiting_on_you', 'needs_owner'], updated_at: now - DAY }),
+  row(30, 'Keep a claim while files change', { owners: ['Sam'], ...finishedAt(now - 3 * HOUR) }),
+  row(32, 'Save a full copy first', { owners: ['Sam'], priority: 2, ...finishedAt(now - 4 * HOUR) }),
+]
+const others = [
+  row(3, 'Copy the database off the Mac every night'), row(6, 'Undo anything an agent did'), row(22, 'Draw a mark for each priority', finishedAt(now)),
+  row(24, 'Keep a draft when the window closes', finishedAt(now)), row(25, 'Show a picture that is attached', finishedAt(now)),
+  row(27, 'Sort the list by due date', finishedAt(now)), row(29, 'End a claim with a handoff', finishedAt(now)), row(31, 'Say what a good handoff needs'),
+]
+const rowOf = (id: string) => [...rows, ...others].find((one) => one.id === id)
+
+const news = (id: number, kind: InboxLine['kind'], n: number, ago: number, more: Partial<InboxLine> = {}): InboxLine => ({
+  id, kind, issue: `TST-${String(n)}`, at: now - ago * MIN, by: null, text: null, pull: null, count: 1, read_at: null, ...more,
+})
+const happened: InboxLine[] = [
+  news(12, 'stuck', 21, 10, { by: 'agent-c', text: 'The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.' }),
+  news(11, 'sent_back', 23, 52, { by: 'agent-d', text: 'The card shows the checks of the pull request before.' }),
+  news(10, 'needs_somebody', 9, 87),
+  news(9, 'pull_merged', 3, 1, { pull: 29 }), news(8, 'pull_merged', 31, 27, { pull: 30 }),
+  news(7, 'finished', 29, 40, { by: 'agent-a' }), news(6, 'finished', 27, 61, { by: 'agent-e' }), news(5, 'finished', 32, 72, { by: 'agent-b' }),
+  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'finished', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
+  news(13, 'asked', 15, 8, { by: 'agent-b' }),
+  news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
+]
+
+function InboxNow({ from }: { from: InboxLine[] }) {
+  const [lines, setLines] = useState(from)
+  const [open, setOpen] = useState<number | null>(null)
+  const { takes, ...made } = useMadeUp()
+  return (
+    <Inbox
+      {...made}
+      lines={lines}
+      since={now - 192 * MIN}
+      crew={crew}
+      row={rowOf}
+      hrefOf={(id) => `#${id}`}
+      open={open}
+      onOpen={setOpen}
+      onRead={(read) => {
+        setLines((all) => all.map((one) => (read === 'all' || read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
+      }}
+      onWrite={async (issue, text) => {
+        await takes()
+        toast({ text: `Written on ${issue}: ${text}` })
+      }}
+      onGive={(issue) => {
+        toast({ text: `This would ask who gets ${issue}` })
+      }}
+      waitingHref="#waiting"
+    />
+  )
+}
+
+const mine = groupMine(rows, { you: 'Sam', isFiled: () => true, now })
+const soon = (what: string) => () => {
+  toast({ text: `This would open: ${what}` })
+}
+
+// ---------- The shared brain ----------
+
+const fact = (id: number, kind: BrainLine['kind'], text: string, more: Partial<BrainLine> = {}): BrainLine => ({
+  id, kind, text, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
+  last_used_at: null, last_used_by: null, ...more,
+})
+const used = (by: string, ago: number) => ({ last_used_by: by, last_used_at: now - ago * MIN })
+const facts: BrainLine[] = [
+  fact(2, 'rule', 'Claim before you code. If somebody has it, take something else.', used('agent-a', 12)),
+  fact(1, 'rule', 'Merged isn’t done. Show that it works, or say what you couldn’t try.', used('agent-e', 1)),
+  fact(5, 'decision', 'A claim ends after 30 quiet minutes', { at: now - HOUR, ...used('agent-b', 40) }),
+  fact(4, 'decision', 'Undo covers one agent at a time, never everyone\n\nThe question was:\n> Everyone at once?', { at: now - DAY, asked: { by: 'agent-a', href: '#ask-3' } }),
+  fact(3, 'decision', 'It stays on the Mac and the phone for now', { at: now - 5 * DAY, ...used('agent-d', 60), check_again_on: dayOf(now + 20 * DAY) }),
+  fact(8, 'learned', 'The other tracker sends issues one page at a time. Use the marker, not a row count.', { author: 'agent-d', source: 'TST-21', ...used('agent-c', 4), checked_at: now - HOUR, at: now - HOUR }),
+  fact(7, 'learned', 'Let the database refuse the second claim. Checking twice still fails.', { author: 'agent-a', source: 'TST-14', ...used('agent-b', 12), at: now - 2 * HOUR }),
+  fact(6, 'learned', 'GitHub answers 5,000 requests an hour, and then none until the next hour.', { author: 'agent-c', source: 'TST-23', ...used('agent-e', 17 * 24 * 60), check_again_on: dayOf(now - DAY), at: now - 20 * DAY }),
+]
+
+function BrainNow() {
+  const [lines, setLines] = useState(facts)
+  const [one, setOne] = useState(claims)
+  const { takes, ...made } = useMadeUp()
+  const change = async (id: number, more: Partial<BrainLine>) => {
+    await takes()
+    setLines((all) => all.map((line) => (line.id === id ? { ...line, ...more } : line)))
+  }
+  return (
+    <ProjectScreen
+      project={one}
+      tab="brain"
+      issuesHref="#issues"
+      brainHref="#brain"
+      settingsHref="#settings"
+      onTrash={soon('the question before the trash')}
+      crew={crew}
+      onNew={soon('New issue')}
+      off={off}
+    >
+      <Brain
+        {...made}
+        project={one}
+        lines={lines}
+        crew={crew}
+        hrefOf={(id) => `#${id}`}
+        onAgreement={async (agreement) => {
+          await takes()
+          setOne((before) => ({ ...before, agreement }))
+        }}
+        onAdd={async (kind, text) => {
+          await takes()
+          setLines((all) => [...all, fact(100 + all.length, kind, text, { at: Date.now() })])
+        }}
+        onChange={(id, text) => change(id, { text })}
+        onChecked={(id) => change(id, { checked_at: Date.now(), checked_by: null, check_again_on: null })}
+        onCheckAgain={(id, day) => change(id, { check_again_on: day })}
+        onTrash={async (id) => {
+          await takes()
+          setLines((all) => all.filter((line) => line.id !== id))
+          toast({ text: 'It is in the trash.' })
+        }}
+      />
+    </ProjectScreen>
+  )
+}
+
 const screens: Record<string, () => ReactNode> = {
   WaitingAsk: () => <WaitingNow from={asks} checks={[check]} open={null} />,
   WaitingCheck: () => <WaitingNow from={asks} checks={[check]} open="check-TST-6" />,
   WaitingSaid: () => <WaitingNow from={asks} checks={[check]} open="ask-6" />,
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
+  Inbox: () => <InboxNow from={happened} />,
+  InboxEmpty: () => <InboxNow from={[]} />,
+  MyIssues: () => <MyIssues {...mine} crew={crew} projects={projects} hrefOf={(id) => `#${id}`} onNew={soon('New issue')} off={off} />,
+  BrainPage: () => <BrainNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. */

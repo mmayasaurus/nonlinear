@@ -51,6 +51,8 @@ export interface PaneGroup {
   note?: ReactNode
   /** Above the title, if a larger part begins here: "While you were away". */
   part?: ReactNode
+  /** The title itself is that of a larger part. */
+  isPart?: boolean
   items: readonly PaneItem[]
 }
 
@@ -93,11 +95,11 @@ export function PaneList({ label, groups, open, onOpen, ref }: PaneListProps) {
         if (first !== undefined) onOpen(String(first))
       }}
     >
-      {groups.map(({ key, title, note, part, items }) => (
+      {groups.map(({ key, title, note, part, isPart = false, items }) => (
         <ListBoxSection key={key} id={key} className="pane-group">
           <Header className="pane-title">
             {part && <span className="pane-part">{part}</span>}
-            <span>
+            <span className={isPart ? 'pane-part' : undefined}>
               <Words>{title}</Words>
               {note !== undefined && <> {note}</>}
             </span>

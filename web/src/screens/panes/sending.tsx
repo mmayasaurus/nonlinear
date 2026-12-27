@@ -59,6 +59,7 @@ export function Problem({ children, kept = false }: { children: string | undefin
     still there after somebody has looked at something else, and after a new start. */
 export interface Drafts {
   drafts: Readonly<Record<string, string>>
-  /** Each time that something is typed. An empty text puts the draft away. */
-  onDraft: (key: string, text: string) => void
+  /** Each time that something is typed. `null` puts the draft away: it was sent, or somebody
+      said so. */
+  onDraft: (key: string, text: string | null) => void
 }

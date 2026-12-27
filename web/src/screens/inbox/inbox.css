@@ -1,0 +1,107 @@
+@layer screens {
+  .inbox-list {
+    flex: none;
+    display: flex;
+    width: 404px;
+    min-height: 0;
+
+    @container screen (max-width: 860px) {
+      width: 312px;
+    }
+
+    .pane-list {
+      flex: 1;
+    }
+    .pane-item {
+      padding: 6px 12px;
+    }
+    .pane-group + .pane-group {
+      margin-top: 8px;
+    }
+    .pane-group + .pane-group:has(.pane-part) {
+      margin-top: 15px;
+    }
+  }
+
+  .news-mark {
+    display: flex;
+    padding-top: 1px;
+  }
+
+  .news-words {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .news-first,
+  .news-second {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .news-what {
+    font-weight: 500;
+  }
+  .news-what-new {
+    font-weight: 600;
+  }
+
+  .news-when {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .news-second {
+    align-items: center;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .news-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--acc);
+  }
+
+  /* Where a face would be, for something that nobody did. */
+  .news-face {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .mark {
+      width: 26px;
+      height: 26px;
+    }
+  }
+
+  .news-said {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .news-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+  }
+
+  .news-write {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+  }
+}

@@ -1,0 +1,134 @@
+@layer screens {
+  .mine {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline: none;
+  }
+
+  .mine-group {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 36px;
+    padding: 0 18px;
+    background: var(--well);
+    font-weight: 600;
+    --ko: var(--well);
+
+    > span {
+      color: var(--mut);
+      font-weight: 400;
+    }
+  }
+
+  .mine-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 18px;
+    border-bottom: 1px solid var(--line);
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .mine-id {
+    flex: none;
+    width: 58px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .mine-title {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .mine-flags {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .mine-more {
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .mine-more-small,
+  .mine-more-narrow {
+    display: none;
+  }
+
+  .mine-project {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 142px;
+    color: var(--mut);
+    font-size: 13px;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .mine-who {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 98px;
+    font-size: 13px;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .mine-when {
+    flex: none;
+    width: 74px;
+    color: var(--mut);
+    font-size: 13px;
+    text-align: right;
+  }
+
+  @container screen (max-width: 860px) {
+    .mine-project,
+    .mine-when,
+    .mine-who > span,
+    .mine-more-wide,
+    .mine-flags > .flag:nth-of-type(2) {
+      display: none;
+    }
+    .mine-more-small,
+    .mine-more-narrow {
+      display: inline;
+    }
+    .mine-who {
+      width: 20px;
+    }
+  }
+}

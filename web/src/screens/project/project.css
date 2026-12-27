@@ -1,0 +1,65 @@
+@layer screens {
+  .project-name {
+    min-width: 0;
+
+    .button {
+      gap: 4px;
+      height: 30px;
+      max-width: 340px;
+      margin: 0 -5px 0 -7px;
+      padding: 0 5px 0 7px;
+      font-family: var(--font-head);
+      font-size: 17px;
+      font-weight: 700;
+
+      > span:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  }
+
+  .project-caret {
+    display: flex;
+    transform: rotate(90deg);
+  }
+
+  .project-tabs {
+    display: flex;
+    gap: 2px;
+  }
+
+  .project-tab {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    color: var(--mut);
+    font-weight: 500;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .project-tab-here,
+  .project-tab-here[data-hovered] {
+    background: var(--sel);
+    color: var(--ink);
+    font-weight: 600;
+    --ko: var(--sel);
+  }
+
+  .project-faces {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 4px;
+
+    @container screen (max-width: 860px) {
+      display: none;
+    }
+  }
+}

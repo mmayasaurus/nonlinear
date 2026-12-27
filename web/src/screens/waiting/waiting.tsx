@@ -231,7 +231,7 @@ function Question({ ask, crew, about, drafts, onDraft, onAnswer, off, send, stat
   const own = () => {
     if (!mayAnswer || off !== undefined) return
     send(key, () => onAnswer(ask.id, draft.trim()), () => {
-      onDraft(key, '')
+      onDraft(key, null)
     })
   }
   const kept = ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'
@@ -404,13 +404,13 @@ function Verdict({ issue, teams, drafts, onDraft, onCheck, off, send, stateOf }:
   const accept = () => {
     if (off !== undefined) return
     send(seenKey, () => onCheck(issue.id, true, seen.trim() || 'Accepted.'), () => {
-      onDraft(seenKey, '')
+      onDraft(seenKey, null)
     })
   }
   const sendBack = () => {
     if (off !== undefined || missing.trim() === '') return
     send(seenKey, () => onCheck(issue.id, false, missing.trim()), () => {
-      onDraft(backKey, '')
+      onDraft(backKey, null)
     })
   }
   const cancel = () => {
@@ -456,7 +456,7 @@ function Verdict({ issue, teams, drafts, onDraft, onCheck, off, send, stateOf }:
         <Field
           label="What you saw"
           hideLabel
-          placeholder="Say what you saw, if you like"
+          placeholder="What you saw"
           look="medium"
           value={seen}
           isReadOnly={isSending}
@@ -473,7 +473,7 @@ function Verdict({ issue, teams, drafts, onDraft, onCheck, off, send, stateOf }:
             // What is written already may be just what is missing.
             if (missing === '' && seen !== '') {
               onDraft(backKey, seen)
-              onDraft(seenKey, '')
+              onDraft(seenKey, null)
             }
             setPressed('back')
             setBack(true)
@@ -488,7 +488,7 @@ function Verdict({ issue, teams, drafts, onDraft, onCheck, off, send, stateOf }:
       <Problem kept={seen !== ''}>{problem}</Problem>
       <p className="opened-note">
         <Words>
-          {`Accept puts it in ${nameOf('done', 'Done')}.${open === 0 ? '' : open === 1 ? ' It also ticks the line that nobody has shown yet.' : ` It also ticks the ${String(open)} lines that nobody has shown yet.`}`}
+          {`Accept puts it in ${nameOf('done', 'Done')}, with or without words from you.${open === 0 ? '' : open === 1 ? ' It also ticks the line that nobody has shown yet.' : ` It also ticks the ${String(open)} lines that nobody has shown yet.`}`}
         </Words>
       </p>
     </div>
@@ -619,7 +619,7 @@ function Over({ ask, crew, about, drafts, onDraft }: WaitingProps & { ask: AskVi
           <Button
             icon="trash"
             onPress={() => {
-              onDraft(key, '')
+              onDraft(key, null)
             }}
           >
             Throw these words away
