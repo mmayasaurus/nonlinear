@@ -24,6 +24,9 @@ pub(crate) struct Labels {
     keys: HashMap<i64, LabelKey>,
     /// Those that are in the trash, by their numbers, as a person reads them.
     in_the_trash: HashMap<i64, String>,
+    /// Those of other teams, each with its team's prefix. Not read for a new issue, which
+    /// names its labels in words.
+    elsewhere: HashMap<i64, (String, String)>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
     /// The highest number that a label has. None is ever deleted, so each number up to this
@@ -129,14 +132,26 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     Ok(worn)
 }
 
-/// Why a label can't be put on by its number.
-fn cant_be_put_on(label: &Value, in_the_trash: &HashMap<i64, String>) -> CoreError {
-    match label.as_i64().and_then(|id| in_the_trash.get(&id)) {
-        Some(name) => CoreError::Invalid(format!(
-            "The label \"{}\" is in the trash. Put it back first.",
-            given_back(name)
-        )),
-        None => no_such_number(label),
+impl Labels {
+    /// Why a label can't be put on by its number. Whoever reads this has no use for the
+    /// number, so a label that is somewhere has its name.
+    fn cant_be_put_on(&self, label: &Value) -> CoreError {
+        let id = label.as_i64();
+        if let Some(name) = id.and_then(|id| self.in_the_trash.get(&id)) {
+            return CoreError::Invalid(format!(
+                "The label \"{}\" is in the trash. Put it back first.",
+                given_back(name)
+            ));
+        }
+        // An issue can have gone to another team since it had that label.
+        if let Some((name, team)) = id.and_then(|id| self.elsewhere.get(&id)) {
+            return CoreError::Invalid(format!(
+                "The label \"{}\" belongs to the team {team}. {} of another team can't have it.",
+                given_back(name),
+                self.wearer
+            ));
+        }
+        no_such_number(label)
     }
 }
 
@@ -204,6 +219,17 @@ impl Labels {
         labels.newest = conn.query_row(sql, [], |r| r.get(0))?;
         if matches!(on, On::Project(_)) {
             labels.wearer = "A project";
+        }
+        let mut statement = conn.prepare(
+            "SELECT labels.id, grp, labels.name, teams.prefix FROM labels
+             JOIN teams ON teams.id = labels.team_id
+             WHERE labels.team_id != ?1 AND labels.emptied_at IS NULL",
+        )?;
+        let mut rows = statement.query([team])?;
+        while let Some(row) = rows.next()? {
+            let (group, name): (Option<String>, String) = (row.get(1)?, row.get(2)?);
+            let named = (in_group(group.as_deref(), &name), row.get(3)?);
+            labels.elsewhere.insert(row.get(0)?, named);
         }
         Ok(labels)
     }
@@ -275,8 +301,7 @@ impl Labels {
                     let known = label
                         .as_i64()
                         .and_then(|id| Some((id, self.keys.get(&id)?)));
-                    let (id, key) =
-                        known.ok_or_else(|| cant_be_put_on(label, &self.in_the_trash))?;
+                    let (id, key) = known.ok_or_else(|| self.cant_be_put_on(label))?;
                     Wanted {
                         id: Some(id),
                         key: key.clone(),

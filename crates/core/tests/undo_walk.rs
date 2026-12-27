@@ -672,6 +672,7 @@ fn is_in_the_way(why: &str) -> bool {
         " is retired already.",
         // It is in another team by now.
         ", and this team has no such label.",
+        " of another team can't have it.",
         // The group of a label allows only one by now.
         " Let the group allow more than one first.",
         " Let the group allow more than one first, or take the other label off.",

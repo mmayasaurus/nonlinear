@@ -554,8 +554,8 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
         assert_eq!(
             words,
             format!(
-                "The claim of {now_called} has changed since then, so nothing was saved. {who} \
-                 Look at what is there now, then decide."
+                "Taking this back would change more than that, so nothing was saved. {who} Look \
+                 at what is there now, then decide."
             ),
             "{way}"
         );
@@ -621,9 +621,9 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     assert_eq!((&changed[0], &*changed[1].called), (&stuck, "claim"));
     assert_eq!(
         words,
-        "2 things have changed since then, so nothing was saved. TST-1 is stuck by now, and \
-         wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look at what \
-         is there now, then decide."
+        "Taking this back would change more than that, so nothing was saved. TST-1 is stuck by \
+         now, and wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look \
+         at what is there now, then decide."
     );
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(

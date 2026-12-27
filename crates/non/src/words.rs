@@ -27,6 +27,21 @@ pub(crate) fn nobody() -> Failed {
     ))
 }
 
+/// The same for somebody who used a tool of `non mcp`. Nobody can type an option there or
+/// set a variable, so it names what can be done from there.
+pub(crate) fn nobody_by_a_tool() -> Failed {
+    Failed::new(format!(
+        "{WHO}\nA tool takes no name. One of these says it:\n\
+         - `folder`: the whole path of a folder that has a file called .fleet-agent, with your \
+         name in it, in it or above it\n\
+         - the command instead of the tool, typed in the folder you work in. It begins with: \
+         non --agent NAME\n\
+         - the owner, who can start the tools with your name in the settings of your program: \
+         non --agent NAME mcp\n\
+         Your name is the one that the owner gave you. Never use somebody else's."
+    ))
+}
+
 /// Says that the crew has nobody by a name, and where that name was found.
 pub(crate) fn unknown(named: &Named) -> String {
     let name = quoted("", &named.name);
@@ -75,10 +90,15 @@ pub(crate) fn for_a_shell(word: &str) -> String {
 
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
     let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
+        let ways = if show.by_a_tool {
+            nobody_by_a_tool()
+        } else {
+            nobody()
+        };
         return format!(
             "You didn't say who you are, or nobody in the crew is called that, so you can only \
              read.\n{}",
-            nobody().message
+            ways.message
         );
     };
     let mut lines = vec![format!("You are \"{name}\".")];

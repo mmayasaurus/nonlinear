@@ -47,6 +47,7 @@ use crate::output::{To, What, as_text, for_a_protocol, print};
 use crate::place::{self, Run};
 use crate::tools::{self, FOLDER};
 use crate::word::{HOOK, Said, Words};
+use crate::words::nobody_by_a_tool;
 
 /// What an agent reads before it looks at any tool. Codex goes by the first 512 characters
 /// when it decides whether this is of use.
@@ -393,9 +394,10 @@ fn asked(
     // there is to tell them.
     let named = match run {
         Run::NotKnown => None,
-        _ => who(command, agent, &place)?,
+        _ => who(command, agent, &place, nobody_by_a_tool)?,
     };
-    let (mut ready, only_reads) = Ready::signed_in(command, client, place, named)?;
+    let (ready, only_reads) = Ready::signed_in(command, client, place, named)?;
+    let mut ready = ready.by_a_tool();
     let Answer {
         mut text,
         code,

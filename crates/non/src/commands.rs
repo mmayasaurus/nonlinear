@@ -153,11 +153,13 @@ fn is_about_me(command: &Command) -> bool {
 }
 
 /// Who `--agent`, the environment or a file near the place says it is. A command that is
-/// somebody's own needs one.
+/// somebody's own needs one. `nobody` says how to give one, for whoever typed a command or
+/// for whoever used a tool.
 pub(crate) fn who(
     command: &Command,
     agent: Option<&str>,
     place: &Place,
+    nobody: fn() -> Failed,
 ) -> Result<Option<Named>, Failed> {
     let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
     if needs_somebody(command) && named.is_none() {
@@ -206,7 +208,7 @@ impl Ready {
     ) -> Result<Ready, Failed> {
         let home = home()?;
         let place = place::here()?;
-        let named = who(command, agent, &place)?;
+        let named = who(command, agent, &place, nobody)?;
         // Before anything goes out.
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
@@ -260,6 +262,12 @@ impl Ready {
             name,
         };
         Ok((ready, only_reads))
+    }
+
+    /// For somebody who used a tool of `non mcp`: what is said names no option to type.
+    pub(crate) fn by_a_tool(mut self) -> Ready {
+        self.show.by_a_tool = true;
+        self
     }
 
     // ---- Each command ----

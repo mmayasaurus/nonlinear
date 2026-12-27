@@ -497,6 +497,23 @@ fn owners_and_labels_are_sets() {
             assert!(refused.ends_with("with the labels' numbers."), "{refused}");
         }
     }
+    // A label of another team has a name, and a number says nothing to a person. An undo
+    // meets one when the issue has gone to another team since.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let theirs = nonlinear_core::NewLabel {
+        team: Some("OTH".into()),
+        group: Some("Size".into()),
+        name: "Wide".into(),
+        color: None,
+    };
+    let theirs = b.store.add_label_to_team(&owner_ctx(), theirs).unwrap();
+    assert_eq!(
+        invalid(label(json!(null), add(json!([theirs])))),
+        "The label \"Size › Wide\" belongs to the team OTH. An issue of another team can't have \
+         it."
+    );
+    // To take one off that isn't on is as good as done, whoever it belongs to.
+    label(json!(null), remove(json!([theirs]))).unwrap();
 }
 
 /// A label that is off already is as good as taken off, whatever became of it since. So a

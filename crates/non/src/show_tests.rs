@@ -14,6 +14,7 @@ fn show() -> Show {
     Show {
         times: Times::new(NOW, TimeZone::UTC),
         me: Some(nonlinear_wire::name_key("agent-a")),
+        by_a_tool: false,
     }
 }
 
