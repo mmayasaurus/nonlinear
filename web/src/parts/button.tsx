@@ -4,6 +4,7 @@ import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
+import { AnyWords } from './any-words.tsx'
 import { Leads, type Leading } from './link.tsx'
 import { AllOff, useOff, type CanBeOff } from './off.tsx'
 import './button.css'
@@ -60,10 +61,10 @@ export function Button({
   const className = `button button-${look} button-${size}`
   const words = (
     <>
-      {children}
+      <AnyWords inRow>{children}</AnyWords>
       {keys && (
         <span className="button-keys" aria-hidden="true">
-          {keys}
+          <AnyWords>{keys}</AnyWords>
         </span>
       )}
     </>

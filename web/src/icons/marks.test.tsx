@@ -132,7 +132,7 @@ test('a color to pick has a name of its own', () => {
 })
 
 test('a flag says more if there is more to say', () => {
-  expect(drawn(<Flag kind="overdue" />)).toMatch(/<\/svg>Overdue<\/span>$/)
+  expect(drawn(<Flag kind="overdue" />)).toMatch(/<\/svg><span>Overdue<\/span><\/span>$/)
   expect(drawn(<Flag kind="overdue">Overdue by 2 days</Flag>)).toContain('Overdue by 2 days')
   // On a chosen row the words are ink, and only the mark keeps its color.
   const tinted = drawn(<Flag kind="overdue" tinted />)

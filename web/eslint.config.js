@@ -48,6 +48,13 @@ const noNetwork = {
   ],
 }
 
+// So a part shows nothing that it is given without it, not even a label: a field can have a
+// name that somebody gave it. `MenuItem` puts its own words into it.
+const bareText = {
+  selector: String.raw`JSXElement:not([openingElement.name.name=/^(Words|AnyWords|Found|MenuItem)$/]) > JSXExpressionContainer > Identifier[name=/^(about|actions|answers|below|end|error|foot|head|hint|key|keys|label|lead|name|note|off|pick|right|sub|text)$/]`,
+  message: 'Show it in <AnyWords>, from src/parts/any-words.tsx, and put the place into src/gallery/any-parts.tsx.',
+}
+
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -74,6 +81,12 @@ export default defineConfig(
     files: ['src/**'],
     ignores: ['src/store/carrier.ts', 'src/**/*.test.{ts,tsx}'],
     rules: noNetwork,
+  },
+  {
+    files: ['src/parts/**', 'src/icons/**'],
+    // One says only words of ours, and the other sees to its texts by itself.
+    ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, bareText] },
   },
   {
     files: ['src/gallery/**'],

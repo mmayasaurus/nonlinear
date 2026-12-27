@@ -448,6 +448,13 @@ When you build a screen:
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
   refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
   another name, or that is a part of a longer text.
+- **A part puts what it is given to show into `AnyWords`,** from
+  `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
+  as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
+  around that name. Each place in a part where such a text can stand is in `places`, in
+  `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
+  so if a new part isn't there. A new place in a part that is there you have to put in
+  yourself.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
