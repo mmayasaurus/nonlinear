@@ -104,7 +104,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 
 ## Agents and automation
 
-Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits.
+Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits, unless you put in an API key of your own and choose what runs on it.
 
 | Feature | Stage |
 |---|---|
@@ -119,7 +119,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | Not planned yet. 1b has a text to paste, and `non start` (3) makes the branch and the folder |
 | The next message waits in line while an agent works | Not planned yet |
 | Following, steering and starting an agent from the phone | Who is at work 2, writing to the orchestrator 6a, stopping a goal 6b, changes and notes on them 11a. Other chats: not planned yet, named for later in 12. Starting one: the plan for 6 recommends against it |
-| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10 |
+| Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10, also started from here if you put in an API key |
 | Secrets for a project's tests, browser testing | Not planned yet, named for later in 6 |
 | An agent that repairs its own pull request: failed checks, conflicts, comments | 6b, inside a goal |
 | Signed commits by agents | Not planned yet |

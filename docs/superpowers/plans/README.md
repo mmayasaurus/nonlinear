@@ -19,6 +19,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+| [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -40,6 +41,7 @@ lane D     3, GitHub in full
 lane E     4, make it yours
 lane F     2, the phone
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
+lane H     API keys, part A, after 12b (6b can use it) ▸ part B, after 3; doesn't wait for 10
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
 

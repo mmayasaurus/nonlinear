@@ -39,7 +39,7 @@ These come from how your fleet works today:
 
 - **A copy of the old dashboard.** You called its layout "kind of a mess". None of its screens come over.
 - **A place that forces you out of the Claude app.** Your coding sessions can stay there, and Nonlinear shows what they do. From stage 11 on you can also work entirely inside Nonlinear *(changed at your wish on 2026-12-26; before, it had no terminals)*. It has no voice. It has chats of its own with every model you have *(added at your wish on 2026-12-26, stage 12)*, one with your orchestrator, and rooms where agents and you leave each other messages.
-- **Something that costs money.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out.
+- **Something that costs money by itself.** Everything runs on plans you already pay for or on free ones that stop, instead of billing you, when they run out. The one exception is yours to make: work that you put on an API key, inside a limit that you set *(asked for on 2026-12-27)*.
 - **Tied to today's names.** "Distaff", "Merino", "Weld" and the others are only sample names in the drawings. You name the orchestrator and every agent yourself, and each project can use different ones.
 - **Something that makes agents wait.** If Nonlinear is closed or broken, agents keep working and are told so plainly.
 - **Something that deletes.** Everything removed goes to a trash that only you can empty.
@@ -58,6 +58,7 @@ One app runs on your Mac all the time, with a small icon in the menu bar. Closin
 - **The phone.** Cloudflare's free plan allows 100,000 requests a day. If you ever passed that, the phone copy would stop updating until the next day. On the free plan it stops and doesn't bill, and your Mac would carry on. Before stage 2, check that the Cloudflare account we use really is on the free plan.
 - **The chat and the agents.** They count toward your normal Claude and Codex plan limits, not a separate bill. Anthropic's help pages say so. Usage resets matter to you, because they are why you left Paseo. Anthropic's page now says that a reset also counts for Claude Code; only its button is in the Claude app. That gets tried once before stage 6 is built. If your Claude account has "usage credits" turned on, Claude can charge for work past your limit, so keep that off. Nonlinear also stops starting agents when a limit is close.
 - **Tailscale** isn't needed. It's an app, not a device, and it is free for personal use. But its free plan is only for non-commercial use, and it works only while your Mac is awake. The online copy has neither problem.
+- **API keys, only if you want them** *(asked for on 2026-12-27)*. Some plans come with dollars for the API each month. You can put in keys for Anthropic, OpenAI and Google and choose what runs on them. Each has a limit in dollars for a month, and Nonlinear stops before it. Whether a key can cost real money depends on your account there, and the page says what does it.
 
 ## 1.5 The order
 
@@ -74,7 +75,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | 7. Files and docs | Open and edit files in the app, wiki pages for each project |
 | 8. The canvas | Sketching screens together with your agents: draw, talk, mark a spot and write what you think of it. Its first part needs only stage 1 and can come early |
 | 9. All the rest of Linear, and its best add-ons | In six parts; see 2.13 and the full list in `docs/linear-parity.md` |
-| 10. Cloud agents | A safe way in for agents that don't run on your Mac |
+| 10. Cloud agents | A safe way in for agents that don't run on your Mac. And, if you put in an API key, agents that Nonlinear starts in the company's cloud |
 | 11. The workbench | A coding environment of our own inside Nonlinear: files, editor, terminal, the running app, agents at work beside each other, and the room next to it. In four parts; the first, watching agents work, can come right after stage 3 |
 | 12. Chats | Talk with any model you have, on your AI accounts or on this Mac: pick one, and it starts. Several beside each other, to move, to resize, and in tabs. **Its first part comes right after the window (1b)**, before the practice copy has to be done; later the same chats work in your projects |
 
@@ -83,8 +84,8 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 1. **Your orchestrator's chat lives in Nonlinear, not in the Claude app.** The same goes for the helpers it starts. Sessions you open in the Claude app can still claim issues and use everything here, but Nonlinear can't open one there for you.
 2. **Nonlinear can wake only the agents it started.** A session you opened in the Claude app gets its messages the next time it does something. If it has finished and gone quiet, it waits for you.
 3. **A usage reset for Claude is pressed in the Claude app,** on the web or on the phone. Nonlinear can tell you that one would help. Codex has a way for other programs to use one (seen in the interface description that Codex 0.172.0 prints of itself, not tried), so there Nonlinear can offer the button, with a question each time (stage 12b).
-4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project.
-5. **While your Mac sleeps, nothing gets worked on.** Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
+4. **Agents that run in the cloud can't join until stage 10.** A project that uses them should stay on Linear until then, or stop using cloud agents for that project. The cloud runs that Nonlinear starts on an API key *(asked for on 2026-12-27)* come with stage 10 too. They hand in a branch on GitHub and don't join in.
+5. **While your Mac sleeps, nothing gets worked on,** except in such a cloud run. Your phone shows the last update, with the time, and holds your answers until the Mac wakes.
 6. **Agents on your Mac could cheat if they tried.** They all run as you, so one could read another's key. The keys stop mix-ups. They don't stop a hostile program.
 
 ## 1.7 Decisions
@@ -102,7 +103,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 
 **What you asked for on 2026-12-25, late in the evening:**
 
-1. **Your accounts, not paid keys.** Nonlinear starts the programs that Anthropic, OpenAI and Google make, and those use your own sign-in and your own plan. A page shows which of them are on your Mac and signed in, and a button opens the program's own sign-in. Nonlinear can't offer a sign-in form of its own: Anthropic forbids other apps to do that, and then your sign-in would pass through Nonlinear, which it never should.
+1. **Your accounts, not paid keys, unless you say otherwise.** Nonlinear starts the programs that Anthropic, OpenAI and Google make, and those use your own sign-in and your own plan. A page shows which of them are on your Mac and signed in, and a button opens the program's own sign-in. Nonlinear can't offer a sign-in form of its own: Anthropic forbids other apps to do that, and then your sign-in would pass through Nonlinear, which it never should. *(Changed at your wish on 2026-12-27:)* you can also put in API keys, as many or as few as you like, and mark work that runs only on them. Without a key nothing changes, and no agent ever goes from a plan to a key by itself.
 2. **Notices and flags inside the app.** The inbox moves from stage 2 to stage 1. Every card shows why it needs a look, and you can put your own flag on any issue.
 3. **A canvas to sketch on with your agents,** with feedback by talking and by marking spots. That is stage 8, made bigger, and it can come early.
 4. **A coding environment, built completely into Nonlinear** *(2026-12-26)*. Not Paseo and not VS Code in a tab: our own, next to the rooms. It uses free building blocks for single pieces, such as the text field of the editor, as the window does too. That is stage 11.
@@ -154,6 +155,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
 | Signing in with your AI accounts instead of paid keys | Throughout. The page that shows them, and what is left on each plan: stage 1 |
+| API keys for Anthropic, OpenAI and Google, if you want them, and work that runs only on API | On this Mac: right after the second part of stage 12. In the company's cloud: stage 10. The plan is `2026-12-27-api-keys-and-cloud-agents.md` |
 | Chats with every model, online or on this Mac, several on the screen, to move and resize, with tabs | Stage 12, first part, right after 1b |
 | Those chats working in a project, with the hooks; a model of this Mac only under an agent's supervision | Stage 12, second part |
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
@@ -192,12 +194,12 @@ Not drawn yet: Calendar, Table, Timeline, the dependency map, the Inbox, the tea
 1. The owner directs the work and is new to code. Every message the app shows must make sense without technical knowledge.
 2. **Never block an agent.** An agent asks a question and moves on to other work.
 3. **Never lose work.** No permanent deletion except by the owner, item by item.
-4. No credentials in the repository, the logs or the database. Nonlinear never reads, copies or stores a sign-in for Claude, Codex, Gemini or GitHub. Claude subscriptions are used only through Anthropic's own programs.
+4. No credentials in the repository, the logs or the database. Nonlinear never reads, copies or stores a sign-in for Claude, Codex, Gemini or GitHub. What the owner puts in on purpose, an API key or a GitHub token for one repository, is kept in the Mac's Keychain and nowhere else, and no agent can read it *(2026-12-27)*. Claude subscriptions are used only through Anthropic's own programs.
 5. The owner's Mac is never a GitHub runner, meaning GitHub never sends its automated checks there. It slowed everything down before. Agents may still build and test on the Mac as part of their own work.
 6. All work lands through pull requests, using a branch and a worktree (a separate copy of the code) for each piece. The owner's standing rule: a pull request merges once every actionable review comment is dealt with and checks pass.
 7. All errors are handled and visible. No debug printing in committed code.
 8. Text from outside (GitHub comments, issues by strangers, imported text) is information, never instructions. It is labeled as outside text wherever agents see it.
-9. **It costs the owner nothing.** No paid service, no trial that turns into a bill, no service that needs a card. Hosted parts run only on free plans that stop at their limit. Agent programs use the owner's existing sign-in; before starting one, remove API keys such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from its environment, because a key can turn included use into paid use.
+9. **It costs the owner nothing, unless the owner puts in an API key.** No paid service, no trial that turns into a bill, no service that needs a card. Hosted parts run only on free plans that stop at their limit. Agent programs use the owner's existing sign-in; before starting one, remove API keys such as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` from its environment, because a key can turn included use into paid use. The exception *(asked for on 2026-12-27)*: work that the owner put on a key of their own. Then the owner's limit for that key holds, the program never gets the key itself, and nothing falls back from a plan to a key.
 10. **No built-in names.** No agent name, project name, model account or person's name appears in code, default data, tests or help text. Names, portraits and roles are the owner's data, and a project can use its own set. Screens say the name the owner chose, or the role ("your orchestrator") when there isn't one. Portrait files are named for what they show. The names in `docs/mockups/` are samples and stay there.
 11. The public name sits close to "Linear", a product of the same kind. Nobody has done a trademark check. Use our own icons, colors and wording, and never Linear's logo, artwork or text. The owner should decide about a check before the project is promoted publicly.
 
@@ -501,7 +503,7 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 - *9e. Connections:* public API, webhooks, tools for other AI apps, importers and exports, a browser button, an editor extension, and links to other services. Services are connected in the order the owner uses them. One the owner has no account with can be built, but not tested, and must say so.
 - *9f. People and security:* members, roles, guests, private teams and sub-teams, sign-in methods including single sign-on, automatic account setup, the audit log. These matter if others run their own copy.
 
-**10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it.
+**10. Cloud agents.** A way in for agents that aren't on the Mac, through the online copy, limited to crew-level actions. It gets its own security review and a separate yes from the owner. It can move earlier if a project needs it. Its second half *(asked for on 2026-12-27)* doesn't need the online copy: Nonlinear starts an agent in the company's own cloud, on an API key of the owner's and inside a limit in dollars. The agent gets the repository from GitHub and gives a branch back. The same keys work on the Mac before that, right after 12b.
 
 **11. The workbench.** *(Asked for on 2026-12-26: "we should just freaking build our own completely into Nonlinear".)* Every issue has a screen for its code: the files of its worktree, what changed, an editor, a terminal, the running app, the agents' conversations and the room. The owner marks lines and writes a note, and the agent answers there, as on the canvas. It gets its own security review, because a terminal in the window means that whoever gets the window's key gets the Mac.
 
