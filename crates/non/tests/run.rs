@@ -662,6 +662,35 @@ fn a_token_of_the_shell_doesnt_go_before_the_account() {
     assert_eq!(says(&a_shell, &[], TOKENS).out, "[one][two]\n");
 }
 
+/// The account doesn't fit what was started, and then its folder helps nobody.
+#[test]
+fn another_program_than_that_of_the_account_is_said() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    on_account(&a, "Codex for claude", AiProgram::Codex);
+    // Our own small programs, by the names that the real ones have.
+    let folder = team.server.folder("programs of our own");
+    let starts = |name: &str| {
+        let path = folder.join(name);
+        fs::write(&path, "#!/bin/sh\necho ran\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let said = run(a.command(&["run", "--", path.to_str().unwrap()]), None);
+        assert_eq!(
+            (said.code, said.out.as_str()),
+            (Some(0), "ran\n"),
+            "{said:?}"
+        );
+        all_over(&a);
+        said.err
+    };
+    let expected = "The account of this agent, \"Codex for claude\", is one for Codex. So claude \
+                    starts on its usual sign-in.\n";
+    assert_eq!(starts("claude"), expected);
+    assert_eq!(starts("codex"), "");
+    // What a script of the owner's starts isn't known.
+    assert_eq!(starts("my-agent"), "");
+}
+
 #[test]
 fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     let team = Team::new();

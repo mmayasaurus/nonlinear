@@ -218,6 +218,9 @@ impl Run<'_> {
                     quoted("", label)
                 ));
             }
+            if let Some(why) = not_for(runs_on, &place.program) {
+                self.say(&why);
+            }
             for (name, folder) in folders(runs_on, |name| env::var_os(name)) {
                 match folder {
                     Some(folder) => command.env(name, folder),
@@ -336,6 +339,28 @@ fn folders(
     let before = own.and(runs_on.program).map(before_the_folder);
     let before = before.into_iter().flatten().map(|name| (*name, None));
     changes.chain(before).collect()
+}
+
+/// What there is to know if the agent's account is for another program than this one. Of a
+/// program that nobody knows, such as a script that starts one, nothing can be said.
+fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
+    let started = match program {
+        "claude" => AiProgram::Claude,
+        "codex" => AiProgram::Codex,
+        "agy" => AiProgram::Antigravity,
+        _ => return None,
+    };
+    let of = runs_on.program.filter(|of| *of != started)?;
+    let of = match of {
+        AiProgram::Claude => "Claude",
+        AiProgram::Codex => "Codex",
+        AiProgram::Antigravity => "Antigravity",
+    };
+    let label = runs_on.label.as_deref()?;
+    Some(format!(
+        "The account of this agent, \"{label}\", is one for {of}. So {program} starts on its usual \
+         sign-in."
+    ))
 }
 
 /// Whether there is something by this name that could be started. Whether it can be is
