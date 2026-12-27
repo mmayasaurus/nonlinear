@@ -112,6 +112,26 @@ window's key behind the `#`, and then one line of JSON for each thing that the M
 have been asked for. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
 
+## Keys of other services
+
+A key or a sign-in for something outside of Nonlinear is kept by `crates/server/src/safe.rs`, and
+nowhere else: in no file, database, log, answer or message.
+
+- `safe_for(&store)` gives the place: the Mac's Keychain for the owner's own data, and memory for
+  every other folder. Make one when the server starts, and share it. No test needs to choose.
+- A key is a `Secret` from the moment it arrives. Hand `open()` straight to whoever needs the
+  bytes. What you copy from there isn't overwritten.
+- A name is for a thing and its number, such as `key.3`. Every program of the owner's can read
+  the names, so put no person, address or project into one.
+- Each call can take 10 seconds, because the Mac may ask the owner. Use `spawn_blocking`, and
+  hold neither the database nor anything else that others wait for.
+- After `NoSafe::Silent` nobody knows whether it was done. Do the same again, or ask with `get`.
+  The words of a `NoSafe` are for the owner: show them as they are.
+- Never ask the real Keychain in a test, and never run `security`. The one test that does is
+  `the_real_keychain`, and only the owner runs it.
+- A finished app that is tried out with another `HOME` counts as the owner's own, so it uses the
+  Keychain, too. It finds none of the everyday keys there, but what it puts in stays.
+
 ## The Mac app
 
 `crates/app` is the program that the owner uses: the server and its window in one. Only

@@ -19,6 +19,7 @@ mod owner;
 mod pages;
 mod program;
 mod refusal;
+mod safe;
 mod turns;
 mod watch;
 mod window;
@@ -47,6 +48,7 @@ pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
+pub use safe::{InMemory, Keychain, NoSafe, Safe, Secret, safe_for};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 
