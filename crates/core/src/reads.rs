@@ -1,6 +1,6 @@
 //! What the screens of the window read beside the rows.
 
-use nonlinear_wire::Show;
+use nonlinear_wire::{Show, text_shown};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
 use crate::claims::quiet_before;
@@ -123,7 +123,9 @@ impl Store {
     /// in this Mac's time zone. Both are written by the same function.
     pub fn as_text(&self, id: &str) -> Result<String, CoreError> {
         let issue = self.view_issue(id)?;
-        Ok(Show::for_the_owner_at(self.now()).view(&issue))
+        let text = Show::for_the_owner_at(self.now()).view(&issue);
+        // As `non` prints it: nothing that could hide something gets through.
+        Ok(text_shown(&text))
     }
 
     /// How long agents have worked on an issue, and whether somebody does now.

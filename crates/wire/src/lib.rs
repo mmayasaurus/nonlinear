@@ -9,6 +9,7 @@ mod reads;
 mod rows;
 mod server_file;
 mod show;
+mod shown;
 mod text;
 mod time;
 mod trash;
@@ -38,6 +39,7 @@ pub use server_file::{
     READ_FILE, SERVER_FILE, ServerFile, hex,
 };
 pub use show::{Show, counted, size};
+pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
 pub use time::Times;
 pub use trash::{
