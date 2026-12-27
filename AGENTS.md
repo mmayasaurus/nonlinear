@@ -261,15 +261,22 @@ When you build a screen:
   was done here. While several are chosen, a key is for those, and when the last of them
   goes by itself it would be for the line with the focus. So a screen with a bar for
   several keeps what is chosen in `useChosen` from `web/src/parts/chosen.ts`, which gets
-  the same lines, lets go of what can't be seen, and rests the keys then.
+  the same lines, lets go of what can't be seen, and rests the keys then. An arrow means
+  the line that stands there. If another one stood there up to 0.4 seconds ago, and
+  nobody here changed that, the arrow still goes, and the keys rest after it. `useLines`
+  sees to that too. For all of this, the `isOwn` that a screen gives has to say yes also
+  for what a filter, a fold or a search from here took out of sight or brought.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
   word would change the next card. They don't rest if an answer inside of it took its card
   away in the same moment: a press with the pointer, or Enter or Space on a button. A
   letter is never an answer. The parts see to all of that. A screen only calls `restKeys`
   from `web/src/parts/hanging.ts` itself, where it closes or takes away something of its own
-  while somebody may be typing and none of the hooks below is on it. What is typed into a
-  field goes through meanwhile, because it only writes there. Enter in a field of one line
+  while somebody may be typing and none of the hooks below is on it. A key that only goes
+  along the lines of a list goes through meanwhile: the arrows, Home, End and the page
+  keys, with Shift too. It changes nothing, and whoever goes through a list while agents
+  work would lose keys all the time. What is typed into a
+  field goes through as well, because it only writes there. Enter in a field of one line
   still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
   it is a new line, and goes through.
 - **A press on what has just come up** comes by itself, for everything that takes a
@@ -361,7 +368,8 @@ When you build a screen:
   rest. Tests with a clock that stands still never see this, because the page has always
   drawn the agent's change first. `web/tests/real-clock.spec.ts` lets the two race. For a
   picture or two after somebody closed a menu, nothing has the focus. A key in that
-  moment is lost, so the keys rest then as well.
+  moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
+  focus, as after the page opens: a key is for the whole window then.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

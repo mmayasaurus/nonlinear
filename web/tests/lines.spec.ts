@@ -144,7 +144,12 @@ test('a line that an agent takes away and puts back before the focus is back tak
   await agent(page, 'LIN-2', null)
   await expect(line(page, 'LIN-2')).toHaveCount(0)
   await agent(page, 'LIN-2', 'open')
-  await isFocused(page, 'LIN-2')
+  // It is at the end of the list now, far down, so the way there takes some pictures: more
+  // than a moment when the Mac is busy. Nothing rests here, so it may take that long.
+  await expect(async () => {
+    await page.clock.runFor(16)
+    expect(await focused(page)).toBe('LIN-2')
+  }).toPass({ intervals: [5] })
   // It is the same line that somebody worked on, so nothing is meant for another one.
   await page.keyboard.press('n')
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
@@ -185,6 +190,43 @@ test('whoever is somewhere else when an agent takes their last line away, and co
   await line(page, 'LIN-5').focus()
   await page.keyboard.press('s')
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-5' })).toBeVisible({ timeout: 100 }))
+})
+
+test('an arrow to where an agent has just taken a line away goes on, and the keys after it rest', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-3', null)
+  await expect(line(page, 'LIN-3')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-4')
+  await rests(page, 'LIN-4')
+})
+
+test('an arrow is never held back, also not while the keys rest for another reason', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', null)
+  await isFocused(page, 'LIN-3')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-4')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-5')
+  await rests(page, 'LIN-5')
+})
+
+test('an arrow past a line that somebody took away by hand takes the next key at once', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-3').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowUp')
+  await isFocused(page, 'LIN-2')
+  // D takes away what is chosen: LIN-3.
+  await page.keyboard.press('d')
+  await expect(line(page, 'LIN-3')).toHaveCount(0)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-4')
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-4' })).toBeVisible({ timeout: 100 }))
 })
 
 const chosen = (page: Page) => page.getByRole('status').filter({ hasText: 'chosen' })

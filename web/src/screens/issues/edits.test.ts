@@ -110,3 +110,17 @@ test('a change is one’s own only if it came as it was sent, and nothing else w
   expect(isOnlyAsSent(free, { ...free, priority: 4, claim }, low)).toBe(false)
   expect(isOnlyAsSent(free, { ...free, labels: [3], claim: null }, toLabel([free], 3, true, known))).toBe(true)
 })
+
+test('of a thing that was sent twice, only the last one has to have come', () => {
+  const twice = [...toPriority([free], 4), ...toPriority([{ ...free, priority: 4 }], 1)]
+  expect(isOnlyAsSent(free, { ...free, priority: 1 }, twice)).toBe(true)
+  expect(isOnlyAsSent(free, { ...free, priority: 4 }, twice)).toBe(false)
+  // Two labels, one after the other: both have to be there.
+  const labels = [...toLabel([free], 3, true, known), ...toLabel([free], 4, true, known)]
+  expect(isOnlyAsSent(free, { ...free, labels: [3, 4] }, labels)).toBe(true)
+  expect(isOnlyAsSent(free, { ...free, labels: [4] }, labels)).toBe(false)
+  // And two different things: both, and nothing else.
+  const both = [...toPriority([free], 4), ...toStatus([free], [7], known)]
+  expect(isOnlyAsSent(free, { ...free, priority: 4, status: 7, status_kind: 'done', finished_at: 1 }, both)).toBe(true)
+  expect(isOnlyAsSent(free, { ...free, priority: 4 }, both)).toBe(false)
+})
