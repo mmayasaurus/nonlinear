@@ -407,6 +407,13 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
             .into(),
         // Nobody can claim it there.
         ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
+        // The server says so if claiming it again helps. It doesn't for work that is done,
+        // which nobody checks for themselves.
+        ("claim_ended", Command::Edit { id, .. })
+            if !failed.message.contains("claim it again first") =>
+        {
+            format!("To say what should change: non comment {id} TEXT\n{others}")
+        }
         // The owner took it away, and the message says to ask them first.
         ("claim_ended", _) if failed.detail["by_owner"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
@@ -429,7 +436,8 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         | Command::Handoff { id, .. }
         | Command::Attach { id, .. }
         | Command::Prove { id, .. }
-        | Command::Check { id, .. } => Some(id),
+        | Command::Check { id, .. }
+        | Command::Edit { id, .. } => Some(id),
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }

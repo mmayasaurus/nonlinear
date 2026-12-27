@@ -7,7 +7,7 @@ use tauri::AppHandle;
 use tauri_plugin_opener::{open_path, open_url, reveal_item_in_dir};
 
 use crate::quit::{Answer, Question};
-use crate::{login, mac};
+use crate::{bundle, login, mac};
 
 /// Each of these may take as long as it needs. Only `ask` is called on the main thread. An
 /// error is what the Mac said.
@@ -18,6 +18,8 @@ pub trait Outside: Send + Sync {
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
     /// Shows in the Finder what is in a folder.
     fn show_inside(&self, folder: &Path) -> Result<(), String>;
+    /// Opens the Mac's own settings, at the page about notices of this app.
+    fn open_notice_settings(&self) -> Result<(), String>;
     /// Has Terminal run a small program. It is a file, so that no words are ever put together
     /// for a shell.
     fn run_in_terminal(&self, program: &Path) -> Result<(), String>;
@@ -58,6 +60,10 @@ impl Outside for TheMac {
     fn show_inside(&self, folder: &Path) -> Result<(), String> {
         // By its name, because a folder can also be one that the Mac would start as a program.
         open_path(folder, Some("Finder")).map_err(|error| error.to_string())
+    }
+
+    fn open_notice_settings(&self) -> Result<(), String> {
+        open_url(bundle::notice_settings(), None::<&str>).map_err(|error| error.to_string())
     }
 
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {

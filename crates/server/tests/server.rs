@@ -428,6 +428,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Create {
                 issue,
                 anyway: true,
+                blocked_by: Vec::new(),
             },
             false,
         ),
@@ -503,6 +504,16 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (
+            Op::EditIssue {
+                id: "TST-2".into(),
+                changes: Vec::new(),
+                blocked_by: vec![id()],
+                not_blocked_by: Vec::new(),
+            },
+            false,
+        ),
+        (Op::Projects, true),
     ]
 }
 
@@ -545,6 +556,8 @@ fn agent_place(op: &Op) -> usize {
         Op::Run(_) => 32,
         Op::WhoseRun => 33,
         Op::Retired { .. } => 34,
+        Op::EditIssue { .. } => 35,
+        Op::Projects => 36,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2830,7 +2843,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+            WindowOp::SetPref { .. }
+                | WindowOp::SignIn { .. }
+                | WindowOp::AtLogin { on: Some(_) }
+                | WindowOp::AskForNotices
         );
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {

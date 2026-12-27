@@ -5,8 +5,8 @@
 mod common;
 
 use std::fs::{self, Permissions};
-use std::io::{ErrorKind, Read, Write};
-use std::net::TcpStream;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -715,6 +715,58 @@ fn a_flood_of_silent_connections_makes_no_agent_wait() {
     for one in flood {
         one.join().unwrap();
     }
+}
+
+/// Each of them asks how the server is, again and again, and doesn't wait for the answers. So the
+/// server always finds something to read there.
+#[test]
+fn a_flood_of_requests_without_a_key_keeps_no_agent_out() {
+    let s = running(|_| ());
+    let port = s.port;
+    let over = Arc::new(AtomicBool::new(false));
+    let flood: Vec<_> = (0..130)
+        .map(|_| {
+            let over = over.clone();
+            thread::spawn(move || {
+                let health = format!("GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+                let many = health.repeat(40);
+                while !over.load(Ordering::SeqCst) {
+                    // Until it is told to go. Then it comes back at once.
+                    let Ok(mut asks) = TcpStream::connect(("127.0.0.1", port)) else {
+                        continue;
+                    };
+                    let mut hears = asks.try_clone().unwrap();
+                    let hearing = thread::spawn(move || {
+                        let _ = io::copy(&mut hears, &mut io::sink());
+                    });
+                    while !over.load(Ordering::SeqCst) && asks.write_all(many.as_bytes()).is_ok() {}
+                    let _ = asks.shutdown(Shutdown::Both);
+                    hearing.join().unwrap();
+                }
+            })
+        })
+        .collect();
+    // The flood is there once the server has no room left for it.
+    thread::sleep(Duration::from_secs(1));
+    let whoami = s.call_as_json(&json!("whoami"));
+    let mut all = Vec::new();
+    // The middle one of three calls. Usually it takes half a second. A Mac that is busy with much
+    // else can make that more, but not five times in a row.
+    let gets_in = (0..5).any(|_| {
+        let mut took = [(); 3].map(|()| {
+            let asked = Instant::now();
+            assert_eq!(s.ask_on(&mut s.connect(), &s.key, &whoami), 200);
+            asked.elapsed()
+        });
+        took.sort();
+        all.push(took);
+        took[1] < Duration::from_secs(1)
+    });
+    over.store(true, Ordering::SeqCst);
+    for one in flood {
+        one.join().unwrap();
+    }
+    assert!(gets_in, "{all:?}");
 }
 
 /// A clock that keeps whoever looks at it waiting, when it is told to.

@@ -3,6 +3,7 @@
 
 use std::fs::Permissions;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::sync::mpsc;
 
@@ -176,6 +177,37 @@ fn watch_that(ends: Result<(), Why>) -> (Watch, mpsc::Sender<()>) {
         is_new: false,
     };
     (watch, go_on)
+}
+
+/// The time of a sign is taken before it is saved, and a busy disk can take long for that.
+/// So what changes meanwhile is later than the sign, and has to become one of its own.
+#[test]
+fn what_changes_while_a_sign_is_noted_is_not_lost() {
+    let how = quick();
+    let (mut watch, _go_on) = watch_that(Ok(()));
+    let shared = Arc::clone(&watch.shared);
+    shared.state().sign = true;
+    let noted = watch.passes_it_on(&how, || {
+        shared.note(Path::new(ROOT), &changed("src/main.rs"));
+        Ok(())
+    });
+    noted.unwrap();
+    assert!(!watch.owes_a_sign());
+    let batch = shared.state().take();
+    assert_eq!(batch.files, [Path::new("src/main.rs")]);
+}
+
+/// A sign that couldn't be noted is still owed, whatever went wrong.
+#[test]
+fn a_sign_that_could_not_be_noted_is_tried_again() {
+    let how = quick();
+    let (mut watch, _go_on) = watch_that(Ok(()));
+    watch.shared.state().sign = true;
+    let noted = watch.passes_it_on(&how, || Err(CoreError::Stopping));
+    assert!(noted.is_err() && watch.has_a_sign(&how));
+    let crash = AssertUnwindSafe(|| watch.passes_it_on(&how, || panic!("on purpose")));
+    assert!(catch_unwind(crash).is_err());
+    assert!(watch.has_a_sign(&how));
 }
 
 fn wait_for_the_end(watch: &Watch) {
