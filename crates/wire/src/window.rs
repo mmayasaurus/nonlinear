@@ -52,7 +52,8 @@ pub enum WindowOp {
     /// Looks what would change in one of them. Answers a `HookChange`.
     HookChange { place: String, does: HookDoes },
     /// Changes it, after the owner has seen the lines and said yes. `seen` is that of the
-    /// `HookChange`.
+    /// `HookChange`. Ask for `Hooks` again after it worked too, and show what that says: a
+    /// program that read its settings before the change, and writes them after it, undoes it.
     ChangeHooks {
         place: String,
         does: HookDoes,
