@@ -1100,6 +1100,22 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "Chat number 1: the answer is there",
         )],
     );
+    // The owner asks again, and that answer ends too.
+    let again = std::cell::Cell::new(0);
+    says(
+        &|| again.set(b.store.chat_again(&owner(), 1).unwrap().unwrap()),
+        &[("owner", "chat.again", "", it)],
+    );
+    let stopped = nonlinear_core::SaidState::Stopped;
+    says(
+        &|| done(b.store.chat_said(again.get(), stopped.clone()).unwrap()),
+        &[(
+            "system",
+            "chat.answer",
+            "",
+            "Chat number 1: the answer stopped before its end",
+        )],
+    );
     says(
         &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
         &[("owner", "chat.name", "", it)],

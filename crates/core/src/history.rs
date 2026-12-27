@@ -286,7 +286,7 @@ fn words(
             format!("Nothing of it is left{but}")
         }),
         // ---- Chats with AI models: which one, and never a word of it. ----
-        "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
+        "chat.again" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune" => {
             number("chat").map(chat_number)
         }
         "chat.answer" => number("chat").map(|chat| {

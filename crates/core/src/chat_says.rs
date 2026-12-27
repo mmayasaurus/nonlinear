@@ -191,6 +191,47 @@ impl Store {
         })
     }
 
+    /// Begins one more answer to the owner's last message, for when the owner asks again.
+    /// Gives back the number of the new answer, which takes words and ends as one that began
+    /// with `chat_take`. What is sent to the program for it is the server's business. Owner
+    /// only.
+    ///
+    /// Gives nothing, and changes nothing, if no answer may begin: one is still coming, a
+    /// message of the owner's still waits to be sent, nothing was asked yet, or the chat is in
+    /// the trash or gone. The answers from before stay as they are.
+    ///
+    /// A request that is repeated gets the same number back and begins no second answer, and
+    /// of two requests at once only one begins any.
+    pub fn chat_again(&self, ctx: &Ctx, chat: i64) -> Result<Option<i64>, CoreError> {
+        owner_only(ctx)?;
+        self.write(ctx, "chat_again", &chat, |tx| {
+            let sql = "SELECT model FROM chats
+                       WHERE id = ?1 AND trashed_at IS NULL AND emptied_at IS NULL";
+            let model: Option<String> = tx.conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
+            let Some(model) = model else {
+                return Ok(None);
+            };
+            // The newest message of the owner's, unless something of the chat isn't over.
+            let sql = "SELECT max(id) FROM chat_said WHERE chat_id = ?1 AND said_by = 'owner'
+                       AND NOT EXISTS(SELECT 1 FROM chat_said WHERE chat_id = ?1
+                                      AND state IN ('coming', 'waits'))";
+            let asked: Option<i64> = tx.conn.query_row(sql, [chat], |r| r.get(0))?;
+            let Some(asked) = asked else {
+                return Ok(None);
+            };
+            tx.conn.execute(
+                "INSERT INTO chat_said(chat_id, said_by, state, model, answers, at)
+                 VALUES(?1, 'model', 'coming', ?2, ?3, ?4)",
+                params![chat, model, asked, tx.now],
+            )?;
+            let answer = tx.conn.last_insert_rowid();
+            used(tx, chat)?;
+            let about = json!({ "chat": chat, "said": answer });
+            tx.event("chat.again", None, Value::Null, about)?;
+            Ok(Some(answer))
+        })
+    }
+
     /// More words of answers that are coming, each by the number of its answer, for all
     /// chats at once. For the server only.
     ///

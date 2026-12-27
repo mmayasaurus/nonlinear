@@ -1559,6 +1559,160 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     }
 }
 
+// ---- Asking again ----
+
+fn again(b: &Bench, chat: i64) -> Option<i64> {
+    b.store.chat_again(&owner_ctx(), chat).unwrap()
+}
+
+#[test]
+fn asking_again_begins_one_more_answer_to_the_last_message() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    // Nothing was asked yet.
+    assert_eq!(again(&b, chat), None);
+    let question = say(&b, chat, "One?");
+    // It still waits to be sent.
+    assert_eq!(again(&b, chat), None);
+    let first = take(&b, question);
+    // An answer is coming.
+    assert_eq!(again(&b, chat), None);
+    add(&b.store, &[(first, "The first answer.")]);
+    assert!(b.store.chat_said(first, SaidState::Whole).unwrap());
+    assert_eq!(page(&b.store, chat).said.len(), 2);
+
+    let at = newest_event(&b);
+    b.clock.advance(1000);
+    let second = again(&b, chat).expect("an answer begins");
+    let now = page(&b.store, chat);
+    let all: Vec<_> = now
+        .said
+        .iter()
+        .map(|one| (one.by, &*one.words, &one.state))
+        .collect();
+    assert_eq!(
+        all,
+        [
+            (SaidBy::Owner, "One?", &SaidState::Whole),
+            (SaidBy::Model, "The first answer.", &SaidState::Whole),
+            (SaidBy::Model, "", &SaidState::Coming),
+        ]
+    );
+    assert_eq!(
+        (now.said[2].id, now.said[2].model.as_deref()),
+        (second, Some("model-a"))
+    );
+    // It answers the same message, and the owner did it just now.
+    let answers = |said: i64| {
+        let sql = format!("SELECT answers FROM chat_said WHERE id = {said}");
+        count(&b.store, &sql)
+    };
+    assert_eq!((answers(first), answers(second)), (question, question));
+    assert_eq!(now.chat.used_at, nonlinear_core::Clock::now(&*b.clock));
+    // The history has one line for it, with the number of the chat and no word of it.
+    let lines = lines_after(&b.store, at);
+    let told: Vec<_> = lines
+        .iter()
+        .map(|line| (&*line.by, &*line.what, line.after.as_deref()))
+        .collect();
+    let it = format!("Chat number {chat}");
+    assert_eq!(told, [("owner", "chat.again", Some(&*it))]);
+    let raw = "SELECT count(*) FROM events WHERE kind = 'chat.again'
+               AND before = 'null' AND after NOT LIKE '%answer%' AND after NOT LIKE '%One%'";
+    assert_eq!(count(&b.store, raw), 1);
+
+    // While it comes, no other begins. It takes words and ends as any answer.
+    assert_eq!(again(&b, chat), None);
+    assert_eq!(add(&b.store, &[(second, "The second ans")]), [0; 0]);
+    assert!(b.store.chat_said(second, SaidState::Stopped).unwrap());
+    // One that stopped or failed can be asked again too, and whoever answers now answers.
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &ON_AN_ACCOUNT, "model-b")
+        .unwrap();
+    let third = again(&b, chat).unwrap();
+    assert_eq!(
+        page(&b.store, chat).said[3].model.as_deref(),
+        Some("model-b")
+    );
+    let failed = SaidState::Failed("No answer came.".into());
+    assert!(b.store.chat_said(third, failed.clone()).unwrap());
+    // The answers from before stay as they are.
+    let stopped = SaidState::Stopped;
+    assert_eq!(
+        said(&b.store, chat)[1..],
+        [
+            (
+                SaidBy::Model,
+                "The first answer.".to_owned(),
+                SaidState::Whole
+            ),
+            (SaidBy::Model, "The second ans".to_owned(), stopped),
+            (SaidBy::Model, String::new(), failed),
+        ]
+    );
+
+    // After another message it is that one which is answered again.
+    let later = say(&b, chat, "Two?");
+    assert_eq!(again(&b, chat), None);
+    let fourth = take(&b, later);
+    assert_eq!(again(&b, chat), None);
+    assert!(b.store.chat_said(fourth, SaidState::Whole).unwrap());
+    let fifth = again(&b, chat).unwrap();
+    assert_eq!(answers(fifth), later);
+    assert!(b.store.chat_said(fifth, SaidState::Whole).unwrap());
+
+    // Nothing begins in the trash, or with a chat that is gone or never was.
+    trash(&b, TrashKind::Chat, chat);
+    assert_eq!(again(&b, chat), None);
+    put_back(&b, TrashKind::Chat, chat);
+    let sixth = again(&b, chat).unwrap();
+    assert!(b.store.chat_said(sixth, SaidState::Whole).unwrap());
+    trash(&b, TrashKind::Chat, chat);
+    empty(&b, &[(TrashKind::Chat, &chat)]);
+    assert_eq!(again(&b, chat), None);
+    assert_eq!(again(&b, chat + 100), None);
+    assert_eq!(count(&b.store, "SELECT count(*) FROM chat_said"), 0);
+}
+
+#[test]
+fn no_request_begins_two_answers() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    asked(&b, chat, "One?", "The first answer.");
+    let coming = "SELECT count(*) FROM chat_said WHERE state = 'coming'";
+    // A request that is repeated gets the same answer, and no second one begins.
+    let request = owner_ctx();
+    let first = b.store.chat_again(&request, chat).unwrap();
+    assert!(first.is_some());
+    assert_eq!(b.store.chat_again(&request, chat).unwrap(), first);
+    assert_eq!(count(&b.store, coming), 1);
+    assert!(b.store.chat_said(first.unwrap(), SaidState::Whole).unwrap());
+    // And repeated after its answer has ended, it still begins none.
+    assert_eq!(b.store.chat_again(&request, chat).unwrap(), first);
+    assert_eq!(count(&b.store, coming), 0);
+
+    // Two requests at once: one of them begins an answer.
+    let start = Barrier::new(2);
+    let began: Vec<Option<i64>> = thread::scope(|scope| {
+        let both = [(); 2].map(|()| {
+            scope.spawn(|| {
+                start.wait();
+                b.store.chat_again(&owner_ctx(), chat).unwrap()
+            })
+        });
+        both.map(|one| one.join().unwrap()).into()
+    });
+    assert_eq!(began.iter().flatten().count(), 1, "{began:?}");
+    assert_eq!(count(&b.store, coming), 1);
+    assert_eq!(
+        count(
+            &b.store,
+            "SELECT count(*) FROM chat_said WHERE said_by = 'model'"
+        ),
+        3
+    );
+}
+
 // ---- Files, the trash and backups ----
 
 fn file_is_there(b: &Bench, sha: &str) -> bool {

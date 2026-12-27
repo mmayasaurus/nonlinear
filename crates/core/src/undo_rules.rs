@@ -147,6 +147,13 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              Put the chat in the trash if it should go.",
         ),
     ),
+    (
+        "chat_again",
+        Err(
+            "Asking again can't be taken back, because a model may have begun to answer. Stop \
+             the answer if it shouldn't come.",
+        ),
+    ),
     ("chat_rename", Err(OF_A_CHAT)),
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),

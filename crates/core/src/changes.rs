@@ -204,8 +204,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
-        "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
-        | "tuning.usual" => (&[Part::Chats], Others::None),
+        "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"
+        | "chat.tune" | "tuning.usual" => (&[Part::Chats], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })
