@@ -166,7 +166,7 @@ test('a text has the number of each line, and only its words are copied', async 
 test('a web page is shown as text, and nothing in it runs', async ({ page }) => {
   await open(page, 'FileHtml')
   await expect(page.locator('.file-note')).toContainText('This is a web page, shown as text. So nothing in it can run.')
-  await expect(page.locator('.text-view')).toContainText("<script>document.title = 'It ran'")
+  await expect(page.locator('.text-view')).toContainText("document.title = 'It ran'")
   await expect(page.locator('.text-view script, .text-view img, .text-view h1')).toHaveCount(0)
   expect(await page.evaluate(() => 'itRan' in window)).toBe(false)
   await expect(button(page, 'Open')).toHaveCount(0)

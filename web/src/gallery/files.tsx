@@ -147,15 +147,19 @@ const fetched = async () => (await fetch(film)).blob()
 const broken = () => Promise.resolve(new Blob(['This is no film.']))
 
 const tries = ['agent,try,issue,answer,who_has_it,ms', ...Array.from({ length: 400 }, (_, i) => `agent-${i % 2 ? 'b' : 'a'},${String(Math.floor(i / 2) + 1)},TST-14,${i % 2 ? 'refused,agent-a,' : 'has it,,'}${String(((i + 1) * 7) % 5 + 3)}`)].join('\n')
+// Short lines: axe can't tell about a text that goes on beyond the right edge.
 const page = `<!doctype html>
 <html lang="en">
 <head>
   <title>200 claims at once</title>
-  <script>document.title = 'It ran'; window.itRan = true</script>
+  <script>
+    document.title = 'It ran'
+    window.itRan = true
+  </script>
 </head>
 <body>
   <h1>200 claims at once</h1>
-  <p>One agent got the issue. 199 were told who has it.</p>
+  <p>One agent got it. 199 were told who.</p>
   <img src="nothing" onerror="window.itRan = true">
 </body>
 </html>
@@ -179,7 +183,7 @@ export const fileStates: Record<string, ReactNode> = {
   FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
   FilePicture: <Made of={picture} make={sketch} />,
   FileText: <OneFile of={csv} version={1} content={{ state: 'text', text: tries, whole: true, lines: 401 }} proves={[proof]} />,
-  FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: 12 }} />,
+  FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: page.split('\n').length - 1 }} />,
   FileLong: <OneFile of={file('import-log.txt', ['agent-e', 4 * MINUTE, 50 * MB])} content={{ state: 'text', text: log, whole: false, lines: null }} />,
   FileSound: <Made of={file('idea-for-the-inbox.wav', ['owner', 24 * HOUR, 0.4 * MB])} make={tone} />,
   FileFilm: <Made of={movie} make={fetched} proves={[{ version: 1, line: 2, text: 'A claim is saved even if the app closes mid-way' }]} />,
