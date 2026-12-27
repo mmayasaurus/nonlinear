@@ -30,7 +30,8 @@ impl Store {
             changes: changes.to_vec(),
         }];
         self.write(ctx, "edit", &(&edits, blocked_by, not_blocked_by), |tx| {
-            changed_at_once(changes.len())?;
+            // All of it together, as for other edits.
+            changed_at_once(changes.len() + blocked_by.len() + not_blocked_by.len())?;
             let since = newest_event(tx.conn)?;
             // Also without any change to a field, because it refuses whoever may not.
             edit_in(tx, &edits, Purpose::Change)?;

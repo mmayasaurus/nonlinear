@@ -331,6 +331,8 @@ fn one_call_has_a_limit() {
         (&many[..], [&[][..], &[]]),
         (&[], [&ids[..], &[]]),
         (&[], [&[], &ids[..]]),
+        // All of it together counts.
+        (&many[..600], [&ids[..300], &ids[..300]]),
     ] {
         let try_it = |ctx: &Ctx| waits(&b, ctx, &id, changes, ties);
         assert_eq!(nothing_changes(&b, &owner_ctx(), try_it).to_string(), limit);
