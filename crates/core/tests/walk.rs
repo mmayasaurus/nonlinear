@@ -603,19 +603,28 @@ fn retires(lines: &[HistoryLine]) -> bool {
 }
 
 /// Takes back what this event says, and holds what has to hold. Gives back the numbers of
-/// what it did, or why it can't be.
-fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
+/// what it did, or why it can't be. `retired` as in `another`.
+fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String> {
     let b = &walk.world.b;
     let (was, live) = (shown(b), claims(b, true));
+    let mut known = Vec::new();
     let undone = match undo(b, event) {
         Ok(undone) => undone,
+        // What a retired one had went to "To do" and stays there. A call from before that finds
+        // another status than the one that it gave.
+        Err(CoreError::ChangedSince(over))
+            if retired && over.iter().all(|one| one.field == Some(Field::Status)) =>
+        {
+            known = over;
+            b.store.undo(&owner_ctx(), event, true).unwrap()
+        }
         Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
         Err(other) => panic!("{other:?}"),
     };
     let now = shown(b);
     all_of_it_is_told(b, &was, &now);
     the_trash_hides_what_is_in_it(walk, &now);
-    assert_eq!(undone.over, []);
+    assert_eq!(undone.over, known);
     // Another ID doesn't matter.
     assert!(live.keys().eq(claims(b, true).keys()), "{undone:?}");
     assert!(undone.message.ends_with('.'), "{}", undone.message);
@@ -762,6 +771,11 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
         all[2].get(&of) == Some(&json!(true))
     };
     let over = |field| asked.iter().any(|one| one.field == Some(field));
+    // What the owner was asked about an issue, by the number of its row.
+    let asked_about = |id: &str| {
+        let issue = id_of(all[2], &json!(id.parse::<i64>().unwrap()));
+        asked.iter().filter(move |one| one.what == issue)
+    };
     let mut lost = Vec::new();
     for key in all_keys(&all) {
         let turned = |column: &str| {
@@ -810,11 +824,11 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
                     || goes_along(asked)
                         .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
             }
-            // Nobody works on it any more, so it isn't in progress either. The owner said yes.
-            ["issues", id, "status_id"] => {
-                let issue = id_of(all[2], &json!(id.parse::<i64>().unwrap()));
-                let claim = |one: &ChangedSince| one.called == "claim" && one.what == issue;
-                asked.iter().any(claim)
+            // The owner said yes to that. Nobody works on it any more then, so it isn't in progress
+            // either. Or it isn't stuck.
+            ["issues", id, "status_id"] => asked_about(id).any(|one| one.called == "claim"),
+            ["issues", id, "stuck_at" | "stuck_by" | "stuck_reason"] => {
+                asked_about(id).any(|one| one.field == Some(Field::NotStuck))
             }
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
@@ -841,11 +855,8 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             let new = key[0] == "labels" && was.is_none();
             (now != was && !new).then_some("only the call did that")
         } else {
-            let about_it = match (key[0].as_str(), key[1].parse::<i64>()) {
-                ("issues", Ok(id)) => {
-                    let issue = id_of(all[2], &json!(id));
-                    asked.iter().any(|one| one.what == issue)
-                }
+            let about_it = match key[0].as_str() {
+                "issues" => asked_about(&key[1]).next().is_some(),
                 _ => !asked.is_empty(),
             };
             (!about_it && now != theirs && theirs != was).then_some("nobody was asked")
@@ -922,7 +933,7 @@ proptest! {
         let b = &walk.world.b;
         let mut undone = Vec::new();
         for (which, event, there, _) in done.iter().rev() {
-            let events = match goes_back(&walk, *event) {
+            let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
                 Err(why) if has_the_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
@@ -932,7 +943,7 @@ proptest! {
         }
         let mut again = Vec::new();
         for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
-            let events = match goes_back(&walk, *event) {
+            let events = match goes_back(&walk, *event, retired) {
                 Ok(events) => events,
                 Err(why) if has_the_name(&why) => return Ok(()),
                 Err(why) => panic!("{why}"),
@@ -943,7 +954,7 @@ proptest! {
         // By the first line again, or by the newest one.
         for ((which, first, there, _), newest) in done.iter().zip(&again).rev() {
             let event = if which.index(2) == 0 { first } else { newest };
-            goes_back(&walk, *event).unwrap();
+            goes_back(&walk, *event, retired).unwrap();
             prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
         }
     }
@@ -1028,7 +1039,7 @@ proptest! {
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.
             if let Some(event) = undone.events.first() {
-                if let Err(why) = goes_back(&walk, *event) {
+                if let Err(why) = goes_back(&walk, *event, retires(&lines)) {
                     // What somebody put in the trash in between can't be put on again, and
                     // nobody who was retired gets an open issue back.
                     let gone = [" in the trash", " isn't in the crew any more"];
