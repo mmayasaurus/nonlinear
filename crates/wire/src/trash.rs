@@ -113,8 +113,25 @@ pub struct Trash {
     /// called `before-upgrade-1.db` and so on.
     pub other_copies: u32,
     /// Something was removed for good, and traces of it can still be in Nonlinear's files,
-    /// because something else was reading them. It is tried again by itself.
+    /// because something else was reading them, or because a file stays. It is tried again by
+    /// itself.
     pub unfinished: bool,
+    /// The files of it that are still there, although nothing that is left has them.
+    pub files_that_stay: FilesThatStay,
+}
+
+/// How many files of what was removed for good are still there, by what keeps them. One that
+/// can't be removed, because somebody has locked it, isn't among them: a notice tells of that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesThatStay {
+    /// Somebody has sent the same file again and hasn't attached it yet. If nobody does, it
+    /// goes by itself, a day or two later.
+    pub sent_again: u32,
+    /// It may belong to a newer copy of the owner's data: it was written anew since it was
+    /// removed, and this database doesn't know by whom. That is so after an older database was
+    /// put back, or if the data folder was copied by something that doesn't keep times. It
+    /// never goes by itself.
+    pub maybe_of_a_newer_copy: u32,
 }
 
 /// What somebody should know before something goes into the trash.
@@ -166,7 +183,7 @@ pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
     /// Nothing of them is left in the database, or in the files of what was attached. If not,
-    /// see `Trash::unfinished`.
+    /// see `Trash::unfinished` and `Trash::files_that_stay`.
     ///
     /// Backups and older copies of the database still have them: see `Trash`. And some words
     /// belong to what is still there, so they stay with that:

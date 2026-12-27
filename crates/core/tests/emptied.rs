@@ -22,8 +22,8 @@ use common::edits::{
 use common::{DAY, create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
-    CoreError, Ctx, DecisionStays, DoneMeans, Field, Home, Limits, NewHandoff, NewLabel,
-    ShownInTrash, SignOn, Store, TrashId, TrashKind, Trouble, What,
+    CoreError, Ctx, DecisionStays, DoneMeans, Field, FilesThatStay, Home, Limits, NewHandoff,
+    NewLabel, ShownInTrash, SignOn, Store, TrashId, TrashKind, Trouble, What,
 };
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -579,8 +579,16 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     let removed = attach(&b, &owner_ctx(), &one, "a.csv", b"The same");
     trash(&b, TrashKind::File, removed);
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"The same"[..]).unwrap();
-    empty(&b, &[(TrashKind::File, &removed)]);
+    // What is in it is still there, so it isn't gone yet.
+    let removes = |file: i64| {
+        let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    };
+    removes(removed);
+    let stay = b.store.trashed().unwrap().files_that_stay;
+    assert_eq!((stay.sent_again, stay.maybe_of_a_newer_copy), (1, 0));
     b.store.attach(&owner_ctx(), &two, "b.csv", &sha).unwrap();
+    assert!(b.store.finish_emptying().unwrap());
     // It is attached now, so it is no longer one that was only sent.
     b.clock.advance(3 * DAY);
     b.store.forget_unattached().unwrap();
@@ -590,13 +598,109 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     let removed = attach(&b, &owner_ctx(), &one, "c.csv", b"Another");
     trash(&b, TrashKind::File, removed);
     b.store.save_blob(&owner_ctx(), &b"Another"[..]).unwrap();
-    empty(&b, &[(TrashKind::File, &removed)]);
+    removes(removed);
     b.clock.advance(DAY - 1);
     b.store.forget_unattached().unwrap();
     assert_eq!(files(b.dir.path()), ["Another", "The same"]);
+    assert!(!b.store.finish_emptying().unwrap());
     b.clock.advance(1);
     b.store.forget_unattached().unwrap();
     assert_eq!(files(b.dir.path()), ["The same"]);
+    assert!(b.store.finish_emptying().unwrap());
+}
+
+/// The folder was copied by something that gives each file a new time, while an emptying
+/// waited. Or a newer copy of the data has the same file, and its database isn't here just now.
+/// Nobody can tell those two apart, so it stays, and the owner is told why.
+#[test]
+fn a_file_with_another_time_stays_and_that_is_said() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"The file");
+    let path = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let folder = path.parent().unwrap();
+    let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let nothing = FilesThatStay::default();
+    let stays = |store: &Store| {
+        let trash = store.trashed().unwrap();
+        assert!(trash.unfinished);
+        trash.files_that_stay
+    };
+    lock(0o500);
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    // This one goes as soon as it can, and a notice tells of it.
+    assert_eq!(stays(&b.store), nothing);
+    lock(0o700);
+    let copied = File::options().write(true).open(&path).unwrap();
+    copied.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+
+    // From here on only the files are looked at, however often. The words are gone.
+    let maybe_newer = FilesThatStay {
+        maybe_of_a_newer_copy: 1,
+        ..nothing
+    };
+    let looks_at_the_file_only = |store: &Store, clock: &TestClock| {
+        let heard = heard_by_the_writer(store);
+        for _ in 0..3 {
+            clock.advance(DAY);
+            store.forget_unattached().unwrap();
+            assert!(!store.finish_emptying().unwrap());
+        }
+        assert_eq!(stays(store), maybe_newer);
+        assert_eq!(files(store.dir()), ["The file"]);
+        let heard = heard.lock().unwrap();
+        let long = ["VACUUM", "wal_checkpoint", "secure_delete"];
+        let long = |sql: &&String| long.iter().any(|word| sql.contains(word));
+        assert_eq!(heard.iter().filter(long).count(), 0, "{heard:?}");
+    };
+    looks_at_the_file_only(&b.store, &b.clock);
+    assert!(!has_the_word(&b));
+    let Bench {
+        store, dir, clock, ..
+    } = b;
+    drop(store);
+    // At the next start too.
+    let store = open(dir.path());
+    looks_at_the_file_only(&store, &clock);
+
+    // Something else is removed. That is done from the beginning, and the file still stays.
+    let mut new = new_issue("Another");
+    new.team = Some("TST".into());
+    let id = store.create_issue(&owner_ctx(), new, true).unwrap();
+    store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let one = shown(&store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = heard_by_the_writer(&store);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    let anew = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sql| *sql == "VACUUM")
+        .count();
+    assert_eq!((anew, stays(&store)), (1, maybe_newer));
+
+    // Whoever takes it away by hand, or attaches it, has all of it finished.
+    fs::remove_file(&path).unwrap();
+    assert!(store.finish_emptying().unwrap());
+    let trash = store.trashed().unwrap();
+    assert_eq!((trash.unfinished, trash.files_that_stay), (false, nothing));
+}
+
+/// What the writer is asked from now on.
+fn heard_by_the_writer(store: &Store) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().push(statement.sql().into_owned());
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    heard
 }
 
 /// An agent sends its log again and attaches it under the same name. It is the newest version
@@ -714,12 +818,15 @@ fn an_older_database_takes_no_file_of_the_newer_one() {
         id: id.clone(),
     }];
     let one = shown(&store, &one);
-    assert!(store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    // The one that was to go stays too. It is another file by now, and the owner is told so.
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
     for _ in 0..3 {
         clock.advance(DAY);
         store.forget_unattached().unwrap();
-        assert!(store.finish_emptying().unwrap());
+        assert!(!store.finish_emptying().unwrap());
     }
+    let stay = store.trashed().unwrap().files_that_stay;
+    assert_eq!((stay.sent_again, stay.maybe_of_a_newer_copy), (0, 1));
     store.fold_in_the_log().unwrap();
     drop(store);
     assert_eq!(files(dir.path()), all);

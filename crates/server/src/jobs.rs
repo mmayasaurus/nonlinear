@@ -156,8 +156,9 @@ impl Jobs {
                 self.emptying = Pause::default();
                 tell(store, log, Trouble::Emptying, false);
             }
-            // Something else is only reading the database just now. The next round costs next
-            // to nothing, and it says nothing about what was wrong before.
+            // Something else is only reading the database just now, or a file stays for now, and
+            // the list of the trash says why. The next round costs next to nothing, and it says
+            // nothing about what was wrong before.
             Went::Well(false) | Went::Nowhere => {}
             Went::Wrong => {
                 self.emptying.failed_at(now);

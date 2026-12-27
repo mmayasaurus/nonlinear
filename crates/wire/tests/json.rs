@@ -283,7 +283,10 @@ fn the_trash_and_an_undo_look_like_this() {
         "versions": 6, "comments": 7, "facts": 8,
     });
     same::<Trash>(json!([
-        { "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false },
+        {
+            "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
+            "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
+        },
         {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
@@ -291,6 +294,7 @@ fn the_trash_and_an_undo_look_like_this() {
                 "project": null, "outside": true,
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
+            "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
         },
     ]));
     same::<BeforeTrash>(json!([{

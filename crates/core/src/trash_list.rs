@@ -9,7 +9,7 @@ use crate::backup_second::is_there;
 use crate::before_start::how_many;
 use crate::claims::{holding, team_prefix};
 use crate::crew_settings::teams;
-use crate::emptying::is_unfinished;
+use crate::emptying::{files_that_stay, is_unfinished};
 use crate::issues::issue_name;
 use crate::label_names::in_group;
 use crate::search::{cut, one_line};
@@ -49,6 +49,7 @@ impl Store {
                 in_backups_until,
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
+                files_that_stay: files_that_stay(conn, self.dir())?,
             })
         })
     }

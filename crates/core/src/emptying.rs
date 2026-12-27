@@ -28,7 +28,7 @@ use crate::files::{take_away, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::room::NoRoom;
-use crate::sent::needed;
+use crate::sent::{needed, those_that_stay};
 use crate::sizes::changed_at_once;
 use crate::store::SYSTEM;
 use crate::things::begin;
@@ -36,7 +36,8 @@ use crate::trash::{Binned, in_events, may_use_it, table, word};
 use crate::undo_rules::GONE;
 use crate::views::branch_name;
 use crate::{
-    CoreError, Ctx, Emptied, Field, Ms, ShownInTrash, Store, TrashId, TrashKind, Tx, search,
+    CoreError, Ctx, Emptied, Field, FilesThatStay, Ms, ShownInTrash, Store, TrashId, TrashKind, Tx,
+    search,
 };
 
 /// Where the note is that something has to be finished.
@@ -55,6 +56,10 @@ struct Unfinished {
     files: BTreeMap<String, i64>,
     /// Nothing of the words is left in the database any more, only files.
     written_anew: bool,
+    /// And nothing in its log either. From then on only the files are looked at, however long
+    /// one of them stays.
+    #[serde(default)]
+    only_files: bool,
 }
 
 impl Unfinished {
@@ -73,6 +78,12 @@ impl Unfinished {
         )?;
         Ok(())
     }
+}
+
+/// Files of what was removed that are still there, and why.
+pub(crate) fn files_that_stay(conn: &Connection, dir: &Path) -> Result<FilesThatStay, CoreError> {
+    let todo = Unfinished::of(conn)?.unwrap_or_default();
+    those_that_stay(conn, dir, todo.files.iter())
 }
 
 /// Whether something was removed whose traces can still be there.
@@ -160,15 +171,24 @@ impl Store {
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
-        if !todo.written_anew && !self.leaves_no_words(&todo)? {
-            return Ok(false);
+        if !todo.only_files {
+            if !todo.written_anew && !self.leaves_no_words(&todo)? {
+                return Ok(false);
+            }
+            // All that was in the database before is written over once the log is in there, and
+            // then the log has nothing of it either.
+            if !self.log_is_empty()? {
+                return Ok(false);
+            }
         }
-        // All that was in the database before is written over once the log is in there, and
-        // then the log has nothing of it either.
-        if !self.log_is_empty()? {
-            return Ok(false);
+        // Until they are gone, nobody is told that they are.
+        let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
+        if files.is_err() || stay != FilesThatStay::default() {
+            if !todo.only_files {
+                self.note(&todo, |now| now.only_files = true)?;
+            }
+            return files.map(|()| false);
         }
-        files?;
         let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
             if Unfinished::of(tx.conn)?.is_none_or(|now| now.round != todo.round) {
@@ -212,20 +232,25 @@ impl Store {
             let _ = self.log_is_empty();
             return Err(error);
         }
-        // It changes nothing that anybody would look for in the history.
-        let noted = self.without_history(|tx| {
-            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
-            let Some(mut now) = now else {
-                return Ok(false);
-            };
-            now.written_anew = true;
-            now.save(tx)?;
-            Ok(true)
-        })?;
+        let noted = self.note(todo, |now| now.written_anew = true)?;
         if noted {
             self.overwrite_what_goes(false)?;
         }
         Ok(noted)
+    }
+
+    /// Notes how far it has come. Says no if more was removed meanwhile.
+    fn note(&self, todo: &Unfinished, how: impl Fn(&mut Unfinished)) -> Result<bool, CoreError> {
+        // It changes nothing that anybody would look for in the history.
+        self.without_history(|tx| {
+            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
+            let Some(mut now) = now else {
+                return Ok(false);
+            };
+            how(&mut now);
+            now.save(tx)?;
+            Ok(true)
+        })
     }
 
     /// The disk without the space that the rest needs, if that is what is missing.
@@ -238,7 +263,9 @@ impl Store {
 
     /// Takes away the files of what was removed, if nothing else needs them.
     fn take_files_away(&self, todo: &Unfinished) -> Result<(), CoreError> {
-        if todo.files.is_empty() {
+        // Nobody has to wait for a file that is another one by now, or gone.
+        let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
+        if !todo.files.iter().any(is_there) {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
@@ -384,7 +411,7 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
     todo.round += 1;
-    todo.written_anew = false;
+    (todo.written_anew, todo.only_files) = (false, false);
 
     copies_of_comments(tx, &going)?;
     proofs_of_checks(tx, &going)?;

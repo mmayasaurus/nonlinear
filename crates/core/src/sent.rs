@@ -9,12 +9,13 @@
 //! then the newer one again. That one still needs whatever was attached meanwhile.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use rusqlite::{Connection, params};
 
 use crate::crew::still_here;
 use crate::files::{files_in_use, take_away, written_at};
-use crate::{CoreError, Ctx, Ms, Store, Tx};
+use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
 const UNATTACHED: Ms = 24 * 60 * 60_000;
@@ -62,6 +63,33 @@ impl Store {
         })?;
         taken
     }
+}
+
+/// Which of these files are still there although nothing is attached that has them, and why.
+/// Each of them is given with when it was written.
+pub(crate) fn those_that_stay<'a>(
+    conn: &Connection,
+    dir: &Path,
+    files: impl Iterator<Item = (&'a String, &'a i64)>,
+) -> Result<FilesThatStay, CoreError> {
+    let mut stay = FilesThatStay::default();
+    let mut names = conn.prepare(
+        "SELECT EXISTS(SELECT 1 FROM attachment_versions WHERE sha = ?1),
+             EXISTS(SELECT 1 FROM sent_files WHERE sha = ?1)",
+    )?;
+    for (sha, written) in files {
+        let Some(now) = written_at(dir, sha) else {
+            continue;
+        };
+        match names.query_row([sha], |r| Ok((r.get(0)?, r.get(1)?)))? {
+            (true, _) => {}
+            (_, true) => stay.sent_again += 1,
+            // It only hasn't gone yet.
+            _ if now == *written => {}
+            _ => stay.maybe_of_a_newer_copy += 1,
+        }
+    }
+    Ok(stay)
 }
 
 /// The note goes, if the file is attached now.

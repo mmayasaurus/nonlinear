@@ -1817,9 +1817,12 @@ fn a_file_that_was_sent_again_meanwhile_stays() {
     assert!(b.store.trashed().unwrap().unfinished);
     let (sha, _) = b.store.save_blob(&owner_ctx(), &b"The same"[..]).unwrap();
     drop(reader);
+    // It is still there, and nobody has attached it yet.
+    assert!(!b.store.finish_emptying().unwrap());
+    assert!(b.store.trashed().unwrap().unfinished);
+    b.store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
     assert!(b.store.finish_emptying().unwrap());
     assert!(!b.store.trashed().unwrap().unfinished);
-    b.store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
 }
 
 #[test]
