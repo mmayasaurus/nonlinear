@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Other programs can read and add to Nonlinear, work can come in from other trackers and go out as files, an issue can be made from the browser and found from the editor, and other services hear what happened. Nobody on the internet gets a way in.
+**Goal:** Other programs can read and add to Nonlinear, work can come in from other trackers and go out as files, a project, a page or a chat can go to somebody else as one locked file, an issue can be made from the browser and found from the editor, and other services hear what happened. Nobody on the internet gets a way in.
 
 **Architecture:** Every outside program gets a key of its own, made by the owner in the window, with a *reach*: which teams it sees and what it may do. The core checks the reach, so it holds for every way in. Programs on this Mac use the API or `non mcp`. For services on the internet, Nonlinear goes out and asks or tells. It never opens a door for them.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.2, 1.3, 2.1, 2.4 to 2.9 and 2.13 (stage 9e). Which features: the rows marked 9e in `docs/linear-parity.md`. It builds on `2026-12-26-stage-1c-the-practice-copy.md` (fetch first, translate later) and `2026-12-26-stage-3-github-in-full.md` (asking GitHub).
 
-**In plain words, for the owner:** when this plan is finished, there is a page "Connections". On it you can give another program a key, choose which teams it sees and whether it may only look, and take the key back with one press. You can bring in work from GitHub, from a table (CSV) and from other trackers, and take a whole import back. You can save everything as files that any table program opens. A button in your browser turns the page you are looking at into a new issue, which you still have to press "Create" on. Your code editor shows the issue you are working on. And Nonlinear can tell another program when something happens. Nothing of this gives anybody on the internet a way in.
+**In plain words, for the owner:** when this plan is finished, there is a page "Connections". On it you can give another program a key, choose which teams it sees and whether it may only look, and take the key back with one press. You can bring in work from GitHub, from a table (CSV) and from other trackers, and take a whole import back. You can save everything as files that any table program opens. **"Send a copy" makes one locked file out of a project, a page or a chat,** for somebody who has a Nonlinear, too. You send it however you like and tell them six words on the phone. Before that, Nonlinear looks for keys, passwords and words that don't belong in it, blacks them out, and shows you the finished text. A button in your browser turns the page you are looking at into a new issue, which you still have to press "Create" on. Your code editor shows the issue you are working on. And Nonlinear can tell another program when something happens. Nothing of this gives anybody on the internet a way in.
 
 # The short design
 
@@ -23,6 +23,7 @@
 | **AI apps** | An AI app that isn't one of your agents, such as a chat app, reads your board through `non mcp`. It only looks, unless you allow more | No. But the app itself sends what it reads to its own company |
 | **Import** | GitHub issues, a table (CSV), then Jira, Asana and Shortcut. Shows what it would do first. Can be taken back whole | Asks that service, with your key |
 | **Export** | Any list as CSV, everything as a folder of files, one issue as PDF, a folder that is kept up to date | No |
+| **Send a copy** | One project, page or chat as one locked file, opened in another Nonlinear as a thing of its own. The one who gets it needs no pairing and no online copy | No. How the file travels is up to you |
 | **Browser button** | Makes a filled "New issue" from a page | No |
 | **Editor** | VS Code and Neovim show the issue of the branch you are on | No |
 | **`non todos`** | Lists the notes "TODO" in the code, and files those you choose | No |
@@ -37,6 +38,7 @@
 4. 5,000 issues from a CSV file are in within two minutes, and "Take this import back" leaves nothing but what somebody has changed since.
 5. A folder with everything in it, read by a program that knows only the description in the folder, gives the same counts as Nonlinear.
 6. A page that opens our browser link a hundred times makes no issue, and one small window at most.
+7. A copy goes from one Nonlinear to another with the internet switched off on both. No word of it can be read in the file, and every made-up secret of the table in Task 10b was found before.
 
 ## The attacks first
 
@@ -54,6 +56,9 @@ Written before the design, because each line shaped it. "The Mac" is the owner's
 | **Import** | The file or the service brings orders for agents, a link that loads something, a huge or broken file | All of it is outside text, also what the owner wrote there. Nothing in it is fetched except files from that service's own address. Limits on size, depth and count. It waits in Triage if the owner says so | An agent that follows a text although it is marked |
 | **Import** | A key for the other service leaks | The Keychain only, typed by the owner, thrown away after the import unless the service stays connected | As for every key on this Mac |
 | **Export** | A title such as `=HYPERLINK(…)` runs when the table is opened | Cells that begin with `= + - @`, a tab or a line break get an apostrophe in front | Files that other people get can be read by them. The page says where they are |
+| **Send a copy** | The owner sends a key or somebody else's words along without knowing it | The look-through (Task 10b): what it finds is blacked out in the text itself, and the owner sees the finished text and what couldn't be looked into | A secret without a known form that stands nowhere else on this Mac. Pictures and films, which nobody looks into but the owner |
+| **Send a copy** | Somebody else gets hold of the file | It opens only with six words that Nonlinear chose by chance and that go another way. They have 66 bits, and each try costs about a second of computing and much memory | Whoever has both. Whoever has the file sees how big it is and when it was made |
+| **A copy that is opened** | A stranger made it: orders for agents, a program, a link that loads something, a file that grows without end, a false name of the sender | All of it is outside text. Nothing in it runs or is loaded. Limits on size and count, and on the work that opening may cost. It is read whole and checked before anything is saved. It never says who it is really from, only who it *says* it is from | An agent that follows a text although it is marked |
 | **Browser button** | Any web page opens our link, with any text in it | The link only fills in a window. Nothing is saved without a press. One window at a time, 10,000 characters at most, marked as from outside, shown as plain text | A page can make the window appear. "Don't open this from the browser" is in it |
 | **Editor** | A repository that somebody else wrote brings settings that start another program instead of `non` | The path of `non` is a setting of the person, never of a folder. The branch's name is handed over as one argument, never through a shell | Nothing known |
 | **`non todos`** | A note in foreign code gives orders, or a line holds a password | Outside text; the files that the design hides are left out; at most 20 issues in one go, each named first | A password in an ordinary line. The list is shown before anything is filed |
@@ -85,7 +90,19 @@ GET   /api/1/openapi.json               the description, made from the same type
 7. **Named services** are asked by Nonlinear at a pace that fits their limits, with the owner's own key, which can only read where the service has such keys. They give: a link with title and state on the issue, and "Make an issue from this". Writing back ("this is done") is a switch for each service, off.
 8. **Import** works as in 1c: fetch and keep everything as it came, then translate without the internet, then show what would arrive, then do it after a yes. An import has a number, and every thing it made knows it. "Take this import back" puts those things into the trash that nobody has touched since, and lists the others.
 
+9. **The look-through** is one part of the core, `look_through`, for everything that a person gives out of Nonlinear: "Send a copy" here, every share of 9f, also its later changes, the public pages of 9d, and the details for a report of trouble that somebody copies out (planned for the last stage). It has two halves. *Forms:* what looks like a key, a password or a mail address wherever it stands. *This Mac's own words:* folders, names of the crew, and the names, titles and sentences of projects, issues and pages that aren't going along. It looks at text, also in titles, names of files and links, and says what it couldn't look into. What it finds is taken out of the text and replaced by words such as "[taken out: a key]", never covered by a black box that somebody could lift. It uses no model, so nothing is sent anywhere to be looked at.
+10. **"Send a copy"** takes a project, an issue, a page, a file, a canvas or a chat, as far as those are built by then. What goes along is the table of 9f ("How it works", 7), and what doesn't is the same, too. What arrives is **a thing of the other one's own**: own numbers, own team, no link back, no changes that follow. It says "Copy from person-a, made on 27 December". The import of Task 9 brings it in, so it is looked at first, and can be taken back whole.
+
 ## Choices
+
+**What locks the file**
+
+| Way | For | Against | |
+|---|---|---|---|
+| HPKE, which stage 2 brings | It is on our list already | It locks for somebody whose public key one has, so the other one would have to send something first. Its way with a shared secret is ruled out for words that people say: "not suitable for use with a low-entropy password", and the secret must have 32 bytes of chance (RFC 9180, 9.5). That is 24 words on the phone | No |
+| A slow function for passwords and a cipher, put together by us | Small | That is a scheme of our own. We make none | No |
+| The Mac's own tools (a locked disk image or archive) | Nothing to add | A stranger's disk image would have to be mounted to be looked into. The Mac's `zip` locks with an old, weak method. We haven't looked further | No |
+| **The `age` format, by the package `age`** *(my pick)* | Made for this: a file, a passphrase, a slow function (scrypt), and pieces that are each checked. A written format with several programs that can read it, so the file can be opened without us, too. MIT or Apache-2.0, both allowed here | **It is new on our list.** Its own page says of all versions before 1.0 that they are "beta releases for testing purposes only"; it is at 0.13.0. The format is the older and firmer part. We found no word of an audit | **Yes, after question 7** |
 
 **What kind of API**
 
@@ -123,6 +140,7 @@ GET   /api/1/openapi.json               the description, made from the same type
 | 4. How do you get the browser button? | A bookmark, and an extension that you load by hand. Both cost nothing. The Chrome Web Store asks a one-time fee, so nothing is put there | Bookmark and by hand |
 | 5. May AI apps that run only on the web read your board? | No. It would need a readable copy online | No |
 | 6. Do the extensions go into a public store, under this name? | Not before somebody has checked the name (part 2.1, point 11 of the design) | They stay in the repository |
+| 7. May a new package lock the copies that you send (`age`)? What we have already can't do it with words that one says on the phone | Yes. The format is made for exactly this, and other programs open it, too. Task 10c tries it first against another program of the same format | "Send a copy" is built up to the finished text, and saves it only as files that anybody can read, with that said before |
 
 # The build plan
 
@@ -137,7 +155,8 @@ Those of 1b, 1c and 3, with these additions:
 - **Everything that comes in is outside text.** Everything that goes out was shown to the owner in that form before.
 - **What nobody could try says so.** A service that was built without an account has the line "Built from its documentation. Nobody has tried it yet" on its page.
 - **Free.** No service, store or key that costs money. A service's own price is named beside it, with the date it was read.
-- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added.
+- New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added. For Tasks 10b and 10c: `regex`, which other packages bring already, and `age` 0.13.0 (1 December 2026, MIT or Apache-2.0) after question 7, without the parts that are for other kinds of keys. `cargo deny check` runs before anything is built on it.
+- **Nothing that a person gives out goes past the look-through.** The writer of a copy takes only what `black_out` made.
 
 ## Review Focus
 
@@ -146,6 +165,8 @@ Those of 1b, 1c and 3, with these additions:
 3. **A key is taken back while an answer is on its way,** or an old backup is put back. Pinned in Task 3.
 4. **The Mac dies in the middle of an import,** or somebody works on an imported issue before it is taken back. Pinned in Task 9.
 5. **A web page plays with our browser link.** Pinned in Task 11.
+6. **A key in a chat that somebody sends:** broken over two lines, in a link, in the name of a file, in what a tool gave back. Pinned in Task 10b.
+7. **A copy that a stranger made to do harm.** Pinned in Task 10c.
 
 ## File Structure
 
@@ -154,15 +175,16 @@ docs/security/connections.md        the table above in full, with the test for e
 docs/api/                           README.md, openapi.json (made by a test, checked in), examples/
 crates/wire/src/{api,apps}.rs       what goes over the API; what an app may do
 crates/core/src/                    reach.rs apps.rs webhooks.rs imports.rs exports.rs services.rs tool_servers.rs
+                                    look_through/ (mod.rs forms.rs own_words.rs) going.rs copies.rs
 crates/core/src/migrations/         the next free numbers: apps.sql, webhooks.sql, imports.sql, services.sql
 crates/server/src/api/              mod.rs (addresses to calls) limits.rs describe.rs
 crates/server/src/outbox/           send.rs where_to.rs sign.rs forms.rs
 crates/server/src/services/         mod.rs, then one file for each service
-crates/import/src/                  source.rs csv.rs github.rs jira.rs asana.rs shortcut.rs (crates/linear stays as it is)
+crates/import/src/                  source.rs csv.rs github.rs jira.rs asana.rs shortcut.rs copy.rs (crates/linear stays as it is)
 crates/non/src/                     mcp.rs grows; todos.rs here.rs
 crates/app/src/from_browser.rs      takes nonlinear://new
 extensions/{bookmark,browser,vscode,nvim}/
-web/src/screens/connections/        and web/src/screens/import/
+web/src/screens/connections/        and web/src/screens/import/, web/src/screens/copy/
 ```
 
 ## What can run side by side
@@ -173,12 +195,13 @@ web/src/screens/connections/        and web/src/screens/import/
                    │                             └─ 6 the page ─────┤
                    ├─ 7 webhooks: core and sending ─ 8 their page ──┤
                    ├─ 9 import: frame, CSV, GitHub ─ 13 Jira, Asana, Shortcut
-                   ├─ 10 export                                     │
+                   ├─ 10 export ────────────────────┬─ 10c send      │
+                   ├─ 10b the look-through, and 9 ──┘   a copy       │
                    └─ 11 browser button                             ▼
         12b's runner ─ 14 tools for agents     15 services, one by one ─ 16 attack and proof
 ```
 
-It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). "Undo what it did" is the one that stage 5 plans for agents: whoever comes first builds it for both. Task 11 needs the small window of stage 4. Nothing here waits for the phone. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
+It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). "Undo what it did" is the one that stage 5 plans for agents: whoever comes first builds it for both. Task 11 needs the small window of stage 4. **Task 10b waits for nothing but 1b,** and stage 9d's Task 8 and 9f use it. 10c takes chats after 12a, pages after 7, canvases after 8: whatever isn't there yet has no "Send a copy…". Nothing here waits for the phone. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
 
 ---
 
@@ -197,8 +220,8 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 | Can `schemars` describe our types well enough for OpenAPI 3.1? | Write the description by hand, and keep the test that compares it with real answers |
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
-- [ ] **Step 4: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; the small window from the browser with its mark; tool servers of a project.
-- [ ] **Step 5 (owner):** Say yes to the drawings, and answer questions 1 to 6. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
+- [ ] **Step 4: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; "Send a copy" and opening one (the list is in Task 10c); the small window from the browser with its mark; tool servers of a project.
+- [ ] **Step 5 (owner):** Say yes to the drawings, and answer questions 1 to 7. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
 
 ### Task 2: Core: reach
 **Files:** Create: `crates/core/src/reach.rs`. Modify: `events.rs` (`Ctx`), `views.rs`, `search.rs`, `brief*.rs`, `next.rs`, `files.rs`, `asks.rs`, `duplicates.rs`, `overlaps.rs`, `relations.rs`, `history.rs`, `projects.rs`, `crates/server/src/call.rs`. Test: `crates/core/tests/reach.rs`. **Interfaces, produces:**
@@ -302,6 +325,90 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 - [ ] **Step 1: Write the failing tests:** the counts of everything agree with the database, also what is archived, stuck or in the trash (marked); a title `=1+1`, `+`, `-`, `@`, a tab, a line break and their wide forms never begin a cell; a program that reads `everything.jsonl` by the text in `READ ME.txt` builds the same board; each time is written with its zone; it is written beside and then renamed, so nobody finds half a file; a full disk and a folder that vanished are said in words; the folder that is kept up to date changes at most once an hour, only if something changed, and only files that it made itself; a list exports what is on the screen, in that order; an issue as PDF has full dates, not "2 days ago"; no key and no path of this Mac is in any file; the owner's yes names how many issues go where.
 - [ ] **Step 2: Run, implement, run.** Google Sheets, Airbyte and Excel read the folder that is kept up to date. The page says how, in three sentences each. **Commit:** `git commit -m "core, web: save any list or everything as files"`
 
+### Task 10b: Core: the look-through
+**Files:** Create: `crates/core/src/look_through/{mod,forms,own_words}.rs`, `crates/core/src/going.rs`, `crates/core/key-forms/` (the list of forms, with its license). Test: `crates/core/tests/look_through.rs`, `crates/core/tests/look_through_table.txt`. **Interfaces, produces:**
+```rust
+pub enum Kind { Key, Password, Address, Folder, OtherWork, Crew, OwnWord }
+pub struct Found { pub from: usize, pub to: usize, pub kind: Kind, pub why: String }                 // `why` never has the found text in it
+pub enum Thing { Issue(i64), Project(i64), Page(i64), File(i64), Canvas(i64), Room(i64), Chat(i64) }  // what can be given out. 9f shares the same
+pub struct Going { pub things: BTreeSet<Thing>, pub to: Option<i64> }                                // what goes along; everything else is "other work"
+Store::own_words(&self, going: &Going) -> Result<OwnWords, CoreError>;                               // folders, crew, names and titles, and marks of the sentences of everything else
+pub fn look_through(text: &str, own: &OwnWords) -> Vec<Found>;                                       // pure
+pub fn black_out(text: &str, found: &[Found], let_through: &[Mark]) -> String;                       // pure
+pub struct Looked { pub text: String, pub found: Vec<Found>, pub cant_read: Vec<String>, pub sha: String }
+```
+**The forms** come from a list that others keep, not from our heads: the rules of gitleaks (MIT), a file of patterns with a name for each. It is "feature complete" by its own page and only gets security patches, so its successor is looked at in Step 1. The patterns are for a program without look-around, and so is `regex`. To them come: a private key in its usual frame, also when its end is missing; `password`, `secret`, `token` and the like with something behind them; a long word that looks like chance beside such a word; a sign-in in a link, before the `@` or behind the `?`.
+
+**This Mac's own words:** a folder is every path that begins at the disk, at `~` or at a folder that Nonlinear knows. *Other work* is a name or title of something that doesn't go along, as it is written there, and any run of 12 words that stands word for word in a text that doesn't. So it notices a pasted paragraph, and not one that was told in other words. *Own words* is a list of the owner's, "Never send these", in Preferences. Issue numbers stay: nobody can open them.
+
+- [ ] **Step 1: Look at the lists of forms there are,** with license and the date of their last change, and take one. How many of its patterns does `regex` read? Those it can't are named and written anew.
+- [ ] **Step 2: Write the table as a file,** one line for each case: the text, and what has to come out. **No line has a real key, also not an old one, nor anything that GitHub's own search for keys would stop.** The test puts such a text together while it runs, from the beginning that the service's page names and letters by chance. At least these:
+
+| What stands there | What goes out |
+|---|---|
+| `password = ` and 12 letters by chance; the same with `:`, in quotes, in JSON, in a line of a shell | the words before it, then [taken out: a password] |
+| "The password is on the sticky note" | unchanged |
+| A key of each service on the list, alone, in a sentence, at the end of a line | [taken out: a key] |
+| The same key broken over two lines, with an unseen letter inside, in capitals where that is allowed | the same |
+| A private key in its frame; only its first five lines | the same, to the end of what is there |
+| `https://person-a:` and a password and `@example.com`; a link with `?token=` | the link without that part |
+| A commit of 40 signs; an ID with dashes; a picture as text | unchanged. If one stands right behind "token" or "secret": taken out |
+| `person-a@example.com`, also as `mailto:` and as "person-a (at) example (dot) com" | [taken out: a mail address] |
+| `git@example.com:team/project.git` | unchanged but for the name of the project, if it doesn't go along |
+| `/Users/person-a/work/tst`, `~/work/tst`, also with a space in it, plain or with a backslash before it | [taken out: a folder]. What comes after a folder of this project stays: `src/main.rs` |
+| The title of an issue that doesn't go along, in capitals, over two lines | [taken out: from another project] |
+| A project that is called like an ordinary word, such as "Home" | only where it is written just so. It is shown as "maybe" |
+| 11 and 12 words in a row out of a page that isn't shared | 11: unchanged. 12: [taken out: from another page] |
+| `agent-a` as the writer, and inside a text | "an agent of person-a" |
+| A word of the owner's list, with other capitals and accents | [taken out: a word of yours] |
+| Any of these in a title, a name of a file, a label, a cell of a table, a comment in code, the text below a picture | as above |
+
+- [ ] **Step 3: Write the other failing tests:** two findings that lie over each other come out as one; what was blacked out is nowhere in the result, also not in `why`, a log, an event or an error; a finding that is let through is let through at that place and for that text only; a key can't be let through together with others; the result looked through again has no finding; a file of text is looked through, and a picture, film, PDF or archive is on the list `cant_read`; random texts of 1 MB, and one made to be slow, take under a second (the page of `regex` says that going through all matches can take longer than one search, so the time is measured); a list of 200 harmless texts (issues, notes, code, logs, made up) has at most 4 false findings, and the page says how to take one back.
+- [ ] **Step 4: Run, implement, run.** The page and the plan say what it can't: it knows forms and this Mac's words, not meaning. **Commit:** `git commit -m "core: look through a text before it leaves"`
+
+### Task 10c: "Send a copy"
+**Files:** Create: `crates/core/src/copies.rs`, `crates/import/src/copy.rs`, `web/src/screens/copy/`, `docs/api/copy-file.md` (the form, for others). Modify: `desk.rs` (`pick_file`, stage 12's Task 5, or built here), `imports.sql` (`source` gets `copy`), `chats.rs`, `web/src/screens/{project,issue,docs,chats}/`. Test: `crates/core/tests/copies.rs`, `crates/import/tests/copy.rs`, `web/tests/copy.spec.ts`. **Waits for:** question 7, Tasks 9, 10 and 10b. **Interfaces, consumes:** `Going`, `look_through`, `Source`, `look_ahead`, `bring_in`, `take_back`. **Produces:** `WindowOp::{CopyPreview(Going), SaveCopy { sha }, PickCopy, OpenCopy { picked: u32, words: String }, DropCopy { picked: u32 }}`; `enum Coming` gets `Page`, `Canvas`, `Chat`, `Decision`.
+
+**The form of the file.** The name is `Nonlinear copy 2026-12-27.nlcopy`, with no title in it. Outside it is an `age` file, version 1, with one passphrase. Inside it is text, one line of JSON for each thing, with the same words as `everything.jsonl` (Task 10):
+```
+{"nonlinear_copy":1,"what":"project","name":"…","from":"person-a","made_at":"2026-12-27T16:10:00+01:00","things":412,"files":7,"taken_out":3}
+{"thing":"issue","n":1,"was":"TST-12","title":"…", …}
+{"thing":"file","n":409,"of":1,"name":"plan.pdf","size":2411008,"sha256":"…"}
+{"piece":"…"}                                    base64, 1 MB at most, right behind their file
+{"end":true,"lines":431}
+```
+No folders, no paths, no links to files, nothing packed. So nothing can be unpacked to a wrong place, and nothing can grow. It is a third bigger than it could be, and that is the price. A reader passes over a thing that it doesn't know and says so. With another number behind `nonlinear_copy` it says "This copy was made by a newer Nonlinear".
+
+**The words.** Six out of a list of 2,048 short English words, by chance, chosen by Nonlinear and never by the owner. That is 66 bits; `age` makes every try slow on top of that. `age`'s own program suggests ten words of the same kind. Six can be said on the phone, and a file is no door that stands open for years. They are shown once, big, with "Tell them these words on the phone. Don't send them with the file". They are in no log, event, backup or name. Capitals, spaces and dashes don't matter when they are typed.
+
+**When it is opened.** Pick a file or drop it on the window, type the words, and see: "It says it is a copy from person-a. Nobody has checked that." Then what is in it, counted, and into which team it should go. Until "Bring it in" nothing is saved but the file in a folder of ours that only this account can read, and that folder is emptied afterwards. **It is outside text, and nothing in it runs:** HTML and SVG as in 1a, a canvas's screens as pictures and their source as a file, no address in it is asked for anything, files have the Mac's mark for downloads. *Decisions* come as a page, "Decisions that came with this copy", and never into the shared brain, because every agent reads that before starting. Its issues aren't offered by `non next` until the owner presses "My agents may take these". *A chat* can be looked at. "Go on from here" makes a new one on an account that is picked, which can only talk (12a) and says that its beginning is by somebody else.
+
+- [ ] **Step 1: Try:** does a file that `age` (the package) made open in another program of the same format, and the other way round? With which of the package's features switched off? How long does opening take on the slowest Mac that we support, and which limit for its slowness (`set_max_work_factor`) lets our own files through and stops one that would take minutes? Its page warns that high values "can allow attempted decryption of a malicious file that takes hours and tens of GiB of RAM". Under which license is the word list?
+- [ ] **Step 2: Draw,** light and dark, and get the owner's yes: "Send a copy…" in the menu of a project, a page and a chat; what goes along and what doesn't; the text with what was taken out, and with nothing found; the files that nobody looked into; the six words; opening: words, wrong words, what is in it, brought in; the head of a thing that came as a copy; "This copy is damaged", "made by a newer Nonlinear".
+- [ ] **Step 3: Write the failing tests:**
+```rust
+a_copy_comes_out_as_it_went_in()                        // each kind, with files of 0 bytes, 1 byte and 200 MB; compared field by field
+no_word_of_it_can_be_read_in_the_file_or_its_name()     // marker words, in every way of writing them
+what_was_shown_is_what_is_in_it()                       // something changed meanwhile: shown anew
+what_was_taken_out_is_nowhere_in_it()                   // the table of Task 10b once more, through the whole way
+the_other_side_gets_things_of_its_own()                 // own numbers, "was TST-12" as words and no alias, no link back, own dates kept beside
+the_same_copy_twice_asks_first()                        // and a newer copy of the same thing comes as a second thing
+wrong_words_say_so_and_cost_a_second()                  // and can't be told from a damaged file, so the sentence names both
+one_changed_byte_anywhere_brings_nothing_in()           // also a cut end, a swapped piece, a missing last line
+a_file_that_asks_for_too_much_work_is_refused_at_once() // before the words are even tried
+a_huge_a_deep_and_an_endless_one_are_refused()          // 2 GB, 50,000 things, a line of 2 MB, 40 levels: each limit says its number
+a_path_in_a_name_is_only_a_name()                       // `../`, `/`, a drive's letter, unseen letters, 5,000 signs
+nothing_in_it_runs_or_is_fetched()                      // HTML, SVG, a screen, a link that loads, a page with a script; a trap server counts 0
+it_is_outside_text_everywhere()                         // view, brief, search, MCP; its orders for agents are quoted
+its_decisions_are_in_no_brief()                         its_issues_arent_offered_before_the_press()
+taken_back_it_leaves_what_somebody_changed()            // Task 9's rule
+both_sides_without_internet()                           // no address is called by either
+a_full_disk_and_a_hard_stop_leave_no_open_text_behind() // the folder for opening is emptied at the next start
+the_words_are_in_no_log_event_or_backup()
+only_the_window_can_send_or_open_one()                  // no agent, app or `non`
+```
+- [ ] **Step 4: Run, implement, run.** Expected: 20 passed. **Then an attack of its own,** by a fresh agent, before it is switched on: with files made to do harm, and with chats that hide a made-up secret. Task 16 repeats it with the rest. **Commit:** `git commit -m "core, import, web: send a project, a page or a chat as one locked file"`
+
 ### Task 11: The browser button
 **Files:** Create: `crates/app/src/from_browser.rs`, `extensions/{bookmark,browser}/`. Modify: `scripts/build-app.sh` (the name of the link in the app's description), `crates/app/tests/{rules,tries}.rs`. Test: `crates/app/src/from_browser_tests.rs`. **Interfaces, consumes:** the small window "New issue" of stage 4, Task 16. **Produces:** `nonlinear://new?title=&page=&text=`; `fn read(link: &str) -> Result<FromBrowser, NotOurs>`, pure.
 
@@ -358,17 +465,18 @@ One source is one branch, with its own reviewer. **None is begun before question
 ### Task 16: The attack, and the proof
 **Files:** Create: `docs/notes/stage-9e-results.md`, a failing test for each finding. Modify: `docs/security/connections.md`
 
-- [ ] **Step 1:** The six points of "It works when", with numbers.
-- [ ] **Step 2: A fresh agent,** who built nothing here, gets the code, a running test copy and the table "The attacks first". The job: read a word of a team without the right to; reach something in a made-up home network through a webhook; act as the owner with an app's key; make an issue from a web page without a press; make an import run something; make the Mac slow. Attacks that run, not opinions. Only against the copies on this Mac.
+- [ ] **Step 1:** The seven points of "It works when", with numbers.
+- [ ] **Step 2: A fresh agent,** who built nothing here, gets the code, a running test copy and the table "The attacks first". The job: read a word of a team without the right to; reach something in a made-up home network through a webhook; act as the owner with an app's key; make an issue from a web page without a press; make an import run something; make the Mac slow. Also: get a made-up secret past the look-through into a copy, and make a copy that does something when it is opened. Attacks that run, not opinions. Only against the copies on this Mac.
 - [ ] **Step 3:** The same by an agent of another model family. Each finding gets a failing test, then its repair, then the same attack again.
 - [ ] **Step 4:** Set the rows marked 9e in `docs/linear-parity.md`, each with its pull request, and with "not tried" where that is so. **Commit:** `git commit -m "docs: record what stage 9e does and what the attack found"`
 
 ## What this plan leaves for later
 
-People with keys of their own, and asking the owner before connecting something (9f). Services that send to us, if the owner ever wants that: it would need its own design, review and yes. Tools from others that show inside Nonlinear. Services that 9b's automations could wait for: they can use what Nonlinear has asked for here.
+People with keys of their own, sharing a thing that stays live, and asking the owner before connecting something (9f). Opening a copy by pressing on the file in the Finder. A copy for somebody who has no Nonlinear: that is Task 10's folder, or 9d's page. Services that send to us, if the owner ever wants that: it would need its own design, review and yes. Tools from others that show inside Nonlinear. Services that 9b's automations could wait for: they can use what Nonlinear has asked for here.
 
 ## Read for this plan, on 2026-12-26
 
 - **Linear's pages:** API and Webhooks; Security & Access; MCP server; MCP connectors; Third-Party App Approvals; Exporting Data; Import Guide; the importers for GitHub Issues, Jira, Asana, Shortcut and Linear; Slack, Discord, Microsoft Teams, GitLab, Origin, Sentry, Airbyte, Google Sheets, Zapier, Notion, Salesforce; Figma, Zendesk, Intercom, Front, Gong, Jira, GitHub (the part on company versions); Automations; `linear.app/developers/{webhooks,graphql}`; the integrations page; the readme of its command-line importer (GitHub, and files of Jira, Asana, Shortcut, Pivotal Tracker, Trello, GitLab and Linear).
 - **Others:** the Standard Webhooks text (`github.com/standard-webhooks/standard-webhooks`); the MCP text of 2026-07-28 on signing in (programs started on the same computer take their key from their surroundings, not from a sign-in page); Slack's Socket Mode; Slack's limits of free workspaces; OWASP on formulas in tables; VS Code on publishing and on installing from a file; Chrome's page on registering (a one-time fee); Mozilla on signing; Zapier's prices; the page of ureq's resolver.
+- **For Tasks 10b and 10c, on 2026-12-27.** These pages were read through a tool that sums up, so read them again before building: RFC 9180, part 9.5 (`www.rfc-editor.org/rfc/rfc9180.txt`); the package `age` 0.13.0 (`docs.rs/age/latest/age/`, its pages on `scrypt`, and `crates.io/crates/age`); the format (`github.com/C2SP/C2SP`, `age.md`); the readme and the word list of `github.com/FiloSottile/age` (its comment names the BIP39 list); gitleaks (`github.com/gitleaks/gitleaks`); the page of `regex` (`docs.rs/regex/latest/regex/`); `hpke` 0.15.3 (`docs.rs/crate/hpke/latest`). **Not found or not looked up:** an audit of the package `age`; what it brings along, and under which licenses; how many patterns gitleaks has and whether `regex` reads them all.
 - **In the code:** `auth.rs`, `call.rs`, `door.rs`, `keyring.rs`, `events.rs`, `access.rs`, `claims.rs` (`may_work_in`), `views.rs`, `search.rs`, `duplicates.rs`, `0001_init.sql`.

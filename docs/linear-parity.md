@@ -97,7 +97,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Rich text editor with Markdown, tables, code, diagrams, embeds, emoji, mentions | Basic 1b, full 7 |
 | Documents, nested pages, private drafts, callouts | 7 |
 | Editing with an agent, with each author shown and versions kept | 7 |
-| Sharing a document with someone outside | 9d |
+| Sharing a document with someone outside | 9d, as a page behind a link. With somebody who has a Nonlinear, too: as a locked file 9e, live 9f |
 | Document automations | 9b |
 | Bringing documents over from Notion, Confluence and Google Docs | Not planned yet. An export from Notion is named for later in 7 |
 | File uploads | 1b |
@@ -172,7 +172,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Feature | Stage |
 |---|---|
 | Workspace and teams | 1a |
-| Team pages, sub-teams (five levels in Linear, one here), private teams, sharing one issue from a private team, retired teams | 9f |
+| Team pages, sub-teams (five levels in Linear, one here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing one project, page, file, canvas, room or chat with somebody who has a Nonlinear of their own |
 | Copying a team's settings, announcements | Not planned yet |
 | Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |
@@ -180,7 +180,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Approving outside apps | 9e |
 | Signing in to the MCP server through a company's own service | Not planned yet |
 | API keys, public API, webhooks | 9e |
-| Export: everything, a list as a table file (CSV), an issue as PDF | 9e. Backups 1a |
+| Export: everything, a list as a table file (CSV), an issue as PDF | 9e. Backups 1a. Beyond Linear: one project, page or chat as a locked file for another Nonlinear, 9e |
 | Importers: Linear, GitHub Issues, Jira, Asana, Shortcut, command line | Linear 1c, the rest 9e |
 
 ## Connections to other services
