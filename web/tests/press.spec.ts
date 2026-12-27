@@ -270,6 +270,51 @@ test('what comes up right as the pointer gets there is held back too', async ({ 
   expect(heldIn(said)).toHaveLength(5)
 })
 
+// WebKit says by itself what comes to lie under a pointer that rests, but not at once. These
+// two put something there and press in the same breath, before WebKit has said anything, with
+// events that are made up: only so is it sure that nothing was said.
+const there = (page: Page, at: { x: number; y: number }, moves: readonly number[]) =>
+  page.evaluate(
+    ([{ x, y }, moves]) => {
+      const put = (left: number, width: number) => {
+        const one = document.createElement('button')
+        one.textContent = 'It came up'
+        one.style.cssText = `position: fixed; left: ${String(left)}px; top: ${String(y - 10)}px; width: ${String(width)}px; height: 20px; z-index: 9999`
+        document.body.append(one)
+        return one
+      }
+      const say = (one: Element, kind: string, by: number) =>
+        one.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, clientX: x + by, clientY: y, button: 0, isPrimary: true, pointerType: 'mouse', detail: 1 }))
+      // Beside the pointer, not under it: the hand goes over its edge by a little.
+      const beside = put(x + 2, 40)
+      const taken: boolean[] = []
+      for (const by of moves) say(beside, 'pointermove', by)
+      if (moves.length > 0) taken.push(say(beside, 'pointerdown', moves.at(-1) ?? 0))
+      // And now over all of it.
+      const over = put(x - 20, 80)
+      const last = moves.at(-1) ?? 0
+      if (moves.length > 0) say(over, 'pointermove', last + 2)
+      taken.push(say(over, 'pointerdown', moves.length > 0 ? last + 2 : 0))
+      beside.remove()
+      over.remove()
+      return taken
+    },
+    [at, moves] as const,
+  )
+
+test('what came up is found out at the press, if nothing said so before', async ({ page }) => {
+  await openStill(page, { only: 'press' })
+  const at = await pointAt(page, button(page, 'One more'))
+  // `false`: the press was held back.
+  expect(await there(page, at, [])).toEqual([false])
+})
+
+test('a hand that trembles onto something that came up is held back, one that goes over an edge isn’t', async ({ page }) => {
+  await openStill(page, { only: 'press' })
+  const at = await pointAt(page, button(page, 'One more'))
+  expect(await there(page, at, [3])).toEqual([true, false])
+})
+
 test('a press that is held back by the mouse doesn’t hold back the keys', async ({ page }) => {
   await openStill(page, { only: 'press' })
   await pointAt(page, button(page, 'Only once'))
@@ -278,8 +323,13 @@ test('a press that is held back by the mouse doesn’t hold back the keys', asyn
   await button(page, 'One more').focus()
   await page.keyboard.press('Enter')
   await expect(pressed(page)).toHaveText(['one more: 1'])
+  // Nor a press without a pointer, as VoiceOver does it.
+  await button(page, 'One more').evaluate((one: HTMLElement) => {
+    one.click()
+  })
+  await expect(pressed(page)).toHaveCount(2)
   await page.mouse.up({ clickCount: 2 })
-  await expect(pressed(page)).toHaveCount(1)
+  await expect(pressed(page)).toHaveCount(2)
 })
 
 test('a link that came up under the pointer leads nowhere', async ({ page }) => {

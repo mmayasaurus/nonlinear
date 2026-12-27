@@ -60,6 +60,11 @@ const tabs = [
   { id: 'work', name: 'Work', href: '#work' },
 ] as const
 
+/** A field that takes the focus in the moment it comes, before anything else can look. */
+function takesFocus(one: HTMLInputElement | null) {
+  one?.focus()
+}
+
 /** A server that is made up, with what `useSend` of the store gives. `?slow=300` makes it take
     that long, and `?refuse=1` makes it say no. */
 function useMadeUp(say: (what: string) => void): Sending & { send: (what: string, then?: () => void) => void } {
@@ -90,7 +95,8 @@ function useMadeUp(say: (what: string) => void): Sending & { send: (what: string
     an input method, and the smaller parts.
 
     The tests say what an agent does with events: `gallery-ask-over`, `gallery-check-over`,
-    `gallery-check-anew`, `gallery-file-goes` with the name of a file, and `gallery-box-goes`. */
+    `gallery-check-anew`, `gallery-file-goes` with the name of a file, `gallery-file-named` (a
+    line goes, and a field for its new name comes in the same moment), and `gallery-box-goes`. */
 export function Shared() {
   useLook({ ...usualLook, mode: 'light' })
   const [did, setDid] = useState<readonly string[]>([])
@@ -126,12 +132,14 @@ export function Shared() {
   }
   const answering = useMadeUp(say)
   const checking = useMadeUp(say)
+  const stopping = useMadeUp(say)
 
   const [isAsked, setAsked] = useState(true)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
   const [left, setLeft] = useState(files)
+  const [named, setNamed] = useState<string | null>(null)
   const [isWindow, setWindow] = useState(false)
   const [isBox, setBox] = useState(false)
   const [keys, setKeys] = useState<readonly string[]>([])
@@ -159,6 +167,10 @@ export function Shared() {
     })
     on('gallery-file-goes', (name) => {
       setLeft((now) => now.filter((one) => one !== name))
+    })
+    on('gallery-file-named', (name) => {
+      setLeft((now) => now.filter((one) => one !== name))
+      setNamed(name)
     })
     on('gallery-box-goes', () => {
       setBox(false)
@@ -275,9 +287,11 @@ export function Shared() {
 
       <Part name="A line goes, and the focus goes on">
         <FileLines left={left} onStop={(name) => {
-          say(`stop ${name}`)
-          setLeft((now) => now.filter((one) => one !== name))
+          stopping.send(`stop ${name}`, () => {
+            setLeft((now) => now.filter((one) => one !== name))
+          })
         }} />
+        {named !== null && <Field label={`A new name for ${named}`} inputRef={takesFocus} width={260} />}
         <Row name="Something that closes">
           {isBox ? (
             <Closes

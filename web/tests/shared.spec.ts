@@ -50,6 +50,8 @@ test.describe('an open question', () => {
     await page.keyboard.press('Backspace')
     await page.keyboard.press('Meta+Enter')
     await expect(sent(page)).toHaveText(['answer 12: Only for an hour'])
+    // Without the spaces around it, letter for letter.
+    expect(await sent(page).first().evaluate((one) => one.textContent)).toBe('answer 12: Only for an hour')
     await expect(answerField(page)).toHaveValue('')
     // Until the page shows that it is answered, nothing can be sent again.
     await answerField(page).fill('Once more')
@@ -153,6 +155,7 @@ test.describe('a check', () => {
     await saw(page).fill(' The undo works on both ')
     await button(page, 'Accept').click()
     await expect(sent(page)).toHaveText(['accept TST-14: The undo works on both'])
+    expect(await sent(page).first().evaluate((one) => one.textContent)).toBe('accept TST-14: The undo works on both')
     await expect(saw(page)).toHaveValue('')
     // Until the page shows that it is accepted, nothing can be sent again.
     await button(page, 'Accept').click({ force: true })
@@ -178,6 +181,18 @@ test.describe('a check', () => {
     await expect(missing(page)).toHaveValue('The board doesn’t say who has it')
     await page.keyboard.press('Meta+Enter')
     await expect(sent(page)).toHaveText(['send back TST-14: The board doesn’t say who has it'])
+  })
+
+  test('Accept sends what was seen, also if a reason for sending back was written and kept', async ({ page }) => {
+    await open(page)
+    await saw(page).fill('The undo works')
+    await button(page, 'Send back…').click()
+    await missing(page).fill('The board doesn’t say who has it')
+    await button(page, 'Cancel').click()
+    await button(page, 'Accept').click()
+    await expect(sent(page)).toHaveText(['accept TST-14: The undo works'])
+    // The reason wasn't sent, so it is still a draft.
+    await expect(button(page, 'Go on writing what is missing')).toBeVisible()
   })
 
   test('Esc cancels, but not the Esc that an input method took', async ({ page }) => {
@@ -315,6 +330,33 @@ test.describe('a line that goes', () => {
     await expect(page.getByRole('main')).toBeFocused()
   })
 
+  test('by a press, but something was typed before the server answered: the keys rest', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await button(page, 'Stop board.png').focus()
+    await page.keyboard.press('Enter')
+    // Whoever writes isn't waiting for what the press did.
+    await page.keyboard.press('s')
+    const before = await heard(page).innerText()
+    await page.clock.runFor(310)
+    await expect(file(page, 'claims.rs')).toBeFocused()
+    await page.keyboard.press('x')
+    expect(await heard(page).innerText()).toBe(before)
+    await page.clock.runFor(500)
+    await page.keyboard.press('x')
+    await expect(heard(page)).toHaveText(`${before} x`.trim())
+  })
+
+  test('by a press, and the server takes its time: the keys go on at once', async ({ page }) => {
+    await open(page, { slow: '300' })
+    await button(page, 'Stop board.png').focus()
+    await page.keyboard.press('Enter')
+    const before = await heard(page).innerText()
+    await page.clock.runFor(310)
+    await expect(file(page, 'claims.rs')).toBeFocused()
+    await page.keyboard.press('x')
+    await expect(heard(page)).toHaveText(`${before} x`.trim())
+  })
+
   test('by an agent: the next line has the focus, and the keys rest', async ({ page }) => {
     await open(page)
     await button(page, 'Stop board.png').focus()
@@ -338,6 +380,16 @@ test.describe('a line that goes', () => {
     await expect(button(page, 'Stop board.png')).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(sent(page)).toHaveText(['stop board.png'])
+  })
+
+  test('if something else takes the focus in the moment the line goes, it keeps it', async ({ page }) => {
+    await open(page)
+    await button(page, 'Stop board.png').focus()
+    await agent(page, 'file-named', 'board.png')
+    await expect(file(page, 'board.png')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'A new name for board.png' })).toBeFocused()
+    await page.clock.runFor(100)
+    await expect(page.getByRole('textbox', { name: 'A new name for board.png' })).toBeFocused()
   })
 
   test('whoever went somewhere else meanwhile isn’t called back', async ({ page }) => {
