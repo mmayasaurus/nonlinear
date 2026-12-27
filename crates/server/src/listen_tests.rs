@@ -213,7 +213,16 @@ async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
         let answering = |link: &&Link| link.facts().answering.is_some();
         open.values().filter(answering).count()
     };
-    while being_answered() < CONNECTIONS {
+    let since = Instant::now();
+    loop {
+        let now = being_answered();
+        if now >= CONNECTIONS {
+            break;
+        }
+        assert!(
+            since.elapsed() < PATIENCE.longest,
+            "only {now} of {CONNECTIONS} are being answered"
+        );
         sleep(Duration::from_millis(5)).await;
     }
     sleep(YOUNG).await;
