@@ -150,7 +150,8 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("moved") => "the owner gave the issue to someone else",
         Some("finished") => "the issue was finished",
         Some("waiting") => "you claimed something else while it waited for an answer",
-        Some("checked") => "the check got its verdict",
+        // Only a check that failed ends a claim like this.
+        Some("checked") => "the work was sent back",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
         Some("retired") => "the owner retired you",
@@ -967,6 +968,10 @@ fn how_it_ended(
         // `done` ends a claim as finished, though the issue may only need a check,
         // or be open again after a check that failed.
         Some("finished") if !finishes(&status) => "you said it was done, or it was finished",
+        // By what the issue is now: that tells an agent more than how its claim is stored.
+        Some("finished") if status == "canceled" => "the issue was canceled",
+        Some("finished") if status == "duplicate" => "the issue was closed as a duplicate",
+        Some("finished") if checking => "the work was accepted",
         // Whoever was last at work there said that it ended. That is the agent itself, or
         // a program that it started and that had its place: nothing shows which.
         Some("quiet") if after_a_run => {
@@ -987,6 +992,11 @@ fn how_it_ended(
         ),
         // Nobody can claim it there.
         None if in_the_trash => "Stop working on it.".into(),
+        // A check is over once the work was sent back or accepted, or the issue is
+        // somewhere else: there is nothing to go on with.
+        None if checking && status != NEEDS_CHECK => "Nobody has to check it now.".into(),
+        // It may have been somebody else who finished or canceled it.
+        None if finishes(&status) => "Stop working on it.".into(),
         None => "Nobody has it now.".into(),
     };
     let mut message = format!(
@@ -1003,7 +1013,7 @@ fn how_it_ended(
         if checking {
             to_go_on = " To go on checking it, claim it again first.";
         }
-    } else if !finishes(&status) {
+    } else if !checking && !finishes(&status) {
         to_go_on = " If you're still working on it, claim it again first.";
     }
     Ok(Some(Ended {
@@ -1124,7 +1134,14 @@ fn end_with(
 ) -> Result<(), CoreError> {
     // What its agent did itself, it knows: also that a new session of its own took the
     // place of the one that had this claim, which it was told before it asked for that.
-    let own = ending.whose() == Whose::Own || tx.ctx.actor == Actor::Crew(claim.crew);
+    // What the owner or another agent did, it doesn't know, whatever the ending is called:
+    // the owner can finish or cancel an issue that it works on, or decide a check that it
+    // has.
+    let own = match tx.ctx.actor {
+        Actor::Crew(crew) => crew == claim.crew,
+        Actor::Owner => false,
+        Actor::System | Actor::ReadOnly => ending.whose() == Whose::Own,
+    };
     let untold = (!own).then_some(1);
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,

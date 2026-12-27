@@ -1,7 +1,7 @@
 //! `free_or_mine` can't be reached from outside until something other than
 //! letting go asks it. And the ways a claim ends are the core's own.
 
-use super::{Ending, Whose, free_or_mine};
+use super::{Ending, Whose, end, free_or_mine, holder};
 use crate::testing::{Agent, Bench, owner_ctx};
 use crate::{Actor, CoreError, Ctx, QUIET, SignOn, StandDownCode};
 
@@ -130,4 +130,30 @@ fn every_way_a_claim_ends_is_the_agents_own_doing_or_a_loss() {
     assert!(Ending::lost(Some(Ending::Moved.reason())));
     // A reason that nobody knows counts as lost.
     assert!(Ending::lost(None) && Ending::lost(Some("something new")));
+}
+
+/// No call lets one agent end another's claim in a way that counts as the agent's own
+/// doing. If one ever does, the agent that had the claim is told all the same.
+#[test]
+fn what_another_agent_ends_is_news_to_the_agent_that_had_the_claim() {
+    let (b, id, a, z) = bench();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let ends = |ctx: &Ctx| {
+        b.store.write(ctx, "seed", &(), |tx| {
+            let claim = holder(tx.conn, 1)?.expect("somebody has it");
+            end(tx, &claim, Ending::Finished, None)
+        })
+    };
+    ends(&z.ctx()).unwrap();
+    let news = b.store.notice_for(a.id).unwrap().expect("news for agent-a");
+    assert!(
+        news.line.starts_with(&format!("Your claim on {id} ended")),
+        "{}",
+        news.line
+    );
+    assert_eq!(b.store.notice_for(z.id).unwrap(), None);
+    // The same ending by its own hand is no news to it.
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    ends(&z.ctx()).unwrap();
+    assert_eq!(b.store.notice_for(z.id).unwrap(), None);
 }

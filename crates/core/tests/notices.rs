@@ -606,3 +606,105 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
         "{quiet}"
     );
 }
+
+// ---- What somebody else did to an issue that an agent works on or checks ----
+
+/// An agent takes an issue and says that it is done, and another one takes the check.
+fn in_a_check(b: &Bench, worker: &Agent, checker: &Agent, id: &str) {
+    claims(b, worker, id);
+    b.store.done(&worker.ctx(), id, "Built.").unwrap();
+    claims(b, checker, id);
+}
+
+#[test]
+fn an_agent_hears_that_the_owner_finished_the_issue_that_it_works_on() {
+    let (b, a, z) = two();
+    claims(&b, &a, "TST-1");
+    b.store
+        .done(&owner_ctx(), "TST-1", "I did it by hand: zyrkon.")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &a).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the issue was finished. Stop working \
+         on it."
+    );
+    assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
+    // What it finishes itself is no news to it.
+    b.issue("two");
+    claims(&b, &z, "TST-2");
+    b.store.done(&z.ctx(), "TST-2", "Built.").unwrap();
+    assert_eq!(due(&b, &z), None);
+}
+
+#[test]
+fn an_agent_hears_that_the_owner_canceled_the_issue_that_it_works_on() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    b.store
+        .set_status(&owner_ctx(), "TST-1", "canceled")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &a).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the issue was canceled. Stop working \
+         on it."
+    );
+    assert_eq!(due(&b, &a), None);
+}
+
+/// Only what happened: the owner's words are on the issue, and never in a notice.
+#[test]
+fn a_checker_hears_that_the_owner_sent_the_work_back() {
+    let (b, a, z) = two();
+    in_a_check(&b, &a, &z, "TST-1");
+    b.store
+        .check(&owner_ctx(), "TST-1", false, "No: zyrkon is red.")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &z).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the work was sent back. Nobody has to \
+         check it now."
+    );
+    assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
+
+    // Its own verdict is no news to it. If it tries to go on, it reads the same.
+    in_a_check(&b, &a, &z, "TST-1");
+    b.store
+        .check(&z.ctx(), "TST-1", false, "Still red.")
+        .unwrap();
+    assert_eq!(due(&b, &z), None);
+    let refused = b.store.unclaim(&z.ctx(), "TST-1", None).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Your claim on TST-1 ended less than a minute ago: the work was sent back. Nobody has to \
+         check it now."
+    );
+}
+
+#[test]
+fn a_checker_hears_that_the_owner_accepted_the_work() {
+    let (b, a, z) = two();
+    in_a_check(&b, &a, &z, "TST-1");
+    b.store
+        .check(&owner_ctx(), "TST-1", true, "Accepted: zyrkon.")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &z).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the work was accepted. Nobody has to \
+         check it now."
+    );
+    assert_eq!((due(&b, &a), due(&b, &z)), (None, None));
+}
+
+#[test]
+fn a_checker_hears_that_the_owner_canceled_what_it_checks() {
+    let (b, a, z) = two();
+    in_a_check(&b, &a, &z, "TST-1");
+    b.store
+        .set_status(&owner_ctx(), "TST-1", "canceled")
+        .unwrap();
+    assert_eq!(
+        hears(&b, &z).unwrap(),
+        "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody has to \
+         check it now."
+    );
+}
