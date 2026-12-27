@@ -473,10 +473,27 @@ fn packing_adds_only_what_goes_along() {
 }
 
 #[test]
-fn only_two_files_talk_to_the_mac_itself() {
+fn only_three_files_talk_to_the_mac_itself() {
     let unsafe_code = with("unsafe ");
     let names: Vec<&str> = unsafe_code.keys().map(String::as_str).collect();
-    assert_eq!(names, ["mac.rs", "trial.rs"]);
+    assert_eq!(names, ["mac.rs", "notice_center.rs", "trial.rs"]);
+}
+
+/// A test or a try that got there would ask whoever sits at that Mac, and what they answer stays.
+#[test]
+fn apples_notices_are_in_one_file_that_no_try_has() {
+    let names: Vec<String> = with("objc2_user_notifications").into_keys().collect();
+    assert_eq!(names, ["notice_center.rs"]);
+    only_in("currentNotificationCenter", &[("notice_center.rs", 1)]);
+    let main = &sources()["main.rs"];
+    let left_out = "#[cfg(not(feature = \"trial\"))]\nmod notice_center;";
+    assert!(main.contains(left_out), "{main}");
+    // Whoever starts it looks first whether this is an app, or the Mac ends the program.
+    let center = &sources()["notice_center.rs"];
+    let (_, new) = center.split_once("pub fn new(").unwrap();
+    let (first, _) = new.split_once("guarded(").unwrap();
+    assert!(first.contains("bundle::identifier().ok_or("), "{first}");
+    assert!(first.contains("NSBundle::mainBundle().bundleIdentifier()"));
 }
 
 /// There is one way out that asks nobody, and it is for when nobody is there.

@@ -1,7 +1,8 @@
 //! Notices on the Mac: whether one comes, when several become one, and when they go away again.
 //!
 //! Nothing here speaks with the Mac or with a window. Both are behind a trait, and so is the
-//! time. What a notice says is in `words.rs`, and the Mac's own interface in `mac.rs`.
+//! time. What a notice says is in `words.rs`, and the Mac's own interface in
+//! `notice_center.rs`.
 //!
 //! The Mac takes a notice without an error although the owner has turned them off. So it is
 //! asked each time before one is shown. And a no isn't the last word: whoever clicks the
@@ -52,6 +53,27 @@ pub trait Center: Send + Sync {
     /// The names of all notices that stand in Notification Center.
     fn there(&self) -> Result<Vec<String>, String>;
     fn take_away(&self, names: &[String]);
+}
+
+/// In the place of the Mac's, for a build that can't have notices.
+#[cfg(not(feature = "trial"))]
+pub struct NoCenter;
+
+#[cfg(not(feature = "trial"))]
+impl Center for NoCenter {
+    fn says(&self) -> Result<MacShows, String> {
+        Ok(MacShows::Unable)
+    }
+    fn ask(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn show(&self, _: &Card) -> Result<(), String> {
+        Ok(())
+    }
+    fn there(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn take_away(&self, _: &[String]) {}
 }
 
 /// Our own windows, as far as they have to do with notices.

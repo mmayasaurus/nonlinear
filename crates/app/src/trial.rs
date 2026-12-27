@@ -11,12 +11,13 @@ use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use block2::RcBlock;
 use nonlinear_core::Store;
+use nonlinear_wire::MacShows;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, Message, msg_send, sel};
@@ -35,8 +36,10 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::mac;
+use crate::notices::{Center, Notices};
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
+use crate::words::Card;
 
 /// How long a window is waited for.
 const LONG: Duration = Duration::from_secs(100);
@@ -105,12 +108,23 @@ pub fn wait_for_the_disk() {
     }
 }
 
+/// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
+pub fn sooner(long: Duration) -> Duration {
+    let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
+    long / named
+        .and_then(|times| times.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
 // ---- What the app would do outside of itself ----
 
 /// Writes down what would have been done, and answers what was prepared.
 #[derive(Default)]
 pub struct Told {
     answers: Mutex<Value>,
+    /// The names of the notices that would stand in Notification Center.
+    notices: Mutex<Vec<String>>,
 }
 
 impl Told {
@@ -122,6 +136,10 @@ impl Told {
         say(&json!({ "asked": asked }));
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         answers[&name].clone()
+    }
+
+    fn notices(&self) -> MutexGuard<'_, Vec<String>> {
+        self.notices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Also says whether the Mac would ask before it runs something of that file.
@@ -174,6 +192,36 @@ impl Outside for Told {
     }
 }
 
+/// A Mac that shows nothing on anybody's screen. What it says about notices is prepared as
+/// `mac_shows`, and what the owner answers when they are asked as `owner_says`.
+impl Center for Told {
+    fn says(&self) -> Result<MacShows, String> {
+        let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let says = serde_json::from_value(answers["mac_shows"].clone());
+        Ok(says.unwrap_or(MacShows::Unable))
+    }
+    fn ask(&self) -> Result<(), String> {
+        self.answer(json!({ "ask_for_notices": null }));
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        answers["mac_shows"] = answers["owner_says"].clone();
+        Ok(())
+    }
+    fn show(&self, card: &Card) -> Result<(), String> {
+        self.answer(json!({ "notice": {
+            "name": card.name, "title": card.title, "above": card.above, "text": card.text,
+            "address": card.address,
+        } }));
+        self.notices().push(card.name.clone());
+        Ok(())
+    }
+    fn there(&self) -> Result<Vec<String>, String> {
+        Ok(self.notices().clone())
+    }
+    fn take_away(&self, names: &[String]) {
+        self.notices().retain(|name| !names.contains(name));
+    }
+}
+
 // ---- Orders ----
 
 /// Listens to standard input until it ends. Then the app goes on without a driver. `store` gives
@@ -181,6 +229,8 @@ impl Outside for Told {
 pub fn listen(
     app: &AppHandle,
     told: Arc<Told>,
+    notices: Arc<Notices>,
+    clicked: impl Fn(Option<String>) + Send + 'static,
     waiting: impl Fn(u32, Option<u64>) + Send + 'static,
     store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
 ) {
@@ -201,6 +251,17 @@ pub fn listen(
             } else if let Some(many) = order["waiting"].as_u64() {
                 let many = many.try_into().unwrap_or(u32::MAX);
                 waiting(many, order["of_start"].as_u64());
+                json!(true)
+            } else if let Some(notice) = order.get("tell") {
+                // As the server does it.
+                let notice = serde_json::from_value(notice.clone()).map_err(|e| e.to_string());
+                json!(notice.and_then(|notice| notices.tell(&notice)))
+            } else if let Some(lines) = order.get("over") {
+                notices
+                    .over(&serde_json::from_value::<Vec<i64>>(lines.clone()).unwrap_or_default());
+                json!(notices.there())
+            } else if let Some(address) = order.get("click_notice") {
+                clicked(address.as_str().map(str::to_owned));
                 json!(true)
             } else if let Some(hold) = order["hold_the_store"].as_bool() {
                 // As a job does that waits for the disk while the server ends.
@@ -251,6 +312,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 (asked, answer) => json!({ "error": format!("{asked:?} {answer:?}") }),
             }
         }),
+        "minimize" => with(window, &|window| json!(window.minimize().is_ok())),
         "navigate" => with(window, &|window| match word("url").parse() {
             Ok(url) => json!(window.navigate(url).is_ok()),
             Err(_) => json!({ "error": "not an address" }),

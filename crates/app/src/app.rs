@@ -24,9 +24,11 @@ use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
 use crate::note::Note;
+use crate::notices::{Center, Later, Notices, Offered};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
+use crate::pages::{self, MORE, PAGE, Pages};
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
 use crate::reasons::{self, Place, When};
@@ -35,11 +37,10 @@ use crate::running::{self, Begun, Hold, Running, TO_LET_GO, TO_THE_END};
 use crate::start::{self, Start};
 use crate::turn::Turn;
 use crate::windows::{self, Shows};
+#[cfg(not(feature = "trial"))]
+use crate::{notice_center::NoticeCenter, notices::NoCenter};
 
-/// What a window's label begins with. A number follows, because no two windows ever have the
-/// same one. Only of a page's first window the place is remembered.
-const PAGE: &str = "page-";
-const MORE: &str = "more-";
+/// What the labels of the other windows begin with.
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
 
@@ -58,6 +59,11 @@ const A_LIST: Duration = Duration::from_secs(5);
 /// Where our page shows these. The page may take over by itself: see `go`.
 const WAITING_ON_YOU: &str = "/waiting";
 const NEW_ISSUE: &str = "/new";
+const INBOX: &str = "/inbox";
+const AN_ISSUE: &str = "/issues/";
+
+/// What a notice of a copy for tests says of itself.
+const A_COPY: &str = "A copy for tests";
 
 /// What of a window's place is remembered. Not whether it was in sight: it was hidden with the
 /// red button, and has to come back all the same.
@@ -72,6 +78,7 @@ pub struct Nonlinear {
     /// Asked for once, so that all windows of one run say the same.
     region: Option<Region>,
     outside: Arc<dyn Outside>,
+    notices: Arc<Notices>,
     log: Log,
     /// Until a second start finds this one.
     turn: Mutex<Option<Turn>>,
@@ -151,12 +158,19 @@ pub fn run() -> ExitCode {
             let outside = Arc::new(TheMac { app: app.clone() });
             #[cfg(feature = "trial")]
             let outside = Arc::new(crate::trial::Told::default());
-            let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log, turn)?;
+            #[cfg(not(feature = "trial"))]
+            let center = the_center(app, &setup_log);
+            #[cfg(feature = "trial")]
+            let center = Arc::clone(&outside) as _;
+            let to = (Arc::clone(&outside) as _, center);
+            let me = Nonlinear::set_up(app, given, to, setup_log, turn)?;
             me.start(!at_login, false);
             #[cfg(feature = "trial")]
             crate::trial::listen(
                 app,
                 outside,
+                Arc::clone(&me.notices),
+                clicked(app),
                 {
                     let app = app.clone();
                     move |many, number| {
@@ -184,6 +198,39 @@ pub fn run() -> ExitCode {
     }
 }
 
+/// The Mac's notices, if this is an app that can have some. Whoever builds it learns here why
+/// there are none.
+#[cfg(not(feature = "trial"))]
+fn the_center(app: &AppHandle, log: &Log) -> Arc<dyn Center> {
+    match NoticeCenter::new(clicked(app)) {
+        Ok(center) => Arc::new(center),
+        Err(why) => {
+            log.line(format!(
+                "this copy of Nonlinear shows no notices on the Mac, because {why}. \
+                 scripts/build-app.sh makes one that does"
+            ));
+            Arc::new(NoCenter)
+        }
+    }
+}
+
+/// What a click on a notice does, with the address that the notice had. Another start of the app
+/// may have shown it, or an older version. On any thread, and also before the app is set up.
+fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Clone + Send + 'static {
+    let app = app.clone();
+    move |address| {
+        let app = app.clone();
+        mac::later(move || {
+            let (me, address) = (Nonlinear::of(&app), address.clone());
+            // The disk may take long.
+            thread::spawn(move || {
+                let address = me.still_there(address.as_deref().unwrap_or(WAITING_ON_YOU));
+                me.go(&address);
+            });
+        });
+    }
+}
+
 impl Nonlinear {
     fn of(app: &AppHandle) -> Arc<Nonlinear> {
         Arc::clone(&app.state::<Arc<Nonlinear>>())
@@ -192,15 +239,37 @@ impl Nonlinear {
     fn set_up(
         app: &AppHandle,
         given: Result<Given, Wrong>,
-        outside: Arc<dyn Outside>,
+        (outside, center): (Arc<dyn Outside>, Arc<dyn Center>),
         log: Log,
         turn: Option<Turn>,
     ) -> tauri::Result<Arc<Nonlinear>> {
         if let Err(wrong) = given {
             log.line(wrong);
         }
+        let settings = app.path().app_config_dir().ok();
+        let later: Later = Box::new(|after, work| {
+            #[cfg(feature = "trial")]
+            let after = crate::trial::sooner(after);
+            thread::spawn(move || {
+                thread::sleep(after);
+                work();
+            });
+        });
+        let is_a_copy = !given.as_ref().is_ok_and(|given| given.data.is_everyday());
+        let notices = Arc::new(Notices {
+            center,
+            page: Arc::new(Pages { app: app.clone() }),
+            outside: Arc::clone(&outside),
+            later,
+            offered: Offered::in_the_settings(settings.clone()),
+            log: log.clone(),
+            above: is_a_copy.then_some(A_COPY),
+            coming: Mutex::default(),
+            known: Mutex::default(),
+        });
         let me = Arc::new(Nonlinear {
             app: app.clone(),
+            notices,
             given,
             region: mac::region(),
             outside,
@@ -210,7 +279,7 @@ impl Nonlinear {
             hold: Hold::default(),
             list: Default::default(),
             has_had_data: AtomicBool::new(false),
-            note: Note::in_the_settings(app.path().app_config_dir().ok()),
+            note: Note::in_the_settings(settings),
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
@@ -310,11 +379,15 @@ impl Nonlinear {
             let begun = begun
                 .map(|begun| begun.running)
                 .map_err(|problem| me.named(problem));
-            let in_sight = me.life().began(begun);
+            let (wanted, in_sight) = {
+                let mut life = me.life();
+                (life.take_wanted(), life.began(begun))
+            };
             me.nothing_waits_once_it_has_stopped();
+            let address = wanted.map_or("/".into(), |wanted| me.still_there(&wanted));
             // A folder without any data is always shown: if there was some before, the owner has
             // to see that it is gone.
-            me.show_at("/", in_sight || is_new);
+            me.show_at(&address, in_sight || is_new);
             me.end_the_turn();
             if is_new {
                 me.offer_the_link(false);
@@ -363,6 +436,7 @@ impl Nonlinear {
                     app: self.app.clone(),
                     number,
                 }),
+                notices: Arc::clone(&self.notices),
                 everyday: given.data.is_everyday(),
                 data: data.to_owned(),
                 programs: Mutex::default(),
@@ -551,8 +625,15 @@ impl Nonlinear {
             match &mut life.now {
                 Now::NotYet => return Ok(()),
                 // It comes by itself, and in sight now if it wouldn't have.
-                Now::Starting { in_sight: then, .. } => {
+                Now::Starting {
+                    in_sight: then,
+                    wanted,
+                    ..
+                } => {
                     *then |= in_sight;
+                    if address != "/" {
+                        *wanted = Some(address.to_owned());
+                    }
                     return Ok(());
                 }
                 Now::Running(running) => {
@@ -649,21 +730,49 @@ impl Nonlinear {
     /// Shows one of our pages in the first window. The page there hears of it as an event, and
     /// changes to it by itself, or stays if something in it isn't saved yet. If it doesn't know
     /// the event, the address is loaded.
-    fn go(&self, address: &'static str) {
-        let label = {
-            let life = self.life();
-            matches!(life.now, Now::Running(_)).then(|| format!("{PAGE}{}", life.number))
+    fn go(self: &Arc<Self>, address: &str) {
+        let address = address.to_owned();
+        // In one step, so that no window is made meanwhile that shows something else.
+        self.on_main(move |me| {
+            let label = {
+                let life = me.life();
+                matches!(life.now, Now::Running(_)).then(|| format!("{PAGE}{}", life.number))
+            };
+            let window = label.and_then(|label| me.app.get_webview_window(&label));
+            if let Err(error) = me.first_window(&address, true) {
+                me.log.line(format!("a window couldn't be opened: {error}"));
+            }
+            if let Some(window) = window {
+                let event = json!({ "cancelable": true, "detail": address });
+                let _ = window.eval(format!(
+                    "if (window.dispatchEvent(new CustomEvent('nonlinear:go', {event}))) \
+                     location.assign({})",
+                    json!(address)
+                ));
+            }
+        });
+    }
+
+    /// The same address, or "Waiting on you" if it leads nowhere any more: the issue is in the
+    /// trash, or it was never an address of ours. This asks the disk. While Nonlinear starts,
+    /// nobody can say whether an issue is there, and it is asked again once it runs.
+    fn still_there(&self, address: &str) -> String {
+        let id = address.strip_prefix(AN_ISSUE);
+        let is_plain = |id: &&str| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         };
-        let window = label.and_then(|label| self.app.get_webview_window(&label));
-        self.show_at(address, true);
-        if let Some(window) = window {
-            let event = json!({ "cancelable": true, "detail": address });
-            let _ = window.eval(format!(
-                "if (window.dispatchEvent(new CustomEvent('nonlinear:go', {event}))) \
-                 location.assign({})",
-                json!(address)
-            ));
-        }
+        let leads_there = match id.filter(is_plain) {
+            None => ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE].contains(&address),
+            Some(id) => {
+                let store = match &self.life().now {
+                    Now::Running(running) => Some(running.store.clone()),
+                    _ => None,
+                };
+                // If nobody can say it, the page does.
+                store.and_then(|store| running::has_issue(&store, id)) != Some(false)
+            }
+        };
+        if leads_there { address } else { WAITING_ON_YOU }.to_owned()
     }
 
     /// The red button and ⌘W hide what belongs to the app, and close every other window.
@@ -723,6 +832,14 @@ impl Nonlinear {
                 event: WindowEvent::CloseRequested { api, .. },
                 ..
             } => self.close_requested(&label, &api),
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Focused(true),
+                ..
+            } if pages::is_ours(&label) => {
+                let notices = Arc::clone(&self.notices);
+                thread::spawn(move || notices.came_to_the_front());
+            }
             _ => {}
         }
     }

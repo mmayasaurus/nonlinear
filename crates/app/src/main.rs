@@ -34,8 +34,11 @@ mod login;
 mod mac;
 mod menu;
 mod note;
+#[cfg(not(feature = "trial"))]
+mod notice_center;
 mod notices;
 mod outside;
+mod pages;
 mod problem;
 mod quit;
 mod reasons;

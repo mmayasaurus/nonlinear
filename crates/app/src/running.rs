@@ -242,6 +242,24 @@ pub fn at_work(store: &Weak<Store>) -> AtWork {
     }
 }
 
+/// Whether there is an issue with this ID that isn't in the trash. Nothing if nobody can say that
+/// in time.
+pub fn has_issue(store: &Weak<Store>, id: &str) -> Option<bool> {
+    let store = store.upgrade()?;
+    let (say, said) = mpsc::channel();
+    let id = id.to_owned();
+    thread::spawn(move || {
+        let found = store.view_issue(&id);
+        drop(store);
+        let _ = say.send(match found {
+            Ok(_) => Some(true),
+            Err(CoreError::NotFound(_)) => Some(false),
+            Err(_) => None,
+        });
+    });
+    said.recv_timeout(TO_LOOK).ok()?
+}
+
 /// The usual port, or a free one if somebody has it. Programs find it through `server.json`.
 async fn find_a_port(named: Option<u16>) -> Result<TcpListener, CoreError> {
     match named {

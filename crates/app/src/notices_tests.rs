@@ -16,8 +16,8 @@ use crate::words::words_tests::notice;
 
 /// A Mac that is made up. It does what the real one was seen to do: it takes a notice without
 /// an error also when it shows none.
-struct MadeUp {
-    says: Mutex<Result<MacShows, String>>,
+pub struct MadeUp {
+    pub says: Mutex<Result<MacShows, String>>,
     /// What the owner says when they are asked.
     answer: Mutex<Result<MacShows, String>>,
     there: Mutex<Vec<Card>>,
@@ -85,7 +85,7 @@ impl Page for Windows {
 
 /// Nothing outside of the app is needed here but the Mac's settings.
 #[derive(Default)]
-struct Settings(Mutex<u32>);
+pub struct Settings(pub Mutex<u32>);
 
 impl Outside for Settings {
     fn open_link(&self, _: &str) -> Result<(), String> {
@@ -123,18 +123,18 @@ impl Outside for Settings {
 
 type Work = Box<dyn FnOnce() + Send>;
 
-struct Bench {
+pub struct Bench {
     dir: TempDir,
-    mac: Arc<MadeUp>,
+    pub mac: Arc<MadeUp>,
     windows: Arc<Windows>,
-    settings: Arc<Settings>,
+    pub settings: Arc<Settings>,
     /// What comes later, and after how long.
     later: Arc<Mutex<Vec<(Duration, Work)>>>,
-    notices: Arc<Notices>,
+    pub notices: Arc<Notices>,
 }
 
 /// On this Mac notices are allowed, and another program is in front.
-fn bench() -> Bench {
+pub fn bench() -> Bench {
     let dir = TempDir::new().unwrap();
     let mac = Arc::new(MadeUp {
         says: Mutex::new(Ok(MacShows::Allowed)),
