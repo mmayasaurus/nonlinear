@@ -1,0 +1,503 @@
+//! Reads the session files of the AI programs on this Mac, and counts what their models read and
+//! wrote. Nothing in these files is changed, and nothing of them leaves this but numbers, the
+//! names of models and those of runs: no word of a conversation, and no path, also not in an
+//! error. That is why nothing here says which file something is about.
+//!
+//! Each time only what is new is read. How far that went is saved together with what was
+//! counted, so it doesn't matter when it is cut off.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, Metadata};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use jiff::tz::TimeZone;
+use nonlinear_core::{AiProgram, CoreError, FilePart, Mark, Store};
+use sha2::{Digest, Sha256};
+
+use super::claude::Claude;
+use super::codex::Codex;
+use super::{Lines, Said};
+
+/// How much is read before it is saved. Everybody else can save something in between.
+const ANSWERS: usize = 1000;
+const FILES: usize = 200;
+const BYTES: u64 = 64 << 20;
+
+/// The longest line that is looked at. One with an answer is far below that, and what somebody
+/// pasted into a conversation can be anything.
+const LINE: u64 = 64 << 20;
+
+/// How much is taken from the disk at once.
+const AT_ONCE: usize = 1 << 20;
+
+/// How deep folders are looked into. The programs' own go down four.
+const DEEP: usize = 8;
+
+/// Where a program keeps its settings and its session files.
+pub struct Source {
+    pub program: AiProgram,
+    /// Its own folder, such as `.claude` or `.codex` in the owner's home, or what
+    /// `CLAUDE_CONFIG_DIR` or `CODEX_HOME` says for another account.
+    pub home: PathBuf,
+}
+
+impl Source {
+    /// Those of the usual sign-ins, for this home of the owner's.
+    pub fn usual(home: &Path) -> Vec<Source> {
+        let source = |program, folder| Source {
+            program,
+            home: home.join(folder),
+        };
+        vec![
+            source(AiProgram::Claude, ".claude"),
+            source(AiProgram::Codex, ".codex"),
+        ]
+    }
+
+    /// The folders that are read, for telling the owner before they turn counting on. None if
+    /// Nonlinear doesn't know this program's session files.
+    pub fn folders(&self) -> Vec<PathBuf> {
+        let folders: &[&str] = match self.program {
+            AiProgram::Claude => &["projects"],
+            AiProgram::Codex => &["sessions", "archived_sessions"],
+            AiProgram::Antigravity => &[],
+        };
+        folders.iter().map(|name| self.home.join(name)).collect()
+    }
+}
+
+/// What came of a look at the session files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counted {
+    /// How many files had something new in them.
+    pub files: u32,
+    /// How many bytes were read.
+    pub bytes: u64,
+    /// It got to the end. If not, it was told to stop, and the next look goes on from there.
+    pub is_done: bool,
+}
+
+/// Counts what is new in these folders. It takes as long as it takes, so it belongs in a thread
+/// of its own. `stop` is asked all the time, and once it says yes, this ends soon.
+///
+/// Refused if the owner doesn't want tokens counted. Then no folder is even looked for.
+pub fn count_tokens(
+    store: &Store,
+    sources: &[Source],
+    zone: &TimeZone,
+    stop: &dyn Fn() -> bool,
+) -> Result<Counted, CoreError> {
+    if !store.counts_tokens()? {
+        return Err(CoreError::Forbidden(
+            "Counting tokens is off, so no session file was read. The owner can turn it on.".into(),
+        ));
+    }
+    let mut counted = Counted::default();
+    for source in sources {
+        if source.folders().is_empty() {
+            continue;
+        }
+        let mut look = Look::new(store, source, zone, stop, &mut counted)?;
+        if !look.at_all()? {
+            return Ok(counted);
+        }
+    }
+    counted.is_done = true;
+    Ok(counted)
+}
+
+/// A file that may have something new in it.
+struct Found {
+    /// What stands for it: a hash of its place, which has names in it.
+    key: String,
+    path: PathBuf,
+    about: Metadata,
+}
+
+/// One look at a program's folder.
+struct Look<'a> {
+    store: &'a Store,
+    source: &'a Source,
+    zone: &'a TimeZone,
+    stop: &'a dyn Fn() -> bool,
+    counted: &'a mut Counted,
+    /// Stands for the folder.
+    folder: String,
+    known: HashMap<String, Mark>,
+    /// What is read and not saved yet, and how many answers and bytes that were.
+    parts: Vec<FilePart>,
+    answers: usize,
+    bytes: u64,
+    /// Whether every file that can be read at all could be.
+    settles: bool,
+}
+
+impl<'a> Look<'a> {
+    fn new(
+        store: &'a Store,
+        source: &'a Source,
+        zone: &'a TimeZone,
+        stop: &'a dyn Fn() -> bool,
+        counted: &'a mut Counted,
+    ) -> Result<Look<'a>, CoreError> {
+        let folder = hash(source.program.word(), &source.home);
+        Ok(Look {
+            known: store.token_marks(&folder)?,
+            store,
+            source,
+            zone,
+            stop,
+            counted,
+            folder,
+            parts: Vec::new(),
+            answers: 0,
+            bytes: 0,
+            settles: true,
+        })
+    }
+
+    /// Whether it got to the end.
+    fn at_all(&mut self) -> Result<bool, CoreError> {
+        let began = self.store.now();
+        let mut there = There::default();
+        for folder in self.source.folders() {
+            there.look_into(self.source, &folder, 0);
+        }
+        // The first one first: what was copied from another session is in a newer file, so the
+        // answers in it are found where they were given.
+        there
+            .files
+            .sort_by_key(|file| (file.about.created().ok(), file.key.clone()));
+        let mut keys: Vec<String> = there.files.iter().map(|file| file.key.clone()).collect();
+        for file in &there.files {
+            if !self.read(file)? {
+                return Ok(false);
+            }
+            // Only once a file is read to its end. So a cut in between never leaves one out.
+            if self.parts.len() >= FILES && !self.save()? {
+                return Ok(false);
+            }
+        }
+        for key in there.closed {
+            self.settles = false;
+            self.cant_read(&key, &mut keys);
+        }
+        for key in there.packed {
+            // Its answers were counted when it wasn't packed yet, if it is known by that name.
+            if self.known.contains_key(&key.unpacked) {
+                keys.push(key.unpacked);
+            } else {
+                self.cant_read(&key.packed, &mut keys);
+            }
+        }
+        // Whoever wants it to stop waits for this much. Otherwise a look that is always stopped
+        // here would never get to the next program.
+        self.save()?;
+        self.store.tokens_are_read(
+            self.source.program,
+            &self.folder,
+            &keys,
+            began,
+            self.settles,
+            self.zone,
+        )?;
+        Ok(true)
+    }
+
+    fn cant_read(&mut self, key: &str, keys: &mut Vec<String>) {
+        keys.push(key.to_owned());
+        if !self.known.get(key).is_some_and(|mark| mark.not_read) {
+            let mark = Mark {
+                not_read: true,
+                ..Mark::default()
+            };
+            self.part(key, mark);
+        }
+    }
+
+    fn part(&mut self, file: &str, mark: Mark) -> &mut FilePart {
+        self.parts.push(FilePart {
+            file: file.to_owned(),
+            mark,
+            answers: Vec::new(),
+        });
+        let last = self.parts.len() - 1;
+        &mut self.parts[last]
+    }
+
+    /// Saves what was read. Gives back whether to go on.
+    fn save(&mut self) -> Result<bool, CoreError> {
+        if !self.parts.is_empty() {
+            let program = self.source.program;
+            self.store
+                .save_tokens(program, &self.folder, &self.parts, self.zone)?;
+            self.parts.clear();
+        }
+        (self.answers, self.bytes) = (0, 0);
+        Ok(!(self.stop)())
+    }
+
+    /// Reads what is new in a file. Gives back whether to go on.
+    fn read(&mut self, file: &Found) -> Result<bool, CoreError> {
+        let changed_at = changed_at(&file.about);
+        let known = self.known.get(&file.key);
+        if known.is_some_and(|mark| mark.changed_at == changed_at && !mark.not_read) {
+            return Ok(true);
+        }
+        let known = known.cloned().unwrap_or_default();
+        let Ok((mut from, mark, mut lines)) = self.open(file, &known) else {
+            self.settles = false;
+            // What was counted in it stays, and the next look tries again.
+            if !known.not_read {
+                let mark = Mark {
+                    not_read: true,
+                    ..known
+                };
+                self.part(&file.key, mark);
+            }
+            return Ok(true);
+        };
+        self.counted.files += 1;
+        self.part(&file.key, mark);
+        let mut line = Vec::new();
+        loop {
+            let next = next_line(&mut from, &mut line);
+            let last = self.parts.len() - 1;
+            let part = &mut self.parts[last];
+            match next {
+                Ok(Next::Line(long)) => {
+                    match lines.read(&line) {
+                        Said::Nothing => {}
+                        Said::Answer(answer) => {
+                            part.answers.push(answer);
+                            self.answers += 1;
+                        }
+                        Said::Odd => part.mark.not_understood += 1,
+                    }
+                    self.goes_on(long);
+                }
+                Ok(Next::TooLong(long)) => {
+                    part.mark.not_understood += 1;
+                    self.goes_on(long);
+                }
+                Ok(Next::End) => {
+                    part.mark.state = lines.state();
+                    part.mark.changed_at = changed_at;
+                    return Ok(true);
+                }
+                Err(_) => {
+                    part.mark.state = lines.state();
+                    part.mark.not_read = true;
+                    self.settles = false;
+                    return Ok(true);
+                }
+            }
+            let is_much = self.bytes >= BYTES || self.answers >= ANSWERS;
+            if is_much || (self.stop)() {
+                let mark = {
+                    let part = &mut self.parts[last];
+                    part.mark.state = lines.state();
+                    part.mark.clone()
+                };
+                if !self.save()? {
+                    return Ok(false);
+                }
+                self.part(&file.key, mark);
+            }
+        }
+    }
+
+    fn goes_on(&mut self, long: u64) {
+        self.bytes += long;
+        self.counted.bytes += long;
+        if let Some(part) = self.parts.last_mut() {
+            part.mark.read_to += i64::try_from(long).unwrap_or(0);
+        }
+    }
+
+    /// Opens a file where it was read to the last time, or at its beginning if it isn't the
+    /// same any more. The time of the last change isn't noted before all of it is read.
+    fn open(
+        &self,
+        file: &Found,
+        known: &Mark,
+    ) -> io::Result<(BufReader<File>, Mark, Box<dyn Lines>)> {
+        let mut from = File::open(&file.path)?;
+        let lines = |state: &str| -> Option<Box<dyn Lines>> {
+            Some(match self.source.program {
+                AiProgram::Codex => Box::new(Codex::from_state(state)?),
+                _ => Box::new(Claude),
+            })
+        };
+        let read_to = u64::try_from(known.read_to).unwrap_or(0);
+        if read_to > 0
+            && is_the_end_of_a_line(&mut from, read_to)?
+            && let Some(lines) = lines(&known.state)
+        {
+            let mark = Mark {
+                changed_at: 0,
+                not_read: false,
+                ..known.clone()
+            };
+            return Ok((BufReader::with_capacity(AT_ONCE, from), mark, lines));
+        }
+        from.seek(SeekFrom::Start(0))?;
+        let lines: Box<dyn Lines> = match self.source.program {
+            AiProgram::Codex => Box::new(Codex::default()),
+            _ => Box::new(Claude),
+        };
+        Ok((
+            BufReader::with_capacity(AT_ONCE, from),
+            Mark::default(),
+            lines,
+        ))
+    }
+}
+
+/// Whether a line ended right before this place, where the file stands afterwards.
+fn is_the_end_of_a_line(file: &mut File, at: u64) -> io::Result<bool> {
+    file.seek(SeekFrom::Start(at - 1))?;
+    let mut last = [0];
+    Ok(file.read(&mut last)? == 1 && last[0] == b'\n')
+}
+
+enum Next {
+    /// A whole line, and how many bytes it has with its end.
+    Line(u64),
+    /// One that is longer than any that is looked at.
+    TooLong(u64),
+    /// Nothing more, or only the beginning of a line that somebody is still writing.
+    End,
+}
+
+fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
+    line.clear();
+    let long = from.by_ref().take(LINE).read_until(b'\n', line)?;
+    let mut long = u64::try_from(long).unwrap_or(LINE);
+    if line.last() == Some(&b'\n') {
+        return Ok(Next::Line(long));
+    }
+    if long < LINE {
+        return Ok(Next::End);
+    }
+    line.clear();
+    loop {
+        let more = from.fill_buf()?;
+        if more.is_empty() {
+            return Ok(Next::End);
+        }
+        let end = more.iter().position(|b| *b == b'\n');
+        let used = end.map_or(more.len(), |at| at + 1);
+        from.consume(used);
+        long += u64::try_from(used).unwrap_or(0);
+        if end.is_some() {
+            return Ok(Next::TooLong(long));
+        }
+    }
+}
+
+/// When a file was changed the last time, in nanoseconds.
+fn changed_at(about: &Metadata) -> i64 {
+    let at = about.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
+}
+
+// ---- Which files there are ----
+
+/// A file that was packed (`.jsonl.zst`), under its name and under the one that it had before.
+/// Nonlinear can't unpack it. Whoever changes that has to let its old answers in: by then the
+/// folder counts as settled.
+struct Packed {
+    packed: String,
+    unpacked: String,
+}
+
+#[derive(Default)]
+struct There {
+    files: Vec<Found>,
+    /// Files and folders that couldn't be looked at.
+    closed: Vec<String>,
+    packed: Vec<Packed>,
+}
+
+impl There {
+    /// Looks for session files in a folder and those below. Links aren't followed: they can go
+    /// in a circle, or anywhere. A folder that isn't there has nothing in it.
+    fn look_into(&mut self, source: &Source, folder: &Path, deep: usize) {
+        let key = |path: &Path| hash("file", path.strip_prefix(&source.home).unwrap_or(path));
+        let entries = match fs::read_dir(folder) {
+            Ok(entries) => entries,
+            Err(why) if why.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => return self.closed.push(key(folder)),
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                self.closed.push(key(folder));
+                return;
+            };
+            let (path, name) = (entry.path(), entry.file_name());
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Ok(kind) = entry.file_type() else {
+                self.closed.push(key(&path));
+                continue;
+            };
+            if kind.is_dir() {
+                if deep < DEEP && may_have_sessions(source.program, deep, name, &path) {
+                    self.look_into(source, &path, deep + 1);
+                }
+            } else if !kind.is_file() {
+                continue;
+            } else if let Some(unpacked) = name.strip_suffix(".zst") {
+                if is_a_session(unpacked) {
+                    self.packed.push(Packed {
+                        unpacked: key(&path.with_file_name(unpacked)),
+                        packed: key(&path),
+                    });
+                }
+            } else if is_a_session(name) {
+                match entry.metadata() {
+                    Ok(about) => self.files.push(Found {
+                        key: key(&path),
+                        path,
+                        about,
+                    }),
+                    // It has just gone.
+                    Err(why) if why.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => self.closed.push(key(&path)),
+                }
+            }
+        }
+        let there: HashSet<&str> = self.files.iter().map(|file| &*file.key).collect();
+        self.packed.retain(|one| !there.contains(&*one.unpacked));
+    }
+}
+
+/// Also one that Claude Code has set aside, because another took its place.
+fn is_a_session(name: &str) -> bool {
+    name.ends_with(".jsonl") || name.contains(".jsonl.superseded-")
+}
+
+/// Whether a folder can have session files in it. Below a project, Claude Code also keeps what
+/// tools have written, and that can be any kind of file. Only what its helpers did counts.
+fn may_have_sessions(program: AiProgram, deep: usize, name: &str, path: &Path) -> bool {
+    match (program, deep) {
+        (AiProgram::Claude, 1) => path.join("subagents").is_dir(),
+        (AiProgram::Claude, 2) => name == "subagents",
+        _ => true,
+    }
+}
+
+/// Stands for a path in the database, so that no name in it gets there.
+fn hash(of: &str, path: &Path) -> String {
+    let mut hash = Sha256::new();
+    hash.update(of);
+    hash.update([0]);
+    hash.update(path.as_os_str().as_encoded_bytes());
+    let hash = hash.finalize();
+    nonlinear_wire::hex(&hash[..16])
+}

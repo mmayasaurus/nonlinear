@@ -1,0 +1,873 @@
+//! Counting tokens in session files. All of these are made up, and lie in a folder of the
+//! test's own.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::cell::Cell;
+use std::fs::{self, File, OpenOptions, Permissions};
+use std::io::Write;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, Tokens};
+use nonlinear_server::{Counted, Source, count_tokens};
+use serde_json::{Value, json};
+
+/// Stands in every made-up conversation, in names of folders and of files. It must never get
+/// anywhere.
+const SECRET: &str = "xylophone";
+
+const DAY: Ms = 24 * 60 * 60_000;
+
+/// A bench that counts, and a home with session files in it.
+struct World {
+    b: Bench,
+    home: tempfile::TempDir,
+}
+
+impl World {
+    fn new() -> World {
+        let b = Bench::quick();
+        b.store.count_tokens(&owner_ctx(), true).unwrap();
+        let home = tempfile::TempDir::with_prefix(SECRET).unwrap();
+        World { b, home }
+    }
+
+    fn sources(&self) -> Vec<Source> {
+        Source::usual(self.home.path())
+    }
+
+    fn look(&self) -> Counted {
+        self.try_look().unwrap()
+    }
+
+    fn try_look(&self) -> Result<Counted, CoreError> {
+        count_tokens(&self.b.store, &self.sources(), &TimeZone::UTC, &|| false)
+    }
+
+    fn tokens(&self) -> Tokens {
+        let now = self.b.clock.now();
+        self.b.store.tokens_in(&TimeZone::UTC, 0, now).unwrap()
+    }
+
+    fn of(&self, program: AiProgram) -> Counts {
+        let tokens = self.tokens();
+        let mut programs = tokens.programs.iter();
+        programs.find(|one| one.program == program).unwrap().counts
+    }
+
+    fn not_understood(&self, program: usize) -> i64 {
+        self.tokens().programs[program].not_understood
+    }
+
+    /// The file of a session, in the project's folder.
+    fn claude(&self, name: &str) -> PathBuf {
+        let project = format!(".claude/projects/-Users-{SECRET}-project");
+        self.home.path().join(project).join(name)
+    }
+
+    fn codex(&self, name: &str) -> PathBuf {
+        self.home
+            .path()
+            .join(".codex/sessions/2023/11/14")
+            .join(name)
+    }
+
+    /// Such as `2023-11-14T22:13:20.000Z`.
+    fn time(&self) -> String {
+        time(self.b.clock.now())
+    }
+
+    /// A line of Claude Code with an answer in it.
+    fn answer(&self, run: &str, id: &str, used: [i64; 4]) -> Value {
+        json!({
+            "parentUuid": "0", "isSidechain": false, "cwd": format!("/Users/{SECRET}"),
+            "sessionId": run, "type": "assistant", "timestamp": self.time(),
+            "requestId": format!("req_{id}"),
+            "message": {
+                "id": id, "type": "message", "role": "assistant", "model": "claude-opus-5-6",
+                "content": [{ "type": "text", "text": format!("The {SECRET} is \"usage\".") }],
+                "usage": {
+                    "input_tokens": used[0], "output_tokens": used[1],
+                    "cache_read_input_tokens": used[2], "cache_creation_input_tokens": used[3],
+                    "cache_creation": {
+                        "ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": used[3]
+                    },
+                    "service_tier": "standard", "server_tool_use": { "web_search_requests": 0 }
+                }
+            }
+        })
+    }
+
+    /// A line of Codex with the sum of the session and what the last request took: read, kept
+    /// from before, written.
+    fn count(&self, all: [i64; 3], last: [i64; 3]) -> Value {
+        let usage = |[read, kept, written]: [i64; 3]| {
+            json!({
+                "input_tokens": read, "cached_input_tokens": kept, "output_tokens": written,
+                "reasoning_output_tokens": written / 2, "total_tokens": read + written
+            })
+        };
+        json!({
+            "timestamp": self.time(), "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": usage(all), "last_token_usage": usage(last),
+                    "model_context_window": 400_000
+                },
+                "rate_limits": { "primary": { "used_percent": 4.0 } }
+            }
+        })
+    }
+}
+
+fn time(at: Ms) -> String {
+    let at = Timestamp::from_millisecond(at).unwrap();
+    at.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string()
+}
+
+fn meta(id: &str) -> Value {
+    json!({ "type": "session_meta", "payload": {
+        "id": id, "cwd": format!("/Users/{SECRET}"), "cli_version": "0.150.0", "source": "cli",
+        "base_instructions": { "text": format!("Be a {SECRET}.") }
+    }})
+}
+
+fn copied_from(id: &str, other: &str) -> Value {
+    let mut meta = meta(id);
+    meta["payload"]["forked_from_id"] = json!(other);
+    meta
+}
+
+fn turn(id: Option<&str>) -> Value {
+    json!({ "type": "turn_context", "payload": {
+        "turn_id": id, "model": "gpt-5.5", "cwd": format!("/Users/{SECRET}")
+    }})
+}
+
+/// Adds lines to a file, which is made with its folders if it isn't there.
+fn write(path: &Path, lines: &[Value]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    for line in lines {
+        writeln!(file, "{line}").unwrap();
+    }
+}
+
+fn append(path: &Path, text: &str) {
+    let mut file = OpenOptions::new().append(true).open(path).unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
+    Counts {
+        read,
+        written,
+        read_again,
+        sessions,
+    }
+}
+
+const RUN: &str = "0b6f3c1e-52a7-4a53-9d53-7d1f2b0c8e11";
+const OTHER: &str = "1c7f4d2f-63b8-4b64-8e64-8e2a3c1d9f22";
+
+// ---- Turned on or not ----
+
+#[test]
+fn while_it_is_off_no_file_is_looked_at() {
+    let w = World::new();
+    write(
+        &w.claude("one.jsonl"),
+        &[w.answer(RUN, "msg_1", [1, 2, 3, 4])],
+    );
+    w.b.store.count_tokens(&owner_ctx(), false).unwrap();
+    let asked = Cell::new(0);
+    let stop = || {
+        asked.set(asked.get() + 1);
+        false
+    };
+    let off = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &stop);
+    assert!(matches!(off, Err(CoreError::Forbidden(_))), "{off:?}");
+    assert_eq!(
+        (asked.get(), w.of(AiProgram::Claude)),
+        (0, Counts::default())
+    );
+    w.b.store.count_tokens(&owner_ctx(), true).unwrap();
+    assert_eq!(w.look().files, 1);
+    assert_eq!(w.of(AiProgram::Claude), counts(5, 2, 3, 1));
+}
+
+#[test]
+fn turned_off_in_the_middle_it_ends_and_counts_nothing_more() {
+    let w = World::new();
+    write(
+        &w.claude("one.jsonl"),
+        &[w.answer(RUN, "msg_1", [1, 2, 3, 4])],
+    );
+    let turn_off = || {
+        w.b.store.count_tokens(&owner_ctx(), false).unwrap();
+        false
+    };
+    let ended = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &turn_off);
+    assert!(matches!(ended, Err(CoreError::Forbidden(_))), "{ended:?}");
+    assert_eq!(w.of(AiProgram::Claude), Counts::default());
+}
+
+#[test]
+fn it_says_which_folders_are_read() {
+    let home = Path::new("/somewhere");
+    let folders: Vec<PathBuf> = Source::usual(home)
+        .iter()
+        .flat_map(Source::folders)
+        .collect();
+    let named = [
+        ".claude/projects",
+        ".codex/sessions",
+        ".codex/archived_sessions",
+    ];
+    assert_eq!(folders, named.map(|name| home.join(name)));
+    // Without any of them there is nothing to count, and that is known then.
+    let w = World::new();
+    assert!(w.look().is_done);
+    let tokens = w.tokens();
+    assert!(!tokens.is_reading);
+    assert_eq!(tokens.days[0].tokens, Some(0));
+}
+
+// ---- Claude Code ----
+
+#[test]
+fn an_answer_of_claude_with_several_lines_counts_once() {
+    let w = World::new();
+    let mut words = w.answer(RUN, "msg_1", [10, 1, 3000, 400]);
+    words["type"] = json!("user");
+    words["message"] = json!(format!(
+        "Say \"assistant\" and \"output_tokens\": 5, {SECRET}"
+    ));
+    let mut own = w.answer(RUN, "msg_x", [7, 7, 7, 7]);
+    own["message"]["model"] = json!("<synthetic>");
+    let one = w.claude(&format!("{RUN}.jsonl"));
+    write(
+        &one,
+        &[
+            json!({ "type": "summary", "summary": SECRET }),
+            words,
+            w.answer(RUN, "msg_1", [10, 1, 3000, 400]),
+            w.answer(RUN, "msg_1", [10, 1, 3000, 400]),
+            // The last line has it all.
+            w.answer(RUN, "msg_1", [10, 250, 3000, 400]),
+            own,
+            w.answer(RUN, "msg_2", [5, 20, 3400, 0]),
+            w.answer(RUN, "msg_3", [0, 0, 0, 0]),
+        ],
+    );
+    // What a helper did is a part of the same session.
+    let helper = w.claude(&format!("{RUN}/subagents/agent-a1.jsonl"));
+    write(&helper, &[w.answer(RUN, "msg_4", [100, 100, 0, 0])]);
+    assert_eq!(w.look().files, 2);
+    assert_eq!(w.of(AiProgram::Claude), counts(515, 370, 6400, 1));
+    assert_eq!(w.not_understood(0), 0);
+    let models = w.tokens().models;
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].name.as_deref(), Some("claude-opus-5-6"));
+}
+
+#[test]
+fn what_tools_have_written_beside_a_session_isnt_one() {
+    let w = World::new();
+    let line = |id| [w.answer(RUN, id, [1, 0, 0, 0])];
+    for name in [
+        format!("{RUN}/tool-results/out.jsonl"),
+        format!("{RUN}/mcp-tasks/out.jsonl"),
+        "connector-downloads/out.jsonl".into(),
+        "memory/notes.jsonl".into(),
+    ] {
+        write(&w.claude(&name), &line("msg_no"));
+    }
+    write(&w.claude("one.txt"), &line("msg_no"));
+    write(
+        &w.home.path().join(".claude/history.jsonl"),
+        &line("msg_no"),
+    );
+    write(
+        &w.claude(&format!("{RUN}/subagents/agent-a.jsonl")),
+        &line("msg_1"),
+    );
+    // One that Claude Code has set aside, because another took its place.
+    write(
+        &w.claude(&format!("{RUN}.jsonl.superseded-1700")),
+        &line("msg_2"),
+    );
+    // A link can lead anywhere, or in a circle.
+    let elsewhere = w.home.path().join("elsewhere");
+    write(&elsewhere.join("one.jsonl"), &line("msg_no"));
+    symlink(&elsewhere, w.claude("linked")).unwrap();
+    symlink(elsewhere.join("one.jsonl"), w.claude("linked.jsonl")).unwrap();
+    symlink(w.home.path(), w.claude(&format!("{RUN}/subagents/circle"))).unwrap();
+    assert_eq!(w.look().files, 2);
+    assert_eq!(w.of(AiProgram::Claude).read, 2);
+}
+
+#[test]
+fn what_was_copied_from_another_session_counts_there() {
+    let w = World::new();
+    let first = |run| {
+        [
+            w.answer(run, "msg_1", [10, 0, 0, 0]),
+            w.answer(run, "msg_2", [10, 0, 0, 0]),
+        ]
+    };
+    write(&w.claude("z-first.jsonl"), &first(RUN));
+    // Its name comes before that of the first, and it is newer.
+    write(&w.claude("a-copy.jsonl"), &first(OTHER));
+    write(
+        &w.claude("a-copy.jsonl"),
+        &[w.answer(OTHER, "msg_3", [100, 0, 0, 0])],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude), counts(120, 0, 0, 2));
+    let per_run = "SELECT run, sum(input) FROM token_days GROUP BY run ORDER BY run";
+    let per_run = w.b.store.read(|c| {
+        let mut statement = c.prepare(per_run)?;
+        let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<(String, i64)>, _>>()?)
+    });
+    assert_eq!(per_run.unwrap(), [(RUN.into(), 20), (OTHER.into(), 100)]);
+}
+
+#[test]
+fn a_line_in_another_form_is_never_a_number() {
+    let w = World::new();
+    let good = || w.answer(RUN, "msg_1", [1, 1, 0, 0]);
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut line = w.answer(RUN, "msg_2", [50, 50, 0, 0]);
+        change(&mut line);
+        line
+    };
+    let odd = [
+        with(&|line| line["message"]["usage"]["input_tokens"] = json!("50")),
+        with(&|line| line["message"]["usage"]["input_tokens"] = json!(5.5)),
+        with(&|line| line["message"]["usage"]["output_tokens"] = json!(-1)),
+        with(&|line| line["message"]["usage"]["output_tokens"] = json!(2_000_000_000)),
+        with(&|line| line["message"]["usage"] = json!({ "tokens_in": 5, "output_tokens": 5 })),
+        with(&|line| line["message"]["usage"] = json!(null)),
+        with(&|line| line["message"]["id"] = json!(null)),
+        with(&|line| line["message"] = json!(SECRET)),
+        with(&|line| line["sessionId"] = json!(format!("the {SECRET} session"))),
+        with(&|line| line["sessionId"] = json!(null)),
+        with(&|line| line["timestamp"] = json!(SECRET)),
+        with(&|line| line["timestamp"] = json!(1_700_000_000)),
+        // A kind of line that nobody knew yet.
+        with(&|line| line["type"] = json!("answer")),
+    ];
+    let one = w.claude("one.jsonl");
+    write(&one, &[good()]);
+    write(&one, &odd);
+    append(&one, &format!("{{\"type\":\"assistant\",\"{SECRET}\n"));
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude), counts(1, 1, 0, 1));
+    assert_eq!(w.not_understood(0), i64::try_from(odd.len()).unwrap() + 1);
+    // A second look doesn't make it more.
+    w.look();
+    assert_eq!(w.not_understood(0), i64::try_from(odd.len()).unwrap() + 1);
+}
+
+// ---- Codex ----
+
+/// Made from the time, one after the other.
+const T1: &str = "018bcfe5-6800-7000-8000-000000000001";
+const T2: &str = "018bcfe5-6801-7000-8000-000000000002";
+const T3: &str = "018bcfe5-6802-7000-8000-000000000003";
+const T4: &str = "018bcfe5-6803-7000-8000-000000000004";
+
+#[test]
+fn codex_says_the_sum_and_what_the_last_request_took() {
+    let w = World::new();
+    let one = w.codex("rollout-one.jsonl");
+    write(
+        &one,
+        &[
+            meta(T1),
+            turn(Some(T2)),
+            json!({ "type": "event_msg", "payload": { "type": "token_count", "info": null } }),
+            w.count([1000, 200, 50], [1000, 200, 50]),
+            // The same again, as it comes when only the limits have changed.
+            w.count([1000, 200, 50], [1000, 200, 50]),
+            json!({ "type": "event_msg", "payload": {
+                "type": "agent_message", "message": format!("\"token_count\" {SECRET}") } }),
+            w.count([3000, 1200, 80], [2000, 1000, 30]),
+        ],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(1800, 80, 1200, 1));
+    // It goes by what came before, also in the next look.
+    write(&one, &[w.count([3500, 1500, 90], [500, 300, 10])]);
+    let look = w.look();
+    assert_eq!(look.files, 1);
+    assert!(look.bytes < 1000);
+    assert_eq!(w.of(AiProgram::Codex), counts(2000, 90, 1500, 1));
+    assert_eq!(w.not_understood(1), 0);
+    assert_eq!(w.tokens().models[0].name.as_deref(), Some("gpt-5.5"));
+}
+
+#[test]
+fn what_doesnt_add_up_in_a_file_of_codex_isnt_counted() {
+    let w = World::new();
+    let mut other_total = w.count([10, 0, 5], [10, 0, 5]);
+    other_total["payload"]["info"]["last_token_usage"]["total_tokens"] = json!(20);
+    let mut no_last = w.count([10, 0, 5], [10, 0, 5]);
+    no_last["payload"]["info"]["last_token_usage"] = json!(null);
+    write(
+        &w.codex("one.jsonl"),
+        &[
+            meta(T1),
+            turn(Some(T2)),
+            other_total,
+            no_last,
+            // More was kept than read.
+            w.count([10, 20, 5], [10, 20, 5]),
+            w.count([100, 0, 10], [100, 0, 10]),
+            // Something in between is missing.
+            w.count([900, 0, 90], [200, 0, 20]),
+            // From there on it adds up again.
+            w.count([1000, 0, 100], [100, 0, 10]),
+        ],
+    );
+    // Nobody says whose this is.
+    write(&w.codex("two.jsonl"), &[w.count([7, 0, 0], [7, 0, 0])]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(200, 20, 0, 1));
+    assert_eq!(w.not_understood(1), 5);
+}
+
+#[test]
+fn a_copied_session_of_codex_counts_only_what_is_its_own() {
+    let w = World::new();
+    let before = [
+        turn(Some(T2)),
+        w.count([1000, 0, 100], [1000, 0, 100]),
+        w.count([2000, 0, 200], [1000, 0, 100]),
+    ];
+    write(&w.codex("first.jsonl"), &[meta(T1)]);
+    write(&w.codex("first.jsonl"), &before);
+    let copy = w.codex("copy.jsonl");
+    // It also has the first line of the other one, and that doesn't make it that one.
+    write(&copy, &[copied_from(T3, T1), meta(T1)]);
+    write(&copy, &before);
+    write(
+        &copy,
+        &[turn(Some(T4)), w.count([2300, 0, 230], [300, 0, 30])],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(2300, 230, 0, 2));
+    assert_eq!(w.not_understood(1), 0);
+
+    // The first one is gone, or was never there. The copy still has only its own.
+    let w = World::new();
+    let copy = w.codex("copy.jsonl");
+    write(&copy, &[copied_from(T3, T1), meta(T1)]);
+    write(&copy, &before);
+    w.look();
+    write(
+        &copy,
+        &[turn(Some(T4)), w.count([2300, 0, 230], [300, 0, 30])],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(300, 30, 0, 1));
+}
+
+#[test]
+fn a_copy_that_doesnt_show_where_it_ends_isnt_counted_and_says_so() {
+    let w = World::new();
+    write(
+        &w.codex("copy.jsonl"),
+        &[
+            copied_from(T3, T1),
+            turn(None),
+            w.count([1000, 0, 100], [1000, 0, 100]),
+            w.count([1300, 0, 130], [300, 0, 30]),
+        ],
+    );
+    let mut helper = meta(T4);
+    helper["payload"]["source"] =
+        json!({ "subagent": { "thread_spawn": { "parent_thread_id": T1 } } });
+    write(
+        &w.codex("helper.jsonl"),
+        &[helper, turn(None), w.count([5, 0, 5], [5, 0, 5])],
+    );
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), Counts::default());
+    assert_eq!(w.not_understood(1), 3);
+}
+
+#[test]
+fn a_session_that_was_put_away_counts_once_and_a_packed_one_says_so() {
+    let w = World::new();
+    let lines = |id| [meta(id), turn(None), w.count([10, 0, 1], [10, 0, 1])];
+    write(&w.codex("one.jsonl"), &lines(T1));
+    write(&w.codex("two.jsonl"), &lines(T2));
+    w.look();
+    let away = w.home.path().join(".codex/archived_sessions");
+    fs::create_dir_all(&away).unwrap();
+    fs::rename(w.codex("one.jsonl"), away.join("one.jsonl")).unwrap();
+    // Packed after it was counted. Nothing of it is missing.
+    fs::rename(w.codex("two.jsonl"), w.codex("two.jsonl.zst")).unwrap();
+    w.look();
+    w.look();
+    assert_eq!(w.of(AiProgram::Codex), counts(20, 2, 0, 2));
+    assert_eq!(w.tokens().programs[1].not_read, 0);
+    // One that was packed before anybody counted it.
+    fs::write(w.codex("old.jsonl.zst"), "packed").unwrap();
+    assert!(w.look().is_done);
+    let tokens = w.tokens();
+    assert_eq!(tokens.programs[1].not_read, 1);
+    assert!(!tokens.is_reading);
+}
+
+// ---- Again and again ----
+
+#[test]
+fn the_second_time_only_what_is_new_is_read() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    write(
+        &w.claude("two.jsonl"),
+        &[w.answer(OTHER, "msg_2", [1, 0, 0, 0])],
+    );
+    assert_eq!(w.look().files, 2);
+    let nothing = w.look();
+    assert_eq!((nothing.files, nothing.bytes), (0, 0));
+
+    // Half a line: somebody is still writing it.
+    let line = w.answer(RUN, "msg_3", [1, 0, 0, 0]).to_string();
+    let (begins, ends) = line.split_at(line.len() / 2);
+    append(&one, begins);
+    assert_eq!(w.look().bytes, 0);
+    assert_eq!(w.of(AiProgram::Claude).read, 2);
+    append(&one, ends);
+    append(&one, "\n");
+    let rest = w.look();
+    assert_eq!((rest.files, rest.bytes), (1, line.len() as u64 + 1));
+    assert_eq!(w.of(AiProgram::Claude).read, 3);
+    assert_eq!(w.not_understood(0), 0);
+}
+
+#[test]
+fn a_file_that_was_written_anew_is_read_from_the_beginning() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    let answers = |ids: &[&str]| -> Vec<Value> {
+        ids.iter()
+            .map(|id| w.answer(RUN, id, [1, 0, 0, 0]))
+            .collect()
+    };
+    write(&one, &answers(&["msg_1", "msg_2", "msg_3"]));
+    w.look();
+    // Shorter, and with the same answers in it. The time of the change is what shows it.
+    fs::remove_file(&one).unwrap();
+    write(&one, &answers(&["msg_1", "msg_4"]));
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 4);
+    // Longer, and the place where it ended is in the middle of a line now.
+    fs::remove_file(&one).unwrap();
+    let mut long = answers(&["msg_5"]);
+    long[0]["message"]["content"] = json!("a".repeat(5000));
+    long.extend(answers(&["msg_6"]));
+    write(&one, &long);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 6);
+}
+
+#[test]
+fn cut_off_anywhere_it_comes_to_the_same() {
+    let fill = |w: &World| {
+        for file in 0..4 {
+            let run = format!("run-{file}");
+            let lines: Vec<Value> = (0..25)
+                .map(|i| w.answer(&run, &format!("msg_{file}_{}", i / 2), [i, 1, 0, 0]))
+                .collect();
+            write(&w.claude(&format!("{run}.jsonl")), &lines);
+        }
+        let mut lines = vec![meta(T1), turn(None)];
+        lines.extend((1..20).map(|i| w.count([10 * i, 0, i], [10, 0, 1])));
+        write(&w.codex("one.jsonl"), &lines);
+    };
+    let whole = World::new();
+    fill(&whole);
+    whole.look();
+    let of = |w: &World| (w.of(AiProgram::Claude), w.of(AiProgram::Codex));
+    assert_eq!(of(&whole).1, counts(190, 19, 0, 1));
+
+    for patience in [0, 1, 2, 7] {
+        let w = World::new();
+        fill(&w);
+        let mut looks = 0;
+        loop {
+            let left = Cell::new(patience);
+            let stop = || {
+                let is_over = left.get() == 0;
+                left.set(left.get().max(1) - 1);
+                is_over
+            };
+            let look = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &stop).unwrap();
+            looks += 1;
+            // Even without any patience each look gets a line further.
+            assert!(looks < 500, "it gets no further");
+            if look.is_done {
+                break;
+            }
+            assert!(w.tokens().is_reading, "the first look isn't over");
+        }
+        assert!(looks > 3);
+        assert_eq!(of(&w), of(&whole), "{patience}");
+        w.look();
+        assert_eq!(of(&w), of(&whole), "{patience}");
+    }
+}
+
+#[test]
+fn others_can_save_and_look_while_it_counts() {
+    let w = World::new();
+    let lines: Vec<Value> = (0..50)
+        .map(|i| w.answer(RUN, &format!("msg_{i}"), [1, 0, 0, 0]))
+        .collect();
+    write(&w.claude("one.jsonl"), &lines);
+    let made = Cell::new(0);
+    // Asked after every line. If anything were held just then, this would wait for ever.
+    let meanwhile = || {
+        if made.get() < 5 {
+            let id = w.b.issue("made meanwhile");
+            assert!(w.b.store.view_issue(&id).is_ok());
+            made.set(made.get() + 1);
+        }
+        false
+    };
+    let look = count_tokens(&w.b.store, &w.sources(), &TimeZone::UTC, &meanwhile);
+    assert!(look.unwrap().is_done);
+    assert_eq!((made.get(), w.of(AiProgram::Claude).read), (5, 50));
+}
+
+#[test]
+fn a_file_that_cant_be_read_is_said_and_tried_again() {
+    let w = World::new();
+    let (one, two) = (w.claude("one.jsonl"), w.claude("two.jsonl"));
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    write(&two, &[w.answer(RUN, "msg_2", [1, 0, 0, 0])]);
+    fs::set_permissions(&one, Permissions::from_mode(0o000)).unwrap();
+    assert!(w.look().is_done);
+    w.look();
+    let claude = &w.tokens().programs[0];
+    assert_eq!((claude.counts.read, claude.not_read), (1, 1));
+    // It is long ago by the time that it can be read, and still counts.
+    w.b.clock.advance(20 * DAY);
+    w.look();
+    fs::set_permissions(&one, Permissions::from_mode(0o600)).unwrap();
+    w.look();
+    let claude = &w.tokens().programs[0];
+    assert_eq!((claude.counts.read, claude.not_read), (2, 0));
+
+    let folder = w.codex("");
+    fs::create_dir_all(&folder).unwrap();
+    fs::set_permissions(&folder, Permissions::from_mode(0o000)).unwrap();
+    w.look();
+    assert_eq!(w.tokens().programs[1].not_read, 1);
+    fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+    w.look();
+    assert_eq!(w.tokens().programs[1].not_read, 0);
+}
+
+#[test]
+fn a_line_that_is_far_too_long_is_passed_over() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    let mut long = w.answer(RUN, "msg_2", [100, 0, 0, 0]);
+    long["message"]["content"] = json!("a".repeat(65 << 20));
+    write(&one, &[long, w.answer(RUN, "msg_3", [1, 0, 0, 0])]);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 2);
+    assert_eq!(w.not_understood(0), 1);
+}
+
+// ---- What gets out ----
+
+/// Every file below a folder.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => files.extend(files_in(&path)),
+            false => files.push(path),
+        }
+    }
+    files
+}
+
+#[test]
+fn no_word_and_no_name_of_a_folder_gets_out_and_nothing_is_changed() {
+    let w = World::new();
+    let odd = |line: Value| {
+        let mut odd = line;
+        odd["message"]["usage"]["input_tokens"] = json!(SECRET);
+        odd
+    };
+    let mut model = w.answer(RUN, "msg_2", [1, 0, 0, 0]);
+    model["message"]["model"] = json!(format!("/Users/{SECRET}/model.gguf"));
+    let mut run = w.answer(RUN, "msg_3", [1, 0, 0, 0]);
+    run["sessionId"] = json!(format!("{SECRET} and more"));
+    write(
+        &w.claude(&format!("{SECRET}.jsonl")),
+        &[
+            w.answer(RUN, "msg_1", [1, 0, 0, 0]),
+            odd(w.answer(RUN, "msg_4", [1, 0, 0, 0])),
+            model,
+            run,
+        ],
+    );
+    write(
+        &w.codex(&format!("rollout-{SECRET}.jsonl")),
+        &[meta(T1), turn(None), w.count([10, 0, 1], [10, 0, 1])],
+    );
+    fs::write(w.codex(&format!("{SECRET}.jsonl.zst")), SECRET).unwrap();
+    let before: Vec<_> = files_in(w.home.path())
+        .into_iter()
+        .map(|path| {
+            (
+                fs::read(&path).unwrap(),
+                fs::metadata(&path).unwrap().modified().unwrap(),
+            )
+        })
+        .collect();
+    let look = w.look();
+    assert!(!format!("{look:?}").contains(SECRET));
+    assert_eq!(w.of(AiProgram::Claude).read, 2);
+    assert!(!serde_json::to_string(&w.tokens()).unwrap().contains(SECRET));
+
+    // The database, its log, and whatever else is in the data folder.
+    let files = files_in(w.b.dir.path());
+    assert!(files.iter().any(|path| path.ends_with("nonlinear.db-wal")));
+    let has = |path: &Path, word: &str| {
+        let bytes = fs::read(path).unwrap();
+        bytes
+            .windows(word.len())
+            .any(|part| part == word.as_bytes())
+    };
+    assert!(files.iter().any(|path| has(path, RUN)), "it would be found");
+    for path in &files {
+        assert!(!has(path, SECRET), "{}", path.display());
+    }
+    // And what goes wrong doesn't say it either.
+    w.b.store.stop_saving();
+    write(
+        &w.claude(&format!("{SECRET}.jsonl")),
+        &[w.answer(RUN, "msg_9", [1, 0, 0, 0])],
+    );
+    let refused = w.try_look().unwrap_err();
+    assert!(
+        !format!("{refused} {refused:?}").contains(SECRET),
+        "{refused}"
+    );
+
+    let after: Vec<_> = files_in(w.home.path())
+        .into_iter()
+        .map(|path| {
+            (
+                fs::read(&path).unwrap(),
+                fs::metadata(&path).unwrap().modified().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(before.len(), after.len());
+    let changed = before
+        .iter()
+        .zip(&after)
+        .filter(|(before, after)| before != after);
+    assert_eq!(changed.count(), 1, "only the one that the test wrote to");
+}
+
+// ---- Much of it ----
+
+/// How long it takes, and how long somebody waits meanwhile who saves or looks. For 2 GB:
+///
+/// ```sh
+/// SESSION_MB=2000 cargo test --release -p nonlinear-server --test usage much -- --nocapture
+/// ```
+#[test]
+fn much_of_it_is_counted_while_others_go_on() {
+    let mb: u64 = std::env::var("SESSION_MB").map_or(4, |mb| mb.parse().unwrap());
+    let w = World::new();
+    let answer = w
+        .answer(RUN, "msg_NUMBER", [3, 200, 40_000, 900])
+        .to_string();
+    let tool = json!({
+        "type": "user", "sessionId": RUN, "message": { "content": "a word ".repeat(1500) }
+    })
+    .to_string();
+    let block = (answer.len() * 2 + tool.len() + 3) as u64;
+    let answers = mb * (1 << 20) / block;
+    let files = answers.div_ceil(400);
+    for file in 0..files {
+        let path = w.claude(&format!("{file}.jsonl"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut to = std::io::BufWriter::new(File::create(path).unwrap());
+        for number in file * 400..(file * 400 + 400).min(answers) {
+            let answer = answer.replace("NUMBER", &number.to_string());
+            write!(to, "{answer}\n{answer}\n{tool}\n").unwrap();
+        }
+        to.flush().unwrap();
+    }
+    let is_over = AtomicBool::new(false);
+    let (store, over, sources) = (&w.b.store, &is_over, w.sources());
+    let longest = thread::scope(|scope| {
+        let counting = scope.spawn(move || {
+            let began = Instant::now();
+            let look = count_tokens(store, &sources, &TimeZone::UTC, &|| false).unwrap();
+            over.store(true, Ordering::SeqCst);
+            (look, began.elapsed())
+        });
+        let mut longest = Duration::ZERO;
+        while !over.load(Ordering::SeqCst) {
+            let began = Instant::now();
+            store
+                .set_pref(
+                    &owner_ctx(),
+                    "seen",
+                    json!(began.elapsed().as_nanos() as u64),
+                )
+                .unwrap();
+            store.open_asks().unwrap();
+            longest = longest.max(began.elapsed());
+            thread::sleep(Duration::from_millis(20));
+        }
+        let (look, took) = counting.join().unwrap();
+        assert!(look.is_done);
+        println!(
+            "{} MB in {took:?}, others waited {longest:?} at most",
+            look.bytes >> 20
+        );
+        longest
+    });
+    let counted = w.of(AiProgram::Claude);
+    let answers = i64::try_from(answers).unwrap();
+    assert_eq!(
+        (counted.written, counted.read_again),
+        (answers * 200, answers * 40_000)
+    );
+    let began = Instant::now();
+    assert_eq!(w.look().bytes, 0);
+    println!("the second time: {:?}", began.elapsed());
+    // Far less than anybody would notice as a window that hangs. Mostly it is a few hundredths.
+    assert!(longest < Duration::from_secs(5), "{longest:?}");
+}
