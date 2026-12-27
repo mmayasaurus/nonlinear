@@ -142,8 +142,8 @@ fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
         &'a Places,
         AiProgram,
         Option<&'a Path>,
-        &'a [(&'a str, &'a str)],
-        Vec<&'a str>,
+        &'a [(&'static str, &'static str)],
+        Vec<&'static str>,
     );
     let usual = [(claude, "/theirs"), ("HOME", "/h")];
     let cases: [Case; 9] = [
