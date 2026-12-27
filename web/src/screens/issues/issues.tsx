@@ -10,7 +10,7 @@ import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
-import { isAsSent } from './edits.ts'
+import { isAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import type { RowsLook } from './row.tsx'
@@ -52,6 +52,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
 
 /** Less than this, in pixels, and only the columns where the work is are open. */
 const NARROW = 1000
+/** For so long, in milliseconds, what was sent from here counts as one’s own when it comes. */
+const OWN = 1_000
 
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
@@ -62,8 +64,9 @@ export function Issues(props: IssuesProps) {
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
-  /** What was sent last, until the rows say so too. */
-  const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[] }>({ edits: [], trashed: [] })
+  /** What was sent last from here, when, and what the issues were like then. Until the rows
+      say so too. */
+  const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[]; at: number; rows: readonly IssueRow[] } | null>(null)
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
   const isNarrow = useNarrow(place)
@@ -110,22 +113,26 @@ export function Issues(props: IssuesProps) {
   const picked = shown.filter(({ id }) => chosen.has(id))
   if (picked.length < chosen.size) setChosen(new Set(picked.map(({ id }) => id)))
 
-  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({
-    around: place,
-    shown: lines,
-    isOwn: (id) => {
-      const row = rows.find((one) => one.id === id)
-      if (!row) return mine.current.trashed.includes(id)
-      return mine.current.edits.some((edit) => 'issue' in edit.what && edit.what.issue === id && isAsSent(row, edit))
-    },
-  })
+  /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
+      if an agent did something to it in the same step. And not if what was sent never came:
+      then an agent who does the same much later did it, and nobody here expects it. */
+  const isOwn = (id: string) => {
+    const sent = mine.current
+    if (!sent || Date.now() - sent.at > OWN) return false
+    const row = rows.find((one) => one.id === id)
+    if (!row) return sent.trashed.includes(id)
+    const before = sent.rows.find((one) => one.id === id)
+    return before !== undefined && isOnlyAsSent(before, row, sent.edits.filter(({ what }) => 'issue' in what && what.issue === id))
+  }
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
   useEffect(() => {
-    const { edits, trashed } = mine.current
-    const isLeft = edits.some((edit) => rows.some((row) => 'issue' in edit.what && row.id === edit.what.issue && !isAsSent(row, edit)))
-    if (!isLeft && !rows.some(({ id }) => trashed.includes(id))) mine.current = { edits: [], trashed: [] }
+    const sent = mine.current
+    if (!sent) return
+    const isLeft = sent.edits.some((edit) => rows.some((row) => 'issue' in edit.what && row.id === edit.what.issue && !isAsSent(row, edit)))
+    if (!isLeft && !rows.some(({ id }) => sent.trashed.includes(id))) mine.current = null
   }, [rows])
   const send = (edits: Edit[]) => {
-    mine.current = { edits, trashed: [] }
+    mine.current = { edits, trashed: [], at: Date.now(), rows }
     props.onEdit(edits)
   }
 
@@ -221,7 +228,7 @@ export function Issues(props: IssuesProps) {
               rows={picked}
               {...{ known, onMove, onCopy, off, returnTo }}
               onTrash={(ids) => {
-                mine.current = { edits: [], trashed: ids }
+                mine.current = { edits: [], trashed: ids, at: Date.now(), rows }
                 props.onTrash(ids)
               }}
               onNone={() => {

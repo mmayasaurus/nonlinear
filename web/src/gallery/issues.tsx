@@ -52,7 +52,7 @@ interface Given {
     `layout=board` begins with the board, `rows=5000` has so many issues, and with `all` it is
     a place that has the issues of several projects. Changes happen here only. The tests make
     some with the event `gallery-edit`, as agents would. With `slow` nothing answers yet, so
-    what is changed by hand is only sent. */
+    what is changed or put in the trash by hand is only sent. */
 export function Issues() {
   const from = new URLSearchParams(window.location.search)
   const mode = from.get('mode')
@@ -113,6 +113,7 @@ export function Issues() {
           onEdit={edit}
           onTrash={(ids) => {
             tests.trashed.push(ids)
+            if (from.has('slow')) return
             setRows((now) => now.filter(({ id }) => !ids.includes(id)))
             say(`${String(ids.length)} in the trash`)
           }}

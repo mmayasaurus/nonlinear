@@ -241,6 +241,101 @@ test('while one’s own change is still on its way, what an agent does makes the
   await expect(bar(page)).toHaveCount(0)
 })
 
+/** An agent changes several things of an issue in one step. */
+const othersAtOnce = (page: Page, issue: string, changes: Record<string, unknown>) =>
+  page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent('gallery-edit', { detail }))
+  }, [{ what: { issue }, changes: Object.entries(changes).map(([field, to]) => ({ field, from: null, to })) }])
+/** The rest of a word for what was there before: it may change nothing, and open nothing. */
+async function typesOn(page: Page) {
+  const before = await sent(page)
+  await page.keyboard.type('scanceled')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await sent(page)).toEqual(before)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+}
+
+test('a change that never came true doesn’t make what an agent does later one’s own', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Done' }))
+  await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  await isFocused(page, 'TST-17')
+  expect(await sent(page)).toEqual([['TST-17 status 7']])
+  // Nothing came of it. Much later an agent finishes the issue.
+  await page.clock.runFor(2_000)
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+})
+
+test('one’s own change and an agent’s that come in one step aren’t one’s own', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.getByRole('menuitemradio', { name: 'Low' }).click()
+  await isFocused(page, 'TST-17')
+  // The answer has the priority that was sent, and that an agent finished the issue.
+  await othersAtOnce(page, 'TST-17', { priority: 4, status: 7 })
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+})
+
+test('neither are they if the agent changed something else than the status', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await give(page, { filter: [{ by: 'priority', is: true, any: [2] }] })
+  await isThere(page, row(page, 'TST-35'))
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('l')
+  await isThere(page, page.getByRole('menuitemcheckbox', { name: 'Screens', exact: true }))
+  await page.getByRole('menuitemcheckbox', { name: 'Screens', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await isFocused(page, 'TST-17')
+  expect(await sent(page)).toEqual([['TST-17 labels {"add":[3],"remove":[]}']])
+  // The label comes, and with it a priority that the filter doesn't show.
+  await othersAtOnce(page, 'TST-17', { labels: { add: [3], remove: [] }, priority: 3 })
+  await isFocused(page, 'TST-35')
+  await typesOn(page)
+})
+
+test('a trash that never came true doesn’t make it one’s own when the issue goes later', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await press(page, 'Trash')
+  await isThere(page, page.getByRole('button', { name: 'Put in the trash' }))
+  await page.getByRole('button', { name: 'Put in the trash' }).click()
+  expect(await page.evaluate(() => window.gallery.trashed)).toEqual([['TST-17']])
+  // Nothing came of it, and nothing is chosen any more.
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await until(page, () => expect(bar(page)).toHaveCount(0, { timeout: 100 }))
+  await page.clock.runFor(2_000)
+  await page.evaluate(() => {
+    window.gallery.give({ rows: window.gallery.rows.filter(({ id }) => id !== 'TST-17') })
+  })
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+})
+
+test('what somebody puts in the trash lets them go on at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await press(page, 'Trash')
+  await isThere(page, page.getByRole('button', { name: 'Put in the trash' }))
+  await page.getByRole('button', { name: 'Put in the trash' }).click()
+  await isFocused(page, 'TST-23')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+})
+
 test('a chosen card that an agent finishes goes into the folded column, and isn’t chosen there', async ({ page }) => {
   await open(page, { layout: 'board' })
   for (const id of ['TST-9', 'TST-14', 'TST-15']) await row(page, id).click({ modifiers: ['Meta'] })
