@@ -269,12 +269,13 @@ test('a change that is refused has to be said, and a screen that keeps it to its
     await field.fill('Typed into the field')
     await field.press('Enter')
   })
-  // That screen shows only the first thing of its issue beside the field, and takes the others
-  // from the window's list all the same. Without the page's own list of everything, the second
-  // one is said nowhere.
-  await page.getByRole('list', { name: 'Not saved' }).evaluate((list: HTMLElement) => {
-    list.style.display = 'none'
-  })
+  // A screen that takes all of its issue from the window's list and then shows nothing of it:
+  // that one is said nowhere. Here the test hides what the page shows of it.
+  for (const shows of [page.getByRole('list', { name: 'Not saved' }), page.getByLabel('What isn’t saved of TST-1')]) {
+    await shows.evaluate((part: HTMLElement) => {
+      part.style.display = 'none'
+    })
+  }
   const second = () => edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: description, to: 'Kept quiet' }] }])
   await expect(expectRefusalIsSaid(page, second, { timeout: 2_000 })).rejects.toThrow(/nothing in the window says/)
   // And what changes nothing is no change.

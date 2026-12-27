@@ -825,6 +825,20 @@ test('a comment that is sent twice before the answer is there is one comment, an
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
 
+test('a screen that shows what isn’t saved of its thing shows each of them, and the window says none of them twice', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title, description } = await nonlinear.call({ view: { id: 'TST-1' } })
+  // Two things of the first issue are refused. Its screen shows by itself what isn't saved of it.
+  await edit(page, [{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: title, to: 'Much too long. '.repeat(100) }] }])
+  await edit(page, [{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: `${description} and not this`, to: 'Another one.' }] }])
+  const shown = page.getByLabel('What isn’t saved of TST-1')
+  await expect(shown).toContainText('refused: ')
+  await expect(shown).toContainText('changed: ')
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
 test('“There now” is what the server has, also while another change of the owner’s to that field waits', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

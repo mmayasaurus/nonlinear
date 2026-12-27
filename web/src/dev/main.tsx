@@ -32,7 +32,7 @@ const Row = memo(function Row({ id }: { id: string }) {
 })
 
 function Title({ id }: { id: string }) {
-  const [left] = useUnsavedHere({ issue: id })
+  const left = useUnsavedHere({ issue: id })
   const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', useRow(id)?.title ?? '')
   return (
     <>
@@ -46,7 +46,8 @@ function Title({ id }: { id: string }) {
           if (key === 'Escape') reset()
         }}
       />
-      <output aria-label={`What isn’t saved of ${id}`}>{left && `${left.state}: ${left.says}`}</output>
+      {/* Every one of them: the window leaves all of this issue's to this screen. */}
+      <output aria-label={`What isn’t saved of ${id}`}>{left.map((one) => `${one.state}: ${one.says}`).join(' ')}</output>
     </>
   )
 }
