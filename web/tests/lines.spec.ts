@@ -114,6 +114,49 @@ test('a line that goes to another list and is gone the next moment makes the key
   await rests(page, await focused(page) ?? '')
 })
 
+const chosen = (page: Page) => page.getByRole('status').filter({ hasText: 'chosen' })
+
+test('when an agent takes away the last chosen line, the keys rest: they were for that one', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-3')
+  await expect(chosen(page)).toHaveText('1 chosen')
+  await agent(page, 'LIN-2', null)
+  await expect(chosen(page)).toHaveText('0 chosen')
+  // S and D would be for the line with the focus now.
+  await rests(page, 'LIN-3')
+})
+
+test('if only one of several chosen lines goes, a key is still for the others', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-4')
+  await expect(chosen(page)).toHaveText('2 chosen')
+  await agent(page, 'LIN-2', null)
+  await expect(chosen(page)).toHaveText('1 chosen')
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For 1 chosen' })).toBeVisible({ timeout: 100 }))
+})
+
+test('whoever takes the chosen lines away by hand goes on at once', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'LIN-3')
+  await page.keyboard.press('d')
+  await expect(chosen(page)).toHaveText('0 chosen')
+  await expect(line(page, 'LIN-2')).toHaveCount(0)
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-3' })).toBeVisible({ timeout: 100 }))
+})
+
 test('whoever goes to a text while the keys rest writes all of it, new lines too', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-2').focus()

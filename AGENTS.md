@@ -257,7 +257,11 @@ When you build a screen:
   agent takes away the line that has it, the neighbor gets it, and the next key would change
   that one. So the keys rest then too. `useLines` from `web/src/parts/lines.ts` sees to it
   for every list and every board: give it what shows now, and nothing that is folded or
-  filtered away.
+  filtered away. The rule behind it: what a key means may change only by something that
+  was done here. While several are chosen, a key is for those, and when the last of them
+  goes by itself it would be for the line with the focus. So a screen with a bar for
+  several keeps what is chosen in `useChosen` from `web/src/parts/chosen.ts`, which gets
+  the same lines, lets go of what can't be seen, and rests the keys then.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
   word would change the next card. They don't rest if an answer inside of it took its card

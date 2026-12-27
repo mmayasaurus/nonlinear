@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../parts/button.tsx'
+import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
@@ -60,7 +61,6 @@ const OWN = 1_000
 export function Issues(props: IssuesProps) {
   const { label, rows, view, onView, usual, kept, known, today, showsProject, off, beside, empty } = props
   const { onMove, onCopy } = props
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
@@ -110,9 +110,6 @@ export function Issues(props: IssuesProps) {
     () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
     [isBoard, seen, shown],
   )
-  const picked = shown.filter(({ id }) => chosen.has(id))
-  if (picked.length < chosen.size) setChosen(new Set(picked.map(({ id }) => id)))
-
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
       then an agent who does the same much later did it, and nobody here expects it. */
@@ -125,6 +122,10 @@ export function Issues(props: IssuesProps) {
     return before !== undefined && isOnlyAsSent(before, row, sent.edits.filter(({ what }) => 'issue' in what && what.issue === id))
   }
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
+  // What is chosen is let go when it can't be seen any more, and the keys rest if those were
+  // the last ones and nobody here took them away.
+  const { chosen, choose } = useChosen({ shown: lines, isOwn })
+  const picked = shown.filter(({ id }) => chosen.has(id))
   useEffect(() => {
     const sent = mine.current
     if (!sent) return
@@ -154,7 +155,7 @@ export function Issues(props: IssuesProps) {
     chosen,
     onChoose: (ids: ReadonlySet<string>) => {
       wasChosen.current = true
-      setChosen(ids)
+      choose(ids)
     },
     onChange: (what: Changing, row: IssueRow) => {
       setOpen({ what, on: picked.length > 0 ? null : row.id })
@@ -232,7 +233,7 @@ export function Issues(props: IssuesProps) {
                 props.onTrash(ids)
               }}
               onNone={() => {
-                setChosen(new Set())
+                choose(new Set())
               }}
               onGone={() => {
                 focusBack()
