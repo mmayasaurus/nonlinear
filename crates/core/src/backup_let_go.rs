@@ -328,7 +328,10 @@ fn begin_its_day(path: &Path, now: Ms) -> io::Result<()> {
         .write(true)
         .custom_flags(nofollow)
         .open(path)?;
-    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_millis(now))
+    file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_millis(now))?;
+    // Before the file is moved. A power cut could otherwise leave it set aside with the
+    // time that it had before, which can be long ago, and then its day would be over at once.
+    file.sync_all()
 }
 
 /// What became of moving one file.

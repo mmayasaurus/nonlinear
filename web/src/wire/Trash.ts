@@ -20,7 +20,8 @@ in_backups_until: number | null,
 /**
  * How many other copies of the database there are by now, from before a start or an
  * upgrade. They have those words too, and nobody can say until when: they go by how many
- * there are and not by the day. The first ones are in `before-start` in the data folder,
+ * there are and not by the day. A file that one of them names stays in the backup
+ * folders for as long as that copy is there, whatever `in_backups_until` says. The first ones are in `before-start` in the data folder,
  * beside a text that says what they are for. The others are beside the database, and are
  * called `before-upgrade-1.db` and so on.
  */

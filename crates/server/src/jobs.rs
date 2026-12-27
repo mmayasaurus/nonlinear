@@ -410,7 +410,7 @@ pub(crate) fn back_up(
         let (store, log, done) = (Arc::clone(store), log.clone(), done.clone());
         let live = Arc::clone(live);
         move || {
-            let made = catch_unwind(AssertUnwindSafe(|| store.back_up()));
+            let made = catch_unwind(AssertUnwindSafe(|| store.back_up_only()));
             let crashed = made.is_err();
             let made = made.unwrap_or_else(|_| {
                 let mut said =
@@ -420,13 +420,6 @@ pub(crate) fn back_up(
                 }
                 Err(CoreError::Internal(said))
             });
-            // Whatever came of the backup: a second copy can have looked at its files all the
-            // same. Only what did something is a line.
-            for went in store.take_let_go() {
-                if went.says_something() {
-                    log.line(went);
-                }
-            }
             match &made {
                 Ok(_) => log.line("backup made"),
                 // It has told the owner itself, unless it crashed.
@@ -436,8 +429,22 @@ pub(crate) fn back_up(
                 tell(&store, &log, Trouble::Backup, crashed);
             }
             live.name(Part::Backups);
+            let counts = made.is_ok();
             // Often nobody waits for it.
             let _ = done.send(made);
+            // Only now, so that nobody waits for this: the first time after a start it reads
+            // every copy of the database, which can take minutes. If it stops because of a
+            // mistake in Nonlinear, nothing has gone that it wasn't sure of, and the next
+            // backup looks again.
+            if counts {
+                let _ = catch_unwind(AssertUnwindSafe(|| store.let_go_of_files()));
+            }
+            // Only what did something is a line.
+            for went in store.take_let_go() {
+                if went.says_something() {
+                    log.line(went);
+                }
+            }
         }
     };
     if let Err(error) = thread::Builder::new().name("backup".into()).spawn(work) {

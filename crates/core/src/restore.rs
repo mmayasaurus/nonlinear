@@ -223,8 +223,14 @@ fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<Stri
             continue;
         }
         // What no backup needed any more is set aside for a day first, and a backup that
-        // somebody has put back among the others since may need it.
-        if copy_kept(top, build, &file.sha)? || copy_kept(&top.join(ASIDE), build, &file.sha)? {
+        // somebody has put back among the others since may need it. Such a file goes back to
+        // its place by itself, and that can be between the two looks, so the first is asked
+        // once more.
+        let aside = top.join(ASIDE);
+        if copy_kept(top, build, &file.sha)?
+            || copy_kept(&aside, build, &file.sha)?
+            || copy_kept(top, build, &file.sha)?
+        {
             whole.insert(&file.sha);
         } else if last != Some(file.attachment) {
             // The versions of one attachment come one after another.
