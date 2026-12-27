@@ -61,6 +61,14 @@ impl Agent {
         }
     }
 
+    /// The same agent in the same folder, while Nonlinear's data folder is another one.
+    pub fn with_data_in(self, place: &Place) -> Agent {
+        Agent {
+            home: place.data.clone(),
+            ..self
+        }
+    }
+
     /// With an empty environment, so that nothing of whoever runs the tests has a say.
     pub fn command(&self, words: &[&str]) -> Command {
         self.command_of(NON, words)

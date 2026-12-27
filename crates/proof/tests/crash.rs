@@ -28,7 +28,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use common::between::{Answer, Asked, Between, Watch};
-use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, place_of};
+use common::kept::{
+    Kept, Kind, files_are_whole, fits_together, kept, place_of, the_last_word_counts,
+};
 use common::running::{LONG, Place, Running, send};
 use common::{Agent, Look, SERVER, number};
 
@@ -789,6 +791,7 @@ fn run(goal: usize, stops: usize) {
 
     let look = Look::at(&work.place.data);
     fits_together(&look);
+    the_last_word_counts(&look);
     files_are_whole(&look);
     let known = work.known();
     println!(

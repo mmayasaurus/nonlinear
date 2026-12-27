@@ -231,16 +231,11 @@ pub fn kept(look: &Look) -> Kept {
 /// that to be so.
 pub fn fits_together(look: &Look) {
     look.is_sound();
-    let same = |what: &str, records: &str, events: &str| {
-        let (mut records, mut events) = (look.texts(records), look.texts(events));
-        records.sort();
-        events.sort();
-        assert_eq!(records, events, "{what}, and what the history says of them");
-    };
+    let same = |what, records, events| same(look, what, records, events);
     same(
         "issues",
-        "SELECT 'TST-' || number FROM issues",
-        "SELECT after ->> 'issue' FROM events WHERE kind = 'issue.create'",
+        "SELECT CAST(id AS TEXT) FROM issues",
+        "SELECT CAST(issue_id AS TEXT) FROM events WHERE kind = 'issue.create'",
     );
     same(
         "comments",
@@ -284,23 +279,6 @@ pub fn fits_together(look: &Look) {
         "SELECT 'issue ' || id FROM issues UNION ALL SELECT 'comment ' || id FROM comments",
         "SELECT kind || ' ' || ref FROM search WHERE kind IN ('issue', 'comment')",
     );
-    // What the next change writes over is as the last event says.
-    same(
-        "descriptions",
-        "SELECT id || ' ' || description FROM issues WHERE description <> ''",
-        "SELECT issue_id || ' ' || (after ->> '$.fields.description') FROM events
-         WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.description'
-                      GROUP BY issue_id)",
-    );
-    // Whoever finishes the work ends that too.
-    same(
-        "reasons why an issue is stuck",
-        "SELECT id || ' ' || stuck_reason FROM issues WHERE stuck_reason IS NOT NULL",
-        "SELECT issue_id || ' ' || (after ->> '$.fields.not_stuck.reason') FROM events
-         WHERE id IN (SELECT max(id) FROM events
-                      WHERE json_type(after, '$.fields.not_stuck') IS NOT NULL GROUP BY issue_id)
-           AND after ->> '$.fields.not_stuck' IS NOT NULL",
-    );
     let none = |what: &str, sql: &str| assert_eq!(look.texts(sql), [""; 0], "{what}");
     // A request is done in one piece, so nothing of another one is in between.
     none(
@@ -325,6 +303,37 @@ pub fn fits_together(look: &Look) {
         events,
         "a gap in the numbers"
     );
+}
+
+/// What each change writes over is as the last one of them says. That holds where no issue was
+/// created with a description: the history doesn't repeat that one.
+pub fn the_last_word_counts(look: &Look) {
+    same(
+        look,
+        "descriptions",
+        "SELECT id || ' ' || description FROM issues WHERE description <> ''",
+        "SELECT issue_id || ' ' || (after ->> '$.fields.description') FROM events
+         WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.description'
+                      GROUP BY issue_id)",
+    );
+    // Whoever finishes the work ends that too.
+    same(
+        look,
+        "reasons why an issue is stuck",
+        "SELECT id || ' ' || stuck_reason FROM issues WHERE stuck_reason IS NOT NULL",
+        "SELECT issue_id || ' ' || (after ->> '$.fields.not_stuck.reason') FROM events
+         WHERE id IN (SELECT max(id) FROM events
+                      WHERE json_type(after, '$.fields.not_stuck') IS NOT NULL GROUP BY issue_id)
+           AND after ->> '$.fields.not_stuck' IS NOT NULL",
+    );
+}
+
+/// Holds two lists against each other, in whatever order they are.
+fn same(look: &Look, what: &str, records: &str, events: &str) {
+    let (mut records, mut events) = (look.texts(records), look.texts(events));
+    records.sort();
+    events.sort();
+    assert_eq!(records, events, "{what}, and what the history says of them");
 }
 
 /// Where a file with this in it is kept.
