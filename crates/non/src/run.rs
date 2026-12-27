@@ -285,6 +285,9 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
         );
         let asked = within(most, move || {
             let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
+            if signed_in == SignedIn::Unknown {
+                return Ok((signed_in, client.left_out(&place, &name)));
+            }
             if signed_in == SignedIn::Crew {
                 let on = Op::SignOn {
                     hooked: false,
@@ -293,13 +296,14 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
                 };
                 client.call(&place, on, Duration::ZERO)?;
             }
-            Ok(signed_in)
+            Ok((signed_in, None))
         });
         let error = match asked {
-            Some(Ok(SignedIn::Crew)) => return Ok(()),
-            Some(Ok(SignedIn::Unknown | SignedIn::Nobody)) => {
+            Some(Ok((SignedIn::Crew, _))) => return Ok(()),
+            Some(Ok((SignedIn::Unknown | SignedIn::Nobody, left_out))) => {
                 let who = unknown(named);
-                let why = format!("{WHO}\n{who}\n{SPELLING}\nNothing was started.");
+                let advice = left_out.as_deref().unwrap_or(SPELLING);
+                let why = format!("{WHO}\n{who}\n{advice}\nNothing was started.");
                 return Err(Trouble::Stop(why.into()));
             }
             Some(Err(error)) => error,

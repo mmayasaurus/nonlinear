@@ -472,6 +472,12 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (
+            Op::LeftOut {
+                name: "agent-z".into(),
+            },
+            true,
+        ),
     ]
 }
 
@@ -512,6 +518,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Relate { .. } => 30,
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
+        Op::LeftOut { .. } => 33,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }

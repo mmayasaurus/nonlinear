@@ -84,6 +84,12 @@ pub fn names_its_run(program: &str) -> bool {
 pub enum Op {
     /// Answers `Me`.
     Whoami,
+    /// For somebody whose name the crew doesn't have. Answers the line that they have to
+    /// hear if that is because Nonlinear went back to a backup from before they were added,
+    /// and nothing otherwise.
+    LeftOut {
+        name: String,
+    },
     /// Starts a session in the call's place, or carries on the one there.
     /// Answers its id.
     SignOn {

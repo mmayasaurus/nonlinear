@@ -958,6 +958,203 @@ fn a_change_that_is_under_way_is_in_the_backup_of_now() {
     ready.give_up();
 }
 
+/// Goes back to a backup as the app does, and starts again.
+fn goes_back(p: &mut Place, to: &Snapshot) {
+    let ready = p.store.get_ready_to_go_back(&to.dir).unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    assert!(p.store.after_going_back().unwrap().is_some());
+}
+
+/// The same agent after Nonlinear went back: it has its name, and the session that the
+/// backup has for it, if that is still on.
+fn by_name(store: &Store, name: &str) -> Ctx {
+    let (id, session) = store
+        .with_reader(|conn| {
+            Ok(conn.query_row(
+                "SELECT id, (SELECT id FROM sessions WHERE crew_id = crew.id AND ended_at IS NULL)
+                 FROM crew WHERE name = ?1",
+                [name],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    Ctx {
+        actor: Actor::Crew(id),
+        session,
+        request_id: Some(Uuid::new_v4()),
+    }
+}
+
+fn the_notice(store: &Store) -> String {
+    let all = notices(store);
+    let mut about = all.iter().filter(|text| text.starts_with(WENT_BACK));
+    let text = about.next().expect("the owner is told").clone();
+    assert_eq!(about.next(), None);
+    text
+}
+
+/// A claim that was taken after the backup isn't in it. Its agent is at work all the same,
+/// and has to hear at its next word on the issue that the claim is gone and why, as one
+/// does whose claim the backup has.
+#[test]
+fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
+    let mut p = place();
+    let id = issue(&p.store, "one");
+    let other = issue(&p.store, "two");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let c = agent(&p.store, p.top.path(), "agent-c");
+    // The backup has this claim, and it is still held when Nonlinear goes back.
+    p.store.claim(&again(&c), &other, false, &[]).unwrap();
+    let snapshot = p.store.back_up().unwrap();
+    p.store.claim(&again(&a), &id, false, &[]).unwrap();
+    p.store.comment(&again(&a), &id, "I began").unwrap();
+    p.clock.advance(61_000);
+    assert_eq!(p.store.agents_at_work().unwrap(), 2);
+
+    goes_back(&mut p, &snapshot);
+    let (a, c) = (by_name(&p.store, "agent-a"), by_name(&p.store, "agent-c"));
+    assert_eq!(open_claims(&p.store), 0);
+    let ended = "SELECT count(*) FROM claims WHERE end_reason = 'went back'";
+    assert_eq!(one::<i64>(&p.store, ended), 2, "one each, and no more");
+    let said = p.store.lost_claim(&a, &id).unwrap().expect("it is told");
+    assert_eq!(
+        said,
+        "Your claim on TST-1 ended less than a minute ago: Nonlinear went back to a backup. \
+         Nobody has it now. If you're still working on it, claim it again."
+    );
+    assert!(p.store.lost_claim(&c, &other).unwrap().is_some());
+    // The handoff says that the claim was taken after the backup, and what that means.
+    let why: String = one(
+        &p.store,
+        "SELECT reason FROM handoffs WHERE issue_id = 1 ORDER BY id DESC LIMIT 1",
+    );
+    assert!(
+        why.contains("claimed this issue after that backup was made"),
+        "{why}"
+    );
+    // The history of the backup says it too.
+    let reasons = "SELECT count(*) FROM events WHERE kind = 'claim.end'
+                   AND json_extract(after, '$.reason') = 'went back'";
+    assert_eq!(one::<i64>(&p.store, reasons), 2);
+
+    // Somebody else takes it. From then on the first one hears who has it.
+    p.store.comment(&again(&a), &id, "I go on").unwrap();
+    p.store.claim(&again(&c), &id, false, &[]).unwrap();
+    let said = p.store.lost_claim(&again(&a), &id).unwrap().unwrap();
+    assert!(said.contains("\"agent-c\" has it now"), "{said}");
+    // Nobody is named to the owner: Nonlinear tells them itself.
+    let told = the_notice(&p.store);
+    assert!(
+        !told.contains("agent-a") && !told.contains("agent-c"),
+        "{told}"
+    );
+}
+
+/// What Nonlinear can't tell an agent, the owner has to: an issue that the backup doesn't
+/// have, or an agent that it doesn't have. The notice names them.
+#[test]
+fn the_owner_is_told_who_was_at_work_on_what_the_backup_doesnt_have() {
+    let mut p = place();
+    let one_id = issue(&p.store, "one");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let snapshot = p.store.back_up().unwrap();
+    let two_id = issue(&p.store, "two");
+    let b = agent(&p.store, p.top.path(), "agent-b");
+    p.store.claim(&again(&a), &two_id, false, &[]).unwrap();
+    p.store.claim(&again(&b), &one_id, false, &[]).unwrap();
+    p.clock.advance(61_000);
+
+    goes_back(&mut p, &snapshot);
+    let told = the_notice(&p.store);
+    assert!(
+        told.contains(
+            "These were at work on what the backup doesn't have, so Nonlinear can't tell them: \
+             \"agent-a\" on TST-2, which isn't in the backup. \"agent-b\", who isn't in the \
+             backup's crew, on TST-1. Tell them yourself that their work since the backup is \
+             only in that folder, and add again who should be in the crew."
+        ),
+        "{told}"
+    );
+    // Nothing was made up for them in the backup.
+    assert_eq!(one::<i64>(&p.store, "SELECT count(*) FROM claims"), 0);
+    assert_eq!(titles(&p.store), "one");
+}
+
+/// At most five are named, and the notice says how many more there are.
+#[test]
+fn the_notice_names_five_at_most_and_says_how_many_more() {
+    let mut p = place();
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let snapshot = p.store.back_up().unwrap();
+    for number in 1..=7 {
+        let id = issue(&p.store, &format!("issue {number}"));
+        let who = match number {
+            1 => a.clone(),
+            _ => agent(&p.store, p.top.path(), &format!("agent-{number}")),
+        };
+        p.store.claim(&again(&who), &id, false, &[]).unwrap();
+    }
+    p.clock.advance(61_000);
+    goes_back(&mut p, &snapshot);
+    let told = the_notice(&p.store);
+    assert_eq!(told.matches(" on TST-").count(), 5, "{told}");
+    assert!(told.contains("And 2 more. Tell them yourself"), "{told}");
+}
+
+/// An agent that was added after the backup isn't in the crew any more. "Nobody has this
+/// name, check how it is spelled" is wrong for it: it hears what happened, and what to ask
+/// the owner for. Until somebody of that name is added, and for 30 days at most.
+#[test]
+fn an_agent_that_the_backup_doesnt_have_hears_that_it_went_back() {
+    let mut p = place();
+    issue(&p.store, "one");
+    agent(&p.store, p.top.path(), "agent-a");
+    let snapshot = p.store.back_up().unwrap();
+    agent(&p.store, p.top.path(), "Agent B");
+    agent(&p.store, p.top.path(), "agent-d");
+    p.clock.advance(61_000);
+    assert_eq!(p.store.left_out_by_going_back("Agent B").unwrap(), None);
+
+    goes_back(&mut p, &snapshot);
+    let said = p.store.left_out_by_going_back("agent b").unwrap().unwrap();
+    assert!(
+        said.starts_with("Nonlinear went back to a backup from "),
+        "{said}"
+    );
+    assert!(
+        said.ends_with(
+            "You were added to the crew after that backup was made, so you aren't in the crew \
+             now. Ask the owner to add you again."
+        ),
+        "{said}"
+    );
+    assert!(p.store.left_out_by_going_back("agent-d").unwrap().is_some());
+    // Who is in the crew, and who never was.
+    assert_eq!(p.store.left_out_by_going_back("agent-a").unwrap(), None);
+    assert_eq!(p.store.left_out_by_going_back("agent-z").unwrap(), None);
+    // The history says who they are.
+    let noted: String = one(
+        &p.store,
+        "SELECT after FROM events WHERE kind = 'note' ORDER BY id DESC LIMIT 1",
+    );
+    assert!(
+        noted.contains("Agent B") && noted.contains("agent-d"),
+        "{noted}"
+    );
+
+    // Somebody of that name is added: that is over.
+    agent(&p.store, p.top.path(), "Agent B");
+    assert_eq!(p.store.left_out_by_going_back("Agent B").unwrap(), None);
+    assert!(p.store.left_out_by_going_back("agent-d").unwrap().is_some());
+    // And after 30 days.
+    p.clock.advance(30 * 24 * 3_600_000 - 120_000);
+    assert!(p.store.left_out_by_going_back("agent-d").unwrap().is_some());
+    p.clock.advance(120_000);
+    assert_eq!(p.store.left_out_by_going_back("agent-d").unwrap(), None);
+}
+
 #[test]
 fn what_a_backup_doesnt_have_is_counted_and_never_guessed() {
     let mut p = place();

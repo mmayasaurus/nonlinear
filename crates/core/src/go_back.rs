@@ -42,6 +42,7 @@ use crate::claims::end_all_after_going_back;
 use crate::cut_off::from_when;
 use crate::error::about_path;
 use crate::home::{INDEX, JOURNAL, LOCK, LOG, is_same};
+use crate::left_out::{AsItIs, NAMED, Untold, carry_over, words_for_the_owner};
 use crate::restore::{BUILD, Extra, build_beside};
 use crate::store::{NoChanges, SYSTEM, sync_folder};
 use crate::{CoreError, Home, Ms, Snapshot, Store};
@@ -49,7 +50,7 @@ use crate::{CoreError, Home, Ms, Snapshot, Store};
 /// The file that says what a copy is for. See the top of this file.
 pub(crate) const NOTE: &str = ".going-back";
 /// More than there ever is in it. Somebody else's isn't read, however long it is.
-const LONGEST: u64 = 4096;
+const LONGEST: u64 = 64 * 1024;
 /// How the name of the folder with everything from before begins.
 const BEFORE: &str = "Nonlinear before ";
 /// How many names are tried for that folder.
@@ -85,6 +86,13 @@ struct Note {
     at: Ms,
     /// What the folder with everything from before is to be called.
     aside: String,
+    /// Who was at work on what the backup doesn't have, for the owner's notice. Five at
+    /// most.
+    #[serde(default)]
+    untold: Vec<Untold>,
+    /// How many more of them there are.
+    #[serde(default)]
+    more: u32,
 }
 
 /// Where going back has got to. Tests stop it there.
@@ -112,7 +120,8 @@ pub struct GoingBack {
     /// The backup of how it is now. None if the database is damaged, so that there can't be
     /// one: the folder is kept whole all the same.
     pub backed_up: Option<Snapshot>,
-    /// How many claims were open in the backup. They are ended in the copy.
+    /// How many claims were ended in the copy: those that were open in the backup, and those
+    /// that somebody held at the last moment, if the backup knows the agent and the issue.
     pub ended: usize,
     /// The names of the attachments that have a file missing or damaged in the backup.
     pub missing: Vec<String>,
@@ -232,12 +241,14 @@ impl Store {
 
         let ending = self.free_ending()?;
         let aside = format!("{BEFORE}{}", day_of(now));
-        let note = Note {
+        let mut note = Note {
             ending: ending.clone(),
             from: self.dir().to_string_lossy().into_owned(),
             to: found.at,
             at: now,
             aside: aside.clone(),
+            untold: Vec::new(),
+            more: 0,
         };
         let first = Extra {
             name: NOTE,
@@ -247,11 +258,22 @@ impl Store {
             build_beside(&found.dir, self.dir(), &ending, &first).map_err(|why| refused(&why))?;
         at(Step::Copied);
 
-        let ended = self.end_claims_in(&copy, found.at).map_err(|why| {
+        let given_up = |why: CoreError| {
             // It is ours, and nobody else knows of it.
             let _ = take_away_leftover(&copy);
             refused(&why)
-        })?;
+        };
+        let (ended, untold) = self.end_claims_in(&copy, found.at).map_err(given_up)?;
+        if !untold.is_empty() {
+            // For the notice at the next start, which only has the note.
+            let more = untold.len().saturating_sub(NAMED);
+            note.more = u32::try_from(more).unwrap_or(u32::MAX);
+            note.untold = untold.into_iter().take(NAMED).collect();
+            let unsaved = |error| CoreError::Internal(disk_words_for(&copy, &error));
+            write_note(&copy, &note)
+                .map_err(unsaved)
+                .map_err(given_up)?;
+        }
         at(Step::Ready);
         Ok(GoingBack {
             to: found.at,
@@ -295,8 +317,13 @@ impl Store {
     }
 
     /// Ends every claim in a copy that nobody can reach yet, and closes the copy so that
-    /// nothing is left beside its database. Gives back how many claims there were.
-    fn end_claims_in(&self, copy: &Path, to: Ms) -> Result<usize, CoreError> {
+    /// nothing is left beside its database. Those that somebody holds in this data folder
+    /// at this moment are ended in the copy too, if it knows the agent and the issue: see
+    /// `left_out.rs`. Gives back how many claims were ended, and whom Nonlinear can't tell.
+    fn end_claims_in(&self, copy: &Path, to: Ms) -> Result<(usize, Vec<Untold>), CoreError> {
+        // The last word: this store takes no changes any more. A database that can't be
+        // read is no reason not to go back, and then nobody is known to be at work.
+        let now_there = self.read(AsItIs::read).unwrap_or_default();
         let note = format!(
             "Nonlinear went back to a backup from {}, in which this claim was still open. What \
              was done on the issue after that backup isn't here any more. Look at what is there \
@@ -305,8 +332,10 @@ impl Store {
         );
         let home = Home::open(copy)?.only_what_is_there();
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
-        let ended = opened.write(&SYSTEM, "go_back", &to, |tx| {
-            end_all_after_going_back(tx, &note)
+        let (ended, untold) = opened.write(&SYSTEM, "go_back", &to, |tx| {
+            let ended = end_all_after_going_back(tx, &note)?;
+            let carried = carry_over(tx, &now_there, to)?;
+            Ok((ended + carried.ended, carried.untold))
         })?;
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -318,7 +347,7 @@ impl Store {
             )));
         }
         sync_folder(copy).map_err(|error| CoreError::Internal(disk_words_for(copy, &error)))?;
-        Ok(ended)
+        Ok((ended, untold))
     }
 
     /// For whoever has just opened the store, before anybody can reach it. If Nonlinear went
@@ -338,8 +367,8 @@ impl Store {
         let left = !self.left_by_going_back().is_empty();
         let now = self.now();
         self.write(&SYSTEM, "after_going_back", &(), |tx| {
-            if let Some(went) = &went {
-                let text = went_back_words(went, now);
+            if let (Some(went), Some(note)) = (&went, &note) {
+                let text = went_back_words(went, note, now);
                 raise(tx, &WENT_BACK, &text)?;
             }
             if left {
@@ -681,7 +710,7 @@ fn day_of(at: Ms) -> String {
     day.unwrap_or_else(|_| "today".into())
 }
 
-fn went_back_words(went: &WentBack, now: Ms) -> String {
+fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     let name = went.kept_as.file_name().unwrap_or_default();
     let name = name.to_string_lossy();
     // It couldn't get its name yet.
@@ -695,9 +724,10 @@ fn went_back_words(went: &WentBack, now: Ms) -> String {
         "{} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it. {}",
+         with a note for whoever had it.{} {}",
         WENT_BACK.what,
         on_when(went.to, now),
+        words_for_the_owner(&note.untold, note.more),
         WENT_BACK.advice
     )
 }

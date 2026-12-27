@@ -62,6 +62,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Works};
     match op {
         Op::Whoami => ("whoami", Looks),
+        Op::LeftOut { .. } => ("left_out", Looks),
         Op::Next { .. } => ("next", Looks),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
@@ -521,6 +522,7 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::SignOn {
                 hooked,
                 wrapped,

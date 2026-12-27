@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
 use common::fake::{Answer, Fake, write_server_file};
-use common::{Agent, Said, Server, Team, again, in_time, non, run, until_read};
+use common::{
+    Agent, Said, Server, Team, again, in_time, non, run, until_read, when_no_backup_runs,
+};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{CopyKind, OUTSIDE, ServerFile, hex};
 use serde_json::{Value, json};
@@ -1065,8 +1067,8 @@ fn while_nonlinear_goes_back_to_a_backup_a_command_says_so_and_a_hook_says_nothi
     let session = claude("run-1");
     starts(&a, session);
     a.does(&["claim", &id]);
-    let snapshot = server.store.back_up().unwrap();
-    let ready = server.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let snapshot = when_no_backup_runs(|| server.store.back_up());
+    let ready = when_no_backup_runs(|| server.store.get_ready_to_go_back(&snapshot.dir));
 
     // An error like any other: nobody has to stand down, and nothing is unsure.
     assert_eq!(a.fails(1, &["comment", &id, "Hello"]), format!("{WAIT}\n"));

@@ -19,6 +19,7 @@ use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
+use crate::left_out::is_in_the_crew_again;
 use crate::sizes::TEAMS;
 use crate::store::SYSTEM;
 use crate::teams::team_id;
@@ -740,6 +741,8 @@ fn insert_crew(
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
+    // Whoever had this name and was left out when Nonlinear went back to a backup.
+    is_in_the_crew_again(tx, &name_key)?;
     for prefix in teams {
         let team = team_id(tx.conn, prefix)?;
         tx.conn.execute(

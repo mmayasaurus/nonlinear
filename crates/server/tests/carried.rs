@@ -32,7 +32,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } | Op::LeftOut { .. } => {
+            who_and_where
+        }
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
@@ -270,6 +272,14 @@ async fn who_and_where() {
     assert_eq!(me.role, Role::Owner);
     let me: Me = ask(&s, &s.reader(), Op::Whoami).await;
     assert_eq!(me.role, Role::ReadOnly);
+    // Somebody whose name the crew doesn't have asks with the key that only reads. Nonlinear
+    // never went back to a backup here, so there is nothing to hear. What is heard after it
+    // did is in the core's and `non`'s tests of going back.
+    for name in ["agent-z", "agent-a"] {
+        let left_out = Op::LeftOut { name: name.into() };
+        let line: Option<String> = ask(&s, &s.reader(), left_out).await;
+        assert_eq!(line, None);
+    }
 }
 
 #[tokio::test]

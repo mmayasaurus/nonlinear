@@ -175,15 +175,19 @@ impl Ready {
             .map_err(|error| failed(error, command))?;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             let who = unknown(named);
+            // If Nonlinear went back to a backup that doesn't have them, the spelling isn't
+            // what is wrong.
+            let left_out = client.left_out(&place, &named.name);
+            let advice = left_out.as_deref().unwrap_or(SPELLING);
             if needs_somebody {
-                return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{WHO}\n{who}\n{advice}")));
             }
             // It was said in so many words, so it isn't passed over.
             if named.source == Source::Option {
-                return Err(Failed::new(format!("{who}\n{SPELLING}")));
+                return Err(Failed::new(format!("{who}\n{advice}")));
             }
             if !json {
-                let only_reads = format!("{who}\nSo this only reads. {SPELLING}\n");
+                let only_reads = format!("{who}\nSo this only reads. {advice}\n");
                 print(To::Errors, What::Text(&only_reads));
             }
         }

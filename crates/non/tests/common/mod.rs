@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_core::{CoreError, Home, Store, SystemClock};
 use nonlinear_server::{Log, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
@@ -307,6 +307,21 @@ pub struct Said {
     pub code: Option<i32>,
     pub out: String,
     pub err: String,
+}
+
+/// Does something that a backup of the server's own can be in the way of, until none is.
+/// The server makes one soon after its start.
+pub fn when_no_backup_runs<T>(mut work: impl FnMut() -> Result<T, CoreError>) -> T {
+    let since = Instant::now();
+    loop {
+        match work() {
+            Err(why) if why.to_string().contains("A backup is already running") => {
+                assert!(since.elapsed() < Duration::from_secs(60), "{why}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
 }
 
 /// `non` with an empty environment, so that nothing of whoever runs the tests has

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
@@ -1216,6 +1217,177 @@ pub(crate) fn end_all_after_going_back(tx: &Tx, note: &str) -> Result<usize, Cor
         end_with(tx, claim, Ending::WentBack, None, Some(note))?;
     }
     Ok(all.len())
+}
+
+/// A claim as it is in another data folder: who has which issue there, and from where.
+#[derive(Debug, Clone)]
+pub(crate) struct HeldThere {
+    /// The agent's name.
+    pub agent: String,
+    /// The issue's ID, such as `ABC-12`.
+    pub issue: String,
+    /// When the issue was filed. An issue with the same ID that was filed at another time is
+    /// another issue.
+    issue_made: Ms,
+    check: bool,
+    session: String,
+    program: String,
+    folder: String,
+    worktree: Option<String>,
+    session_started: Ms,
+    since: Ms,
+    last_heard: Ms,
+}
+
+/// What became in the copy of a backup of a claim that somebody held at the last moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Carried {
+    /// The backup had the claim itself, and it was ended with the others.
+    HadIt,
+    /// An ended claim was written.
+    Ended,
+    /// The backup's crew doesn't have the agent.
+    NoAgent,
+    /// The backup doesn't have the issue.
+    NoIssue,
+}
+
+/// Every claim that is held, for a data folder that Nonlinear is about to go back from.
+pub(crate) fn held_there(conn: &Connection) -> Result<Vec<HeldThere>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT crew.name, teams.prefix || '-' || issues.number, issues.created_at,
+             claims.kind = 'check', sessions.id, sessions.program, sessions.folder,
+             sessions.worktree, sessions.started_at, claims.started_at, claims.last_heard
+         FROM claims JOIN crew ON crew.id = claims.crew_id
+             JOIN issues ON issues.id = claims.issue_id JOIN teams ON teams.id = issues.team_id
+             JOIN sessions ON sessions.id = claims.session_id
+         WHERE claims.ended_at IS NULL ORDER BY claims.id",
+    )?;
+    let held = statement
+        .query_map([], |r| {
+            Ok(HeldThere {
+                agent: r.get(0)?,
+                issue: r.get(1)?,
+                issue_made: r.get(2)?,
+                check: r.get(3)?,
+                session: r.get(4)?,
+                program: r.get(5)?,
+                folder: r.get(6)?,
+                worktree: r.get(7)?,
+                session_started: r.get(8)?,
+                since: r.get(9)?,
+                last_heard: r.get(10)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(held)
+}
+
+/// For the copy of a backup that Nonlinear is going back to, after
+/// `end_all_after_going_back`: somebody held this claim in the data folder at the last
+/// moment. If the copy has the agent and the issue, and didn't have the claim itself, an
+/// ended claim is written here, so that the agent hears what became of it as everybody does
+/// whose claim ended.
+///
+/// If the copy doesn't have one of them, nothing is written.
+pub(crate) fn end_one_from_after_the_backup(
+    tx: &Tx,
+    held: &HeldThere,
+    note: &str,
+) -> Result<Carried, CoreError> {
+    let crew: Option<(i64, String)> = tx
+        .conn
+        .query_row(
+            "SELECT id, name FROM crew WHERE name_key = ?1 AND trashed_at IS NULL",
+            [name_key(&held.agent)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((crew, name)) = crew else {
+        return Ok(Carried::NoAgent);
+    };
+    // The same ID and the same moment: after Nonlinear went back once, a new issue can have
+    // the ID of one that only an older backup has.
+    let issue = match find_issue(tx.conn, &held.issue) {
+        Ok(found) => Some(found.id),
+        Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => None,
+        Err(other) => return Err(other),
+    };
+    let same = |issue: &i64| -> Result<bool, CoreError> {
+        Ok(tx.conn.query_row(
+            "SELECT created_at = ?2 FROM issues WHERE id = ?1",
+            params![issue, held.issue_made],
+            |r| r.get(0),
+        )?)
+    };
+    let Some(issue) = issue.filter(|issue| same(issue).unwrap_or(false)) else {
+        return Ok(Carried::NoIssue);
+    };
+    // The backup had this claim itself, and it was ended a moment ago.
+    let told: bool = tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1 AND crew_id = ?2
+             AND end_reason = ?3 AND ended_at = ?4)",
+        params![issue, crew, Ending::WentBack.reason(), tx.now],
+        |r| r.get(0),
+    )?;
+    if told {
+        return Ok(Carried::HadIt);
+    }
+    // The session as it was, and over: a claim has to be somebody's.
+    tx.conn.execute(
+        "INSERT OR IGNORE INTO sessions(id, crew_id, program, folder, worktree, started_at,
+             last_heard, last_moved, expires_at, ended_at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?8)",
+        params![
+            held.session,
+            crew,
+            held.program,
+            held.folder,
+            held.worktree,
+            held.session_started,
+            held.last_heard,
+            tx.now
+        ],
+    )?;
+    let claim: i64 = tx.conn.query_row(
+        "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
+             last_moved, expires_at, ended_at, end_reason, after_event, after_comment,
+             ended_event)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?5, ?7, ?7, ?8,
+             (SELECT coalesce(max(id), 0) FROM events),
+             (SELECT coalesce(max(id), 0) FROM comments),
+             (SELECT coalesce(max(id), 0) FROM events))
+         RETURNING id",
+        params![
+            issue,
+            kind_name(held.check),
+            crew,
+            held.session,
+            held.since,
+            held.last_heard,
+            tx.now,
+            Ending::WentBack.reason()
+        ],
+        |r| r.get(0),
+    )?;
+    let ended = Held {
+        id: claim,
+        issue,
+        check: held.check,
+        crew,
+        name,
+        session: held.session.clone(),
+        since: held.since,
+        last_heard: held.last_heard,
+    };
+    hand_on(tx, &ended, Some(note))?;
+    tx.event(
+        "claim.end",
+        Some(issue),
+        json!({ "claim": claim, "crew": crew, "session": ended.session }),
+        json!({ "reason": Ending::WentBack.reason(), "words": Value::Null }),
+    )?;
+    Ok(Carried::Ended)
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
