@@ -5,7 +5,7 @@ A word in a thin frame is GitHub's own, beside ours."""
 from kit import *
 from accounts import LINK, MONO, footer, title
 from board import ISS, col, who
-from daily import GREY, HAS, SAYS, dark, page, strip
+from daily import HAS, SAYS, dark, page, strip
 from issue import act, activity, crumb, day_, has, head, prop, said, small_, top_, value, whole
 from rest import ONBAR, bar
 from screens import H2, MUT, W
