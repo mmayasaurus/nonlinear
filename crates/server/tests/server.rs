@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::Method;
-use common::window_ops::window_ops;
+use common::window_ops::{places, window_ops};
 use common::{Agent, Answer, PORT, Server, request};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
@@ -472,6 +472,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (Op::RunsOn, true),
     ]
 }
 
@@ -512,6 +513,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Relate { .. } => 30,
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
+        Op::RunsOn => 33,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2548,7 +2550,12 @@ fn with_a_window(copy: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
     let window = Window::new(desk.clone(), copy).unwrap();
     let key = window.key.clone();
-    let s = Server::with(|settings| settings.window = Some(window));
+    let (dir, clock) = (TempDir::new().unwrap(), Arc::new(TestClock::new()));
+    let places = places(&dir.path().join("home"));
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window);
+        settings.places = Some(places);
+    });
     let window = Agent {
         key,
         folder: "/".into(),
@@ -2594,7 +2601,13 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     for op in window_ops("word") {
         let op = json!({ "window": op });
         let answer = one.call(&window, op.clone()).await;
-        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        // Nobody has seen the file that this one is about.
+        let expected = if op["window"].get("change_hooks").is_some() {
+            409
+        } else {
+            200
+        };
+        assert_eq!(answer.status, expected, "{op}: {}", answer.body);
         two.call(&owner, op).await.refused(403);
     }
 }
@@ -2616,18 +2629,26 @@ async fn no_call_can_put_words_into_a_terminal() {
         fill_in(&mut op, "$(id)");
         s.call(&window, op).await;
     }
-    let to_terminal: Vec<AskedOfMac> = desk
-        .asked()
-        .into_iter()
-        .filter(|asked| matches!(asked, AskedOfMac::SignIn { .. }))
-        .collect();
+    let mut to_terminal = Vec::new();
+    for asked in desk.asked() {
+        if let AskedOfMac::SignIn { to, folder } = asked {
+            // The name of an account's folder is one that Nonlinear has made up.
+            let folder = folder.map(|folder| folder.file_name().unwrap().to_owned());
+            let made_up = folder.is_none_or(|name| {
+                let name = name.into_string().unwrap();
+                let id = name.strip_prefix("claude-").unwrap();
+                id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+            assert!(made_up);
+            to_terminal.push(to);
+        }
+    }
     let ai = SignInTo::Ai {
         program: AiProgram::Claude,
         account: Some(1),
     };
-    let sign_in = |to| [AskedOfMac::SignIn { to }, AskedOfMac::SignIn { to }];
     // Each twice, because there is no word in it to fill in.
-    let expected = [sign_in(ai), sign_in(SignInTo::GitHub)].concat();
+    let expected = [ai, ai, SignInTo::GitHub, SignInTo::GitHub];
     assert_eq!(to_terminal, expected);
     // What gets anywhere else is a folder's title, an address or a file of our own.
     for asked in desk.asked() {
@@ -2741,10 +2762,17 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+            WindowOp::SetPref { .. }
+                | WindowOp::AddAccount(_)
+                | WindowOp::ChangeHooks { .. }
+                | WindowOp::SignIn { .. }
+                | WindowOp::AtLogin { on: Some(_) }
         );
         let answer = s.call(&window, json!({ "window": op })).await;
-        if changes {
+        if matches!(op, WindowOp::HookChange { .. }) {
+            // Nor does it look into the settings of anybody's programs.
+            assert!(answer.refused(400).starts_with("This copy"));
+        } else if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
         } else {
             assert_eq!(answer.status, 200, "{op:?}: {}", answer.body);

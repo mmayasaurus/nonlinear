@@ -1,6 +1,7 @@
 //! The local server that `non` and other clients talk to. It listens on this Mac
 //! only, wants a key with everything about anybody, and leaves every rule to the core.
 
+mod accounts;
 mod auth;
 mod blobs;
 mod call;
@@ -9,6 +10,7 @@ mod desk;
 mod door;
 mod downloaded;
 mod git;
+mod hooks;
 mod jobs;
 mod keyring;
 mod kinds;
@@ -18,7 +20,9 @@ mod log;
 mod owner;
 mod pages;
 mod program;
+mod programs;
 mod refusal;
+mod splice;
 mod turns;
 mod watch;
 mod window;
@@ -47,6 +51,7 @@ pub use jobs::{Folder, Jobs};
 pub use listen::listen;
 pub use log::{Log, quiet_crashes};
 pub use program::run;
+pub use programs::{Places, Program, look, look_at_all};
 pub use watch::{Watches, Watching};
 pub use window::Window;
 

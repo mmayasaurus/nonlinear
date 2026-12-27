@@ -1092,8 +1092,8 @@ impl Desk for Waiting {
     fn new_window(&self, address: &str) -> Result<(), String> {
         self.desk.new_window(address)
     }
-    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
-        self.desk.sign_in(to)
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
+        self.desk.sign_in(to, folder)
     }
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
         self.desk.at_login(on)
@@ -1231,7 +1231,7 @@ impl Desk for Held {
         self.take();
         Ok(())
     }
-    fn sign_in(&self, _: SignInTo) -> Result<(), String> {
+    fn sign_in(&self, _: SignInTo, _: Option<&Path>) -> Result<(), String> {
         self.take();
         Ok(())
     }
@@ -1328,22 +1328,23 @@ fn a_mac_that_crashes_takes_nothing_along() {
 fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     let s = open();
     let sign_in = |to: Value| s.asks(&json!({ "sign_in": { "to": to } }));
+    let ai = |program: &str, account: Value| {
+        sign_in(json!({ "ai": { "program": program, "account": account } }))
+    };
     for program in ["claude", "codex", "antigravity"] {
-        for account in [Value::Null, json!(7)] {
-            let ai = json!({ "ai": { "program": program, "account": account } });
-            sign_in(ai).ok();
-        }
+        ai(program, Value::Null).ok();
+        // A number that nobody knows. `tests/programs.rs` has some that are known.
+        ai(program, json!(7)).refused(404);
     }
     sign_in(json!("github")).ok();
-    let ai = |program, account| AskedOfMac::SignIn {
-        to: SignInTo::Ai { program, account },
-    };
-    let all: Vec<_> = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity]
+    let all: Vec<_> = AiProgram::ALL
         .into_iter()
-        .flat_map(|program| [ai(program, None), ai(program, Some(7))])
-        .chain([AskedOfMac::SignIn {
-            to: SignInTo::GitHub,
-        }])
+        .map(|program| SignInTo::Ai {
+            program,
+            account: None,
+        })
+        .chain([SignInTo::GitHub])
+        .map(|to| AskedOfMac::SignIn { to, folder: None })
         .collect();
     assert_eq!(s.desk.asked(), all);
     // Nothing else can even be written.

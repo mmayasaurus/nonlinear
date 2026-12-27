@@ -17,7 +17,7 @@ use crate::auth::Caller;
 use crate::door::{App, blocking};
 use crate::listen::Link;
 use crate::refusal::Refusal;
-use crate::{jobs, window};
+use crate::{accounts, jobs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -62,6 +62,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Works};
     match op {
         Op::Whoami => ("whoami", Looks),
+        Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
@@ -113,6 +114,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
+        Op::Window(WindowOp::Crew) => ("crew", Shows),
+        Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
+        Op::Window(WindowOp::Accounts) => ("accounts", Shows),
+        Op::Window(WindowOp::AddAccount(_)) => ("add account", Sets),
+        Op::Window(WindowOp::Hooks) => ("hooks", Shows),
+        Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
+        Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
@@ -428,8 +436,9 @@ impl Asked<'_> {
             }
             // Signing on finds its session itself, and may take one over. What is
             // said about a run may be about none that is known, and then it is no
-            // sign of life for the one that is here.
-            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_)), _) => Ok(None),
+            // sign of life for the one that is here. Which account an agent runs on is asked
+            // before its program is there, and is about no session at all.
+            (_, None) | (Ok(Op::SignOn { .. } | Op::Run(_) | Op::RunsOn), _) => Ok(None),
             // That a notice was read says as little about who is there as the look that
             // it came with: `non` says so by itself after it has printed one.
             (Ok(Op::Told { .. }), Some(who)) => visit(store, Needs::Looks, who),
@@ -510,6 +519,15 @@ impl Asked<'_> {
             } => value(Ok(
                 self.sign_on(self.signing_on(hooked, wrapped, take_over))?
             )),
+            Op::RunsOn => {
+                let places = self.app.settings.places.as_ref();
+                let crew = match self.caller {
+                    Caller::Crew(id) => Some(id),
+                    // They run on none.
+                    Caller::Window | Caller::Owner | Caller::ReadOnly => None,
+                };
+                value(Ok(accounts::runs_on(store, places, crew)?))
+            }
             Op::SignOff => value(store.sign_off(ctx)),
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),

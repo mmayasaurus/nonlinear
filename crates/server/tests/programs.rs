@@ -1,0 +1,407 @@
+//! The AI accounts as the window gets them, asked with small programs of our own. The real
+//! ones are never looked for: a server knows only the folder that a test gives it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use common::open::{Open, files_in, holds, open, until};
+use nonlinear_core::testing::owner_ctx;
+use nonlinear_server::{AskedOfMac, Places};
+use nonlinear_wire::{Accounts, AiProgram, CopyKind, SignInTo, SignedIn};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// What a program could say of whoever is signed in.
+const EMAIL: &str = "somebody@example.com";
+const PLAN: &str =
+    r#"echo '{"loggedIn": true, "authMethod": "claude.ai", "email": "somebody@example.com"}'"#;
+
+/// Long enough that a program which answers does so in time on a busy Mac.
+const PATIENT: Duration = Duration::from_secs(60);
+
+fn places(dir: &Path) -> Places {
+    Places {
+        patience: PATIENT,
+        ..Places::under(&dir.join("home"))
+    }
+}
+
+/// A server that looks for programs in a folder of its own.
+fn server(change: impl FnOnce(&mut Places)) -> Open {
+    let dir = TempDir::new().unwrap();
+    let mut places = places(dir.path());
+    fs::create_dir_all(&places.search[0]).unwrap();
+    change(&mut places);
+    Open::on(dir, CopyKind::Test, |settings| {
+        settings.places = Some(places)
+    })
+}
+
+/// Puts a small program into the folder where programs are looked for.
+fn program(s: &Open, name: &str, script: &str) -> PathBuf {
+    let path = s.dir.path().join("home/.local/bin").join(name);
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in --version) echo '1.2.3 ({EMAIL})'; exit;; esac\n{script}\n"
+    );
+    // Under another name first: a program that is still open for writing can't be started.
+    let new = path.with_extension("new");
+    fs::write(&new, script).unwrap();
+    fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
+    fs::rename(new, &path).unwrap();
+    path
+}
+
+fn accounts(s: &Open) -> Accounts {
+    serde_json::from_value(s.asks(&json!("accounts")).ok()).unwrap()
+}
+
+/// How the account with this name is signed in.
+fn signed_in(s: &Open, label: &str) -> SignedIn {
+    let all = accounts(s).accounts.into_iter();
+    all.into_iter()
+        .find(|one| one.label == label)
+        .unwrap()
+        .signed_in
+}
+
+fn add(s: &Open, label: &str, program: &str, own_key: bool) -> i64 {
+    let new = json!({ "label": label, "program": program, "own_key": own_key });
+    let added = s.asks(&json!({ "add_account": new })).ok();
+    added.as_i64().unwrap()
+}
+
+#[test]
+fn each_program_says_itself_how_it_is_signed_in() {
+    let s = server(|_| ());
+    // Nothing is on this Mac yet.
+    for one in accounts(&s).accounts {
+        assert!(!one.installed, "{one:?}");
+        assert!(matches!(one.signed_in, SignedIn::Unknown(_)), "{one:?}");
+        assert_eq!((one.id, one.own_folder), (None, false));
+    }
+    program(
+        &s,
+        "claude",
+        &format!("[ \"$*\" = 'auth status' ] && {PLAN}"),
+    );
+    program(
+        &s,
+        "codex",
+        "[ \"$*\" = 'login status' ] && echo 'API key configured - sk-***' >&2",
+    );
+    program(&s, "agy", "[ \"$*\" = 'login --status' ] && exit 1");
+    let all = accounts(&s).accounts;
+    let told: Vec<_> = all
+        .iter()
+        .map(|one| {
+            (
+                one.label.as_str(),
+                one.family.as_str(),
+                one.signed_in.clone(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("Claude", "Claude", SignedIn::Plan),
+        ("Codex", "Codex", SignedIn::PaidKey),
+        ("Antigravity", "Gemini", SignedIn::No),
+    ];
+    assert_eq!(told, expected);
+    for one in &all {
+        assert!(one.installed);
+        assert_eq!(one.version.as_deref(), Some("1.2.3"));
+    }
+    program(
+        &s,
+        "claude",
+        r#"echo '{"loggedIn": false, "authMethod": "none"}'; exit 1"#,
+    );
+    assert_eq!(signed_in(&s, "Claude"), SignedIn::No);
+}
+
+#[test]
+fn what_nobody_can_tell_is_said_in_words_and_is_never_a_plan() {
+    let s = server(|_| ());
+    let why = |script: &str| {
+        program(&s, "claude", script);
+        match signed_in(&s, "Claude") {
+            SignedIn::Unknown(why) => why,
+            other => panic!("{script}: {other:?}"),
+        }
+    };
+    let odd = why(&format!("echo 'You are {EMAIL}'"));
+    assert!(odd.contains("doesn't know yet"), "{odd}");
+    assert!(why("exit 7").contains("doesn't know yet"));
+    assert!(why("kill -9 $$").contains("doesn't know yet"));
+    // An answer that never comes to an end isn't kept whole.
+    assert!(why("yes | head -c 3000000").contains("doesn't know yet"));
+    // It is there, and the system can't start it.
+    let path = s.dir.path().join("home/.local/bin/codex");
+    fs::write(&path, "#!/nowhere/at/all\n").unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+    let SignedIn::Unknown(why) = signed_in(&s, "Codex") else {
+        panic!("started");
+    };
+    assert!(why.contains("can't be started"), "{why}");
+}
+
+#[test]
+fn one_that_hangs_is_given_up_on_and_ended_with_all_it_has_started() {
+    let s = server(|places| places.patience = Duration::from_millis(700));
+    let pids = s.dir.path().join("pids");
+    let hangs = format!("sleep 600 & echo $$ $! > '{}'; wait", pids.display());
+    program(&s, "claude", &hangs);
+    let since = Instant::now();
+    let said = signed_in(&s, "Claude");
+    assert!(
+        matches!(&said, SignedIn::Unknown(why) if why.contains("didn't answer")),
+        "{said:?}"
+    );
+    assert!(since.elapsed() < Duration::from_secs(20));
+    // On a busy Mac it can have been ended before it had written them.
+    let pids = fs::read_to_string(pids).unwrap_or_default();
+    for pid in pids.split_whitespace() {
+        let pid: i32 = pid.parse().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid).unwrap();
+        until("it is gone", || {
+            rustix::process::test_kill_process(pid).is_err()
+        });
+    }
+}
+
+/// The program ends at once and leaves something behind that holds its output open.
+#[test]
+fn something_that_goes_on_holds_no_answer_up() {
+    let s = server(|_| ());
+    program(
+        &s,
+        "claude",
+        &format!("{PLAN}; exec 3>&1; (exec sleep 5) &"),
+    );
+    let since = Instant::now();
+    assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan);
+    assert!(since.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
+    let s = server(|_| ());
+    let seen = s.dir.path().join("seen");
+    fs::create_dir(&seen).unwrap();
+    let notes = |name: &str| {
+        let to = seen.display();
+        // One file for each account, by the folder that it was given.
+        format!(
+            "folder=\"$CLAUDE_CONFIG_DIR$CODEX_HOME\"; env | cut -d= -f1 | sort > \
+             \"{to}/{name}-$(basename \"${{folder:-usual}}\")\"; pwd > \"{to}/{name}-pwd\""
+        )
+    };
+    program(&s, "claude", &format!("{}; {PLAN}", notes("claude")));
+    program(
+        &s,
+        "codex",
+        &format!("{}; echo 'Logged in using ChatGPT'", notes("codex")),
+    );
+    add(&s, "Second", "claude", false);
+    add(&s, "Codex 2", "codex", false);
+    let all = accounts(&s).accounts;
+    assert_eq!(all.len(), 5);
+    let folders: Vec<String> = fs::read_dir(places(s.dir.path()).accounts)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(folders.len(), 2);
+    for (program, variable) in [("claude", "CLAUDE_CONFIG_DIR"), ("codex", "CODEX_HOME")] {
+        let names = |of: &str| -> Vec<String> {
+            let text = fs::read_to_string(seen.join(format!("{program}-{of}"))).unwrap();
+            text.lines().map(str::to_owned).collect()
+        };
+        let folder = folders.iter().find(|one| one.starts_with(program)).unwrap();
+        let mut own = names(folder);
+        // Whoever runs these tests may have set it for the usual one.
+        let is_it = |name: &String| name == variable;
+        assert!(own.iter().any(is_it), "{own:?}");
+        own.retain(|name| !is_it(name));
+        assert!(names("pwd") == ["/"]);
+        if let Ok(usual) = fs::read_to_string(seen.join(format!("{program}-usual"))) {
+            assert_eq!(own, usual.lines().collect::<Vec<_>>());
+        }
+        // A key of the owner's shell would give another answer than the agent's program.
+        for paid in nonlinear_wire::paid() {
+            assert!(!own.iter().any(|name| name == paid), "{paid}");
+        }
+        let about = fs::metadata(places(s.dir.path()).accounts.join(folder)).unwrap();
+        assert_eq!(about.permissions().mode() & 0o777, 0o700);
+    }
+}
+
+#[test]
+fn an_e_mail_address_goes_nowhere() {
+    let s = server(|_| ());
+    let says = format!("echo {EMAIL}; echo {EMAIL} >&2");
+    program(&s, "claude", PLAN);
+    program(
+        &s,
+        "codex",
+        &format!("{says}; echo 'Logged in using ChatGPT'"),
+    );
+    program(&s, "agy", &says);
+    let answer = s.asks(&json!("accounts")).all();
+    assert!(!answer.contains("example.com"), "{answer}");
+    assert_eq!(signed_in(&s, "Codex"), SignedIn::Plan);
+    assert!(!s.lines.all().join("\n").contains("example.com"));
+    for (path, bytes) in files_in(&s.dir.path().join("data")) {
+        assert!(!holds(&bytes, "example.com"), "{}", path.display());
+    }
+}
+
+/// With a copy of the database, or in a test, the owner's programs are nobody's business.
+#[test]
+fn without_places_nothing_is_started_and_nothing_added() {
+    let s = open();
+    for one in accounts(&s).accounts {
+        assert!(matches!(&one.signed_in, SignedIn::Unknown(why) if why.contains("This copy")));
+    }
+    assert_eq!(s.asks(&json!("hooks")).ok(), json!([]));
+    let new = json!({ "label": "Two", "program": "claude", "own_key": false });
+    let why = s.asks(&json!({ "add_account": new })).refused(400);
+    assert!(why.contains("This copy"), "{why}");
+}
+
+// ---- Adding one, and signing in ----
+
+#[test]
+fn an_account_that_is_refused_leaves_no_folder() {
+    let s = server(|_| ());
+    let folders = || {
+        let all = fs::read_dir(places(s.dir.path()).accounts);
+        all.map_or(0, Iterator::count)
+    };
+    add(&s, "Second", "claude", false);
+    assert_eq!(folders(), 1);
+    for (label, program) in [("second", "claude"), ("Two", "antigravity"), (" ", "codex")] {
+        let new = json!({ "label": label, "program": program, "own_key": false });
+        s.asks(&json!({ "add_account": new })).refused(400);
+        assert_eq!(folders(), 1, "{label}");
+    }
+}
+
+#[test]
+fn the_own_sign_in_opens_for_the_folder_of_the_account() {
+    let s = server(|_| ());
+    let id = add(&s, "$(id)", "claude", false);
+    let key = add(&s, "GLM", "claude", true);
+    let sign_in = |program: &str, account: Value| {
+        let to = json!({ "ai": { "program": program, "account": account } });
+        s.asks(&json!({ "sign_in": { "to": to } }))
+    };
+    sign_in("claude", json!(id)).ok();
+    sign_in("claude", Value::Null).ok();
+    // Not one of another program, not one that isn't there, and not one with a key.
+    sign_in("codex", json!(id)).refused(404);
+    sign_in("claude", json!(99)).refused(404);
+    assert!(
+        sign_in("claude", json!(key))
+            .refused(400)
+            .contains("nothing to sign in to")
+    );
+    let asked = s.desk.asked();
+    let ai = |account| SignInTo::Ai {
+        program: AiProgram::Claude,
+        account,
+    };
+    let [AskedOfMac::SignIn { to, folder }, usual] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(*to, ai(Some(id)));
+    let folder = folder.as_deref().unwrap();
+    assert!(folder.is_dir() && folder.starts_with(places(s.dir.path()).accounts));
+    // Its name is made up, and nothing of what was typed is in it.
+    assert!(!folder.display().to_string().contains("id)"));
+    let none = AskedOfMac::SignIn {
+        to: ai(None),
+        folder: None,
+    };
+    assert_eq!(*usual, none);
+
+    let glm = accounts(&s).accounts.pop().unwrap();
+    assert_eq!((glm.family.as_str(), glm.own_key), ("GLM", true));
+    assert!(glm.guide.unwrap().starts_with("https://"));
+}
+
+#[test]
+fn an_agent_hears_which_account_it_runs_on_and_nothing_of_others() {
+    let s = server(|_| ());
+    add(&s, "Second", "claude", false);
+    let store = &s.store;
+    let runs_on = |label: Value| {
+        let label = label.to_string();
+        store
+            .write(&owner_ctx(), "label", &label, |tx| {
+                let sql = "UPDATE crew SET account_label = ?1 ->> '$' WHERE id = 1";
+                tx.conn.execute(sql, [&label])?;
+                tx.event("seed", None, Value::Null, Value::Null)
+            })
+            .unwrap();
+        let keys = fs::read_to_string(store.dir().join("keys.json")).unwrap();
+        let keys: Value = serde_json::from_str(&keys).unwrap();
+        let key = keys[nonlinear_wire::name_key("agent-a")].as_str().unwrap();
+        // An agent that has never been here is on shift nowhere because it asks this.
+        s.call(key, &json!("runs_on"))
+    };
+    let all = places(s.dir.path()).accounts;
+    let none = runs_on(Value::Null).ok();
+    let expected =
+        json!({ "label": null, "known": false, "program": null, "folder": null, "all": all });
+    assert_eq!(none, expected);
+    let usual = runs_on(json!("Claude")).ok();
+    assert_eq!(
+        (&usual["known"], &usual["folder"]),
+        (&json!(true), &Value::Null)
+    );
+    let own = runs_on(json!("second")).ok();
+    let folder = PathBuf::from(own["folder"].as_str().unwrap());
+    assert!(folder.starts_with(&all));
+    assert_eq!(own["program"], "claude");
+    let by_hand = runs_on(json!("By hand")).ok();
+    assert_eq!(
+        (&by_hand["known"], &by_hand["label"]),
+        (&json!(false), &json!("By hand"))
+    );
+    // Its folder is gone, and another one would start without the sign-in.
+    fs::rename(&folder, folder.with_extension("away")).unwrap();
+    let why = runs_on(json!("Second")).refused(400);
+    assert!(why.contains("\"Second\" isn't there"), "{why}");
+    let sessions: i64 = common::one(store, "SELECT count(*) FROM sessions");
+    assert_eq!(sessions, 0);
+}
+
+/// Two windows that ask at once don't each start every program.
+#[test]
+fn whoever_asks_meanwhile_gets_the_same_answer() {
+    let s = server(|_| ());
+    let count = s.dir.path().join("count");
+    program(
+        &s,
+        "claude",
+        &format!("echo x >> '{}'; {PLAN}", count.display()),
+    );
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan));
+        }
+    });
+    let times = fs::read_to_string(&count).unwrap().lines().count();
+    assert!(times < 8, "{times}");
+    // And whoever asks afterwards gets a new one.
+    signed_in(&s, "Claude");
+    assert_eq!(
+        fs::read_to_string(&count).unwrap().lines().count(),
+        times + 1
+    );
+}
