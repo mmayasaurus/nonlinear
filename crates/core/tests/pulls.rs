@@ -1334,6 +1334,30 @@ fn nobody_keeps_the_old_name_beside_the_new_one() {
     );
 }
 
+/// It comes back with what it had, and that is the repository and not its old name.
+#[test]
+fn a_team_in_the_trash_gets_the_new_name_too() {
+    let (old, new) = (REPO, "new/something");
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &["a/b", old]);
+    look(&b, &[pull(1, "a-branch", 1)]);
+    trash(&b, TrashKind::Team, "OTH");
+    let since = newest_event(&b);
+    let renamed = seen_as(old, Some(facts(5, new)));
+    b.store.saw_pulls(&renamed, &[]).unwrap();
+    // Nobody is told of a change to what is in there.
+    let lines = history(&b, None, since);
+    let teams = lines.iter().filter(|line| line[1] == "team.repos");
+    assert_eq!(teams.count(), 1, "{lines:?}");
+    put_back(&b, TrashKind::Team, "OTH");
+    let teams = basics(&b).teams;
+    let back = teams.iter().find(|team| team.prefix == "OTH").unwrap();
+    assert_eq!(back.repos, ["a/b", new]);
+    let asked = b.store.repos_to_ask().unwrap();
+    assert!(asked.iter().all(|repo| repo.name != old), "{asked:?}");
+}
+
 #[test]
 fn two_teams_with_one_repository() {
     let b = bench();

@@ -489,6 +489,7 @@ impl<'a> Look<'a> {
             };
             let teams = linked(tx.conn, &by_the_old_name, Some(row))?;
             self.rename(tx, &row.name, &teams)?;
+            rename_in_the_trash(tx.conn, row, new)?;
         }
         let mut changed: Vec<Changed> = Vec::new();
         for pull in &self.pulls {
@@ -513,21 +514,47 @@ impl<'a> Look<'a> {
             let sql = "SELECT repos FROM teams WHERE id = ?1";
             let before: String = tx.conn.query_row(sql, [team.team], |r| r.get(0))?;
             let before: Vec<String> = serde_json::from_str(&before)?;
-            let mut after: Vec<&str> = Vec::new();
-            for name in &before {
-                let is_it = name.eq_ignore_ascii_case(old);
-                let name = if is_it { &facts.name } else { name };
-                if !after.iter().any(|there| there.eq_ignore_ascii_case(name)) {
-                    after.push(name);
-                }
-            }
-            let after = json!(after);
+            let after = json!(with_new_name(&before, old, &facts.name));
             thing.store(tx, "repos", &after)?;
             let said = thing.said().field(Field::Repos, json!(before), after);
             said.save(tx, "team.repos")?;
         }
         Ok(())
     }
+}
+
+/// A team's repositories, each once, with another name for one of them.
+fn with_new_name<'a>(before: &'a [String], old: &str, new: &'a str) -> Vec<&'a str> {
+    let mut after: Vec<&str> = Vec::new();
+    for name in before {
+        let is_it = name.eq_ignore_ascii_case(old);
+        let name = if is_it { new } else { name };
+        if !after.iter().any(|there| there.eq_ignore_ascii_case(name)) {
+            after.push(name);
+        }
+    }
+    after
+}
+
+/// A team in the trash can come back, and has to mean the same repository then. Nobody is told
+/// of it: what is in there can't be looked at.
+fn rename_in_the_trash(conn: &Connection, repo: &RepoRow, new: &str) -> Result<(), CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, repos FROM teams WHERE trashed_at IS NOT NULL
+             AND id IN (SELECT team_id FROM repo_teams WHERE repo_id = ?1)",
+    )?;
+    let teams: Vec<(i64, String)> = statement
+        .query_map([repo.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (team, before) in teams {
+        let before: Vec<String> = serde_json::from_str(&before)?;
+        let after = json!(with_new_name(&before, &repo.name, new)).to_string();
+        conn.execute(
+            "UPDATE teams SET repos = ?1 WHERE id = ?2",
+            params![after, team],
+        )?;
+    }
+    Ok(())
 }
 
 impl RepoRow {
