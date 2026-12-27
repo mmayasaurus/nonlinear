@@ -104,7 +104,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 
 ## Agents and automation
 
-Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits, unless you put in an API key of your own and choose what runs on it.
+Four of Linear's AI features use Linear's credits: the cloud agent, automations, the review agent and questions about the code. The others are part of its plan. Its Workbench, a beta that has to be turned on, can also run Codex and Claude Code on your own computer and your own plan. So running on your own plan doesn't set us apart by itself any more. Here nothing uses credits, unless you put in an API key of your own and choose what runs on it. What a company's rules say about its accounts and keys stands beside each choice, and you choose.
 
 | Feature | Stage |
 |---|---|
