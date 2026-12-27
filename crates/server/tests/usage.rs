@@ -1085,6 +1085,9 @@ fn what_codexs_own_reviewer_takes_counts_beside_the_session() {
     };
     let one = w.codex("one.jsonl");
     let answer = reviewed("resp_r", [3000, 1200, 120]);
+    // The same one, written down a second time.
+    let mut again = answer.clone();
+    again["timestamp"] = json!(time(w.b.clock.now() + 1000));
     write(
         &one,
         &[
@@ -1093,7 +1096,7 @@ fn what_codexs_own_reviewer_takes_counts_beside_the_session() {
             w.count([100, 0, 10], [100, 0, 10]),
             // It is in no sum of the session, and none follows it.
             answer.clone(),
-            answer.clone(),
+            again,
             w.count([200, 0, 20], [100, 0, 10]),
         ],
     );
