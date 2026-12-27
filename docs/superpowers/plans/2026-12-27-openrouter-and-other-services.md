@@ -66,7 +66,7 @@ From OpenRouter's own pages on 2026-12-27. Nothing was tried.
 
 ### Signing in
 
-"Sign in with OpenRouter" opens the browser. Nonlinear listens on 127.0.0.1 for the one answer, for ten minutes at most, and on a port that it was just given. It made a secret beforehand, and only with that is the code worth anything. So another program that catches the code has nothing. The key that comes goes the way of every key: into the Keychain, and nowhere else. The name is filled in as "Nonlinear", and the limit as the one that you picked, or none. If the browser can't come back, one types the code that OpenRouter shows.
+"Sign in with OpenRouter" opens the browser. Nonlinear listens on 127.0.0.1 for the one answer, for ten minutes, and on a port that it was just given. It made a secret beforehand, and only with that is the code worth anything. So another program that catches the code has nothing. The key that comes goes the way of every key: into the Keychain, and nowhere else. The name is filled in as "Nonlinear", and the limit as the one that you picked, or none. The ten minutes are fixed, because a door stands open for that long; "Try again" opens it for ten more. Whether the key ends some day is asked with "Never" picked at first, and any day can be set. If the browser can't come back, one types the code that OpenRouter shows.
 
 This is no exception to "no sign-in form of ours": the page is OpenRouter's, and it is made for this.
 
@@ -87,13 +87,13 @@ It is somebody of the crew like everybody else. The crew gets a model and an eff
 
 ### Which hosts
 
-What OpenRouter does and what its rules are stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries.
+What OpenRouter says stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries. Only one of them is ever on the screen as a rule: when "Move them by itself" is picked for two accounts, because OpenRouter can end an account for that.
 
-**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). **That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
+**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" (second line: "Some hosts may train with what you send") / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). **That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
 
 ### Another service, and another program
 
-**A service** is an address and a key that speak one of three forms: Chat Completions, Responses, Messages. It is the same part as a model on another computer by its address (stage 12, "On your other computers"), with a key and with a price. Its forms are tried with one harmless request each and not guessed. The models come from its list, or their names are typed. What a million tokens cost can be typed too; without it the line says "nobody told". From then on it is like every other company: chats, agents, keys, limits. What we don't know about it is said: "Nonlinear knows nothing about this service's rules. Look at its terms."
+**A service** is an address and a key that speak one of three forms: Chat Completions, Responses, Messages. It is the same part as a model on another computer by its address (stage 12, "On your other computers"), with a key and with a price. Its forms are tried with one harmless request each and not guessed. The models come from its list, or their names are typed. What a million tokens cost can be typed too; without it the line says "nobody told". From then on it is like every other company: chats, agents, keys, limits. Its rules aren't on the screen, because we don't know them; the guide says to look at its terms once. One is known: the key of a Z.ai plan put in here shows Z.ai's sentence, by the same table.
 
 **A program** is one that speaks ACP and that we don't know. The owner chooses it in the Mac's own window for files, gives it a name and the words that start it, and says how it gets its account: by itself, or by a key and the names of two variables. It has no hooks of ours, so "Nonlinear hears of it only by its commands and the files it saves". Its words are shown before it is started for the first time. **Only the owner can add one, and the Mac's small window confirms it,** because whatever stands there gets started. No agent, no file in a repository and no text can.
 
@@ -111,7 +111,7 @@ What OpenRouter does and what its rules are stands in the table of [More AI prog
 
 | | My pick | If you say nothing |
 |---|---|---|
-| 1. **May agents pick up free models by themselves** when "Choose the key for me" is on? They cost nothing, and are weaker and slower | Only for small chores and questions, and it says so each time | As I recommend |
+| 1. **May agents pick up free models by themselves** when "Choose the key for me" is on? They cost nothing, and are weaker and slower | Only for small chores and questions, and the issue says so | As I recommend |
 
 # The build plan
 
