@@ -15,6 +15,8 @@ use crate::issues::{optional, quoted};
 
 /// The labels an issue can have.
 pub(crate) const LABELS: usize = 50;
+/// The files that a new issue can come with.
+pub(crate) const FILES: usize = 50;
 /// The choices a question can offer.
 pub(crate) const CHOICES: usize = 20;
 /// The questions that one notice is about.

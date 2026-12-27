@@ -1,7 +1,7 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -71,13 +71,14 @@ impl Store {
             [] => Ok(()),
             _ => may_attach(ctx),
         };
-        let one = |file: &NewFile| Brought {
+        let one = |(file, checked): (&NewFile, _)| Brought {
             name: may().and_then(|()| file_name(&file.name)),
             sha: file.sha.clone(),
-            checked: self.checked(&file.sha),
+            checked,
             dir: self.dir().to_owned(),
         };
-        files.iter().map(one).collect()
+        let checked = each_read_once(files, |sha| self.checked(sha));
+        files.iter().zip(checked).map(one).collect()
     }
 
     /// Unless what was written down before already bears out a stored file's
@@ -175,6 +176,27 @@ impl Store {
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
         Ok(saved(self.dir(), sha)?.path)
     }
+}
+
+/// What `read` gives for each of these files, in their order. A file that is there under
+/// several names is read once, and each of them has what came of it. If it failed, the change
+/// ends with the first of them, so the others only have to say nothing.
+fn each_read_once<E>(
+    files: &[NewFile],
+    mut read: impl FnMut(&str) -> Result<Option<u64>, E>,
+) -> Vec<Result<Option<u64>, E>> {
+    let mut known: HashMap<&str, Option<u64>> = HashMap::new();
+    let mut all = Vec::new();
+    for file in files {
+        if let Some(size) = known.get(file.sha.as_str()) {
+            all.push(Ok(*size));
+            continue;
+        }
+        let read = read(&file.sha);
+        known.insert(&file.sha, read.as_ref().ok().copied().flatten());
+        all.push(read);
+    }
+    all
 }
 
 /// A file that a new issue is to get, as far as it can be looked at before the change.

@@ -557,6 +557,36 @@ fn whoever_files_for_the_window_hears_the_event_too() {
     assert_eq!(counts(&b), after);
 }
 
+/// A new issue comes with so many files and no more, as every list has its end.
+#[test]
+fn a_new_issue_comes_with_fifty_files_at_most() {
+    let b = Bench::quick();
+    let one = sent(&b, &owner_ctx(), "one.txt", b"The same in all of them.");
+    let files = |count: usize| -> Vec<NewFile> {
+        let named = |at: usize| NewFile {
+            name: format!("file-{at}.txt"),
+            sha: one.sha.clone(),
+        };
+        (0..count).map(named).collect()
+    };
+    let before = counts(&b);
+    let too_many = NewIssue {
+        files: files(51),
+        ..new_issue("Too many")
+    };
+    assert_eq!(
+        invalid(b.store.create_issue(&owner_ctx(), too_many, false)),
+        "A new issue can come with 50 files at most. Attach the others once it is filed."
+    );
+    assert_eq!((counts(&b), waiting(&b).len()), (before, 1));
+    let enough = NewIssue {
+        files: files(50),
+        ..new_issue("Just enough")
+    };
+    let id = b.store.create_issue(&owner_ctx(), enough, false).unwrap();
+    assert_eq!(view(&b, &id).attachments.len(), 50);
+}
+
 /// The same name twice is the same file in two versions, as when files are attached later.
 #[test]
 fn two_files_with_one_name_are_two_versions() {

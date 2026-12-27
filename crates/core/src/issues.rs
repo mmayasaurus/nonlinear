@@ -19,7 +19,9 @@ use crate::moved_issues::once_called;
 use crate::overlaps::plain;
 use crate::projects::in_this_team;
 use crate::search;
-use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
+use crate::sizes::{
+    ATTACH, DONE_MEANS, FILES, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
+};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
 
@@ -274,6 +276,13 @@ impl Given<'_> {
         let title = clean_title(&new.title)?;
         fits_description(&new.description)?;
         fits_priority(new.priority)?;
+        // Before any of them is read.
+        if new.files.len() > FILES {
+            return Err(CoreError::Invalid(format!(
+                "A new issue can come with {FILES} files at most. Attach the others once it is \
+                 filed."
+            )));
+        }
         Ok(Given {
             title,
             kind: clean_type(new.kind.as_deref())?,
