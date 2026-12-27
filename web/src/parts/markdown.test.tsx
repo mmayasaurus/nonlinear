@@ -422,6 +422,32 @@ test('a text that is too much is shown as it was written, and soon', () => {
   expect(words(drawn(`${'a'.repeat(19_000)}\n${'b'.repeat(40_000)}`))).toMatch(/aaa\nThis is only the beginning/)
 })
 
+test('nothing is cut in the middle of an emoji', () => {
+  const half = /\p{Surrogate}/u
+  expect('🎉'.slice(0, 1)).toMatch(half)
+  // Where the first part of a text ends that is shown as it was written.
+  for (const before of ['', 'a']) {
+    const html = drawn(`${before}${'🎉'.repeat(30_000)}`)
+    expect(html).toContain('This is only the beginning.')
+    expect(html, before).not.toMatch(half)
+  }
+  // Where an address is cut that leads nowhere, one of another page, and a host. The parser and
+  // `URL` have made plain letters of all signs in them by then.
+  const party = '🎉'.repeat(100)
+  const host = `${Array.from({ length: 10 }, () => `a${'🎉'.repeat(10)}`).join('.')}.com`
+  for (const before of ['', 'a', 'aa', 'aaa']) {
+    for (const text of [
+      `[x](<${before}${party}/plan.md>)`,
+      `![x](<${before}${party}/plan.png>)`,
+      `[example.com/y](<https://example.com/${before}${party}>)`,
+      `[x](https://${before}${host}/)`,
+    ]) {
+      expect(drawn(text), text).toContain('…')
+      expect(drawn(text), text).not.toMatch(half)
+    }
+  }
+})
+
 /** Which of these texts, drawn together, get their format. */
 const together = (texts: readonly string[]) =>
   renderToStaticMarkup(<>{texts.map((text) => <Markdown key={text} text={text} />)}</>).split('<div class="markdown">').slice(1)

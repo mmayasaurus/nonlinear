@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
+import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, webAddress } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
@@ -205,8 +206,8 @@ function giveUp(text: string) {
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
-function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number {
-  return pieces * 0.015 + letters * 0.001 + costly * 0.0015 + accents * 0.01 + changes * 0.025
+function layout(slow: Slow, pieces: number): number {
+  return pieces * 0.015 + slow.letters * 0.001 + costOf(slow)
 }
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
@@ -247,19 +248,6 @@ interface Watch {
     has to be fast for every text. */
 const FIRST = { characters: 20_000, milliseconds: 10 }
 const MORE = { characters: 1_000_000, milliseconds: 500 }
-
-/** Where the next part of a text ends. */
-function endOfPart(text: string, from: number, { characters, milliseconds }: typeof FIRST): number {
-  let end = Math.min(from + characters, text.length)
-  // Shorter by half, until it is little enough. A hundred letters always are, and of those that
-  // cost next to nothing there may be `characters`.
-  const costOf = (part: string) => layout({ ...slowIn(part), letters: 0 })
-  while (end - from > 100 && costOf(text.slice(from, end)) > milliseconds) end = from + Math.floor((end - from) / 2)
-  if (end === text.length) return end
-  // At the end of a line, if there is one near. Between two lines nobody sees it.
-  const line = text.lastIndexOf('\n', end - 1) + 1
-  return line > (from + end) / 2 ? line : end
-}
 
 function AsWritten({ text }: { text: string }) {
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
