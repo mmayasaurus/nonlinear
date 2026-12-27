@@ -14,7 +14,9 @@ use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
     BACKUPS, no_longer_needed, snapshots_in, take_away_emptied, take_away_old,
 };
+use crate::backup_let_go::{BackupFolder, LetGo, Meddle, take_back};
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
+use crate::backup_needs::Known;
 use crate::backup_notices::{
     self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, raise,
     told_otherwise, works_again,
@@ -29,6 +31,9 @@ use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 /// can't be reached. A first copy to a slow disk does take hours.
 const LATE: Ms = 3 * 60 * 60_000;
 
+/// How many looks at the files of the backups are kept for whoever asks what came of them.
+const KEPT_TO_TELL: usize = 32;
+
 /// What the backups of this program are doing.
 #[derive(Default)]
 pub(crate) struct Running {
@@ -41,6 +46,10 @@ pub(crate) struct Running {
     second: Mutex<BTreeMap<PathBuf, Option<Ms>>>,
     /// How many snapshots there have been.
     made: AtomicU64,
+    /// What each copy of the database was found to need of the attached files.
+    known: Known,
+    /// What came of the looks at the files of the backups, until somebody asks.
+    let_go: Mutex<Vec<LetGo>>,
 }
 
 impl Running {
@@ -117,14 +126,48 @@ impl Store {
     /// The snapshot is made whatever the second folder's disk does. If that
     /// never answers, only the backup that asked it first waits.
     pub fn back_up(&self) -> Result<Snapshot, CoreError> {
-        self.back_up_in_steps(&|_| ())
+        self.back_up_in_steps(&|_| (), &Meddle::NOT)
+    }
+
+    /// What the backups since the last call did with the attached files that no copy of the
+    /// database needs any more, one for each look at a backup folder. For the log: none of
+    /// it names a folder or a file.
+    pub fn take_let_go(&self) -> Vec<LetGo> {
+        std::mem::take(&mut *lock(&self.running.let_go))
+    }
+
+    /// `back_up`, for tests that need to meddle with what it lets go.
+    #[cfg(feature = "testing")]
+    pub fn back_up_meddled(&self, meddle: &Meddle) -> Result<Snapshot, CoreError> {
+        self.back_up_in_steps(&|_| (), meddle)
+    }
+
+    /// Looks at the files of both backup folders now, as a backup does at its end, and gives
+    /// back what came of it. A folder in which a backup is being written is left out.
+    #[cfg(feature = "testing")]
+    pub fn let_go_now(&self) -> Vec<LetGo> {
+        self.let_go_with(&Meddle::NOT)
+    }
+
+    /// `let_go_now`, for tests that need to meddle with it.
+    #[cfg(feature = "testing")]
+    pub fn let_go_with(&self, meddle: &Meddle) -> Vec<LetGo> {
+        let mut all = Vec::new();
+        all.extend(self.let_go_in_the_first(meddle));
+        let second = self.second_choice().ok().and_then(|choice| choice.folder);
+        if let Some(top) = second.filter(|top| is_there(top))
+            && let Some(_place) = self.running.begin(&top, self.now())
+        {
+            all.push(self.let_go_in(BackupFolder::Second, &top, &self.running.known, meddle));
+        }
+        all
     }
 
     /// `back_up`, for tests that need to meddle with it. `written` is given the
     /// folder of each copy once it is written, before it is checked.
     #[cfg(feature = "testing")]
     pub fn back_up_with(&self, written: impl Fn(&Path)) -> Result<Snapshot, CoreError> {
-        self.back_up_in_steps(&written)
+        self.back_up_in_steps(&written, &Meddle::NOT)
     }
 
     /// The snapshots in the data folder, newest first.
@@ -142,11 +185,37 @@ impl Store {
         self.dir().join(BACKUPS)
     }
 
-    fn back_up_in_steps(&self, written: &dyn Fn(&Path)) -> Result<Snapshot, CoreError> {
+    fn back_up_in_steps(
+        &self,
+        written: &dyn Fn(&Path),
+        meddle: &Meddle,
+    ) -> Result<Snapshot, CoreError> {
         let now = self.now();
         let (made, number) = self.first_step(now, written)?;
-        self.second_step(&made, number, now, written)?;
+        self.second_step(&made, number, now, written, meddle)?;
+        // Last of all, so that it holds up neither the copies nor what is told of them.
+        if let Some(went) = self.let_go_in_the_first(meddle) {
+            self.note_let_go(went);
+        }
         Ok(made.snapshot)
+    }
+
+    /// Keeps what came of a look at the files until somebody asks. If nobody ever does, only
+    /// the newest ones stay.
+    fn note_let_go(&self, went: LetGo) {
+        let mut all = lock(&self.running.let_go);
+        if all.len() >= KEPT_TO_TELL {
+            all.remove(0);
+        }
+        all.push(went);
+    }
+
+    /// Looks at the files of the backups in the data folder, unless a backup is being written
+    /// there just now. That one looks itself when it is done.
+    fn let_go_in_the_first(&self, meddle: &Meddle) -> Option<LetGo> {
+        let _only_one = hold(&self.running.first)?;
+        let (top, known) = (self.backups(), &self.running.known);
+        Some(self.let_go_in(BackupFolder::First, &top, known, meddle))
     }
 
     /// Makes the first copy and tells what came of it. Gives it back with its
@@ -188,6 +257,7 @@ impl Store {
         number: u64,
         now: Ms,
         written: &dyn Fn(&Path),
+        meddle: &Meddle,
     ) -> Result<(), CoreError> {
         let choice = match self.second_choice() {
             Ok(choice) => choice,
@@ -213,9 +283,17 @@ impl Store {
             // this one has said how it went.
             place.has_ended();
         }
+        let copied = matches!(second, Second::Copied(_));
         // And its place only goes back after that, so that no later copy in this
         // folder is told of first.
-        self.tell(first, number, now, Some(&choice), second)
+        let told = self.tell(first, number, now, Some(&choice), second);
+        // Still in its place, so that no other backup is written there meanwhile. Only after a
+        // copy that counts: then the folder is there, and its old backups were just cleared.
+        if copied && place.is_some() {
+            let went = self.let_go_in(BackupFolder::Second, top, &self.running.known, meddle);
+            self.note_let_go(went);
+        }
+        told
     }
 
     /// Refuses once the data folder isn't the one that was opened any more. What
@@ -282,7 +360,8 @@ impl Store {
         let order = Order {
             top: &top,
             now,
-            fetch: &|sha| copy_kept(self.dir(), &top, sha),
+            // What was set aside there comes back, if the data folder doesn't have it.
+            fetch: &|sha| Ok(copy_kept(self.dir(), &top, sha)? || take_back(&top, sha)),
             doubted: &Lacking::of(conn)?.all(),
             version: conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
             may_count: &|| self.still_in_place(),
@@ -307,7 +386,11 @@ impl Store {
             now,
             version: first.version,
             // The first copy just looked in vain for the ones it lacks.
-            fetch: &|sha| Ok(!first.missing.contains(sha) && self.fetch_for_second(top, sha)?),
+            // And what was set aside there comes back, if nothing else has it.
+            fetch: &|sha| {
+                let fetched = !first.missing.contains(sha) && self.fetch_for_second(top, sha)?;
+                Ok(fetched || take_back(top, sha))
+            },
             doubted: &self.read(Lacking::of).unwrap_or_default().all(),
             // What it is copied from goes by its path in the data folder.
             may_count: &|| self.still_in_place(),

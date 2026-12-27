@@ -298,7 +298,7 @@ fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()
 }
 
 /// A new folder beside the copies for the owner alone, under a name for what isn't finished.
-fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
+pub(crate) fn unfinished_folder(copies: &Path) -> io::Result<PathBuf> {
     let begun = tempfile::Builder::new()
         .prefix(BEGUN)
         .rand_bytes(RANDOM)

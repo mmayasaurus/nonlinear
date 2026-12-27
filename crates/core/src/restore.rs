@@ -9,6 +9,7 @@ use std::path::{self, Path};
 use serde::{Deserialize, Serialize};
 
 use crate::CoreError;
+use crate::backup_let_go::ASIDE;
 use crate::backup_make::{Checked, DATABASE, copy_file, new_file, random_ending};
 use crate::backup_second::is_own;
 use crate::error::about_path;
@@ -221,7 +222,9 @@ fn copy_files(files: &[StoredFile], top: &Path, build: &Path) -> Result<Vec<Stri
         if whole.contains(&file.sha) {
             continue;
         }
-        if copy_kept(top, build, &file.sha)? {
+        // What no backup needed any more is set aside for a day first, and a backup that
+        // somebody has put back among the others since may need it.
+        if copy_kept(top, build, &file.sha)? || copy_kept(&top.join(ASIDE), build, &file.sha)? {
             whole.insert(&file.sha);
         } else if last != Some(file.attachment) {
             // The versions of one attachment come one after another.

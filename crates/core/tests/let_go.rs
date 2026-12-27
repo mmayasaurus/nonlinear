@@ -1,0 +1,1196 @@
+//! What a backup lets go, it lets go with its files: the content of an attached file leaves a
+//! backup folder once no copy of the database needs it any more, and never before.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::fs::{self, File, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use common::bin::{attach, empty, trash};
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{
+    BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
+};
+use proptest::prelude::*;
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+use tempfile::TempDir;
+
+const MINUTE: Ms = 60_000;
+const HOUR: Ms = 60 * MINUTE;
+const DAY: Ms = 24 * HOUR;
+
+// ---- Looking ----
+
+fn backups(b: &Bench) -> PathBuf {
+    b.dir.path().join("backups")
+}
+
+fn hash(content: &[u8]) -> String {
+    let hash = Sha256::digest(content);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Where a backup folder keeps the content with this hash.
+fn kept(top: &Path, sha: &str) -> PathBuf {
+    top.join("files").join(&sha[..2]).join(sha)
+}
+
+/// Where it is while it is set aside.
+fn aside(top: &Path, sha: &str) -> PathBuf {
+    kept(&top.join("set-aside"), sha)
+}
+
+/// Where the content with this hash is in a backup folder.
+fn place(top: &Path, sha: &str) -> &'static str {
+    let there = |path: PathBuf| fs::symlink_metadata(path).is_ok();
+    match (there(kept(top, sha)), there(aside(top, sha))) {
+        (true, false) => "kept",
+        (false, true) => "aside",
+        (true, true) => "both",
+        (false, false) => "gone",
+    }
+}
+
+/// Every path under a folder with what is in each file, so that two looks can be compared.
+fn all_in(dir: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    let mut found = Vec::new();
+    let mut left = vec![dir.to_owned()];
+    while let Some(next) = left.pop() {
+        for entry in fs::read_dir(&next).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                left.push(entry.path());
+                found.push((entry.path(), None));
+            } else {
+                found.push((entry.path(), fs::read(entry.path()).ok()));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What the last look at the files of this folder's backups came to.
+fn went(all: &[LetGo], folder: BackupFolder) -> LetGo {
+    let of_it: Vec<&LetGo> = all.iter().filter(|one| one.folder == folder).collect();
+    assert_eq!(of_it.len(), 1, "{all:?}");
+    of_it[0].clone()
+}
+
+fn doubt(all: &[LetGo], folder: BackupFolder) -> Option<Doubt> {
+    went(all, folder).nothing_because
+}
+
+// ---- Doing ----
+
+/// Attaches a file with this content to a new issue. Gives back the file's number and the hash
+/// of what is in it.
+fn attached(b: &Bench, content: &[u8]) -> (i64, String) {
+    let issue = b.issue("With a file");
+    let file = attach(b, &owner_ctx(), &issue, "notes.txt", content);
+    (file, hash(content))
+}
+
+fn removed_for_good(b: &Bench, file: i64) {
+    trash(b, TrashKind::File, file);
+    empty(b, &[(TrashKind::File, &file)]);
+}
+
+fn back_up(b: &Bench) -> Snapshot {
+    let made = b.store.back_up().unwrap();
+    // Each test asks for what it wants to know.
+    b.store.take_let_go();
+    made
+}
+
+/// Backs up, and gives back what came of the files.
+fn back_up_and_look(b: &Bench) -> Vec<LetGo> {
+    b.store.take_let_go();
+    b.store.back_up().unwrap();
+    b.store.take_let_go()
+}
+
+/// A file that only the first backup needs: it is attached and backed up, then removed for good
+/// and backed up again within the hour. So the first backup is the one that goes, two days on.
+/// Gives back the hash and the first backup.
+fn only_the_first_backup_needs(b: &Bench, content: &[u8]) -> (String, Snapshot) {
+    let (file, sha) = attached(b, content);
+    let first = back_up(b);
+    b.clock.advance(MINUTE);
+    removed_for_good(b, file);
+    back_up(b);
+    assert!(!kept(b.dir.path(), &sha).exists(), "the emptying took it");
+    assert_eq!(place(&backups(b), &sha), "kept");
+    (sha, first)
+}
+
+/// One more file that only a backup of that first hour needs.
+fn one_more_that_goes_with_it(b: &Bench, content: &[u8]) -> String {
+    let (file, sha) = attached(b, content);
+    b.clock.advance(MINUTE);
+    back_up(b);
+    removed_for_good(b, file);
+    b.clock.advance(MINUTE);
+    back_up(b);
+    sha
+}
+
+/// Whether two paths are the same place, whichever way they are written.
+fn is_at(path: &Path, place: &Path) -> bool {
+    fs::canonicalize(path).ok() == fs::canonicalize(place).ok()
+}
+
+/// Two days on, the next backup lets the first one go.
+fn the_first_backup_goes(b: &Bench, first: &Snapshot) -> Vec<LetGo> {
+    b.clock.advance(2 * DAY);
+    let went = back_up_and_look(b);
+    assert!(!first.dir.exists(), "the first backup is still there");
+    went
+}
+
+/// A second folder for the backups of this bench.
+fn second_folder(b: &Bench) -> (TempDir, PathBuf) {
+    let place = TempDir::new().unwrap();
+    b.store
+        .set_second_backup_folder(&owner_ctx(), Some(place.path()))
+        .unwrap();
+    let own = fs::read_dir(place.path()).unwrap().next().unwrap().unwrap();
+    (place, own.path())
+}
+
+/// Sets when a file was last changed, as the store's clock counts.
+fn set_time(path: &Path, at: Ms) {
+    let at = SystemTime::UNIX_EPOCH + Duration::from_millis(u64::try_from(at).unwrap());
+    let file = File::options().write(true).open(path).unwrap();
+    file.set_modified(at).unwrap();
+}
+
+/// Puts a file with this content where a backup folder would keep one with this hash.
+fn plant(place: &Path, content: &[u8]) {
+    fs::create_dir_all(place.parent().unwrap()).unwrap();
+    fs::write(place, content).unwrap();
+}
+
+/// The hashes that a database names.
+fn named_in(db: &Path) -> BTreeSet<String> {
+    let conn = Connection::open(db).unwrap();
+    let mut all = conn
+        .prepare("SELECT sha FROM attachment_versions WHERE sha <> ''")
+        .unwrap();
+    all.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Puts a backup back into a new folder, and looks whether every file that it names came with
+/// it, whole.
+fn can_be_put_back_whole(snapshot: &Path) {
+    let into = TempDir::new().unwrap();
+    let new = into.path().join("put back");
+    let restored = restore_into(snapshot, &new).unwrap();
+    assert_eq!(restored.missing, Vec::<String>::new(), "{snapshot:?}");
+    for sha in named_in(&new.join("nonlinear.db")) {
+        let content = fs::read(kept(&new, &sha));
+        let content = content.unwrap_or_else(|_| panic!("{sha} of {snapshot:?} is gone"));
+        assert_eq!(hash(&content), sha);
+    }
+}
+
+/// The folder of every backup in a backup folder.
+fn backups_in(top: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(top).into_iter().flatten().flatten();
+    let folders = entries.map(|entry| entry.path());
+    folders
+        .filter(|folder| folder.join("nonlinear.db").is_file())
+        .collect()
+}
+
+// ---- What goes, and when ----
+
+#[test]
+fn what_no_backup_needs_is_set_aside_and_goes_a_day_later() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"only the first backup has this");
+    let top = backups(&b);
+
+    // As long as the first backup is there, it stays.
+    b.clock.advance(DAY);
+    let nothing = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((nothing.set_aside, nothing.gone), (0, 0));
+    assert_eq!(place(&top, &sha), "kept");
+
+    b.clock.advance(-DAY);
+    let moved = went(&the_first_backup_goes(&b, &first), BackupFolder::First);
+    assert_eq!(moved.nothing_because, None);
+    assert_eq!((moved.set_aside, moved.gone), (1, 0));
+    assert_eq!(place(&top, &sha), "aside");
+    assert_eq!(
+        hash(&fs::read(aside(&top, &sha)).unwrap()),
+        sha,
+        "it is whole there"
+    );
+
+    // Not within the day.
+    b.clock.advance(DAY - MINUTE);
+    let waits = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((waits.gone, waits.waiting), (0, 1));
+    assert_eq!(place(&top, &sha), "aside");
+
+    b.clock.advance(MINUTE);
+    let gone = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((gone.gone, gone.waiting, gone.set_aside), (1, 0, 0));
+    assert_eq!(place(&top, &sha), "gone");
+    // And what the other backups need is all there.
+    for snapshot in backups_in(&top) {
+        can_be_put_back_whole(&snapshot);
+    }
+}
+
+#[test]
+fn what_another_backup_or_the_trash_still_needs_stays() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"the first backup has this");
+    // A file that every backup has, and one that is only in the trash.
+    let (_, stays) = attached(&b, b"everybody needs this");
+    let (binned, in_trash) = attached(&b, b"this is in the trash");
+    trash(&b, TrashKind::File, binned);
+    back_up(&b);
+    the_first_backup_goes(&b, &first);
+    b.clock.advance(DAY);
+    back_up(&b);
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "gone");
+    assert_eq!(place(&top, &stays), "kept");
+    assert_eq!(place(&top, &in_trash), "kept");
+}
+
+#[test]
+fn each_backup_folder_goes_by_its_own_backups() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let (sha, first) = only_the_first_backup_needs(&b, b"in both folders");
+    assert_eq!(place(&second, &sha), "kept");
+    // Somebody keeps the first backup in the second folder, under a name of their own.
+    let theirs = second.join("kept by hand");
+    fs::create_dir(&theirs).unwrap();
+    let name = first.dir.file_name().unwrap();
+    fs::copy(
+        second.join(name).join("nonlinear.db"),
+        theirs.join("nonlinear.db"),
+    )
+    .unwrap();
+
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(went(&all, BackupFolder::First).set_aside, 1);
+    assert_eq!(went(&all, BackupFolder::Second).set_aside, 0);
+    assert_eq!(doubt(&all, BackupFolder::Second), None);
+    assert_eq!(place(&backups(&b), &sha), "aside");
+    assert_eq!(place(&second, &sha), "kept");
+    can_be_put_back_whole(&theirs);
+
+    // Once that one is gone too, it goes there as well.
+    fs::remove_file(theirs.join("nonlinear.db")).unwrap();
+    fs::remove_dir(&theirs).unwrap();
+    b.clock.advance(DAY);
+    let all = back_up_and_look(&b);
+    assert_eq!(went(&all, BackupFolder::First).gone, 1);
+    assert_eq!(went(&all, BackupFolder::Second).set_aside, 1);
+    b.clock.advance(DAY);
+    back_up(&b);
+    assert_eq!(place(&backups(&b), &sha), "gone");
+    assert_eq!(place(&second, &sha), "gone");
+}
+
+#[test]
+fn what_only_the_database_itself_needs_stays() {
+    let b = Bench::new();
+    let content = b"attached again since the last backup";
+    let (sha, first) = only_the_first_backup_needs(&b, content);
+    the_first_backup_goes_without_a_look(&b, &first);
+    // No backup has it yet.
+    attached(&b, content);
+    let all = b.store.let_go_now();
+    assert_eq!(went(&all, BackupFolder::First).set_aside, 0, "{all:?}");
+    assert_eq!(place(&backups(&b), &sha), "kept");
+}
+
+// ---- Whoever else needs it ----
+
+/// A database that needs the file with this content, as a backup made it.
+fn database_that_needs(first: &Snapshot) -> Vec<u8> {
+    fs::read(first.dir.join("nonlinear.db")).unwrap()
+}
+
+#[test]
+fn copies_of_the_database_from_before_an_upgrade_or_a_start_need_their_files() {
+    for name in [
+        "before-upgrade-1.db",
+        "before-upgrade-1-2.db",
+        "before-start/7/nonlinear.db",
+        "before-start/.nonlinear-unfinished-abc/nonlinear.db",
+    ] {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"an older database has this");
+        let copy = b.dir.path().join(name);
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::write(&copy, database_that_needs(&first)).unwrap();
+        let before = all_in(copy.parent().unwrap());
+
+        let all = the_first_backup_goes(&b, &first);
+        assert_eq!(doubt(&all, BackupFolder::First), None, "{name}");
+        assert_eq!(place(&backups(&b), &sha), "kept", "{name}");
+        b.clock.advance(3 * DAY);
+        back_up(&b);
+        assert_eq!(place(&backups(&b), &sha), "kept", "{name}");
+        if name.starts_with("before-start") {
+            assert_eq!(
+                all_in(copy.parent().unwrap()),
+                before,
+                "the copy was changed"
+            );
+        }
+
+        // Without that copy nobody needs it.
+        fs::remove_file(&copy).unwrap();
+        let all = back_up_and_look(&b);
+        assert_eq!(went(&all, BackupFolder::First).set_aside, 1, "{name}");
+    }
+}
+
+/// A copy from before a start as a hard stop leaves it: a database, and beside it a log with
+/// the newest work. Only the log says that the file is needed.
+fn copy_with_a_log(b: &Bench, first: &Snapshot, sha: &str) -> PathBuf {
+    let work = TempDir::new().unwrap();
+    let db = work.path().join("nonlinear.db");
+    fs::copy(first.dir.join("nonlinear.db"), &db).unwrap();
+    let conn = Connection::open(&db).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+    conn.execute("UPDATE attachment_versions SET sha = ''", [])
+        .unwrap();
+    let folded: i64 = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(folded, 0);
+    conn.execute("UPDATE attachment_versions SET sha = ?1", [sha])
+        .unwrap();
+    let copy = b.dir.path().join("before-start/3");
+    fs::create_dir_all(&copy).unwrap();
+    fs::copy(&db, copy.join("nonlinear.db")).unwrap();
+    fs::copy(
+        work.path().join("nonlinear.db-wal"),
+        copy.join("nonlinear.db-wal"),
+    )
+    .unwrap();
+    drop(conn);
+    assert!(named_in_as_it_is(&copy.join("nonlinear.db")).is_empty());
+    copy
+}
+
+/// What a database names without its log.
+fn named_in_as_it_is(db: &Path) -> BTreeSet<String> {
+    let alone = TempDir::new().unwrap();
+    let copy = alone.path().join("nonlinear.db");
+    fs::copy(db, &copy).unwrap();
+    named_in(&copy)
+}
+
+#[test]
+fn a_copy_from_before_a_start_is_read_with_its_log_and_stays_as_it_was() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"only the log names this");
+    let copy = copy_with_a_log(&b, &first, &sha);
+    let before = all_in(&b.dir.path().join("before-start"));
+
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(doubt(&all, BackupFolder::First), None);
+    assert_eq!(place(&backups(&b), &sha), "kept");
+    assert_eq!(
+        all_in(&b.dir.path().join("before-start")),
+        before,
+        "the copy was changed, or something was left beside it"
+    );
+
+    // A copy with a log that can't be read is one that may need everything.
+    fs::write(copy.join("nonlinear.db-wal"), b"not a log").unwrap();
+    fs::write(copy.join("nonlinear.db"), b"not a database").unwrap();
+    let all = back_up_and_look(&b);
+    assert_eq!(
+        doubt(&all, BackupFolder::First),
+        Some(Doubt::CantRead(CopyOf::BeforeAStart))
+    );
+    assert_eq!(place(&backups(&b), &sha), "kept");
+}
+
+// ---- In doubt, nothing goes ----
+
+/// Something that stands in the way of knowing what is needed. Each puts it there and gives
+/// back how it is taken away again.
+type Obstacle = (
+    &'static str,
+    Doubt,
+    fn(&Bench, &Snapshot) -> Box<dyn FnOnce()>,
+);
+
+fn garbage(path: PathBuf) -> Box<dyn FnOnce()> {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"this is no database").unwrap();
+    Box::new(move || fs::remove_file(path).unwrap())
+}
+
+/// A backup folder with a database that says this about itself.
+fn changed_backup(b: &Bench, first: &Snapshot, name: &str, sql: &str) -> Box<dyn FnOnce()> {
+    let dir = backups(b).join(name);
+    fs::create_dir(&dir).unwrap();
+    let db = dir.join("nonlinear.db");
+    fs::copy(first.dir.join("nonlinear.db"), &db).unwrap();
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(sql).unwrap();
+    drop(conn);
+    Box::new(move || {
+        fs::remove_file(db).unwrap();
+        fs::remove_dir(dir).unwrap();
+    })
+}
+
+fn obstacles() -> Vec<Obstacle> {
+    vec![
+        (
+            "a backup that can't be read",
+            Doubt::CantRead(CopyOf::Backup),
+            |b, _| {
+                let dir = backups(b).join("2020-01-01T00-00-00Z");
+                let gone = garbage(dir.join("nonlinear.db"));
+                Box::new(move || {
+                    gone();
+                    fs::remove_dir(dir).unwrap();
+                })
+            },
+        ),
+        (
+            "a backup of a newer version",
+            Doubt::Newer(CopyOf::Backup),
+            |b, first| changed_backup(b, first, "2020-01-01T00-00-00Z", "PRAGMA user_version = 99"),
+        ),
+        (
+            "a database that isn't Nonlinear's",
+            Doubt::CantRead(CopyOf::Backup),
+            |b, first| changed_backup(b, first, "2020-01-01T00-00-00Z", "PRAGMA user_version = 0"),
+        ),
+        (
+            "a hash that isn't one",
+            Doubt::CantRead(CopyOf::Backup),
+            |b, first| {
+                let sql = "UPDATE attachment_versions SET sha = upper(sha)";
+                changed_backup(b, first, "2020-01-01T00-00-00Z", sql)
+            },
+        ),
+        ("a backup that is being made", Doubt::BeingMade, |b, _| {
+            let dir = backups(b).join("2020-01-01T00-00-00Z.partial");
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("somebody's"), b"so it isn't cleared").unwrap();
+            Box::new(move || {
+                fs::remove_file(dir.join("somebody's")).unwrap();
+                fs::remove_dir(dir).unwrap();
+            })
+        }),
+        ("a folder that nobody knows", Doubt::NotABackup, |b, _| {
+            let dir = backups(b).join("older backups");
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("something"), b"whatever").unwrap();
+            Box::new(move || {
+                fs::remove_file(dir.join("something")).unwrap();
+                fs::remove_dir(dir).unwrap();
+            })
+        }),
+        ("a file that nobody knows", Doubt::NotABackup, |b, _| {
+            garbage(backups(b).join("nonlinear copy.db"))
+        }),
+        ("a link among the backups", Doubt::NotABackup, |b, first| {
+            let link = backups(b).join("2020-01-01T00-00-00Z");
+            symlink(first.dir.parent().unwrap(), &link).unwrap();
+            Box::new(move || fs::remove_file(link).unwrap())
+        }),
+        (
+            "a backup with a log beside it",
+            Doubt::NotABackup,
+            |b, first| {
+                let dir = backups(b).join("2020-01-01T00-00-00Z");
+                fs::create_dir(&dir).unwrap();
+                fs::copy(first.dir.join("nonlinear.db"), dir.join("nonlinear.db")).unwrap();
+                fs::write(dir.join("nonlinear.db-wal"), b"newer work").unwrap();
+                Box::new(move || {
+                    fs::remove_file(dir.join("nonlinear.db-wal")).unwrap();
+                    fs::remove_file(dir.join("nonlinear.db")).unwrap();
+                    fs::remove_dir(dir).unwrap();
+                })
+            },
+        ),
+        (
+            "a backup that nobody may look into",
+            Doubt::CantLook,
+            |b, _| {
+                let dir = backups(b).join("2020-01-01T00-00-00Z");
+                fs::create_dir(&dir).unwrap();
+                fs::set_permissions(&dir, Permissions::from_mode(0o000)).unwrap();
+                Box::new(move || {
+                    fs::set_permissions(&dir, Permissions::from_mode(0o700)).unwrap();
+                    fs::remove_dir(dir).unwrap();
+                })
+            },
+        ),
+        (
+            "a copy from before an upgrade that can't be read",
+            Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+            |b, _| garbage(b.dir.path().join("before-upgrade-1.db")),
+        ),
+        (
+            "a copy from before a start that can't be read",
+            Doubt::CantRead(CopyOf::BeforeAStart),
+            |b, _| garbage(b.dir.path().join("before-start/4/nonlinear.db")),
+        ),
+        (
+            "a link among the copies from before a start",
+            Doubt::NotABackup,
+            |b, first| {
+                let copies = b.dir.path().join("before-start");
+                fs::create_dir_all(&copies).unwrap();
+                let link = copies.join("5");
+                symlink(&first.dir, &link).unwrap();
+                Box::new(move || fs::remove_file(link).unwrap())
+            },
+        ),
+    ]
+}
+
+#[test]
+fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
+    for (what, why, put) in obstacles() {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"it may be needed");
+        // One that is set aside already, and whose day is over.
+        let top = backups(&b);
+        let waiting = hash(b"this was set aside before");
+        plant(&aside(&top, &waiting), b"this was set aside before");
+        set_time(&aside(&top, &waiting), 0);
+
+        let take_away = put(&b, &first);
+        let all = the_first_backup_goes(&b, &first);
+        assert_eq!(doubt(&all, BackupFolder::First), Some(why), "{what}");
+        let nothing = went(&all, BackupFolder::First);
+        assert_eq!(
+            (nothing.set_aside, nothing.gone, nothing.brought_back),
+            (0, 0, 0),
+            "{what}"
+        );
+        assert_eq!(place(&top, &sha), "kept", "{what}");
+        assert_eq!(place(&top, &waiting), "aside", "{what}");
+
+        // Without it, both go their way.
+        take_away();
+        let all = back_up_and_look(&b);
+        assert_eq!(doubt(&all, BackupFolder::First), None, "{what}");
+        assert_eq!(place(&top, &sha), "aside", "{what}");
+        assert_eq!(place(&top, &waiting), "gone", "{what}");
+    }
+}
+
+#[test]
+fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"its content is somewhere else");
+    let other = one_more_that_goes_with_it(&b, b"this one is here");
+    the_first_backup_goes_without_a_look(&b, &first);
+    let top = backups(&b);
+
+    // A backup that is there only by name says nothing about what it needs.
+    let newest = backups_in(&top).into_iter().max().unwrap();
+    let database = newest.join("nonlinear.db");
+    let by_name = |path: &Path| is_at(path, &database);
+    let all = b.store.let_go_with(&Meddle {
+        only_by_name: &by_name,
+        before: &|_, _| (),
+    });
+    assert_eq!(
+        doubt(&all, BackupFolder::First),
+        Some(Doubt::OnlyByName(CopyOf::Backup))
+    );
+    assert_eq!(place(&top, &sha), "kept");
+
+    // A content that is there only by name stays where it is, and the others go.
+    let content = kept(&top, &sha);
+    let by_name = |path: &Path| is_at(path, &content);
+    let all = b.store.let_go_with(&Meddle {
+        only_by_name: &by_name,
+        before: &|_, _| (),
+    });
+    let moved = went(&all, BackupFolder::First);
+    assert_eq!((moved.set_aside, moved.left_alone), (1, 1), "{moved:?}");
+    assert_eq!(place(&top, &sha), "kept");
+    assert_eq!(place(&top, &other), "aside");
+
+    // And so does one that is set aside: nobody can tell whether it is what its name says.
+    b.clock.advance(2 * DAY);
+    let content = aside(&top, &other);
+    let by_name = |path: &Path| is_at(path, &content);
+    let all = b.store.let_go_with(&Meddle {
+        only_by_name: &by_name,
+        before: &|_, _| (),
+    });
+    assert_eq!(went(&all, BackupFolder::First).gone, 0);
+    assert_eq!(place(&top, &other), "aside");
+}
+
+/// The same as `the_first_backup_goes`, but the look at the files is left to the test.
+fn the_first_backup_goes_without_a_look(b: &Bench, first: &Snapshot) {
+    b.clock.advance(2 * DAY);
+    // A backup that is there only by name for this round.
+    let all = |_: &Path| true;
+    b.store
+        .back_up_meddled(&Meddle {
+            only_by_name: &all,
+            before: &|_, _| (),
+        })
+        .unwrap();
+    b.store.take_let_go();
+    assert!(!first.dir.exists());
+}
+
+// ---- Never more than what is named by its own content ----
+
+#[test]
+fn only_a_plain_file_that_is_named_by_its_own_content_ever_moves() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"this one is in order");
+    let top = backups(&b);
+    let outside = TempDir::new().unwrap();
+    let target = outside.path().join("the owner's");
+    fs::write(&target, b"somebody's work").unwrap();
+    let whole = b"what its name says";
+    let named = hash(whole);
+
+    for (places, old) in [(top.clone(), false), (top.join("set-aside"), true)] {
+        let files = places.join("files");
+        let folder = files.join(&named[..2]);
+        fs::create_dir_all(&folder).unwrap();
+        // Another content under the name of a hash.
+        let wrong = hash(b"what is in it is something else");
+        plant(&kept(&places, &wrong), b"damaged, or the owner's");
+        // A name that is no hash, also beside a real one.
+        plant(&folder.join("notes.txt"), b"the owner's");
+        plant(&folder.join(format!("{named}.txt")), whole);
+        plant(&folder.join(format!("._{named}")), b"the Mac's");
+        plant(&folder.join(named.to_uppercase().replace('.', "")), whole);
+        // The right name in the wrong folder.
+        let elsewhere = if &named[..2] == "00" { "01" } else { "00" };
+        plant(&files.join(elsewhere).join(&named), whole);
+        // A link with the name of what it leads to, and a folder with such a name.
+        let linked = hash(b"somebody's work");
+        fs::create_dir_all(files.join(&linked[..2])).unwrap();
+        symlink(&target, kept(&places, &linked)).unwrap();
+        let folder_named = hash(b"a folder");
+        fs::create_dir_all(kept(&places, &folder_named)).unwrap();
+        fs::write(kept(&places, &folder_named).join("inside"), b"stays").unwrap();
+        if old {
+            // Their day is long over.
+            for (path, content) in all_in(&files) {
+                if content.is_some() && !path.is_symlink() {
+                    set_time(&path, 0);
+                }
+            }
+        }
+    }
+    let before_in_files = all_in(&top.join("files"));
+    let before_aside = all_in(&top.join("set-aside"));
+
+    let all = the_first_backup_goes(&b, &first);
+    let moved = went(&all, BackupFolder::First);
+    assert_eq!(moved.nothing_because, None);
+    assert_eq!((moved.set_aside, moved.gone), (1, 0), "{moved:?}");
+    assert!(moved.left_alone >= 2, "{moved:?}");
+    assert_eq!(place(&top, &sha), "aside");
+    // All the rest is where it was, and as it was.
+    let without = |all: Vec<(PathBuf, Option<Vec<u8>>)>, path: PathBuf| -> Vec<_> {
+        all.into_iter().filter(|(one, _)| *one != path).collect()
+    };
+    assert_eq!(
+        all_in(&top.join("files")),
+        without(before_in_files, kept(&top, &sha))
+    );
+    let now_aside = without(all_in(&top.join("set-aside")), aside(&top, &sha));
+    let now_aside = without(now_aside, aside(&top, &sha).parent().unwrap().to_owned());
+    let before_aside = without(before_aside, aside(&top, &sha).parent().unwrap().to_owned());
+    assert_eq!(now_aside, before_aside);
+    assert_eq!(fs::read(&target).unwrap(), b"somebody's work");
+
+    // And a day later only the one that was set aside goes.
+    b.clock.advance(DAY);
+    let gone = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((gone.set_aside, gone.gone), (0, 1), "{gone:?}");
+    let now_aside = without(
+        all_in(&top.join("set-aside")),
+        aside(&top, &sha).parent().unwrap().to_owned(),
+    );
+    assert_eq!(now_aside, before_aside);
+    assert_eq!(fs::read(&target).unwrap(), b"somebody's work");
+}
+
+#[test]
+fn no_link_is_followed_on_the_way_to_a_file() {
+    // The folder of the files, the folder for one beginning, and the one for what is set aside.
+    for linked in ["files", "part", "set-aside", "set-aside/files"] {
+        let b = Bench::new();
+        let (sha, first) = only_the_first_backup_needs(&b, b"behind a link");
+        let top = backups(&b);
+        let outside = TempDir::new().unwrap();
+        let elsewhere = outside.path().join("elsewhere");
+        let at = match linked {
+            "files" => top.join("files"),
+            "part" => top.join("files").join(&sha[..2]),
+            other => top.join(other),
+        };
+        if at.exists() {
+            fs::rename(&at, &elsewhere).unwrap();
+        } else {
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::create_dir(&elsewhere).unwrap();
+        }
+        symlink(&elsewhere, &at).unwrap();
+        let before = all_in(&elsewhere);
+
+        // The backup itself says that it can't keep files behind a link. That is its own
+        // affair.
+        b.clock.advance(2 * DAY);
+        let _ = b.store.back_up();
+        assert!(!first.dir.exists());
+        b.clock.advance(2 * DAY);
+        let _ = b.store.back_up();
+        assert_eq!(all_in(&elsewhere), before, "{linked}");
+        assert!(at.is_symlink(), "{linked}");
+    }
+}
+
+// ---- It comes back by itself ----
+
+#[test]
+fn what_somebody_needs_again_comes_back() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"needed again later");
+    let older = database_that_needs(&first);
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "aside");
+
+    // An older database is back in the data folder.
+    fs::write(b.dir.path().join("before-upgrade-1.db"), older).unwrap();
+    b.clock.advance(3 * DAY);
+    let back = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((back.brought_back, back.gone), (1, 0), "{back:?}");
+    assert_eq!(place(&top, &sha), "kept");
+    assert_eq!(hash(&fs::read(kept(&top, &sha)).unwrap()), sha);
+}
+
+#[test]
+fn nothing_is_ever_written_over_and_what_is_needed_begins_its_day_anew() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"in both places");
+    let older = database_that_needs(&first);
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    // Something has the place where it was, and it isn't the same.
+    plant(&kept(&top, &sha), b"another one");
+    let needs_it = b.dir.path().join("before-upgrade-1.db");
+    fs::write(&needs_it, older).unwrap();
+
+    b.clock.advance(3 * DAY);
+    let stays = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((stays.brought_back, stays.gone, stays.waiting), (0, 0, 1));
+    assert_eq!(fs::read(kept(&top, &sha)).unwrap(), b"another one");
+    assert_eq!(hash(&fs::read(aside(&top, &sha)).unwrap()), sha);
+
+    // Nobody needs it any more. It was needed until now, so its day begins now.
+    fs::remove_file(&needs_it).unwrap();
+    b.clock.advance(HOUR);
+    let waits = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!((waits.gone, waits.waiting), (0, 1), "{waits:?}");
+    assert_eq!(place(&top, &sha), "both");
+    b.clock.advance(DAY);
+    let gone = went(&back_up_and_look(&b), BackupFolder::First);
+    assert_eq!(gone.gone, 1);
+    // The other one isn't what its name says, so it stays where it is.
+    assert_eq!(fs::read(kept(&top, &sha)).unwrap(), b"another one");
+}
+
+#[test]
+fn a_backup_takes_back_what_it_needs_and_can_get_nowhere_else() {
+    let b = Bench::new();
+    let content = b"attached again, and lost in the data folder";
+    let (sha, first) = only_the_first_backup_needs(&b, content);
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "aside");
+
+    attached(&b, content);
+    fs::remove_file(kept(b.dir.path(), &sha)).unwrap();
+    b.clock.advance(HOUR);
+    let made = back_up(&b);
+    assert_eq!(place(&top, &sha), "kept");
+    let asks = b.store.open_asks().unwrap();
+    assert!(
+        asks.iter()
+            .all(|ask| !ask.question.contains("couldn't be copied")),
+        "{asks:?}"
+    );
+    can_be_put_back_whole(&made.dir);
+}
+
+#[test]
+fn putting_a_backup_back_finds_what_is_set_aside() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"set aside, and then asked for");
+    let kept_elsewhere = TempDir::new().unwrap();
+    let older = database_that_needs(&first);
+    the_first_backup_goes(&b, &first);
+    assert_eq!(place(&backups(&b), &sha), "aside");
+    // Somebody puts that backup back among the others.
+    fs::create_dir(&first.dir).unwrap();
+    fs::write(first.dir.join("nonlinear.db"), older).unwrap();
+    can_be_put_back_whole(&first.dir);
+    drop(kept_elsewhere);
+}
+
+// ---- Time ----
+
+#[test]
+fn a_clock_that_went_back_lets_nothing_go() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"set aside in the future");
+    the_first_backup_goes(&b, &first);
+    let top = backups(&b);
+    // The clock was wrong when it was set aside, by a week.
+    b.clock.advance(-7 * DAY);
+    let all = b.store.let_go_now();
+    assert_eq!(went(&all, BackupFolder::First).gone, 0);
+    assert_eq!(place(&top, &sha), "aside");
+    // It goes a day after the time at which it was set aside, not before.
+    b.clock.advance(8 * DAY - MINUTE);
+    b.store.let_go_now();
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(MINUTE);
+    let all = b.store.let_go_now();
+    assert_eq!(went(&all, BackupFolder::First).gone, 1);
+    assert_eq!(place(&top, &sha), "gone");
+}
+
+// ---- A folder that comes and goes ----
+
+#[test]
+fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let (sha, first) = only_the_first_backup_needs(&b, b"on a disk that comes and goes");
+    let away = second.with_file_name("the disk is away");
+    fs::rename(&second, &away).unwrap();
+
+    b.clock.advance(2 * DAY);
+    b.store.take_let_go();
+    // It can't be reached, and the owner is told so. The backup itself counts.
+    b.store.back_up().unwrap();
+    let all = b.store.take_let_go();
+    assert!(all.iter().all(|one| one.folder == BackupFolder::First));
+    assert!(!first.dir.exists());
+    assert_eq!(place(&away, &sha), "kept");
+    assert!(!second.exists(), "it was made anew");
+
+    fs::rename(&away, &second).unwrap();
+    b.clock.advance(HOUR);
+    let all = back_up_and_look(&b);
+    // Its own first backup is still there, because nothing was cleared while it was away.
+    b.clock.advance(HOUR);
+    let again = back_up_and_look(&b);
+    let moved =
+        went(&all, BackupFolder::Second).set_aside + went(&again, BackupFolder::Second).set_aside;
+    assert_eq!(moved, 1);
+    assert_eq!(place(&second, &sha), "aside");
+}
+
+#[test]
+fn a_folder_that_is_swapped_in_the_middle_stops_it() {
+    for which in [BackupFolder::First, BackupFolder::Second] {
+        let b = Bench::new();
+        let (_keep, second) = second_folder(&b);
+        let (one, first) = only_the_first_backup_needs(&b, b"one of two");
+        let other = one_more_that_goes_with_it(&b, b"the other of two");
+        the_first_backup_goes_without_a_look(&b, &first);
+        let top = match which {
+            BackupFolder::First => backups(&b),
+            BackupFolder::Second => second.clone(),
+        };
+        let away = top.with_file_name("swapped away");
+        let steps = std::cell::Cell::new(0);
+        let swap = |folder: BackupFolder, step: LetGoStep| {
+            if folder == which && step == LetGoStep::Moving {
+                steps.set(steps.get() + 1);
+                // After the first of them has moved.
+                if steps.get() == 2 {
+                    fs::rename(&top, &away).unwrap();
+                    fs::create_dir(&top).unwrap();
+                    plant(&kept(&top, &one), b"one of two");
+                    plant(&kept(&top, &other), b"the other of two");
+                }
+            }
+        };
+        let all = b.store.let_go_with(&Meddle {
+            only_by_name: &|_| false,
+            before: &swap,
+        });
+        assert_eq!(doubt(&all, which), Some(Doubt::Moved), "{all:?}");
+        assert_eq!(went(&all, which).set_aside, 1, "{which:?}");
+        // What is in the new folder is somebody else's.
+        assert_eq!(place(&top, &one), "kept", "{which:?}");
+        assert_eq!(place(&top, &other), "kept", "{which:?}");
+        let moved = [&one, &other].map(|sha| place(&away, sha));
+        assert!(
+            moved == ["aside", "kept"] || moved == ["kept", "aside"],
+            "{which:?}: {moved:?}"
+        );
+    }
+}
+
+// ---- One at a time ----
+
+#[test]
+fn nothing_goes_while_a_backup_is_being_made() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"while a backup is written");
+    the_first_backup_goes_without_a_look(&b, &first);
+    let top = backups(&b);
+    b.clock.advance(HOUR);
+    let looked = std::cell::RefCell::new(Vec::new());
+    b.store
+        .back_up_with(|_| looked.borrow_mut().push(b.store.let_go_now()))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let looked = looked.into_inner();
+    assert!(!looked.is_empty());
+    for all in &looked {
+        assert!(
+            all.iter().all(|one| one.folder != BackupFolder::First),
+            "{all:?}"
+        );
+    }
+    // The backup itself looked afterwards.
+    assert_eq!(place(&top, &sha), "aside");
+}
+
+// ---- What is said ----
+
+#[test]
+fn what_is_said_of_it_names_no_folder_and_no_file() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"told in the log");
+    let all = the_first_backup_goes(&b, &first);
+    let said = went(&all, BackupFolder::First).to_string();
+    assert_eq!(
+        said,
+        "files of the backups on this Mac: 1 set aside, 0 back in their place, 0 gone for good, \
+         0 waiting for their day, 0 left alone"
+    );
+    let _stays = garbage(backups(&b).join("in the way"));
+    let all = back_up_and_look(&b);
+    let said = went(&all, BackupFolder::First).to_string();
+    assert_eq!(
+        said,
+        "files of the backups on this Mac: nothing was let go, because there is something in \
+         the backup folder that Nonlinear didn't put there"
+    );
+    let folder = b.dir.path().to_string_lossy().into_owned();
+    for doubt in [
+        Doubt::CantRead(CopyOf::Backup),
+        Doubt::CantRead(CopyOf::BeforeAStart),
+        Doubt::CantRead(CopyOf::BeforeAnUpgrade),
+        Doubt::CantRead(CopyOf::TheDatabase),
+        Doubt::Newer(CopyOf::Backup),
+        Doubt::OnlyByName(CopyOf::Backup),
+        Doubt::BeingMade,
+        Doubt::NotABackup,
+        Doubt::CantLook,
+        Doubt::Moved,
+        Doubt::CantMoveSafely,
+    ] {
+        let said = doubt.to_string();
+        assert!(!said.contains(&folder) && !said.contains(&sha) && !said.contains('/'));
+        assert!(!said.is_empty());
+    }
+}
+
+#[test]
+fn a_backup_that_was_changed_since_the_last_look_is_read_again() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"needed by a backup that changed");
+    let older = database_that_needs(&first);
+    // A round that reads every backup.
+    b.clock.advance(HOUR);
+    let made = back_up(&b);
+    b.store.let_go_now();
+    // Another database is in the place of one of them.
+    fs::write(made.dir.join("nonlinear.db"), older).unwrap();
+    b.clock.advance(-HOUR);
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(went(&all, BackupFolder::First).set_aside, 0, "{all:?}");
+    assert_eq!(place(&backups(&b), &sha), "kept");
+}
+
+// ---- Whatever happens, every backup can be put back ----
+
+#[derive(Debug, Clone)]
+enum Step {
+    Attach(u8),
+    Remove(usize),
+    Trash(usize),
+    BackUp,
+    Wait(Ms),
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        3 => (0..6u8).prop_map(Step::Attach),
+        3 => (0..8usize).prop_map(Step::Remove),
+        1 => (0..8usize).prop_map(Step::Trash),
+        6 => Just(Step::BackUp),
+        6 => prop_oneof![
+            Just(MINUTE),
+            Just(HOUR),
+            Just(5 * HOUR),
+            Just(DAY),
+            Just(2 * DAY + MINUTE),
+            Just(40 * DAY)
+        ]
+        .prop_map(Step::Wait),
+    ]
+}
+
+/// What the copies of the database need in a backup folder: its backups, and the database
+/// that is open.
+fn needed_in(b: &Bench, top: &Path) -> BTreeSet<String> {
+    let mut needed = named_in(&b.dir.path().join("nonlinear.db"));
+    for snapshot in backups_in(top) {
+        needed.extend(named_in_as_it_is(&snapshot.join("nonlinear.db")));
+    }
+    needed
+}
+
+/// Every backup in both folders still has all its files where a backup is put back from,
+/// whole, and nothing is kept there that nobody needs. And the oldest backup of each folder
+/// is really put back: that one has the files that the others need least. With `all`, every
+/// one of them is.
+///
+/// Putting one back waits for the disk many times, so doing it for each of them after each
+/// step would take minutes.
+fn all_is_there(b: &Bench, second: &Path, ever: &BTreeSet<String>, all: bool) {
+    for top in [backups(b), second.to_owned()] {
+        let mut snapshots = backups_in(&top);
+        snapshots.sort();
+        for snapshot in &snapshots {
+            for sha in named_in_as_it_is(&snapshot.join("nonlinear.db")) {
+                assert_eq!(place(&top, &sha), "kept", "{sha} of {snapshot:?}");
+                assert_eq!(hash(&fs::read(kept(&top, &sha)).unwrap()), sha);
+            }
+        }
+        let needed = needed_in(b, &top);
+        for sha in ever.difference(&needed) {
+            // Both, if it was attached again while it was set aside: then the one that is set
+            // aside goes first.
+            assert_ne!(place(&top, sha), "kept", "nobody needs {sha} in {top:?}");
+        }
+        let many = if all { snapshots.len() } else { 1 };
+        for snapshot in snapshots.iter().take(many) {
+            can_be_put_back_whole(snapshot);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: std::env::var("PROPTEST_CASES").ok().and_then(|n| n.parse().ok()).unwrap_or(3),
+        failure_persistence: None,
+        max_shrink_iters: 8,
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn a_backup_from_before_can_be_put_back_with_all_its_files_after_every_step(
+        steps in prop::collection::vec(step(), 1..22)
+    ) {
+        let b = Bench::quick();
+        let (_keep, second) = second_folder(&b);
+        let issue = b.issue("With files");
+        let mut files: Vec<i64> = Vec::new();
+        let mut ever = BTreeSet::new();
+        let mut attached = 0;
+        for step in steps {
+            match step {
+                Step::Attach(content) => {
+                    // The same content comes again under other names, and every second one is
+                    // a new version of the file before it, if that is still there.
+                    let name = format!("file-{}.txt", attached / 2);
+                    attached += 1;
+                    let content = format!("content number {content}");
+                    let file = attach(&b, &owner_ctx(), &issue, &name, content.as_bytes());
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                    ever.insert(hash(content.as_bytes()));
+                }
+                Step::Trash(which) if !files.is_empty() => {
+                    let file = files[which % files.len()];
+                    let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
+                }
+                Step::Remove(which) if !files.is_empty() => {
+                    let file = files.remove(which % files.len());
+                    let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
+                    empty(&b, &[(TrashKind::File, &file)]);
+                }
+                Step::Trash(_) | Step::Remove(_) => {}
+                Step::BackUp => {
+                    b.store.back_up().unwrap();
+                    for one in b.store.take_let_go() {
+                        prop_assert_eq!(one.nothing_because, None);
+                        prop_assert_eq!(one.failed, 0);
+                    }
+                    // Nothing else changes anything in a backup folder.
+                    all_is_there(&b, &second, &ever, false);
+                }
+                Step::Wait(ms) => b.clock.advance(ms),
+            }
+        }
+        // In the end nothing is left of what nobody needs. Whatever no copy needs from now
+        // on is gone two days later: one day set aside, and one more if it was in both places.
+        for file in files {
+            let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
+            empty(&b, &[(TrashKind::File, &file)]);
+        }
+        b.store.back_up().unwrap();
+        all_is_there(&b, &second, &ever, true);
+        let unneeded = [backups(&b), second.clone()].map(|top| {
+            let needed = needed_in(&b, &top);
+            let unneeded: BTreeSet<String> = ever.difference(&needed).cloned().collect();
+            (top, unneeded)
+        });
+        for _ in 0..2 {
+            b.clock.advance(DAY + MINUTE);
+            b.store.back_up().unwrap();
+            all_is_there(&b, &second, &ever, false);
+        }
+        for (top, unneeded) in unneeded {
+            for sha in unneeded {
+                prop_assert_eq!(place(&top, &sha), "gone", "{} in {:?}", sha, top);
+            }
+        }
+    }
+}

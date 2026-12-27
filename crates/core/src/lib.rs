@@ -5,7 +5,9 @@ mod asks;
 mod backup;
 mod backup_files;
 mod backup_keep;
+mod backup_let_go;
 mod backup_make;
+mod backup_needs;
 mod backup_notices;
 mod backup_second;
 mod before_start;
@@ -81,6 +83,8 @@ mod undo_rules;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
+pub use backup_let_go::{BackupFolder, LetGo, LetGoStep, Meddle};
+pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
