@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
@@ -11,8 +11,10 @@ const NAME = 'Search in this view'
 /** Searching inside a view, in its bar: a button, or the field once it is open. `null` is
     closed. ⌘F opens it from anywhere on the screen. Esc empties the field, and then it
     closes it. */
-export function ViewSearch({ typed, onType, onClose, onFirst }: {
+export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
   typed: string | null
+  /** The button that opens it. */
+  opener: RefObject<HTMLButtonElement | null>
   onType: (typed: string) => void
   onClose: () => void
   /** To the first hit: by the arrow down, or Enter. */
@@ -37,6 +39,7 @@ export function ViewSearch({ typed, onType, onClose, onFirst }: {
   if (typed === null) {
     return (
       <IconButton
+        ref={opener}
         icon="search"
         label={NAME}
         onPress={() => {

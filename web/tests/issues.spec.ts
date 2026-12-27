@@ -588,6 +588,72 @@ test('in a long list a menu or a question goes when an agent moves its row out o
   }
 })
 
+test('a menu of the bar goes with the last chosen issue, and isn’t open for the next one', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await row(page, 'TST-9').click({ modifiers: ['Meta'] })
+  await page.keyboard.press('p')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await others(page, 'TST-9', 'status', 7)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  await row(page, 'TST-14').click({ modifiers: ['Meta'] })
+  await expect(bar(page)).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+})
+
+test('a flag taken off by hand lets one go on at once, also if the issue goes with it', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { layout: 'board' })
+  await give(page, { filter: [{ by: 'flag', is: true, any: ['flagged'] }] })
+  await expect.poll(() => ids(page)).toEqual(['TST-17', 'TST-21'])
+  await press(page, '2 more, show all')
+  await page.getByRole('button', { name: 'Take it off' }).click()
+  await expect.poll(() => focused(page)).toBe('TST-17')
+  await page.keyboard.press('x')
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+})
+
+test('what is behind “…” is for all that are chosen', async ({ page }) => {
+  await open(page)
+  for (const id of ['TST-14', 'TST-9']) await row(page, id).click({ modifiers: ['Meta'] })
+  for (const [name, says] of [
+    ['Move them to another team…', 'This would ask where to move TST-14, TST-9'],
+    ['Copy as Markdown', 'This would copy TST-14, TST-9'],
+  ] as const) {
+    await press(page, 'More')
+    await page.getByRole('menuitem', { name }).click()
+    await expect(page.locator('.toasts')).toContainText(says)
+  }
+  await press(page, 'More')
+  await page.getByRole('menuitem', { name: 'Put your flag on them' }).click()
+  await expect.poll(() => sent(page)).toEqual([['TST-14 flagged true', 'TST-9 flagged true']])
+})
+
+test('all flags of a card open beside it, one can be taken off, and what is typed there is not for the card', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await press(page, '2 more, show all')
+  const why = page.getByRole('dialog', { name: 'Why TST-21 needs a look' })
+  const off = why.getByRole('button', { name: 'Take it off' })
+  await off.focus()
+  for (const key of ['s', 'p', 'x']) await page.keyboard.press(key)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  await off.click()
+  await expect.poll(() => sent(page)).toEqual([['TST-21 flagged false']])
+  await expect(off).toHaveCount(0)
+})
+
+test('the flags of a card don’t stay open over another one', async ({ page }) => {
+  await open(page, { layout: 'board', rows: '200' })
+  const id = await page.locator('[data-issue]', { has: page.getByRole('button', { name: /more, show all/ }) }).first().getAttribute('data-issue') ?? ''
+  await row(page, id).getByRole('button', { name: /more, show all/ }).click()
+  await expect(page.getByRole('dialog', { name: `Why ${id} needs a look` })).toBeVisible()
+  // Its element shows another issue then, which has flags too.
+  await others(page, id, 'status', 7)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(row(page, id)).toHaveCount(0)
+})
+
 test('while the server is away everything can be read, and nothing changed', async ({ page }) => {
   await open(page, { off: '' })
   await row(page, 'TST-14').focus()
@@ -597,6 +663,11 @@ test('while the server is away everything can be read, and nothing changed', asy
   await low.click({ force: true })
   await page.keyboard.press('Escape')
   await row(page, 'TST-14').click({ modifiers: ['Meta'] })
+  for (const name of ['Status', 'Priority', 'Label', 'Project', 'Owner']) {
+    await page.getByRole('button', { name, exact: true }).click({ force: true })
+    await expect(page.getByRole('tooltip'), name).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.locator('.pop'), name).toHaveCount(0)
+  }
   await page.getByRole('button', { name: 'Trash', exact: true }).click({ force: true })
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
@@ -648,6 +719,12 @@ test('⌘F opens the search, and the arrow down leads to the first hit', async (
   await press(page, 'Close the search')
   await expect(searchFor(page)).toHaveCount(0)
   expect((await ids(page)).length).toBe(22)
+
+  // Nobody has been in the list yet, so its own button has the focus again.
+  await open(page)
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Search in this view' })).toBeFocused()
 })
 
 test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {

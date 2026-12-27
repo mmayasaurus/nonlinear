@@ -205,9 +205,9 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     line,
     returnTo,
     /** For something of the screen that goes, and has the focus: it goes back to the line. To
-        call while it is still there. */
-    focusBack: () => {
-      queueMicrotask(returnTo)
+        call while it is still there. `other` is for when nobody has been on a line yet. */
+    focusBack: (other?: () => void) => {
+      queueMicrotask(at.current ? returnTo : (other ?? returnTo))
     },
     /** For what somebody does here that leads to a line. It can also come only by that. */
     focusOn: (key: string) => {

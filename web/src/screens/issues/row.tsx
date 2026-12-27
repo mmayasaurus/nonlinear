@@ -6,6 +6,7 @@ import { Flag, FlagMark, FromOutside, LabelDot, PriorityMark, ProjectMark, Statu
 import { Day, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Found } from '../../parts/found.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { TickBox } from '../../parts/tick.tsx'
@@ -38,6 +39,9 @@ export interface RowsLook {
   onEdit: (edits: Edit[]) => void
   /** Why nothing can be changed now. */
   off?: string | undefined
+  /** Where the focus goes after something that hung on a row, if the row is gone: from
+      `useLines`. */
+  returnTo?: ReturnTo | undefined
 }
 
 export const Look = createContext<RowsLook & { isChoosing: boolean }>({
@@ -248,7 +252,7 @@ function Flags({ row, isTinted, isRow = false }: { row: IssueRow; isTinted: bool
 }
 
 function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly FlagKind[]; hidden: number }) {
-  const { today, why, onEdit, off } = use(Look)
+  const { today, why, onEdit, off, returnTo } = use(Look)
   const [isOpen, setIsOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   /** It stands beside a card, so that all of the card can still be read. */
@@ -274,7 +278,7 @@ function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly Flag
       anchor={at}
       isOpen={isOpen}
       onOpenChange={setIsOpen}
-      returnTo={() => button.current}
+      returnTo={() => button.current ?? returnTo?.()}
     >
       <div className="issue-why">
         <h3>Why {row.id} needs a look</h3>

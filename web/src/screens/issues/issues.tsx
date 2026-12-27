@@ -71,6 +71,7 @@ export function Issues(props: IssuesProps) {
   /** What is searched for inside this view. `null`: the search is closed. */
   const [typed, setTyped] = useState<string | null>(null)
   const word = (typed ?? '').trim()
+  const opener = useRef<HTMLButtonElement>(null)
   const isBoard = view.layout === 'board'
 
   const hits = useMemo(() => search(rows, word), [rows, word])
@@ -85,13 +86,15 @@ export function Issues(props: IssuesProps) {
     const so = { ...view, groupBy: 'nothing' } as const
     return [count(arrange(rows, so, today, known)), count(arrange(rows, { ...so, filter: [] }, today, known))]
   }, [rows, view, today, known])
-  /** What a team keeps off its boards. Only of what the view would show. */
+  /** What a team keeps off its boards, and nobody has asked for. */
   const hidden = useMemo(() => {
-    if (!isBoard) return []
-    const isThere = new Set(groups.flatMap((group) => group.rows))
-    const all = arrange(hits, { ...view, groupBy: 'status' }, today, withHidden(known, () => true))
-    return all.map((group) => ({ ...group, rows: group.rows.filter((row) => !isThere.has(row)) })).filter((group) => group.rows.length > 0)
-  }, [isBoard, groups, hits, view, today, known])
+    const teams = withHidden(known, (column) => columns[column] === true).teams
+    const away = new Set(teams.flatMap(({ statuses }) => statuses.flatMap((status) => (status.hidden ? [status.id] : []))))
+    const its = isBoard ? hits.filter(({ status }) => away.has(status)) : []
+    if (its.length === 0) return []
+    // Only what the view would show.
+    return arrange(its, { ...view, groupBy: 'status' }, today, withHidden(known, () => true)).filter((group) => group.rows.length > 0)
+  }, [isBoard, hits, view, today, known, columns])
 
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
@@ -136,6 +139,8 @@ export function Issues(props: IssuesProps) {
   const filtering = { view, onView, rows, known, today, showsProject }
   const showing = {
     ...props,
+    onEdit: send,
+    returnTo,
     show: view.show,
     words: word,
     groups,
@@ -156,105 +161,108 @@ export function Issues(props: IssuesProps) {
   }
   return (
     <ClaimQuestion {...{ rows, known, returnTo, off }} onEdit={send}>
-    <div className="issues">
-      <div className="issues-bar">
-        <Segments
-          label="How to look at the issues"
-          size="medium"
-          value={view.layout}
-          onChange={(layout) => {
-            onView({ ...view, layout })
-          }}
-          choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }]}
-        />
-        <span className="issues-bar-end">
-          <ViewSearch
-            typed={typed}
-            onType={setTyped}
-            onClose={() => {
-              setTyped(null)
-              focusBack()
+      <div className="issues">
+        <div className="issues-bar">
+          <Segments
+            label="How to look at the issues"
+            size="medium"
+            value={view.layout}
+            onChange={(layout) => {
+              onView({ ...view, layout })
             }}
-            onFirst={() => {
-              if (shown[0]) focusOn(shown[0].id)
-            }}
+            choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }]}
           />
-          <FilterMenu {...filtering} />
-          <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
-        </span>
-      </div>
-      <FilterBar {...filtering} found={inView} of={inPlace} />
-      {typed !== null && <SearchNote typed={typed} found={found} of={inView} onEverything={searchEverything} />}
-      <div className="issues-beside">
-        <div className="issues-place" ref={place}>
-          {rows.length === 0 ? empty : found === 0 && word !== '' ? (
-            <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
-          ) : found === 0 && view.filter.length > 0 ? (
-            <Empty
-              title="No issue fits these filters"
-              icon="filter"
-              actions={
-                <Button
-                  onPress={() => {
-                    onView({ ...view, filter: [] })
-                  }}
-                >
-                  Show all
-                </Button>
-              }
+          <span className="issues-bar-end">
+            <ViewSearch
+              typed={typed}
+              opener={opener}
+              onType={setTyped}
+              onClose={() => {
+                setTyped(null)
+                focusBack(() => opener.current?.focus())
+              }}
+              onFirst={() => {
+                if (shown[0]) focusOn(shown[0].id)
+              }}
             />
-          ) : found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status') ? (
-            <Empty
-              title="Everything here is finished"
-              icon="check"
-              actions={
-                <Button
-                  onPress={() => {
-                    onView({ ...view, finished: 'all' })
-                  }}
-                >
-                  Show what is finished
-                </Button>
-              }
-            />
-          ) : isBoard ? (
-            <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} {...{ focusOn, hidden }} />
-          ) : (
-            <IssueList {...showing} label={label} />
-          )}
-          <SeveralBar
-            rows={picked}
-            {...{ known, onMove, onCopy, off, returnTo }}
-            onTrash={(ids) => {
-              mine.current = { edits: [], trashed: ids }
-              props.onTrash(ids)
-            }}
-            onNone={() => {
-              setChosen(new Set())
-            }}
-            onGone={focusBack}
-            open={open?.on === null ? open.what : null}
-            onOpen={(what) => {
-              setOpen(what && { what, on: null })
-            }}
-          />
+            <FilterMenu {...filtering} />
+            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
+          </span>
         </div>
-        {beside && <aside className="issues-strip">{beside}</aside>}
+        <FilterBar {...filtering} found={inView} of={inPlace} />
+        {typed !== null && <SearchNote typed={typed} found={found} of={inView} onEverything={searchEverything} />}
+        <div className="issues-beside">
+          <div className="issues-place" ref={place}>
+            {rows.length === 0 ? empty : found === 0 && word !== '' ? (
+              <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
+            ) : found === 0 && view.filter.length > 0 ? (
+              <Empty
+                title="No issue fits these filters"
+                icon="filter"
+                actions={
+                  <Button
+                    onPress={() => {
+                      onView({ ...view, filter: [] })
+                    }}
+                  >
+                    Show all
+                  </Button>
+                }
+              />
+            ) : found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status') ? (
+              <Empty
+                title="Everything here is finished"
+                icon="check"
+                actions={
+                  <Button
+                    onPress={() => {
+                      onView({ ...view, finished: 'all' })
+                    }}
+                  >
+                    Show what is finished
+                  </Button>
+                }
+              />
+            ) : isBoard ? (
+              <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} {...{ focusOn, hidden }} />
+            ) : (
+              <IssueList {...showing} label={label} />
+            )}
+            <SeveralBar
+              rows={picked}
+              {...{ known, onMove, onCopy, off, returnTo }}
+              onTrash={(ids) => {
+                mine.current = { edits: [], trashed: ids }
+                props.onTrash(ids)
+              }}
+              onNone={() => {
+                setChosen(new Set())
+              }}
+              onGone={() => {
+                focusBack()
+              }}
+              open={open?.on === null ? open.what : null}
+              onOpen={(what) => {
+                setOpen(what && { what, on: null })
+              }}
+            />
+          </div>
+          {beside && <aside className="issues-strip">{beside}</aside>}
+        </div>
+        {open && single && (
+          <ChangeMenu
+            what={open.what}
+            rows={[single]}
+            {...{ known, off }}
+            anchor={line}
+            isOpen
+            onOpenChange={() => {
+              setOpen(null)
+            }}
+            returnTo={returnTo}
+          />
+        )}
       </div>
-      {open && single && (
-        <ChangeMenu
-          what={open.what}
-          rows={[single]}
-          {...{ known, off }}
-          anchor={line}
-          isOpen
-          onOpenChange={() => {
-            setOpen(null)
-          }}
-          returnTo={returnTo}
-        />
-      )}
-    </div>
     </ClaimQuestion>
   )
 }

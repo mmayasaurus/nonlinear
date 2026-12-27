@@ -113,10 +113,10 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProp
         if (id !== undefined) onOpen(id)
       },
       onKeyDown: (event: KeyboardEvent) => {
-        const { target, key, metaKey, ctrlKey, altKey, currentTarget } = event
-        // What is typed in something that hangs on a row comes here too, and so does what
-        // is pressed on a button in it.
-        if (!currentTarget.contains(target as Node) || metaKey || ctrlKey || altKey) return
+        const { target, key, metaKey, ctrlKey, altKey } = event
+        if (metaKey || ctrlKey || altKey) return
+        // What is typed in something that hangs on a row comes here too, and so does what is
+        // pressed on a button in it. Only what is pressed on the row itself counts.
         const at = rowOf(target)
         const id = at?.dataset['issue']
         if (!at || at !== target || id === undefined) return
