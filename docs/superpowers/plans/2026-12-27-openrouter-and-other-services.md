@@ -89,7 +89,7 @@ It is somebody of the crew like everybody else. The crew gets a model and an eff
 
 What OpenRouter does and what its rules are stands in the table of [More AI programs](2026-12-27-more-ai-programs.md), "What a company says, and what you choose", with three entries.
 
-**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). ** That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
+**The choice "Which hosts",** for each key: "For private projects only hosts that don't train with it" (at first) / "Any host" / "Only hosts that keep nothing". Under "More options": which hosts, in which order, and whether another may step in. The programs don't send this by themselves, so **the meter adds it** (OpenRouter's pages show the field for Chat Completions; whether the other two forms take it is a question for the trial. *If not:* the page leads to OpenRouter's own privacy settings, which hold for the whole account). **That is the one thing that it ever adds to a request, only at OpenRouter, and only what the owner chose.** With fewer hosts a model can be missing, and then OpenRouter's own words say so.
 
 ### Another service, and another program
 
@@ -128,7 +128,7 @@ Those of the plans for keys and for more programs, and:
 
 1. **The browser never comes back, comes twice, or comes after ten minutes.** Pinned in Task 2.
 2. **A model goes away while an agent runs on it.** The agent says so and offers the list. It never takes another by itself, unless the owner set one. Pinned in Tasks 4 and 5.
-3. **50 free requests are gone in the middle of an issue.** The run rests with its note until midnight in UTC, or goes on on what the owner's order says. Pinned in Task 5.
+3. **50 free requests are gone in the middle of an issue.** The run rests with its note until OpenRouter counts anew, or goes on on what the owner's order says. When it counts anew isn't on the pages that were read, so the trial looks at it. Pinned in Task 5.
 4. **300 models, a slow line, an old list.** The page is there at once with the last list and its day. Pinned in Task 3.
 
 ## File Structure
