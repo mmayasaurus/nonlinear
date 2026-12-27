@@ -330,6 +330,13 @@ pub fn fits_together(look: &Look) {
         "SELECT CAST(issue_id AS TEXT) FROM claims WHERE ended_at IS NULL
          GROUP BY issue_id HAVING count(*) > 1",
     );
+    // Nobody in these tests is quiet for half an hour, and nobody signs off. So a claim ends only
+    // because its own agent ended it, however often the server is stopped.
+    none(
+        "claims that somebody lost",
+        "SELECT id || ' ' || end_reason FROM claims
+         WHERE end_reason NOT IN ('unclaimed', 'finished', 'checked', 'waiting')",
+    );
     let events = look.number("SELECT count(*) FROM events");
     assert_eq!(look.number("SELECT min(id) FROM events"), 1);
     assert_eq!(
