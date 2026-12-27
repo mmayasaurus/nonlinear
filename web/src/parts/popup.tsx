@@ -6,13 +6,12 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
-  type RefObject,
 } from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
 import { AnyWords } from './any-words.tsx'
-import { reasonOf, useHanging, type ReturnTo } from './hanging.ts'
+import { reasonOf, useHanging, type Anchor, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './pop.css'
@@ -32,7 +31,7 @@ export type Hung = {
     }
   | {
       /** What it hangs on, if no button opens it. */
-      anchor: RefObject<Element | null>
+      anchor: Anchor
       isOpen: boolean
     }
 )
@@ -71,6 +70,7 @@ export function Popup({
     returnTo,
     // What somebody has written in a `Field` would be lost.
     stays: () => dialog.current?.querySelector('.field-box') !== null,
+    bring: anchor?.bring,
   })
   const { height, hold } = useHeld()
   // It can hang in another small window, and then what is off there is off here too.
@@ -150,7 +150,7 @@ interface AskProps {
   /** The answers, as `Button`s. Each one also has to close the question. */
   answers: ReactNode
   /** What it is about, on the screen. */
-  anchor: RefObject<Element | null>
+  anchor: Anchor
   isOpen: boolean
   /** It is closed: by Esc, by a press beside it, or because what it hangs on went away.
       That doesn't mean that nobody answered. If an answer takes away what the question hangs

@@ -529,6 +529,23 @@ test('a menu goes with its row, and doesn’t come back with it', async ({ page 
   await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
+test('in a long list a menu or a question goes when an agent moves its row out of sight', async ({ page }) => {
+  for (const asks of [false, true]) {
+    await open(page, { rows: '200' })
+    // One that somebody has, so that it is asked.
+    const id = await page.evaluate(() => window.gallery.rows.find(({ id, claim, flags }) => claim && !flags.includes('stuck') && document.querySelector(`[data-issue="${id}"]`))?.id ?? '')
+    await row(page, id).focus()
+    await page.keyboard.press('s')
+    if (asks) await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+    await expect(page.locator('.pop')).toHaveCount(1)
+    await others(page, id, 'status', 2)
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(row(page, id)).toBeFocused()
+    await expect(row(page, id)).toBeInViewport()
+    expect(await sent(page)).toEqual([])
+  }
+})
+
 test('while the server is away everything can be read, and nothing changed', async ({ page }) => {
   await open(page, { off: '' })
   await row(page, 'TST-14').focus()
@@ -557,8 +574,13 @@ test('a filter narrows what shows, says so, and one press takes it off', async (
   await page.keyboard.press('ArrowRight')
   await page.getByRole('menuitemcheckbox', { name: 'Stuck' }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Needs your check' }).click()
+  // One Esc for each of them. The second one is lost if it comes before the first menu has
+  // the focus again, and that is a picture after the other one is gone.
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
   await page.keyboard.press('Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
   await expect.poll(() => ids(page)).toEqual(['TST-21', 'TST-6'])
   const filters = page.getByRole('group', { name: 'Filters' })
   await expect(filters).toContainText('2 of 22 issues')

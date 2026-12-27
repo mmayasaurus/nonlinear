@@ -27,14 +27,13 @@ export function Lines() {
   const [lines, setLines] = useState(all)
   const [open, setOpen] = useState<{ what: 'menu' | 'note'; id: string } | null>(null)
   const around = useRef<HTMLDivElement>(null)
-  const at = useRef<HTMLElement>(null)
   /** What was taken away by hand here. */
   const own = useRef(new Set<string>())
   const shown = useMemo(
-    () => columns.map(({ id }) => ({ id, keys: lines.filter(({ where }) => where === id).map((line) => line.id) })),
+    () => columns.map(({ id }) => ({ id, keys: lines.filter(({ where }) => where === id).map((one) => one.id) })),
     [lines],
   )
-  const { returnTo } = useLines({ around, shown, isOwn: (id) => own.current.has(id) })
+  const { line, returnTo } = useLines({ around, shown, isOwn: (id) => own.current.has(id) })
 
   useEffect(() => {
     const onLine = (event: Event) => {
@@ -52,7 +51,7 @@ export function Lines() {
 
   const hung = {
     label: open ? `${open.what === 'menu' ? 'For' : 'Note on'} ${open.id}` : '',
-    anchor: at,
+    anchor: line,
     side: 'bottom start',
     onOpenChange: () => {
       setOpen(null)
@@ -77,7 +76,6 @@ export function Lines() {
             setLines((now) => now.filter((line) => line.id !== id))
             return
           }
-          at.current = target
           setOpen({ what: key === 's' ? 'menu' : 'note', id })
         }}
       >

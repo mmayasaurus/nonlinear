@@ -131,3 +131,56 @@ test('somebody who is somewhere else isn’t called back', async ({ page }) => {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   expect(await focused(page)).toBe(before)
 })
+
+test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  // An agent moves it below everything else in its list.
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
+  await agent(page, 'LIN-2', 'open')
+  await expect(pop(page)).toHaveCount(0)
+  await page.keyboard.press('s')
+  await page.clock.runFor(100)
+  await expect(pop(page)).toHaveCount(0)
+  // The line has the focus, and it is in sight.
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+  await page.clock.runFor(500)
+
+  // Somebody scrolls it away.
+  await line(page, 'LIN-61').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible()
+  await list(page, 'Done lines').evaluate((one) => {
+    one.scrollTop = 1000
+  })
+  await expect(pop(page)).toHaveCount(0)
+})
+
+test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('n')
+  const words = page.getByRole('textbox', { name: 'Words for it' })
+  await words.focus()
+  await page.keyboard.type('It was')
+  await agent(page, 'LIN-2', 'open')
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+  await page.keyboard.type(' lost')
+  await expect(words).toHaveValue('It was lost')
+  await expect(words).toBeFocused()
+})
+
+test('a part of the line in sight is enough', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-63').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-63' })).toBeVisible()
+  await list(page, 'Done lines').evaluate((one) => {
+    one.scrollTop = 34 * 2 + 20
+  })
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))))
+  await expect(page.getByRole('menu', { name: 'For LIN-63' })).toBeVisible()
+})

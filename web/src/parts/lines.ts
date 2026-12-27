@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
-import { lineOf, restKeys } from './hanging.ts'
+import { lineOf, restKeys, type Anchor } from './hanging.ts'
 
 /** The lines of one list as they show now, by their keys and in their order. */
 export interface ShownLines {
@@ -28,9 +28,10 @@ const WATCH = 5
     goes, also if it only went to another list, and the next key would change that neighbor.
 
     With this a line that goes to another list keeps the focus. If it goes for good, the next
-    one gets it, and the keys rest, unless it was taken away here. `returnTo` is for what
-    hangs on the line that had the focus: it finds that line wherever it is by then, or the
-    next one. */
+    one gets it, and the keys rest, unless it was taken away here.
+
+    `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
+    and for the focus after it: that finds the line wherever it is by then, or the next one. */
 export function useLines({ around, shown, isOwn }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
@@ -49,9 +50,23 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   const drawn = () => [...(around.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
   /** The list that a line has left draws it for a moment longer. That one isn't meant. */
   const find = (key: string) => {
-    const line = at.current
-    const old = line?.key === key && line.list !== line.had.list ? line.had.box : null
+    const its = at.current
+    const old = its?.key === key && its.list !== its.had.list ? its.had.box : null
     return drawn().find((one) => one.dataset['key'] === key && !old?.contains(one))
+  }
+  /** Scrolls to it, or near it. It may take a few times until it is drawn. */
+  const bring = (key: string): boolean => {
+    const list = listOf(now.current, key)
+    const its = find(key)
+    if (its) its.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    else if (list) scrollNear(key, list.keys, drawn())
+    return list !== undefined
+  }
+  const line: Anchor = {
+    get current() {
+      return at.current ? (find(at.current.key) ?? null) : null
+    },
+    bring: () => at.current !== null && bring(at.current.key),
   }
 
   /** Gives the focus to the first of these that shows, as soon as it is drawn. */
@@ -77,7 +92,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         document.querySelector('main')?.focus()
       } else {
         // The list needs a picture or two until it knows how high its lines are.
-        if (key !== undefined && tries % 3 === 2) scrollNear(key, listOf(now.current, key)?.keys ?? [], drawn())
+        if (key !== undefined && tries % 3 === 2) bring(key)
         frame.current = requestAnimationFrame(look)
       }
     }
@@ -187,6 +202,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     return its ?? null
   }
   return {
+    line,
     returnTo,
     /** For something of the screen that goes, and has the focus: it goes back to the line. To
         call while it is still there. */

@@ -58,7 +58,6 @@ export function Issues(props: IssuesProps) {
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
-  const at = useRef<HTMLElement>(null)
   /** What was sent last, until the rows say so too. */
   const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[] }>({ edits: [], trashed: [] })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
@@ -87,7 +86,7 @@ export function Issues(props: IssuesProps) {
   const picked = shown.filter(({ id }) => chosen.has(id))
   if (picked.length < chosen.size) setChosen(new Set(picked.map(({ id }) => id)))
 
-  const { returnTo, focusBack, focusOn } = useLines({
+  const { line, returnTo, focusBack, focusOn } = useLines({
     around: place,
     shown: lines,
     isOwn: (id) => {
@@ -113,8 +112,7 @@ export function Issues(props: IssuesProps) {
     groups,
     chosen,
     onChoose: setChosen,
-    onChange: (what: Changing, row: IssueRow, on: HTMLElement) => {
-      at.current = on
+    onChange: (what: Changing, row: IssueRow) => {
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   }
@@ -185,7 +183,7 @@ export function Issues(props: IssuesProps) {
           what={open.what}
           rows={[single]}
           {...{ known, off }}
-          anchor={at}
+          anchor={line}
           isOpen
           onOpenChange={() => {
             setOpen(null)

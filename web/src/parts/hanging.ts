@@ -1,9 +1,16 @@
-import { use, useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
+import { use, useEffect, useEffectEvent, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { AllOff, type CanBeOff } from './off.tsx'
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
 export type ReturnTo = () => HTMLElement | null | undefined
+
+/** What something hangs on. A line of a list that draws only what is in sight comes from
+    `useLines`, and knows how to come back into sight. */
+export interface Anchor extends RefObject<Element | null> {
+  /** Says whether it is still there at all. */
+  bring?: () => boolean
+}
 
 /** In milliseconds. Whoever is in the middle of a word doesn't pause for that long. */
 const PAUSE = 400
@@ -52,15 +59,19 @@ interface HangingProps {
   returnTo: ReturnTo | undefined
   /** Whether it stays open then, because somebody has written something in it. */
   stays?: () => boolean
+  bring?: Anchor['bring']
 }
 
 /** For whatever hangs on something: a menu, a picker, a small window. While it is open,
     agents go on working. So what it hangs on can move, and then it goes along. Or that goes
-    away, or can't be used any more, and then it closes and says so. Nobody asked for that, so
-    the keys rest.
+    away or out of sight, or can't be used any more, and then it closes and says so. Nobody
+    asked for that, so the keys rest.
+
+    Only what somebody has written something in stays then, and what it hangs on comes back
+    into sight, if it is still there.
 
     It gives back the two properties to pass on, and where the focus goes back to. */
-export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, stays }: HangingProps) {
+export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, stays, bring }: HangingProps) {
   const [own, setOwn] = useState(false)
   const isOpen = given ?? own
   /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
@@ -84,20 +95,43 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   })
   const tell = useEffectEvent(change)
   const mayStay = useEffectEvent(() => stays?.() ?? false)
+  const isBrought = useEffectEvent(() => {
+    if (bring) return bring()
+    const its = on()
+    its?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    return its?.isConnected ?? false
+  })
 
   useEffect(() => {
     if (!isOpen) return
     isClosed.current = false
-    const line = lineOf(what())
-    const isThere = () => what()?.isConnected === true && lineOf(what()) === line
+    let its = what()
+    const line = lineOf(its)
+    const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
     let before = place()
+    // It may be out of sight already when this opens. Only if it goes there, that counts.
+    let wasSeen = false
+    const seeing = new IntersectionObserver((seen) => {
+      if (seen.at(-1)?.isIntersecting) wasSeen = true
+      else if (wasSeen && !(mayStay() && isBrought())) close()
+    })
+    if (its) seeing.observe(its)
     // Once for each picture, and only while it is open. Nothing tells when something has
     // moved: it may be another part of the page that was drawn anew.
     let frame = requestAnimationFrame(function look() {
       isPressed.current = false
       if (!isThere()) {
-        close()
-        return
+        if (!mayStay() || !isBrought()) {
+          close()
+          return
+        }
+        // The same line, as soon as it is drawn again.
+        const other = what()
+        if (other && lineOf(other) === line) {
+          its = other
+          seeing.disconnect()
+          seeing.observe(other)
+        }
       }
       const now = place()
       if (now?.x !== before?.x || now?.y !== before?.y) {
@@ -115,6 +149,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     window.addEventListener('keyup', press, true)
     return () => {
       cancelAnimationFrame(frame)
+      seeing.disconnect()
       window.removeEventListener('click', press, true)
       window.removeEventListener('keyup', press, true)
       if (!isStillOpen() || isClosed.current) return

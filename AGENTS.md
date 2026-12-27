@@ -241,7 +241,10 @@ When you build a screen:
   `anchor` and `isOpen`. For a status or an owner that is a `Menu` with a
   `MenuSection`, because a `Picker` always shows its button. Agents go on working
   meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
-  says who has the focus then. Without it that is the page: its `<main>` needs
+  says who has the focus then. If it only goes out of sight, below the edge of its list for
+  example, that is the same: nobody may change what isn't seen. A small window in which
+  somebody has written something is the exception. It stays, and its card comes back into
+  sight. For that take the `line` of `useLines` as its `anchor`. Without `returnTo` the page has the focus: its `<main>` needs
   `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
   that nobody answered.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to

@@ -17,8 +17,9 @@ export interface RowsProps extends RowsLook {
   chosen: ReadonlySet<string>
   onChoose: (ids: ReadonlySet<string>) => void
   onOpen: (id: string) => void
-  /** S, P, L or A was pressed on a row. `at` is the row, for the menu to hang on. */
-  onChange?: ((what: Changing, row: IssueRow, at: HTMLElement) => void) | undefined
+  /** S, P, L or A was pressed on a row. It has the focus, so the menu hangs on the `line` of
+      `useLines`. */
+  onChange?: ((what: Changing, row: IssueRow) => void) | undefined
 }
 
 const rowOf = (target: EventTarget) =>
@@ -88,7 +89,9 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange }: RowsProp
         if (!what || !row || !onChange) return
         // Or the letter would be written into the line to search with.
         event.preventDefault()
-        onChange(what, row, at)
+        // It can have the focus and be out of sight, after somebody scrolled.
+        at.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        onChange(what, row)
       },
     },
     list: {
