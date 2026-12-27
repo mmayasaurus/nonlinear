@@ -11,7 +11,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
 use nonlinear_core::{AiProgram, Answer, CoreError, FilePart, Mark, Ms, Store};
@@ -40,6 +40,9 @@ const TAIL: u64 = 1024;
 /// day, comes from a clock that was wrong.
 const FIRST: Ms = 1_577_836_800_000;
 const AHEAD: Ms = 24 * 60 * 60_000;
+
+/// Once a file hasn't changed for so long, nobody will end its last line any more.
+const QUIET: Duration = Duration::from_secs(60 * 60);
 
 /// How deep folders are looked into. The programs' own go down four.
 const DEEP: usize = 8;
@@ -283,7 +286,13 @@ impl<'a> Look<'a> {
     fn read(&mut self, file: &Found) -> Result<bool, CoreError> {
         let changed_at = changed_at(&file.about);
         let known = self.known.get(&file.key);
-        if known.is_some_and(|mark| mark.changed_at == changed_at && !mark.not_read) {
+        // There is a last line without its end, and by now it won't get one.
+        let has_more = |mark: &Mark| {
+            let is_all = u64::try_from(mark.read_to).is_ok_and(|to| to >= file.about.len());
+            !is_all && self.is_quiet(&file.about)
+        };
+        let is_known = |mark: &Mark| mark.changed_at == changed_at && !mark.not_read;
+        if known.is_some_and(|mark| is_known(mark) && !has_more(mark)) {
             return Ok(true);
         }
         let known = known.cloned().unwrap_or_default();
@@ -303,11 +312,14 @@ impl<'a> Look<'a> {
         self.part(&file.key, mark);
         let mut line = Vec::new();
         loop {
-            let next = next_line(&mut from, &mut line);
+            let next = match next_line(&mut from, &mut line) {
+                Ok(next) if !next.is_whole() && !self.is_quiet_now(&from, file) => Ok(Next::End),
+                next => next,
+            };
             let last = self.parts.len() - 1;
             let part = &mut self.parts[last];
             match next {
-                Ok(Next::Line(long)) => {
+                Ok(Next::Line(long) | Next::Rest(long)) => {
                     let Said { answers, is_odd } = lines.read(&line);
                     let can_be = |one: &Answer| (FIRST..=self.now + AHEAD).contains(&one.at);
                     let is_odd = is_odd || !answers.iter().all(can_be);
@@ -319,7 +331,9 @@ impl<'a> Look<'a> {
                     }
                     self.goes_on(long);
                 }
-                Ok(Next::TooLong(long, stands_for)) => {
+                Ok(Next::TooLong {
+                    long, stands_for, ..
+                }) => {
                     part.odd.push(stands_for);
                     self.goes_on(long);
                 }
@@ -348,6 +362,25 @@ impl<'a> Look<'a> {
                 self.part(&file.key, mark);
             }
         }
+    }
+
+    /// Whether nobody has written to a file for a long time.
+    fn is_quiet(&self, about: &Metadata) -> bool {
+        let now = UNIX_EPOCH + Duration::from_millis(u64::try_from(self.now).unwrap_or(0));
+        let since = about
+            .modified()
+            .ok()
+            .and_then(|at| now.duration_since(at).ok());
+        since.is_some_and(|since| since >= QUIET)
+    }
+
+    /// The same at the end of a file, where somebody can have begun a line just now.
+    fn is_quiet_now(&self, from: &BufReader<File>, file: &Found) -> bool {
+        let is_same = |about: &Metadata| {
+            about.len() == file.about.len() && changed_at(about) == changed_at(&file.about)
+        };
+        let about = from.get_ref().metadata();
+        about.is_ok_and(|about| is_same(&about) && self.is_quiet(&about))
     }
 
     fn goes_on(&mut self, long: u64) {
@@ -418,10 +451,25 @@ fn tail(file: &File, to: u64) -> io::Result<i64> {
 enum Next {
     /// A whole line, and how many bytes it has with its end.
     Line(u64),
+    /// The last one, without its end: somebody is still writing it, or was stopped just then.
+    Rest(u64),
     /// One that is longer than any that is looked at, and what stands for it.
-    TooLong(u64, i64),
-    /// Nothing more, or only the beginning of a line that somebody is still writing.
+    TooLong {
+        long: u64,
+        stands_for: i64,
+        is_whole: bool,
+    },
     End,
+}
+
+impl Next {
+    fn is_whole(&self) -> bool {
+        match self {
+            Next::Line(_) | Next::End => true,
+            Next::Rest(_) => false,
+            Next::TooLong { is_whole, .. } => *is_whole,
+        }
+    }
 }
 
 fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
@@ -431,22 +479,27 @@ fn next_line(from: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Next> {
     if line.last() == Some(&b'\n') {
         return Ok(Next::Line(long));
     }
-    if long < LINE {
+    if long == 0 {
         return Ok(Next::End);
+    }
+    if long < LINE {
+        return Ok(Next::Rest(long));
     }
     let stands_for = number_of(line);
     line.clear();
     loop {
         let more = from.fill_buf()?;
-        if more.is_empty() {
-            return Ok(Next::End);
-        }
+        let is_over = more.is_empty();
         let end = more.iter().position(|b| *b == b'\n');
         let used = end.map_or(more.len(), |at| at + 1);
         from.consume(used);
         long += u64::try_from(used).unwrap_or(0);
-        if end.is_some() {
-            return Ok(Next::TooLong(long, stands_for));
+        if end.is_some() || is_over {
+            return Ok(Next::TooLong {
+                long,
+                stands_for,
+                is_whole: !is_over,
+            });
         }
     }
 }

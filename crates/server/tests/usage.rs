@@ -9,7 +9,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -1276,6 +1276,65 @@ fn a_file_that_was_written_anew_is_read_from_the_beginning() {
     write(&one, &long);
     w.look();
     assert_eq!(w.of(AiProgram::Claude).read, 6);
+}
+
+#[test]
+fn a_last_line_without_its_end_counts_once_nobody_writes_there_any_more() {
+    let w = World::new();
+    let one = w.claude("one.jsonl");
+    let changed = |ago: Ms| {
+        let at = u64::try_from(w.b.clock.now() - ago).unwrap();
+        let file = OpenOptions::new().append(true).open(&one).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_millis(at))
+            .unwrap();
+    };
+    write(&one, &[w.answer(RUN, "msg_1", [1, 0, 0, 0])]);
+    append(&one, &w.answer(RUN, "msg_2", [500, 0, 0, 0]).to_string());
+    changed(59 * 60_000);
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 1);
+    // The program was stopped just then. The file is as it was, and an hour has passed.
+    w.b.clock.advance(60_000);
+    assert_eq!(w.look().files, 1);
+    assert_eq!(w.of(AiProgram::Claude).read, 501);
+    let nothing = w.look();
+    assert_eq!((nothing.files, nothing.bytes), (0, 0));
+
+    // It goes on after all, and ends that line first.
+    append(&one, "\n");
+    write(&one, &[w.answer(RUN, "msg_3", [7, 0, 0, 0])]);
+    changed(0);
+    w.look();
+    assert_eq!(
+        (w.of(AiProgram::Claude).read, w.not_understood(0)),
+        (508, 0)
+    );
+
+    // Half a line is no answer, and that is said once.
+    let half = w.answer(RUN, "msg_4", [9, 0, 0, 0]).to_string();
+    append(&one, &half[..half.len() - 20]);
+    changed(0);
+    w.look();
+    assert_eq!(w.not_understood(0), 0);
+    w.b.clock.advance(60 * 60_000);
+    w.look();
+    w.look();
+    assert_eq!(
+        (w.of(AiProgram::Claude).read, w.not_understood(0)),
+        (508, 1)
+    );
+
+    // The same for one that is far too long.
+    let long = w.claude("long.jsonl");
+    write(&long, &[]);
+    append(&long, &format!("\"output_tokens\"{}", "a".repeat(65 << 20)));
+    w.look();
+    assert_eq!(w.not_understood(0), 1);
+    let file = OpenOptions::new().append(true).open(&long).unwrap();
+    file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    w.look();
+    w.look();
+    assert_eq!(w.not_understood(0), 2);
 }
 
 #[test]
