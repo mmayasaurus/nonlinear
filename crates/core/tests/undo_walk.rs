@@ -749,6 +749,8 @@ fn comes_of_what_stays(one: &ChangedSince, retired: bool) -> bool {
     let labels = |names: &str| names.split(", ").all(|name| name.starts_with("the label "));
     match one.called.as_str() {
         "status" => retired,
+        // What got the first of two labels before they were joined again.
+        "contents" if one.what.starts_with("the label \"") => true,
         "contents" => one.now.as_deref().is_some_and(labels),
         _ => false,
     }
@@ -824,6 +826,9 @@ fn is_in_the_way(why: &str) -> bool {
         " is in no group, so there is nothing to choose from.",
         // It is finished by now.
         " is finished, so it can't be stuck.",
+        // Two labels were joined, and the second one went on since.
+        " Take that back first, then this.",
+        " Put it back first, then take this back.",
     ];
     has_the_name(why)
         || has_happened(why)
@@ -1327,6 +1332,124 @@ proptest! {
             }
             let lines = lines_after(&b, at).into_iter().filter(|line| line.what == "crew.teams");
             limits.extend(lines.filter(|line| line.can_undo).map(|line| line.event));
+        }
+    }
+}
+
+// ---- Two labels, joined and parted again and again ----
+
+/// The labels that a join has put into the trash and that something still has. A join
+/// promises that the first label has nothing on it afterwards, also when the two were parted
+/// in between and joined again.
+fn left_on_a_joined_label(b: &Bench) -> Vec<String> {
+    texts(
+        b,
+        "SELECT 'label ' || labels.id FROM labels
+         WHERE trashed_at IS NOT NULL
+           AND (EXISTS(SELECT 1 FROM issue_labels WHERE label_id = labels.id)
+                OR EXISTS(SELECT 1 FROM project_labels WHERE label_id = labels.id))
+           AND (SELECT step FROM events WHERE kind = 'label.trash' AND before ->> 'label' = labels.id
+                ORDER BY id DESC LIMIT 1)
+               IN (SELECT step FROM events
+                   WHERE kind = 'label.join' AND before ->> 'label' = labels.id)",
+    )
+}
+
+/// What has labels that it can't have, in the trash or not: two that show of a group which
+/// allows one, or one of another team than its own. No way back may make more of these.
+fn against_the_rules(b: &Bench) -> BTreeSet<String> {
+    let worn = "SELECT 'issue' AS kind, issue_id AS it, issues.team_id AS team, label_id
+                FROM issue_labels JOIN issues ON issues.id = issue_id
+                UNION ALL
+                SELECT 'project', project_id, projects.team_id, label_id
+                FROM project_labels JOIN projects ON projects.id = project_id";
+    let two_of_one_group = format!(
+        "SELECT kind || ' ' || it || ' has several of the group ' || labels.grp
+         FROM ({worn}) JOIN labels ON labels.id = label_id
+         WHERE labels.trashed_at IS NULL AND labels.grp IS NOT NULL
+           AND EXISTS(SELECT 1 FROM labels same
+                      WHERE same.grp = labels.grp AND same.pick_one AND same.trashed_at IS NULL
+                        AND (same.team_id IS NULL OR same.team_id = team))
+         GROUP BY kind, it, labels.grp HAVING count(*) > 1"
+    );
+    let of_another_team = format!(
+        "SELECT kind || ' ' || it || ' has label ' || label_id || ' of another team'
+         FROM ({worn}) JOIN labels ON labels.id = label_id
+         WHERE labels.team_id IS NOT NULL AND labels.team_id != team"
+    );
+    let mut all = texts(b, &two_of_one_group);
+    all.extend(texts(b, &of_another_team));
+    all.into_iter().collect()
+}
+
+proptest! {
+    #![proptest_config(worlds(8))]
+
+    /// Two labels are joined. Then that is taken back, and that again, a few times, and each
+    /// time others do something in between: put labels on and off, move issues to another
+    /// team, put things into the trash. Whenever the two are joined, the first has nothing on
+    /// it. And no way back leaves anything with labels that its team or its groups don't
+    /// allow, in the trash or not.
+    #[test]
+    fn two_labels_joined_and_parted_again_leave_nothing_behind(
+        before in prop::collection::vec(happens(), 0..10),
+        labels in (any::<Index>(), any::<Index>()),
+        turns in prop::collection::vec(
+            prop::collection::vec((happens(), prop::option::weighted(0.7, any::<Index>())), 0..5),
+            1..5,
+        ),
+    ) {
+        let mut walk = Walk::new();
+        for one in &before {
+            walk.happens(one);
+        }
+        let at = newest_event(&walk.world.b);
+        walk.call(&Call::Join(labels.0, labels.1));
+        let lines = lines_after(&walk.world.b, at);
+        prop_assert_eq!(left_on_a_joined_label(&walk.world.b), [""; 0], "{:?}", lines);
+        // Nothing was joined: the two are one label, or of two teams.
+        let Some(mut event) = walk.can(&lines).first().copied() else {
+            return Ok(());
+        };
+        let touched = walk.issues_in(&lines);
+        for others in &turns {
+            for (other, touches) in others {
+                match touches.as_ref().and_then(|which| one_of(&touched, which)) {
+                    Some(issue) => walk.happens(&about(*issue, other)),
+                    None => walk.happens(other),
+                }
+            }
+            let b = &walk.world.b;
+            let (there, at) = (all_there_is(b), newest_event(b));
+            let broken = against_the_rules(b);
+            let mut undone = undo(b, event);
+            if let Err(CoreError::ChangedSince { changed, shown }) = &undone {
+                for one in changed {
+                    prop_assert!(one.now != one.back, "{:?}", one);
+                    prop_assert!(one.by.is_some() || one.also.is_some(), "{:?}", one);
+                }
+                prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
+                undone = b.store.undo(&owner_ctx(), event, Some(shown));
+            }
+            let undone = match undone {
+                Ok(undone) => undone,
+                Err(
+                    why @ (CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }),
+                ) => {
+                    prop_assert!(is_in_the_way(&why.to_string()), "{}", why);
+                    prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
+                    prop_assert_eq!(newest_event(b), at);
+                    return Ok(());
+                }
+                Err(other) => panic!("{other:?}"),
+            };
+            prop_assert_eq!(left_on_a_joined_label(b), [""; 0], "{:?}", undone);
+            let more: Vec<String> = against_the_rules(b).difference(&broken).cloned().collect();
+            prop_assert_eq!(more, [""; 0], "{:?}", undone);
+            let Some(next) = undone.events.first() else {
+                return Ok(());
+            };
+            event = *next;
         }
     }
 }

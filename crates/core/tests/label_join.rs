@@ -11,7 +11,7 @@ use common::bin::{put_back, trash, trashed};
 use common::edits::{basics, changed, events_after, invalid, kinds, new_project, row, set};
 use common::{newest_event, parts};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Actor, CoreError, Ctx, Field, NewLabel, Part, TrashKind, What};
+use nonlinear_core::{Actor, Clock, CoreError, Ctx, Field, NewLabel, Part, TrashKind, What};
 use serde_json::json;
 
 fn label_of(b: &Bench, team: Option<&str>, group: Option<&str>, name: &str) -> i64 {
@@ -849,6 +849,72 @@ fn a_way_back_that_one_issue_holds_up_names_it() {
     trash(&b, TrashKind::Issue, "OTH-1");
     assert_eq!(invalid(undo(&b, events[0])), names_it);
     assert_eq!(worn(&b, &ids[0]), set_of(&[new]));
+}
+
+/// A project that lies in the trash when a join is taken back gets its label back all the
+/// same, whether it went there by itself or with its team. No edit reaches it there.
+#[test]
+fn a_project_in_the_trash_has_its_label_again_after_the_way_back() {
+    for with_its_team in [false, true] {
+        let b = Bench::quick();
+        // For every team, so that the join can be taken back while a team is in the trash.
+        let (old, new) = (
+            label_of(&b, None, None, "Old"),
+            label_of(&b, None, None, "New"),
+        );
+        let project = b.store.add_project(&owner_ctx(), new_project("A project"));
+        let project = project.unwrap();
+        let add = json!({ "add": [old], "remove": [] });
+        let labels = common::edits::edit(What::Project(project), Field::Labels, json!(null), add);
+        b.store.edit(&owner_ctx(), &[labels]).unwrap();
+        let events = join(&b, old, new).unwrap();
+        assert_eq!(worn_by_project(&b, project), set_of(&[new]));
+        if with_its_team {
+            trash(&b, TrashKind::Team, "TST");
+        } else {
+            trash(&b, TrashKind::Project, project);
+        }
+        undo(&b, events[0]).unwrap();
+        assert_eq!(
+            worn_by_project(&b, project),
+            set_of(&[old]),
+            "{with_its_team}"
+        );
+    }
+}
+
+/// An issue that a join gave another label counts as changed then, and so does one that
+/// gets its label back, in the trash or not. Lists that show what changed last go by that.
+#[test]
+fn what_a_join_changes_counts_as_changed_then() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let (shows, gone, other) = (
+        issue(&b, "Shows", &[old]),
+        issue(&b, "In the trash", &[old]),
+        issue(&b, "Another one", &[new]),
+    );
+    let changed_at = |id: &str| -> i64 {
+        let sql = "SELECT updated_at FROM issues JOIN teams ON teams.id = team_id
+                   WHERE prefix || '-' || number = ?1";
+        let read = b.store.read(|c| Ok(c.query_row(sql, [id], |r| r.get(0))?));
+        read.unwrap()
+    };
+    let before = changed_at(&other);
+    b.clock.advance(60_000);
+    let events = join(&b, old, new).unwrap();
+    let joined = b.clock.now();
+    assert_eq!(changed_at(&shows), joined);
+    assert_eq!(changed_at(&gone), joined);
+    // What had the second label already wasn't changed.
+    assert_eq!(changed_at(&other), before);
+    trash(&b, TrashKind::Issue, &gone);
+    b.clock.advance(60_000);
+    undo(&b, events[0]).unwrap();
+    let parted = b.clock.now();
+    assert_eq!(changed_at(&shows), parted);
+    assert_eq!(changed_at(&gone), parted);
+    assert_eq!(changed_at(&other), before);
 }
 
 /// A label on a thousand issues is joined in one step, and that step is short.
