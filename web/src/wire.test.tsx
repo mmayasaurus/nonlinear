@@ -27,6 +27,7 @@ const row: IssueRow = {
   due_on: null,
   order: 1,
   outside: false,
+  created_by: 'owner',
   created_at: 0,
   updated_at: 0,
   finished_at: null,
