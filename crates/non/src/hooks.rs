@@ -24,7 +24,7 @@ pub(crate) enum Program {
 }
 
 /// What the owner calls `non mcp` in the settings. The hook that speaks to it goes by it.
-const SERVER: &str = "nonlinear";
+pub(crate) const SERVER: &str = "nonlinear";
 
 /// What Codex hands on to `non mcp`, which gets hardly anything of its surroundings by itself.
 const HANDED_ON: [&str; 6] = [

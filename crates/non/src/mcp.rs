@@ -37,6 +37,7 @@ use crate::commands::{Answer, Ready, changes, who};
 use crate::crashed_at;
 use crate::ending::{FAILED, Failed, STAND_DOWN, WORKED, crash};
 use crate::hook::{CLAUDE_STARTED_IN, whose};
+use crate::hooks::SERVER;
 use crate::output::{To, What, as_text, for_a_protocol, print};
 use crate::place::{self, Run};
 use crate::tools::{self, FOLDER};
@@ -302,6 +303,12 @@ fn asked(
             )));
         }
     };
+    if folder.as_ref().is_some_and(|folder| !folder.is_dir()) {
+        return Err(Failed::new(format!(
+            "At the path in `{FOLDER}` there is no folder, or it can't be looked at. Nothing was \
+             done."
+        )));
+    }
     let typed = tool.typed(given)?;
     let command = &typed.command;
     let changes = changes(command);
@@ -382,7 +389,7 @@ fn which_conversation(line: &str) -> Failed {
     Failed::new(format!(
         "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
          command instead:\n{line}\nFor the owner: what makes this tool work is shown by non \
-         hooks show --program claude"
+         hooks show --program claude. It needs this server to be called \"{SERVER}\"."
     ))
 }
 

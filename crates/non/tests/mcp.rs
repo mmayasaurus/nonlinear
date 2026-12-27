@@ -220,7 +220,7 @@ fn nothing_is_changed_for_a_folder_that_nobody_named() {
     assert!(said.contains("whole path"), "{said}");
     let gone = a.folder.join("gone");
     let said = mcp.fails("claim", json!({ "ids": [id], "folder": gone }));
-    assert!(said.contains("may not exist"), "{said}");
+    assert!(said.contains("there is no folder"), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
     mcp.does("claim", json!({ "ids": [id], "folder": here(&a) }));
 }
@@ -255,6 +255,7 @@ fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     assert!(said.contains("which conversation"), "{said}");
     assert!(said.contains("\nnon claim TST-1\n"), "{said}");
     assert!(said.contains("non hooks show --program claude"), "{said}");
+    assert!(said.contains("called \"nonlinear\""), "{said}");
     assert_eq!(who_has(&team, &id), json!(null));
     assert!(mcp.does("list", json!({})).contains(&id));
     // So what the agent types is never taken for another run's.
