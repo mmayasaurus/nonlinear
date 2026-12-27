@@ -44,6 +44,19 @@ One session in the app, in a trusted worktree with approved hooks.
 
 **Not known yet:** whether the session id stays after compacting and clearing in Codex, and approved hooks in `codex exec`.
 
+## What an MCP server is told
+
+`non mcp` is started once and lives as long as the program that starts it. Which conversation asks, and from which folder, it can't find in its surroundings as a command does. This was looked up on 2026-12-26 in the documentation of both programs and in the source of Codex (0.172.0 and 0.180.0-alpha.29). **None of it was seen in a trial yet.**
+
+| Question | Claude Code | Codex |
+|---|---|---|
+| The session's name in its environment | **Read:** `CLAUDE_CODE_SESSION_ID`, the one from its start. It stays the old one after `/clear`. After `--continue`, or `--resume` without a name, it can be one that no hook ever gives | **Source:** none |
+| The rest of its environment | **Read:** the shell's, unless `CLAUDE_CODE_MCP_ALLOWLIST_ENV` is 1 | **Read:** only what `env_vars` in the settings names. **Source:** and eleven plain ones, such as `HOME` and `PATH` |
+| The folder | **Read:** `CLAUDE_PROJECT_DIR`, where the session was started. It doesn't follow the agent | **Source:** it runs in the chat's folder |
+| What comes with each call | Not documented | **Source:** `_meta` has `sessionId`, from the same place as the `session_id` of the hooks, `threadId`, and `callId`, which is the hook's `tool_use_id` |
+| One process for each conversation | **Read:** it isn't started again after `/clear` | **Source:** with the MCP version of 2026-07-28 several chats in one folder share a process. With an older version each has its own |
+| A hook that speaks to it | **Read:** `type: "mcp_tool"`, with values out of the event such as `${session_id}`. It runs before the tool and in the same connection | **Read:** the same |
+
 ## What follows for Nonlinear
 
 1. A new id after `/clear` is the same program going on, not a second one. The hook knows it by the `SessionEnd` with `reason: "clear"` that came just before.
@@ -52,3 +65,4 @@ One session in the app, in a trusted worktree with approved hooks.
 4. A Codex hook that isn't approved says nothing at all. So Nonlinear has to look by itself whether hooks arrive, and say "Codex hasn't approved the hooks yet. Open Settings > Hooks."
 5. The short session that the Codex app made by itself must not count as another agent, or end the real one's work. It was a start with `source: "fork"` and without a `transcript_path`. Not every fork is like that: a copy made with Claude's `--fork-session` is real work beside the first session, so it counts as a run of its own and never takes over what the first one holds. Claude's documentation uses the same word for a branched conversation and one that was moved to the background; those haven't been tried.
 6. Nothing may wait for a `SessionEnd`. After a crash none comes, and in Codex none was seen. The time since the last sign decides.
+7. `non mcp` believes no name from its surroundings. The program's own hook says before each tool which session and which folder it is for. Without that word, the tools change nothing in Claude Code: a claim without the run's name would keep the agent's own commands out. In Codex, whose commands name no run either, they ask the agent for its folder.
