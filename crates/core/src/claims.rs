@@ -831,7 +831,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew)? {
+    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None)? {
         Some(ended) => Err(CoreError::StandDown {
             code: StandDownCode::ClaimEnded,
             message: format!("{}{}", ended.message, ended.to_go_on),
@@ -841,7 +841,8 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     }
 }
 
-/// What became of the last claim that a crew member had on an issue which nobody has now.
+/// What became of the last claim that a crew member had on an issue which it doesn't have
+/// now.
 struct Ended {
     /// When it ended and why, and what the issue needs now.
     message: String,
@@ -857,6 +858,7 @@ fn how_it_ended(
     (now, limits): (Ms, Limits),
     issue: i64,
     crew: i64,
+    holder: Option<&Held>,
 ) -> Result<Option<Ended>, CoreError> {
     let ended: Option<(i64, Ms, Option<String>, bool, bool)> = conn
         .query_row(
@@ -883,14 +885,27 @@ fn how_it_ended(
         }
         reason => what_happened(reason),
     };
+    // Somebody else may have it by now. Then two could be at work on it, and there is
+    // nothing to claim again.
+    let has_it = match holder {
+        Some(claim) => format!(
+            "\"{}\" has it now, claimed {} and last heard from {}. Pick something else.",
+            claim.name,
+            ago(now - claim.since, limits.gap),
+            ago(now - claim.last_heard, limits.gap),
+        ),
+        None => "Nobody has it now.".into(),
+    };
     let mut message = format!(
-        "Your claim on {} ended {}: {happened}. Nobody has it now.",
+        "Your claim on {} ended {}: {happened}. {has_it}",
         issue_name(conn, issue)?,
         ago(now - at, limits.gap),
     );
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
-    if status == NEEDS_CHECK {
+    if holder.is_some() {
+        // Whoever has it sees to what it needs.
+    } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
             to_go_on = " To go on checking it, claim it again first.";
@@ -912,9 +927,9 @@ fn how_it_ended(
 
 impl Store {
     /// What an agent has to hear that says something on an issue which it had and lost:
-    /// when its claim ended and why. Saying something needs no claim, so nothing else
-    /// would tell it. Nothing if it has the issue, never had it, somebody else has it
-    /// now, or it let go of it itself.
+    /// when its claim ended and why, and who has the issue now if somebody else does.
+    /// Saying something needs no claim, so nothing else would tell it. Nothing if it has
+    /// the issue, never had it, or let go of it itself.
     pub fn lost_claim(&self, ctx: &Ctx, id: &str) -> Result<Option<String>, CoreError> {
         let Actor::Crew(crew) = ctx.actor else {
             return Ok(None);
@@ -922,10 +937,11 @@ impl Store {
         let when = (self.now(), self.limits());
         self.read(|conn| {
             let issue = find_issue(conn, id)?.id;
-            if holder(conn, issue)?.is_some() {
+            let holder = holder(conn, issue)?;
+            if holder.as_ref().is_some_and(|claim| claim.crew == crew) {
                 return Ok(None);
             }
-            let ended = how_it_ended(conn, when, issue, crew)?;
+            let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
             Ok(ended.filter(|ended| ended.lost).map(|ended| {
                 let to_go_on = ended.to_go_on.trim_end_matches(" first.");
                 let stop = if to_go_on.is_empty() { "" } else { "." };

@@ -309,6 +309,43 @@ fn an_agent_that_lost_its_issue_to_a_helpers_end_reads_so() {
     assert_eq!(b.does(&["comment", &other, "Hello"]), on_other);
 }
 
+/// Its claim ran out while it worked, and another agent has claimed the issue since. So
+/// two agents work on one issue, and only one of them knows. Saying something needs no
+/// claim, so its comment goes through, and tells it who has the issue now.
+#[test]
+fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(who_has(&a, &id), Value::Null);
+    b.does(&["claim", &id]);
+    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let who = format!(
+        "Your claim on {id} ended less than a minute ago: nothing was heard from you for too \
+         long. \"agent-b\" has it now, claimed less than a minute ago and last heard from \
+         less than a minute ago. Pick something else.\n"
+    );
+    assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
+    // Each time, for as long as it is so. Whoever has it reads nothing about a claim.
+    assert_eq!(
+        a.does(&["comment", &id, "Again"]),
+        format!("{on_it}\n{who}")
+    );
+    assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
+    // Once the other one lets go of it, the first can have it again, and is told so.
+    b.does(&["unclaim", &id]);
+    let free = format!(
+        "Your claim on {id} ended less than a minute ago: nothing was heard from you for too \
+         long. Nobody has it now. If you're still working on it, claim it again.\n"
+    );
+    assert_eq!(
+        a.does(&["comment", &id, "Still"]),
+        format!("{on_it}\n{free}")
+    );
+}
+
 /// A run has ended and said so. The next one is a program whose commands name no run, and
 /// nobody hears it start. It looks at its issue and then works for a long time without
 /// another word. That look is all that shows it, and it could as well be somebody who
