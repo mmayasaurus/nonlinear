@@ -311,7 +311,7 @@ fn what_is_said_about_github_looks_like_this() {
     );
     same::<GitHubNow>(json!({
         "gh": "fine",
-        "repos": [{ "name": "somebody/something", "looked_at": null, "gone": true }],
+        "repos": [{ "name": "somebody/something", "looked_at": null, "gone": true, "trouble": null }],
     }));
     same::<RepoChoice>(json!({ "name": "somebody/something", "private": true, "pushed_at": 5 }));
 }

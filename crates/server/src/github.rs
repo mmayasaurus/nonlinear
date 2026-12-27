@@ -50,6 +50,8 @@ const LEAST: Duration = Duration::from_millis(5);
 /// It gets longer each time. That is what GitHub's page about its limits asks for.
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
+/// What a person reads about a repository that GitHub gives an error for.
+const TROUBLE: &str = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
 /// The longest that a wait can be, whatever stands in an answer.
 const DAY: Ms = 24 * HOUR;
 
@@ -114,6 +116,8 @@ enum No {
     Gone,
     /// GitHub has answered, and it couldn't be saved.
     Save,
+    /// GitHub answers, but with an error for this one repository, or with half of what is there.
+    Odd,
 }
 
 pub(crate) struct GitHub {
@@ -142,6 +146,8 @@ struct Known {
     until: Option<Ms>,
     looked_at: Option<Ms>,
     gone: bool,
+    /// GitHub had no answer about it the last time, though it answers.
+    is_odd: bool,
     asked: Option<Instant>,
     /// All that are open were wanted then.
     was_whole: bool,
@@ -300,13 +306,15 @@ impl GitHub {
         let away = Went::Away { since: now };
         let answer = match asked {
             Ok(answer) => answer,
+            // What there is about the others can still be found out.
+            Err(NoAnswer::Half) => return Err(No::Odd),
             Err(why) => {
                 self.went(
                     app,
                     match why {
                         NoAnswer::NoProgram => Went::NoProgram,
                         NoAnswer::NotSignedIn => Went::NotSignedIn,
-                        NoAnswer::Silent => away,
+                        NoAnswer::Silent | NoAnswer::Half => away,
                     },
                 );
                 return Err(No::Answer);
@@ -333,6 +341,8 @@ impl GitHub {
                 self.went(app, Went::Fine);
                 Some(No::Gone)
             }
+            // One that is too large for GitHub would hold up all others for ever otherwise.
+            _ if question.is_about_one() => Some(No::Odd),
             _ => {
                 self.went(app, away);
                 Some(No::Answer)
@@ -373,6 +383,7 @@ impl GitHub {
                 RepoNow {
                     looked_at: known.and_then(|known| known.looked_at),
                     gone: known.is_some_and(|known| known.gone),
+                    trouble: known.filter(|known| known.is_odd).map(|_| TROUBLE.into()),
                     name: repo.name,
                 }
             })
@@ -576,7 +587,13 @@ impl GitHub {
             let now = app.store.now();
             let mut all = lock(&self.repos);
             let known = all.entry(key(&repo.name)).or_default();
-            let was_gone = known.gone;
+            let before = (known.gone, known.is_odd);
+            // Without an answer, or if that couldn't be saved, nothing is known about it.
+            known.is_odd = match looked {
+                Ok(_) | Err(No::Gone) => false,
+                Err(No::Odd) => true,
+                Err(No::Answer | No::Save) => known.is_odd,
+            };
             match looked {
                 Ok(Some(seen)) => {
                     (known.tag, known.until) = (seen.tag, seen.until);
@@ -592,12 +609,18 @@ impl GitHub {
                     (known.asked, known.was_whole) = (None, false);
                     return;
                 }
-                // It isn't GitHub's fault. The log has it.
-                Err(No::Save) => {}
+                // The first isn't GitHub's fault. The log has both.
+                Err(No::Save | No::Odd) => {}
             }
-            let is_news = known.gone != was_gone;
+            let after = (known.gone, known.is_odd);
             drop(all);
-            if is_news {
+            if after.1 != before.1 {
+                app.settings.log.line(match after.1 {
+                    true => "GitHub can't answer for one of the repositories. It is tried again",
+                    false => "GitHub answers for that repository again",
+                });
+            }
+            if after != before {
                 app.live.name(Part::Teams);
             }
         }

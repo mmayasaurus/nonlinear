@@ -132,6 +132,9 @@ pub struct RepoNow {
     /// GitHub doesn't know it under this name, or gives another repository, or whoever is
     /// signed in can't open it.
     pub gone: bool,
+    /// Why there is no answer about this one, for a person, though there is about others. It
+    /// is asked for again by itself.
+    pub trouble: Option<String>,
 }
 
 /// A repository that the owner can link.

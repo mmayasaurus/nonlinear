@@ -110,6 +110,11 @@ impl Question {
         })
     }
 
+    /// It is about one repository, so an error says nothing about the others.
+    pub(crate) fn is_about_one(&self) -> bool {
+        self.address.starts_with("repos/") || self.address.starts_with("repositories/")
+    }
+
     fn words(&self) -> Vec<String> {
         let mut words: Vec<String> = ["api", "-i", "--method", "GET", "--hostname", "github.com"]
             .map(Into::into)
@@ -214,6 +219,8 @@ pub(crate) enum NoAnswer {
     NotSignedIn,
     /// GitHub can't be reached, or `gh` takes too long or fails.
     Silent,
+    /// An answer about one repository isn't there as a whole.
+    Half,
 }
 
 // ---- The program ----
@@ -263,13 +270,16 @@ impl Gate {
         if ended.code() == Some(NOT_SIGNED_IN) {
             return Err(NoAnswer::NotSignedIn);
         }
-        let read = task::spawn_blocking(move || read(printed)).await;
-        let answer = read.ok().flatten().ok_or(NoAnswer::Silent)?;
-        // It failed on the way, and nobody can tell how much is missing.
-        if answer.status == 200 && !ended.success() {
-            return Err(NoAnswer::Silent);
-        }
-        Ok(answer)
+        let read = task::spawn_blocking(move || read(printed, MOST)).await;
+        let answer = match read.map_err(|_| NoAnswer::Silent)? {
+            // It failed on the way, and nobody can tell how much is missing.
+            Ok(answer) if answer.status == 200 && !ended.success() => Err(NoAnswer::Half),
+            answer => answer,
+        };
+        answer.map_err(|why| match why {
+            NoAnswer::Half if !question.is_about_one() => NoAnswer::Silent,
+            why => why,
+        })
     }
 
     /// Waits until the one at work has ended, as long as that is worth it. Nothing if it
@@ -329,15 +339,16 @@ fn start(program: &Path, words: &[String]) -> std::io::Result<Running> {
     })
 }
 
-fn read(mut printed: File) -> Option<Answer> {
+/// Reads what was printed, if that is less than `most`.
+fn read(mut printed: File, most: u64) -> Result<Answer, NoAnswer> {
     let mut all = Vec::new();
-    printed.seek(SeekFrom::Start(0)).ok()?;
-    let read = printed.take(MOST).read_to_end(&mut all).ok()?;
+    let begins = printed.seek(SeekFrom::Start(0));
+    let read = begins.and_then(|_| printed.take(most).read_to_end(&mut all));
     // Half of an answer is none.
-    if read as u64 == MOST {
-        return None;
+    if read.map_err(|_| NoAnswer::Silent)? as u64 == most {
+        return Err(NoAnswer::Half);
     }
-    Answer::read(&all)
+    Answer::read(&all).ok_or(NoAnswer::Silent)
 }
 
 #[cfg(test)]

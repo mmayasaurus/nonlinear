@@ -16,4 +16,9 @@ looked_at: number | null,
  * GitHub doesn't know it under this name, or gives another repository, or whoever is
  * signed in can't open it.
  */
-gone: boolean, };
+gone: boolean, 
+/**
+ * Why there is no answer about this one, for a person, though there is about others. It
+ * is asked for again by itself.
+ */
+trouble: string | null, };

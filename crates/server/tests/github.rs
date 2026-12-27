@@ -330,7 +330,7 @@ fn a_pull_request_moves_its_issue() {
     let looked_at = s.store.now();
     assert_eq!(
         github["repos"],
-        json!([{ "name": REPO, "looked_at": looked_at, "gone": false }])
+        json!([{ "name": REPO, "looked_at": looked_at, "gone": false, "trouble": null }])
     );
     // The log names no repository.
     let log = s.lines.all().join("\n");
@@ -907,6 +907,60 @@ fn an_answer_that_was_cut_off_is_none() {
     assert_eq!(status(&s, &id), "todo");
     gh.prints(&all_of(REPO), 0, &page);
     until("it to be in review", || status(&s, &id) == "review");
+}
+
+/// GitHub gives up on a question that takes it too long, so one large repository is enough.
+#[test]
+fn one_that_github_cant_answer_for_holds_up_no_other() {
+    let gh = Gh::new();
+    let other = "somebody/other";
+    let page = answer(200, &[], &lines(&[pull(1, "tst-1-one", BEFORE)]));
+    // An error, and an answer that ends in the middle.
+    gh.prints(&all_of(REPO), 1, &answer(502, &[], "<html>Unicorn!</html>"));
+    gh.prints(&open_of(REPO), 1, &answer(200, &[], &lines(&[])));
+    let s = open(&gh);
+    let ids = [s.issue("One"), s.issue("Two")];
+    let mut theirs = pull(2, "tst-2-two", BEFORE);
+    (theirs["repo"], theirs["from"], theirs["repo_id"]) = (json!(other), json!(other), json!(2000));
+    gh.has(other, &[theirs]);
+    link(&s, &[], &[REPO, other]);
+    until("the second to be seen", || status(&s, &ids[1]) == "review");
+    let trouble = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
+    let repo = |name: &str| {
+        let all = now(&s)["repos"].as_array().unwrap().clone();
+        all.into_iter().find(|one| one["name"] == name).unwrap()
+    };
+    assert_eq!(repo(REPO)["trouble"], trouble);
+    assert_eq!(repo(REPO)["gone"], false);
+    assert_eq!(repo(REPO)["looked_at"], Value::Null);
+    assert_eq!(repo(other)["trouble"], Value::Null);
+    // The first question goes through by now, and the second is answered with an error.
+    gh.prints(&open_of(REPO), 0, &page);
+    let (first, second) = (gh.asked(&all_of(REPO)), gh.asked(&all_of(other)));
+    until("some rounds", || {
+        gh.asked(&all_of(REPO)) >= first + 3 && gh.asked(&all_of(other)) >= second + 3
+    });
+    assert_eq!(repo(REPO)["trouble"], trouble);
+    assert_eq!(status(&s, &ids[0]), "todo", "half a look is none");
+    let github = now(&s);
+    assert_eq!(github["gh"], "fine");
+    // The log has it once when it begins, and once when it is over.
+    let count = |words: &str| {
+        let log = s.lines.all();
+        log.iter().filter(|line| line.contains(words)).count()
+    };
+    let (begins, ends) = (
+        "GitHub can't answer for one of the repositories",
+        "GitHub answers for that repository again",
+    );
+    assert_eq!((count(begins), count(ends)), (1, 0));
+    assert_eq!(count("GitHub doesn't answer"), 0);
+    assert!(!s.lines.all().join("\n").contains(REPO));
+    assert_eq!(notices(&s), [""; 0]);
+    gh.prints(&all_of(REPO), 0, &page);
+    until("the first to be seen", || status(&s, &ids[0]) == "review");
+    until("the word to go", || repo(REPO)["trouble"].is_null());
+    assert_eq!((count(begins), count(ends)), (1, 1));
 }
 
 // ---- Limits ----
