@@ -236,8 +236,6 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       const has = box?.contains(document.activeElement) ? lineOf(document.activeElement) : null
       const list = has === null ? undefined : listOf(now.current, has)
       if (has === null || !list) return
-      // A list can draw another line into the element that has the focus, and nothing tells.
-      if (seen.current?.key !== has) seen.current = { key: has, at: performance.now(), from: null, to: list.id }
       // A key that only leads along the lines goes through there too, and the pause begins
       // again with it. So a run of arrows without a pause stays one run.
       if (isUnseen(performance.now(), seen.current, changes.current, now.current.map(({ id }) => id))) keepBack(event)

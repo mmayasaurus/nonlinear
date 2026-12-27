@@ -64,6 +64,8 @@ const finished = (issue: string | undefined) => edit(issue, { status: 7, claim: 
 const ways: readonly Way[] = [
   { name: 'the arrow down', begin: from(0, 1), key: 'ArrowDown' },
   { name: 'the arrow up', begin: from(0, 3), key: 'ArrowUp' },
+  // If the last line has just gone, the arrow leads nowhere, and the line before it keeps the focus.
+  { name: 'the arrow down to the last line', begin: from(0, -2), key: 'ArrowDown' },
   // To the card at the same height. From the third one down, so that cards above it can get taller.
   { name: 'the arrow to the right', only: 'board', begin: from(0, 2), key: 'ArrowRight' },
   { name: 'the arrow to the left', only: 'board', begin: from(1, 2), key: 'ArrowLeft' },
