@@ -462,11 +462,13 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
 }
 
 /// What looks like a kind of event in the core's sources and isn't one: the names of
-/// three requests, a column, and a file's name in a test.
-const NO_KINDS: [&str; 6] = [
+/// three requests, the name of a setting that is a reading, a column, and a file's name in
+/// a test.
+const NO_KINDS: [&str; 7] = [
     "backup.failed",
     "backup.made",
     "backup.told",
+    "backup.second_copied",
     "a.b",
     "s.kind",
     "cs.kind",

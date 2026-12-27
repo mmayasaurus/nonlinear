@@ -21,16 +21,30 @@ Read these before you change anything. The project owner is "the owner".
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
-  too, and `crates/server/tests/read_me.rs`, which does what it says. Nobody can
-  restore a backup but by hand yet, so no message says to. Once the app can,
-  change `go_on_from` and `DAMAGED` in `error.rs`, `damaged` in
-  `backup_notices.rs`, and the text.
+  too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
+  go back to a backup while it runs: Preferences, Backups, "Look inside", then
+  "Go back to this backup…". What is read while Nonlinear runs names that way
+  first, in the words of `IN_THE_APP` in `error.rs`, and keeps the way by hand
+  below it, because that is what is left if Nonlinear doesn't start: `DAMAGED`
+  in `error.rs`, `damaged` in `backup_notices.rs`, and the text. What is said
+  when a start is refused stays by hand, since there is no window with
+  Preferences then: `go_on_from` in `error.rs`, and `by_hand` in the app's
+  `reasons.rs`. If a label on those screens changes, change `IN_THE_APP`, the
+  text and their tests.
+- **Going back to a backup never removes anything, and never leaves less than a
+  whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
+  the disk after each step. A folder whose name begins with `.restoring-` is
+  only ever taken away if it has the note in it that names that very folder:
+  for a moment, the data folder from before has such a name. After a change
+  there, run `GO_BACK_STOPS=300 cargo test -p nonlinear-core --test go_back`,
+  which stops a real process hard that often.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Two exceptions, because they would bury the real history:
-  "last heard from" times, and readings of usage (how much of an AI plan is
-  used, and tokens by day). They are saved in such a transaction too. Nobody
-  decides them, so there is nothing to undo.
+  an `events` row. Three exceptions, because they would bury the real history:
+  "last heard from" times, readings of usage (how much of an AI plan is used,
+  and tokens by day), and when the newest second copy of a backup was made.
+  They are saved in such a transaction too. Nobody decides them, so there is
+  nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -138,7 +152,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
   `crates/server/tests/left.rs` starts a real one and fails until that is done.
 - What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
   refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
-  no command. Once the app can put a backup back, change `by_hand` there too.
+  no command. Such a page is shown when there is no server, so nobody can go back to a backup
+  from it yet: `by_hand` there stays the way by hand.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.

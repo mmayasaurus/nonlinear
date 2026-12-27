@@ -474,8 +474,8 @@ fn moved_out(names: &[String]) -> String {
 }
 
 /// How somebody goes on without the database that they had, as far as there is something to go on
-/// from. Nothing puts it back for them yet. The core says the same in its own words, in
-/// `go_on_from`.
+/// from. The app can go back to a backup while it runs, but this is read when it doesn't, so
+/// it is the way by hand. The core says the same in its own words, in `go_on_from`.
 fn by_hand(remains: &Remains) -> Option<String> {
     if is_sent_to_the_text(remains) {
         // The text says itself what has to be moved out first.

@@ -301,10 +301,12 @@ impl Store {
     /// Nothing here is in the way of a start: whatever fails is tried again at the next one.
     pub fn after_going_back(&self) -> Result<Option<WentBack>, CoreError> {
         self.sweep();
-        let went = match note_in(self.dir()) {
-            Some(note) => Some(self.finish(&note)?),
-            None => None,
-        };
+        let note = note_in(self.dir());
+        let finished = note.as_ref().map(|note| self.finish(note));
+        // If the folder from before can't get its name, the owner is told the one that it
+        // has, and the next start tries again.
+        let is_named = matches!(finished, Some((_, true)));
+        let went = finished.map(|(went, _)| went);
         let left = !self.left_by_going_back().is_empty();
         let now = self.now();
         self.write(&SYSTEM, "after_going_back", &(), |tx| {
@@ -318,7 +320,7 @@ impl Store {
                 no_longer_applies(tx, &NOT_GONE_BACK)
             }
         })?;
-        if went.is_some() {
+        if is_named {
             // Only now that the owner is told. Until then each start tries again.
             take_file(&self.dir().join(NOTE));
             let _ = sync_folder(self.dir());
@@ -328,14 +330,19 @@ impl Store {
 
     /// Gives the folder from before its name, if it still has the one from the moment of the
     /// change, and says where it is.
-    fn finish(&self, note: &Note) -> Result<WentBack, CoreError> {
-        let above = self.above()?;
-        let kept_as = name_what_was_before(self.dir(), above, note)?;
-        Ok(WentBack {
+    ///
+    /// Says also whether it has its name. If not, it is where the change left it.
+    fn finish(&self, note: &Note) -> (WentBack, bool) {
+        let above = self.dir().parent().unwrap_or(self.dir());
+        let named = name_what_was_before(self.dir(), above, note);
+        let is_named = named.is_ok();
+        let waiting = above.join(format!("{BUILD}{}", note.ending));
+        let went = WentBack {
             to: note.to,
             at: note.at,
-            kept_as,
-        })
+            kept_as: named.unwrap_or(waiting),
+        };
+        (went, is_named)
     }
 
     /// Takes away the folders beside the data folder that were cut off in their first
@@ -365,14 +372,6 @@ impl Store {
                 let _ = fs::remove_dir(&folder);
             }
         }
-    }
-
-    fn above(&self) -> Result<&Path, CoreError> {
-        self.dir().parent().ok_or_else(|| {
-            CoreError::Invalid(
-                "Nonlinear's data folder is a whole disk, so there is no place beside it.".into(),
-            )
-        })
     }
 
     /// The copies that going back had prepared for this data folder when it was cut off,
@@ -485,7 +484,10 @@ fn go_back_in_steps(
     // start goes on with it.
     let _ = sync_folder(above);
     at(Step::InPlace);
-    let kept_as = name_what_was_before(&ready.data, above, &note)?;
+    // If it can't get its name now, it keeps the one from the moment of the change, and the
+    // next start tries again. That is no reason to say that Nonlinear didn't go back.
+    let waiting = above.join(format!("{BUILD}{}", note.ending));
+    let kept_as = name_what_was_before(&ready.data, above, &note).unwrap_or(waiting);
     at(Step::Named);
     // The lock is in the folder from before, and goes with this.
     drop(home);
@@ -648,14 +650,21 @@ fn day_of(at: Ms) -> String {
 
 fn went_back_words(went: &WentBack, now: Ms) -> String {
     let name = went.kept_as.file_name().unwrap_or_default();
+    let name = name.to_string_lossy();
+    // It couldn't get its name yet.
+    let hidden = if name.starts_with(BUILD) {
+        " The Finder doesn't show that folder, because its name begins with a dot. Nonlinear \
+         gives it another name at its next start, if it can."
+    } else {
+        ""
+    };
     format!(
-        "{} It is as it was {} now. Everything as it was before that is in the folder \"{}\", \
-         beside Nonlinear's data folder, and nothing in it was changed. What was done after the \
-         backup is only in there. Every claim that was open in the backup was ended, with a \
-         note for whoever had it. {}",
+        "{} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
+         beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
+         after the backup is only in there. Every claim that was open in the backup was ended, \
+         with a note for whoever had it. {}",
         WENT_BACK.what,
         on_when(went.to, now),
-        name.to_string_lossy(),
         WENT_BACK.advice
     )
 }

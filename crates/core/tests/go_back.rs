@@ -410,7 +410,7 @@ fn nothing_but_what_going_back_prepared_is_ever_taken_away() {
     assert_eq!(p.store.left_by_going_back().len(), 1);
     // What the owner put into the one that was prepared stays, with the folder.
     fs::write(left.join("mine.txt"), "mine").unwrap();
-    assert_eq!(take_away_leftover(&left).unwrap(), false);
+    assert!(!take_away_leftover(&left).unwrap());
     assert_eq!(fs::read_dir(&left).unwrap().count(), 1);
     assert_eq!(all_in(&p.data), whole);
     drop(ready);
@@ -496,6 +496,74 @@ fn the_folder_from_before_never_takes_the_place_of_another() {
         "{told}"
     );
     holds_what_was_before(&above.join(&second));
+}
+
+/// Every name is taken, or the disk refuses. It went back all the same, and says where the
+/// folder from before is.
+#[test]
+fn a_folder_from_before_that_cant_get_its_name_is_still_told_and_named_later() {
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    let above = p.data.parent().unwrap().to_owned();
+    let waiting = p.store.left_by_going_back().remove(0).folder;
+    let wanted = ready.kept_as.clone();
+    // A hundred names are tried.
+    fs::create_dir(above.join(&wanted)).unwrap();
+    for number in 2..=100 {
+        fs::create_dir(above.join(format!("{wanted} ({number})"))).unwrap();
+    }
+    p.close();
+    let whole = all_in(&p.data);
+    let went = go_back(ready, Home::open(&p.data).unwrap()).expect("it went back all the same");
+    assert_eq!(went.kept_as, waiting);
+    assert_eq!(all_in(&waiting), whole);
+
+    p.again();
+    assert_eq!(p.store.after_going_back().unwrap(), Some(went));
+    is_from_the_backup(&p.store);
+    let told = notices(&p.store).join("\n");
+    let name = waiting.file_name().unwrap().to_str().unwrap();
+    assert!(
+        told.contains(&format!("is in the folder \"{name}\"")),
+        "{told}"
+    );
+    assert!(
+        told.contains("The Finder doesn't show that folder"),
+        "{told}"
+    );
+    // It isn't what going back left to take away.
+    assert_eq!(p.store.left_by_going_back(), []);
+    assert_eq!(
+        p.store.take_away_what_going_back_left().unwrap(),
+        [] as [PathBuf; 0]
+    );
+    assert_eq!(all_in(&waiting), whole);
+
+    // Once a name is free, the next start gives it that, and says so instead.
+    fs::remove_dir(above.join(format!("{wanted} (7)"))).unwrap();
+    p.close();
+    p.again();
+    let went = p
+        .store
+        .after_going_back()
+        .unwrap()
+        .expect("still to be told");
+    assert_eq!(went.kept_as, above.join(format!("{wanted} (7)")));
+    assert_eq!(all_in(&went.kept_as), whole);
+    assert!(!waiting.exists());
+    let told = notices(&p.store);
+    let about: Vec<&String> = told
+        .iter()
+        .filter(|text| text.starts_with(WENT_BACK))
+        .collect();
+    assert_eq!(about.len(), 1, "{told:?}");
+    assert!(
+        about[0].contains(&format!("is in the folder \"{wanted} (7)\"")),
+        "{}",
+        about[0]
+    );
+    assert_eq!(p.store.after_going_back().unwrap(), None);
 }
 
 #[test]
@@ -663,16 +731,19 @@ fn the_one_that_goes_back() {
     let at = |step: Step| {
         let step = format!("{step:?}");
         fs::write(top.join("steps").join(&step), "").unwrap();
-        while step == stop {
-            thread::sleep(Duration::from_secs(1));
+        if step == stop {
+            // Until it is stopped from outside.
+            loop {
+                thread::sleep(Duration::from_secs(1));
+            }
         }
     };
     let store = open_with(&top, Arc::new(SystemClock));
-    let ready = store.get_ready_to_go_back_with(&to, &at).unwrap();
+    let ready = store.get_ready_to_go_back_with(&to, at).unwrap();
     // As the server does it: it stops, and its store is closed.
     drop(store);
     let home = Home::open(&top.join("data")).unwrap();
-    go_back_with(ready, home, &at).unwrap();
+    go_back_with(ready, home, at).unwrap();
     fs::write(top.join("steps/Done"), "").unwrap();
 }
 

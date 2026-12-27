@@ -297,7 +297,7 @@ fn only_one_backup_is_looked_into_at_a_time() {
         why.starts_with("A backup is open to look into already"),
         "{why}"
     );
-    assert_eq!(folders_beside(&s), [folder.clone()]);
+    assert_eq!(folders_beside(&s), std::slice::from_ref(&folder));
     assert_eq!(s.desk.windows_of_copies().len(), 1);
 
     // The next one waits until the last one is gone.

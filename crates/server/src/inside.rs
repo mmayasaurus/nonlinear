@@ -292,10 +292,7 @@ impl Inside {
         let made = app.store.open_backup(backup)?;
         let copy = CopyKind::Backup { of: made.of };
         let looked = open(&made.folder, copy, Arc::clone(desk), &app.settings.log);
-        let looked = looked.map_err(|why| {
-            take_away(&made.folder, &app.settings.log);
-            why
-        })?;
+        let looked = looked.inspect_err(|_| take_away(&made.folder, &app.settings.log))?;
         let (port, of_app) = (looked.port, Arc::downgrade(app));
         let closed = move || {
             if let Some(app) = Weak::upgrade(&of_app) {

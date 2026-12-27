@@ -283,11 +283,11 @@ fn a_copy_that_was_left_is_found_by_the_data_folder_it_is_from() {
         issue(&store, name);
         let snapshot = store.back_up().unwrap();
         let opened = store.open_backup(&snapshot.dir).unwrap();
-        assert_eq!(store.opened_backups(), [opened.folder.clone()]);
+        assert_eq!(store.opened_backups(), std::slice::from_ref(&opened.folder));
         made.push((store, opened.folder));
     }
     for (store, folder) in &made {
-        assert_eq!(store.opened_backups(), [folder.clone()]);
+        assert_eq!(store.opened_backups(), std::slice::from_ref(folder));
     }
     // Another data folder in the place of the first one has it too: the copy is still
     // Nonlinear's, and nobody else would ever take it away.
@@ -315,7 +315,7 @@ fn a_copy_that_was_cut_off_while_it_was_made_goes_too() {
         &database[..database.len() / 2],
     )
     .unwrap();
-    assert_eq!(p.store.opened_backups(), [cut_off.clone()]);
+    assert_eq!(p.store.opened_backups(), std::slice::from_ref(&cut_off));
     assert_eq!(close_backup(&cut_off).unwrap(), None);
     assert!(!cut_off.exists());
 
