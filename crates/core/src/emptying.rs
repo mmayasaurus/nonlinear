@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
+use rusqlite::types::FromSql;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -47,21 +48,47 @@ const REMOVED_FILE: &str = "a file that was removed for good";
 
 /// What is still to be done.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Unfinished {
     /// Counted up by each emptying, so that one of them never clears the note of another.
     round: u64,
+    /// When something was removed last.
+    at: Ms,
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// How many there were besides these. They are gone.
+    gone: usize,
     /// Nothing of the words is left in the database any more, only files.
     written_anew: bool,
     /// And nothing in its log either. From then on only the files are looked at, however long
     /// one of them stays.
-    #[serde(default)]
     only_files: bool,
+    /// The sessions of agents that were still at work when an issue went whose name is in the
+    /// name of their folder. That goes once they have ended.
+    sessions: BTreeSet<String>,
+    /// And no file either, so there is nothing to do until one of these has ended.
+    only_folders: bool,
+    /// The history has said that only such a name is left, and nothing was removed since. So
+    /// it says nothing again when one of these has ended, as long as another one hasn't.
+    told: bool,
 }
 
 impl Unfinished {
+    /// Something has just been taken out of the database, and the traces of it are to go.
+    fn begins(&mut self, now: Ms) {
+        self.round += 1;
+        self.at = now;
+        (self.written_anew, self.only_files, self.only_folders) = (false, false, false);
+    }
+
+    /// Whether the owner knows all that is so: only names of folders are left in which agents
+    /// are still at work. One of those agents may have left since, and its folder is on its
+    /// way out.
+    fn is_about_folders(&self) -> bool {
+        self.only_folders || self.told && !self.sessions.is_empty()
+    }
+
     fn of(conn: &Connection) -> Result<Option<Unfinished>, CoreError> {
         let sql = "SELECT value FROM settings WHERE key = ?1";
         let value: Option<String> = conn.query_row(sql, [SETTING], |r| r.get(0)).optional()?;
@@ -85,10 +112,12 @@ pub(crate) fn files_that_stay(conn: &Connection, dir: &Path) -> Result<FilesThat
     those_that_stay(conn, dir, todo.files.iter())
 }
 
-/// Whether something was removed whose traces can still be there.
+/// Whether something was removed whose traces can still be there. The name of a folder that an
+/// agent is at work in doesn't count: there is nothing that anybody could do about that. And
+/// while one of several such agents is still at work, the folder of one that has left doesn't
+/// count either. The history says nothing about that one, so nobody would hear when it is gone.
 pub(crate) fn is_unfinished(conn: &Connection) -> Result<bool, CoreError> {
-    let sql = "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)";
-    Ok(conn.query_row(sql, [SETTING], |r| r.get(0))?)
+    Ok(Unfinished::of(conn)?.is_some_and(|todo| !todo.is_about_folders()))
 }
 
 impl Store {
@@ -140,8 +169,9 @@ impl Store {
         let removed = removed?;
         // What was chosen is gone, whatever comes of the traces. They are tried again.
         let finished = self.finish_emptying().unwrap_or(false);
-        if finished {
-            // Also if there was nothing to finish, because nothing was chosen.
+        let has_no_words = |todo: Option<Unfinished>| todo.is_none_or(|todo| todo.written_anew);
+        if has_no_words(self.read(Unfinished::of)?) {
+            // Also if nothing went just now: nothing was chosen, or it was done before.
             self.overwrite_what_goes(false)?;
         }
         Ok(Emptied {
@@ -158,7 +188,8 @@ impl Store {
     ///
     /// Not where a backup is only looked at, because that stays as it is.
     ///
-    /// Says whether nothing is left of it.
+    /// Says whether nothing is left of it, but for the name of a folder that an agent is still
+    /// at work in.
     pub fn finish_emptying(&self) -> Result<bool, CoreError> {
         let Some(todo) = self.read(Unfinished::of)? else {
             return Ok(true);
@@ -166,6 +197,12 @@ impl Store {
         // Not in a folder that somebody has just put in the place of this one.
         if !self.is_in_place() {
             return Ok(false);
+        }
+        let Some(todo) = self.forget_folders(todo)? else {
+            return Ok(true);
+        };
+        if todo.only_folders {
+            return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
@@ -183,32 +220,95 @@ impl Store {
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
         if files.is_err() || stay != FilesThatStay::default() {
             if !todo.only_files {
-                self.note(&todo, |now| now.only_files = true)?;
+                self.note(&todo, |now| {
+                    now.only_files = true;
+                    // One can stay for good, and nobody has to remember all the others as long.
+                    let all = now.files.len();
+                    now.files
+                        .retain(|sha, _| written_at(self.dir(), sha).is_some());
+                    now.gone += all - now.files.len();
+                })?;
             }
             return files.map(|()| false);
         }
-        let finished = self.write(&SYSTEM, "finish_emptying", &(), |tx| {
+        // Before the change, because it looks at the disk.
+        let in_backups = self.has_copies_from(todo.at);
+        // One line for the emptying, and one when the last such agent has gone. In between it is
+        // only a note of the program's own. Whatever changes either of the two has another round.
+        let is_said = !(todo.told && !todo.sessions.is_empty());
+        let finish = |tx: &Tx| {
             // Somebody may have emptied more of it meanwhile, and finishes that.
-            if Unfinished::of(tx.conn)?.is_none_or(|now| now.round != todo.round) {
+            let now = Unfinished::of(tx.conn)?.filter(|now| now.round == todo.round);
+            let Some(mut now) = now else {
                 return Ok(false);
+            };
+            let files = now.gone + now.files.len();
+            let at_work = !now.sessions.is_empty();
+            if at_work {
+                now.files.clear();
+                now.gone = 0;
+                (now.only_files, now.only_folders) = (true, true);
+                now.save(tx)?;
+            } else {
+                tx.conn
+                    .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
             }
-            tx.conn
-                .execute("DELETE FROM settings WHERE key = ?1", [SETTING])?;
-            let files = todo.files.len();
-            tx.event(
-                "trash.finished",
-                None,
-                Value::Null,
-                json!({ "files": files }),
-            )?;
+            if is_said {
+                tx.event(
+                    "trash.finished",
+                    None,
+                    Value::Null,
+                    json!({ "files": files, "in_backups": in_backups, "at_work": at_work }),
+                )?;
+            }
             Ok(true)
-        })?;
-        Ok(finished)
+        };
+        match is_said {
+            true => self.write(&SYSTEM, "finish_emptying", &(), finish),
+            false => self.without_history(finish),
+        }
     }
 
-    /// Whether traces of something that was removed are still there.
+    /// Whether all that is left are files that stay, each for a reason that `files_that_stay`
+    /// knows. If the last attempt didn't fail, then nothing is wrong, however long they stay.
+    pub fn waits_only_for_files(&self) -> Result<bool, CoreError> {
+        let todo = self.read(Unfinished::of)?;
+        Ok(todo.is_some_and(|todo| todo.only_files))
+    }
+
+    /// Whether there is something to look at from time to time: traces of something that was
+    /// removed, or an agent that is still at work in a folder that is called like it.
     pub fn has_traces(&self) -> Result<bool, CoreError> {
-        self.read(is_unfinished)
+        Ok(self.read(Unfinished::of)?.is_some())
+    }
+
+    /// Once a session has ended, nobody goes by its folder any more. If that is called like
+    /// something that was removed while an agent was at work there, its name goes now, and its
+    /// traces as those of everything else.
+    fn forget_folders(&self, todo: Unfinished) -> Result<Option<Unfinished>, CoreError> {
+        if self.read(|conn| ended(conn, &todo.sessions))?.is_empty() {
+            return Ok(Some(todo));
+        }
+        self.overwrite_what_goes(true)?;
+        // Nobody has decided anything, so the history has no line for it.
+        let now = self.without_history(|tx| {
+            let Some(mut now) = Unfinished::of(tx.conn)? else {
+                return Ok(None);
+            };
+            let over = ended(tx.conn, &now.sessions)?;
+            if !over.is_empty() {
+                forget_where(tx.conn, &over)?;
+                now.sessions.retain(|session| !over.contains(session));
+                now.told |= now.only_folders;
+                now.begins(tx.now);
+                now.save(tx)?;
+            }
+            Ok(Some(now))
+        });
+        if now.is_err() {
+            self.overwrite_what_goes(false)?;
+        }
+        now
     }
 
     /// Writes the database anew without what was removed, and notes that it is done. So a
@@ -408,13 +508,13 @@ fn empty(tx: &Tx, dir: &Path, chosen: &[Binned]) -> Result<(), CoreError> {
     let going = Going::from(tx.conn, chosen)?;
     going.all_chosen(tx.conn, chosen)?;
     let mut todo = Unfinished::of(tx.conn)?.unwrap_or_default();
-    todo.round += 1;
-    (todo.written_anew, todo.only_files) = (false, false);
+    todo.begins(tx.now);
+    todo.told = false;
 
     copies_of_comments(tx, &going)?;
     proofs_of_checks(tx, &going)?;
     rejected_answers(tx.conn, &going)?;
-    folders_named_after_it(tx, &going)?;
+    todo.sessions.extend(folders_named_after_it(tx, &going)?);
     names_in_notices(tx, &going)?;
     todo.files.extend(its_files(tx.conn, dir, &going)?);
     stay_without_their_project(tx, &going)?;
@@ -573,9 +673,12 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
-        // No two statuses of a team have the same name.
+        // No two statuses of a team have the same name, not even for a moment, and somebody can
+        // have called one by the number of another. No name that anybody gives begins with a
+        // space: see `readable_name`.
         TrashKind::Team,
-        "UPDATE statuses SET name = id WHERE team_id IN (SELECT value FROM json_each(:these))",
+        "UPDATE statuses SET name = ' ' || id
+         WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
 ];
 
@@ -679,54 +782,105 @@ fn rejected_answers(conn: &Connection, going: &Going) -> Result<(), CoreError> {
 
 /// Nonlinear proposes a name for the branch of each issue, made from its title, and an agent
 /// can have worked in a folder that is called like that. Which folder a session was in that
-/// is over matters to nobody, so then it goes.
-fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<(), CoreError> {
+/// is over matters to nobody, so then it goes. Gives back the others, which are still at work:
+/// see `Store::forget_folders`.
+fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreError> {
     let mut branches = HashSet::new();
     for issue in going.of(TrashKind::Issue) {
         branches.extend(branches_of(tx.conn, issue)?);
     }
     if branches.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
-    // The numbers of the rows that such a query gives with two folders.
-    let named_so = |sql: &str| -> Result<Vec<i64>, CoreError> {
-        let mut statement = tx.conn.prepare(sql)?;
-        let mut rows = statement.query([])?;
-        let mut found = Vec::new();
-        while let Some(row) = rows.next()? {
-            let folders: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
-            let mut folders = folders.iter().flatten();
-            if folders.any(|folder| is_in_the_path(folder, &branches)) {
-                found.push(row.get(0)?);
-            }
-        }
-        Ok(found)
-    };
-    let sessions =
-        named_so("SELECT rowid, folder, worktree FROM sessions WHERE ended_at IS NOT NULL")?;
+    let sessions: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT rowid, folder, worktree FROM sessions WHERE ended_at IS NOT NULL",
+        &branches,
+    )?;
     tx.conn.execute(
         "UPDATE sessions SET folder = '', worktree = NULL
          WHERE rowid IN (SELECT value FROM json_each(?1))",
         [json!(sessions).to_string()],
     )?;
     // Its conversation can have been cleared from another one.
-    let cleared =
-        named_so("SELECT rowid, cleared_in, NULL FROM sessions WHERE ended_at IS NOT NULL")?;
+    let cleared: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT rowid, cleared_in, NULL FROM sessions WHERE ended_at IS NOT NULL",
+        &branches,
+    )?;
     tx.conn.execute(
         "UPDATE sessions SET cleared_in = NULL
          WHERE rowid IN (SELECT value FROM json_each(?1))",
         [json!(cleared).to_string()],
     )?;
     // Each time that it signed on it can have been somewhere else.
-    let events = named_so(
+    let events: Vec<i64> = named_so(
+        tx.conn,
         "SELECT events.id, after ->> 'folder', after ->> 'worktree' FROM events
          JOIN sessions ON sessions.id = after ->> 'session'
          WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NOT NULL",
+        &branches,
     )?;
     blank(
         tx.conn,
         "id IN (SELECT value FROM json_each(?2))",
         json!(events).to_string(),
+    )?;
+    named_so(
+        tx.conn,
+        "SELECT id, folder, worktree FROM sessions WHERE ended_at IS NULL
+         UNION ALL SELECT id, cleared_in, NULL FROM sessions WHERE ended_at IS NULL
+         UNION ALL SELECT sessions.id, after ->> 'folder', after ->> 'worktree' FROM events
+             JOIN sessions ON sessions.id = after ->> 'session'
+             WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NULL",
+        &branches,
+    )
+}
+
+/// What such a query gives first, of each row where one of the two folders behind it is called
+/// like that.
+fn named_so<T: FromSql>(
+    conn: &Connection,
+    sql: &str,
+    branches: &HashSet<String>,
+) -> Result<Vec<T>, CoreError> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let folders: [Option<String>; 2] = [row.get(1)?, row.get(2)?];
+        let mut folders = folders.iter().flatten();
+        if folders.any(|folder| is_in_the_path(folder, branches)) {
+            found.push(row.get(0)?);
+        }
+    }
+    Ok(found)
+}
+
+/// Those of these sessions that have ended.
+fn ended(conn: &Connection, sessions: &BTreeSet<String>) -> Result<BTreeSet<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM sessions
+         WHERE id IN (SELECT value FROM json_each(?1)) AND ended_at IS NOT NULL",
+    )?;
+    let ended = statement.query_map([json!(sessions).to_string()], |r| r.get(0))?;
+    Ok(ended.collect::<Result<_, _>>()?)
+}
+
+/// Takes out where these sessions were, whichever of their folders was called like something
+/// that is gone. By now nobody can tell any more.
+fn forget_where(conn: &Connection, sessions: &BTreeSet<String>) -> Result<(), CoreError> {
+    let sessions = json!(sessions).to_string();
+    conn.execute(
+        "UPDATE sessions SET folder = '', worktree = NULL, cleared_in = NULL
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [&sessions],
+    )?;
+    blank(
+        conn,
+        "kind IN ('session.start', 'session.continue')
+             AND after ->> 'session' IN (SELECT value FROM json_each(?2))",
+        &sessions,
     )
 }
 

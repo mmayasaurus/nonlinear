@@ -417,7 +417,7 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 27);
+    assert_eq!(looked_at, 30);
 }
 
 #[test]
@@ -707,4 +707,18 @@ fn a_text_is_never_put_together_with_the_end_of_another() {
     ] {
         reads(words);
     }
+}
+
+/// It speaks a protocol, so there is no document to choose.
+#[test]
+fn the_help_of_mcp_offers_no_json() {
+    assert!(shown(&["view", "--help"]).contains("--json"));
+    let mcp = shown(&["mcp", "--help"]);
+    assert!(!mcp.contains("--json"), "{mcp}");
+    assert!(mcp.contains("--agent"), "{mcp}");
+    // Whoever has it in the settings already still gets the tools.
+    assert!(matches!(
+        reads(&["mcp", "--json"]).cli.command,
+        Command::Mcp
+    ));
 }

@@ -55,8 +55,38 @@ const ACCENT = 0x101
     belong, but much next to anything else. */
 const isPart = (code: number) => (code >= 0xdde6 && code <= 0xddff) || (code >= 0xdffb && code <= 0xdfff)
 const isAccent = (code: number) => code >= 0x300 && code < 0x370
+/** Joins two letters, or keeps them apart, as Malayalam and Persian need it. */
+const isJoiner = (code: number) => code === 0x200c || code === 0x200d
 /** Of a sign that has two, such as most emoji. */
 const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
+/** The first half of a rare Chinese letter. In a word such a letter costs nothing. But for each
+    one that it hasn't seen yet, WebKit looks for a font, and that takes as long as so many
+    changes of script. */
+const isRare = (code: number) => code >= 0xd840 && code <= 0xd8bf
+const RARE = 16
+
+/** The letters and signs in which people write long words, of the scripts that cost something:
+    Armenian, Hebrew, Arabic, Syriac, Dhivehi, N'Ko, the scripts of India and Sri Lanka, Tibetan,
+    Georgian, the single letters of Korean, Ethiopic, Cherokee, the Canadian syllabics, Tifinagh,
+    and the two signs that pick the form of the one before them. For these WebKit has a font.
+    The rest of a script is often missing in every font, and then a word takes several times as
+    long. So what isn't here is taken for the worst. Mongolian isn't here because it is slow as
+    a whole: 48,000 of its letters in whole words took 0.7 to 1.2 seconds. */
+const common = [
+  [0x531, 0x587], [0x589, 0x58a], [0x5b0, 0x5ea], [0x5f0, 0x5f4], [0x60c, 0x60c], [0x61b, 0x61b], [0x61f, 0x6d5], [0x6f0, 0x6f9],
+  [0x700, 0x74f], [0x780, 0x7b1], [0x7c0, 0x7fa], [0x901, 0x96f], [0x981, 0x9f1],
+  [0xa01, 0xa75], [0xa81, 0xaef], [0xb01, 0xb43], [0xb47, 0xb4d], [0xb5c, 0xb6f], [0xb82, 0xbef], [0xc01, 0xc03], [0xc05, 0xc39],
+  [0xc3e, 0xc4d], [0xc66, 0xc6f], [0xc82, 0xcef], [0xd02, 0xd3a], [0xd3e, 0xd4d], [0xd57, 0xd57], [0xd66, 0xd6f], [0xd7a, 0xd7f],
+  [0xd82, 0xdf3], [0xf00, 0xfd4], [0x10d0, 0x10f0], [0x1100, 0x11ff], [0x1200, 0x139f], [0x13a0, 0x13fd], [0x1400, 0x167f],
+  [0x2d30, 0x2d7f], [0xfe0e, 0xfe0f],
+] as const
+const isCommon = (code: number) => common.some(([from, to]) => code >= from && code <= to)
+
+/** What each costly letter counts in a word that has one which isn't common, in letters of a
+    script as `Slow` has them: the most that was measured for the letters of any block of
+    Unicode, in words of 8 to 99 letters by chance and in columns down to 20 pixels. That was 36
+    microseconds a letter, for Arabic Extended-A in words of twenty in a column of 100 pixels. */
+const WORST = 24
 
 /** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
 const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
@@ -65,7 +95,10 @@ const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
     which WebKit takes long, how many accents stand by themselves behind their letter, and how
     often the script changes, which in most lines is never. What costs six times as much counts
     six times: a change between two scripts that take long, and a letter of one of them in a
-    word that may not fit into a narrow line. */
+    word that may not fit into a narrow line. In a word with a letter of such a script that isn't
+    common, each costly letter counts as the worst one. A rare Chinese letter counts as changes
+    too, once:
+    `rare` holds those that were counted, for a text that comes in several pieces. */
 export interface Slow {
   letters: number
   costly: number
@@ -73,25 +106,37 @@ export interface Slow {
   changes: number
 }
 
-export function slowIn(text: string): Slow {
+export function slowIn(text: string, rare = new Set<number>()): Slow {
   let changes = 0
   let costly = 0
   let accents = 0
   let last = 0
   let inWord = 0
+  /** Whether a letter of this word isn't common. Then WebKit changes the font inside of it. */
+  let isOdd = false
   const endWord = () => {
-    costly += inWord > FITS ? inWord * 6 : inWord
+    // Eight times in a word that is still longer and gets no place to break: see `ONE_SCRIPT`.
+    const isWhole = inWord > COSTLY.most && inWord <= ONE_SCRIPT.most
+    const each = isOdd ? WORST : inWord > FITS ? (isWhole ? 8 : 6) : 1
+    costly += inWord * each
     inWord = 0
+    isOdd = false
   }
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)
     if (code <= SPACE) endWord()
     if (isAccent(code)) accents++
+    const letter = isRare(code) ? text.codePointAt(i) : undefined
+    if (letter !== undefined && !rare.has(letter)) {
+      rare.add(letter)
+      changes += RARE
+    }
     // Nobody puts one of our accents on a letter of a costly script.
     const kind = last > 0 && isAccent(code) ? ACCENT : kindOf(text, i)
     if (kind === undefined) continue
     if (unspaced.has(kind)) costly++
     else if (kind > 0) inWord++
+    if (kind > 0 && kind !== SIGN && kind !== ACCENT && !unspaced.has(kind) && !isCommon(code)) isOdd = true
     if (kind === last) continue
     changes += last > 0 && kind > 0 ? 6 : 1
     last = kind
@@ -104,22 +149,44 @@ const letters = new Intl.Segmenter('en', { granularity: 'grapheme' })
 const words = new Intl.Segmenter('en', { granularity: 'word' })
 
 /** Nobody sees the places in a word that wouldn't fit into one line anyway. Of the costly
-    letters fewer are enough: no word that people write has so many. */
+    letters fewer are enough, if the script changes inside of the word. */
 const CHEAP = { most: 99, piece: 50, between: letters }
 const COSTLY = { most: 20, piece: 16, between: letters }
+/** A word as people write it: its costly letters stand together, all in one script and all
+    common, and it has a few accents at most. In Tamil, Malayalam or Georgian such a word often
+    has more than 20 letters, and in French if its accents are written apart. A browser puts it
+    on the next line as a whole, so it gets no place to break either. For 49,000 letters in such
+    words WebKit takes a third of a second in a narrow column. With an accent on every letter it
+    would be most of a second, and with letters that the fonts don't have, several seconds. */
+const ONE_SCRIPT = { most: 40, piece: 16, between: letters }
 /** Without spaces a whole sentence is one word. It may break between its real words, as it
     does by itself. */
 const UNSPACED = { most: 20, piece: 16, between: words }
 
 /** How long a word may get, and where it may break. */
 function limitsOf(word: string) {
-  let limits = CHEAP
+  /** The script of its costly letters. */
+  let script = 0
+  let accents = 0
+  let changes = 0
+  let last = 0
   for (let i = 0; i < word.length; i++) {
-    const kind = kindOf(word, i) ?? 0
+    const code = word.charCodeAt(i)
+    // Both belong to the letter before them.
+    if (isAccent(code)) accents++
+    if (isAccent(code) || isJoiner(code)) continue
+    const kind = kindOf(word, i)
+    if (kind === undefined) continue
     if (unspaced.has(kind)) return UNSPACED
-    if (kind > 0 || isAccent(word.charCodeAt(i))) limits = COSTLY
+    // A second script is as many changes as nobody may have, and so is a letter that isn't common.
+    if (kind > 0 && ((script > 0 && kind !== script) || (kind !== SIGN && !isCommon(code)))) changes = Infinity
+    if (kind > 0) script = kind
+    if (kind !== last) changes++
+    last = kind
   }
-  return limits
+  if (script === 0 && accents === 0) return CHEAP
+  // To its letters and back: something may stand around the word, as in “word”.
+  return changes <= 2 && accents * 4 <= word.length ? ONE_SCRIPT : COSTLY
 }
 
 /** Where long words may break, but not between a letter and its accents. */

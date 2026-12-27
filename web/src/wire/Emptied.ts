@@ -20,7 +20,9 @@ removed: number,
  * - The names of a team's statuses stay in the history and the handoffs of an issue that
  *   went to another team.
  * - Whatever somebody wrote by hand about it somewhere else.
- * - The name of a folder in which an agent is still at work.
+ *
+ * The name of a folder that is called like the issue, and in which an agent is still at
+ * work, goes by itself once that agent has signed off.
  */
 finished: boolean, 
 /**

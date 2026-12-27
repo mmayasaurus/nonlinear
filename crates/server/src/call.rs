@@ -67,6 +67,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
+        Op::Projects => ("projects", Looks),
         Op::View { .. } => ("view", Looks),
         Op::Comments { .. } => ("comments", Looks),
         Op::File { .. } => ("file", Looks),
@@ -90,6 +91,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Stuck { .. } => ("stuck", Works),
         Op::Create { .. } => ("create", Works),
         Op::Edit(_) => ("edit", Works),
+        Op::EditIssue { .. } => ("edit issue", Works),
         Op::Relate { .. } => ("relate", Works),
         Op::Unrelate { .. } => ("unrelate", Works),
         Op::Resolve { .. } => ("resolve", Works),
@@ -135,6 +137,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::MacShows) => ("mac shows", Shows),
+        Op::Window(WindowOp::AskForNotices) => ("ask for notices", Sets),
+        Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
     }
 }
 
@@ -263,8 +268,10 @@ fn work_on(
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
-        // Again, because it may have waited.
+        // Again, because it may have waited. So may the agent have been retired since its key
+        // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
             caller,
@@ -526,6 +533,7 @@ impl Asked<'_> {
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
+            Op::Projects => value(store.projects(ctx)),
             Op::Mine => {
                 let mine = ListFilter {
                     mine: true,
@@ -560,8 +568,18 @@ impl Asked<'_> {
                 value(store.report_answer(ctx, &issue, answer.as_deref()))
             }
             Op::Stuck { id, why } => value(store.stuck(ctx, &id, why.as_deref())),
-            Op::Create { issue, anyway } => value(store.create_issue(ctx, issue, anyway)),
+            Op::Create {
+                issue,
+                anyway,
+                blocked_by,
+            } => value(store.file_issue(ctx, issue, anyway, &blocked_by)),
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
+            Op::EditIssue {
+                id,
+                changes,
+                blocked_by,
+                not_blocked_by,
+            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by)),
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
@@ -623,7 +641,9 @@ impl Asked<'_> {
             OwnerOp::MarkRead(which) => value(store.mark_read(ctx, &which)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
             OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
-            OwnerOp::Undo { event, anyway } => value(keys.undo(store, ctx, event, anyway)),
+            OwnerOp::Undo { event, anyway } => {
+                value(keys.undo(store, ctx, event, anyway.as_deref()))
+            }
             OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(these) => {

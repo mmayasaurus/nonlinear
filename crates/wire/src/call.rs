@@ -6,17 +6,21 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
+    Change, Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
     ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
 pub const MAX_CALL: usize = 5 * 1024 * 1024;
+
+/// The longest description or comment, in characters. A log of 1 MB fits.
+pub const MAX_TEXT: usize = 2_000_000;
 
 /// The largest file that can be kept, in bytes.
 pub const MAX_FILE: u64 = 500 * 1024 * 1024;
@@ -108,6 +112,9 @@ pub enum Op {
     Areas {
         team: Option<String>,
     },
+    /// The projects of the teams that the caller works in, by team and name. Answers a list
+    /// of `ProjectLine`.
+    Projects,
     /// What the caller has claimed or owns, in any team, as `IssueView`.
     Mine,
     /// Answers an `IssueView`.
@@ -195,12 +202,28 @@ pub enum Op {
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+        /// The IDs of the issues that it waits for.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        blocked_by: Vec<String>,
     },
     /// All of these changes or none. An agent may change some fields of an issue that it
     /// works on, or that it filed and nobody else has, as long as that one neither waits
     /// for a check nor is finished. Answers the numbers of the events that can be taken
     /// back.
     Edit(Vec<Edit>),
+    /// The same for one issue, together with what it waits for: all of it or nothing. For
+    /// this an agent has to be allowed to change the issue itself. Answers the numbers of
+    /// the events in the issue's own history, none if all of it was so already.
+    EditIssue {
+        id: String,
+        changes: Vec<Change>,
+        /// The IDs of issues that block it from now on.
+        #[serde(default)]
+        blocked_by: Vec<String>,
+        /// The IDs of issues that don't block it any more.
+        #[serde(default)]
+        not_blocked_by: Vec<String>,
+    },
     /// `from` blocks `to`, is `related` to it or is a `duplicate` of it. An agent may say
     /// so if it may change one of the two. What is blocked, or is the duplicate, has to be
     /// in a team where it works. Answers what `Edit` does.
@@ -313,12 +336,20 @@ pub enum OwnerOp {
         text: String,
     },
     /// Takes back all that was changed in one call, by the number of any of its events.
-    /// Answers `Undone`. If something was changed again since then, it is refused, and
-    /// `detail` has a list of `ChangedSince` in `changed`. With `anyway` that is written over.
+    /// Answers `Undone`. If something was changed again since then, it is refused with a
+    /// question: `detail` has a list of `ChangedSince` in `changed`, and in `shown` a short mark
+    /// of that list. Whoever has seen the list and wants it all the same sends that mark back
+    /// in `anyway`. Then it is written over, unless the list is another one by then: it is
+    /// refused again, with the new list and its mark. A mark counts for the call that it was
+    /// asked about, by any of its events, and for no other.
     Undo {
         event: i64,
-        #[serde(default)]
-        anyway: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "a_mark"
+        )]
+        anyway: Option<String>,
     },
     /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
     /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
@@ -389,4 +420,13 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+}
+
+/// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.
+fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    match Option::<Value>::deserialize(from)? {
+        Some(Value::String(mark)) => Ok(Some(mark)),
+        Some(Value::Bool(_)) | None => Ok(None),
+        Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
+    }
 }

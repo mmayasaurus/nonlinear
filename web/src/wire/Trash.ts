@@ -25,7 +25,9 @@ other_copies: number,
 /**
  * Something was removed for good, and traces of it can still be in Nonlinear's files,
  * because something else was reading them, or because a file stays. It is tried again by
- * itself.
+ * itself. The name of a folder in which an agent is still at work doesn't count: see
+ * `Emptied::finished`. While there is one, the folder of another agent that has left
+ * since doesn't count either.
  */
 unfinished: boolean, 
 /**

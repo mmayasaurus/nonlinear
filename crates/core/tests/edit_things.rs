@@ -212,9 +212,11 @@ fn each_field_has_one_event_with_both_values() {
         assert_eq!(difference(&before, &all_there_is(&b)), [""; 0], "{which}");
         assert_eq!(undone.len(), 1, "{which}: {undone:?}");
         assert_eq!(undone[0].after["fields"], event.before["fields"], "{which}");
-        take_back(&b, &undone).unwrap();
+        let (_, again) = left(&b, || take_back(&b, &undone).unwrap());
         assert_eq!(difference(&after, &all_there_is(&b)), [""; 0], "{which}");
-        take_back(&b, &events).unwrap();
+        // The newest one. Nothing notes here that the two before it took each other back, so
+        // they stand, and where they say what agents may do the first one would be refused.
+        take_back(&b, &again).unwrap();
 
         // Somebody was quicker, with something else.
         if ![

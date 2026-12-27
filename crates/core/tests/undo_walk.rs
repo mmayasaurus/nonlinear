@@ -623,11 +623,11 @@ fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String>
     let mut known = Vec::new();
     let undone = match undo(b, event) {
         Ok(undone) => undone,
-        Err(CoreError::ChangedSince(over))
-            if over.iter().all(|one| comes_of_what_stays(one, retired)) =>
+        Err(CoreError::ChangedSince { changed, shown })
+            if changed.iter().all(|one| comes_of_what_stays(one, retired)) =>
         {
-            known = over;
-            b.store.undo(&owner_ctx(), event, true).unwrap()
+            known = changed;
+            b.store.undo(&owner_ctx(), event, Some(&shown)).unwrap()
         }
         Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
         Err(other) => panic!("{other:?}"),
@@ -1046,14 +1046,14 @@ proptest! {
                 prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
                 prop_assert_eq!(newest_event(b), at);
             }
-            if let Err(CoreError::ChangedSince(over)) = &undone {
-                for one in over {
+            if let Err(CoreError::ChangedSince { changed, shown }) = &undone {
+                for one in changed {
                     prop_assert!(one.now != one.back, "{:?}", one);
                     // Somebody did that, or it says what else would go.
                     prop_assert!(one.by.is_some() || one.also.is_some(), "{:?}", one);
                 }
-                asked.clone_from(over);
-                undone = b.store.undo(&owner_ctx(), event, true);
+                asked.clone_from(changed);
+                undone = b.store.undo(&owner_ctx(), event, Some(shown));
             }
             let undone = match undone {
                 Ok(undone) => undone,
@@ -1085,6 +1085,97 @@ proptest! {
                 let [there, again] = [theirs, values(b)].map(|all| that_stay(all, &now));
                 prop_assert_eq!(another(&there, &again, retires(&lines)), [""; 0], "{:?}", undone);
             }
+        }
+    }
+}
+
+// ---- Where an agent may work ----
+
+/// One agent and three teams.
+#[derive(Debug, Clone)]
+enum OfTeams {
+    /// The owner limits it to these.
+    Limit([bool; 3]),
+    /// One of the two others goes into the trash, or comes back.
+    Turn(bool, bool),
+    TakeBack(Index),
+}
+
+/// The teams that it is limited to, those in the trash too. None: it may work in all of them.
+fn may_work_in(b: &Bench, agent: i64) -> BTreeSet<String> {
+    let of = basics(b).crew.into_iter().find(|crew| crew.id == agent);
+    let of = of.unwrap();
+    of.teams.into_iter().chain(of.teams_in_trash).collect()
+}
+
+/// The same on both sides of an event.
+fn on_both_sides(b: &Bench, event: i64) -> [BTreeSet<String>; 2] {
+    ["before", "after"].map(|side| {
+        let sql = format!(
+            "SELECT value FROM events, json_each({side} -> 'fields' -> 'teams') WHERE events.id = {event}
+             UNION SELECT value FROM events, json_each({side} -> 'in_the_trash') WHERE events.id = {event}"
+        );
+        texts(b, &sql).into_iter().collect()
+    })
+}
+
+proptest! {
+    #![proptest_config(worlds(12))]
+
+    /// Unless the owner is asked, an agent gets nothing by an undo but what that change has
+    /// taken away.
+    #[test]
+    fn no_undo_lets_an_agent_work_somewhere_without_a_word(
+        steps in prop::collection::vec(
+            prop_oneof![
+                4 => any::<[bool; 3]>().prop_map(OfTeams::Limit),
+                3 => any::<(bool, bool)>().prop_map(|(which, goes)| OfTeams::Turn(which, goes)),
+                4 => any::<Index>().prop_map(OfTeams::TakeBack),
+            ],
+            10..40,
+        ),
+    ) {
+        let b = Bench::quick();
+        for team in ["AAA", "OTH"] {
+            b.store.add_team(&owner_ctx(), team, team).unwrap();
+        }
+        let agent = b.agent("agent-a", "one").id;
+        let mut limits = Vec::new();
+        for step in &steps {
+            let (had, at) = (may_work_in(&b, agent), newest_event(&b));
+            match step {
+                OfTeams::Limit(which) => {
+                    let shown = basics(&b).crew.remove(0).teams;
+                    let to = ["AAA", "OTH", "TST"].iter().zip(which).filter(|(_, is)| **is);
+                    let to: Vec<_> = to.map(|(team, _)| team).collect();
+                    let one = edit(What::Crew(agent), Field::Teams, json!(shown), json!(to));
+                    let _ = b.store.edit(&owner_ctx(), &[one]);
+                }
+                OfTeams::Turn(which, goes) => {
+                    let team = ["AAA", "OTH"][usize::from(*which)];
+                    let _ = match goes {
+                        true => b.store.trash(&owner_ctx(), TrashKind::Team, team),
+                        false => b.store.put_back(&owner_ctx(), TrashKind::Team, team),
+                    };
+                }
+                OfTeams::TakeBack(which) => {
+                    let Some(event) = one_of(&limits, which) else {
+                        continue;
+                    };
+                    if undo(&b, *event).is_ok() {
+                        let has = may_work_in(&b, agent);
+                        let [before, after] = on_both_sides(&b, *event);
+                        let was_taken = |team: &String| before.contains(team) && !after.contains(team);
+                        let is_new = |team: &&String| !had.contains(*team) && !was_taken(team);
+                        if !had.is_empty() {
+                            prop_assert_eq!(has.iter().find(is_new), None, "{:?} {:?}", had, has);
+                            prop_assert!(!has.is_empty() || before.is_empty(), "{:?}", had);
+                        }
+                    }
+                }
+            }
+            let lines = lines_after(&b, at).into_iter().filter(|line| line.what == "crew.teams");
+            limits.extend(lines.filter(|line| line.can_undo).map(|line| line.event));
         }
     }
 }

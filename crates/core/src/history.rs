@@ -277,7 +277,16 @@ fn words(
             _ => format!("{lines} lines of the inbox"),
         }),
         "trash.empty" => removed_words(side),
-        "trash.finished" => number("files").map(|_| "Nothing of it is left".into()),
+        "trash.finished" => number("files").map(|_| {
+            let at_work = "in the name of a folder where an agent is still at work";
+            let but = match ["in_backups", "at_work"].map(|what| side[what] == json!(true)) {
+                [false, false] => String::new(),
+                [true, false] => " but in backups".into(),
+                [false, true] => format!(" but {at_work}"),
+                [true, true] => format!(" but in backups and {at_work}"),
+            };
+            format!("Nothing of it is left{but}")
+        }),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,

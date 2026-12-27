@@ -4,18 +4,27 @@
 
 mod common;
 
-use std::fs::{self, Permissions};
+use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, SystemTime};
 
+use axum::body::Body;
+use axum::http::Method;
 use common::open::{Open, open};
-use common::{Agent, Server};
+use common::{Agent, Server, request};
+use futures_util::stream;
+use http_body_util::BodyExt;
 use nonlinear_core::testing::{owner_ctx, shown};
+use nonlinear_core::{CoreError, Home, Limits, Spot, Store, Trouble, UNKNOWN_KEY};
 use nonlinear_server::{AskedOfMac, Jobs};
-use nonlinear_wire::{TrashId, name_key};
+use nonlinear_wire::{PLACE_HEADER, Place, TrashId, TrashKind, name_key};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 // ---- The keys of the crew ----
 
@@ -79,6 +88,86 @@ async fn a_name_that_is_taken_back_goes_back_in_the_file_with_the_keys_too() {
     s.call(&s.owner(), undo).await.ok();
     assert_eq!(s.key_of("agent-a"), key);
     assert_eq!(s.keys().len(), 1);
+}
+
+/// What an agent sends. By the time it arrives, its key has been looked at, and it is retired.
+fn sent_too_late(s: &Server, crew: i64, bytes: Vec<u8>) -> Body {
+    let store = Arc::clone(&s.store);
+    Body::from_stream(stream::once(async move {
+        store.trash(&owner_ctx(), TrashKind::Crew, &crew.to_string())?;
+        Ok::<_, CoreError>(bytes)
+    }))
+}
+
+#[tokio::test]
+async fn whoever_is_retired_while_their_request_arrives_is_nobody_that_is_known() {
+    let s = Server::new();
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let id = s.issue("one").await;
+    // There is something that the agent hasn't heard yet.
+    let ask = json!({ "ask": { "issue": id, "question": "Which one?" } });
+    let ask = s.call(&a, ask).await.ok();
+    let answer = json!({ "owner": { "answer": { "ask": ask, "answer": "That one." } } });
+    s.call(&s.owner(), answer).await.ok();
+    let look = json!({ "view": { "id": id } });
+    assert!(s.call(&a, look.clone()).await.notice().is_some());
+
+    let look = json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": look });
+    let look = sent_too_late(&s, 1, serde_json::to_vec(&look).unwrap());
+    let call = request(Method::POST, "/v1/call", Some(&a.key));
+    let refused = s.send(call.body(look).unwrap()).await;
+    assert_eq!(refused.notice(), None);
+    assert_eq!(refused.refused(401), UNKNOWN_KEY);
+    let file = request(Method::PUT, "/v1/blobs", Some(&b.key));
+    let file = file.body(sent_too_late(&s, 2, b"hello".into())).unwrap();
+    assert_eq!(s.send(file).await.refused(401), UNKNOWN_KEY);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sent_files"), 0);
+}
+
+/// Whether the disk that every folder called `asleep` is on was asked for something, and
+/// whether it answers.
+static ASKED: AtomicBool = AtomicBool::new(false);
+static ANSWERS: AtomicBool = AtomicBool::new(false);
+
+fn look_up_on_a_slow_disk(place: &Place) -> Result<Spot, CoreError> {
+    if place.folder.ends_with("asleep") {
+        ASKED.store(true, Ordering::SeqCst);
+        while !ANSWERS.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+    Spot::look_up(place)
+}
+
+#[tokio::test]
+async fn whoever_is_retired_while_their_folder_is_looked_up_gets_no_file() {
+    let s = Server::with(|settings| settings.look_up = look_up_on_a_slow_disk);
+    let a = s.agent("agent-a").await;
+    let file = request(Method::PUT, "/v1/blobs", Some(&a.key));
+    let sent = s.send(file.body(Body::from("hello")).unwrap()).await.ok();
+    let path = format!("/v1/blobs/{}", sent["sha"].as_str().unwrap());
+    let fetch = |place: Value| {
+        let file = request(Method::GET, &path, Some(&a.key));
+        let file = file.header(PLACE_HEADER, place.to_string());
+        file.body(Body::empty()).unwrap()
+    };
+    assert_eq!(s.raw(fetch(a.place())).await.status(), 200);
+
+    let fetch = fetch(a.at(&s.folder("asleep")).place());
+    let retire = async {
+        // Its key has been looked at by then.
+        while !ASKED.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let trashed = s.store.trash(&owner_ctx(), TrashKind::Crew, "1");
+        ANSWERS.store(true, Ordering::SeqCst);
+        trashed.unwrap();
+    };
+    let (refused, ()) = tokio::join!(s.raw(fetch), retire);
+    assert_eq!(refused.status(), 401);
+    let why = refused.into_body().collect().await.unwrap().to_bytes();
+    let why: Value = serde_json::from_slice(&why).unwrap();
+    assert_eq!(why["message"], UNKNOWN_KEY);
 }
 
 /// As long as the file still has the key of somebody who is retired, nobody comes back.
@@ -278,9 +367,12 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     assert_eq!(emptied, answer);
     let trash = || s.store.trashed().unwrap();
     assert_eq!((trash().items.len(), trash().unfinished), (0, true));
+    // Something was wrong before. Whether that is over nobody can say as long as this waits.
+    s.store.tell_trouble(Trouble::Emptying, true).unwrap();
     let mut jobs = Jobs::new(Arc::clone(&s.app));
     jobs.round();
     assert!(trash().unfinished);
+    assert_eq!(notices(&s.store), 1);
     // That it has to wait is no trouble to tell of.
     let lines = s.lines.all();
     assert!(
@@ -292,11 +384,55 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     drop(reader);
     jobs.round();
     assert!(!trash().unfinished);
+    assert_eq!(notices(&s.store), 0);
     let backups = s.store.dir().join("backups");
     let mut left = traces(s.store.dir());
     left.retain(|path| !path.starts_with(&backups));
     assert_eq!(left, [] as [PathBuf; 0]);
     assert_eq!(s.store.search(WORD, 10).unwrap(), []);
+}
+
+/// The owner removes an issue while an agent is at work on it, in a folder that is called like
+/// it. The regular jobs take that name away once the agent has signed off.
+#[tokio::test]
+async fn the_jobs_forget_the_folder_of_an_agent_that_has_left() {
+    let s = Server::new();
+    let id = s.issue(&format!("Find {WORD}")).await;
+    let work = tempfile::tempdir().unwrap();
+    let folder = work
+        .path()
+        .join(s.store.view_issue(&id).unwrap().branch_name);
+    fs::create_dir(&folder).unwrap();
+    let agent = s.agent("agent-a").await.at(&folder.canonicalize().unwrap());
+    let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
+    s.call(&agent, on).await.ok();
+    s.call(&agent, json!({ "claim": { "id": id } })).await.ok();
+    let goes = json!([{ "kind": "issue", "id": id, "held_by": "agent-a" }]);
+    s.call(&s.owner(), json!({ "owner": { "trash": goes } }))
+        .await
+        .ok();
+    let these = [TrashId {
+        kind: TrashKind::Issue,
+        id,
+    }];
+    let these = json!({ "owner": { "empty_trash": shown(&s.store, &these) } });
+    let emptied = s.call(&s.owner(), these).await.ok();
+    assert_eq!(emptied["finished"], true);
+
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut round = || {
+        jobs.round();
+        // It reads the database, and nothing of it can be written over as long.
+        if let Some(backup) = jobs.last_backup() {
+            backup.recv().unwrap().unwrap();
+            fs::remove_dir_all(s.file("backups")).unwrap();
+        }
+        traces(s.store.dir()).len()
+    };
+    assert!((0..3).all(|_| round() > 0));
+    assert_eq!(notices(&s.store), 0);
+    s.call(&agent, json!("sign_off")).await.ok();
+    assert_eq!(round(), 0);
 }
 
 /// Each attempt can write as much as the whole database twice. Here it is a file that can't
@@ -363,4 +499,105 @@ async fn an_emptying_that_fails_is_tried_less_and_less_often() {
     (0..120).for_each(|_| round());
     assert_eq!(told(), [""; 0]);
     assert!(!s.store.has_traces().unwrap());
+}
+
+/// How many notices there are that an emptying couldn't be finished.
+fn notices(store: &Store) -> usize {
+    let asks = store.open_asks().unwrap().into_iter();
+    asks.filter(|ask| ask.question.starts_with("What you removed from the trash"))
+        .count()
+}
+
+/// Why the second of two files stays for a while, or for good.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Stays {
+    SentAgain,
+    /// It may be of a newer copy of the data.
+    AnotherTime,
+}
+
+/// The owner did what the notice asks for, or it was over by itself. A file that stays for
+/// another reason is no reason to ask for it any longer: that can be for good.
+#[tokio::test]
+async fn a_notice_about_an_emptying_goes_although_a_file_stays() {
+    for stays in [Stays::SentAgain, Stays::AnotherTime] {
+        for no_room in [false, true] {
+            let case = format!("{stays:?}, no room: {no_room}");
+            let s = Server::new();
+            let id = s.issue("Has two files").await;
+            let files = ["the first", "the second"].map(|words| {
+                let (sha, _) = s.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
+                s.store.attach(&owner_ctx(), &id, "a.csv", &sha).unwrap();
+                s.store.blob_path(&sha).unwrap()
+            });
+            let lock = |file: &Path, mode| {
+                fs::set_permissions(file.parent().unwrap(), Permissions::from_mode(mode)).unwrap();
+            };
+            let these = [TrashId {
+                kind: TrashKind::Issue,
+                id,
+            }];
+            s.store
+                .trash(&owner_ctx(), TrashKind::Issue, &these[0].id)
+                .unwrap();
+            if stays == Stays::SentAgain {
+                s.store.save_blob(&owner_ctx(), &b"the second"[..]).unwrap();
+            }
+            // For as long as nothing works, the second one can't go either.
+            files.iter().for_each(|file| lock(file, 0o500));
+
+            // The same folder on a disk that is as good as full.
+            let Server {
+                dir,
+                clock,
+                store,
+                app,
+                router,
+                ..
+            } = s;
+            drop((store, app, router));
+            let limits = Limits {
+                keep_free: if no_room { 3_000_000_000_000_000 } else { 0 },
+                ..Limits::default()
+            };
+            let home = Home::open(dir.path()).unwrap();
+            let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+            store.start_worked().unwrap();
+            let emptied = store.empty_trash(&owner_ctx(), &shown(&store, &these));
+            assert!(!emptied.unwrap().finished, "{case}");
+            store.tell_trouble(Trouble::Emptying, true).unwrap();
+            drop(store);
+
+            let s = Server::on(dir, clock.clone(), clock, |_| ());
+            let mut jobs = Jobs::new(Arc::clone(&s.app));
+            let mut round = |minutes: i64| {
+                s.clock.advance(minutes * 60_000);
+                jobs.round();
+                if let Some(backup) = jobs.last_backup() {
+                    backup.recv().unwrap().unwrap();
+                }
+            };
+            (0..5).for_each(|_| round(60));
+            assert_eq!(notices(&s.store), 1, "{case}: it is still locked");
+
+            files.iter().for_each(|file| lock(file, 0o700));
+            if stays == Stays::AnotherTime {
+                let second = File::options().write(true).open(&files[1]).unwrap();
+                second.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            }
+            round(60);
+            assert_eq!(files.each_ref().map(|file| file.exists()), [false, true]);
+            assert_eq!(notices(&s.store), 0, "{case}");
+            // It still says that a file stays, and looks at it in every round.
+            let trash = s.store.trashed().unwrap();
+            let stay = trash.files_that_stay;
+            let both = (stay.sent_again, stay.maybe_of_a_newer_copy);
+            let sent = stays == Stays::SentAgain;
+            assert_eq!(both, (sent.into(), (!sent).into()), "{case}");
+            assert!(trash.unfinished, "{case}");
+            fs::remove_file(&files[1]).unwrap();
+            round(0);
+            assert!(!s.store.has_traces().unwrap(), "{case}");
+        }
+    }
 }

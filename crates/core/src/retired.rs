@@ -172,6 +172,13 @@ pub(crate) fn bring_back_again(
     let (mut again, mut others) = (Vec::new(), Vec::new());
     let last = step.iter().max().copied().unwrap_or_default();
     for issue in turned_in(conn, step, crew, "remove")? {
+        // A finished one can have gone back to them in the meantime.
+        let is_theirs = "SELECT EXISTS(SELECT 1 FROM issue_owners WHERE issue_id = ?1
+             AND crew_id = ?2)";
+        if conn.query_row(is_theirs, [issue, crew], |r| r.get::<_, bool>(0))? {
+            again.push(issue_name(conn, issue)?);
+            continue;
+        }
         // Whoever owned it beside them doesn't count.
         let is_free = "SELECT NOT EXISTS(SELECT 1 FROM issue_owners WHERE issue_id = ?1)
              OR NOT EXISTS(SELECT 1 FROM events

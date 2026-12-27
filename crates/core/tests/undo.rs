@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeSet;
 
-use common::asked::{all, ask, asked, lines_after, undo};
+use common::asked::{all, ask, asked, lines_after, undo, undo_anyway};
 use common::edited::{
     Said, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
 };
@@ -40,7 +40,7 @@ fn event_of<T>(b: &Bench, change: impl FnOnce() -> T) -> i64 {
 
 fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
     match result {
-        Err(CoreError::ChangedSince(changed)) => changed,
+        Err(CoreError::ChangedSince { changed, .. }) => changed,
         other => panic!("nobody was asked: {other:?}"),
     }
 }
@@ -264,7 +264,7 @@ fn undoing_an_undo_does_it_again() {
         (line.can_undo, line.undone)
     };
     assert_eq!(line(high), (false, true));
-    let again = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, high, false));
+    let again = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, high, None));
     assert_eq!(
         again.to_string(),
         "This was taken back already, so nothing changed."
@@ -348,7 +348,7 @@ fn undo_of_something_changed_since_shows_both_values() {
     set(&b, &id, Field::Priority, json!(2), json!(3)).unwrap();
     let at = b.store.now();
 
-    let asked = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, theirs, false));
+    let asked = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, theirs, None));
     assert_eq!(
         asked.to_string(),
         "The priority of TST-1 has changed since then, so nothing was saved. Look at what is \
@@ -366,7 +366,7 @@ fn undo_of_something_changed_since_shows_both_values() {
     };
     assert_eq!(since(Err(asked)), std::slice::from_ref(&changed));
 
-    let undone = b.store.undo(&owner_ctx(), theirs, true).unwrap();
+    let undone = undo_anyway(&b, theirs).unwrap();
     assert_eq!(row(&b, &id).priority, 1);
     assert_eq!(undone.over, [changed]);
     assert_eq!(
@@ -398,7 +398,7 @@ fn everything_that_changed_since_is_named() {
     };
     let events = b.store.edit(&owner_ctx(), &titles("First")).unwrap();
     b.store.edit(&owner_ctx(), &titles("Second")[..2]).unwrap();
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[2], false));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[2], None));
     let words = e.to_string();
     assert!(
         words.starts_with("2 things have changed since then"),
@@ -411,7 +411,7 @@ fn everything_that_changed_since_is_named() {
     named.sort();
     let second = |id: &str| (id.to_owned(), Some(format!("Second {id}")));
     assert_eq!(named, [second("TST-1"), second("TST-2")]);
-    b.store.undo(&owner_ctx(), events[2], true).unwrap();
+    undo_anyway(&b, events[2]).unwrap();
     let titles: Vec<String> = ids.iter().map(|id| row(&b, id).title).collect();
     assert_eq!(titles, ["Issue 0", "Issue 1", "Issue 2"]);
 }
@@ -436,12 +436,12 @@ fn a_group_that_allows_one_again_says_who_would_lose_a_label() {
     b.store
         .add_label(&owner_ctx(), &id, "Size › Small")
         .unwrap();
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, several, false));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, several, None));
     let also = since(Err(e)).remove(0).also;
     let says = "1 issue has several labels of that group, and would keep only the one that was \
                 put on last.";
     assert_eq!(also.as_deref(), Some(says));
-    b.store.undo(&owner_ctx(), several, true).unwrap();
+    undo_anyway(&b, several).unwrap();
     assert_eq!(row(&b, &id).labels.len(), 1);
 }
 
@@ -526,7 +526,7 @@ fn a_line_that_was_taken_away_since_comes_back_with_its_words() {
     let asked = since(undo(&b, changed)).remove(0);
     assert_eq!(asked.now.as_deref(), Some("It is quick."));
     assert_eq!(asked.back.as_deref(), Some("It works.\nIt is fast."));
-    b.store.undo(&owner_ctx(), changed, true).unwrap();
+    undo_anyway(&b, changed).unwrap();
     let back = lines();
     let words: Vec<_> = back.iter().map(|line| (line.id, &*line.text)).collect();
     assert_eq!(words, [(first, "It works."), (second, "It is fast.")]);
@@ -577,7 +577,7 @@ fn what_an_agent_acted_on_cant_be_undone() {
         assert_ne!(lines, []);
         for line in lines {
             assert!(!line.can_undo && !line.undone, "{line:?}");
-            for anyway in [false, true] {
+            for anyway in [None, Some("yes")] {
                 let e = nothing_changes(&b, &owner_ctx(), |ctx| {
                     b.store.undo(ctx, line.event, anyway)
                 });
@@ -708,7 +708,7 @@ fn a_drag_that_ended_a_claim_goes_back_without_it() {
     drag(&b, &id, backlog, None).unwrap();
     let dragged = lines_after(&b, at).last().unwrap().event;
     b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
-    let undone = b.store.undo(&owner_ctx(), dragged, true).unwrap();
+    let undone = undo(&b, dragged).unwrap();
     assert_eq!(undone.had, []);
     let claim = b.store.view_issue(&id).unwrap().claim;
     assert_eq!(claim.map(|claim| claim.crew).as_deref(), Some("agent-c"));
@@ -722,7 +722,7 @@ fn only_the_owner_takes_something_back() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     let edits = [edit(issue(&id), Field::Priority, json!(0), json!(1))];
     let own = b.store.edit(&a.ctx(), &edits).unwrap()[0];
-    let e = nothing_changes(&b, &a.ctx(), |ctx| b.store.undo(ctx, own, true));
+    let e = nothing_changes(&b, &a.ctx(), |ctx| b.store.undo(ctx, own, Some("yes")));
     assert!(matches!(e, CoreError::Forbidden(_)), "{e:?}");
     assert_eq!(
         e.to_string(),
@@ -733,7 +733,7 @@ fn only_the_owner_takes_something_back() {
         actor: Actor::ReadOnly,
         ..owner_ctx()
     };
-    let e = nothing_changes(&b, &looks, |ctx| b.store.undo(ctx, own, true));
+    let e = nothing_changes(&b, &looks, |ctx| b.store.undo(ctx, own, Some("yes")));
     assert!(matches!(e, CoreError::Forbidden(_)), "{e:?}");
     undo(&b, own).unwrap();
     assert_eq!(row(&b, &id).priority, 0);
@@ -776,7 +776,7 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     undo(&b, undone.events[0]).unwrap();
     b.store.claim(&a.ctx(), "OTH-1", false, &[]).unwrap();
     b.store.add_label(&owner_ctx(), "OTH-1", "Blue").unwrap();
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, moved, false));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, moved, None));
     let asked: Vec<_> = since(Err(e))
         .into_iter()
         .map(|one| (one.field, one.now, one.back, one.by.unwrap()))
@@ -801,7 +801,7 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
             (None, text("agent-a"), None, "agent-a".into()),
         ]
     );
-    b.store.undo(&owner_ctx(), moved, true).unwrap();
+    undo_anyway(&b, moved).unwrap();
     assert_eq!(
         difference(&before, &{
             // Only the label that was made there is new, and what the claim left on the issue.
@@ -838,7 +838,7 @@ fn a_move_that_went_on_is_asked_about() {
     assert_eq!(asked.by.as_deref(), Some("owner"));
     go("TST");
     assert_eq!(
-        invalid(b.store.undo(&owner_ctx(), first, true)),
+        invalid(b.store.undo(&owner_ctx(), first, Some("yes"))),
         "TST-1 is in the team TST again already. What it lost on the way, such as its project, \
          has to be set by hand."
     );

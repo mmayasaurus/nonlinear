@@ -140,15 +140,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
-    rule(
-        Kind::Issue,
-        Field::Project,
-        "issue.project",
-        May::Owner(
-            "Only the owner puts an issue into another project. Leave a comment if it belongs \
-             there.",
-        ),
-    ),
+    rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
     rule(
         Kind::Issue,
@@ -273,6 +265,18 @@ const RULES: &[Rule] = &[
 pub(crate) fn changed_by(event: &str) -> Option<(Kind, Field)> {
     let rule = RULES.iter().find(|rule| rule.event == event)?;
     Some((rule.kind, rule.field))
+}
+
+/// Whether a field is read to allow something to an agent or to refuse it: where it may work,
+/// and whether agents check each other's work. Whoever takes back an older change to one of
+/// these is asked first if the owner has changed it again since. See `edit::ruled_since`.
+///
+/// A field that begins to decide what an agent may do belongs here.
+pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
+    matches!(
+        (kind, field),
+        (Kind::Crew, Field::Teams) | (Kind::Team, Field::AgentsCheck)
+    )
 }
 
 /// The rule for a field of a kind of thing. Nothing if it has no such field.

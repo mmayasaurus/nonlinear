@@ -419,8 +419,7 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
         );
     }
     // Once it is back, somebody can.
-    let undo = json!({ "event": events[0], "anyway": false });
-    team.owner(json!({ "owner": { "undo": undo } }));
+    team.owner(json!({ "owner": { "undo": { "event": events[0] } } }));
     let why = a.fails(2, &["done", &id, "It works"]);
     assert!(why.contains("\nTo claim it: non claim TST-1\n"), "{why}");
 }

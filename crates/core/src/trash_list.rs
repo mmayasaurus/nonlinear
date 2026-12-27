@@ -28,7 +28,7 @@ impl Store {
     pub fn trashed(&self) -> Result<Trash, CoreError> {
         // Before the look, because it looks at the disk.
         let in_backups_until = self.in_backups_until()?;
-        let other_copies = how_many(self.dir()) + how_many_aside(self.dir());
+        let other_copies = self.other_copies();
         self.read(|conn| {
             let by = who_put_it_there(conn)?;
             let mut items = Vec::new();
@@ -52,9 +52,26 @@ impl Store {
         })
     }
 
-    /// The day on which the last backup goes that is there now. Those in a second folder count
-    /// if its disk is there.
+    /// How many copies of the database there are from before a start or an upgrade.
+    fn other_copies(&self) -> usize {
+        how_many(self.dir()) + how_many_aside(self.dir())
+    }
+
+    /// Whether there is a backup, or another copy of the database, that can still have what was
+    /// there until this moment. Also if nobody can tell.
+    pub(crate) fn has_copies_from(&self, at: Ms) -> bool {
+        let is_from_before = |all: Vec<Ms>| all.iter().any(|made| *made <= at);
+        self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
+    }
+
+    /// The day on which the last backup goes that is there now.
     fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
+        Ok(all_gone_by(&self.backups_made()?, self.now()))
+    }
+
+    /// When each backup was made that is there now. Those in a second folder count if its disk
+    /// is there.
+    fn backups_made(&self) -> Result<Vec<Ms>, CoreError> {
         let mut all: Vec<Ms> = self.snapshots()?.iter().map(|one| one.at).collect();
         if let Some(second) = self
             .second_choice()?
@@ -65,7 +82,7 @@ impl Store {
             let there = snapshots_in(&second).unwrap_or_default();
             all.extend(there.iter().map(|one| one.at));
         }
-        Ok(all_gone_by(&all, self.now()))
+        Ok(all)
     }
 
     /// What goes along if something goes into the trash, and who stands in the way.

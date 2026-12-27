@@ -50,6 +50,24 @@ fn only_the_copy_in_the_app_goes_to_the_everyday_folder_by_itself() {
     }
 }
 
+/// Whoever sets the hooks up with the app's own copy isn't told to set what it doesn't need.
+#[test]
+fn only_a_copy_for_tests_says_that_the_hooks_need_a_named_folder() {
+    let user = TempDir::new().unwrap();
+    for program in ["claude", "codex"] {
+        let mut command = non(user.path(), user.path());
+        command.args(["hooks", "show", "--program", program]);
+        let said = run(command, None);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        assert_eq!(
+            said.out
+                .contains("The program needs the variable NONLINEAR_HOME."),
+            !cfg!(all(feature = "everyday", not(debug_assertions))),
+            "{said:?}"
+        );
+    }
+}
+
 /// Whoever names a folder means that one.
 #[test]
 fn a_folder_that_is_named_goes_first() {

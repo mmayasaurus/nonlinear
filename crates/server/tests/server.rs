@@ -233,7 +233,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Undo {
             event: 1_000_000,
-            anyway: false,
+            anyway: None,
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
@@ -431,6 +431,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Create {
                 issue,
                 anyway: true,
+                blocked_by: Vec::new(),
             },
             false,
         ),
@@ -499,6 +500,16 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (Op::Run(Report::Working), false),
+        (
+            Op::EditIssue {
+                id: "TST-2".into(),
+                changes: Vec::new(),
+                blocked_by: vec![id()],
+                not_blocked_by: Vec::new(),
+            },
+            false,
+        ),
+        (Op::Projects, true),
     ]
 }
 
@@ -539,6 +550,8 @@ fn agent_place(op: &Op) -> usize {
         Op::Relate { .. } => 30,
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
+        Op::EditIssue { .. } => 33,
+        Op::Projects => 34,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2777,7 +2790,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+            WindowOp::SetPref { .. }
+                | WindowOp::SignIn { .. }
+                | WindowOp::AtLogin { on: Some(_) }
+                | WindowOp::AskForNotices
         );
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {

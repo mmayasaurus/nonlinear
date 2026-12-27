@@ -4,7 +4,7 @@ use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, 
 use serde_json::Value;
 
 use crate::args::Command;
-use crate::client::{ClientError, PATIENCE};
+use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
@@ -361,6 +361,13 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
             .into(),
         // Nobody can claim it there.
         ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
+        // The server says so if claiming it again helps. It doesn't for work that is done,
+        // which nobody checks for themselves.
+        ("claim_ended", Command::Edit { id, .. })
+            if !failed.message.contains("claim it again first") =>
+        {
+            format!("To say what should change: non comment {id} TEXT\n{others}")
+        }
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),
@@ -381,7 +388,8 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         | Command::Handoff { id, .. }
         | Command::Attach { id, .. }
         | Command::Prove { id, .. }
-        | Command::Check { id, .. } => Some(id),
+        | Command::Check { id, .. }
+        | Command::Edit { id, .. } => Some(id),
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }
@@ -403,12 +411,13 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::NotRunning => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } if !changes => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
-        ClientError::Lost { running: true } | ClientError::Late => {
+        ClientError::Lost { running: true } | ClientError::Late(_) => {
             let what = match error {
-                ClientError::Late => format!(
-                    "Nonlinear hasn't answered for {} seconds.",
-                    PATIENCE.as_secs()
-                ),
+                ClientError::Late(patience) => {
+                    let seconds = patience.as_secs_f64().round();
+                    let s = if seconds == 1.0 { "" } else { "s" };
+                    format!("Nonlinear hasn't answered for {seconds} second{s}.")
+                }
                 _ => {
                     "The connection to Nonlinear broke each time before there was an answer.".into()
                 }

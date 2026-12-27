@@ -8,6 +8,7 @@ The approved look, and the scripts that draw it.
 - `needs_you.py`: what needs you: Inbox, a notice on the Mac, My issues, the strip with an agent's work, the history of an issue, the trash, moving a card that an agent has, search, the list of shortcuts
 - `setup.py`: setting up: the first start, the team switcher
 - `accounts.py`: AI accounts, hooks, adding an agent, retiring one
+- `accounts_more.py`: several accounts: renaming and removing one, which account an agent gets and how much of each is used, moving agents to another one by hand, by a suggestion or by itself, tokens by account
 - `teams.py`: a team's settings, a project's settings, linking GitHub
 - `usage.py`: Usage and stats: how full the AI plans are, tokens, and the work that was done
 - `rest.py`: preferences, what the window says before the Mac asks about notifications, backups, looking inside one, the bars of the copies, empty screens, Nonlinear stopped, the menu in the Mac's menu bar
@@ -19,10 +20,18 @@ The approved look, and the scripts that draw it.
 - `small_ones.py`: Nonlinear doesn't answer, searching inside a view, drafts, the menu of All issues, making a project or a team, the shared brain, moving an issue to another team, the link for `non`, a paid key in the crew list, two backups on the same disk, two states of Usage and stats
 - `chats.py`: Chats: you and one AI at a time, on an AI account or on this Mac, several beside each other
 - `chat_states.py`: chats when something comes in between, finding one, files that go along, adding a model of this Mac
+- `phone.py`: stage 2, the phone: pairing, Waiting on you, Inbox, issues, no internet, the locked screen, its settings; the crew; and on the Mac the page Phones, quiet hours and the bell of an issue
+- `github.py`: stage 3, GitHub in full: how a pull request stands on cards, in rows and on the page of an issue; comments to answer; two agents at the same files; starting an issue; finished worktrees; GitHub when it doesn't answer; who may merge
+- `github_issues.py`: stage 3, a repository and its issues on GitHub, an issue that is on both sides, one from a stranger
+- `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
+- `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
+- `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
+- `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
+- `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
 - What several of the new screens share is at the end of `kit.py`: every flag with its mark, color and word, menus, small windows, keys
 - `project/`: the finished screens, made to open in a Claude Design canvas
-- `python3 build.py` (Python 3.12 or newer) redraws `project/` and says whether every color can be read. The new screens are on the canvas page "New in 1b", one row for each, with dark and the app's smallest window (960 by 640) at the right. A chat in a window of its own can be smaller, and is drawn at 620 by 640. `node static.mjs` then writes plain pages to `static/` that open in any browser
+- `python3 build.py` (Python 3.12 or newer) redraws `project/` and says whether every color can be read. The new screens are on the canvas pages "New in 1b", "Later stages" and "Phone", one row for each, with dark and the app's smallest window (960 by 640) at the right. A chat in a window of its own can be smaller, and is drawn at 620 by 640. `node static.mjs` then writes plain pages to `static/` that open in any browser
 
 These are pictures with working buttons, not app code. Take the colors, icons and spacing from here. Don't build the app on top of them.
 
@@ -64,6 +73,13 @@ Names, counts, times and sums are samples, and they don't always agree from one 
 | The shared brain | `BrainPage`, `BrainMenu` | `Brain`, which doesn't say who used a fact last or when to check it again |
 | The last step of the first start | `StartNon`, with the link for `non` | `StartAgent` |
 | How the app looks | `PreferencesLook` | `Appearance`, the whole page of stage 4 |
+| How the app looks, in stage 4 | `LookColors`, `LookFonts`, `LookIcons` | `Appearance` |
+| The menu in the menu bar, in stage 4 | `MenuBarWaiting` | `MenuBar` |
+| The phone | `PhoneWaits`, `PhoneAsk`, `PhoneList`, with Inbox in the tabs | `PhoneWaiting`, `PhoneIssues`, which have Rooms in the tabs |
+| Rooms | `RoomAll`, `RoomProject`, `RoomIssue` | `Rooms`, which has one-to-one talks and a vote |
+| The plan of a project | `GoalPlan`, `GoalRun`, `LeadChat` | `Plan` |
+| Who is on shift, and limits | `Shift` | `Crew` |
+| Mockups inside the app | `CanvasVersions` | `Mockup` |
 
 `Files` is the editor of stage 7; `FilePicture` and the drawings beside it are what stage 1b has.
 
@@ -94,6 +110,9 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | The first start, four steps | `StartYou`, `StartTeam`, `StartBackup`, `StartAgent`, `StartBackupDark`, `StartBackupSmall` |
 | The team switcher | `TeamSwitch`, `TeamSwitchSmall` |
 | AI accounts; while signing in; adding one | `Accounts`, `AccountsAsking`, `AccountAdd`, `AccountsDark`, `AccountsSmall` |
+| The menu of an account; renaming it; removing it, and where its agents go; small: while somebody is still at work on it | `AccountMenu`, `AccountRename`, `AccountRemove`, `AccountRemoveSmall` |
+| Which account an agent gets, with how much of each is used; moving several agents to another one | `AgentAccount`, `CrewMove`, `CrewMoveSmall` |
+| What happens when a Claude account is nearly used up: Nonlinear suggests who could move, as it is at first; they move by themselves | `AccountsSuggest`, `AccountsAuto`, `AccountsAutoDark`, `AccountsAutoSmall` |
 | Hooks, and adding them | `Hooks`, `HooksAdd`, `HooksSmall`, `HooksAddSmall` |
 | Adding an agent; how it signs on, also on an account with a folder of its own; its account has a paid key; small: the name is taken | `AgentAdd`, `AgentSignOn`, `AgentSignOnRun`, `AgentAddPaid`, `AgentAddDark`, `AgentAddSmall` |
 | Retiring an agent, and bringing it back | `AgentMenu`, `AgentRetire`, `AgentRetired`, `AgentRetireSmall` |
@@ -102,6 +121,7 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | GitHub: linked, choosing, not signed in, its program missing | `TeamGitHub`, `GitHubAdd`, `GitHubSignIn`, `GitHubMissing` |
 | **Usage and stats** | |
 | AI plans; tokens by issue; an account that didn't answer; nothing counted yet; small and scrolled down | `Usage`, `UsageIssues`, `UsageTrouble`, `UsageEmpty`, `UsageDark`, `UsageSmall`, `UsageSmallDown` |
+| A Claude account is nearly used up, and who could move; the question before they do; what a move by itself leaves in the Inbox; tokens by account | `UsageFull`, `AccountMove`, `AccountMoved`, `UsageAccounts`, `UsageFullDark` |
 | Work | `UsageWork`, `UsageWorkDark`, `UsageWorkSmall` |
 | **The rest** | |
 | Preferences | `Preferences`, `PreferencesLook`, `PreferencesLookDark`, `PreferencesSmall` |
@@ -142,3 +162,122 @@ On the canvas page "New in 1b", from top to bottom. `…Dark` is the same screen
 | A chat that stopped, a plan that is used up, not signed in, a model that didn't start; dark | `ChatTroubles`, `ChatTroublesDark` |
 | Finding a chat; files that go along, and one that can't; a chat in a window of its own | `ChatSearch`, `ChatFiles`, `ChatWindow` |
 | Adding a model of this Mac; nothing there to run one | `ChatModelAdd`, `ChatNoSplash` |
+
+## What is drawn for the later stages
+
+The owner said yes to all of these on 2026-12-26. They are on the canvas page "Later stages", and those for the phone on "Phone". What the owner decided stands under each table: it counts where a drawing leaves something open. Each stage has its own plan and its own yes before anything is built.
+
+### Stage 2: the phone
+
+| What | Drawings |
+|---|---|
+| Putting it on the phone, and pairing | `PhoneAdd`, `PhoneScan`, `PhoneDigits`, `PhoneTell`, `PhonePaste`, `PhonePasteOld` |
+| Waiting on you: all of it, a question, what comes next, a check, sending it back | `PhoneWaits`, `PhoneAsk`, `PhoneNext`, `PhoneCheck`, `PhoneBack`, `PhoneAskDark`, `PhoneCheckDark`, `PhoneAskSmall`, `PhoneCheckSmall` |
+| An answer that an agent passed on, and taking it back | `PhoneSaid`, `PhoneSaidNot` |
+| Inbox; the locked screen; the phone's own settings | `PhoneInbox`, `PhoneInboxDark`, `PhoneLock`, `PhoneSettings` |
+| Issues, one issue, talking on it, its menu, a new one, search | `PhoneList`, `PhoneIssue`, `PhoneTalk`, `PhoneIssueMenu`, `PhoneNew`, `PhoneSearch` |
+| The crew, and one of them | `PhoneCrew`, `PhoneCrewOne` |
+| The Mac sleeps; no internet; two people changed the same thing; the phone was taken off; the free allowance is used up | `PhoneAsleep`, `PhoneAsleepMore`, `PhoneOffline`, `PhoneOfflineMore`, `PhoneBoth`, `PhoneGone`, `PhoneUsedUp`, `PhoneUsedUpMore` |
+| On the Mac: the page Phones, adding and removing one, quiet hours, the bell of an issue | `Phones`, `PhonesAdd`, `PhonesPair`, `PhonesSame`, `PhonesCancel`, `PhonesGone`, `PhonesQuiet`, `PhonesUsedUp`, `IssueBell` |
+
+- An answer waits five seconds and can be taken back. "That's not what I said" goes out at once.
+- The locked screen says who and why, never a word of an issue.
+- Search and New issue are at the bottom. Inbox has a tab now, and Rooms get one of their own in stage 5.
+- The phone looks like the Mac unless something else is chosen on it. Quiet hours go by the phone's clock.
+- An issue tells the phone only when it needs the owner, unless more is chosen.
+
+### Stage 3: GitHub in full
+
+| What | Drawings |
+|---|---|
+| Every state of a pull request; on the board; in rows; on the page of an issue | `PullStates`, `PullBoard`, `PullList`, `PullIssue`, `PullBoardDark`, `PullIssueDark`, `PullIssueSmall` |
+| Comments that wait for an answer; two agents at the same files | `PullThreads`, `PullSame` |
+| Who may merge; being asked each time | `MergeWho`, `PullMerge` |
+| Starting an issue, and where its work is then; folders of finished work | `StartIssue`, `StartDone`, `Worktrees`, `WorktreesAsk`, `WorktreesDone`, `WorktreesSmall` |
+| GitHub can't be reached; its limit is nearly used up; the sign-in has ended | `GitHubAway`, `GitHubLimit`, `GitHubEnded` |
+| What comes from GitHub and what goes there; an issue on both sides | `RepoSync`, `RepoBoth`, `AlsoGitHub` |
+| An issue from a stranger, before and after "Let it in" | `Stranger`, `StrangerIn`, `StrangerDark` |
+| Moving a team over from Linear, and back | `MoveTry`, `MoveReady`, `MoveReport`, `MoveYes`, `MovePause`, `MoveDone`, `MoveStopped`, `MoveBack`, `MoveReportSmall` |
+
+- The agent that has the issue may merge by itself, once every check passes and every comment is answered. The setting offers "after my yes" and "only me" too.
+- Review comments open on GitHub for now. Nonlinear shows where each one is and who wrote it.
+- An agent writes one plain sentence for each check, once. The owner can change it.
+- Two agents at the same files: both are told and go on. The owner can say who goes first.
+- Finished work folders are a tab of their own in "Crew and accounts".
+- Own words for a stranger's issue are offered, not required. Only the owner marks something "Also on GitHub", and agents may suggest it.
+- The smallest team moves over first, after two weeks in which Nonlinear carried its own work.
+
+### Stage 4: make it yours
+
+| What | Drawings |
+|---|---|
+| Own colors; colors that are too pale, and after "Fix it for me" | `LookColors`, `LookFaint`, `LookFixed` |
+| Fonts for each part; icon sets | `LookFonts`, `LookIcons` |
+| Two more themes, Marigold and Sea Glass | `LookMarigold`, `LookSeaGlass`, `PlanTimelineSea` |
+| Calendar; table with fields of your own; timeline; map | `PlanCalendar`, `PlanCalendarDark`, `PlanTable`, `FieldNew`, `PlanTableSmall`, `PlanTimeline`, `PlanMap`, `PlanMapDark` |
+| A saved view and favorites; saving one; tabs | `SavedView`, `ViewNew`, `Tabs` |
+| The list in the menu bar; a new issue from any app | `MenuBarWaiting`, `QuickAdd` |
+
+- Only "Save as a look" stays. The button "From these colors" goes.
+- Agents may fill in own fields, never over what the owner wrote, and each field has a switch for it.
+- Shift-Option-Command-N opens the small window from any app.
+- With favorites in the sidebar, "On shift now" is one line of faces.
+
+### Stages 5 and 6: rooms and the orchestrator
+
+| What | Drawings |
+|---|---|
+| The room for everyone, of a project, of an issue | `RoomAll`, `RoomProject`, `RoomIssue`, `RoomAllDark`, `RoomIssueSmall` |
+| Making something of a message: an issue, a decision, a fact | `RoomTurn`, `RoomMakes`, `RoomMake` |
+| Who is on shift; stopping everything, and the way back | `Shift`, `StopAll`, `StopDone` |
+| A project without an orchestrator; giving it one; its chat; what it may do | `LeadNone`, `LeadSet`, `LeadChat`, `LeadMay` |
+| A goal that becomes a plan; while it runs; a step that failed; the orchestrator rests; done | `GoalPlan`, `GoalRun`, `GoalFailed`, `GoalRests`, `GoalDone`, `GoalRunDark`, `GoalPlanSmall` |
+
+- One conversation with the orchestrator, in Chats and beside the plan.
+- It asks before it adds an issue to a plan that has its yes. Each project can switch that.
+- A room for everyone, one for each project, one for an issue when needed. No free rooms and no votes for now.
+- Nobody new starts on an AI plan that is 90% used.
+- "Stop everything" has both buttons: now, or after the step.
+
+### Stage 8: the canvas
+
+| What | Drawings |
+|---|---|
+| All of a project; an empty one; a sketch and the screen made from it | `CanvasAll`, `CanvasEmpty`, `CanvasSketch` |
+| Marking and writing a note; its answer; small: for whom it is | `CanvasMark`, `CanvasThread`, `CanvasMarkDark`, `CanvasWait` |
+| Talking beside it, with the agent's work; two agents at once | `CanvasTalk`, `CanvasTalkSmall`, `CanvasTwo` |
+| Versions and picking one; what changed; turning into issues; "Try it" | `CanvasVersions`, `CanvasVersionsDark`, `CanvasChanged`, `CanvasIssues`, `CanvasTry` |
+| A note whose button has changed, whose spot is gone, and putting it elsewhere | `CanvasGuess`, `CanvasLost`, `CanvasPlace` |
+| Everything on it as a list; canvases on the page of an issue | `CanvasList`, `CanvasListSmall`, `CanvasIssue` |
+| Nonlinear doesn't answer | `CanvasNoAnswer`, `CanvasNoAnswerDark`, `CanvasNoAnswerClose` |
+
+- "Talking" is typing, or the Mac's own dictation. Nonlinear gets no voice of its own.
+- What an agent changes shows at once, each change with "Take back".
+- "Try it" stays off until a trial shows that nothing gets out. Then the owner is asked again.
+- Canvases are in a tab of each project, and right below the text of the issue they belong to. "Things" is a fourth tab.
+- The list at the left stays while a canvas is open, and one press puts it away.
+- An agent waits with a note that isn't sure of its place.
+
+### Stage 11: the workbench
+
+| What | Drawings |
+|---|---|
+| What changed, in words and pictures: this opens first | `ShowMe`, `ShowMeDark`, `ShowMeSmall` |
+| The code of an issue, live; old and new beside each other, or one below the other | `Code`, `CodeBeside`, `CodeBelow`, `CodeDark`, `CodeSmall` |
+| A note on lines, and the answer; several agents at work; a chat beside the code | `CodeNote`, `CodeNotes`, `CodeAgents`, `CodeChat` |
+| Writing by hand while an agent writes too: joined, the same lines, lines that were taken out | `CodeEdit`, `CodeBoth`, `CodeGone` |
+| Finding a file or a word; an error, explained | `CodeFind`, `CodeError` |
+| The terminal; the running app; tests in plain words | `CodeTerminal`, `CodeApp`, `CodeTests` |
+| Before a command runs: it only reads, it sends something out, Nonlinear can't explain it, it isn't what it was; small: after the owner has set the tick | `AskLook`, `AskSend`, `AskUnknown`, `AskChanged`, `AskSendDark`, `AskSendSmall` |
+| The main copy; reviewing a pull request, and before the review is sent | `CodeMain`, `CodeReview`, `CodeReviewSend` |
+| On the phone: what changed, one file with a note, writing a note, a project whose code stays on the Mac | `PhoneCode`, `PhoneFile`, `PhoneNote`, `PhoneCodeOff`, `PhoneCodeDark` |
+
+- The agent that made a change writes the words for it.
+- "At work" (`CodeAgents`) opens with a press on "On shift now" in the list at the left.
+- The owner saves with Command-S. What is typed is kept as a draft all the same.
+- A fixed list explains a command, never an AI.
+- GitHub's comments show inside Nonlinear once this part is built, and strangers are marked.
+- Code on the phone is off for each project until it is turned on.
+- **No yes is chosen beforehand.** `AskSend` is how the question begins, and `AskSendSmall` is the same one after the owner has set the tick. Only then can "Allow once" be pressed.
+- **These are drawn by the app itself and not by the page,** as the plan of stage 11 says, although a drawing can't show the difference: the question before a command, the question before a review goes to GitHub (`CodeReviewSend`), and the bar with "Stop" over the running app (`CodeApp`). Whether the Mac's own question can hold every word of a review has to be tried first.
+- **Not drawn yet:** the question before a command that deletes something.

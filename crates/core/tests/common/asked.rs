@@ -10,7 +10,16 @@ use super::edits::all_there_is;
 use super::{EDITS, Step, World, an_edit};
 
 pub fn undo(b: &Bench, event: i64) -> Result<Undone, CoreError> {
-    b.store.undo(&owner_ctx(), event, false)
+    b.store.undo(&owner_ctx(), event, None)
+}
+
+/// Takes it back although something has changed since then: with a yes to what the owner is
+/// asked about it.
+pub fn undo_anyway(b: &Bench, event: i64) -> Result<Undone, CoreError> {
+    let CoreError::ChangedSince { shown, .. } = undo(b, event).unwrap_err() else {
+        panic!("nobody was asked");
+    };
+    b.store.undo(&owner_ctx(), event, Some(&shown))
 }
 
 /// The lines of the history after an event, oldest first.

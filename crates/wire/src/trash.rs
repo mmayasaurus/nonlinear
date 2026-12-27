@@ -146,7 +146,9 @@ pub struct Trash {
     pub other_copies: u32,
     /// Something was removed for good, and traces of it can still be in Nonlinear's files,
     /// because something else was reading them, or because a file stays. It is tried again by
-    /// itself.
+    /// itself. The name of a folder in which an agent is still at work doesn't count: see
+    /// `Emptied::finished`. While there is one, the folder of another agent that has left
+    /// since doesn't count either.
     pub unfinished: bool,
     /// The files of it that are still there, although nothing that is left has them.
     pub files_that_stay: FilesThatStay,
@@ -180,6 +182,9 @@ pub struct BeforeTrash {
     /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
     /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
     /// stand in the way: it can't go to the trash while there are some.
+    ///
+    /// If such an issue is removed for good while the agent is still at work in a folder that
+    /// is called like it, the name of that folder goes once the agent has signed off.
     pub held: Vec<HeldIssue>,
     /// The names of agents that could work nowhere any more, because they are limited to
     /// this team, or to it and others that are in the trash.
@@ -220,7 +225,9 @@ pub struct Emptied {
     /// - The names of a team's statuses stay in the history and the handoffs of an issue that
     ///   went to another team.
     /// - Whatever somebody wrote by hand about it somewhere else.
-    /// - The name of a folder in which an agent is still at work.
+    ///
+    /// The name of a folder that is called like the issue, and in which an agent is still at
+    /// work, goes by itself once that agent has signed off.
     pub finished: bool,
     /// How many copies of the removed files stay in the folder `copies` in the data folder,
     /// because somebody has changed them. Each is somebody's own work by now.

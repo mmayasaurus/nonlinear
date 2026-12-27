@@ -740,7 +740,7 @@ fn the_owner_marks_lines_as_read() {
     // What waits isn't read by that: it is answered.
     let asked: Option<i64> = one(&b, "SELECT read_at FROM inbox WHERE kind = 'asked'");
     assert_eq!(asked, None);
-    let why = b.store.undo(&owner_ctx(), at + 1, false);
+    let why = b.store.undo(&owner_ctx(), at + 1, None);
     assert_eq!(
         invalid(why),
         "That you have read something can't be taken back. It stays in the inbox, where you \
@@ -852,12 +852,12 @@ fn a_line_goes_with_an_undo_and_comes_back_when_that_is_taken_back() {
     let said = said.unwrap()[0];
     assert_eq!(numbers(&b).1, 1);
 
-    let undone = b.store.undo(&owner_ctx(), said, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), said, None).unwrap();
     assert_eq!(lines(&b, HAPPENED), []);
     assert_eq!(numbers(&b).1, 0);
     assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
     // The owner takes that back too, so it is stuck as the agent said.
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     let all = lines(&b, HAPPENED);
     assert_eq!(
         short(&all),
@@ -886,16 +886,16 @@ fn a_wait_that_an_undo_brings_back_has_its_line_open_again() {
     assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
     assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
 
-    let back = b.store.undo(&owner_ctx(), moved[0], false).unwrap();
+    let back = b.store.undo(&owner_ctx(), moved[0], None).unwrap();
     assert_eq!((over(&b), numbers(&b).0), (vec![false], 1));
     assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
     // Dragged away once more by taking that back, it is over again, and waits again when
     // that is taken back too.
-    let again = b.store.undo(&owner_ctx(), back.events[0], false).unwrap();
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
-    let back = b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    let back = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
     assert_eq!((over(&b), numbers(&b).0), (vec![false], 1));
-    let again = b.store.undo(&owner_ctx(), back.events[0], false).unwrap();
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
 
     // If the same wait has a newer line that is open, an undo leaves the old one alone.
@@ -907,7 +907,7 @@ fn a_wait_that_an_undo_brings_back_has_its_line_open_again() {
         "INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events)
          SELECT at, at, kind, issue_id, event_id, events FROM inbox",
     );
-    b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
     assert_eq!((over(&b), numbers(&b).0), (vec![true, false], 1));
 }
 
@@ -923,14 +923,14 @@ fn one_of_several_in_a_line_is_taken_back_and_the_others_stay() {
     let second = b.store.stuck(&a.ctx(), &id, Some("Second.")).unwrap()[0];
     assert_eq!(lines(&b, HAPPENED)[0].count, 2);
 
-    b.store.undo(&owner_ctx(), second, false).unwrap();
+    b.store.undo(&owner_ctx(), second, None).unwrap();
     let all = lines(&b, HAPPENED);
     assert_eq!(
         short(&all),
         [(InboxKind::Stuck, "TST-1", "agent-a", "First.")]
     );
     assert_eq!((all[0].count, all[0].at), (1, b.clock.now() - MINUTE));
-    b.store.undo(&owner_ctx(), first, false).unwrap();
+    b.store.undo(&owner_ctx(), first, None).unwrap();
     assert_eq!(lines(&b, HAPPENED), []);
 }
 

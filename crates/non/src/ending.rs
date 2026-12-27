@@ -38,7 +38,12 @@ impl Failed {
         }
     }
 
-    fn code(&self) -> u8 {
+    /// Whether another run of the same agent is where this one wants to be.
+    pub(crate) fn is_kept_out(&self) -> bool {
+        self.stand_down.as_deref() == Some("name_in_use")
+    }
+
+    pub(crate) fn code(&self) -> u8 {
         if self.stand_down.is_some() {
             STAND_DOWN
         } else {
@@ -71,13 +76,17 @@ impl From<String> for Failed {
 /// Says a crash in words. What the crash itself says is for whoever reads the
 /// source, so only its place is given.
 pub(crate) fn crashed(json: bool, at: Option<&str>) -> u8 {
+    Ending::new(json, false).end(Err(Failed::new(crash(at))), None)
+}
+
+/// The words about a crash.
+pub(crate) fn crash(at: Option<&str>) -> String {
     let at = at.map(|at| format!(" For a bug report: {at}"));
-    let why = format!(
+    format!(
         "Something went wrong inside `non`, and it isn't known what was done. Look at the issue \
          before you try again.{}",
         at.unwrap_or_default()
-    );
-    Ending::new(json, false).end(Err(Failed::new(why)), None)
+    )
 }
 
 /// Prints what came of a command, and decides the exit code.
