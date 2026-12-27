@@ -27,6 +27,7 @@ mod address;
 mod app;
 mod desk;
 mod given;
+mod leaving;
 mod life;
 mod link;
 mod login;

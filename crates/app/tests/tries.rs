@@ -3390,3 +3390,166 @@ fn how_long_a_start_takes_with_5000_issues() {
     // a busy Mac. This only notices a start that hangs.
     assert!(all[2] < Duration::from_secs(20), "{all:?}");
 }
+
+/// Has a page answer the app in the place of its own store, with what the test says, and note
+/// what it was told. Nothing can be changed in our page yet, so nothing in it is ever unsaved.
+/// When the app ends all the same, the page saves one thing more, as a store does with its drafts.
+fn answers(app: &App, window: &str, says: &str) {
+    app.key(window);
+    let set = app.js(
+        window,
+        &format!(
+            "window.says = {};
+             window.hows ??= [];
+             window.listens ??= addEventListener('nonlinear:leaving', (event) => {{
+               event.stopImmediatePropagation();
+               window.hows.push(event.detail.how);
+               if (window.soon) setTimeout(() => {{ window.says = 'done' }}, window.soon);
+               window.soon = 0;
+               event.detail.state = window.says;
+               if (event.detail.how !== 'last') return;
+               window.last ??= fetch('/v1/call', {{
+                 method: 'POST',
+                 headers: {{ Authorization: 'Bearer ' + window.keptKey,
+                            'Content-Type': 'application/json' }},
+                 body: JSON.stringify({{ request_id: crypto.randomUUID(),
+                   place: {{ program: 'window', folder: '/' }},
+                   op: {{ window: {{ set_pref: {{ key: 'at the end', value: 1 }} }} }} }}) }})
+                 .then(() => {{ window.says = 'done' }});
+               event.detail.state = window.says === 'done' ? 'done' : 'saving';
+             }}, true) ?? 1;
+             1",
+            json!(says)
+        ),
+    );
+    assert_eq!(set, 1, "{set}");
+}
+
+/// What the page was told, one after the other.
+fn hows(app: &App, window: &str) -> String {
+    let all = app.js(window, "(window.hows ?? []).join(' ')");
+    all.as_str().expect("a text").to_owned()
+}
+
+/// A page is asked before its window goes: see `src/leaving.rs`. What was typed a moment ago,
+/// or was refused at that moment, would be gone with the window, and nobody would know.
+#[test]
+fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    // Something in it wasn't saved: it stays where it is.
+    answers(&app, "more-0", "needs_you");
+    app.red("more-0");
+    until("the page to be asked", || {
+        (hows(&app, "more-0") == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    assert_eq!(hows(&app, "more-0"), "begin");
+    // Something is on its way and doesn't get there: the page hears that its window stays.
+    answers(&app, "more-0", "saving");
+    app.red("more-0");
+    until("the page to hear that it stays", || {
+        hows(&app, "more-0").ends_with("ask stayed").then_some(())
+    });
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    // It gets there while the app waits: now the window goes.
+    app.js("more-0", "window.hows = []; 1");
+    app.red("more-0");
+    until("the page to be asked again", || {
+        hows(&app, "more-0").ends_with("ask").then_some(())
+    });
+    answers(&app, "more-0", "done");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+    // The first window only hides, and it is asked all the same: a no that nobody sees is as bad.
+    answers(&app, &page, "needs_you");
+    app.red(&page);
+    until("the first page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.windows()[&page]["visible"], true);
+    answers(&app, &page, "done");
+    app.red(&page);
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+}
+
+/// A page that has stopped can't show what it has, so its window must not stay for good.
+#[test]
+fn a_window_whose_page_says_nothing_closes_at_the_second_try() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    // Nothing that the app can read.
+    answers(&app, "more-0", "later");
+    app.red("more-0");
+    // It asks for two seconds, and then lets it be.
+    let asked = || hows(&app, "more-0").len();
+    until("the app to stop asking", || {
+        let before = asked();
+        thread::sleep(A_MOMENT);
+        (before > 0 && asked() == before).then_some(())
+    });
+    assert_eq!(app.windows()["more-0"]["visible"], true);
+    app.red("more-0");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+}
+
+/// The Mac must be able to shut down, and the owner to get out.
+#[test]
+fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    // The window is hidden, and something in it isn't saved.
+    app.red(&page);
+    until("a hidden window", || {
+        (app.windows()[&page]["visible"] == false).then_some(())
+    });
+    answers(&app, &page, "needs_you");
+    app.tell(&json!({ "do": "quit" }));
+    until("the page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    // It comes back, so that somebody sees why.
+    until("the window", || {
+        (app.windows()[&page]["visible"] == true).then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running());
+    assert!(is_reached(&mac.data()));
+    // Once more: the page is told to keep what it can, and the app waits for that.
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("server.json").exists());
+    let app = mac.start();
+    let page = app.page();
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
+}
+
+#[test]
+fn quitting_waits_a_moment_for_what_a_page_still_saves() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    answers(&app, &page, "saving");
+    // A third of a second after it is asked, it is there.
+    app.js(&page, "window.soon = 300; 1");
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    assert!(!mac.data().join("server.json").exists());
+}

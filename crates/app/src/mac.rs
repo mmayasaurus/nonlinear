@@ -15,6 +15,7 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use block2::RcBlock;
 use nonlinear_core::Ms;
@@ -26,7 +27,7 @@ use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication,
     NSWindowDidExitFullScreenNotification,
 };
-use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
+use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
 use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
     NSNotificationCenter, NSObject, NSString, NSURL,
@@ -358,6 +359,14 @@ pub fn later(work: impl Fn() + Send + 'static) {
         main.perform_block(mode, Some(&block));
     }
     main.wake_up();
+}
+
+/// Lets the Mac's loop run for a moment, in the way it runs while a question is open: what the
+/// windows and the server do goes on, and nothing that the owner presses is taken. Only on the
+/// main thread, and not inside of something that Tauri is doing there.
+pub fn wait(long: Duration) {
+    let mode = CFString::from_static_str("NSModalPanelRunLoopMode");
+    CFRunLoop::run_in_mode(Some(&mode), long.as_secs_f64(), false);
 }
 
 /// Shows a question and waits for the answer. Only on the main thread. While it is open, the
