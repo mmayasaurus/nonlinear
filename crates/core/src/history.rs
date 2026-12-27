@@ -1,17 +1,22 @@
 //! What happened, as a person reads it. The history keeps numbers of the database,
 //! so that a new name never rewrites it. Here they are names again.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use rusqlite::{Connection, OptionalExtension, Params, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::field_of;
+use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::sizes::at_once;
+use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryLine, Ms, Store};
 
@@ -38,7 +43,7 @@ impl Store {
         self.read(|conn| {
             let before = before.unwrap_or(i64::MAX);
             let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0), prefix || '-' || number
+                               coalesce(outside, 0), prefix || '-' || number, step, issue_id
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
@@ -62,16 +67,33 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     let mut statement = conn.prepare(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
+    // What one call did stands together, and is judged once.
+    let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
+        let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        let verdict = match step {
+            Some(step) => Some(match verdicts.entry(step) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(Verdict::of(conn, step)?),
+            }),
+            None => None,
+        };
         // One that can't be read must not keep the others from being shown.
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let (before, was_outside) = words(conn, &what, &before, issue_is_outside)?;
-        let (after, is_outside) = words(conn, &what, &after, issue_is_outside)?;
+        let of_the_trash = trashed_words(conn, &what, &before, row.get(9)?, issue_is_outside)?;
+        let [(before, was_outside), (after, is_outside)] = match of_the_trash {
+            Some(sides) => sides,
+            None => [
+                words(conn, &what, &before, issue_is_outside)?,
+                words(conn, &what, &after, issue_is_outside)?,
+            ],
+        };
         lines.push(HistoryLine {
-            event: row.get(0)?,
+            event,
+            step,
             at: row.get(1)?,
             by: shown(conn, row.get(2)?)?,
             issue: row.get(7)?,
@@ -79,11 +101,59 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
-            // Nothing can be undone yet. What can be is decided where undoing is.
-            can_undo: false,
+            can_undo: verdict
+                .as_ref()
+                .is_some_and(|verdict| verdict.why_not(event).is_none()),
+            undone: verdict.is_some_and(|verdict| verdict.undone),
         });
     }
     Ok(lines)
+}
+
+/// What went into the trash stands before that, and what came back after it. Nothing if the
+/// event is about something else.
+fn trashed_words(
+    conn: &Connection,
+    kind: &str,
+    before: &Value,
+    issue: Option<i64>,
+    issue_is_outside: bool,
+) -> Result<Option<[Said; 2]>, CoreError> {
+    let (of, is_back) = match kind.split_once('.') {
+        Some((of, "trash" | "retire")) => (of, false),
+        Some((of, "put_back" | "bring_back")) => (of, true),
+        _ => return Ok(None),
+    };
+    let id = before[of].as_i64();
+    let named = |sql| Ok::<_, CoreError>(id.map(|id| one(conn, sql, id)).transpose()?.flatten());
+    let said = match of {
+        "issue" => {
+            let sql = "SELECT title FROM issues WHERE id = ?1 AND emptied_at IS NULL";
+            let title = issue.map(|id| one(conn, sql, id)).transpose()?.flatten();
+            let outside = title.is_some() && Text::Own.is_outside(issue_is_outside);
+            (title, outside)
+        }
+        // Nobody reads what a comment says while it is in the trash.
+        "comment" => comment(conn, id)?,
+        "attachment" => match id.map(|id| file(conn, id)).transpose()?.flatten() {
+            Some(file) => (Some(file.name), file.outside),
+            None => (None, false),
+        },
+        "label" => (label_names(conn, &json!([id]))?, false),
+        "brain" => (named("SELECT text FROM brain WHERE id = ?1")?, false),
+        "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
+        "team" => (
+            named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
+            false,
+        ),
+        "crew" => (id.map(|id| name_of(conn, id)).transpose()?, false),
+        _ => return Ok(None),
+    };
+    let nothing = (None, false);
+    Ok(Some(match is_back {
+        true => [nothing, said],
+        false => [said, nothing],
+    }))
 }
 
 /// What one side of an event of a kind says, if a person can read anything in it.
@@ -101,6 +171,10 @@ fn words(
         let outside = said.is_some() && text.is_outside(issue_is_outside);
         Ok((said, outside))
     };
+    // Nobody reads what a comment said either while it is in the trash.
+    if kind == "comment.body" && !shows(conn, number("comment"))? {
+        return Ok((None, false));
+    }
     if let Some(field) = field_of(kind) {
         let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
         return match kind {
@@ -173,7 +247,7 @@ fn words(
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "claim.told" | "crew.key" => crew()?,
-        "brain.add" | "brain.trash" => number("brain")
+        "brain.add" => number("brain")
             .map(|id| one(conn, "SELECT text FROM brain WHERE id = ?1", id))
             .transpose()?
             .flatten(),
@@ -199,6 +273,17 @@ fn words(
             _ => format!("{replies} replies older than 7 days"),
         }),
         "pref.set" => text("pref"),
+        "trash.empty" => removed_words(side),
+        "trash.finished" => number("files").map(|_| {
+            let at_work = "in the name of a folder where an agent is still at work";
+            let but = match ["in_backups", "at_work"].map(|what| side[what] == json!(true)) {
+                [false, false] => String::new(),
+                [true, false] => " but in backups".into(),
+                [false, true] => format!(" but {at_work}"),
+                [true, true] => format!(" but in backups and {at_work}"),
+            };
+            format!("Nothing of it is left{but}")
+        }),
         // A column that was numbered again has only numbers in it. Anything else is
         // newer than this program.
         _ => None,
@@ -267,8 +352,10 @@ fn place_of(
 ) -> Result<Option<(String, String, String)>, CoreError> {
     let found = conn
         .query_row(
-            "SELECT 'crew:' || crew_id, program, coalesce(worktree, folder) FROM sessions
-             WHERE id = ?1",
+            // It has none any more if it was called like an issue that was removed for good.
+            "SELECT 'crew:' || crew_id, program,
+                 iif(folder = '', 'a folder whose name was removed', coalesce(worktree, folder))
+             FROM sessions WHERE id = ?1",
             [side["session"].as_str()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -284,7 +371,7 @@ fn stuck(side: &Value) -> Option<&str> {
     side["fields"][name_of_field(Field::NotStuck)]["reason"].as_str()
 }
 
-fn relation(side: &Value) -> Option<String> {
+pub(crate) fn relation(side: &Value) -> Option<String> {
     let kind = match side["kind"].as_str()? {
         "blocks" => "blocks",
         "related" => "is related to",
@@ -322,6 +409,8 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "checked" => "The check was over",
         "new status" => "It was given another status",
         "another team" => "The issue went to another team",
+        "retired" => "The owner retired its agent",
+        "trash" => "The issue went into the trash",
         other => other,
     };
     match said {
@@ -345,6 +434,12 @@ fn comment(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
     };
     let (said, name_is_outside) = with_file(conn, Some(body), file)?;
     Ok((said, outside || name_is_outside))
+}
+
+/// Whether a comment isn't in the trash.
+fn shows(conn: &Connection, id: Option<i64>) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM comments WHERE id = ?1 AND trashed_at IS NULL)";
+    Ok(conn.query_row(sql, [id], |r| r.get(0))?)
 }
 
 /// The proof of a line, if the line is met with it.

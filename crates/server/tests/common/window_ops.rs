@@ -4,11 +4,14 @@ use std::fs;
 use std::path::Path;
 
 use nonlinear_server::Places;
-use nonlinear_wire::{AiProgram, HookDoes, NewAccount, Rows, SignInTo, WindowOp};
+use nonlinear_wire::{
+    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
-/// Everything about a file is about the attachment with the number 1.
+/// Everything about a file is about the attachment with the number 1, and what could go to the
+/// trash is `TST-1`.
 pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
@@ -73,6 +76,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Trash,
+        WindowOp::BeforeTrash(TrashId {
+            kind: TrashKind::Issue,
+            id: "TST-1".into(),
+        }),
     ]
 }
 
@@ -106,6 +114,8 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         } => 21,
+        WindowOp::Trash => 22,
+        WindowOp::BeforeTrash(_) => 23,
     }
 }
 

@@ -5,11 +5,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::claims;
-use crate::edit_events::{Said, can_be_taken_back};
+use crate::edit_events::Said;
 use crate::issues::{find_issue, issue_name};
 use crate::proof;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::{Status, Way, put_in, status_to_choose};
+use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Field, Store, Tx};
 
 impl Store {
@@ -72,7 +73,7 @@ impl Store {
                 };
                 by_hand(tx, issue.id, &to, way)?;
             }
-            can_be_taken_back(tx.conn, since)
+            events_of_step(tx.conn, since)
         })
     }
 }
@@ -110,6 +111,19 @@ pub(crate) fn above(conn: &Connection, issue: i64) -> Result<Option<i64>, CoreEr
                WHERE one.id = ?1 AND (other.board_order, other.id) < (one.board_order, one.id)
                ORDER BY other.board_order DESC, other.id DESC LIMIT 1";
     Ok(conn.query_row(sql, [issue], |r| r.get(0)).optional()?)
+}
+
+/// Where in its column an issue stands, for a sentence.
+pub(crate) fn place_in_words(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    let sql = "SELECT other.id FROM issues one JOIN issues other ON other.status_id = one.status_id
+               WHERE one.id = ?1 AND other.trashed_at IS NULL
+                 AND (other.board_order, other.id) < (one.board_order, one.id)
+               ORDER BY other.board_order DESC, other.id DESC LIMIT 1";
+    let above: Option<i64> = conn.query_row(sql, [issue], |r| r.get(0)).optional()?;
+    Ok(match above {
+        Some(above) => format!("below {}", issue_name(conn, above)?),
+        None => "at the top".into(),
+    })
 }
 
 /// Whether a column was numbered anew after one event and before another, or before now.

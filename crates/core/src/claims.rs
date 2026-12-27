@@ -4,17 +4,18 @@
 //! A sign of life refreshes a session and its live claims together. Time the
 //! computer was asleep never counts against either.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 pub(crate) use nonlinear_wire::NEEDS_CHECK;
 use rusqlite::{Connection, OptionalExtension, ToSql, named_params, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
-use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
+use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
@@ -22,7 +23,10 @@ use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
-use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, Spot, StandDownCode, Store, Tx};
+use crate::{
+    Actor, ClaimReply, CoreError, Ctx, HeldIssue, Limits, Ms, Sign, Spot, StandDownCode, Store,
+    TrashKind, Tx,
+};
 
 /// The two tables that keep `last_heard`, `last_moved`, `expires_at` and
 /// `ended_at`, each with the column that says which session a row is about.
@@ -127,6 +131,10 @@ endings! {
     NewStatus: "new status", Lost,
     /// The issue went to another team, and the agent doesn't work there.
     AnotherTeam: "another team", Lost,
+    /// The agent isn't in the crew any more.
+    Retired: "retired", Lost,
+    /// The issue went into the trash.
+    Trashed: "trash", Lost,
 }
 
 impl Ending {
@@ -153,6 +161,8 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("checked") => "the check got its verdict",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
+        Some("retired") => "the owner retired you",
+        Some("trash") => "the owner put it in the trash",
         _ => "it was ended",
     }
 }
@@ -199,7 +209,7 @@ impl Store {
                         .into(),
                 )
             })?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if !may_work_in(tx.conn, crew, issue.team)? {
                 return Err(wrong_team(tx.conn, &issue, "claim")?);
             }
@@ -266,7 +276,7 @@ impl Store {
         let fits = at_most_if_any(LONG, reason, "A reason", SHORTER);
         self.write(ctx, "unclaim", &(id, reason), |tx| {
             fits?;
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             free_or_mine(tx, issue.id)?;
             let claim = holder(tx.conn, issue.id)?.ok_or_else(|| {
                 CoreError::Invalid(format!(
@@ -289,7 +299,7 @@ impl Store {
             ));
         }
         self.write(ctx, "end_claim", &(id, move_to), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
                 let claim = claim.ok_or_else(|| {
@@ -834,6 +844,44 @@ pub(crate) fn holder(conn: &Connection, issue: i64) -> Result<Option<Held>, Core
     Ok(live_where(conn, "claims.issue_id = ?1", issue)?.pop())
 }
 
+/// The issues that somebody has and that are to go into the trash: this one, or those of a
+/// project or a team. For a crew member those that it has.
+pub(crate) fn holding(
+    conn: &Connection,
+    kind: TrashKind,
+    id: i64,
+) -> Result<Vec<HeldIssue>, CoreError> {
+    let which = match kind {
+        TrashKind::Issue => "i.id = ?1",
+        TrashKind::Project => "i.project_id = ?1",
+        TrashKind::Team => "i.team_id = ?1",
+        TrashKind::Crew => "claims.crew_id = ?1",
+        // Nobody works on these.
+        TrashKind::Comment | TrashKind::File | TrashKind::Label | TrashKind::Fact => {
+            return Ok(Vec::new());
+        }
+    };
+    let mut statement = conn.prepare(&format!(
+        "SELECT t.prefix || '-' || i.number, i.title, i.outside, crew.name, claims.kind = 'check'
+         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         JOIN crew ON crew.id = claims.crew_id
+         WHERE claims.ended_at IS NULL AND i.trashed_at IS NULL AND {which}
+         ORDER BY t.prefix, i.number"
+    ))?;
+    let held = statement
+        .query_map([id], |r| {
+            Ok(HeldIssue {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                outside: r.get(2)?,
+                crew: r.get(3)?,
+                check: r.get(4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(held)
+}
+
 /// The live claims of a session.
 pub(crate) fn held_by(conn: &Connection, session: &str) -> Result<Vec<Held>, CoreError> {
     live_where(conn, "claims.session_id = ?1", session)
@@ -873,11 +921,7 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
     match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None)? {
-        Some(ended) => Err(CoreError::StandDown {
-            code: StandDownCode::ClaimEnded,
-            message: format!("{}{}", ended.message, ended.to_go_on),
-            detail: ended.detail,
-        }),
+        Some(ended) => Err(ended.refusal()),
         None => Ok(()),
     }
 }
@@ -894,6 +938,16 @@ struct Ended {
     detail: Value,
 }
 
+impl Ended {
+    fn refusal(self) -> CoreError {
+        CoreError::StandDown {
+            code: StandDownCode::ClaimEnded,
+            message: format!("{}{}", self.message, self.to_go_on),
+            detail: self.detail,
+        }
+    }
+}
+
 fn how_it_ended(
     conn: &Connection,
     (now, limits): (Ms, Limits),
@@ -905,7 +959,8 @@ fn how_it_ended(
         .query_row(
             "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
                  (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id)
-             FROM claims WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY claims.id DESC LIMIT 1",
+             FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND claims.ended_at IS NOT NULL
+             ORDER BY claims.id DESC LIMIT 1",
             [issue, crew],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
@@ -926,6 +981,7 @@ fn how_it_ended(
         }
         reason => what_happened(reason),
     };
+    let in_the_trash = !is_there(conn, issue)?;
     // Somebody else may have it by now. Then two could be at work on it, and there is
     // nothing to claim again.
     let has_it = match holder {
@@ -935,6 +991,8 @@ fn how_it_ended(
             ago(now - claim.since, limits.gap),
             ago(now - claim.last_heard, limits.gap),
         ),
+        // Nobody can claim it there.
+        None if in_the_trash => "Stop working on it.".into(),
         None => "Nobody has it now.".into(),
     };
     let mut message = format!(
@@ -944,7 +1002,7 @@ fn how_it_ended(
     );
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
-    if holder.is_some() {
+    if holder.is_some() || in_the_trash {
         // Whoever has it sees to what it needs.
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
@@ -958,7 +1016,9 @@ fn how_it_ended(
         message,
         to_go_on,
         lost: Ending::lost(reason.as_deref()),
-        detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
+        detail: json!({
+            "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
+        }),
     }))
 }
 
@@ -1031,7 +1091,9 @@ pub(crate) fn end(
     ending: Ending,
     words: Option<&str>,
 ) -> Result<(), CoreError> {
-    end_with(tx, claim, ending, words, None)
+    // Whoever takes over has to know that nobody can be asked.
+    let note = (ending == Ending::Retired).then_some("The owner retired its agent.");
+    end_with(tx, claim, ending, words, note)
 }
 
 /// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
@@ -1092,19 +1154,22 @@ fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError>
         }
         return Ok(());
     }
-    let (tried, branch) = if claim.check {
-        (String::new(), None)
+    let (said, branch) = if claim.check {
+        (Vec::new(), None)
     } else {
         (said_last(tx, claim)?, Some(default_branch(tx, claim)?))
     };
+    let (tried, quotes) = quoting(&said);
     tx.conn.execute(
-        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, branch, automatic, at, author)
-         VALUES(?1, ?2, ?3, ?4, ?5, 1, ?6, ?7)",
+        "INSERT INTO handoffs(issue_id, claim_id, reason, tried, quotes, branch, automatic, at,
+             author)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8)",
         params![
             claim.issue,
             claim.id,
             reason,
             tried,
+            quotes,
             branch,
             tx.now,
             Actor::Crew(claim.crew).author()?
@@ -1113,31 +1178,63 @@ fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError>
     Ok(())
 }
 
-/// The last things that an agent said on its claim, the newest at the end.
-fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
+/// The last things that an agent said on its claim, each with the number of its comment, the
+/// newest at the end.
+fn said_last(tx: &Tx, claim: &Held) -> Result<Vec<(i64, String)>, CoreError> {
     let author = Actor::Crew(claim.crew).author()?;
     // By the order they were saved in: the clock can go backward.
     let mut statement = tx.conn.prepare(
-        "SELECT body FROM comments
+        "SELECT id, body FROM comments
          WHERE issue_id = ?1 AND author = ?2 AND trashed_at IS NULL
            AND id > (SELECT after_comment FROM claims WHERE claims.id = ?3)
          ORDER BY id DESC",
     )?;
     let mut said = Vec::new();
-    for body in statement.query_map(params![claim.issue, author, claim.id], |r| {
-        r.get::<_, String>(0)
+    for one in statement.query_map(params![claim.issue, author, claim.id], |r| {
+        Ok((r.get(0)?, r.get::<_, String>(1)?))
     })? {
-        let body = body?;
+        let (id, body) = one?;
         // Proof that is only a file has no words to quote.
         if !body.trim().is_empty() {
-            said.push(cut(body));
+            said.push((id, quote_of(body)));
         }
         if said.len() == TRIED_COMMENTS {
             break;
         }
     }
     said.reverse();
-    Ok(said.join("\n"))
+    Ok(said)
+}
+
+/// The quotes one below the other, and the note beside them that says whose they are.
+fn quoting(said: &[(i64, String)]) -> (String, String) {
+    let tried: Vec<&str> = said.iter().map(|(_, quote)| quote.as_str()).collect();
+    let whose: Vec<_> = said.iter().map(|(id, quote)| (id, quote.len())).collect();
+    (tried.join("\n"), json!(whose).to_string())
+}
+
+/// What an automatic handoff says without the quotes of these comments, and the note for
+/// that. Nothing if it has none of them.
+pub(crate) fn without_quotes(
+    tried: &str,
+    whose: &str,
+    gone: &BTreeSet<i64>,
+) -> Result<Option<(String, String)>, CoreError> {
+    let whose: Vec<(i64, usize)> = serde_json::from_str(whose)?;
+    if !whose.iter().any(|(id, _)| gone.contains(id)) {
+        return Ok(None);
+    }
+    let mut stay = Vec::new();
+    let mut at = 0;
+    for (id, length) in whose {
+        let quote = tried.get(at..at + length).unwrap_or_default();
+        // After the line break behind it.
+        at += length + 1;
+        if !gone.contains(&id) {
+            stay.push((id, quote.to_owned()));
+        }
+    }
+    Ok(Some(quoting(&stay)))
 }
 
 /// The name that a branch for the issue could have. It goes by the ID and the title from
@@ -1164,7 +1261,7 @@ fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
 }
 
 /// A comment as an automatic handoff quotes it.
-fn cut(body: String) -> String {
+fn quote_of(body: String) -> String {
     match body.char_indices().nth(TRIED_LENGTH) {
         Some((end, _)) => format!("{}…", &body[..end]),
         None => body,
@@ -1215,6 +1312,27 @@ pub(crate) fn end_in_another_team(
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
+}
+
+/// Ends the claim on an issue that is about to go into the trash, if somebody has it.
+pub(crate) fn end_in_the_trash(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue)? else {
+        return Ok(());
+    };
+    let note = "The owner put it in the trash.";
+    end_with(tx, &claim, Ending::Trashed, None, Some(note))
+}
+
+/// What an agent hears about an issue in the trash that was its own until it went there. For
+/// anybody else there is nothing more to say than where it is.
+pub(crate) fn ended_in_the_trash(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(None);
+    };
+    let when = (tx.now, tx.limits);
+    let ended = how_it_ended(tx.conn, when, issue.id, crew, None)?;
+    let ended = ended.filter(|ended| ended.detail["reason"] == Ending::Trashed.reason());
+    Ok(ended.map(Ended::refusal))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

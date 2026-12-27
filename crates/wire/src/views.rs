@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Ms;
+use crate::{GoneFile, Ms};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -107,7 +107,7 @@ pub struct Reported {
     pub issues: Vec<HeldIssue>,
 }
 
-/// An issue that an agent has claimed.
+/// An issue that somebody has claimed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HeldIssue {
@@ -116,6 +116,8 @@ pub struct HeldIssue {
     pub title: String,
     /// Somebody outside wrote the title.
     pub outside: bool,
+    /// The name of the crew member who has it.
+    pub crew: String,
     /// It is claimed to check the work, not to do it.
     pub check: bool,
 }
@@ -163,6 +165,9 @@ pub struct DoneMeans {
     pub by: Option<String>,
     /// The file that proves it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +182,9 @@ pub struct CommentView {
     pub at: Ms,
     /// The file that came with it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 /// A file as what mentions it shows it.
@@ -398,8 +406,11 @@ pub struct Me {
     pub name: Option<String>,
     pub family: Option<String>,
     /// The prefixes of the teams a crew member works in. None at all means every
-    /// team.
+    /// team, unless there are some in the trash.
     pub teams: Vec<String>,
+    /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
+    #[serde(default)]
+    pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
 }

@@ -2,6 +2,9 @@
 import type { NewCrew } from "./NewCrew.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
+import type { ShownInTrash } from "./ShownInTrash.ts";
+import type { ToTrash } from "./ToTrash.ts";
+import type { TrashId } from "./TrashId.ts";
 
 /**
  * What only the owner may ask for.
@@ -10,4 +13,4 @@ export type OwnerOp = { "add_team": { prefix: string, name: string, } } | { "add
 /**
  * The team's prefix.
  */
-team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, } } | { "move_to_team": { ids: Array<string>, team: string, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "end_claim": { id: string, move_to: number | null, } } | { "mark_done": { id: string, text: string, } } | { "set_second_backup_folder": { folder: string | null, } } | "back_up_now";
+team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, } } | { "move_to_team": { ids: Array<string>, team: string, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "end_claim": { id: string, move_to: number | null, } } | { "mark_done": { id: string, text: string, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "empty_trash": Array<ShownInTrash> } | { "set_second_backup_folder": { folder: string | null, } } | "back_up_now";

@@ -30,6 +30,7 @@ mod edit_events;
 mod edit_forms;
 mod edit_issue;
 mod edit_rules;
+mod emptying;
 mod error;
 mod events;
 mod files;
@@ -57,9 +58,12 @@ mod relations;
 mod remains;
 mod replies;
 mod restore;
+mod retired;
+mod room;
 mod rows;
 mod runs;
 mod search;
+mod sent;
 mod sizes;
 mod snippets;
 mod store;
@@ -71,7 +75,12 @@ pub mod testing;
 mod texts;
 mod things;
 mod to_tell;
+mod trash;
+mod trash_list;
 mod troubles;
+mod undo;
+mod undo_ends;
+mod undo_rules;
 mod views;
 
 pub use accounts::Account;
@@ -80,7 +89,7 @@ pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
-pub use error::{CoreError, StandDownCode, given_back, without_path};
+pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
@@ -89,15 +98,17 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use moved::Moved;
 pub use nonlinear_wire::{
     AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
-    Basics, Became, Change, Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember,
-    CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff, HeldIssue, HistoryLine, Hit,
-    IssueRow, IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, Role, Rows,
-    RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView, VersionView, What,
+    Basics, Became, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, ClaimView, CommentView,
+    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, Edit, Emptied, Field, FileView,
+    FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow,
+    IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
+    Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, RetiredView, Role, Rows,
+    RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash,
+    TrashId, TrashItem, TrashKind, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
-pub use nonlinear_wire::Moved as MovedIssue;
+pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

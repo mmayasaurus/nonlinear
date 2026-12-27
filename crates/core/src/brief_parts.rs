@@ -283,7 +283,8 @@ impl About<'_> {
         let lines = (1..)
             .zip(&self.view.done_means)
             .map(|(number, line): (usize, _)| {
-                let shown = line.proof.is_some() || line.attachment.is_some();
+                let file = line.attachment.is_some() || line.gone_file.is_some();
+                let shown = line.proof.is_some() || file;
                 let met = match (line.met_at, &line.by) {
                     (Some(_), Some(by)) if !shown => {
                         format!("Met. Marked by {}, without proof.", who(by))
@@ -311,6 +312,9 @@ impl About<'_> {
                     );
                     let name = field(&label, &file.name, file.outside);
                     entry = format!("{entry}\n{name}");
+                }
+                if let Some(gone) = &line.gone_file {
+                    entry = format!("{entry}\n{gone}");
                 }
                 entry
             });

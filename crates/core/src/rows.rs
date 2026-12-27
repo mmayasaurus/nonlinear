@@ -23,11 +23,13 @@ use crate::teams::{finishes, open_condition, team_id};
 use crate::views::{needs_owner, owner_accepts};
 use crate::{
     Basics, ClaimView, CopyKind, CoreError, CrewView, Flag, IssueRow, LabelView, Ms, ProjectView,
-    Rows, RowsPage, StatusView, Store, TeamView,
+    RetiredView, Rows, RowsPage, StatusView, Store, TeamView,
 };
 
 /// How long a finished issue stays among the current ones.
 const LINGERS: Ms = 14 * 24 * 60 * 60_000;
+/// As long as it is told what somebody who is retired finished.
+const MONTH: Ms = 30 * 24 * 60 * 60_000;
 
 /// Holds for the issues `i` whose numbers are in the list `:these`.
 const LISTED: &str = "i.id IN (SELECT value FROM json_each(:these))";
@@ -97,12 +99,14 @@ impl Store {
     /// What the rows go by, and what the owner chose, as it all was at one moment.
     /// `copy` is what whoever opened the store knows of it.
     pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
+        let now = self.now();
         self.read(|conn| {
             Ok(Basics {
                 teams: teams(conn)?,
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn)?,
+                retired: retired(conn, now - MONTH)?,
                 prefs: all_prefs(conn)?,
                 copy,
                 at: newest_event(conn)?,
@@ -180,8 +184,8 @@ fn numbered_where(
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
-         LEFT JOIN issues p ON p.id = i.parent_id
-         LEFT JOIN teams pt ON pt.id = p.team_id
+         LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
+         LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
     ))?;
@@ -475,9 +479,14 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
 }
 
 pub(crate) fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
-    let sql = "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
-               WHERE trashed_at IS NULL ORDER BY prefix";
-    let mut teams: Hangs<String> = gather(conn, sql, [])?;
+    let teams = |in_the_trash: &str| -> Result<Hangs<String>, CoreError> {
+        let sql = format!(
+            "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
+             WHERE trashed_at IS {in_the_trash} ORDER BY prefix"
+        );
+        gather(conn, &sql, [])
+    };
+    let (mut shown, mut in_trash) = (teams("NULL")?, teams("NOT NULL")?);
     let mut statement = conn.prepare(
         "SELECT id, name, family, portrait, strengths, account_label FROM crew
          WHERE trashed_at IS NULL ORDER BY name_key",
@@ -492,9 +501,35 @@ pub(crate) fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
                 portrait: r.get(3)?,
                 strengths: r.get(4)?,
                 account: r.get(5)?,
-                teams: teams.remove(&id).unwrap_or_default(),
+                teams: shown.remove(&id).unwrap_or_default(),
+                teams_in_trash: in_trash.remove(&id).unwrap_or_default(),
             })
         })?
         .collect::<Result<_, _>>()?;
     Ok(crew)
+}
+
+/// Those who are retired, and how much each of them finished since then.
+fn retired(conn: &Connection, since: Ms) -> Result<Vec<RetiredView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, family, portrait, trashed_at,
+             (SELECT count(DISTINCT issue_id)
+                 FROM issues CROSS JOIN claims ON claims.issue_id = issues.id
+                 WHERE finished_at >= ?1 AND issues.trashed_at IS NULL AND crew_id = crew.id
+                     AND claims.kind = 'work' AND end_reason = 'finished')
+         FROM crew WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC, name_key",
+    )?;
+    let retired = statement
+        .query_map([since], |r| {
+            Ok(RetiredView {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                family: r.get(2)?,
+                portrait: r.get(3)?,
+                since: r.get(4)?,
+                finished: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(retired)
 }

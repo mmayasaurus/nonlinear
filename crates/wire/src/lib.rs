@@ -12,8 +12,10 @@ mod rows;
 mod server_file;
 mod shell;
 mod text;
+mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;
+mod undone;
 mod views;
 mod window;
 mod words;
@@ -29,7 +31,7 @@ pub use crew::{
     AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
     HookedPart, Lately, NewAccount, RunsOn, SignedIn,
 };
-pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
+pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
@@ -43,6 +45,11 @@ pub use server_file::{
 };
 pub use shell::for_a_shell;
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};
+pub use trash::{
+    BeforeTrash, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds, RetiredView, ShownInTrash,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind,
+};
+pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,

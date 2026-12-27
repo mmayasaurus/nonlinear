@@ -65,15 +65,22 @@ type Begins = fn(&[u8]) -> bool;
 /// How the name of a copy has to end that may be opened, or nothing if it may only be shown
 /// in the Finder. `start` is the first `START` bytes of the file, or all of it.
 pub(crate) fn opens_as(name: &str, start: &[u8]) -> Option<&'static str> {
+    let (ending, begins) = by_its_name(name)?;
+    (!start.starts_with(b"#!") && begins(start)).then_some(ending)
+}
+
+/// The same by the name alone, whatever is in the file.
+pub(crate) fn could_open_as(name: &str) -> Option<&'static str> {
+    by_its_name(name).map(|(ending, _)| ending)
+}
+
+fn by_its_name(name: &str) -> Option<(&'static str, Begins)> {
     let (before, ending) = name.rsplit_once('.')?;
-    if before.is_empty() || start.starts_with(b"#!") {
-        return None;
-    }
     let ending = ending.to_ascii_lowercase();
     let (_, ending, begins) = OPENED
         .iter()
         .find(|(endings, _, _)| endings.contains(&ending.as_str()))?;
-    begins(start).then_some(ending)
+    (!before.is_empty()).then_some((*ending, *begins))
 }
 
 /// One container holds many kinds: four letters, a size, and four more.

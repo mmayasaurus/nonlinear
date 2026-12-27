@@ -299,7 +299,7 @@ an_agents_new_text_on_an_outside_issue_stays_outside()
 pub enum TrashKind { Issue, Comment, File, Project, Label, Fact, Crew, Team }
 pub struct TrashItem { pub kind: TrashKind, pub id: String, pub title: String, pub by: String, pub at: Ms, pub holds: String }  // "2 files, 14 comments"
 impl Store {
-    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: bool) -> Result<Undone, CoreError>;   // CoreError::Changed if it moved on
+    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError>;   // CoreError::ChangedSince if it moved on, with the mark that a yes brings back in `anyway`
     pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError>;
     pub fn put_back(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError>;
     pub fn trashed(&self) -> Result<Vec<TrashItem>, CoreError>;
@@ -312,7 +312,7 @@ impl Store {
 ```rust
 undo_brings_back_what_was_there()                    // proptest over every kind of edit: edit, undo -> the row is as before
 undoing_an_undo_does_it_again()
-undo_of_something_changed_since_shows_both_values()  // CoreError::Changed; with anyway: true it is done and says so
+undo_of_something_changed_since_shows_both_values()  // CoreError::ChangedSince; with its mark as `anyway` it is done and says so
 what_an_agent_acted_on_cant_be_undone()              // claims, answers, checks, handoffs: refused, with the reason
 undo_of_a_change_to_50_issues_is_one_undo()
 a_trashed_issue_is_nowhere_but_in_the_trash()        // rows, search, next, brief, overlaps, children, blockers
@@ -531,7 +531,7 @@ Icon, StatusMark, PriorityMark, Portrait, FlagMark, Ago, Button, Menu, Dialog, F
 
 **Files:** Create: `web/src/screens/{history,trash}/`, `web/src/parts/both-values.tsx`. Test: `web/tests/{undo,trash}.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** `⌘Z` takes back the last thing done in this window, and says what; an undo of an agent's change from the history; the history of everything, from the menu of All issues, is the same with the issue before each line and a filter by who did it; if it has moved on, both values are shown with "Keep what's there" and "Put back the old one"; what can't be undone says why; trashing an issue that somebody has names them; the trash lists what each thing holds, each with "Put back"; emptying shows every item with nothing ticked at first, removes only what the owner ticks, says until when backups still have it (worked out from the backups that are there), and needs the word `remove` typed. The trash has no line in the sidebar *(decided by the owner on 2026-12-26)*: it opens from `⌘K` and from the menu of All issues.
+- [ ] **Step 1: Write the failing tests:** `⌘Z` takes back the last thing done in this window, and says what; an undo of an agent's change from the history; the history of everything, from the menu of All issues, is the same with the issue before each line and a filter by who did it; if it has moved on, both values are shown with "Keep what's there" and "Put back the old one", which sends back the mark that came with them (`shown`), so that if they are others by then the new ones are shown; what can't be undone says why; trashing an issue that somebody has names them; the trash lists what each thing holds, each with "Put back"; emptying shows every item with nothing ticked at first, removes only what the owner ticks, says until when backups still have it (worked out from the backups that are there), and needs the word `remove` typed. The trash has no line in the sidebar *(decided by the owner on 2026-12-26)*: it opens from `⌘K` and from the menu of All issues.
 - [ ] **Step 2: Implement** as drawn.
 
 ### Task 16: Crew, AI accounts and hooks
