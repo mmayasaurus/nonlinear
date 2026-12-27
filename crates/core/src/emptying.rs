@@ -679,7 +679,7 @@ const BLANK: &[(TrashKind, &str)] = &[
         // Where its model was stays: that is no word of it. The name of the model can be one.
         TrashKind::Chat,
         "UPDATE chats SET name = '', named = 0, model = '', tuning = '{}', instructions = '',
-             their_id = NULL, emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+             their_id = NULL, copies = '[]', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (

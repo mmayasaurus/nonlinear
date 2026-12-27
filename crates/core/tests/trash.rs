@@ -165,7 +165,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             fact: None,
             project: None,
             outside: false,
-            copy_with: None,
+            copy_with: Vec::new(),
         };
         fill(&mut item);
         wanted.insert(0, item);
@@ -765,7 +765,7 @@ fn a_project_takes_what_is_in_it_along() {
             nowhere: Vec::new(),
             decisions: Vec::new(),
             answer_on: None,
-            copy_with: None,
+            copy_with: Vec::new(),
         }
     );
     for agent in [&a, &c] {
@@ -1770,7 +1770,7 @@ fn every_column_with_a_text_is_thought_of() {
         // A chat with a model goes with what was said in it and the files that went along.
         ("chat_files", "name sha", ""),
         ("chat_said", "failed model words", ""),
-        ("chats", "instructions model name their_id", "tuning"),
+        ("chats", "instructions model name their_id", "tuning copies"),
     ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[

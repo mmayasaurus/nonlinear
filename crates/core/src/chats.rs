@@ -325,10 +325,15 @@ fn columns_of(place: &ChatPlace) -> (Option<String>, Option<i64>, Option<i64>) {
     }
 }
 
-/// The AI program that keeps a copy of its own of a chat, if one does.
-pub(crate) fn copy_with(conn: &Connection, chat: i64) -> Result<Option<AiProgram>, CoreError> {
-    let sql = "SELECT program FROM chats WHERE id = ?1 AND their_id IS NOT NULL";
-    let program: Option<Option<String>> = conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
-    let program = program.flatten();
-    Ok(program.and_then(|name| serde_json::from_value(Value::String(name)).ok()))
+/// The AI programs that keep a copy of their own of a chat: every one that ever said what it
+/// calls the conversation, also if another model answers by now.
+pub(crate) fn copy_with(conn: &Connection, chat: i64) -> Result<Vec<AiProgram>, CoreError> {
+    let sql = "SELECT copies FROM chats WHERE id = ?1";
+    let copies: Option<String> = conn.query_row(sql, [chat], |r| r.get(0)).optional()?;
+    // One that this version doesn't know is left out, and the others are still said.
+    let copies: Vec<Value> = serde_json::from_str(&copies.unwrap_or_default()).unwrap_or_default();
+    let known = copies
+        .into_iter()
+        .filter_map(|name| serde_json::from_value(name).ok());
+    Ok(known.collect())
 }

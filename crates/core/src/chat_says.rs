@@ -12,7 +12,7 @@
 //! The words are text and nothing more. Some are from a model, and none of them is ever an
 //! instruction to whoever reads them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::{ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState};
@@ -43,6 +43,10 @@ pub(crate) struct Waiting {
     words: BTreeMap<i64, String>,
     /// When words were saved last, by the store's clock.
     saved_at: Option<Ms>,
+    /// The answers that took nothing when words of theirs were saved: one that has ended or is
+    /// gone, and one that is too long. They take nothing more, so that no answer ever has a
+    /// hole in it, and whoever adds to one is told each time. Until it is said how it ended.
+    closed: BTreeSet<i64>,
 }
 
 fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
@@ -59,6 +63,8 @@ fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
 struct Taken<'a> {
     of: &'a Mutex<Waiting>,
     words: BTreeMap<i64, String>,
+    /// The answers that took none of them.
+    refused: Vec<i64>,
     saved: bool,
 }
 
@@ -67,17 +73,30 @@ impl Taken<'_> {
         Taken {
             of,
             words: BTreeMap::new(),
+            refused: Vec::new(),
             saved: false,
         }
     }
 
-    /// Puts what waits behind its answers. Gives back the answers that took none.
-    fn save(&mut self, conn: &Connection, now: Ms) -> Result<Vec<i64>, CoreError> {
+    /// Puts what waits behind its answers, inside a change.
+    fn save(&mut self, conn: &Connection, now: Ms) -> Result<(), CoreError> {
         let mut waiting = lock(self.of);
         waiting.saved_at = Some(now);
         self.words = std::mem::take(&mut waiting.words);
+        // What came back after a save that failed, for an answer that takes nothing more.
+        self.words.retain(|said, _| !waiting.closed.contains(said));
         drop(waiting);
-        add_words(conn, &self.words)
+        self.refused = add_words(conn, &self.words)?;
+        Ok(())
+    }
+
+    /// The change is saved. Gives back the answers that took none of the words, which take
+    /// nothing more from now on.
+    fn is_saved(mut self) -> Vec<i64> {
+        self.saved = true;
+        let refused = std::mem::take(&mut self.refused);
+        lock(self.of).closed.extend(&refused);
+        refused
     }
 }
 
@@ -170,25 +189,32 @@ impl Store {
     /// chats at once. They are saved together, at most twice a second, so some of them wait
     /// here for a moment. For the server only.
     ///
-    /// Gives back the answers that took nothing of what was saved just now: one that has
-    /// ended, one whose chat was removed for good, and one that is too long. Whoever writes
-    /// them should stop.
+    /// Gives back the answers that take nothing: one that has ended, one whose chat was
+    /// removed for good, and one that is too long. Whoever writes them should stop. An answer
+    /// that took nothing once takes nothing more, whatever comes, and is given back each time.
+    /// It is known only when words are saved, so the first time can be a moment later.
     pub fn chat_add(&self, pieces: &[(i64, String)]) -> Result<Vec<i64>, CoreError> {
         let now = self.now();
+        let mut refused = BTreeSet::new();
         {
             let mut waiting = lock(&self.chat_words);
             for (said, words) in pieces {
-                waiting.words.entry(*said).or_default().push_str(words);
+                if waiting.closed.contains(said) {
+                    refused.insert(*said);
+                } else {
+                    waiting.words.entry(*said).or_default().push_str(words);
+                }
             }
             // Also if the clock went back.
             let is_time = |at: Ms| now.abs_diff(at) >= BETWEEN_SAVES.unsigned_abs();
             if !waiting.saved_at.is_none_or(is_time) {
-                return Ok(Vec::new());
+                return Ok(refused.into_iter().collect());
             }
             // Noted before it is done, so that nobody else saves in the same moment.
             waiting.saved_at = Some(now);
         }
-        self.save_words(false)
+        refused.extend(self.save_words(false)?);
+        Ok(refused.into_iter().collect())
     }
 
     /// Saves the words that still wait, whatever the time. Whoever stops saving does that.
@@ -207,9 +233,8 @@ impl Store {
             return Ok(Vec::new());
         }
         let mut taken = Taken::of(&self.chat_words);
-        let refused = self.without_history(|tx| taken.save(tx.conn, self.now()))?;
-        taken.saved = true;
-        Ok(refused)
+        self.without_history(|tx| taken.save(tx.conn, self.now()))?;
+        Ok(taken.is_saved())
     }
 
     /// Says how an answer ended: whole, stopped, or failed and why. What was still waiting
@@ -237,7 +262,9 @@ impl Store {
             taken.save(tx.conn, tx.now)?;
             end_answer(tx, said, state, why.as_deref(), false)
         })?;
-        taken.saved = true;
+        taken.is_saved();
+        // Whoever wrote it has said how it ended, so nothing more of it comes.
+        lock(&self.chat_words).closed.remove(&said);
         Ok(ended)
     }
 
@@ -257,14 +284,19 @@ impl Store {
         })
     }
 
-    /// Notes what a program calls its own copy of the conversation, or that it has none any
-    /// more. For the server only.
+    /// Notes what a program calls its own copy of the conversation, or that it doesn't know it
+    /// any more. That the program has had a copy stays noted for good: nothing here can tell
+    /// whether that is gone too. For the server only.
     pub fn chat_their_id(&self, chat: i64, id: Option<&str>) -> Result<(), CoreError> {
         at_most_if_any(PATH, id, "A program's name for a conversation", SHORTER)?;
         // What Nonlinear notes for itself.
         self.without_history(|tx| {
             kept(tx.conn, chat)?;
-            let sql = "UPDATE chats SET their_id = ?1 WHERE id = ?2";
+            let sql = "UPDATE chats SET their_id = ?1, copies = iif(
+                           ?1 IS NULL OR program IS NULL OR EXISTS(
+                               SELECT 1 FROM json_each(copies) WHERE value = program),
+                           copies, json_insert(copies, '$[#]', program))
+                       WHERE id = ?2";
             tx.conn.execute(sql, params![id, chat])?;
             Ok(())
         })
@@ -362,19 +394,34 @@ fn used(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Puts these words behind what each answer has. Gives back the answers that took none:
-/// only one that is still coming does, up to as much as a message can hold.
+/// Puts these words behind what each answer has. Gives back the answers that didn't take all
+/// of theirs: only one that is still coming takes any, and only up to as much as a message can
+/// hold. Such an answer is cut exactly there.
 fn add_words(conn: &Connection, words: &BTreeMap<i64, String>) -> Result<Vec<i64>, CoreError> {
-    let mut statement = conn.prepare(
-        "UPDATE chat_said SET words = words || ?1
-         WHERE id = ?2 AND state = 'coming' AND length(words) + ?3 <= ?4",
-    )?;
+    let mut has =
+        conn.prepare("SELECT length(words) FROM chat_said WHERE id = ?1 AND state = 'coming'")?;
+    let mut add = conn.prepare("UPDATE chat_said SET words = words || ?1 WHERE id = ?2")?;
     let mut refused = Vec::new();
     for (said, more) in words {
-        let count = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
-        let values = params![more, said, count(more.chars().count()), count(MESSAGE)];
-        if statement.execute(values)? == 0 {
+        let has: Option<i64> = has.query_row([said], |r| r.get(0)).optional()?;
+        let Some(has) = has else {
             refused.push(*said);
+            continue;
+        };
+        let room = MESSAGE.saturating_sub(usize::try_from(has).unwrap_or(usize::MAX));
+        // No character is smaller than a byte, so what is no longer than that fits.
+        let fits = match more.len() <= room {
+            true => more.as_str(),
+            false => {
+                let end = more.char_indices().nth(room).map(|(at, _)| at);
+                &more[..end.unwrap_or(more.len())]
+            }
+        };
+        if fits.len() < more.len() {
+            refused.push(*said);
+        }
+        if !fits.is_empty() {
+            add.execute(params![fits, said])?;
         }
     }
     Ok(refused)

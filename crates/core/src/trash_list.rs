@@ -111,16 +111,16 @@ impl Store {
     }
 }
 
-/// The AI program that keeps a copy of its own of a chat. That copy stays whatever happens to
-/// the chat here.
+/// The AI programs that keep a copy of their own of a chat. Those copies stay whatever happens
+/// to the chat here.
 fn its_copy(
     conn: &Connection,
     kind: TrashKind,
     id: i64,
-) -> Result<Option<nonlinear_wire::AiProgram>, CoreError> {
+) -> Result<Vec<nonlinear_wire::AiProgram>, CoreError> {
     match kind {
         TrashKind::Chat => copy_with(conn, id),
-        _ => Ok(None),
+        _ => Ok(Vec::new()),
     }
 }
 

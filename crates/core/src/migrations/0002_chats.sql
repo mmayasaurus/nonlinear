@@ -15,10 +15,12 @@ CREATE TABLE mac_models(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL
 -- sign-in) or with a model of this Mac.
 -- named: the owner gave it its name. Until then it is called by its first words.
 -- their_id: what the program calls its own copy of the conversation.
+-- copies: every program that ever had such a copy, as JSON. Another model can answer later, and
+-- the copy of the one before stays where it is.
 CREATE TABLE chats(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '',
   named INTEGER NOT NULL DEFAULT 0, program TEXT, account INTEGER, mac_model INTEGER REFERENCES mac_models,
   model TEXT NOT NULL, tuning TEXT NOT NULL DEFAULT '{}', instructions TEXT NOT NULL DEFAULT '',
-  their_id TEXT, created_at INTEGER NOT NULL, used_at INTEGER NOT NULL, trashed_at INTEGER,
+  their_id TEXT, copies TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, used_at INTEGER NOT NULL, trashed_at INTEGER,
   emptied_at INTEGER,
   CHECK(emptied_at IS NOT NULL OR (program IS NULL) <> (mac_model IS NULL)),
   CHECK(account IS NULL OR program IS NOT NULL)) STRICT;

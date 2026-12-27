@@ -42,4 +42,4 @@ answer_on: string | null,
 /**
  * As `TrashItem::copy_with`.
  */
-copy_with: AiProgram | null, };
+copy_with: Array<AiProgram>, };

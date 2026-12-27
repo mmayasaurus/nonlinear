@@ -130,9 +130,10 @@ pub struct TrashItem {
     pub project: Option<String>,
     /// The title may be from somebody outside.
     pub outside: bool,
-    /// For a chat: the AI program that keeps a copy of its own of it. That copy stays, also
-    /// when the chat is removed for good here. Nonlinear takes away only what it made.
-    pub copy_with: Option<AiProgram>,
+    /// For a chat: the AI programs that keep a copy of their own of it, each on this Mac and
+    /// with its company. More than one, if another model went on with it. Those copies stay,
+    /// also when the chat is removed for good here. Nonlinear takes away only what it made.
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// The trash, the newest first.
@@ -205,7 +206,7 @@ pub struct BeforeTrash {
     /// stays there.
     pub answer_on: Option<String>,
     /// As `TrashItem::copy_with`.
-    pub copy_with: Option<AiProgram>,
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// A decision that is still there when the issue that it was made on is gone.

@@ -1035,11 +1035,35 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
     assert_eq!(add(&b.store, &[(coming, &long[..1_999_999])]), [0; 0]);
     b.clock.advance(500);
     assert_eq!(add(&b.store, &[(coming, "ab")]), [coming]);
+    // It is cut exactly where it is full. From then on it takes nothing, so that it has no
+    // hole in it, and whoever adds to it is told each time, at once.
     b.clock.advance(500);
-    assert_eq!(add(&b.store, &[(coming, "a")]), [0; 0]);
+    assert_eq!(add(&b.store, &[(coming, "a")]), [coming]);
+    assert_eq!(add(&b.store, &[(coming, "a")]), [coming]);
     assert!(b.store.chat_said(coming, SaidState::Whole).unwrap());
     let sql = format!("SELECT length(words) FROM chat_said WHERE id = {coming}");
     assert_eq!(count(&b.store, &sql), 2_000_000);
+    // The same if nobody was there to be told when the words were saved: the housekeeping
+    // saved them, or the end of another answer did.
+    for by_another_answer in [false, true] {
+        let other = take(&b, say(&b, chat, "And you?"));
+        let coming = take(&b, say(&b, chat, "Much again."));
+        assert_eq!(add(&b.store, &[(coming, &long[..1_999_999])]), [0; 0]);
+        assert_eq!(add(&b.store, &[(coming, "ab")]), [0; 0]);
+        if by_another_answer {
+            assert!(b.store.chat_said(other, SaidState::Whole).unwrap());
+        } else {
+            b.store.tick().unwrap();
+        }
+        let told = add(&b.store, &[(coming, "a"), (other, "b")]);
+        assert_eq!(told.first(), Some(&coming), "{by_another_answer}");
+        b.clock.advance(500);
+        assert!(b.store.chat_said(coming, SaidState::Stopped).unwrap());
+        let sql = format!("SELECT length(words) FROM chat_said WHERE id = {coming}");
+        assert_eq!(count(&b.store, &sql), 2_000_000, "{by_another_answer}");
+        b.store.chat_said(other, SaidState::Stopped).unwrap();
+        b.clock.advance(500);
+    }
     // Why an answer failed is cut, because the end of it has to be saved.
     let coming = take(&b, say(&b, chat, "Again."));
     let why = SaidState::Failed("why ".repeat(1000));
@@ -1171,9 +1195,43 @@ fn in_the_trash_and_back_with_its_files() {
         (&*chat.to_string(), "Look at this.")
     );
     assert_eq!((first.holds.messages, first.holds.files), (2, 1));
-    assert_eq!((first.held.len(), first.copy_with), (0, None));
+    assert_eq!((first.held.len(), first.copy_with), (0, vec![]));
     b.store.chat_their_id(chat, Some("their-1")).unwrap();
-    assert_eq!(ask(&b).copy_with, Some(AiProgram::Codex));
+    assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    // Another model goes on with it, on this Mac and then with another program. The copy of
+    // the first one stays where it is, so it is still said, and each is said once.
+    common::seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, folder, added_at) VALUES('local-a', '/models/a', 1)",
+    );
+    let here = ChatPlace::Mac { model: 1 };
+    let with_claude = ChatPlace::Account {
+        program: AiProgram::Claude,
+        account: None,
+    };
+    let owner = owner_ctx;
+    b.store
+        .chat_set_model(&owner(), chat, &here, "local-a")
+        .unwrap();
+    b.store
+        .chat_their_id(chat, Some("no-copy-of-a-company"))
+        .unwrap();
+    assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    b.store
+        .chat_set_model(&owner(), chat, &with_claude, "model-c")
+        .unwrap();
+    assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    b.store.chat_their_id(chat, Some("their-2")).unwrap();
+    b.store.chat_their_id(chat, Some("their-3")).unwrap();
+    // Also if the program doesn't know it any more: its company may.
+    b.store.chat_their_id(chat, None).unwrap();
+    assert_eq!(ask(&b).copy_with, [AiProgram::Codex, AiProgram::Claude]);
+    b.store
+        .chat_set_model(&owner(), chat, &ON_AN_ACCOUNT, "model-a")
+        .unwrap();
+    b.store.chat_their_id(chat, Some("their-4")).unwrap();
+    assert_eq!(ask(&b).copy_with, [AiProgram::Codex, AiProgram::Claude]);
 
     let at = newest_event(&b);
     trash(&b, TrashKind::Chat, chat);
@@ -1233,7 +1291,7 @@ fn in_the_trash_and_back_with_its_files() {
         (&*item.by, item.holds.messages, item.holds.files),
         ("owner", 2, 1)
     );
-    assert_eq!(item.copy_with, Some(AiProgram::Codex));
+    assert_eq!(item.copy_with, [AiProgram::Codex, AiProgram::Claude]);
     // An answer that was coming is ended there, with what still came.
     b.clock.advance(1000);
     assert_eq!(add(&b.store, &[(coming, "a chart.")]), [0; 0]);
@@ -1482,6 +1540,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chat_said.state",
             "chat_said.words",
             "chats.account",
+            "chats.copies",
             "chats.created_at",
             "chats.emptied_at",
             "chats.id",

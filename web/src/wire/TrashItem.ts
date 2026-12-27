@@ -36,7 +36,8 @@ project: string | null,
  */
 outside: boolean, 
 /**
- * For a chat: the AI program that keeps a copy of its own of it. That copy stays, also
- * when the chat is removed for good here. Nonlinear takes away only what it made.
+ * For a chat: the AI programs that keep a copy of their own of it, each on this Mac and
+ * with its company. More than one, if another model went on with it. Those copies stay,
+ * also when the chat is removed for good here. Nonlinear takes away only what it made.
  */
-copy_with: AiProgram | null, };
+copy_with: Array<AiProgram>, };

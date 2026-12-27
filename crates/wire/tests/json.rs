@@ -377,7 +377,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
                 "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
-                "project": null, "outside": true, "copy_with": null,
+                "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
             "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
@@ -389,7 +389,7 @@ fn the_trash_and_an_undo_look_like_this() {
             "id": "TST-1", "title": "An issue", "outside": true, "crew": "agent-a", "check": false,
         }],
         "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
-        "copy_with": "codex",
+        "copy_with": ["codex", "claude"],
     }]));
     same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
     let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
