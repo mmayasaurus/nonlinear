@@ -26,8 +26,10 @@
       gap: 11px;
     }
     h3 {
+      min-width: 0;
       font-size: 15px;
       line-height: 1.3;
+      overflow-wrap: anywhere;
     }
     small {
       display: block;

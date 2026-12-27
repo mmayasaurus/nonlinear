@@ -32,6 +32,12 @@ const bareTitle = {
   message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
 }
 
+// So a part shows nothing that it is given without it. The label of a field is always ours.
+const bareText = {
+  selector: String.raw`JSXElement:not([openingElement.name.name=/^(Words|AnyWords|Found)$/]) > JSXExpressionContainer > Identifier[name=/^(about|below|error|foot|head|hint|name|note|off|pick|right|sub|text)$/]`,
+  message: 'Show it in <AnyWords>, from src/parts/any-words.tsx, and put the place into src/gallery/any-parts.tsx.',
+}
+
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
   { linterOptions: { reportUnusedDisableDirectives: 'error' } },
@@ -53,6 +59,12 @@ export default defineConfig(
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
     rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
+  },
+  {
+    files: ['src/parts/**', 'src/icons/**'],
+    // One says only words of ours, and the other sees to its texts by itself.
+    ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, bareText] },
   },
   {
     files: ['src/gallery/**'],

@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { Label, RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead, MayBeOff } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './choices.css'
@@ -53,7 +54,7 @@ export function Choices<K extends string>({
         if (choice) onChange(choice.id)
       }}
     >
-      {!hideLabel && <Label className="choices-label">{label}</Label>}
+      {!hideLabel && <Label className="choices-label"><AnyWords>{label}</AnyWords></Label>}
       <div className="choices-all">
         {choices.map(({ id, name, note, icon, isDisabled }) => (
           <RadioField
@@ -69,8 +70,8 @@ export function Choices<K extends string>({
                   <>
                     <span className="choice-ring" />
                     <Lead icon={icon} size={18} />
-                    <span className="choice-line-name">{name}</span>
-                    {note && <span className="choice-line-note">{note}</span>}
+                    <span className="choice-line-name"><AnyWords>{name}</AnyWords></span>
+                    {note && <span className="choice-line-note"><AnyWords>{note}</AnyWords></span>}
                   </>
                 ) : (
                   <>
@@ -79,7 +80,7 @@ export function Choices<K extends string>({
                         <Lead icon={icon} size={24} />
                       </span>
                     )}
-                    <Words name={name} note={note} />
+                    <NameAndNote name={name} note={note} />
                     {isSelected && (
                       <span className="choice-chosen">
                         <Icon name="check" />
@@ -142,7 +143,11 @@ export function Swatches<K extends string>({
             <RadioButton className="swatch">{show}</RadioButton>
           </RadioField>
         ))}
-        {showName && <span className="swatches-name">{choices.find(({ id }) => id === value)?.name}</span>}
+        {showName && (
+          <span className="swatches-name">
+            <AnyWords>{choices.find(({ id }) => id === value)?.name}</AnyWords>
+          </span>
+        )}
       </div>
       {why}
     </RadioGroup>
@@ -172,17 +177,17 @@ export function Answer({ children, note, icon, pick, onPress, isDisabled, off }:
       off={off}
     >
       <Lead icon={icon} size={20} />
-      <Words name={children} note={note} />
-      {pick && <span className="choice-pick">{pick}</span>}
+      <NameAndNote name={children} note={note} />
+      {pick && <span className="choice-pick"><AnyWords>{pick}</AnyWords></span>}
     </MayBeOff>
   )
 }
 
-function Words({ name, note }: { name: string; note: ReactNode }) {
+function NameAndNote({ name, note }: { name: string; note: ReactNode }) {
   return (
     <span className="choice-words">
-      <span className="choice-name">{name}</span>
-      {note && <span className="choice-note">{note}</span>}
+      <span className="choice-name"><AnyWords>{name}</AnyWords></span>
+      {note && <span className="choice-note"><AnyWords>{note}</AnyWords></span>}
     </span>
   )
 }

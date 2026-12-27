@@ -1,6 +1,7 @@
 import { diffSentences } from 'diff'
 import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { Dialog } from './dialog.tsx'
@@ -81,8 +82,8 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
             <header>
               {face}
               <h3>
-                {name}
-                <small>{note}</small>
+                <AnyWords>{name}</AnyWords>
+                <small><AnyWords>{note}</AnyWords></small>
               </h3>
             </header>
             <InParts

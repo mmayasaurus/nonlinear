@@ -10,6 +10,7 @@ import { Popover } from 'react-aria-components/Popover'
 import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-components/Select'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
 import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
@@ -162,7 +163,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           <Lead icon={first?.icon ?? icon} size={15} />
           {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
           <SelectValue className="picker-words">
-            {words}
+            {() => <AnyWords>{words()}</AnyWords>}
           </SelectValue>
           {(props.caret ?? look === 'field') && (
             <span className="picker-caret">
@@ -172,10 +173,10 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         </Button>
         {hint && !error && (
           <Text slot="description" className="field-hint">
-            {hint}
+            <AnyWords>{hint}</AnyWords>
           </Text>
         )}
-        {error && <FieldError className="field-error">{error}</FieldError>}
+        {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
         <Popover
           className="pop"
           placement="bottom start"
@@ -212,10 +213,10 @@ function Line<K extends string | number>({
           {several && <TickBox on={isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
-            {name}
-            {note && <span className="pop-note">{note}</span>}
+            <AnyWords>{name}</AnyWords>
+            {note && <span className="pop-note"><AnyWords>{note}</AnyWords></span>}
           </span>
-          {right !== undefined && <span className="pop-right">{right}</span>}
+          {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}
           {!several && isSelected && <Chosen />}
         </>
       )}

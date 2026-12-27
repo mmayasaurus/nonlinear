@@ -9,6 +9,7 @@ import {
   type TextFieldProps,
 } from 'react-aria-components/TextField'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import './field.css'
@@ -84,12 +85,12 @@ export function Field({
       {error ? (
         <FieldError className="field-error">
           <Lead icon="blocked" size={15} />
-          <span>{error}</span>
+          <span><AnyWords>{error}</AnyWords></span>
         </FieldError>
       ) : (
         hint && (
           <Text slot="description" className="field-hint">
-            {hint}
+            <AnyWords>{hint}</AnyWords>
           </Text>
         )
       )}

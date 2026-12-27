@@ -68,6 +68,7 @@
     border-radius: 7px;
     color: var(--mut);
     font-size: 13px;
+    white-space: nowrap;
 
     &[data-hovered] {
       border-color: var(--mut);

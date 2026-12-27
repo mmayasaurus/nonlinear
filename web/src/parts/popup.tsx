@@ -11,6 +11,7 @@ import {
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
+import { AnyWords } from './any-words.tsx'
 import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
@@ -76,7 +77,7 @@ export function Popup({
   const inside = (
     <AllOff value={reasonOf(button) ?? around}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
-        {({ close }) => (typeof children === 'function' ? children(close) : children)}
+        {({ close }) => <AnyWords>{typeof children === 'function' ? children(close) : children}</AnyWords>}
       </Dialog>
     </AllOff>
   )
@@ -189,13 +190,13 @@ export function Ask({
           {lead}
           <Heading className="ask-title" level={3}>
             <Words>{title}</Words>
-            {about && <span className="ask-about">{about}</span>}
-            {note && <span className="ask-note">{note}</span>}
+            {about && <span className="ask-about"><AnyWords>{about}</AnyWords></span>}
+            {note && <span className="ask-note"><AnyWords>{note}</AnyWords></span>}
           </Heading>
         </div>
         {children && (
           <Text slot="description" elementType="div" className="ask-text">
-            {children}
+            <AnyWords>{children}</AnyWords>
           </Text>
         )}
         <div className="ask-answers">{answers}</div>
