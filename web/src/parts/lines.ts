@@ -22,6 +22,9 @@ interface LinesProps {
 const TRIES = 40
 /** After so many a list knows how high all lines are that it has just drawn. */
 const SETTLES = 4
+/** Keys that are no part of a word or of a way through a list: a lost one of these makes
+    nothing rest. */
+const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** For so long, in milliseconds, what stood somewhere counts for an arrow that leads there:
     as long as the keys rest. Whoever presses a key that soon hasn't seen the change. */
 const LATELY = 400
@@ -62,14 +65,21 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   /** What had the focus last. If that hung on something and is gone, the focus is on its
       way back. */
   const came = useRef<Element | null>(null)
-  /** What showed before each change of the last moments that nobody here made, and when. */
-  const lately = useRef<{ at: number; shown: readonly ShownLines[] }[]>([])
+  /** What showed before each change of the last moments that nobody here made, and when.
+      `own`: the lines that were moved from here since. They don't count. */
+  const lately = useRef<{ at: number; shown: readonly ShownLines[]; own: Set<string> }[]>([])
   /** A key that leads to another line was pressed on this one. */
   const going = useRef<{ from: string; key: string; at: number } | null>(null)
-  /** What showed until a moment ago, as far as nobody here changed it. */
-  const stoodLately = () => {
+  /** Whether something stood otherwise a moment ago, and nobody here changed it. `differs`
+      gets what showed then and what shows now, both without the lines that were moved from
+      here. A line that was moved from here itself is never asked about. */
+  const stoodOtherwise = (keys: readonly string[], differs: (before: readonly ShownLines[], shown: readonly ShownLines[]) => boolean) => {
     lately.current = lately.current.filter(({ at }) => performance.now() - at < LATELY)
-    return lately.current.map((one) => one.shown)
+    return lately.current.some(({ shown: before, own }) => {
+      if (keys.some((key) => own.has(key))) return false
+      const without = (all: readonly ShownLines[]) => (own.size === 0 ? all : all.map(({ id, keys: its }) => ({ id, keys: its.filter((key) => !own.has(key)) })))
+      return differs(without(before), without(now.current))
+    })
   }
 
   const drawn = () => [...(around.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
@@ -189,7 +199,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       const went = going.current
       going.current = null
       if (went && line?.key === went.from && key !== went.from && performance.now() - went.at < LATELY) {
-        if (stoodLately().some((before) => !ledThere(before, shown, went.from, key, went.key))) restKeys()
+        if (stoodOtherwise([went.from, key], (before, here) => !ledThere(before, here, went.from, key, went.key))) restKeys()
       }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
@@ -227,17 +237,18 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // line, or back from a menu that somebody has just closed, which takes a picture or two.
     // What comes after that key was meant to follow it: the rest of a word, or Enter after an
     // arrow. So all of it is lost. Keys with ⌘ are no part of this, as for all keys that
-    // rest. When nothing has the focus for another reason, as after the page opens, a key
+    // rest, and neither are Esc, Tab and keys that are only held: nothing follows from
+    // them. When nothing has the focus for another reason, as after the page opens, a key
     // is for the whole window, and nothing rests.
     const onKey = ({ key, metaKey, ctrlKey, altKey }: KeyboardEvent) => {
       const isBack = came.current !== null && !came.current.isConnected && came.current.closest(HANGS) !== null
-      if ((wanted.current || isBack) && isNowhere() && !metaKey && !ctrlKey) restKeys()
+      if ((wanted.current || isBack) && isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
       // An arrow is never held back. But where it leads is looked at when the focus is there,
       // or here already if it leads nowhere now and did a moment ago.
       const line = at.current
       if (!line || !MOVES.includes(key) || metaKey || ctrlKey || altKey || lineOf(document.activeElement) !== line.key) return
       going.current = { from: line.key, key, at: performance.now() }
-      if (stoodLately().some((before) => hadMore(before, now.current, line.key, key))) restKeys()
+      if (stoodOtherwise([line.key], (before, here) => hadMore(before, here, line.key, key))) restKeys()
     }
     window.addEventListener('keydown', onKey, true)
     // The note that a line left its list is only for the way back. Whoever presses something,
@@ -267,7 +278,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   const onShown = useEffectEvent(() => {
     // What showed until now is kept for a moment, for the arrows, unless it was changed here.
     const moved = movedIn(now.current, shown)
-    if (moved && !moved.every(isOwn)) lately.current.push({ at: performance.now(), shown: now.current })
+    if (moved && !moved.every(isOwn)) lately.current.push({ at: performance.now(), shown: now.current, own: new Set() })
+    else if (moved) for (const { own } of lately.current) for (const key of moved) own.add(key)
     now.current = shown
     const line = at.current
     const list = line ? listOf(shown, line.key) : undefined
@@ -330,7 +342,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         `isFirst`: it is meant as the first line of all, as from a search. If another one was
         the first a moment ago, and nobody here changed that, the keys rest. */
     focusOn: (key: string, isFirst = false) => {
-      if (isFirst && stoodLately().some((before) => before.find(({ keys }) => keys.length > 0)?.keys[0] !== key)) restKeys()
+      if (isFirst && stoodOtherwise([key], (before) => before.find(({ keys }) => keys.length > 0)?.keys[0] !== key)) restKeys()
       takeTo([key])
     },
   }
@@ -365,8 +377,8 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
   scroller.scrollTop += nearest.box.top - view.top + (to - nearest.i) * height - view.height / 2
 }
 
-/** The lines that are in another list than before, or in none, or new. If only the order
-    within a list changed, one line of that list stands for it. `null`: nothing changed. */
+/** The lines that are in another list than before, or in none, or new, and those that stand
+    at another place within their list. `null`: nothing changed. */
 function movedIn(before: readonly ShownLines[], shown: readonly ShownLines[]): string[] | null {
   if (before === shown) return null
   const ids = [...new Set([...before, ...shown].map(({ id }) => id))]
@@ -377,10 +389,21 @@ function movedIn(before: readonly ShownLines[], shown: readonly ShownLines[]): s
     if (was.length === is.length && was.every((key, i) => key === is[i])) continue
     isSame = false
     const [had, has] = [new Set(was), new Set(is)]
-    moved.push(...was.filter((key) => !has.has(key)), ...is.filter((key) => !had.has(key)))
-    if (moved.length === 0 && is[0] !== undefined) moved.push(is[0])
+    const others = [...was.filter((key) => !has.has(key)), ...is.filter((key) => !had.has(key))]
+    moved.push(...(others.length > 0 ? others : reordered(was, is)))
   }
   return isSame ? null : moved
+}
+
+/** Of two orders of the same lines: the one line that went up or down, or all that stand
+    between the first and the last place that differ, if it was more than one. */
+function reordered(was: readonly string[], is: readonly string[]): string[] {
+  const from = was.findIndex((key, i) => key !== is[i])
+  const to = was.findLastIndex((key, i) => key !== is[i])
+  if (from < 0) return []
+  if (isSameRun(is.slice(from, to), was.slice(from + 1, to + 1))) return was.slice(from, from + 1)
+  if (isSameRun(is.slice(from + 1, to + 1), was.slice(from, to))) return was.slice(to, to + 1)
+  return was.slice(from, to + 1)
 }
 
 const place = (shown: readonly ShownLines[], key: string) => {

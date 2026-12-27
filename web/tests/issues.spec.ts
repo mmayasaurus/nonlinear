@@ -504,6 +504,20 @@ test('while nothing has the focus and it isn’t on its way, no key is held back
   expect(heard.atPage).toEqual(keys)
 })
 
+test('Esc twice in a row after a menu: the second one makes no key rest', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.keyboard.press('Escape')
+  await isNowhere(page)
+  // Nothing hears this one either, but it is no part of a word, and nothing follows from it.
+  await page.keyboard.press('Escape')
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
 test('Tab from nowhere is no lost key: what is pressed after it works at once', async ({ page }) => {
   await still(page, { layout: 'board' })
   await isNowhere(page)
@@ -691,6 +705,62 @@ test('what somebody changed here doesn’t make the arrows rest: a change of one
   const hit = await focused(page)
   await page.keyboard.press('s')
   await isThere(page, page.getByRole('menu', { name: `Status of ${hit ?? ''}` }))
+})
+
+test('whoever moves a card by hand just after an agent changed something beside it goes on with the arrows at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-23').focus()
+  // An agent finishes the card below it. Then the card itself goes to another column, by hand.
+  await others(page, 'TST-19', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-19')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'In review' }))
+  await page.getByRole('menuitemradio', { name: 'In review' }).click()
+  await until(page, () => expect(column(page, 'In review').locator('[data-issue="TST-23"]')).toBeFocused({ timeout: 100 }))
+  // What stood below it in To do says nothing about where an arrow leads from here. It is
+  // the first card of its new column.
+  await page.keyboard.press('ArrowDown')
+  await until(page, async () => {
+    expect(await focused(page)).not.toBe('TST-23')
+  })
+  const at = await focused(page)
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: `Status of ${at ?? ''}` }))
+})
+
+test('in a list, a row that somebody moves to another group by hand takes the arrows and the next key at once', async ({ page }) => {
+  await still(page, {})
+  await row(page, 'TST-23').focus()
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'In review' }))
+  await page.getByRole('menuitemradio', { name: 'In review' }).click()
+  await isFocused(page, 'TST-23')
+  // It stands among other rows now, in the same list. Nobody else did that.
+  await page.keyboard.press('ArrowDown')
+  await until(page, async () => {
+    expect(await focused(page)).not.toBe('TST-23')
+  })
+  const at = await focused(page)
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: `Status of ${at ?? ''}` }))
+})
+
+test('lines that somebody moved by hand don’t count for an arrow past them, but an agent’s change beside them still does', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-23').click({ modifiers: ['Meta'] })
+  await row(page, 'TST-17').focus()
+  // An agent finishes TST-19. Then TST-23, which is chosen, is finished from here.
+  await others(page, 'TST-19', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-19')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Done' }))
+  await page.getByRole('menuitemradio', { name: 'Done' }).click()
+  await until(page, () => expect(row(page, 'TST-23')).toHaveCount(0, { timeout: 100 }))
+  await isFocused(page, 'TST-17')
+  // Without the agent, the arrow would lead to TST-19 now. It leads to TST-35.
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-35')
+  await typesOn(page)
 })
 
 test('Enter in the search leads to the first hit: if an agent has just taken that one away, the next Enter opens nothing', async ({ page }) => {
