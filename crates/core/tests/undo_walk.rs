@@ -17,8 +17,8 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, Had, HadIt, HistoryLine, IssueRow, NewFile, NewIssue,
-    NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
+    ChangedSince, CoreError, Edit, Field, Had, HadIt, HistoryLine, IssueRow, LabelView, NewFile,
+    NewIssue, NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -1179,6 +1179,9 @@ proptest! {
                 continue;
             }
             let mine = values(&walk.world.b);
+            // The issue that the call filed, if it did that, and where the history stood then.
+            let filed = walk.world.issues.last().filter(|_| !walk.answered.is_empty());
+            let filed = filed.map(|id| (row_id(&walk.world.b, id), newest_event(&walk.world.b)));
             let touched = walk.issues_in(&lines);
             // Agents take up what they find. That is what an undo must not end without a word.
             if *taken_up {
@@ -1196,7 +1199,20 @@ proptest! {
             let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
             let live = claims(b, true);
             let event = *which.get(&can);
+            // A filing isn't taken back once anything has happened to the issue.
+            let happened_to_it = filed.is_some_and(|(issue, then)| {
+                let since = format!(
+                    "SELECT kind FROM events WHERE issue_id = {issue} AND id > {then} LIMIT 1"
+                );
+                !texts(b, &since).is_empty()
+            });
             let mut undone = undo(b, event);
+            if happened_to_it {
+                let why = undone.as_ref().map_err(ToString::to_string);
+                let refused =
+                    |why: &String| has_happened(why) || why.ends_with(" is in the trash already.");
+                prop_assert!(why.as_ref().is_err_and(refused), "{:?}", why);
+            }
             let mut asked = Vec::new();
             if undone.is_err() {
                 prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
@@ -1382,42 +1398,155 @@ fn against_the_rules(b: &Bench) -> BTreeSet<String> {
     all.into_iter().collect()
 }
 
+/// What somebody does between two ways back of a join. Chance alone hardly ever meets the two
+/// labels, so most of these are aimed at them and at what the join changed.
+#[derive(Debug, Clone)]
+enum Between {
+    /// Anything, perhaps about one of the issues that the join changed.
+    Any(Happens, Option<Index>),
+    /// An issue gets a label or loses it: the first of the two, the second, another one of
+    /// the first one's group, or any.
+    Wear(Aimed, usize, Index, bool),
+    /// An issue goes into the trash, with a yes to who has it, or comes back.
+    Bin(Aimed, bool),
+    /// An issue moves to the other team.
+    Move(Aimed),
+}
+
+/// One of the issues that the join changed, or any issue if it is `None` or there is none.
+type Aimed = (Option<Index>, usize);
+
+fn between() -> impl Strategy<Value = Between> {
+    let aimed = || (prop::option::weighted(0.7, any::<Index>()), 0..12_usize);
+    let touches = prop::option::weighted(0.7, any::<Index>());
+    prop_oneof![
+        2 => (happens(), touches).prop_map(|(any, touches)| Between::Any(any, touches)),
+        5 => (aimed(), 0..4_usize, any::<Index>(), prop::bool::weighted(0.8))
+            .prop_map(|(at, which, label, on)| Between::Wear(at, which, label, on)),
+        2 => (aimed(), prop::bool::weighted(0.7)).prop_map(|(at, goes)| Between::Bin(at, goes)),
+        1 => aimed().prop_map(Between::Move),
+    ]
+}
+
+impl Walk {
+    /// Does it. `joined` has the numbers of the two labels, and `touched` the issues that the
+    /// join changed. A refusal is fine.
+    fn between(&mut self, one: &Between, joined: (i64, i64), touched: &[usize]) {
+        let issue = |(which, at): &Aimed| -> String {
+            let touched = which.as_ref().and_then(|which| one_of(touched, which));
+            self.world.issue(*touched.unwrap_or(at))
+        };
+        match one {
+            Between::Any(other, touches) => {
+                match touches.as_ref().and_then(|which| one_of(touched, which)) {
+                    Some(issue) => self.happens(&about(*issue, other)),
+                    None => self.happens(other),
+                }
+            }
+            Between::Wear(at, which, any, on) => {
+                let b = &self.world.b;
+                let labels = basics(b).labels;
+                let first = labels.iter().find(|label| label.id == joined.0);
+                let group = first.and_then(|first| first.group.clone());
+                let mates: Vec<i64> = labels
+                    .iter()
+                    .filter(|label| label.group.is_some() && label.group == group)
+                    .filter(|label| label.id != joined.0)
+                    .map(|label| label.id)
+                    .collect();
+                let label = match which {
+                    0 => Some(joined.0),
+                    1 => Some(joined.1),
+                    2 => one_of(&mates, any).copied(),
+                    _ => one_of(&labels, any).map(|label| label.id),
+                };
+                let Some(label) = label else { return };
+                let to = match on {
+                    true => json!({ "add": [label], "remove": [] }),
+                    false => json!({ "add": [], "remove": [label] }),
+                };
+                let what = What::Issue(issue(at));
+                edit_and_say_yes(b, edit(what, Field::Labels, json!(null), to));
+            }
+            Between::Bin(at, goes) => {
+                let (b, id) = (&self.world.b, issue(at));
+                let _ = match goes {
+                    true => {
+                        let one = ToTrash {
+                            kind: TrashKind::Issue,
+                            held_by: b.shown(&id),
+                            id,
+                        };
+                        b.store.trash_all(&owner_ctx(), &[one])
+                    }
+                    false => {
+                        let one = TrashId {
+                            kind: TrashKind::Issue,
+                            id,
+                        };
+                        b.store.put_all_back(&owner_ctx(), &[one])
+                    }
+                };
+            }
+            Between::Move(at) => {
+                let (b, ids) = (&self.world.b, [issue(at)]);
+                let team = match ids[0].starts_with("TST") {
+                    true => "OTH",
+                    false => "TST",
+                };
+                let had = b.shown_all(&ids);
+                let _ = b.store.move_to_team(&owner_ctx(), &ids, team, &had);
+            }
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(worlds(8))]
 
     /// Two labels are joined. Then that is taken back, and that again, a few times, and each
-    /// time others do something in between: put labels on and off, move issues to another
-    /// team, put things into the trash. Whenever the two are joined, the first has nothing on
-    /// it. And no way back leaves anything with labels that its team or its groups don't
-    /// allow, in the trash or not.
+    /// time others do something in between: put the two labels and others on and off, move
+    /// issues to another team, put them into the trash. Whenever the two are joined, the
+    /// first has nothing on it. And no way back leaves anything with labels that its team or
+    /// its groups don't allow, in the trash or not.
     #[test]
     fn two_labels_joined_and_parted_again_leave_nothing_behind(
-        before in prop::collection::vec(happens(), 0..10),
+        before in prop::collection::vec(happens(), 0..8),
         labels in (any::<Index>(), any::<Index>()),
-        turns in prop::collection::vec(
-            prop::collection::vec((happens(), prop::option::weighted(0.7, any::<Index>())), 0..5),
-            1..5,
-        ),
+        turns in prop::collection::vec(prop::collection::vec(between(), 0..5), 1..5),
     ) {
         let mut walk = Walk::new();
         for one in &before {
             walk.happens(one);
         }
-        let at = newest_event(&walk.world.b);
-        walk.call(&Call::Join(labels.0, labels.1));
-        let lines = lines_after(&walk.world.b, at);
-        prop_assert_eq!(left_on_a_joined_label(&walk.world.b), [""; 0], "{:?}", lines);
-        // Nothing was joined: the two are one label, or of two teams.
-        let Some(mut event) = walk.can(&lines).first().copied() else {
+        let b = &walk.world.b;
+        let all = basics(b).labels;
+        let Some(from) = one_of(&all, &labels.0) else {
             return Ok(());
         };
+        // One that the first can be joined into, as far as that is easy to tell.
+        let fits = |into: &&LabelView| {
+            into.id != from.id && (into.team.is_none() || into.team == from.team)
+        };
+        let others: Vec<&LabelView> = all.iter().filter(fits).collect();
+        let Some(into) = one_of(&others, &labels.1) else {
+            return Ok(());
+        };
+        let joined = (from.id, into.id);
+        let at = newest_event(b);
+        // The owner has seen what it does.
+        let seen = b.store.before_join(joined.0, joined.1).ok();
+        let seen = seen.as_ref().map(|seen| seen.mark.as_str());
+        let Ok(events) = b.store.join_labels(&owner_ctx(), joined.0, joined.1, seen) else {
+            return Ok(());
+        };
+        let lines = lines_after(b, at);
+        prop_assert_eq!(left_on_a_joined_label(b), [""; 0], "{:?}", lines);
+        let mut event = events[0];
         let touched = walk.issues_in(&lines);
         for others in &turns {
-            for (other, touches) in others {
-                match touches.as_ref().and_then(|which| one_of(&touched, which)) {
-                    Some(issue) => walk.happens(&about(*issue, other)),
-                    None => walk.happens(other),
-                }
+            for other in others {
+                walk.between(other, joined, &touched);
             }
             let b = &walk.world.b;
             let (there, at) = (all_there_is(b), newest_event(b));
