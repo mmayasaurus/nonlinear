@@ -48,7 +48,7 @@ pub use downloaded::mark_as_downloaded;
 pub use gh::gh_on_this_mac;
 pub use github::Asking;
 pub use jobs::{Folder, Jobs};
-pub use listen::listen;
+pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use watch::{Watches, Watching};
