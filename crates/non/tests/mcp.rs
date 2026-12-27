@@ -680,6 +680,27 @@ fn a_folder_that_is_gone_leads_to_saying_one() {
     claude_mcp.does("claim", json!({ "ids": [id], "folder": here(&a) }));
 }
 
+/// The owner says no to a call, and its word stays behind.
+#[test]
+fn what_is_said_about_two_calls_is_true_for_one_alone() {
+    let team = Team::new();
+    let id = team.issue("One");
+    let (first, second) = (claude("run-1"), claude("run-2"));
+    let a = with_hooks(&team, "agent-a", first);
+    let mut mcp = Mcp::start(&a);
+    says_first(&mut mcp, &a, first, "c1", "comment");
+    says_first(&mut mcp, &a, second, "c2", "comment");
+    let given = json!({ "id": id, "text": "Hello" });
+    let said = mcp.fails("comment", given.clone());
+    assert!(
+        said.contains("or an earlier one was never carried out"),
+        "{said}"
+    );
+    // The other one of two that did come at once hears this. The hook is there and works.
+    let said = mcp.fails("comment", given);
+    assert!(said.contains("If this comes each time"), "{said}");
+}
+
 #[test]
 fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     let team = Team::new();

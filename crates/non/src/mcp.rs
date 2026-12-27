@@ -324,8 +324,9 @@ fn asked(
         }
         Said::Unclear => {
             return Err(Failed::new(
-                "Two calls came at once from different places, and it can't be told which is \
-                 which. So nothing was done. Do it again, one after the other.",
+                "Two calls came at once from different places, or an earlier one was never \
+                 carried out. So it can't be told which place this one came from, and nothing \
+                 was done. Do it again. If there were two, do them one after the other.",
             ));
         }
         Said::Nothing => {
@@ -413,9 +414,10 @@ fn started_in() -> Option<PathBuf> {
 fn which_conversation(line: &str) -> Failed {
     Failed::new(format!(
         "This tool can't tell which conversation you're in, so nothing was done. Type it as a \
-         command instead, in the folder you work in:\n{line}\nThe owner can make the tools work: \
-         a hook in the settings of Claude Code tells them. It is shown by: non hooks show \
-         --program claude\nIt needs this server to be called \"{SERVER}\"."
+         command instead, in the folder you work in:\n{line}\nIf this comes each time, tell the \
+         owner. A hook in the settings of Claude Code makes the tools work, and it isn't there \
+         or doesn't arrive. It is shown by: non hooks show --program claude\nIt needs this \
+         server to be called \"{SERVER}\"."
     ))
 }
 
