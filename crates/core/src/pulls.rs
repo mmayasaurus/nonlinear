@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::history::one;
 use crate::issues::known_issue;
 use crate::pull_ids::named_in;
-use crate::pull_moves::{Changed, Counts, follow};
+use crate::pull_moves::{Changed, Counts, follow, is_its_branch};
 use crate::store::SYSTEM;
 use crate::things::Thing;
 use crate::{CoreError, Field, Ms, Store, Tx, What};
@@ -266,6 +266,16 @@ struct Now {
     state: PullState,
     into_default: bool,
     from_outside: bool,
+    by_a_person: bool,
+}
+
+impl Now {
+    /// How it counts for an issue that it finishes.
+    fn counts(&self, conn: &Connection, issue: i64) -> Result<Counts, CoreError> {
+        let is_own = self.by_a_person || is_its_branch(conn, &self.branch, issue)?;
+        let only_shown = self.from_outside || !is_own;
+        Ok(Counts::of(self.state, self.into_default, only_shown))
+    }
 }
 
 struct PullRow {
@@ -298,6 +308,7 @@ impl Pull<'_> {
             || !self.ties.gone.is_empty()
             || Now {
                 into_default: was.now.into_default,
+                by_a_person: was.now.by_a_person,
                 ..self.now.clone()
             } != was.now
     }
@@ -375,6 +386,7 @@ impl<'a> Look<'a> {
             state: seen.state,
             into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
             from_outside,
+            by_a_person: seen.by_a_person,
         };
         let times = self.times(seen, was.as_ref(), is_old);
         let pull = Pull {
@@ -661,11 +673,12 @@ impl Pull<'_> {
         let now = &self.now;
         conn.execute(
             "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
-                 from_outside, commit_id, updated_at, ready_at, merged_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 from_outside, by_a_person, commit_id, updated_at, ready_at, merged_at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title,
                  branch = excluded.branch, state = excluded.state,
                  into_default = excluded.into_default, from_outside = excluded.from_outside,
+                 by_a_person = excluded.by_a_person,
                  commit_id = excluded.commit_id, updated_at = excluded.updated_at,
                  ready_at = excluded.ready_at, merged_at = excluded.merged_at",
             params![
@@ -676,6 +689,7 @@ impl Pull<'_> {
                 now.state.word(),
                 now.into_default,
                 now.from_outside,
+                now.by_a_person,
                 self.seen.commit,
                 self.seen.updated_at,
                 self.times.ready,
@@ -700,12 +714,11 @@ impl Pull<'_> {
             )?;
         }
         // One that comes late is shown, and finishes nothing.
-        let kind = if self.is_late() {
-            "related"
-        } else {
-            "finishes"
-        };
         for issue in &self.ties.new {
+            let kind = match self.is_late(conn, *issue)? {
+                true => "related",
+                false => "finishes",
+            };
             conn.execute(
                 "INSERT INTO issue_pulls(issue_id, pull_id, kind) VALUES(?1, ?2, ?3)",
                 params![issue, pull, kind],
@@ -742,8 +755,12 @@ impl Pull<'_> {
             };
             tx.event(kind, issue, before, after)
         };
-        let is_late = self.is_late();
+        let mut changes = Vec::new();
         for issue in &self.ties.new {
+            let is_late = self.is_late(tx.conn, *issue)?;
+            if !is_late {
+                changes.push((*issue, None, Some(self.now.counts(tx.conn, *issue)?)));
+            }
             let what = if is_late { LATE } else { self.how_it_is() };
             say("pull.new", Some(*issue), what)?;
         }
@@ -764,24 +781,21 @@ impl Pull<'_> {
         if self.is_old {
             return Ok(());
         }
-        let count = |now: &Now| Counts::of(now.state, now.into_default, now.from_outside);
-        let is = count(&self.now);
         // One that was looked at before counts as it was stored then.
-        let was = self.was.as_ref().map(|was| count(&was.now));
-        let new = new.iter().filter(|_| !is_late);
-        let new = new.map(|issue| (*issue, None, Some(is)));
-        let gone = gone.iter().map(|issue| (*issue, was, None));
-        let state_changed = self
-            .was
-            .as_ref()
-            .is_some_and(|was| was.now.state != self.now.state);
-        let stay = stay
-            .iter()
-            .filter(|(_, finishes)| *finishes && state_changed);
-        let stay = stay.map(|(issue, _)| (*issue, was, Some(is)));
-        for (issue, was, is) in new.chain(gone).chain(stay) {
-            // One from outside is only shown, until it is merged. And one that was over before
-            // anybody saw it has changed nothing.
+        if let Some(old) = &self.was {
+            for issue in gone {
+                changes.push((*issue, Some(old.now.counts(tx.conn, *issue)?), None));
+            }
+            let finishes = stay.iter().filter(|(_, finishes)| *finishes);
+            for (issue, _) in finishes.filter(|_| old.now.state != self.now.state) {
+                let was = old.now.counts(tx.conn, *issue)?;
+                let is = self.now.counts(tx.conn, *issue)?;
+                changes.push((*issue, Some(was), Some(is)));
+            }
+        }
+        for (issue, was, is) in changes {
+            // One of a stranger or a program is only shown, until it is merged. And one that was
+            // over before anybody saw it has changed nothing.
             let only_shown = is.or(was) == Some(Counts::NotYet);
             if only_shown || (was, is) == (None, Some(Counts::Closed)) {
                 continue;
@@ -808,14 +822,17 @@ impl Pull<'_> {
 
     /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
     /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
-    /// what was never seen before the merge.
-    fn is_late(&self) -> bool {
+    /// what was never seen before the merge. Only the branch of a program can't have come later.
+    fn is_late(&self, conn: &Connection, issue: i64) -> Result<bool, CoreError> {
         let is_merged = |state: PullState| state == PullState::Merged;
-        let was_merged = self
-            .was
-            .as_ref()
-            .is_some_and(|was| is_merged(was.now.state));
-        is_merged(self.now.state) && (was_merged || self.now.from_outside || !self.seen.by_a_person)
+        if !is_merged(self.now.state) {
+            return Ok(false);
+        }
+        let was = self.was.as_ref();
+        if self.now.from_outside || was.is_some_and(|was| is_merged(was.now.state)) {
+            return Ok(true);
+        }
+        Ok(!self.now.by_a_person && !is_its_branch(conn, &self.now.branch, issue)?)
     }
 
     /// For the first time that it is told, which can be long after it was opened.
@@ -952,8 +969,8 @@ fn linked(
 fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>, CoreError> {
     let row = conn
         .query_row(
-            "SELECT id, title, branch, state, into_default, from_outside, commit_id, updated_at,
-                 ready_at, merged_at
+            "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
+                 commit_id, updated_at, ready_at, merged_at
              FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
             params![repo, number],
             |r| {
@@ -967,11 +984,12 @@ fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>
                         state: PullState::Draft,
                         into_default: r.get(4)?,
                         from_outside: r.get(5)?,
+                        by_a_person: r.get(6)?,
                     },
-                    commit: r.get(6)?,
-                    updated_at: r.get(7)?,
-                    ready_at: r.get(8)?,
-                    merged_at: r.get(9)?,
+                    commit: r.get(7)?,
+                    updated_at: r.get(8)?,
+                    ready_at: r.get(9)?,
+                    merged_at: r.get(10)?,
                 };
                 Ok((row, state))
             },

@@ -8,7 +8,8 @@ use nonlinear_wire::PullState;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
-use crate::issues::{is_there, issue_name, proof_level};
+use crate::issues::{is_there, issue_name, known_issue, proof_level};
+use crate::pull_ids::begins_with;
 use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
 use crate::{CoreError, Followed, Ms, Tx};
 
@@ -21,20 +22,38 @@ pub(crate) enum Counts {
     /// Into the main branch.
     Merged,
     Closed,
-    /// Anybody can have opened it, so it says nothing about the issue.
+    /// Anybody can have opened it, or a program did, so it says nothing about the issue.
     NotYet,
 }
 
 impl Counts {
-    pub(crate) fn of(state: PullState, into_default: bool, from_outside: bool) -> Counts {
+    pub(crate) fn of(state: PullState, into_default: bool, only_shown: bool) -> Counts {
         match state {
             PullState::Merged if into_default => Counts::Merged,
-            _ if from_outside => Counts::NotYet,
+            _ if only_shown => Counts::NotYet,
             PullState::Draft => Counts::Draft,
             // One that went into another branch still has to get into the main one.
             PullState::Open | PullState::Merged => Counts::Ready,
             PullState::Closed => Counts::Closed,
         }
+    }
+}
+
+/// Whether this is a branch for the issue, as Nonlinear names them. A program takes the title of
+/// its pull request from what others wrote, and "backport/tst-1" has its ID from there too. So
+/// what a program opens is only shown, unless its branch begins with the ID.
+pub(crate) fn is_its_branch(
+    conn: &Connection,
+    branch: &str,
+    issue: i64,
+) -> Result<bool, CoreError> {
+    let Some(named) = begins_with(branch) else {
+        return Ok(false);
+    };
+    match known_issue(conn, &named.id()) {
+        Ok((found, _)) => Ok(found.id == issue),
+        Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => Ok(false),
+        Err(error) => Err(error),
     }
 }
 
@@ -176,7 +195,8 @@ fn those_that_count(
     by_hand: Option<Ms>,
 ) -> Result<Vec<(Counts, u32)>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT pull_requests.state, into_default, from_outside, pull_requests.number
+        "SELECT pull_requests.state, into_default, pull_requests.number, from_outside, by_a_person,
+             branch
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
@@ -188,7 +208,10 @@ fn those_that_count(
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;
-        all.push((Counts::of(state, row.get(1)?, row.get(2)?), row.get(3)?));
+        let (from_outside, by_a_person): (bool, bool) = (row.get(3)?, row.get(4)?);
+        let is_own = by_a_person || is_its_branch(conn, &row.get::<_, String>(5)?, issue)?;
+        let counts = Counts::of(state, row.get(1)?, from_outside || !is_own);
+        all.push((counts, row.get(2)?));
     }
     Ok(all)
 }

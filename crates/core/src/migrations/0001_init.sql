@@ -181,6 +181,7 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
   state TEXT NOT NULL CHECK(state IN ('draft','open','merged','closed')),
   into_default INTEGER NOT NULL,                              -- it goes into the main branch, or went there
   from_outside INTEGER NOT NULL DEFAULT 0,                    -- from a copy of the repository, so anybody can have opened it
+  by_a_person INTEGER NOT NULL DEFAULT 1,                     -- and not by a program, which takes its titles from others
   commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock
   -- Both by the Mac's clock, for what came first. It wasn't ready before the first of them. Empty if nobody can tell.
   ready_at INTEGER, merged_at INTEGER,

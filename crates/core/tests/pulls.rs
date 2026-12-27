@@ -233,6 +233,71 @@ fn a_description_from_a_copy_or_of_a_program_does_nothing() {
     assert_eq!(look(&b, &[now(&titled, Merged, 7)]), moved);
 }
 
+/// One that a program opened, such as the one that keeps packages new.
+fn of_a_program(number: u32, title: &str, branch: &str, at: Ms) -> SeenPull {
+    SeenPull {
+        title: title.into(),
+        by_a_person: false,
+        ..pull(number, branch, at)
+    }
+}
+
+/// A program takes its titles from what others wrote. The branch that Nonlinear named is an
+/// agent's, whatever it signs in as.
+#[test]
+fn what_a_program_opens_moves_only_the_issue_that_its_branch_begins_with() {
+    let b = bench();
+    let ids = [1, 2, 3, 4, 5].map(|_| with_lines(&b, "chore", 0, 0));
+    let all = [
+        of_a_program(1, "Bump TST-1 from 1 to 2", "dependabot/npm/foo-1.2", 1),
+        of_a_program(2, "TST-2 Say hello", "backport/tst-2", 1),
+        of_a_program(3, "Say hello", "tst-3-add-a-button", 1),
+        // Only the first one is what the branch is for.
+        of_a_program(4, "Say hello", "tst-4-like-tst-5", 1),
+    ];
+    let moved = [3, 4].map(|n| followed(&format!("TST-{n}"), n, "todo", "review"));
+    assert_eq!(look(&b, &all), moved);
+    for (id, number) in ids.iter().zip([1, 2, 3, 4, 4]) {
+        assert_eq!(shown(&b, id), [(number, Open)]);
+    }
+    // Somebody said yes to the merge.
+    look(&b, &[1, 2, 3, 4].map(|n| now(&all[n - 1], Merged, 5)));
+    for id in &ids {
+        assert_eq!(status(&b, id), "done", "{id}");
+    }
+}
+
+/// It carries what is in the main branch over to another one, title and all.
+#[test]
+fn a_program_that_carries_work_over_holds_up_nothing() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut over = of_a_program(2, "TST-1 Say hello", "backport/tst-1", 1);
+    over.base = "release".into();
+    assert_eq!(look(&b, &[now(&over, Open, 1)]), []);
+    assert_eq!(look(&b, &[now(&over, Merged, 2)]), []);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("todo".into(), vec![(2, Merged)])
+    );
+    let own = pull(3, &id, 3);
+    look(&b, &[own.clone()]);
+    let moved = [followed(&id, 3, "review", "done")];
+    assert_eq!(look(&b, &[now(&own, Merged, 4)]), moved);
+}
+
+/// The name of its branch was there before the merge. A title can come later.
+#[test]
+fn what_a_program_merged_before_the_first_look_counts_by_its_branch() {
+    let b = bench();
+    let ids = [1, 2].map(|_| with_lines(&b, "chore", 0, 0));
+    let own = of_a_program(1, "Say hello", "tst-1-add-a-button", 1);
+    let other = of_a_program(2, "TST-2 Say hello", "a-branch", 1);
+    let all = [now(&own, Merged, 2), now(&other, Merged, 2)];
+    assert_eq!(look(&b, &all), [followed(&ids[0], 1, "todo", "done")]);
+    assert_eq!(status(&b, &ids[1]), "todo");
+}
+
 #[test]
 fn a_revert_ties_nothing() {
     let b = bench();

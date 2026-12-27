@@ -34,7 +34,6 @@ impl Named {
 /// only counts if somebody who works in the repository wrote it, and only what is in sight
 /// there. A program copies what strangers wrote, such as the notes of a package.
 pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<Named> {
-    let seen = |text: &str| -> String { text.chars().filter(|c| !is_invisible(*c)).collect() };
     let title = seen(&pull.title);
     if title.starts_with(REVERT) {
         return Vec::new();
@@ -56,6 +55,16 @@ pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<Named> {
         }
     }
     all
+}
+
+/// The ID that the name of a branch begins with, as in those that Nonlinear names.
+pub(crate) fn begins_with(branch: &str) -> Option<Named> {
+    let (at, named) = ids(&seen(branch)).next()?;
+    (at == 0).then_some(named)
+}
+
+fn seen(text: &str) -> String {
+    text.chars().filter(|c| !is_invisible(*c)).collect()
 }
 
 /// Everything in a text that is written as an ID, with where it begins: letters, a dash and a
