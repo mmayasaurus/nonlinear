@@ -5,7 +5,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { screens } from '../all.ts'
 import { find } from './router.tsx'
-import { addressOf, faults, isAlways, isBuilt, lookUp, nameOf, samples, type Built, type Line } from './screen.ts'
+import { addressOf, entryOf, faults, homeOf, isAlways, isBuilt, lookUp, nameOf, samples, type Built, type Line } from './screen.ts'
 
 const Nothing = () => null
 const team = (prefix: string, name: string): TeamView => ({ id: 1, prefix, name, statuses: [], proof_rules: {}, agents_check: true, repos: [] })
@@ -44,7 +44,12 @@ test('an address that leads nowhere says what is missing', () => {
   expect(leads('/team/NONE/issues')).toEqual({ to: 'nowhere', why: 'team', named: 'NONE' })
   expect(leads('/project/8')).toEqual({ to: 'nowhere', why: 'project', named: '8' })
   expect(leads('/project/seven')).toEqual({ to: 'nowhere', why: 'project', named: 'seven' })
-  expect(leads('/project/7/plan')).toEqual({ to: 'nowhere', why: 'page', named: 'plan' })
+  expect(leads('/project/7/plan')).toMatchObject({ to: 'nowhere', why: 'page', named: 'plan', screen: { address: '/project/:project/:page?' } })
+  // What can't be the ID of an issue needs no question to the server.
+  for (const odd of ['TST', 'TST-', '14', 'TST-0', 'TST-014', '1ST-4', 'TOOLONG8-1', 'TST-1-2', 'not-an-id']) {
+    expect(leads(`/issue/${odd}`), odd).toEqual({ to: 'nowhere', why: 'issue', named: odd })
+  }
+  expect(leads('/issue/tst-14')).toMatchObject({ to: 'screen', at: { issue: 'tst-14' } })
   // Not a number that only looks like 7.
   for (const odd of ['07', '7.0', '7e0', '0x7', '-7', '%37']) expect(leads(`/project/${odd}`).to, odd).not.toBe('screen')
 })
@@ -66,6 +71,7 @@ test('a part that the server would not take is never put into an address', () =>
   // What the address itself has in such a place leads nowhere, and makes no address either.
   expect(leads('/issue/a.b').to).toBe('nowhere')
   expect(leads('/issue/a%20b').to).toBe('nowhere')
+  expect(leads('/team/a.b/issues').to).toBe('nowhere')
 })
 
 test('a screen is called by what it shows', () => {
@@ -95,6 +101,21 @@ test('a list of screens that is wrong says what is wrong with it', () => {
   expect(says({ address: '/a', name: '', place: 'team' })).toContain('needs ":team"')
   expect(says({ address: '/a', name: '', place: 'project' })).toContain('needs ":project"')
   expect(says({ address: '/a/:issue', name: '', place: 'foot' })).toContain('always in the sidebar')
+  expect(says({ address: '/a/:issue', name: '', key: 'waiting' })).toContain('a key can’t lead'.replace('’', "'"))
+  expect(says({ address: '/a', name: '', key: 'shortcuts' }, { name: 'Shortcuts', key: 'shortcuts', always: Nothing })).toContain('leads to /a already')
+})
+
+test('the window begins at the first entry of the sidebar that is there', () => {
+  const [waiting, all, ofProject] = built
+  if (!waiting || !all || !ofProject) throw new Error('the lines of this test changed')
+  expect(homeOf(built, 'TST')).toBe('/waiting')
+  expect(homeOf([all, ofProject], 'TST')).toBe('/team/TST/issues')
+  // A team's place without a team, and what needs more than a team, is no place to begin.
+  expect(homeOf([all, ofProject], undefined)).toBeUndefined()
+  expect(homeOf([ofProject], 'TST')).toBeUndefined()
+  expect(homeOf([], 'TST')).toBeUndefined()
+  expect(entryOf(ofProject, 'TST')).toBeUndefined()
+  expect(entryOf({ address: '/crew/:page?', name: '', pages: { crew: 'Crew' } }, undefined)).toBe('/crew')
 })
 
 test('the list of all screens is in order, and none of them is built here', () => {

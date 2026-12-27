@@ -57,16 +57,26 @@ export interface Screen {
   alone?: true
   /** The number beside its entry: how many things wait. A hook. Nothing or 0 shows none. */
   useCount?: () => number | undefined
+  /** That number is what needs the owner, so it stands out. */
+  loud?: true
   /** The screen itself. A line without one is a screen that isn't built yet: it has no entry,
       no key and no address. */
   screen?: ComponentType<ScreenProps>
 }
 
 /** Something that is always in the window and has no address: the command menu, the list of
-    shortcuts. It opens and closes by itself. */
+    shortcuts. The window tells it when its key was pressed. */
 export interface Always {
   name: string
-  always: ComponentType
+  /** The key that opens it, by what it does in `keys.ts`. */
+  key?: Does
+  always: ComponentType<AlwaysProps>
+}
+
+export interface AlwaysProps {
+  /** Its key was pressed, and it hasn't been closed since. */
+  isOpen: boolean
+  onClose: () => void
 }
 
 export type Line = Screen | Always
@@ -81,6 +91,8 @@ export const isAlways = (line: Line): line is Always => 'always' in line
     crates/server/src/pages.rs. A sign in percent form is left out here, because no address of
     ours needs one. */
 const plainPart = /^[A-Za-z0-9_-]+$/
+/** A team's prefix, which is a letter and up to six more letters or digits, and a number. */
+const anId = /^[A-Za-z][A-Za-z0-9]{0,6}-[1-9]\d{0,15}$/
 const partOfAnAddress = /^(?:[a-z][a-z0-9-]*|:[a-z]+\??)$/
 
 /** What is wrong with a list of screens, in sentences. Nothing if it is fine. A test asks this
@@ -90,7 +102,14 @@ export function faults(lines: readonly Line[]): string[] {
   const seen = new Map<string, string>()
   const keys = new Map<string, string>()
   for (const line of lines) {
-    if (isAlways(line)) continue
+    if (isAlways(line)) {
+      if (line.key !== undefined) {
+        const taken = keys.get(line.key)
+        if (taken !== undefined) said.push(`${line.name}: the key for "${line.key}" leads to ${taken} already.`)
+        keys.set(line.key, line.name)
+      }
+      continue
+    }
     const { address, pages, key, place } = line
     const parts = address.split('/').slice(1)
     // These belong to the server: what programs ask, and the files of the page.
@@ -126,6 +145,10 @@ export function faults(lines: readonly Line[]): string[] {
     if ((place === 'head' || place === 'news' || place === 'foot') && parts.some((part) => part.startsWith(':') && part !== ':page?')) {
       said.push(`${address}: an entry that is always in the sidebar can't need a team, a project or an issue.`)
     }
+    // A key leads to one place, so nothing may be left open in its address but the team.
+    if (key !== undefined && parts.some((part) => part.startsWith(':') && part !== ':page?' && part !== ':team')) {
+      said.push(`${address}: a key can't lead to a screen that needs a project or an issue.`)
+    }
   }
   return said
 }
@@ -140,11 +163,11 @@ export interface Known {
     - `screen`: this one, with what it is given.
     - `elsewhere`: the same thing has another address, and that one is the right one.
     - `nowhere`: nothing is there. `why` says what is missing, and `named` what the address
-      called it. */
+      called it. `nothing`: the window has no screen at all. */
 export type Leads =
-  | { to: 'screen'; screen: Built; at: At }
+  | { to: 'screen'; screen: Built; at: At; parts: Readonly<Record<string, string>> }
   | { to: 'elsewhere'; address: string }
-  | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'page'; named?: string }
+  | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'issue' | 'page' | 'nothing'; named?: string; screen?: Built }
 
 /** The address of a screen: `addressOf('/issue/:issue', { issue: 'TST-14' })`. A part that can
     be left out, and isn't named, is left out. */
@@ -188,10 +211,12 @@ export function lookUp(screen: Built, parts: Readonly<Record<string, string | un
       at.project = project
       at.team = teams.find(({ prefix }) => prefix === project.team)
     } else if (name === 'issue') {
-      // Whether there is such an issue, and what it is called now, only the server knows.
+      // Whether there is such an issue, and what it is called now, only the server knows. But
+      // not everything can be an ID.
+      if (!anId.test(value)) return { to: 'nowhere', why: 'issue', named: value }
       at.issue = value
     } else if (name === 'page') {
-      if (!screen.pages || !Object.hasOwn(screen.pages, value)) return { to: 'nowhere', why: 'page', named: value }
+      if (!screen.pages || !Object.hasOwn(screen.pages, value)) return { to: 'nowhere', why: 'page', named: value, screen }
       at.page = value
     } else {
       words[name] = value
@@ -204,7 +229,7 @@ export function lookUp(screen: Built, parts: Readonly<Record<string, string | un
   if (Object.values(right).some((part) => !plainPart.test(part))) return { to: 'nowhere', why: 'address' }
   const address = addressOf(screen.address, right)
   if (address !== asked) return { to: 'elsewhere', address }
-  return { to: 'screen', screen, at: { ...at, words } }
+  return { to: 'screen', screen, at: { ...at, words }, parts: right }
 }
 
 /** What a screen is called, with what it shows. */
@@ -246,4 +271,24 @@ export function samples(lines: readonly Line[]): string[] {
     }
   }
   return [...made].sort()
+}
+
+/** Where the entry of a line leads: its address for this team, on its first page. Nothing if
+    it needs a team and there is none, or needs more than that. */
+export function entryOf(line: Screen, team: string | undefined): string | undefined {
+  const names = line.address.split('/').filter((part) => part.startsWith(':') && !part.endsWith('?'))
+  if (names.some((name) => name !== ':team') || (names.length > 0 && team === undefined)) return undefined
+  return addressOf(line.address, team === undefined ? {} : { team })
+}
+
+/** Where the window begins, and where it leads from an address with nothing at it: the first
+    entry of the sidebar. */
+export function homeOf(built: readonly Built[], team: string | undefined): string | undefined {
+  for (const place of ['news', 'team', 'foot'] as const) {
+    for (const line of built) {
+      const address = line.place === place && !line.over ? entryOf(line, team) : undefined
+      if (address !== undefined) return address
+    }
+  }
+  return undefined
 }
