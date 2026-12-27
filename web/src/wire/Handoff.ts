@@ -5,7 +5,8 @@
  */
 export type Handoff = { tried: string, works: string, next: string, branch: string | null, 
 /**
- * Why the agent let go of the issue, if it said so when it did.
+ * Why the agent let go of the issue, if it said so when it did, or who moved it away
+ * from the agent and where to.
  */
 reason: string | null, automatic: boolean, at: number, 
 /**

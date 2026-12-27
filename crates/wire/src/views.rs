@@ -249,6 +249,7 @@ pub struct Notice {
 
 /// An issue that an agent has and that went to another team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct NoticeMove {
     /// The claim's number.
     pub claim: i64,

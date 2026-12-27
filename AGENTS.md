@@ -179,7 +179,8 @@ for each type. Those files are made. Never change one by hand.
   ```
 
 - After every change in `crates/wire/` run this, and commit what it changed in
-  `web/src/wire/`. GitHub runs it too, and fails if anything changes.
+  `web/src/wire/`. Run it after a merge that changed something there, too. GitHub also
+  runs it, and fails if anything changes.
 
   ```sh
   cargo test -p nonlinear-wire --features types
