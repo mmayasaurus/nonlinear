@@ -16,7 +16,12 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+use nonlinear_core::{Actor, AiProgram, Ctx, Home, Limit, Store, SystemClock};
+use nonlinear_server::{Source, read_session_files};
 use rusqlite::Row;
 use rusqlite::types::Value as Cell;
 use serde_json::{Value, json};
@@ -50,6 +55,55 @@ struct Made {
     trashed: (String, Value),
     /// The attached files, by the attachment's number and the version.
     files: BTreeMap<(i64, i64), Vec<u8>>,
+}
+
+/// How full the plans are, and what was read and written, counted from made-up session files.
+/// Nothing asks for any of this yet, so it is put there without a server.
+fn what_nobody_asks_for_yet(place: &Place) {
+    let home = Home::open(&place.data).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let limit = Limit {
+        name: "This week".into(),
+        used: 40.0,
+        window: None,
+        full_again: None,
+    };
+    store
+        .save_limits(AiProgram::Claude, None, &[limit])
+        .unwrap();
+
+    let owner = Ctx {
+        actor: Actor::Owner,
+        session: None,
+        request_id: None,
+    };
+    store.count_tokens(&owner, true).unwrap();
+    let programs = place.top.join("sessions of the programs");
+    let sources = [Source {
+        program: AiProgram::Claude,
+        home: programs.clone(),
+    }];
+    let counts = || read_session_files(&store, &sources, &TimeZone::UTC, &|| false).unwrap();
+    let project = programs.join("projects/one");
+    fs::create_dir_all(&project).unwrap();
+    let answer = |days_ago: i64| {
+        let at = Timestamp::now() - SignedDuration::from_hours(24 * days_ago);
+        json!({
+            "type": "assistant", "sessionId": format!("run-{days_ago}"), "timestamp": at.to_string(),
+            "message": {
+                "id": format!("msg_{days_ago}"), "model": "claude-opus-5-6",
+                "usage": { "input_tokens": 5, "output_tokens": 7 }
+            }
+        })
+    };
+    // One that counts, and one that nobody understands.
+    let odd = json!({ "type": "assistant", "message": { "usage": { "output_tokens": "7" } } });
+    let lines = format!("{}\n{odd}\n", answer(0));
+    fs::write(project.join("new.jsonl"), lines).unwrap();
+    assert_eq!(counts().too_old, 0);
+    // One that came too late, so the sum of its day isn't known.
+    fs::write(project.join("old.jsonl"), format!("{}\n", answer(20))).unwrap();
+    assert_eq!(counts().too_old, 1);
 }
 
 /// Sends a file and attaches it nowhere, as an agent whose `non` is stopped in between.
@@ -86,6 +140,16 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
         agent.ok(&["sign-on"]);
         agent
     });
+    // One of them was there before, in a run that its program had given a name.
+    b.ok(&["sign-off"]);
+    let mut in_a_run = b.command(&["sign-on"]);
+    let signed_on = in_a_run
+        .env("CLAUDE_CODE_SESSION_ID", "run-0")
+        .output()
+        .unwrap();
+    assert!(signed_on.status.success(), "{signed_on:?}");
+    b.ok(&["sign-off"]);
+    b.ok(&["sign-on"]);
     let about = json!([
         { "field": "orchestrator", "from": null, "to": "agent-b" },
         { "field": "labels", "from": null, "to": { "add": ["Kind › Big"], "remove": [] } },
@@ -285,6 +349,7 @@ fn newest_backup(data: &Path) -> PathBuf {
 fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let _timed = Timed::new("restore");
     let old = Place::new();
+    what_nobody_asks_for_yet(&old);
     let mut server = Running::start(&old.top);
     server.is_quiet();
     let made = some_of_everything(&server, &old);
@@ -383,6 +448,8 @@ fn is_the_same(old: &Look, new: &Look) {
             "crew_keys" => "SELECT id, crew_id, hash, created_at FROM crew_keys ORDER BY id",
             // When Nonlinear was last there.
             "settings" => "SELECT * FROM settings WHERE key <> 'last_tick'",
+            // It has only the one column.
+            "token_gaps" => "SELECT day FROM token_gaps ORDER BY day",
             table => &format!("SELECT * FROM {table} ORDER BY 1, 2"),
         };
         let mut statement = look.conn.prepare(sql).unwrap();
