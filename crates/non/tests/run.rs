@@ -803,6 +803,25 @@ fn an_account_that_isnt_there_is_said_and_never_swapped_in_silence() {
     assert_eq!(sessions(&a, "sessions.id").len(), before);
 }
 
+/// Then nothing is started, so nobody may be signed on either: that would keep the next run out.
+#[test]
+fn an_answer_about_the_account_that_isnt_known_signs_nobody_on() {
+    let (dir, mut command) = stand_in();
+    let fake = Fake::on(&dir.path().join("home"), |_| {
+        Answer::ok(json!({ "another": "version" }))
+    });
+    command.args(["run", "--", "/bin/sh", "-c", "echo started"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+    assert!(said.err.contains("Nothing was started."), "{said:?}");
+    let ops: Vec<Value> = fake
+        .asked()
+        .iter()
+        .map(|seen| seen.json()["op"].clone())
+        .collect();
+    assert_eq!(ops, [json!("runs_on")]);
+}
+
 #[test]
 fn a_run_that_is_only_just_over_is_waited_for() {
     let (dir, mut command) = stand_in();

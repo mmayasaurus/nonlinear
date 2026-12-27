@@ -301,15 +301,19 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
             if signed_in != SignedIn::Crew {
                 return Ok(None);
             }
-            // First, because without its account nobody comes on shift.
+            // First, because without its account nobody comes on shift. Also not if the answer
+            // isn't known: then nothing is started, and a sign-on would keep the next run out.
             let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
+            let Some(runs_on) = shaped(&runs_on.ok) else {
+                return Ok(Some(None));
+            };
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,
                 take_over: false,
             };
             client.call(&place, on, Duration::ZERO)?;
-            Ok(Some(shaped(&runs_on.ok)))
+            Ok(Some(Some(runs_on)))
         });
         let error = match asked {
             Some(Ok(Some(Some(runs_on)))) => return Ok(runs_on),
