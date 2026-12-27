@@ -146,10 +146,31 @@ fn page_with_the_place(
     problem
 }
 
-/// The name that the folder has to have again.
-fn name_of(folder: &Path) -> String {
-    let name = folder.file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
+/// Where the folder belongs, as seen from the one that the button opens, and whether that is right
+/// above it. If not, some folder in between is gone too.
+fn from_there(at: &Place) -> (String, bool) {
+    let from = at.where_it_was;
+    let path = from.and_then(|from| at.folder.strip_prefix(from).ok());
+    let is_right_above = path.is_none_or(|path| path.components().count() == 1);
+    let name = at.folder.file_name().unwrap_or_default();
+    let path = path.unwrap_or(name.as_ref());
+    (path.display().to_string(), is_right_above)
+}
+
+fn where_it_belongs(at: &Place) -> String {
+    match from_there(at) {
+        (name, true) => format!("Its name has to be “{name}”."),
+        (path, false) => {
+            format!("Its place in there is “{path}”: make the folders that are missing first.")
+        }
+    }
+}
+
+fn made_again(at: &Place) -> String {
+    match from_there(at) {
+        (name, true) => format!("make a new folder there with the name “{name}”"),
+        (path, false) => format!("make the folders “{path}” there, one inside of the other"),
+    }
 }
 
 /// There was a database, and it isn't there. Nothing was opened.
@@ -195,8 +216,8 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                     WayOut::ShowPlace.label()
                 ),
                 format!(
-                    "Move the folder with your issues into its place. Its name has to be “{}”.",
-                    name_of(at.folder)
+                    "Move the folder with your issues into its place. {}",
+                    where_it_belongs(at)
                 ),
                 TRY_AGAIN.into(),
             ];
@@ -213,9 +234,9 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                     .into(),
                 format!(
                     "If you moved it somewhere else, press “{}”, and move it into the folder that \
-                     opens. Its name has to be “{}”.",
+                     opens. {}",
                     WayOut::ShowPlace.label(),
-                    name_of(at.folder)
+                    where_it_belongs(at)
                 ),
                 TRY_AGAIN.into(),
             ];
@@ -223,11 +244,11 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             // The folder has to be made first.
             problem.small.push(line_to_try_again(
                 format!(
-                    "Did you ever choose a second folder for backups? Then press “{}”, make a new \
-                     folder there with the name “{}”, copy nonlinear.db from the newest backup \
-                     into it, and ",
+                    "Did you ever choose a second folder for backups? Then press “{}”, {}, copy \
+                     nonlinear.db from the newest backup into the folder “{}”, and ",
                     WayOut::ShowPlace.label(),
-                    name_of(at.folder)
+                    made_again(at),
+                    at.folder.file_name().unwrap_or_default().display()
                 ),
                 format!(". {COPIED} What was done after that isn’t in it."),
             ));
@@ -309,19 +330,20 @@ fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
     let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
         format!("The newest backup is from {}. ", at.day_and_time(one.at))
     });
-    // An empty one may be in the way.
-    let replaced = if remains
+    // One that nobody used may be in the way. The Finder would offer to replace it, and some other
+    // program may have made it.
+    let in_its_place = if remains
         .of_a_database
         .iter()
         .any(|name| name == "nonlinear.db")
     {
-        " If the Finder asks, let it replace the empty one."
+        " Another nonlinear.db is in its place. Move that out first, and keep it."
     } else {
         ""
     };
     line_to_try_again(
         format!("{newest}If you moved the database yourself, put it back and "),
-        format!(". It is called nonlinear.db.{replaced}"),
+        format!(". It is called nonlinear.db.{in_its_place}"),
     )
 }
 
@@ -369,8 +391,8 @@ fn by_hand(remains: &Remains) -> Option<String> {
     let how = if let Some(newest) = &remains.newest_backup {
         let name = newest.dir.file_name().unwrap_or_default();
         format!(
-            "copy nonlinear.db from the newest backup into Nonlinear’s folder. {COPIED} It is in \
-             “backups”, in the folder “{}”.",
+            "copy nonlinear.db from the newest backup into Nonlinear’s folder. It is in “backups”, \
+             in the folder “{}”. {COPIED}",
             name.to_string_lossy()
         )
     } else if remains.has_a_copy {

@@ -526,7 +526,8 @@ fn an_empty_database_is_in_the_place_of_theirs() {
             "move nonlinear.db out of Nonlinear’s folder, and keep it. Then copy nonlinear.db from \
              the newest backup",
             "First move everything out of that folder, and keep it. Then try again.",
-            "If the Finder asks, let it replace the empty one",
+            // It may be something of another program's, with something in it.
+            "Another nonlinear.db is in its place. Move that out first, and keep it",
         ],
     );
     let nothing_left = Remains::default();
@@ -655,7 +656,7 @@ fn a_folder_without_its_database_says_what_is_left() {
         &[
             "First move everything out of that folder, and keep it. Then try again.",
             // The Finder would move it, and that backup would be empty.
-            "Hold the Option key while you drag it",
+            "”. Hold the Option key while you drag it",
         ],
     );
     holds(&problem);
@@ -727,7 +728,7 @@ fn whoever_has_nothing_left_can_begin_anew() {
             "Did you ever choose a second folder for backups?",
             // There is no folder that anything could be copied into.
             "make a new folder there with the name “away”, copy nonlinear.db from the newest \
-             backup into it, and try again",
+             backup into the folder “away”, and try again",
         ],
     );
     assert!(problem.offers(WayOut::BeginAnew));
@@ -738,6 +739,22 @@ fn whoever_has_nothing_left_can_begin_anew() {
     holds(&problem);
     let last = problem.small.last().unwrap();
     assert!(format!("{last:?}").contains("BeginAnew"));
+    // The folder above is gone too, so what opens is not the one that it was in.
+    let deeper = dir.path().join("gone/data");
+    let place = Place {
+        where_it_was: Some(dir.path()),
+        ..at(&deeper, &remains)
+    };
+    let problem = gone(&Gone::Folder, &place, When::AtTheStart);
+    says(
+        &problem,
+        &[
+            "Its place in there is “gone/data”: make the folders that are missing first",
+            "make the folders “gone/data” there, one inside of the other, copy nonlinear.db from \
+             the newest backup into the folder “data”, and try again",
+        ],
+    );
+    holds(&problem);
     // The data may be on that disk, and nothing can begin there anyway.
     for when in [When::AtTheStart, When::WhileItRan] {
         for what in [
