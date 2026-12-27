@@ -44,7 +44,9 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 - **Hooks know you** by the conversation that you signed on from, and otherwise by your name
   in the folder or the environment. In Claude Code that also works if only `--agent` says
   your name, from your first `sign-on` in that conversation on. In Codex it doesn't yet. A
-  new conversation, also one after `/clear`, signs on again.
+  new conversation, also one after `/clear`, signs on again. One that ended and is taken up
+  again counts from your next command on. If a helper in your conversation signs on under a
+  name of its own, sign on yourself as well, or your hooks count for it.
 - **Text:** use quotes. Put options before the ID, because some commands take everything after
   it as text. For text with `` ` `` or `$` use single quotes, or `-` and standard input.
 

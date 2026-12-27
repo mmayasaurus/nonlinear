@@ -80,7 +80,8 @@ impl Store {
 }
 
 /// The issues that are ready for somebody, urgent first: started on purpose, not
-/// stuck, with no open question, and of no project that the owner has paused. One that only the human owner owns is theirs to do.
+/// stuck, with no open question, and of no project that the owner has paused. One that
+/// only the human owner owns is theirs to do.
 fn candidates(conn: &Connection) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, i.team_id, t.prefix || '-' || i.number, i.area, s.kind FROM issues i
