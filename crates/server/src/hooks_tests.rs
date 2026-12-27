@@ -65,12 +65,16 @@ fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
     let all = splice::add(Some("{}"), place.program, &groups)
         .unwrap()
         .text;
-    let some = all.replacen("\"SessionEnd\"", "\"Another\"", 1);
+    let old = all.replacen("/non ", "/old/non ", 1);
+    let mut some: serde_json::Value = serde_json::from_str(&all).unwrap();
+    some["hooks"].as_object_mut().unwrap().remove("SessionEnd");
+    let some = some.to_string();
     let copies = ["one", "two"].map(|name| dir.path().join(name));
     for (text, says, are_in) in [
         (all.as_str(), "have Nonlinear's hooks in them", Some(true)),
         ("{}", "have none of Nonlinear's hooks", Some(false)),
         (&some, "only some of", None),
+        (&old, "or old ones", None),
         ("{", "can't be read right now", None),
     ] {
         fs::write(&place.file, text).unwrap();
