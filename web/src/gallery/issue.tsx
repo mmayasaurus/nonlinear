@@ -39,15 +39,21 @@ type Rest = Partial<Record<Place, never>>
 function One({ sample: { issue: first, flags: firstFlags, history, spent } }: { sample: NonNullable<typeof sample> }) {
   const [issue, setIssue] = useState(first)
   const [flags, setFlags] = useState(firstFlags)
-  /** When the agent heard the answer: the event `gallery-agent-hears`. */
+  /** The agent heard the answer: the event `gallery-agent-hears`. Another one passed on an
+      answer of yours: `gallery-answer-passed-on`. */
   const [heard, setHeard] = useState<HistoryLine[]>([])
   useEffect(() => {
     const onHears = () => {
       setHeard([{ event: 1_000_000, at: Date.now(), by: 'system', issue: first.id, what: 'ask.told', before: null, after: 'agent-c', can_undo: false, outside: false }])
     }
+    const onPassedOn = () => {
+      setIssue((now) => ({ ...now, asks: now.asks.map((ask) => ({ ...ask, answer: 'Hand it over', answered_at: Date.now(), reported_by: 'agent-b' })) }))
+    }
     window.addEventListener('gallery-agent-hears', onHears)
+    window.addEventListener('gallery-answer-passed-on', onPassedOn)
     return () => {
       window.removeEventListener('gallery-agent-hears', onHears)
+      window.removeEventListener('gallery-answer-passed-on', onPassedOn)
     }
   }, [first.id])
   const [drafts, setDrafts] = useState<Partial<Record<Place, Draft>>>({})

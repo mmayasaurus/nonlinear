@@ -7,7 +7,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import { called } from './happened.ts'
-import { Face, quotedText, type People } from './pieces.tsx'
+import { Face, quotedText, useGoesAway, type People } from './pieces.tsx'
 import { placeOf, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -30,6 +30,7 @@ export function Question({ ask, people, writing, onAnswer }: QuestionProps) {
   const by = ask.crew ?? 'system'
   const place = placeOf('answer', id)
   const field = useRef<HTMLTextAreaElement>(null)
+  const box = useGoesAway<HTMLElement>()
   const draft = writing.drafts[place]?.text ?? ''
   const picked = pick === null ? null : parts(pick).name
   const isSaving = writing.saving[place]?.state === 'saving'
@@ -39,7 +40,7 @@ export function Question({ ask, people, writing, onAnswer }: QuestionProps) {
     field.current?.focus()
   }
   return (
-    <section className="issue-question" aria-label={`${called(by)} is asking`}>
+    <section ref={box} className="issue-question" aria-label={`${called(by)} is asking`}>
       <div className="issue-question-who">
         <Face of={by} people={people} size={32} />
         <p>

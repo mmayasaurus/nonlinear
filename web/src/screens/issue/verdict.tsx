@@ -4,6 +4,7 @@ import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Writing } from './props.ts'
+import { useGoesAway } from './pieces.tsx'
 import { SavingNote } from './saving.tsx'
 
 /** Why nobody else can say that it is done. */
@@ -28,6 +29,7 @@ interface VerdictProps {
 export function Verdict({ writing, onAccept, onSendBack }: VerdictProps) {
   const [goesBack, setGoesBack] = useState(writing.drafts['send back'] !== undefined)
   const again = useRef<HTMLButtonElement>(null)
+  const box = useGoesAway<HTMLDivElement>()
   const saw = writing.drafts.check?.text ?? ''
   const missing = writing.drafts['send back']?.text ?? ''
   const isSaving = writing.saving.check?.state === 'saving'
@@ -35,39 +37,36 @@ export function Verdict({ writing, onAccept, onSendBack }: VerdictProps) {
   const write = (place: 'check' | 'send back') => (now: string) => {
     writing.onDraft(place, now === '' ? null : { from: '', text: now })
   }
-  if (goesBack) {
-    return (
-      <div className="issue-verdict">
-        <Field label="What is missing?" lines={2} autoFocus value={missing} onChange={write('send back')} />
-        <div className="issue-verdict-row">
-          <p className="issue-note">It goes back to To do with these words, for whoever takes it next.</p>
-          <Button
-            onPress={() => {
-              writing.onDraft('send back', null)
-              setGoesBack(false)
-              // The button that opened this isn't there before the next moment.
-              requestAnimationFrame(() => again.current?.focus())
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            look="primary"
-            isDisabled={missing.trim() === ''}
-            isPending={isSaving}
-            onPress={() => {
-              onSendBack(missing.trim())
-            }}
-          >
-            Send it back
-          </Button>
-        </div>
-        {note}
+  const inside = goesBack ? (
+    <>
+      <Field label="What is missing?" lines={2} autoFocus value={missing} onChange={write('send back')} />
+      <div className="issue-verdict-row">
+        <p className="issue-note">It goes back to To do with these words, for whoever takes it next.</p>
+        <Button
+          onPress={() => {
+            writing.onDraft('send back', null)
+            setGoesBack(false)
+            // The button that opened this isn't there before the next moment.
+            requestAnimationFrame(() => again.current?.focus())
+          }}
+        >
+          Cancel
+        </Button>
+        <Button
+          look="primary"
+          isDisabled={missing.trim() === ''}
+          isPending={isSaving}
+          onPress={() => {
+            onSendBack(missing.trim())
+          }}
+        >
+          Send it back
+        </Button>
       </div>
-    )
-  }
-  return (
-    <div className="issue-verdict">
+      {note}
+    </>
+  ) : (
+    <>
       <div className="issue-verdict-row">
         <Field label="What you saw" hideLabel placeholder="Say what you saw, if you like" value={saw} onChange={write('check')} />
         <Button
@@ -93,6 +92,12 @@ export function Verdict({ writing, onAccept, onSendBack }: VerdictProps) {
         </Button>
       </div>
       {note}
+    </>
+  )
+  // One box for both, so that it only goes away when there is nothing to say any more.
+  return (
+    <div ref={box} className="issue-verdict">
+      {inside}
     </div>
   )
 }

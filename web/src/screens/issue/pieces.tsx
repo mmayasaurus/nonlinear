@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
+import { restKeys } from '../../parts/hanging.ts'
 import { called } from './happened.ts'
 import type { CrewNow } from './props.ts'
 
@@ -52,6 +53,22 @@ export function Attach({ children = 'Attach', several = true, onAttach }: { chil
       </FileTrigger>
     </InputContext>
   )
+}
+
+/** For what can go away while somebody writes in it: a question that an agent passes an answer
+    on to, or a check that is over. The page gets the focus then, and the rest of the word
+    doesn't become a key of something else. */
+export function useGoesAway<E extends HTMLElement>() {
+  const box = useRef<E>(null)
+  useLayoutEffect(() => {
+    const it = box.current
+    return () => {
+      if (!it?.contains(document.activeElement)) return
+      restKeys()
+      it.closest('main')?.focus()
+    }
+  }, [])
+  return box
 }
 
 /** Somebody's words inside a sentence of ours. A list or a title would look odd in quotes. */

@@ -129,8 +129,11 @@ test.describe('its texts', () => {
     await button(page, 'Change the description').focus()
     await page.keyboard.press('Enter')
     await expect(field(page, 'Description')).toBeFocused()
+    await page.keyboard.type('x')
+    await page.keyboard.press('Backspace')
     await page.keyboard.press('Escape')
     await expect(button(page, 'Change the description')).toBeFocused()
+    await expect(page.locator('.issue-page > .issue-text').getByRole('status')).toBeEmpty()
     await expectCalls(page)
   })
 
@@ -280,6 +283,20 @@ test.describe('what it needs from you', () => {
     await expect(part(page, 'Why it needs a look')).toContainText('Overdue by 2 days')
     await button(page, 'Take it off').click()
     expect((await calls(page)).at(-1)).toEqual(['edit', { field: 'flagged', from: true, to: false }])
+  })
+
+  test('a question that is answered elsewhere takes no words along', async ({ page }) => {
+    await open(page, 'stuck')
+    await field(page, 'Your answer').fill('Ask by da')
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-answer-passed-on')))
+    await expect(part(page, 'agent-c is asking')).toHaveCount(0)
+    await expect(page.getByRole('main')).toBeFocused()
+    const asked = page.locator('.issue-said').filter({ hasText: 'agent-b passed on an answer of yours' })
+    await expect(asked).toContainText('You were writing: “Ask by da”')
+    await expect(asked.getByRole('status')).toContainText('Not saved yet')
+    await asked.getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(asked).not.toContainText('Ask by da')
+    await expectCalls(page)
   })
 
   test('finished work is accepted, also without words', async ({ page }) => {

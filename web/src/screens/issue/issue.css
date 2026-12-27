@@ -108,7 +108,8 @@
     line-height: 1.5;
   }
 
-  /* How far a change has come. Without words it takes no room. */
+  /* How far a change has come. Without words it takes no room, but it is there: VoiceOver
+     only reads words that come into something that it knows already. */
   .issue-saving {
     display: flex;
     flex-wrap: wrap;
@@ -119,7 +120,7 @@
     line-height: 1.4;
 
     &:empty {
-      display: none;
+      position: absolute;
     }
     > span {
       display: inline-flex;

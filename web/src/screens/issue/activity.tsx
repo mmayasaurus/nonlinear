@@ -95,7 +95,7 @@ function One({ one, people, to, writing, onEditComment, onTrashComment }: OnePro
       </div>
     </li>
   )
-  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} />)
+  if (one.is === 'ask') return said(askTitle(one.ask), <Asked ask={one.ask} people={people} writing={writing} />)
   if (one.is === 'handoff') return said(one.title, <Left handoff={one.handoff} />)
   const { comment, title } = one
   return said(
@@ -110,7 +110,11 @@ function askTitle({ crew, reported_by: teller }: AskView): string {
   return `${called(crew ?? 'system')} asked you`
 }
 
-function Asked({ ask: { question, answer, answered_at: at, reported_by: teller }, people }: { ask: AskView; people: People }) {
+function Asked({ ask, people, writing }: { ask: AskView; people: People; writing: Writing }) {
+  const { question, answer, answered_at: at, reported_by: teller } = ask
+  const place = placeOf('answer', ask.id)
+  // It was answered while you were writing. Your words are still there.
+  const late = answer === null ? undefined : writing.drafts[place]?.text
   return (
     <div className="issue-well">
       <p>
@@ -135,6 +139,14 @@ function Asked({ ask: { question, answer, answered_at: at, reported_by: teller }
             )}
           </span>
         </div>
+      )}
+      {late !== undefined && (
+        <>
+          <p>
+            You were writing: <Words>{`“${late}”`}</Words>
+          </p>
+          <SavingNote place={place} writing={writing} />
+        </>
       )}
     </div>
   )
