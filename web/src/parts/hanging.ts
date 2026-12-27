@@ -65,11 +65,11 @@ function isWrittenIn(target: EventTarget | null, key: string): boolean {
 /** The keys that lead from one line of a list to another. */
 export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
 
-/** Whether this key only moves the focus: one of those in a list, or Shift, which is held for
-    them. React Aria sends an arrow once more, to what is around the lines, so the list as a
-    whole counts. Elsewhere an arrow can open something, as on a button with a menu. */
+/** Whether this key only moves the focus: one of those in a list, with Shift or without.
+    React Aria sends an arrow once more, to what is around the lines, so the list as a whole
+    counts. Elsewhere an arrow can open something, as on a button with a menu. */
 function isMove({ key, target }: KeyboardEvent): boolean {
-  return key === 'Shift' || (MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null)
+  return MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
