@@ -1,3 +1,4 @@
+import type { Change } from '../wire/Change.ts'
 import type { Field } from '../wire/Field.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
@@ -86,6 +87,10 @@ export interface Around {
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
   keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
+  /** The server has this change of a field. */
+  saved: (what: What, change: Change) => void
+  /** Puts the draft away if it still says this. */
+  putAway: (about: string, name: string, sent: string) => void
   draw: () => void
   /** How long is waited before the next try, by the number of the last one. */
   pause: (tries: number) => number
@@ -240,6 +245,7 @@ export class Line {
     one.untilLoad = this.#around.askFor(one.op)
     if (one.untilLoad === 0) this.#take(one)
     for (const { kept } of one.tell.splice(0)) kept(answer)
+    for (const { what, change } of changesOf(one.op)) this.#around.saved(what, change)
     this.#around.draw()
     this.send()
   }
@@ -357,6 +363,8 @@ export class Line {
       this.#drop(one)
       return
     }
+    // Both in one is another text than the draft has. Mine is in there, so the draft is done.
+    if (which === 'both' && texts && mine) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
     this.#again(
       one,
       eachChange(one.op, (change, what) => {

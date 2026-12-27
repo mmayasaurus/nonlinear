@@ -91,8 +91,10 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await expect(page.getByRole('list', { name: 'Not saved' }).getByRole('listitem')).toHaveCount(0)
   const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title').map(({ after }) => after)).toEqual(['Typed while it was gone'])
-  const drafts = await nonlinear.call({ window: 'drafts' })
-  expect(drafts).toMatchObject([{ key: 'draft.TST-1.comment', value: { from: '', text: 'Half a sentence' } }])
+  // What was written into the title is no draft any more, now that it is the title.
+  await expect
+    .poll(async () => (await nonlinear.call({ window: 'drafts' })).map(({ key, value }) => ({ key, value })))
+    .toEqual([{ key: 'draft.TST-1.comment', value: { from: '', text: 'Half a sentence' } }])
 })
 
 test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {
@@ -187,7 +189,7 @@ for (const how of ['another page', 'closed'] as const) {
       const { store } = window as unknown as { store: import('../src/store/store.ts').Store }
       const title = store.row('TST-1')?.title ?? ''
       store.edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: title, to: 'At the last moment' }] }]).catch(() => undefined)
-      store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+      store.write('TST-1', 'comment', 'Half a sentence')
       if (goes) location.assign('/elsewhere')
     }, how === 'another page')
     if (how === 'closed') await page.close()
@@ -241,4 +243,52 @@ test('a long text that is on its way when the page is left gets there too', asyn
     location.assign('/elsewhere')
   }, long)
   await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-1' } })).description.length, { timeout: 5_000 }).toBe(long.length)
+})
+
+test('a title that somebody else changed while the owner was typing isn’t written over without a question', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  // The browser writes down each answer that is a no.
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  const field = page.getByRole('textbox', title('TST-1'))
+  const before = await field.inputValue()
+  // From the first letter on the owner sees their own words.
+  await field.fill('What the owner types')
+  await nonlinear.call({ edit: [{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: before, to: 'What the agent wrote meanwhile' }] }] })
+  await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('What the agent wrote meanwhile')
+  await expect(field).toHaveValue('What the owner types')
+  await field.press('Enter')
+  // The agent's words are still what is saved, and the page says that there are two values now.
+  await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
+  // Once the screen that shows it by itself is gone, the window asks which of the two stays.
+  await page.getByRole('button', { name: 'Go elsewhere' }).click()
+  await expect(page.getByRole('button', { name: 'Keep what’s there' })).toBeVisible()
+  expect((await nonlinear.call({ view: { id: 'TST-1' } })).title).toBe('What the agent wrote meanwhile')
+  await page.getByRole('button', { name: 'Use mine' }).click()
+  await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('What the owner types')
+  await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-1' } })).title).toBe('What the owner types')
+  // What was written is no draft any more.
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
+})
+
+test('a comment that is sent takes only its own words out of the field', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  await nonlinear.kill()
+  await expect(page.getByRole('status').first()).toHaveText('away')
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.fill('The first comment')
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  // It waits for Nonlinear, and the next one is written meanwhile.
+  await field.fill('Half of the second')
+  await nonlinear.startAgain()
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  await expect.poll(async () => (await nonlinear.call({ comments: { id: 'TST-1' } })).map(({ body }) => body)).toEqual(['The first comment'])
+  await expect(page.getByLabel('The draft')).toHaveText('saved')
+  await expect(field).toHaveValue('Half of the second')
+  // The second one goes, and then the field is empty.
+  await page.getByRole('button', { name: 'Send the comment' }).click()
+  await expect(field).toHaveValue('')
+  await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
 })

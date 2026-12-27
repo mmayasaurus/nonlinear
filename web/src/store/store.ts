@@ -1,5 +1,6 @@
 import { onClock } from '../parts/clock.ts'
 import type { Basics } from '../wire/Basics.ts'
+import type { Change } from '../wire/Change.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
@@ -15,7 +16,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, DRAFT, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
+import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
@@ -62,7 +63,8 @@ export interface Answered<T> {
 }
 const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined, isGone: false }
 
-/** What somebody has written and not sent. `from` is what stood there when they began. */
+/** What somebody has written and not sent. `from` is what stood there when they began: the
+    store notes it at the first letter. */
 export interface Draft {
   from: string
   text: string
@@ -208,6 +210,8 @@ export class Store {
         },
         valueNow: this.#valueNow,
         keepDraft: this.#keepDraft,
+        saved: this.#fieldSaved,
+        putAway: this.putAway,
         draw: () => {
           this.#draw()
         },
@@ -711,9 +715,20 @@ export class Store {
 
   /** A text that lost goes below what somebody has written there since, never in its place. */
   readonly #keepDraft = (about: string, name: string, draft: Draft) => {
-    const there = this.#draftNow(`${DRAFT}${about}.${name}`)
-    if (!there || there.text.trim() === '') this.write(about, name, draft)
-    else if (!there.text.includes(draft.text)) this.write(about, name, { from: there.from, text: bothTexts(there.text, draft.text, name) })
+    const key = `${DRAFT}${about}.${name}`
+    const there = this.#draftNow(key)
+    if (!there || there.text.trim() === '') this.#setDraft(key, draft)
+    else if (!there.text.includes(draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
+  }
+
+  /** The server has an edit. If the draft of that field says the same, it has done its work. If
+      somebody has gone on writing, they write on top of what was saved from now on. */
+  readonly #fieldSaved = (what: What, { field, from, to }: Change) => {
+    if (typeof to !== 'string') return
+    const key = `${DRAFT}${draftAbout(what)}.${field}`
+    const draft = this.#draftNow(key)
+    if (draft?.text === to) this.#putAway(key)
+    else if (draft && draft.from === from) this.#setDraft(key, { from: to, text: draft.text })
   }
 
   /** A draft as it is at this moment, with the last letter. */
@@ -732,15 +747,52 @@ export class Store {
 
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
 
-  /** Keeps a draft from its first letter on. `null` puts it away. */
-  readonly write = (about: string, name: string, draft: Draft | null) => {
+  /** Keeps what somebody writes, from the first letter on. `shown` is what the field showed
+      before that: it is noted at the first letter and kept, and an edit goes by it later. So
+      what somebody else changes while the owner types is never written over without a question.
+      `null` throws the draft away, whatever it says. After a send, use `putAway`. */
+  readonly write = (about: string, name: string, text: string | null, shown = '') => {
     const key = `${DRAFT}${about}.${name}`
+    this.#setDraft(key, text === null ? null : { from: this.#draftNow(key)?.from ?? shown, text })
+  }
+
+  /** Puts a draft away once the text that it had was sent and saved. If it says something else
+      by now, somebody has gone on writing, and it stays. */
+  readonly putAway = (about: string, name: string, sent: string) => {
+    const key = `${DRAFT}${about}.${name}`
+    if (this.#draftNow(key)?.text === sent) this.#putAway(key)
+  }
+
+  /** Nobody is writing it any more, so there is no pause to wait for. */
+  #putAway(key: string) {
+    this.#setDraft(key, null)
+    this.#saveDraft(key)
+  }
+
+  /** Sends what somebody wrote into a field as an edit that expects what the field showed at
+      the first letter. Nothing if nothing was written, or if this text is on its way already.
+      The draft goes when the server has the text. */
+  readonly saveField = (what: What, field: Field): Promise<number[]> | undefined => {
+    const key = `${DRAFT}${draftAbout(what)}.${field}`
+    const draft = this.#draftNow(key)
+    if (!draft) return undefined
+    if (draft.text === draft.from) {
+      this.#putAway(key)
+      return undefined
+    }
+    const isThis = (op: Op) =>
+      changesOf(op).some((one) => same(one.what, what) && one.change.field === field && one.change.to === draft.text)
+    if (this.#line.hasOnItsWay(isThis)) return undefined
+    return this.edit([{ what, changes: [{ field, from: draft.from, to: draft.text }] }])
+  }
+
+  #setDraft(key: string, value: Draft | null) {
     clearTimeout(this.#typing.get(key)?.timer)
     const save = () => {
       this.#saveDraft(key)
     }
-    const value = draft && { from: draft.from, text: draft.text }
-    this.#typing.set(key, { value, timer: setTimeout(save, this.#patience.typing) })
+    // Not the object itself: the next letter would change what a screen holds.
+    this.#typing.set(key, { value: value && { from: value.from, text: value.text }, timer: setTimeout(save, this.#patience.typing) })
     this.#draw()
   }
 

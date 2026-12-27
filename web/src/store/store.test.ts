@@ -242,7 +242,7 @@ test('what was typed while the server was away is saved as soon as it is back', 
   const store = await open(server)
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
-  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  store.write('TST-1', 'comment', 'Half a sentence')
   const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
   const { drafts, states } = store.drafts('TST-1')
   expect(drafts).toEqual({ comment: { from: '', text: 'Half a sentence' } })
@@ -264,7 +264,7 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
     const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', `Mine ${String(at)}`)))
-    store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+    store.write('TST-1', 'comment', 'Half a sentence')
     const other = `Of the backup ${String(at)}`
     server.comeBack(`life ${String(at)}`, { rows: [row('TST-1', { title: other })], at })
     await until('the other data', () => store.standing().is === 'here')
@@ -282,7 +282,7 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     mine?.again()
     await until('it to be saved', () => server.rows.get('TST-1')?.title === `Mine ${String(at)}`)
     // Typing on saves it in the usual way.
-    store.write('TST-1', 'comment', { from: '', text: 'A whole sentence.' })
+    store.write('TST-1', 'comment', 'A whole sentence.')
     await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
     store.write('TST-1', 'comment', null)
     await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
@@ -297,7 +297,7 @@ test('Nonlinear was started again: this window says so, and keeps what is only h
   const store = await open(server)
   server.byHand.add('comment')
   const comment = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
-  store.write('TST-1', 'description', { from: '', text: 'A long text' })
+  store.write('TST-1', 'description', 'A long text')
   server.isOver = true
   server.goAway()
   server.isGone = false
@@ -309,7 +309,7 @@ test('Nonlinear was started again: this window says so, and keeps what is only h
   expect(store.drafts('TST-1').states['description']).toEqual({ state: 'only_here', says: words.over })
   expect(store.unsaved().map(({ says }) => says).sort()).toEqual([words.over, words.overUnsure].sort())
   // What is typed after that is kept, and called by its name too.
-  store.write('TST-1', 'description', { from: '', text: 'A longer text' })
+  store.write('TST-1', 'description', 'A longer text')
   await until('it to be in the list', () => JSON.stringify(store.unsaved()).includes('A longer text'))
   expect(store.rows()).toHaveLength(2)
 })
@@ -367,7 +367,7 @@ test('a draft that is refused stays in its field', async () => {
   const server = one()
   const store = await open(server)
   server.byHand.add('set_pref')
-  store.write('TST-1', 'description', { from: '', text: 'Much too long' })
+  store.write('TST-1', 'description', 'Much too long')
   await until('it to be sent', () => server.held.length === 1)
   held(server).refuse(400, 'Make it shorter.')
   await until('the answer', () => store.drafts('TST-1').states['description']?.state === 'refused')
@@ -423,7 +423,7 @@ test('what was heard of just before a break is asked for after it', async () => 
   const [team] = server.basics.teams
   await breaks('basics', () => { server.changePart('teams', { teams: team ? [{ ...team, name: 'Another name' }] : [] }) })
   expect(store.basics()?.teams[0]?.name).toBe('Another name')
-  await breaks('drafts', () => { other.write('TST-1', 'comment', { from: '', text: 'Hm' }) })
+  await breaks('drafts', () => { other.write('TST-1', 'comment', 'Hm') })
   expect(store.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'Hm' } })
 })
 
@@ -536,13 +536,13 @@ test('whoever wants to close the window hears of each letter that isn’t saved'
   const server = one()
   const store = await open(server, { typing: 60_000 })
   expect(store.hasUnsaved()).toBe(false)
-  store.write('TST-1', 'comment', { from: '', text: 'x' })
+  store.write('TST-1', 'comment', 'x')
   expect(store.hasUnsaved()).toBe(true)
   // The window goes out of sight, or is closed: then it is saved without a pause.
   store.saveDrafts()
   await until('the draft', () => !store.hasUnsaved())
   expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'x' })
-  store.write('TST-1', 'comment', { from: '', text: 'xy' })
+  store.write('TST-1', 'comment', 'xy')
   store.close()
   expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'xy' })
 })
@@ -768,10 +768,10 @@ test('nothing is sent while it isn’t known whether the server has other data',
 test('drafts of a hundred things at once are the same objects until they change', async () => {
   const store = await open(one())
   const about = Array.from({ length: 100 }, (_, i) => `TST-${String(i)}`)
-  store.write('TST-7', 'comment', { from: '', text: 'x' })
+  store.write('TST-7', 'comment', 'x')
   const first = about.map((id) => store.drafts(id))
   expect(about.map((id) => store.drafts(id)).every((one, i) => one === first[i])).toBe(true)
-  store.write('TST-8', 'comment', { from: '', text: 'x' })
+  store.write('TST-8', 'comment', 'x')
   const then = about.map((id) => store.drafts(id))
   expect(then.filter((one, i) => one !== first[i])).toEqual([store.drafts('TST-8')])
 })
@@ -793,7 +793,7 @@ test('a draft that is saved makes nobody load anything but the drafts', async ()
   const [store, other] = [await open(server), await open(server)]
   const count = (name: string) => server.names().filter((one) => one === name).length
   const [basics, rows] = [count('basics'), count('rows')]
-  store.write('TST-1', 'comment', { from: '', text: 'x' })
+  store.write('TST-1', 'comment', 'x')
   await until('the other window to have it', () => other.drafts('TST-1').states['comment']?.state === 'saved')
   await until('all to be here', () => store.drafts('TST-1').states['comment']?.state === 'saved')
   expect([count('basics'), count('rows')]).toEqual([basics, rows])
@@ -806,12 +806,12 @@ test('all drafts in one list, the last one first, and with those that aren’t s
   const server = one()
   const store = await open(server)
   for (const [about, name] of [['TST-1', 'comment'], ['new', '0b1c'], ['TST-2', 'description']] as const) {
-    store.write(about, name, { from: '', text: about })
+    store.write(about, name, about)
     await until('it to be saved', () => store.drafts(about).states[name]?.state === 'saved')
   }
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
-  store.write('TST-1', 'title', { from: 'Old', text: 'New' })
+  store.write('TST-1', 'title', 'New', 'Old')
   const lines = store.allDrafts()
   expect(lines.map(({ about, name, at }) => [about, name, at !== null])).toEqual([
     ['TST-1', 'title', false],
@@ -887,10 +887,10 @@ test('when the window goes, all that has no answer is sent once more, and nothin
   server.byHand.add('set_pref').add('edit')
   const store = await open(server)
   store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')).catch(() => undefined)
-  store.write('TST-1', 'comment', { from: '', text: 'Half a' })
+  store.write('TST-1', 'comment', 'Half a')
   await until('both to be on their way', () => server.held.length === 2)
-  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
-  store.write('TST-2', 'comment', { from: '', text: 'Another one' })
+  store.write('TST-1', 'comment', 'Half a sentence')
+  store.write('TST-2', 'comment', 'Another one')
   store.close()
   const [first, , ...last] = server.held.map(({ call }) => call)
   expect(last.map(({ op }) => JSON.stringify(op))).toEqual([
@@ -908,7 +908,7 @@ test('when the window goes, it is no reason to wait that the connection has just
     const store = await open(server)
     server.goAway()
     await until('the window to notice', () => store.standing().is === 'away')
-    store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+    store.write('TST-1', 'comment', 'Half a sentence')
     vi.setSystemTime(Date.now() + how.later)
     server.isGone = false
     const before = server.names().length
@@ -933,7 +933,7 @@ test('when the window goes, nothing is sent to a server that may have other data
       held(server).answer()
       await until('all to be loaded anew', () => server.held.some(({ name }) => name === 'basics'))
     }
-    store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+    store.write('TST-1', 'comment', 'Half a sentence')
     const before = server.names().length
     store.close()
     expect(server.names().slice(before)).toEqual([])
@@ -946,7 +946,7 @@ test('a text that lost is added below what was typed since, and never put in its
   server.byHand.add('edit')
   // Somebody saves a title, and goes on writing in the same field.
   store.edit(edit('TST-1', 'title', 'As it was', 'Mine, first')).catch(() => undefined)
-  store.write('TST-1', 'title', { from: 'As it was', text: 'What I wrote after that' })
+  store.write('TST-1', 'title', 'What I wrote after that', 'As it was')
   await until('the draft to be saved', () => store.drafts('TST-1').states['title']?.state === 'saved')
   // Somebody else was first.
   server.change('TST-1', { title: 'Theirs' })
@@ -964,7 +964,7 @@ test('a text that lost is added below what was typed since, and never put in its
     ['Mine, first\nwith a second line', 'Mine, first\nwith a second line'],
   ] as const) {
     store.edit(edit('TST-2', 'description', '', 'Mine, first')).catch(() => undefined)
-    store.write('TST-2', 'description', { from: '', text: after })
+    store.write('TST-2', 'description', after)
     held(server).refuse(409, 'Another one by now.', { what: 'TST-2', field: 'description', now: 'Theirs' })
     await until('both values', () => store.unsaved().some(({ state }) => state === 'changed'))
     store.unsaved().find(({ state }) => state === 'changed')?.answer('theirs')
@@ -976,12 +976,12 @@ test('a newer text of a draft takes out an older one that is held back, so nobod
   const server = one()
   const store = await open(server)
   server.byHand.add('set_pref')
-  store.write('TST-1', 'comment', { from: '', text: 'The older text' })
+  store.write('TST-1', 'comment', 'The older text')
   await until('it to be on its way', () => server.held.length === 1)
   // Nobody knows whether the server got it.
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
-  store.write('TST-1', 'comment', { from: '', text: 'The newer text' })
+  store.write('TST-1', 'comment', 'The newer text')
   store.saveDrafts()
   server.byHand.clear()
   server.comeBack('two', { rows: [row('TST-1')], at: 40 })
@@ -1020,7 +1020,7 @@ test('a change that is on its way for long is said too, and so is what waits beh
   server.byHand.add('edit')
   store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
   store.edit(edit('TST-1', 'priority', 0, 1)).catch(() => undefined)
-  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  store.write('TST-1', 'comment', 'Half a sentence')
   expect(store.unsaved().map(({ state }) => state)).toEqual(['saving', 'saving'])
   // Nobody has to do anything for it to be said.
   await new Promise<void>((resolve) => {
@@ -1052,7 +1052,7 @@ test('whoever closes the window is asked first: the line goes on in its order, a
   server.byHand.add('edit')
   store.edit(edit('TST-1', 'title', 'As it was', 'First')).catch(() => undefined)
   store.edit(edit('TST-1', 'title', 'First', 'Second')).catch(() => undefined)
-  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  store.write('TST-1', 'comment', 'Half a sentence')
   expect(store.leave()).toBe('saving')
   // The last letters go at once. Of the two edits the second still waits for the first one's
   // answer, so they can't arrive the wrong way round.
@@ -1117,7 +1117,7 @@ test('who leaves all the same has every text that isn’t saved put into its dra
   store.edit(edit('TST-1', 'title', 'As it was', 'My title')).catch(() => undefined)
   store.call({ comment: { id: 'TST-1', body: 'My comment' } }).catch(() => undefined)
   store.edit(edit('TST-2', 'priority', 0, 3)).catch(() => undefined)
-  store.write('TST-2', 'description', { from: '', text: 'What I was writing' })
+  store.write('TST-2', 'description', 'What I was writing')
   held(server).refuse(400, 'A title can’t be that.')
   await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
   expect(store.leave('last')).toBe('saving')
@@ -1178,4 +1178,77 @@ test('a window that goes before anything is loaded opens no stream after that', 
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1))
   expect(server.streams).toBe(0)
   expect(server.names().filter((name) => name === 'basics')).toHaveLength(1)
+})
+
+test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-2', 'comment', 'The first comment')
+  // It waits until Nonlinear is back, and the next one is written into the same field.
+  const sent = store.call({ comment: { id: 'TST-2', body: 'The first comment' } }).then(() => {
+    store.putAway('TST-2', 'comment', 'The first comment')
+  })
+  store.write('TST-2', 'comment', 'Half of the second')
+  server.comeBack()
+  await sent
+  expect(store.drafts('TST-2').drafts['comment']?.text).toBe('Half of the second')
+  await until('the draft to be saved', () => same(server.drafts.get('draft.TST-2.comment')?.value, { from: '', text: 'Half of the second' }))
+  // If it still says what was sent, it goes.
+  store.putAway('TST-2', 'comment', 'Half of the second')
+  expect(store.drafts('TST-2').drafts['comment']).toBeUndefined()
+  await until('no draft', () => !server.drafts.has('draft.TST-2.comment'))
+})
+
+test('the store keeps what a field showed at the first letter, and the edit goes by that', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  store.write('TST-1', 'title', 'M', 'As it was')
+  // Somebody else changes it meanwhile. A screen gives what it shows with every letter, and
+  // only the first time counts.
+  server.change('TST-1', { title: 'Theirs' })
+  await until('their title', () => store.row('TST-1')?.title === 'Theirs')
+  store.write('TST-1', 'title', 'Mine', 'Theirs')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'Mine' })
+  const saved = store.saveField({ issue: 'TST-1' }, 'title')
+  expect(await outcome(saved ?? Promise.resolve())).toBeInstanceOf(Refused)
+  // Nothing was written over, and both values are there to choose from.
+  expect(server.rows.get('TST-1')?.title).toBe('Theirs')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { field: 'title', now: 'Theirs', mine: 'Mine' } }])
+  store.unsaved()[0]?.answer('mine')
+  await until('mine to be saved', () => server.rows.get('TST-1')?.title === 'Mine')
+  // Whoever sent it: once the server has the text, the draft of it has done its work.
+  await until('no draft', () => store.drafts('TST-1').drafts['title'] === undefined && !server.drafts.has('draft.TST-1.title'))
+})
+
+test('a field is saved once, and whoever goes on writing meanwhile writes on top of what was saved', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  // Nothing was written, or nothing else than what was there: nothing is sent.
+  expect(store.saveField({ issue: 'TST-1' }, 'title')).toBeUndefined()
+  store.write('TST-1', 'title', 'As it was', 'As it was')
+  expect(store.saveField({ issue: 'TST-1' }, 'title')).toBeUndefined()
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
+
+  store.write('TST-1', 'title', 'Mine', 'As it was')
+  // Enter, and then the field loses the focus.
+  store.saveField({ issue: 'TST-1' }, 'title')?.catch(() => undefined)
+  expect(store.saveField({ issue: 'TST-1' }, 'title')).toBeUndefined()
+  expect(server.held.map(({ call }) => JSON.stringify(call.op))).toEqual([expect.stringContaining('"from":"As it was","to":"Mine"')])
+  store.write('TST-1', 'title', 'Mine, and more', 'As it was')
+  held(server).answer()
+  await until('the first to be saved', () => store.unsaved().length === 0)
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Mine', text: 'Mine, and more' })
+  store.saveField({ issue: 'TST-1' }, 'title')?.catch(() => undefined)
+  await until('the second to be on its way', () => server.held.length === 1)
+  expect(JSON.stringify(held(server).call.op)).toContain('"from":"Mine","to":"Mine, and more"')
+  held(server).answer()
+  await until('no draft', () => store.drafts('TST-1').drafts['title'] === undefined)
+  expect(server.rows.get('TST-1')?.title).toBe('Mine, and more')
+  // Whoever throws it away has what is there again.
+  store.write('TST-1', 'title', 'Not this', 'Mine, and more')
+  store.write('TST-1', 'title', null)
+  expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
 })

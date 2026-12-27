@@ -1,11 +1,13 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { Field } from '../wire/Field.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { AnswerTo } from './calls.ts'
-import type { Answered, Draft, DraftLine, Drafts, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
+import { draftAbout } from './ops.ts'
+import type { Answered, DraftLine, Drafts, DraftState, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
 
 // How a component gets at the store. AGENTS.md has an example of each.
 
@@ -83,16 +85,82 @@ export function usePref<T extends JsonValue>(key: string, fallback: T): [T, (val
   return [(value ?? fallback) as T, set]
 }
 
-export function useDrafts(about: string): Drafts & { write: (name: string, draft: Draft | null) => void } {
+export interface Drafting extends Drafts {
+  /** Keeps what somebody writes. Give it each letter. */
+  write: (name: string, text: string) => void
+  /** Puts a draft away once the text that it had was sent and saved. It stays if somebody has
+      written on since. */
+  putAway: (name: string, sent: string) => void
+  /** Throws a draft away, whatever it says: for "Cancel". */
+  throwAway: (name: string) => void
+}
+
+/** What somebody writes and hasn't sent, for things that aren't there yet: a comment, a new
+    issue. For a field of something that is there, take `useField`. */
+export function useDrafts(about: string): Drafting {
   const store = useStore()
   const drafts = useSeen((from) => from.drafts(about))
-  const write = useCallback(
-    (name: string, draft: Draft | null) => {
-      store.write(about, name, draft)
-    },
-    [store, about],
+  return useMemo(
+    () => ({
+      ...drafts,
+      write: (name, text) => {
+        store.write(about, name, text)
+      },
+      putAway: (name, sent) => {
+        store.putAway(about, name, sent)
+      },
+      throwAway: (name) => {
+        store.write(about, name, null)
+      },
+    }),
+    [store, about, drafts],
   )
-  return useMemo(() => ({ ...drafts, write }), [drafts, write])
+}
+
+export interface Writing {
+  /** What the field shows: what somebody is writing, or else what is there. */
+  value: string
+  /** Give it each letter. */
+  onChange: (text: string) => void
+  /** Sends it, when somebody presses Enter or leaves the field. */
+  save: () => void
+  /** Throws away what was written, and shows what is there: for Esc. */
+  reset: () => void
+  /** Somebody has written something here that the server doesn't have as the field's value. */
+  isWritten: boolean
+  /** Whether the server has what is being written, as a draft. */
+  state: DraftState | undefined
+}
+
+/** A field of something that is there, to write in: a title, a description. `shown` is what the
+    field shows from the server, at every draw. The store notes it at the first letter, and the
+    edit expects to find that. So what somebody else changes while the owner types comes up as a
+    question, and is never written over. What is written is a draft until the server has it. */
+export function useField(what: What, field: Field, shown: string): Writing {
+  const store = useStore()
+  const about = draftAbout(what)
+  const { drafts, states } = useSeen((from) => from.drafts(about))
+  const named = JSON.stringify(what)
+  const [draft, state] = [drafts[field], states[field]]
+  return useMemo(
+    () => ({
+      value: draft?.text ?? shown,
+      isWritten: draft !== undefined,
+      state,
+      onChange: (text) => {
+        store.write(about, field, text, shown)
+      },
+      save: () => {
+        store.saveField(JSON.parse(named) as What, field)?.catch(() => {
+          // The window says that it isn't saved, and why. The text is still in the field.
+        })
+      },
+      reset: () => {
+        store.write(about, field, null)
+      },
+    }),
+    [store, about, named, field, shown, draft, state],
+  )
 }
 
 /** Every draft there is, for a list of them. The one that was saved last comes first. */

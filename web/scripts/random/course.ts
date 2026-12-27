@@ -25,7 +25,8 @@ export interface How {
   backups: boolean
   /** The server may come back with another key, as the app does it. */
   newKeys: boolean
-  /** A comment's draft is put away in `then`, as AGENTS.md says it, whatever was typed since. */
+  /** A comment's draft is put away in `then` as AGENTS.md says it, without a look at what it
+      says by then. */
   plainThen: boolean
   /** Each start of the server has another key, as in the app. */
   alwaysNewKey: boolean
@@ -234,7 +235,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
       const name = d < 0.7 ? 'comment' : 'description'
       const text = type(win, 'draft', `draft.${id}.${name}`)
       say(`${win.name} writes the draft ${id}.${name}: ${text}`)
-      win.store.write(id, name, { from: '', text })
+      win.store.write(id, name, text)
     } else if (a < 0.48) {
       if (!win) return
       // Nobody presses "Comment" twice for the same words: the form says that it is saving.
@@ -248,11 +249,8 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
       const { store } = win
       store.call({ comment: { id: about, body: text } }).then(
         () => {
-          if (how.plainThen || store.drafts(about).drafts['comment']?.text === text) {
-            const lost = store.drafts(about).drafts['comment']?.text
-            if (lost !== undefined && lost !== text) say(`${win.name}: "then" puts away ${lost}, which was typed after ${text} was sent`)
-            store.write(about, 'comment', null)
-          }
+          // As AGENTS.md says it: with the text that was sent, and without looking.
+          if (how.plainThen || store.drafts(about).drafts['comment']?.text === text) store.putAway(about, 'comment', text)
         },
         () => undefined,
       )

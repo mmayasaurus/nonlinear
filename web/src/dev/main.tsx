@@ -12,7 +12,7 @@ import { Field } from '../parts/field.tsx'
 import { NotSaved } from '../not-saved.tsx'
 import { Words } from '../parts/long-words.tsx'
 import { Toasts } from '../parts/toast.tsx'
-import { StoreProvider, useDrafts, useNotNow, useRow, useRows, useSend, useStanding, useStore, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
+import { StoreProvider, useDrafts, useField, useNotNow, useRow, useRows, useSend, useStanding, useStore, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
 import { Store } from '../store/store.ts'
 import { useChosenLook } from '../theme/chosen-look.ts'
 
@@ -31,24 +31,14 @@ const Row = memo(function Row({ id }: { id: string }) {
 })
 
 function Title({ id }: { id: string }) {
-  const { edit } = useStore()
   const [left] = useUnsavedHere({ issue: id })
-  const title = useRow(id)?.title ?? ''
-  const [text, setText] = useState<string>()
-  const save = () => {
-    if (text !== undefined && text !== title) {
-      edit([{ what: { issue: id }, changes: [{ field: 'title', from: title, to: text }] }]).catch(() => {
-        // It stands beside the field, with the reason.
-      })
-    }
-    setText(undefined)
-  }
+  const { value, onChange, save } = useField({ issue: id }, 'title', useRow(id)?.title ?? '')
   return (
     <>
       <Field
         label={`The title of ${id}`}
-        value={text ?? title}
-        onChange={setText}
+        value={value}
+        onChange={onChange}
         onBlur={save}
         onKeyDown={({ key }) => { if (key === 'Enter') save() }}
       />
@@ -73,15 +63,22 @@ function NewTeam({ onClose }: { onClose: () => void }) {
 }
 
 function Comment({ id }: { id: string }) {
-  const { drafts, states, write } = useDrafts(id)
+  const { call } = useStore()
+  const { drafts, states, write, putAway } = useDrafts(id)
   const state = states['comment']
+  const body = drafts['comment']?.text ?? ''
+  const send = () => {
+    call({ comment: { id, body } }).then(
+      () => { putAway('comment', body) },
+      () => {
+        // The window says that it isn't saved, and why.
+      },
+    )
+  }
   return (
     <>
-      <Field
-        label="A comment"
-        value={drafts['comment']?.text ?? ''}
-        onChange={(text) => { write('comment', { from: '', text }) }}
-      />
+      <Field label="A comment" value={body} onChange={(text) => { write('comment', text) }} />
+      <Button isDisabled={body === ''} onPress={send}>Send the comment</Button>
       <output aria-label="The draft">{state && ('says' in state ? state.says : state.state)}</output>
     </>
   )
