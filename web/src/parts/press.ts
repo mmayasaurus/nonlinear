@@ -83,8 +83,8 @@ let tapped: { at: number; place: Place; under: Under } | undefined
 let watching: MutationObserver | undefined
 
 /** The line of a list that this is, or that it stands in. React Aria writes it there. */
-function lineOf(one: Element): string | null {
-  return one.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
+export function lineOf(one: Element | null | undefined): string | null {
+  return one?.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
 }
 
 /** What it says to whoever looks at it. A name that is only for VoiceOver counts where there
@@ -263,8 +263,23 @@ export function restPresses() {
   came = { at: performance.now(), place: last }
 }
 
+// Whose doing it was that something went away: whoever sits here, or somebody else. After
+// one's own doing the keys go on at once, else they rest. There are three ways to know, and
+// each has its place:
+//
+// 1. Whoever knows says so. A part that sent something knows whether the server took it:
+//    `useSentIt` in hanging.ts, as `isOwn` of `useGoesAway`. A screen that took a line away
+//    knows it too: `isOwn` of `useNextLine` and `useLines`.
+// 2. Else, for a line or a box that goes: something in it was pressed lately, and nothing
+//    was typed since. That is `wasPressedIn` and `wasPressedOn`, here. "Lately" is long,
+//    because a server takes its time.
+// 3. For what hangs on something and closes by itself, such as a menu: an answer inside of it
+//    in the very same turn. That is `isAnswerInThisTurn` in hanging.ts. It is short, because
+//    a menu closes at once when its line is chosen, and a moment later an agent may have
+//    closed it.
+
 /** In milliseconds. Longer than a server takes to answer while it is there at all. */
-const OWN = 10_000
+const LATELY = 10_000
 /** What somebody pressed last, by pointer or by key, if nothing was typed since. */
 let pressed: { on: Element; line: string | null; at: number } | undefined
 
@@ -279,19 +294,19 @@ function onKey(event: KeyboardEvent) {
   else if (event.key.length === 1 || event.key === 'Backspace' || event.key === 'Delete') pressed = undefined
 }
 
-function isOwn(): boolean {
-  return pressed !== undefined && performance.now() - pressed.at < OWN
+function wasLately(): boolean {
+  return pressed !== undefined && performance.now() - pressed.at < LATELY
 }
 
 /** Whether whoever sits here has just pressed something in there, and has written nothing
     since. If it goes away then, that is what they asked for, and nothing has to rest. */
 export function wasPressedIn(box: Element): boolean {
-  return isOwn() && pressed !== undefined && box.contains(pressed.on)
+  return wasLately() && pressed !== undefined && box.contains(pressed.on)
 }
 
 /** The same for a line of a list, by its key. */
 export function wasPressedOn(line: string): boolean {
-  return isOwn() && pressed?.line === line
+  return wasLately() && pressed?.line === line
 }
 
 const ON = Symbol.for('nonlinear.press')

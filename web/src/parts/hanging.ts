@@ -1,7 +1,9 @@
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
-import { wasPressedIn } from './press.ts'
+import { lineOf, wasPressedIn } from './press.ts'
+
+export { lineOf }
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
     asked at that moment. */
@@ -17,11 +19,6 @@ export interface Anchor extends RefObject<Element | null> {
 /** In milliseconds. Whoever is in the middle of a word doesn't pause for that long. */
 const PAUSE = 400
 let resting: ReturnType<typeof setTimeout> | undefined
-
-/** The line of a list that this is, or that it stands in. React Aria writes it there. */
-export function lineOf(one: Element | null | undefined): string | null {
-  return one?.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
-}
 
 /** Gives this back as long as it is what it is now. A list that draws only what is in sight
     uses the element of a line again for another one. So it isn't enough that it is still on
@@ -101,8 +98,10 @@ function listenForPresses() {
 /** Whether what closes now does so because of an answer inside of something that hangs: one
     that takes its own card away, for example. Then nobody is in the middle of a word. What
     another one does, an agent or the server, mostly comes in a turn of its own. If it comes
-    right behind a key, that key was a letter or it was not: only this tells them apart. */
-const isOwnDoing = () => answered instanceof Element && answered.closest('.pop') !== null
+    right behind a key, that key was a letter or it was not: only this tells them apart.
+
+    This is one of three measures of whose doing something was: press.ts says which is for what. */
+const isAnswerInThisTurn = () => answered instanceof Element && answered.closest('.pop') !== null
 
 interface HangingProps {
   /** What it hangs on, as it is on the page now. */
@@ -146,7 +145,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isOwnDoing()) restKeys()
+    if (!isAnswerInThisTurn()) restKeys()
     change(false)
   })
   const tell = useEffectEvent(change)
