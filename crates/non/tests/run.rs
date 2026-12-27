@@ -765,6 +765,35 @@ fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
     assert_eq!(left, [json!([1, 0])]);
 }
 
+/// Then `non run` says itself that the run is over, and the program waits until that is
+/// said. A server that takes the call and never answers holds the program up for about a
+/// second, and not for as long as the companion would wait, which nobody waits for.
+#[test]
+fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_briefly() {
+    let (dir, mut command) = stand_in();
+    // Signing on is answered. That the run is over is taken, and no answer ever comes.
+    let fake = Fake::on(
+        &dir.path().join("home"),
+        |seen| match seen.json()["op"]["run"].is_null() {
+            true => Answer::ok(json!({ "known": true, "issues": [] })),
+            false => Answer::Silence,
+        },
+    );
+    command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
+    let shell = in_a_shell("ulimit -u 1", &command);
+    let since = Instant::now();
+    let said = run(shell, None);
+    let took = since.elapsed();
+    assert_eq!(said.code, Some(7), "{said:?}");
+    let first = "Nonlinear won't notice when this program ends";
+    assert!(said.err.starts_with(first), "{said:?}");
+    let asked = fake.asked();
+    let ops: Vec<Value> = asked.iter().map(|seen| seen.json()["op"].clone()).collect();
+    let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
+    assert_eq!(ops, [json!({ "sign_on": on }), json!({ "run": "ended" })]);
+    assert!(took < Duration::from_secs(5), "it was held up for {took:?}");
+}
+
 #[test]
 fn a_program_that_waits_for_all_its_children_comes_to_an_end() {
     let team = Team::new();

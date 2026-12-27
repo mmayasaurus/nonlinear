@@ -47,8 +47,12 @@ const READY: Duration = Duration::from_secs(3);
 /// How long an answer may take. Nobody waits for it.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// How long it may take all in all when `non run` says itself that a run is over: finding
+/// the server, signing in, and the answer. The program waits for that.
+const OVER: Duration = Duration::from_secs(1);
+
 /// What it has to know.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Follow {
     /// The agent's name.
     name: String,
@@ -83,10 +87,13 @@ impl Follow {
             .is_ok_and(|status| status.success())
     }
 
-    /// For when there is no companion that could say it.
+    /// For when there is no companion that could say it. The program waits for this, so
+    /// it has about a second for all of it, whatever the server does. What is still under
+    /// way after that ends when `non run` becomes the program.
     pub(crate) fn say_that_it_is_over(&self, home: &Path) {
-        let client = Client::hurried(home.into(), PATIENCE);
-        let _ = self.say_to(client, Op::Run(Report::Ended), Duration::ZERO);
+        let (this, client) = (self.clone(), Client::hurried(home.into(), OVER));
+        let over = Op::Run(Report::Ended);
+        let _ = within(OVER, move || this.say_to(client, over, Duration::ZERO));
     }
 
     /// Says something as the companion, and whether that got through. It looks only
