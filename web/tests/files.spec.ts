@@ -148,9 +148,13 @@ test('an older version says so, and leads to the newest', async ({ page }) => {
 test('a text has the number of each line, and only its words are copied', async ({ page }) => {
   await open(page, 'FileText')
   await expect(about(page)).toHaveText('401 lines, 9 KB')
-  const lines = page.locator('.text-view [data-line]')
-  await expect(lines).toHaveCount(401)
-  await expect(lines.nth(1)).toHaveText('agent-a,1,TST-14,has it,,5')
+  const parts = await page.locator('.text-part').evaluateAll((all) => all.map((part) => ({
+    numbers: (part.getAttribute('data-numbers') ?? '').split('\n').map(Number),
+    lines: [...part.querySelectorAll(':scope > span > span')].flatMap((piece) => piece.textContent.replace(/\n$/, '').split('\n')),
+  })))
+  expect(parts.flatMap(({ numbers }) => numbers)).toEqual(Array.from({ length: 401 }, (_, i) => i + 1))
+  for (const { numbers, lines } of parts) expect(lines).toHaveLength(numbers.length)
+  expect(parts[8]?.lines).toEqual(['agent-b,200,TST-14,refused,agent-a,3'])
   const copied = await page.locator('.text-view code').evaluate((code) => {
     getSelection()?.selectAllChildren(code)
     return getSelection()?.toString().split('\n').slice(0, 2)
@@ -165,6 +169,40 @@ test('a web page is shown as text, and nothing in it runs', async ({ page }) => 
   await expect(page.locator('.text-view script, .text-view img, .text-view h1')).toHaveCount(0)
   expect(await page.evaluate(() => 'itRan' in window)).toBe(false)
   await expect(button(page, 'Open')).toHaveCount(0)
+})
+
+test('each number stands beside its line, also where lines are empty', async ({ page }) => {
+  await open(page, 'FileGaps')
+  const heights = await page.locator('.text-part').evaluateAll((all) => all.map((part) => {
+    part.scrollIntoView()
+    return { lines: (part.getAttribute('data-numbers') ?? '').split('\n').length, high: part.querySelector('span')?.getBoundingClientRect().height }
+  }))
+  expect(heights.length).toBeGreaterThan(3)
+  for (const { lines, high } of heights) expect(high).toBe(lines * 21)
+})
+
+test('no text takes long: half a million lines, one line without an end, odd letters', async ({ page }) => {
+  for (const show of ['FileSlowShort', 'FileSlowOne', 'FileSlowLines']) {
+    const begin = Date.now()
+    await open(page, show)
+    await expect(page.locator('.text-view')).toBeVisible()
+    // On a quiet Mac it is less than two seconds.
+    expect(Date.now() - begin, `${show} until it is there`).toBeLessThan(15_000)
+    const slowest = await page.locator('.text-view').evaluate(async (view) => {
+      let most = 0
+      for (let i = 0; i <= 10; i++) {
+        const before = performance.now()
+        view.scrollTo(i * 100, (view.scrollHeight * i) / 10)
+        await new Promise<void>((next) => { requestAnimationFrame(() => { setTimeout(next, 0) }) })
+        most = Math.max(most, performance.now() - before)
+      }
+      return most
+    })
+    // On a quiet Mac it is a tenth of that.
+    expect(slowest, show).toBeLessThan(2_000)
+  }
+  await open(page, 'FileSlowOne')
+  await expect(page.locator('.text-cut')).toContainText('Lines with more than 1,000 letters are cut here.')
 })
 
 test('a very long text shows its first part and says so', async ({ page }) => {

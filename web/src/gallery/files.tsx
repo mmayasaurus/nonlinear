@@ -163,6 +163,13 @@ const page = `<!doctype html>
 const log = Array.from({ length: 2_000 }, (_, i) => `2:${String(41 + Math.floor(i / 120)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')} PM  page 1, row ${String(i * 25 + 1).padStart(6)}  ok`).join('\n')
 const proof = { version: 2, line: 1, text: 'The second agent is refused, with the owner’s name' }
 
+/** Texts that WebKit takes long for, with as many letters as are ever fetched. The tests measure it. */
+const slow = (piece: string, long: number) => {
+  const line = piece.repeat(Math.ceil(long / piece.length)).slice(0, long)
+  return `${line}\n`.repeat(Math.ceil(1_000_000 / (long + 1)))
+}
+const slowText = (text: string) => <OneFile of={file('slow.log', ['agent-b', MINUTE, MB])} content={{ state: 'text', text, whole: true, lines: null }} />
+
 /** By the names of the drawings. Those with others have no drawing. */
 export const fileStates: Record<string, ReactNode> = {
   Files: <OnAnIssue files={[csv, movie, picture]} going={[]} />,
@@ -181,6 +188,10 @@ export const fileStates: Record<string, ReactNode> = {
   FilmBig: <OneFile of={file('whole-morning.mov', ['agent-c', HOUR, 340 * MB])} content={{ state: 'left' }} />,
   FileOther: <OneFile of={{ ...file('old-board.zip', ['agent-c', 4 * 24 * HOUR, 3 * MB]), outside: true }} content={{ state: 'left' }} />,
   FilePdf: <OneFile of={file('How claims work.pdf', ['owner', 5 * 24 * HOUR, 310 * KB])} content={{ state: 'left' }} />,
+  FileSlowLines: slowText(slow('aअбم1', 2_000)),
+  FileSlowOne: slowText('aअбم1'.repeat(200_000)),
+  FileSlowShort: slowText('a\n'.repeat(500_000)),
+  FileGaps: slowText('\n\na\n\n\nअ\n'.repeat(40) + '\n\n' + 'b'.repeat(999) + '\n\nc\n\n'),
   FileFetching: <OneFile of={file('two-agents.mov', ['agent-b', MINUTE, 120 * MB])} content={{ state: 'fetching', got: 31 * MB }} />,
   FileRefused: <OneFile of={picture} content={{ state: 'refused', why: 'Nonlinear isn’t running. Try again later.' }} />,
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
-import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
+import { fileKind, LONGEST_LINE, MOST, opensOnMac, pastedName, pieces, plainSize, playsFor, sentOf, textParts, tooBig, typed } from './kinds.ts'
 
 const MB = 1024 * 1024
 
@@ -57,11 +57,23 @@ test('how long it plays', () => {
 
 test('a text in parts keeps every line, and says if one is cut', () => {
   const { parts, isCut } = textParts(Array.from({ length: 401 }, (_, i) => `line ${String(i + 1)}`).join('\r\n') + '\n')
-  expect(parts.map(({ from, lines }) => [from, lines.length])).toEqual([[1, 200], [201, 200], [401, 1]])
-  expect(parts[2]?.lines).toEqual(['line 401'])
+  expect(parts.map(({ from, lines }) => [from, lines.length])).toEqual([...Array.from({ length: 8 }, (_, i) => [i * 50 + 1, 50]), [401, 1]])
+  expect(parts[8]?.lines).toEqual(['line 401'])
   expect(isCut).toBe(false)
   expect(textParts('')).toEqual({ parts: [{ from: 1, lines: [''] }], isCut: false })
   const long = textParts('a'.repeat(LONGEST_LINE + 1))
   expect(long.isCut).toBe(true)
   expect(long.parts[0]?.lines[0]).toHaveLength(LONGEST_LINE + 1)
+})
+
+test('pieces of a text are short, and none of it is lost', () => {
+  expect(pieces([])).toEqual([])
+  expect(pieces([''])).toEqual([''])
+  for (const long of [0, 1, 70, 499, 500, 501, LONGEST_LINE]) {
+    const lines = Array.from({ length: 50 }, (_, i) => String(i % 10).repeat(long))
+    const made = pieces(lines)
+    expect(made.join('\n').split('\n')).toEqual(lines)
+    expect(Math.max(...made.map((piece) => piece.length))).toBeLessThanOrEqual(LONGEST_LINE)
+  }
+  expect(pieces(Array.from({ length: 50 }, () => 'a'))).toHaveLength(1)
 })

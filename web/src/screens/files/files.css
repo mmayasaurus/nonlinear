@@ -390,23 +390,21 @@
   }
 
   .text-part {
-    display: block;
+    display: flex;
     content-visibility: auto;
+    white-space: pre;
 
-    > span {
+    /* The numbers aren't a part of the text: they aren't copied, and VoiceOver doesn't say them. */
+    &::before {
+      content: attr(data-numbers) / '';
+      flex: none;
+      min-width: 44px;
+      margin-right: 16px;
+      color: var(--mut);
+      text-align: right;
+    }
+    > span > span {
       display: block;
-      padding-left: 60px;
-      white-space: pre;
-
-      /* The number isn't a part of the text: it isn't copied, and VoiceOver doesn't say it. */
-      &::before {
-        content: attr(data-line) / '';
-        display: inline-block;
-        width: 44px;
-        margin: 0 16px 0 -60px;
-        color: var(--mut);
-        text-align: right;
-      }
     }
   }
 

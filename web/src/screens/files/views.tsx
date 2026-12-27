@@ -3,7 +3,7 @@ import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { IconName } from '../../icons/icons.ts'
-import { isArchive, opensOnMac, playsFor, textParts, typed } from './kinds.ts'
+import { isArchive, opensOnMac, pieces, playsFor, textParts, typed } from './kinds.ts'
 
 /** Puts a file into what shows it, from memory. When that goes, the memory is given back: a
     film can have 200 MB. */
@@ -73,11 +73,18 @@ export function TextView({ text, name }: { text: string; name: string }) {
   const { parts, isCut } = useMemo(() => textParts(text), [text])
   return (
     <div className="text-view" role="group" aria-label={name} tabIndex={0}>
-      {isCut && <p className="text-cut">Lines with more than 2,000 letters are cut here. Save the file to see all of them.</p>}
+      {isCut && <p className="text-cut">Lines with more than 1,000 letters are cut here. Save the file to see all of them.</p>}
       <code>
         {parts.map(({ from, lines }) => (
-          <span key={from} className="text-part" style={{ containIntrinsicBlockSize: `${String(lines.length * 21)}px` }}>
-            {lines.map((line, i) => <span key={i} data-line={from + i}>{line}{'\n'}</span>)}
+          // No element for each line: a file can have half a million of them. The new line at the
+          // end of a piece is for an empty line before it, which would have no height without.
+          <span
+            key={from}
+            className="text-part"
+            data-numbers={lines.map((_, i) => from + i).join('\n')}
+            style={{ containIntrinsicBlockSize: `${String(lines.length * 21)}px` }}
+          >
+            <span>{pieces(lines).map((piece, i) => <span key={i}>{`${piece}\n`}</span>)}</span>
           </span>
         ))}
       </code>

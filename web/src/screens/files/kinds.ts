@@ -115,7 +115,7 @@ export function playsFor(seconds: number): string | undefined {
 
 /** A line of a file that nobody wrote by hand can have millions of letters, and all of them
     would be on the page at once. */
-export const LONGEST_LINE = 2_000
+export const LONGEST_LINE = 1_000
 
 export interface TextPart {
   /** The number of its first line. */
@@ -123,17 +123,37 @@ export interface TextPart {
   lines: string[]
 }
 
-/** A text in parts of 200 lines, so that only those in sight are drawn. */
+/** So many lines are drawn together. Fewer would be too many parts, more would take long if the
+    letters are odd. */
+export const PART = 50
+
+/** Lines put together to pieces. If letters run both ways, a piece that is twice as long takes
+    WebKit four times as long, and with 100,000 letters that was 20 seconds. So none has more
+    than one long line has. */
+export function pieces(lines: readonly string[]): string[] {
+  const all: string[] = []
+  let piece: string | undefined
+  for (const line of lines) {
+    if (piece !== undefined && piece.length + line.length < LONGEST_LINE) piece += `\n${line}`
+    else {
+      if (piece !== undefined) all.push(piece)
+      piece = line
+    }
+  }
+  return piece === undefined ? all : [...all, piece]
+}
+
+/** A text in parts, so that only those in sight are drawn. */
 export function textParts(text: string): { parts: TextPart[]; isCut: boolean } {
   const lines = text.replace(/^\ufeff/, '').split(/\r\n|\n|\r/)
   // What ends with a new line has no empty line after it.
   if (lines.length > 1 && lines.at(-1) === '') lines.pop()
   let isCut = false
   const parts: TextPart[] = []
-  for (let from = 0; from < lines.length; from += 200) {
+  for (let from = 0; from < lines.length; from += PART) {
     parts.push({
       from: from + 1,
-      lines: lines.slice(from, from + 200).map((line) => {
+      lines: lines.slice(from, from + PART).map((line) => {
         if (line.length <= LONGEST_LINE) return line
         isCut = true
         return `${line.slice(0, LONGEST_LINE)}…`
