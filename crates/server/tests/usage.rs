@@ -940,6 +940,26 @@ fn an_answer_of_codex_with_a_name_counts_by_that_and_not_by_the_sum_too() {
 }
 
 #[test]
+fn a_sum_is_known_by_its_total_too_and_a_model_by_its_turn() {
+    let w = World::new();
+    let mut named = record(&w, T1, "resp_1", [100, 0, 10], [100, 0, 10]);
+    named["payload"]["model"].take();
+    write(
+        &w.codex("one.jsonl"),
+        &[
+            meta(T1),
+            turn(Some(T2)),
+            named,
+            // The same sum of the session, and another number for the last request.
+            w.count([100, 0, 10], [90, 0, 10]),
+        ],
+    );
+    w.look();
+    assert_eq!(by_model(&w), [("gpt-5.5".into(), [100, 10, 0])]);
+    assert_eq!(w.not_understood(1), 0);
+}
+
+#[test]
 fn a_copied_answer_of_codex_with_a_name_counts_where_it_was_given() {
     let w = World::new();
     let first = [
