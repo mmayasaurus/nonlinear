@@ -15,7 +15,8 @@ export interface ToastWords {
   wrong?: boolean
   /** Before the words. Without one it is the mark of something done, or of something wrong. */
   icon?: IconName | ReactElement
-  /** One thing that can still be done about it, such as "Undo that". */
+  /** One thing that can still be done about it, such as "Undo that". With the icon `undo` it
+      takes something back, and ⌘Z does the same as a press on it. */
   action?: { name: string; icon?: IconName; onPress: () => void }
   /** It stays until somebody closes it: something went wrong, and has to be read. */
   stays?: boolean
@@ -58,6 +59,16 @@ export function toast(words: ToastWords): () => void {
   return () => {
     close(id)
   }
+}
+
+/** Does what the newest message offers to take back, and takes the message away: for ⌘Z.
+    Says whether there was one. */
+export function undoNewest(): boolean {
+  const one = shown.findLast(({ action }) => action?.icon === 'undo')
+  if (!one?.action) return false
+  close(one.id)
+  one.action.onPress()
+  return true
 }
 
 function close(id: number) {
