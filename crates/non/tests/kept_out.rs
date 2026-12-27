@@ -356,7 +356,11 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
     a.does(&["claim", &id]);
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    // The owner saw who has it.
+    let shown = team.owner(json!({ "view": { "id": id } }));
+    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let end = json!({ "id": id, "move_to": crew, "had": had });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     assert_eq!(who_has(&a, &id), "agent-b");
     let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
     let who = format!(
