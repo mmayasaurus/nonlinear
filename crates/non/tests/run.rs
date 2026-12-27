@@ -685,7 +685,8 @@ fn a_companion_that_is_told_no_data_folder_follows_nobody() {
         command.env_remove("NONLINEAR_HOME").args(words);
         let mut child = Running(command.stdin(Stdio::piped()).spawn().unwrap());
         let mut stdin = child.0.stdin.take().unwrap();
-        stdin.write_all(follow.to_string().as_bytes()).unwrap();
+        // It may have ended before it could be told anything.
+        let _ = stdin.write_all(follow.to_string().as_bytes());
         drop(stdin);
         // The program goes on, and this has ended all the same.
         let since = Instant::now();
