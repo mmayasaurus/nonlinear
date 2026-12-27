@@ -238,6 +238,42 @@ fn a_file_that_may_not_be_changed_stays_and_leaves_no_copy() {
     assert_eq!((place.added, place.trouble), (false, None));
 }
 
+/// The answer can get lost on its way, and then the window asks again.
+#[test]
+fn what_is_done_already_isnt_refused() {
+    let b = test();
+    let history = || -> String {
+        let what = "SELECT group_concat(kind, ' ') FROM events WHERE kind LIKE 'hooks.%'";
+        common::one(&b.s.store, what)
+    };
+    fs::write(b.settings(), MINE).unwrap();
+    for (does, lines) in [
+        ("add", "hooks.add"),
+        ("take_away", "hooks.add hooks.take_away"),
+    ] {
+        let seen = b.look("claude", does).seen;
+        b.yes("claude", does, &seen).ok();
+        let text = fs::read_to_string(b.settings()).unwrap();
+        let files = b.in_folder(&b.home.join(".claude")).len();
+        b.yes("claude", does, &seen).ok();
+        assert_eq!(fs::read_to_string(b.settings()).unwrap(), text);
+        assert_eq!(b.in_folder(&b.home.join(".claude")).len(), files);
+        assert_eq!(history(), lines);
+    }
+    // They went in the first time, and that couldn't be noted. Then it is now.
+    let seen = b.look("claude", "add").seen;
+    b.yes("claude", "add", &seen).ok();
+    b.s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE settings SET value = '{}' WHERE key = 'hooks'", [])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    b.yes("claude", "add", &seen).ok();
+    assert!(b.s.store.hooks_added().unwrap().contains_key("claude"));
+}
+
 /// Two windows can say yes at once. Each change is worked out from the file as it is, so the
 /// second one waits its turn.
 #[test]
@@ -271,6 +307,7 @@ fn a_file_that_isnt_json_is_left_alone_with_a_word() {
         fs::write(b.settings(), text).unwrap();
         let place = b.place("claude");
         let trouble = place.trouble.unwrap();
+        assert!(!trouble.contains("byte order mark"), "{trouble}");
         assert!(!place.added);
         for does in ["add", "take_away"] {
             let op = json!({ "hook_change": { "place": "claude", "does": does } });
@@ -282,6 +319,10 @@ fn a_file_that_isnt_json_is_left_alone_with_a_word() {
         assert_eq!(fs::read_to_string(b.settings()).unwrap(), text);
     }
     assert_eq!(b.in_folder(&b.home.join(".claude")), ["settings.json"]);
+    // Nobody sees this one in an editor, so "line 1" would help nobody.
+    fs::write(b.settings(), "\u{feff}{}").unwrap();
+    let trouble = b.place("claude").trouble.unwrap();
+    assert!(trouble.contains("byte order mark"), "{trouble}");
 }
 
 /// Nothing else of the owner's in there gets into an answer or the log.

@@ -159,6 +159,12 @@ pub(crate) fn add(text: Option<&str>, program: AiProgram, groups: &Groups) -> Re
         goes_in.push(at(root.start + 1, words));
     }
     goes_in.sort_by_key(|(place, _)| place.start);
+    // Lines end here as they do in the rest of the file.
+    if text.find('\n').is_some_and(|at| text[..at].ends_with('\r')) {
+        for (_, words) in &mut goes_in {
+            *words = words.replace('\n', "\r\n");
+        }
+    }
     let mut changed = String::with_capacity(text.len());
     let mut from = 0;
     for (place, words) in &goes_in {
@@ -405,6 +411,12 @@ fn events(root: &Node) -> Result<&[Member], Odd> {
 
 /// Finds out where everything is. Only a whole object of JSON gets that far.
 fn read(text: &str) -> Result<Node, Odd> {
+    if text.starts_with('\u{feff}') {
+        return odd(
+            "It begins with an invisible mark (a byte order mark), which doesn't belong in JSON. \
+             Save it as UTF-8 without that mark, then look again.",
+        );
+    }
     if let Err(why) = serde_json::from_str::<Value>(text) {
         // Only where: its own words could name something that is in there.
         return Err(Odd(format!(

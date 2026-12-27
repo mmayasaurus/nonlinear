@@ -81,6 +81,22 @@ fn taking_away_gives_back_the_same_bytes() {
     }
 }
 
+/// A file from Windows ends its lines in another way.
+#[test]
+fn our_lines_end_as_those_of_the_file_do() {
+    let groups = groups();
+    for before in FILES {
+        let windows = before.replace("\r\n", "\n").replace('\n', "\r\n");
+        let added = add(Some(&windows), CLAUDE, &groups).unwrap();
+        if windows.contains('\n') {
+            let alone = added.text.replace("\r\n", "");
+            assert!(!alone.contains(['\r', '\n']), "{:?}", added.text);
+        }
+        assert!(added.lines.iter().all(|line| !line.contains('\r')));
+        assert_eq!(take_away(&added.text, CLAUDE).unwrap().text, windows);
+    }
+}
+
 /// In a file that is written as everybody writes it, the lines are whole lines of it.
 #[test]
 fn the_lines_are_the_ones_that_go_in() {
@@ -236,7 +252,7 @@ fn what_cant_be_understood_is_left_alone_and_never_quoted() {
         ("{\"hooks\": {\"Stop\": {}}}", "aren't written"),
         ("{\"hooks\": {}, \"hooks\": {}}", "twice"),
         ("{\"hooks\": {\"Stop\": [], \"Stop\": []}}", "twice"),
-        ("\u{feff}{}", "isn't valid JSON"),
+        ("\u{feff}{}", "byte order mark"),
     ] {
         let why = add(Some(text), CLAUDE, &groups()).unwrap_err().0;
         assert!(why.contains(says), "{text}: {why}");

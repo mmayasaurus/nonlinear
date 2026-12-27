@@ -125,7 +125,8 @@ pub(crate) fn show(
     })
 }
 
-/// Does it, if the file is still the one that the owner has seen.
+/// Does it, if the file is still the one that the owner has seen, or is already as it was to
+/// become: an answer can get lost, and then the window asks again.
 pub(crate) fn change(
     places: &Places,
     store: &Store,
@@ -135,11 +136,17 @@ pub(crate) fn change(
 ) -> Result<(), Refusal> {
     let place = find(places, store, id)?;
     let (read, changed) = Hooks { places, data }.plan(&place, does)?;
-    if mark(read.text.as_deref()) != seen {
-        return Err(changed_meanwhile());
-    }
+    let added = does == HookDoes::Add;
+    let is_the_same = mark(read.text.as_deref()) == seen;
     if changed.lines.is_empty() {
-        return Ok(());
+        if is_the_same || store.hooks_added()?.contains_key(&place.id) == added {
+            return Ok(());
+        }
+        // Done the first time, and that couldn't be noted.
+        return note(store, ctx, &place, added);
+    }
+    if !is_the_same {
+        return Err(changed_meanwhile());
     }
     read.replace(&changed.text).map_err(|why| match why {
         NotWritten::Changed => changed_meanwhile(),
@@ -158,7 +165,10 @@ pub(crate) fn change(
             ),
         ),
     })?;
-    let added = does == HookDoes::Add;
+    note(store, ctx, &place, added)
+}
+
+fn note(store: &Store, ctx: &Ctx, place: &Place, added: bool) -> Result<(), Refusal> {
     store
         .note_hooks(ctx, &place.id, &place.name, added)
         .map_err(|why| {
