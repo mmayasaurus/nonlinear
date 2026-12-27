@@ -30,6 +30,7 @@ pub(crate) fn in_sight(body: &str) -> String {
         folded: Vec::new(),
         html: Html::No,
         long: false,
+        in_html: false,
         lost: Lost::No,
         ticks: false,
         far: false,
@@ -68,6 +69,8 @@ struct Reader<'a> {
     html: Html,
     /// The HTML goes on over empty lines.
     long: bool,
+    /// The last comment at the beginning of a line stands in HTML that was there before.
+    in_html: bool,
     lost: Lost,
     /// A sign of code has no other half on its line. So from there up to the next empty line
     /// nobody can tell what is code.
@@ -142,14 +145,17 @@ impl<'a> Reader<'a> {
         } else if words.starts_with("<!") || words.starts_with("<?") {
             if words.starts_with(COMMENT) {
                 self.ends_what_is_above();
+                self.in_html = self.html != Html::No;
             }
             self.maybe_html();
         } else if self.html == Html::Surely {
             // A sign there is just a sign.
         } else if words.starts_with('>') {
             self.lost = Lost::Quote;
-        } else if self.lost != Lost::Quote && is_definition(self.rest()) {
-            self.lost = Lost::Definition(self.at);
+        } else if is_definition(self.rest()) {
+            if self.lost != Lost::Quote {
+                self.lost = Lost::Definition(self.at);
+            }
             self.footnote |= words.starts_with("[^");
         } else if let Lost::Definition(begins) = self.lost {
             let above = &self.text[begins..self.at];
@@ -268,7 +274,7 @@ impl<'a> Reader<'a> {
         if let Some(name) = tag_name(rest) {
             return self.tag(name);
         }
-        if !rest[1..].starts_with(['!', '?', '/']) {
+        if !is_odd(rest) {
             self.say("<");
             self.at += 1;
             return Some(());
@@ -319,6 +325,10 @@ impl<'a> Reader<'a> {
                 }
             }
             Some(name) if is_end => {
+                if self.lost == Lost::Quote {
+                    // It can end the quote itself, and then what comes next isn't in it.
+                    self.maybe_html();
+                }
                 let is_plain = inner[1..].trim_end().len() == name.len();
                 let is_text = self.ticks || self.far || is_behind_a_sign;
                 let surely = self.html == Html::Surely || !is_text;
@@ -351,7 +361,9 @@ impl<'a> Reader<'a> {
         self.at += end;
         let comment = &behind[..end];
         if is_sure {
-            return Some(());
+            // In other HTML it ends with that for Markdown, and never for a browser.
+            let has_gap = comment.split('\n').skip(1).any(is_blank);
+            return (!self.in_html || !has_gap).then_some(());
         }
         // In a list or a quote only a part of it can be a comment.
         if comment.contains('\n') {
@@ -364,7 +376,7 @@ impl<'a> Reader<'a> {
     fn opens(&mut self, piece: &str) -> Goes {
         for (at, _) in piece.match_indices('<') {
             let piece = &piece[at..];
-            if piece.starts_with(COMMENT) {
+            if is_odd(piece) {
                 return None;
             }
             if let Some(name) = tag_name(piece).filter(|_| !piece.starts_with("</")) {
@@ -454,6 +466,12 @@ fn has_signs(text: &str) -> bool {
 
 fn is_in(name: &str, names: &[&str]) -> bool {
     names.iter().any(|one| name.eq_ignore_ascii_case(one))
+}
+
+/// To a browser this begins a comment, whatever stands in it.
+fn is_odd(text: &str) -> bool {
+    let has = |sign: &str| text.starts_with(sign);
+    has("<!") || has("<?") || (has("</") && tag_name(text).is_none())
 }
 
 /// The name of the tag that a text begins with, if that is what it looks like.

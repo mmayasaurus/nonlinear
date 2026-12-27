@@ -266,6 +266,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("one in a list", "- a\n  <!--\n-->\nfixes TST-1"),
         ("one that ends in code", "<!--\n`-->` <!--\nfixes TST-1"),
         ("another behind it", "<!-- a --> <!--\n\nfixes TST-1"),
+        (
+            "one in HTML that ends before it",
+            "<div>\n<!--\n\na --> fixes TST-1",
+        ),
         ("one in a quote", "> <!--\n\nfixes TST-1"),
         ("a sign for programs", "<?\nfixes TST-1\n?>"),
         ("a definition", "[//]: # (fixes TST-1)"),
@@ -276,6 +280,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("a footnote", "[^1]: fixes TST-1"),
         ("the rest of one", "[^1]: one\n\n    fixes TST-1"),
         ("the next line of one", "[^1]: one\nfixes TST-1"),
+        (
+            "one below a quote",
+            "- a\n> b\n[^1]: one\n\n    fixes TST-1",
+        ),
         ("folded away", "<details>\n\nfixes TST-1\n\n</details>"),
         (
             "in capitals",
@@ -322,6 +330,7 @@ fn a_description_only_counts_where_it_is_in_sight() {
             "<details>\n\n\\</details>\n\nfixes TST-1",
         ),
         ("behind half of code", "a ` b <details>\n\nfixes TST-1"),
+        ("behind half a sign in code", "- <pre> `<?`\n  fixes TST-1"),
         ("behind a stroke", "\\` a ` <details> ` b `\n\nfixes TST-1"),
         ("behind a quote", "> a\n<details>\n\nfixes TST-1"),
         ("behind a comment", "<!-- a --> <details>\n\nfixes TST-1"),
@@ -365,6 +374,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("with single ends of lines", "> a\rfixes TST-1"),
         ("behind one", "a\r> fixes TST-1"),
         ("a tag for one in a quote", "> <blockquote>\n\nfixes TST-1"),
+        (
+            "folded behind the end of one",
+            "> a</blockquote> <details>\n\nfixes TST-1",
+        ),
         ("with a far comment", "> a\n    <!-- b -->\nfixes TST-1"),
         ("with no definition", "> a\n[b]: /c\nfixes TST-1"),
         (
