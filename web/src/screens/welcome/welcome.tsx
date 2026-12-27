@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckboxButton, CheckboxField } from 'react-aria-components/Checkbox'
-import { faceName, faceNames, Portrait, type FaceName } from '../../icons/portraits.tsx'
+import { faceName, Portrait, type FaceName } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices, Swatches } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -183,6 +183,11 @@ export interface StartAgentProps extends StepProps {
   onLater: () => void
 }
 
+/** Some of each kind. All of them are where an agent is added later. */
+const offered: readonly FaceName[] = [
+  'sheep-white', 'sheep-brown', 'sheep-tan-face', 'sheep-four-horns', 'skein-red', 'skein-yellow', 'spindle-blue', 'spool-green',
+]
+
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
 export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
@@ -208,7 +213,7 @@ export function StartAgent({ programs, nonAt, onGo, ...rest }: StartAgentProps) 
           label="Pick a face"
           value={face}
           onChange={setFace}
-          choices={faceNames.slice(0, 8).map((id) => ({
+          choices={offered.map((id) => ({
             id,
             name: faceName(id),
             show: <Portrait name={faceName(id)} face={id} size={44} silent />,
