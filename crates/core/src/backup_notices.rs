@@ -6,7 +6,7 @@
 use rusqlite::params;
 
 use crate::asks::{add_notice, close_notice, notice_over};
-use crate::error::{IN_THE_APP, ToGoBackTo, go_on_from};
+use crate::error::{ToGoBackTo, go_on_from};
 use crate::{CoreError, Ms, Tx};
 
 pub(crate) const DAY: Ms = 24 * 60 * 60_000;
@@ -88,38 +88,32 @@ impl About {
     }
 }
 
-/// The text of `DAMAGED`. Whoever still has the right file needs nothing else. With a backup
-/// there, the app's own way to go back comes first, and the way by hand stays below it: it is
-/// what is left if Nonlinear doesn't start any more. Without one, everybody stops Nonlinear
-/// first. While it runs it can often still show what isn't damaged, and whoever has nothing
-/// to go back to may be looking at that for the last time.
+/// The text of `DAMAGED`. Everybody stops Nonlinear first, and whoever still has the right
+/// file needs nothing else. While it runs it can often still show what isn't damaged, and
+/// whoever has nothing to go back to may be looking at that for the last time.
 pub(crate) fn damaged(there: ToGoBackTo) -> String {
     let place = if there.has_steps() {
         "in Nonlinear's data folder, "
     } else {
         ""
     };
-    let by_hand = go_on_from(there);
-    if there.backup {
-        return format!(
-            "{} If somebody replaced nonlinear.db and you still have the right one, stop \
-             Nonlinear and put that in its place, alone. Otherwise go back to a backup: \
-             {IN_THE_APP} If Nonlinear doesn't start any more, or if that doesn't work, do it by \
-             hand: stop Nonlinear, then {place}{by_hand} {STILL_THERE}",
-            DAMAGED.text()
-        );
-    }
-    let look = if there.copy {
+    let look = if there.backup || there.copy {
         ""
     } else {
         "Once you stop Nonlinear, it may not start again, so if you still see something in it \
          that you need, copy that out first. "
     };
-    format!(
+    let text = format!(
         "{} {look}Then stop Nonlinear. If somebody replaced nonlinear.db and you still have the \
-         right one, put that in its place, alone. Otherwise, {place}{by_hand}",
-        DAMAGED.text()
-    )
+         right one, put that in its place, alone. Otherwise, {place}{}",
+        DAMAGED.text(),
+        go_on_from(there)
+    );
+    if there.backup {
+        format!("{text} {STILL_THERE}")
+    } else {
+        text
+    }
 }
 
 /// Tells the owner, unless they are being told already or have heard it lately.

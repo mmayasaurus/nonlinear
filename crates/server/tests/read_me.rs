@@ -1106,21 +1106,3 @@ fn with_the_right_log_nobody_gets_to_a_folder_that_is_too_old() {
         assert!(looks_whole, "{what:?}: the order would make no difference");
     }
 }
-
-/// The app's own way comes before the way by hand, in the words that stand on its screens.
-/// `tests/backups.rs` does what it says.
-#[test]
-fn the_text_names_the_apps_own_way_to_go_back_before_the_way_by_hand() {
-    says(
-        "If Nonlinear starts, and all you want is to go back to a backup, don't do it by hand. \
-         In Nonlinear, open Preferences, choose Backups, press \"Look inside\" beside the backup \
-         that you want, and then \"Go back to this backup…\".",
-    );
-    says("Nonlinear takes the attached files from the backup too");
-    // Without the line breaks, which fall anywhere.
-    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
-    let in_the_app = text.find("don't do it by hand").unwrap();
-    assert!(in_the_app < text.find("WHAT IS IN HERE").unwrap());
-    let by_hand = text.find("Take nonlinear.db from the newest backup");
-    assert!(in_the_app < by_hand.unwrap());
-}
