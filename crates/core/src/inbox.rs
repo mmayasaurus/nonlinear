@@ -112,15 +112,16 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } = about;
     // It happened again, and the line that says so is still young. One that the owner has
     // read, or whose wait is over, takes nothing new in: what happens after that is
-    // something new, with a line and a notice of its own.
+    // something new, with a line and a notice of its own. Neither does one that begins
+    // later than now, which there is after a clock was set back: its time would go backward.
     let same: Option<i64> = tx
         .conn
         .query_row(
             "SELECT id FROM inbox
              WHERE issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
-               AND read_at IS NULL AND done_at IS NULL
+               AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), tx.now - ONE_LINE],
+            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now],
             |r| r.get(0),
         )
         .optional()?;

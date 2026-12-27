@@ -482,6 +482,22 @@ fn what_happens_again_after_its_line_was_read_is_a_new_line() {
     assert_eq!((all[1].count, numbers(&b).1), (2, 1));
 }
 
+/// A clock that was set back doesn't make one line of hours: a line that begins later
+/// than now takes nothing in, and so no line's time ever goes backward.
+#[test]
+fn a_clock_that_was_set_back_makes_a_new_line() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    stuck(&b, &a, &id, "Before.");
+    let before = b.clock.now();
+    b.clock.advance(-3 * 60 * MINUTE);
+    stuck(&b, &a, &id, "Three hours earlier, by the clock.");
+    let all = lines(&b, HAPPENED);
+    let seen: Vec<(u32, i64)> = all.iter().map(|line| (line.count, line.at)).collect();
+    assert_eq!(seen, [(1, before), (1, before - 3 * 60 * MINUTE)]);
+}
+
 /// Quick rounds are usual with agents: done, sent back, done again. A wait that is over
 /// takes nothing new in, so the second wait has a line of its own and makes its notice.
 #[test]
