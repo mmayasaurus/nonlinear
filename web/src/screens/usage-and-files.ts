@@ -1,0 +1,200 @@
+// What "Usage and stats" and the files of an issue need from the server and don't get yet.
+// Once `crates/wire/` has the same, its types take the place of these. The names are written
+// as they would come from there.
+
+/** UTC milliseconds. */
+export type Ms = number
+
+/** Somebody of the crew, as much as a face and a name need. */
+export interface Agent {
+  name: string
+  portrait: string | null
+}
+
+// ---------------------------------------------------------------- AI plans
+
+/** One limit of a plan, such as "This week, all models". */
+export interface Limit {
+  /** As the program calls it, if Nonlinear has no words of its own for it. */
+  name: string
+  /** In percent. Can be more than 100. */
+  used: number
+  /** When it begins again. Nothing if the program didn't say. */
+  full_again: Ms | null
+  /** When it is used up if it goes on like this. Only if that can be told. */
+  runs_out: Ms | null
+}
+
+/** What was known before, when a program gives no answer now. */
+export interface LastKnown {
+  at: Ms
+  limits: Pick<Limit, 'name' | 'used'>[]
+}
+
+export type PlanAnswer =
+  | { kind: 'limits'; limits: Limit[] }
+  | { kind: 'no_answer'; at: Ms; last: LastKnown | null }
+  /** It did answer, but in a form that Nonlinear doesn't know. `shows`: what a person types
+      in the program itself to see it, such as `/usage`. */
+  | { kind: 'odd'; shows: string | null; last: LastKnown | null }
+  | { kind: 'paid_key' }
+  /** There is no way to ask this program. */
+  | { kind: 'cannot_ask' }
+  /** It is asked for the first time just now. */
+  | { kind: 'asking' }
+
+/** One AI account and what is left of its plan. */
+export interface PlanAccount {
+  id: string
+  /** Such as "Claude, account 1". */
+  name: string
+  /** The program's own name, such as "Claude". */
+  program: string
+  /** Who works on it, in the crew's order. */
+  agents: Agent[]
+  /** What is being worked on with it now. */
+  working: { agents: string[]; issues: string[] }
+  /** Whether it could go on with credits, which cost money. `null`: it didn't say. */
+  credits: boolean | null
+  answer: PlanAnswer
+}
+
+// ---------------------------------------------------------------- Tokens
+
+export type Span = '7' | '30' | '90' | 'all'
+
+export interface Counts {
+  read: number
+  written: number
+  /** Text kept from a moment before. */
+  read_again: number
+  sessions: number
+}
+
+export interface TokenIssue {
+  id: string
+  title: string
+  status_kind: string
+  /** Who had it. */
+  agents: Agent[]
+  tokens: number
+  sessions: number
+}
+
+/** What was read and written in the span that is chosen. */
+export interface Tokens {
+  /** The oldest first, no day left out. `null`: nothing was counted on that day, which isn't
+      the same as 0. The last one is today. */
+  days: { day: string; tokens: number | null }[]
+  /** In the crew's order. `null`: this one isn't counted. */
+  agents: (Agent & { model: string | null; counts: Counts | null })[]
+  programs: { name: string; counts: Counts | null }[]
+  models: { name: string; counts: Counts | null }[]
+  /** The ones with the most, the biggest first. */
+  issues: TokenIssue[]
+  other_issues: { issues: number; tokens: number; sessions: number } | null
+  no_issue: { tokens: number; sessions: number } | null
+  /** Whose files are read, such as "Claude" and "Codex". */
+  counted_programs: string[]
+  /** In dollars, at the prices for paid keys. `null`: a price isn't known. */
+  would_have_cost: number | null
+  /** Those that are really paid for that way now. */
+  paid_programs: string[]
+  /** Old files are still being read, so the numbers grow. */
+  is_reading: boolean
+}
+
+/** Counting is off until the owner turns it on. */
+export interface NotCounting {
+  folders: { program: string; folder: string }[]
+}
+
+// ---------------------------------------------------------------- Work
+
+/** A number, and the issues behind it. */
+export interface Behind {
+  count: number
+  issues: string[]
+}
+
+export interface WorkDay {
+  day: string
+  finished: Behind
+  opened: Behind
+}
+
+/** Half of them took no longer than `half`. */
+export interface HowLong {
+  half: Ms
+  /** Longest first. */
+  longest: { id: string; title: string; took: Ms }[]
+}
+
+/** What was done in the span that is chosen. */
+export interface WorkStats {
+  days: WorkDay[]
+  finished: Behind
+  opened: Behind
+  /** In the crew's order. `at_work` in milliseconds, `null` if it isn't known. */
+  agents: (Agent & { finished: Behind; checked: Behind; sent_back: Behind; at_work: Ms | null })[]
+  projects: {
+    name: string
+    color: string
+    open: Behind
+    finished: Behind
+    overdue: Behind
+    at_work: Ms | null
+  }[]
+  /** How long questions waited for the owner. `null`: there were none. */
+  waited: HowLong | null
+  /** From claimed to done. */
+  took: HowLong | null
+  stuck: { times: Behind; longest: { id: string; lasted: Ms } | null }
+  checks: { passed: Behind; sent_back: Behind; open: Behind }
+}
+
+/** What is so right now, whatever span is chosen. */
+export interface WorkNow {
+  /** How many things wait for the owner, and since when the oldest does. */
+  waiting: number
+  oldest: Ms | null
+  stuck: { agent: string | null; issue: string }[]
+}
+
+// ---------------------------------------------------------------- Files
+
+/** A file on its way to an issue. */
+export type Going = {
+  /** Given by the window. */
+  key: string
+  name: string
+  /** In bytes. */
+  size: number
+} & (
+  | { state: 'attached' }
+  | { state: 'going'; sent: number }
+  /** It waits for its turn. `version`: it becomes this one of a file that is there. */
+  | { state: 'next'; version: number | null }
+  | { state: 'too_big' }
+  /** What the server said, or that it didn't answer. */
+  | { state: 'refused'; why: string }
+)
+
+/** What was fetched of a file. The window decides by `fileKind` how much of it. */
+export type FileContent =
+  | { state: 'fetching'; got: number | null }
+  /** What the server said. */
+  | { state: 'refused'; why: string }
+  /** Pictures, sound and films: all of it. */
+  | { state: 'here'; blob: Blob }
+  /** Text, web pages and SVG. `lines` and `whole` are about the file, not about `text`. */
+  | { state: 'text'; text: string; whole: boolean; lines: number | null }
+  /** It isn't fetched, because it can't be shown, or is too big to play here. */
+  | { state: 'left' }
+
+/** What a version of a file is the proof for: a line of "done means". */
+export interface Proves {
+  version: number
+  line: number
+  text: string
+}

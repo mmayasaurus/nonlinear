@@ -1,0 +1,22 @@
+/* Only for the gallery: the place of the window in which a screen stands. The numbers are those
+   of the drawings, 224 and 236 pixels for the sidebar. */
+@layer screens {
+  .gallery-window {
+    height: 100vh;
+    padding: 8px 8px 8px 237px;
+
+    > main {
+      position: relative;
+      height: 100%;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      --ko: var(--panel);
+    }
+
+    @media (width < 1200px) {
+      padding-left: 224px;
+    }
+  }
+}

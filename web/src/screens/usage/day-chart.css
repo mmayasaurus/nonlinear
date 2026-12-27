@@ -1,0 +1,116 @@
+@layer screens {
+  .day-chart[data-lined] {
+    padding-left: 46px;
+  }
+
+  .day-chart-area {
+    position: relative;
+  }
+
+  .day-chart svg {
+    display: block;
+    width: 100%;
+  }
+
+  .day-chart-lines,
+  .day-chart-names {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .day-chart-lines line {
+    stroke: var(--line);
+    shape-rendering: crispEdges;
+  }
+
+  .day-chart-lines text,
+  .day-chart-dates text {
+    fill: var(--mut);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .day-chart-lines text {
+    text-anchor: end;
+  }
+
+  .day-chart-plot {
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+
+    > svg:first-child {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+    }
+  }
+
+  .day-chart-at {
+    fill: var(--sel);
+  }
+
+  .day-chart-up,
+  .day-chart-down {
+    overflow: hidden;
+  }
+
+  /* One blue for every bar. It is blue in every theme, so a red one always means trouble. */
+  .day-chart-bar {
+    x: calc(50% - min(32%, 10px));
+    width: min(64%, 20px);
+    fill: var(--rev);
+  }
+
+  /* What goes down says by its place already that it is something else. */
+  .day-chart-down .day-chart-bar {
+    fill: color-mix(in srgb, var(--mut) 70%, var(--panel));
+  }
+
+  .day-chart-middle {
+    stroke: var(--mut);
+    shape-rendering: crispEdges;
+  }
+
+  .day-chart-names text {
+    fill: var(--ink);
+    stroke: var(--panel);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    paint-order: stroke;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .day-chart-says {
+    position: absolute;
+    z-index: 2;
+    top: 4px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    line-height: 1.4;
+    white-space: nowrap;
+    pointer-events: none;
+
+    strong {
+      font-size: 15px;
+    }
+
+    small {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .day-chart-dates {
+    height: 18px;
+    margin-top: 6px;
+    overflow: visible;
+  }
+}

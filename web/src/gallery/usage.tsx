@@ -1,0 +1,206 @@
+import { useState, type ReactNode } from 'react'
+import { TextLink } from '../parts/link.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
+import { usualLook, useLook } from '../theme/look.ts'
+import type { Agent, Behind, NotCounting, PlanAccount, Span, Tokens, WorkStats } from '../screens/usage-and-files.ts'
+import { Usage } from '../screens/usage/usage.tsx'
+import { UsageWork } from '../screens/usage/work.tsx'
+import { todayIs } from '../screens/usage/days.ts'
+import './usage.css'
+
+// "Usage and stats" with made-up numbers. They are those of the drawings, so that the two can
+// be laid beside each other.
+
+const faces = ['skein-violet', 'sheep-white', 'sheep-brown', 'sheep-gray', 'skein-yellow', 'skein-red', 'skein-blue', 'skein-green', 'sheep-cream']
+const crew: Agent[] = faces.map((portrait, i) => ({ name: `agent-${'abcdefghi'.charAt(i)}`, portrait }))
+const some = (...which: number[]) => which.flatMap((i) => crew[i] ?? [])
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** Hours and days from now would say other words at another time of the day. So everything
+    counts from the clock on the wall. */
+const clock = (days: number, hour: number, minute = 0) => {
+  const at = new Date()
+  at.setDate(at.getDate() + days)
+  at.setHours(hour, minute, 0, 0)
+  return at.getTime()
+}
+const START = Date.now()
+const dayBefore = (i: number) => todayIs(clock(-i, 12))
+
+const limit = (name: string, used: number, full_again: number | null, runs_out: number | null = null) => ({ name, used, full_again, runs_out })
+const plan = (id: string, name: string, program: string, agents: Agent[], limits: ReturnType<typeof limit>[]): PlanAccount => ({
+  id, name, program, agents, working: { agents: [], issues: [] }, credits: null, answer: { kind: 'limits', limits },
+})
+const one = plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
+  limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 48, clock(3, 19)), limit('5 hours', 35, START + 2 * HOUR),
+])
+const two = plan('2', 'Claude, account 2', 'Claude', some(0, 2, 8), [
+  limit('This week, all models', 33, clock(3, 19)), limit('This week, Opus', 21, clock(3, 19)), limit('5 hours', 18, START + 3 * HOUR),
+])
+const codex: PlanAccount = {
+  ...plan('3', 'Codex', 'Codex', some(4, 5), [limit('30 days', 91, clock(14, 9), START + 2.2 * HOUR)]),
+  working: { agents: ['agent-e', 'agent-f'], issues: ['TST-21', 'TST-28'] },
+  credits: false,
+}
+const gemini = plan('4', 'Gemini, in Antigravity', 'Gemini', some(6), [limit('This week', 22, clock(5, 9)), limit('5 hours', 40, START + 4 * HOUR)])
+const other: PlanAccount = { ...plan('5', 'GLM', 'GLM', some(7), []), answer: { kind: 'cannot_ask' } }
+const accounts = [one, two, codex, gemini, other]
+const last = (at: number, week: number, hours: number) => ({ at, limits: [{ name: 'This week', used: week }, { name: '5 hours', used: hours }] })
+const troubled: PlanAccount[] = [
+  one,
+  { ...two, answer: { kind: 'no_answer', at: START - 2 * MINUTE, last: last(START - 56 * MINUTE, 33, 18) } },
+  { ...codex, answer: { kind: 'paid_key' } },
+  gemini,
+  other,
+]
+const odd: PlanAccount[] = [{ ...one, answer: { kind: 'odd', shows: '/usage', last: last(START - 56 * MINUTE, 62, 35) } }, two, codex, gemini, other]
+
+const SHAPE = [62, 18, 9, 58, 71, 66, 80, 74, 22, 14, 69, 88, 77, 92, 85, 31, 20, 79, 96, 104, 90, 83, 35, 41, 88, 112, 95, 46, 70, 78]
+const TOTAL = 16_580_000
+const K = 1_000
+const M = 1_000_000
+const counts = (read: number, written: number, read_again: number, sessions: number) => ({ read: read * K, written: written * K, read_again: read_again * M, sessions })
+const titled = (id: string, title: string, status_kind: string, agents: Agent[], tokens: number, sessions: number) => ({ id, title, status_kind, agents, tokens: tokens * K, sessions })
+const tokens: Tokens = {
+  days: SHAPE.map((part, i) => ({ day: dayBefore(29 - i), tokens: Math.round((part * TOTAL) / SHAPE.reduce((a, b) => a + b)) })),
+  agents: crew.map((agent, i) => ({
+    ...agent,
+    model: ['Opus', 'Opus', 'Sonnet', 'Opus', 'GPT', 'GPT', null, null, 'Sonnet'][i] ?? null,
+    counts: [counts(2900, 520, 38, 22), counts(3600, 760, 52, 31), counts(2300, 430, 30, 24), counts(1500, 330, 19, 15), counts(1700, 340, 21, 18), counts(1400, 280, 17, 21), null, null, counts(400, 120, 5, 7)][i] ?? null,
+  })),
+  programs: [{ name: 'Claude', counts: counts(10_700, 2160, 144, 99) }, { name: 'Codex', counts: counts(3100, 620, 38, 39) }, { name: 'Gemini', counts: null }, { name: 'GLM', counts: null }],
+  models: [{ name: 'Opus', counts: counts(8000, 1610, 109, 68) }, { name: 'Sonnet', counts: counts(2700, 550, 35, 31) }, { name: 'GPT', counts: counts(3100, 620, 38, 39) }],
+  issues: [
+    titled('TST-14', 'Two agents can’t claim the same issue', 'progress', some(1), 2100, 6),
+    titled('TST-32', 'Save a full copy first', 'done', some(2), 1500, 9),
+    titled('TST-21', 'Bring issues over from somewhere else', 'progress', some(4), 1400, 7),
+    titled('TST-6', 'Undo anything an agent did', 'needs_check', some(1), 1200, 5),
+    titled('TST-15', 'See everything that waits for you', 'progress', some(3), 900, 4),
+    titled('TST-28', 'Work without the internet, and catch up later on by itself', 'todo', some(5), 800, 4),
+    titled('TST-12', 'Drag a card between columns', 'todo', some(2), 700, 3),
+  ],
+  other_issues: { issues: 37, tokens: 6 * M, sessions: 72 },
+  no_issue: { tokens: 1980 * K, sessions: 28 },
+  counted_programs: ['Claude', 'Codex'],
+  would_have_cost: 198,
+  paid_programs: [],
+  is_reading: false,
+}
+const notCounting: NotCounting = { folders: [{ program: 'Claude', folder: '~/.claude/projects' }, { program: 'Codex', folder: '~/.codex/sessions' }] }
+
+let next = 1
+const behind = (count: number): Behind => ({ count, issues: Array.from({ length: count }, () => `TST-${String(next++)}`) })
+const FINISHED = [1, 0, 0, 1, 2, 1, 2, 2, 0, 0, 1, 2, 1, 3, 2, 0, 0, 1, 2, 1, 3, 1, 0, 0, 2, 1, 3, 1, 2, 6]
+const OPENED = [3, 1, 0, 2, 1, 0, 2, 1, 0, 1, 3, 1, 0, 2, 1, 0, 1, 2, 1, 0, 1, 2, 0, 1, 1, 2, 1, 3, 2, 3]
+const DID = [[3, 4, 0, 26], [8, 3, 1, 48], [6, 2, 1, 35], [4, 2, 0, 21], [4, 2, 1, 29], [5, 8, 0, 33], [2, 1, 0, 18], [7, 4, 1, 22], [2, 1, 0, 8]] as const
+const stats: WorkStats = {
+  days: FINISHED.map((finished, i) => ({ day: dayBefore(29 - i), finished: behind(finished), opened: behind(OPENED[i] ?? 0) })),
+  finished: behind(41),
+  opened: behind(38),
+  agents: crew.map((agent, i) => {
+    const [finished, checked, sent_back, long] = DID[i] ?? [0, 0, 0, 0]
+    return { ...agent, finished: behind(finished), checked: behind(checked), sent_back: behind(sent_back), at_work: long * HOUR }
+  }),
+  projects: ([['Project A', 'prog', 14, 8, 2, 96], ['Project B', 'rev', 1, 11, 0, 52], ['Project C', 'check', 1, 13, 0, 58], ['Project D', 'done', 1, 9, 0, 34]] as const).map(
+    ([name, color, open, finished, overdue, long]) => ({ name, color, open: behind(open), finished: behind(finished), overdue: behind(overdue), at_work: long * HOUR })),
+  waited: { half: 35 * MINUTE, longest: [{ id: 'TST-6', title: 'Undo anything an agent did', took: 27 * HOUR }] },
+  took: { half: 160 * MINUTE, longest: [{ id: 'TST-32', title: 'Save a full copy first', took: 19 * HOUR }, { id: 'TST-29', title: 'End a claim with a handoff', took: 14 * HOUR }] },
+  stuck: { times: behind(3), longest: { id: 'TST-32', lasted: 130 * MINUTE } },
+  checks: { passed: behind(25), sent_back: behind(4), open: behind(3) },
+}
+const nothing = behind(0)
+const noStats: WorkStats = {
+  ...stats,
+  days: stats.days.map(({ day }) => ({ day, finished: nothing, opened: nothing })),
+  finished: nothing,
+  opened: nothing,
+  agents: crew.slice(0, 2).map((agent) => ({ ...agent, finished: nothing, checked: nothing, sent_back: nothing, at_work: null })),
+  projects: [],
+  waited: null,
+  took: null,
+  stuck: { times: nothing, longest: null },
+  checks: { passed: nothing, sent_back: nothing, open: nothing },
+}
+/** Three years, with days on which nothing was counted. */
+const long: Tokens = {
+  ...tokens,
+  days: Array.from({ length: 1096 }, (_, i) => ({ day: dayBefore(1095 - i), tokens: i % 90 < 14 ? null : ((i * 7919) % 900) * K })),
+}
+
+const say = (text: string) => { toast({ text }) }
+
+function Plans({ of, with: counted }: { of: PlanAccount[]; with: Tokens | NotCounting | null }) {
+  const [span, setSpan] = useState<Span>('30')
+  const [now, setNow] = useState(counted)
+  return (
+    <Usage
+      accounts={of}
+      askedAt={START - 2 * MINUTE}
+      asking={[]}
+      onAsk={(account) => { say(account === undefined ? 'Asked all of them again' : `Asked account ${account} again`) }}
+      accountsHref="#accounts"
+      plansHref="/gallery.html?only=usage&show=Usage"
+      workHref="/gallery.html?only=usage&show=UsageWork"
+      onShowIssues={(issues, title) => { say(`${title}: ${issues.join(', ')}`) }}
+      issueHref={(id) => `#${id}`}
+      tokens={now}
+      span={span}
+      onSpan={setSpan}
+      onCount={() => { setNow(tokens) }}
+    />
+  )
+}
+
+function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
+  const [span, setSpan] = useState<Span>('30')
+  return (
+    <UsageWork
+      now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : [] }}
+      stats={of}
+      span={span}
+      onSpan={setSpan}
+      issueHref={(id) => `#${id}`}
+      waitingHref="#waiting"
+      plansHref="/gallery.html?only=usage&show=Usage"
+      workHref="/gallery.html?only=usage&show=UsageWork"
+      onShowIssues={(issues, title) => { say(`${title}: ${issues.join(', ')}`) }}
+    />
+  )
+}
+
+/** By the names of the drawings. Those with others have no drawing. */
+const states: Record<string, ReactNode> = {
+  Usage: <Plans of={accounts} with={tokens} />,
+  UsageTrouble: <Plans of={troubled} with={{ ...tokens, paid_programs: ['Codex'] }} />,
+  UsageEmpty: <Plans of={accounts} with={notCounting} />,
+  UsageOdd: <Plans of={odd} with={tokens} />,
+  UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,
+  UsageNobody: <Plans of={[]} with={null} />,
+  UsageWork: <Work of={stats} waiting={4} />,
+  UsageWorkNothing: <Work of={noStats} waiting={0} />,
+}
+
+const PAGE = '/gallery.html?only=usage&show='
+
+/** `gallery.html?only=usage&show=UsageWork`: one screen as big as the window, with an empty
+    place where the sidebar goes. Without `show` a list of them. */
+export function Screens() {
+  const asked = new URLSearchParams(window.location.search)
+  useLook({ theme: asked.get('theme') ?? usualLook.theme, mode: asked.get('mode') === 'dark' ? 'dark' : 'light', font: usualLook.font })
+  const state = states[asked.get('show') ?? '']
+  if (!state) {
+    return (
+      <main className="gallery" tabIndex={-1}>
+        <h1>Gallery</h1>
+        <ul>{Object.keys(states).map((name) => <li key={name}><TextLink href={`${PAGE}${name}`}>{name}</TextLink></li>)}</ul>
+      </main>
+    )
+  }
+  return (
+    <div className="gallery-window">
+      <main tabIndex={-1}>{state}</main>
+      <Toasts />
+    </div>
+  )
+}
