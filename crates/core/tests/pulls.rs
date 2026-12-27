@@ -620,6 +620,33 @@ fn an_old_merge_doesnt_finish_what_was_sent_back() {
     assert_eq!((status(&b, &id), before), ("todo".into(), "todo".into()));
 }
 
+/// Taking back a move to another team puts the issue where it was, and no line of its own says
+/// so. The merge has had its effect by then all the same.
+#[test]
+fn a_merge_counts_once_also_when_a_move_to_a_team_is_taken_back() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("One");
+    set_status(&b, &id, "progress");
+    let ctx = owner_ctx();
+    let moved = b.store.move_to_team(&ctx, slice::from_ref(&id), "OTH");
+    let there = moved.unwrap().issues[0].to.clone();
+    let lines = b.store.history(Some(&there), None, 9).unwrap();
+    let step = lines.iter().find(|line| line.what == "issue.team").unwrap();
+    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    assert_eq!(status(&b, &there), "needs_check");
+    let shown = match b.store.undo(&owner_ctx(), step.event, None) {
+        Err(CoreError::ChangedSince { shown, .. }) => shown,
+        other => panic!("{other:?}"),
+    };
+    let back = b.store.undo(&owner_ctx(), step.event, Some(&shown));
+    back.unwrap();
+    assert_eq!(status(&b, &id), "progress");
+    look(&b, &[now(&pull(2, &id, 3), Draft, 3)]);
+    look(&b, &[now(&pull(2, &id, 3), Closed, 4)]);
+    assert_eq!(status(&b, &id), "progress");
+}
+
 /// That an issue came to In review through another pull request says nothing against the one
 /// that was merged. Nobody has sent it back.
 #[test]
@@ -935,7 +962,12 @@ fn a_merge_ends_the_claim_with_a_handoff_and_says_so() {
         branch: Some("mine".into()),
     };
     b.store.handoff(&a.ctx(), &id, own).unwrap();
+    let since = newest_event(&b);
     look(&b, &[now(&pull(9, &id, 1), Merged, 2)]);
+    // It goes straight to where it belongs.
+    let lines = history(&b, Some(&id), since);
+    let moves = lines.iter().filter(|line| line[1] == "issue.status");
+    assert_eq!(moves.count(), 1, "{lines:?}");
     let view = b.store.view_issue(&id).unwrap();
     let [handoff] = &view.handoffs[..] else {
         panic!("{:?}", view.handoffs);
@@ -1029,6 +1061,30 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     assert!(view.handoffs.iter().any(|one| one.automatic));
     assert!(!may_check(&b, &first, &id));
     assert!(may_check(&b, &second, &id));
+}
+
+/// What it wrote by hand is the worker's then, and stays in sight however much a checker writes.
+#[test]
+fn a_handoff_of_whoever_had_it_then_is_the_workers() {
+    let b = bench();
+    let (id, _, second) = taken_over(&b, 1);
+    claim(&b, &second, &id);
+    let words = |tried: &str| NewHandoff {
+        tried: tried.into(),
+        ..NewHandoff::default()
+    };
+    let own = b.store.handoff(&second.ctx(), &id, words("Mine."));
+    own.unwrap();
+    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    let c = b.agent("agent-c", "three");
+    claim(&b, &c, &id);
+    for n in 0..6 {
+        let theirs = words(&format!("Seen {n}."));
+        b.store.handoff(&c.ctx(), &id, theirs).unwrap();
+    }
+    let view = b.store.view_issue(&id).unwrap();
+    let last = view.handoffs.last().unwrap();
+    assert_eq!(last.tried, "Mine.", "{:?}", view.handoffs);
 }
 
 #[test]
@@ -1221,6 +1277,10 @@ fn a_new_name_is_found_however_it_was_linked() {
     let capitals = seen_as("A/C", Some(facts(5, "a/c")));
     b.store.saw_pulls(&capitals, &[]).unwrap();
     assert_eq!(newest_event(&b), since);
+    assert_eq!(basics(&b).teams[0].repos, ["A/C"]);
+    // Nor if it is GitHub that writes it in another way by now.
+    let capitals = seen_as("A/C", Some(facts(5, "a/C")));
+    b.store.saw_pulls(&capitals, &[]).unwrap();
     assert_eq!(basics(&b).teams[0].repos, ["A/C"]);
 }
 
