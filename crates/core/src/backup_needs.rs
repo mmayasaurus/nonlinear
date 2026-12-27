@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::backup_keep::{OF_THE_MAC, PARTIAL, holds_only, take_away_copy};
 use crate::backup_let_go::{ASIDE, BackupFolder, LetGoStep, Meddle};
-use crate::backup_make::{DATABASE, is_sound, new_file, open_as_it_is};
+use crate::backup_make::{DATABASE, open_as_it_is};
 use crate::before_start::{COPIES, is_unfinished, unfinished_folder};
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
@@ -114,9 +114,8 @@ fn identity(found: &Metadata) -> Identity {
 }
 
 /// What each copy of the database was found to need when it was last read, for as long as
-/// this program runs. A copy is read whole and checked, which takes long, and there can be
-/// more than a hundred of them. So one that is still the same file, unchanged, isn't read
-/// again. Nothing of this is ever on the disk.
+/// this program runs. There can be more than a hundred of them, so one that is still the
+/// same file, unchanged, isn't read again. Nothing of this is ever on the disk.
 #[derive(Default)]
 pub(crate) struct Known(Mutex<HashMap<PathBuf, Read>>);
 
@@ -158,27 +157,66 @@ pub(crate) fn hash_named(name: &str) -> Option<Hash> {
     Some(hash)
 }
 
-/// Every file that a database names. Nothing if one of them isn't named as a file is.
+/// The hashes among these names of files. Nothing if one of them isn't written as a hash is.
 ///
 /// What was removed for good has no hash any more. All the rest counts, in the trash or not.
-fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
-    let mut all = conn.prepare("SELECT DISTINCT sha FROM attachment_versions WHERE sha <> ''")?;
-    let mut found = Vec::new();
-    for sha in all.query_map([], |row| row.get::<_, String>(0))? {
-        let Some(hash) = hash_named(&sha?) else {
-            return Ok(None);
-        };
-        found.push(hash);
+fn hashes(names: impl IntoIterator<Item = String>) -> Option<Vec<Hash>> {
+    let mut found = BTreeSet::new();
+    for name in names {
+        if !name.is_empty() {
+            found.insert(hash_named(&name)?);
+        }
     }
-    Ok(Some(found))
+    Some(found.into_iter().collect())
 }
 
-/// What a connection to a copy says that the copy needs, once all of it is checked.
+/// How a database of version 1 is asked for the files that it names: once by its table, and
+/// once by the index of that table. Each has every name.
+const FROM_THE_TABLE: &str = "SELECT sha FROM attachment_versions NOT INDEXED ORDER BY +sha";
+const FROM_THE_INDEX: &str =
+    "SELECT sha FROM attachment_versions INDEXED BY versions_by_sha ORDER BY sha";
+
+fn names(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
+    let mut all = conn.prepare(sql)?;
+    all.query_map([], |row| row.get(0))?.collect()
+}
+
+/// Every file that the database which is open names. Nothing if one of them isn't named as a
+/// file is. This one is believed as it is: every save goes through it.
+fn named_in(conn: &Connection) -> rusqlite::Result<Option<Vec<Hash>>> {
+    Ok(hashes(names(conn, FROM_THE_TABLE)?))
+}
+
+/// Every file that a copy of this version names, or nothing if nobody can say.
+///
+/// A copy isn't checked whole here. That reads all of it, and there can be more than a
+/// hundred copies of a large database, after every start. Instead the two places that have
+/// the names are read apart and compared: the table, and its index. A copy in which a name
+/// is another one in either place, or that can't be read to the end of either, is a doubt.
+///
+/// What this doesn't see is a copy that is damaged somewhere else. That is not asked here.
+/// Whether a backup is whole is checked when it is made (`backup_make::Checked`, for each
+/// of the two folders) and when it is put back (`restore.rs`, the backup and the new copy).
+/// A copy from before a start is checked before it is kept if it has a log, and a copy from
+/// before an upgrade never: nobody puts those back but by hand.
+///
+/// Whoever adds a version in which a database names a file in another place adds it here,
+/// and keeps the versions before it: backups of them stay for a year. A version that is
+/// missing here is a doubt, so nothing goes until it is added.
+fn named_by(conn: &Connection, version: i64) -> rusqlite::Result<Option<Vec<Hash>>> {
+    match version {
+        1 => {
+            let table = names(conn, FROM_THE_TABLE)?;
+            let same = table == names(conn, FROM_THE_INDEX)?;
+            Ok(same.then(|| hashes(table)).flatten())
+        }
+        _ => Ok(None),
+    }
+}
+
+/// What a connection to a copy says that the copy needs.
 fn asked(conn: &Connection, copy: CopyOf) -> Result<Vec<Hash>, Doubt> {
     let cant = |_| Doubt::CantRead(copy);
-    if !is_sound(conn).map_err(cant)? {
-        return Err(Doubt::CantRead(copy));
-    }
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(cant)?;
@@ -189,7 +227,8 @@ fn asked(conn: &Connection, copy: CopyOf) -> Result<Vec<Hash>, Doubt> {
     if version < 1 {
         return Err(Doubt::CantRead(copy));
     }
-    named_in(conn).map_err(cant)?.ok_or(Doubt::CantRead(copy))
+    let named = named_by(conn, version).map_err(cant)?;
+    named.ok_or(Doubt::CantRead(copy))
 }
 
 /// Reads what the copies need.
@@ -275,7 +314,9 @@ impl Reader<'_> {
 
     /// Reads a database with its log. SQLite can only do that where it may write, and it
     /// uses the log up. So both are copied into a new folder beside the copies, read there,
-    /// and that folder goes again. The copy itself is only ever read as a file.
+    /// and that folder goes again. The copy itself is only ever read as a file. On the Mac's
+    /// own kind of disk such a copy shares what is in it with the first one until it is
+    /// changed, so it takes no time and no room.
     fn through_a_copy(&self, db: &Path, log: &Path) -> Result<Vec<Hash>, Doubt> {
         let copy = CopyOf::BeforeAStart;
         let cant = |_: io::Error| Doubt::CantRead(copy);
@@ -283,8 +324,7 @@ impl Reader<'_> {
         let read = || {
             let new = scratch.join(DATABASE);
             for (from, to) in [(db, new.clone()), (log, scratch.join("nonlinear.db-wal"))] {
-                let mut to = new_file(&to).map_err(cant)?;
-                io::copy(&mut File::open(from).map_err(cant)?, &mut to).map_err(cant)?;
+                fs::copy(from, to).map_err(cant)?;
             }
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
             let conn = Connection::open_with_flags(&new, flags);
@@ -455,3 +495,7 @@ impl Known {
         known.retain(|db, _| there.contains(db) || elsewhere(db));
     }
 }
+
+#[cfg(test)]
+#[path = "backup_needs_tests.rs"]
+mod backup_needs_tests;
