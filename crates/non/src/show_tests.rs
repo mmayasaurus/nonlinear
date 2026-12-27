@@ -653,7 +653,7 @@ fn a_pull_request_is_shown_with_its_words_as_text_from_outside() {
         (
             "closed",
             true,
-            "something, from somebody else's copy of it, was closed without being merged.",
+            "something, from a copy of it, was closed without being merged.",
         ),
     ] {
         let view = view_of(issue(json!({ "pulls": [pull(state, outside)] })));

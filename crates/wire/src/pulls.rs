@@ -81,7 +81,7 @@ impl PullView {
             PullState::Closed => "was closed without being merged",
         };
         let from = match self.from_outside {
-            true => ", from somebody else's copy of it,",
+            true => ", from a copy of it,",
             false => "",
         };
         let PullView { repo, number, .. } = self;
