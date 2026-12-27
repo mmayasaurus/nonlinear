@@ -137,6 +137,7 @@ function InParts({ label, text, pieces }: { label: string; text: string; pieces:
           {between(pieces, shown, text.length).some(({ differs }) => differs) && ' More of it differs further down.'}{' '}
           <Button
             look="text"
+            again
             onPress={() => {
               setEnds([...ends, shown + next])
               // This button goes with the last part, and the keys stay at the text.

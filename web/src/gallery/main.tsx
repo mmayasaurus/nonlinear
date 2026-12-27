@@ -7,6 +7,7 @@ import { AnyTexts } from './any-texts.tsx'
 import { Gallery } from './gallery.tsx'
 import { Issues } from './issues.tsx'
 import { Lines } from './lines.tsx'
+import { Presses } from './presses.tsx'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('gallery.html has no element with the id "root".')
@@ -23,6 +24,8 @@ createRoot(root).render(
       <Issues />
     ) : only === 'lines' ? (
       <Lines />
+    ) : only === 'press' ? (
+      <Presses />
     ) : (
       <Gallery />
     )}

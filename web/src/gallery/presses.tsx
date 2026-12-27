@@ -1,0 +1,263 @@
+import { useEffect, useState } from 'react'
+import { Button } from '../parts/button.tsx'
+import { Answer } from '../parts/choices.tsx'
+import { Field } from '../parts/field.tsx'
+import { TextLink } from '../parts/link.tsx'
+import { restPresses } from '../parts/press.ts'
+import { Tick } from '../parts/tick.tsx'
+import { usualLook, useLook } from '../theme/look.ts'
+import { Part, Row } from './part.tsx'
+import './gallery.css'
+
+const retired = ['agent-a', 'agent-b', 'agent-c', 'agent-d']
+const steps = ['Your name', 'Your team', 'Backups', 'Ready'] as const
+
+/** A press on what has just come up under the pointer: `gallery.html?only=press`. Every scene
+    is something that a screen does: a line goes and the next one moves up, a button takes the
+    place of another, a step takes the place of a step, an agent changes what is asked.
+
+    `?slow=300` makes the made-up server take that long. The tests say what an agent does with
+    the events `gallery-agent-answers` and `gallery-agent-words`. */
+export function Presses() {
+  useLook({ ...usualLook, mode: 'light' })
+  const slow = Number(new URLSearchParams(window.location.search).get('slow') ?? 0)
+  const [did, setDid] = useState<readonly string[]>([])
+  const say = (what: string) => {
+    setDid((now) => [...now, what])
+  }
+  /** As a server does it: the screen changes when the answer is there. */
+  const later = (change: () => void) => {
+    if (slow === 0) change()
+    else setTimeout(change, slow)
+  }
+
+  const [away, setAway] = useState(retired)
+  const [isOpen, setOpen] = useState(false)
+  const [signIn, setSignIn] = useState('Sign in…')
+  const [step, setStep] = useState(0)
+  const [sameStep, setSameStep] = useState(0)
+  const [isPassedOn, setPassedOn] = useState(false)
+  const [count, setCount] = useState(0)
+  const [isTicked, setTicked] = useState(false)
+  const [words, setWords] = useState('Two words')
+
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener('gallery-agent-answers', () => {
+      setPassedOn(true)
+    }, listening)
+    window.addEventListener('gallery-agent-words', () => {
+      setSignIn('Open it again')
+    }, listening)
+    return () => {
+      listening.abort()
+    }
+  }, [])
+
+  return (
+    <main className="gallery" tabIndex={-1}>
+      <h1>Gallery: a press on what has just come up</h1>
+      <Part name="What was pressed">
+        <ol aria-label="What was pressed" className="gallery-pressed">
+          {did.map((what, i) => (
+            // They only ever get more, so each stays where it is.
+            <li key={i}>{what}</li>
+          ))}
+        </ol>
+        <Row name="To begin anew">
+          <Button
+            onPress={() => {
+              setDid([])
+              setAway(retired)
+              setOpen(false)
+              setSignIn('Sign in…')
+              setStep(0)
+              setSameStep(0)
+              setPassedOn(false)
+              setCount(0)
+            }}
+          >
+            Begin anew
+          </Button>
+        </Row>
+      </Part>
+
+      <Part name="A line goes, and the next one moves up">
+        <ul className="gallery-press-lines" aria-label="Retired">
+          {away.map((name) => (
+            <li key={name} data-key={name}>
+              <span>{name}</span>
+              <Button
+                label={`Bring back ${name}`}
+                onPress={() => {
+                  say(`bring back ${name}`)
+                  later(() => {
+                    setAway((now) => now.filter((one) => one !== name))
+                  })
+                }}
+              >
+                Bring back
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Part>
+
+      <Part name="A button takes the place of another">
+        <Row name="Another element">
+          {isOpen ? (
+            <Button
+              key="again"
+              onPress={() => {
+                say('open it again')
+              }}
+            >
+              Open it again
+            </Button>
+          ) : (
+            <Button
+              key="first"
+              onPress={() => {
+                say('sign in')
+                later(() => {
+                  setOpen(true)
+                })
+              }}
+            >
+              Sign in…
+            </Button>
+          )}
+        </Row>
+        <Row name="The same element with other words">
+          <Button
+            onPress={() => {
+              say(signIn === 'Sign in…' ? 'sign in' : 'open it again')
+              later(() => {
+                setSignIn('Open it again')
+              })
+            }}
+          >
+            {signIn}
+          </Button>
+        </Row>
+      </Part>
+
+      <Part name="A step takes the place of a step">
+        <Row name="Each step is new on the page">
+          <div key={step} className="gallery-press-step">
+            <strong>{steps[step]}</strong>
+            <Button
+              look="primary"
+              onPress={() => {
+                say(`continue from ${String(step)}`)
+                later(() => {
+                  setStep((now) => Math.min(now + 1, steps.length - 1))
+                })
+              }}
+            >
+              Continue
+            </Button>
+          </div>
+        </Row>
+        <Row name="The same buttons, and the screen says so">
+          <div className="gallery-press-step">
+            <strong>{steps[sameStep]}</strong>
+            <Button
+              look="primary"
+              onPress={() => {
+                say(`go on from ${String(sameStep)}`)
+                later(() => {
+                  restPresses()
+                  setSameStep((now) => Math.min(now + 1, steps.length - 1))
+                })
+              }}
+            >
+              Go on
+            </Button>
+          </div>
+        </Row>
+      </Part>
+
+      <Part name="An agent changes what is asked">
+        <div className="gallery-press-answers">
+          {isPassedOn ? (
+            <>
+              <Answer
+                onPress={() => {
+                  say('yes, I said that')
+                }}
+              >
+                Yes, I said that
+              </Answer>
+              <Answer
+                onPress={() => {
+                  say('that is not what I said')
+                  later(() => {
+                    setPassedOn(false)
+                  })
+                }}
+              >
+                That’s not what I said
+              </Answer>
+            </>
+          ) : (
+            <>
+              <Answer
+                note="Nothing is lost for a day."
+                onPress={() => {
+                  say('keep them for a day')
+                }}
+              >
+                Keep them for a day
+              </Answer>
+              <Answer
+                note="The folder is empty at once."
+                onPress={() => {
+                  say('remove them right away')
+                }}
+              >
+                Remove them right away
+              </Answer>
+            </>
+          )}
+        </div>
+      </Part>
+
+      <Part name="What is meant twice">
+        <Row name="Pressed again and again">
+          <Button
+            again
+            onPress={() => {
+              setCount(count + 1)
+              say(`one more: ${String(count + 1)}`)
+            }}
+          >
+            One more
+          </Button>
+          <Button
+            onPress={() => {
+              say('once')
+            }}
+          >
+            Only once
+          </Button>
+          <TextLink href="#on">A way on</TextLink>
+          <Tick
+            label="A box to tick"
+            isSelected={isTicked}
+            onChange={(now) => {
+              setTicked(now)
+              say(now ? 'ticked' : 'not ticked')
+            }}
+          />
+        </Row>
+        <Row name="A double press marks a word, also in a line that takes a press">
+          <Field label="Words" hideLabel value={words} onChange={setWords} width={240} />
+          <div data-takes-press>
+            <Field label="Words in a line" hideLabel value={words} onChange={setWords} width={240} />
+          </div>
+        </Row>
+      </Part>
+    </main>
+  )
+}

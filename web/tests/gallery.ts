@@ -15,10 +15,37 @@ export const palettes = themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
 )
 
+/** What the page prints when a press was held back, see src/parts/press.ts. */
+const HELD = 'A press was held back'
+
+/** A press on what has just come up under a pointer that hasn't moved does nothing, and
+    neither does the second half of a double press. A test that presses the same place again
+    at once is no different from a hand. So each such press is said here, and nobody has to
+    look for long why a click did nothing: move the pointer away first, or let 1.5 seconds go
+    by with `page.clock.runFor(1500)`. */
+async function sayHeld(page: Page) {
+  await page.addInitScript((words) => {
+    window.addEventListener('nonlinear-press-held', (event) => {
+      const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
+      console.info(`${words} (${why}): ${on}`)
+    })
+  }, HELD)
+}
+
+/** Every press that was held back since the page opened, as "came up: Continue". */
+export function heldIn(said: readonly string[]): string[] {
+  return said.flatMap((line) => (line.includes(HELD) ? [line.slice(line.indexOf('(') + 1).replace('): ', ': ')] : []))
+}
+
 /** Opens the gallery, and gives back everything that the page complains about. */
 export async function openGallery(page: Page, look: Record<string, string> = {}): Promise<string[]> {
   const said: string[] = []
-  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  await sayHeld(page)
+  page.on('console', (message) => {
+    said.push(`${message.type()}: ${message.text()}`)
+    // Where held presses are what is tried, nobody has to read each one.
+    if (message.text().startsWith(HELD) && look['only'] !== 'press') console.log(`    ${message.text()}`)
+  })
   page.on('pageerror', (error) => said.push(`error: ${error.message}`))
   page.on('requestfailed', (request) => said.push(`failed: ${request.url()}`))
   const query = new URLSearchParams({ mode: 'light', ...look })

@@ -105,4 +105,46 @@
     padding: 9px 12px;
     border-radius: 8px;
   }
+
+  /* As high as it ever gets: nothing below may move when a line comes. */
+  .gallery-pressed {
+    overflow: auto;
+    margin: 0;
+    padding-left: 22px;
+    height: 132px;
+    color: var(--mut);
+  }
+
+  .gallery-press-lines {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    width: 320px;
+    list-style: none;
+
+    > li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 44px;
+    }
+  }
+
+  .gallery-press-step {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    > strong {
+      width: 120px;
+    }
+  }
+
+  .gallery-press-answers {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 420px;
+  }
 }
