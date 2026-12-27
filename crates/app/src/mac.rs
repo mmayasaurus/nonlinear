@@ -15,6 +15,8 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use block2::RcBlock;
@@ -226,9 +228,33 @@ pub fn show_on_the_icon(waiting: u32) {
 /// How long ago somebody used a key, the mouse or a tablet, as the Mac itself counts it. This
 /// says when, and never what. Apple names no permission for it, and nobody is asked.
 ///
-/// Only what comes from a real keyboard or mouse counts, and nothing that a program types.
+/// Only what comes from a real keyboard or mouse counts, and nothing that a program types. If the
+/// Mac doesn't say, it was longer ago than anything: then the Mac shows a notice, which does less
+/// harm than one that nobody sees.
 #[cfg_attr(feature = "trial", allow(dead_code, reason = "a try says this itself"))]
 pub fn last_input() -> Duration {
+    static ANSWERS: Mutex<bool> = Mutex::new(true);
+    if_it_answers(&ANSWERS, ask_for_the_last_input).unwrap_or(Duration::MAX)
+}
+
+/// Where a program has no way to the screen, such as in a command sandbox, the Mac was seen to never
+/// come back from this one. Then it is asked once and not again, and nothing hangs but a thread.
+fn if_it_answers<T: Send + 'static>(
+    answers: &Mutex<bool>,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let mut answers = answers.lock().unwrap_or_else(PoisonError::into_inner);
+    if !*answers {
+        return None;
+    }
+    let (say, said) = mpsc::channel();
+    thread::spawn(move || say.send(ask()));
+    let answer = said.recv_timeout(Duration::from_secs(1)).ok();
+    *answers = answer.is_some();
+    answer
+}
+
+fn ask_for_the_last_input() -> Duration {
     // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
     const ANY: CGEventType = CGEventType(!0);
     let real = CGEventSourceStateID::HIDSystemState;
