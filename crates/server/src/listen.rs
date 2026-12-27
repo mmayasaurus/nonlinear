@@ -24,7 +24,9 @@ use tokio::time::{Instant, Sleep, sleep, timeout};
 const CONNECTIONS: usize = 100;
 /// How long a connection on which something happens has to show a good key before
 /// it can be told to make way for another. Of many calls that begin at once, the
-/// first ones would otherwise go while theirs are still being read.
+/// first ones would otherwise go while theirs are still being read. Only the time
+/// counts in which the server waits for what the other end has to say. Whoever has
+/// said it can't help it if the server is slow.
 const YOUNG: Duration = Duration::from_secs(1);
 /// Nothing happens on one that has been silent for this long. A flood of them,
 /// or a web page, would otherwise keep every agent waiting.
@@ -173,9 +175,13 @@ struct Shared {
 }
 
 struct Facts {
+    /// When it came. Later by as long as the server has worked on what it said.
     came: Instant,
     /// When something was last read or written.
     moved: Instant,
+    /// When the server last found nothing to read there, so that it had to wait. What
+    /// comes in after that can lie there for a while before a slow server reads it.
+    waited: Instant,
     /// It has brought a request with a good key.
     known: bool,
     /// That was the window's.
@@ -184,6 +190,9 @@ struct Facts {
     told: bool,
     /// Since when a request is being read or answered.
     answering: Option<Instant>,
+    /// Since when the server works on a request, so that the other end can only wait. That
+    /// is over once there is an answer to take.
+    working: Option<Instant>,
     /// That one takes as long as it takes: it follows the changes, or waits for the
     /// owner.
     takes_its_time: bool,
@@ -197,10 +206,12 @@ impl Default for Facts {
         Facts {
             came: now,
             moved: now,
+            waited: now,
             known: false,
             window: false,
             told: false,
             answering: None,
+            working: None,
             takes_its_time: false,
             over: false,
         }
@@ -211,7 +222,8 @@ impl Facts {
     /// Whether it can go when there is no room for another one.
     fn can_go(&self) -> bool {
         let busy = self.answering.is_some() || self.moved.elapsed() < SILENT;
-        let spared = busy && self.came.elapsed() < YOUNG;
+        let is_young = self.waited.saturating_duration_since(self.came) < YOUNG;
+        let spared = self.working.is_some() || (busy && is_young);
         if self.known {
             self.window && !busy
         } else {
@@ -255,6 +267,13 @@ impl Link {
         Answering(self.clone())
     }
 
+    /// Notes that the server works on a request, for as long as what this gives back is
+    /// there.
+    pub(crate) fn working(&self) -> Working {
+        self.facts().working = Some(Instant::now());
+        Working(self.clone())
+    }
+
     /// Tells the connection to go if it can and has shown no good key, and says whether
     /// it was told.
     fn makes_way(&self) -> bool {
@@ -295,6 +314,18 @@ impl Drop for Answering {
     }
 }
 
+/// The server works on a request while this is there.
+pub(crate) struct Working(Link);
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        let mut facts = self.0.facts();
+        if let Some(since) = facts.working.take() {
+            facts.came += since.elapsed();
+        }
+    }
+}
+
 /// A connection that ends when it has been open for too long, or has to make
 /// room.
 pub(crate) struct Watched {
@@ -320,6 +351,8 @@ impl Watched {
     ) -> Poll<io::Result<T>> {
         if tried.is_ready() {
             self.link.facts().moved = Instant::now();
+        } else if !writing {
+            self.link.facts().waited = Instant::now();
         }
         self.writing = tried.is_pending() && (writing || self.writing);
         self.goes_on(context)?;

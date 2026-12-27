@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::future::poll_fn;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use tokio::io::{AsyncRead, ReadBuf};
 use tokio::time::{Instant, sleep, timeout};
 use tower::ServiceExt;
 
-use super::{Few, Link, Patience, SILENT, Watched, listen};
+use super::{AGAIN, CONNECTIONS, Few, Link, Patience, SILENT, Watched, YOUNG, listen};
 use crate::{App, Log, Settings};
 
 #[tokio::test]
@@ -144,6 +144,100 @@ async fn whoever_is_told_to_go_stays_if_something_comes_in_after_all() {
     // By now another one has gone instead. So it stays, however silent it is.
     sleep(2 * SILENT).await;
     assert!(timeout(SILENT, read(&mut here)).await.is_err());
+    assert!(here.link.makes_way());
+    let error = read(&mut here).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
+}
+
+const PATIENCE: Patience = Patience {
+    silence: Duration::from_secs(60),
+    longest: Duration::from_secs(60),
+};
+
+/// Everybody has a good key and has said all they want. Only the server is slow: it doesn't
+/// get to look at a single key for more than a second.
+#[tokio::test]
+async fn whoever_has_asked_is_not_cut_off_because_the_server_is_slow() {
+    let b = Bench::new();
+    let dir = b.store.dir().to_owned();
+    let settings = Settings {
+        log: Log::new(|_| ()),
+        ..Settings::default()
+    };
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = App::new(Arc::new(b.store), address.port(), settings).unwrap();
+    let (app, few) = (Arc::new(app), Few::new(listener, PATIENCE));
+    let open = Arc::clone(&few.open);
+    let slow = Arc::clone(&app.at_work).write_owned().await;
+    let service = app.router().into_make_service_with_connect_info::<Link>();
+    let serving = tokio::spawn(axum::serve(few, service).into_future());
+
+    let key = std::fs::read_to_string(dir.join("read.key")).unwrap();
+    let call = r#"{"request_id":"00000000-0000-4000-8000-000000000001","place":{"program":"test","folder":"/"},"op":"whoami"}"#;
+    let asks = || {
+        let mut stream = TcpStream::connect(address).unwrap();
+        write!(
+            stream,
+            "POST /v1/call HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\
+             Authorization: Bearer {key}\r\nContent-Length: {}\r\n\r\n{call}",
+            call.len()
+        )
+        .unwrap();
+        stream
+    };
+    let mut all: Vec<_> = (0..CONNECTIONS).map(|_| asks()).collect();
+    let being_answered = || {
+        let open = open.all();
+        let answering = |link: &&Link| link.facts().answering.is_some();
+        open.values().filter(answering).count()
+    };
+    while being_answered() < CONNECTIONS {
+        sleep(Duration::from_millis(5)).await;
+    }
+    sleep(YOUNG).await;
+    // One more, and there is no room for it. It asks for some several times.
+    all.push(asks());
+    sleep(4 * AGAIN).await;
+    drop(slow);
+
+    let answers = tokio::task::spawn_blocking(move || {
+        let read = |mut stream: TcpStream| {
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).map(|_| answer)
+        };
+        all.into_iter().map(read).collect::<Vec<_>>()
+    });
+    let answers = answers.await.unwrap();
+    let good = |answer: &&io::Result<String>| {
+        answer
+            .as_ref()
+            .is_ok_and(|answer| answer.starts_with("HTTP/1.1 200 "))
+    };
+    assert_eq!(answers.iter().filter(good).count(), CONNECTIONS + 1);
+    serving.abort();
+}
+
+/// What was said in time counts, also if the server only gets to read it later. Whoever lets
+/// the server wait for the rest for a second goes, however often a little of it comes.
+#[tokio::test]
+async fn the_second_counts_only_while_the_server_waits_for_words() {
+    let listener = listen(0).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut few = Few::new(listener, PATIENCE);
+    let mut other_end = TcpStream::connect(address).unwrap();
+    other_end.write_all(b"GET").unwrap();
+    let (mut here, _) = few.accept().await;
+    sleep(YOUNG).await;
+    assert!(here.link.makes_way());
+    assert_eq!(read(&mut here).await.unwrap(), 3);
+
+    // It has read all there is, and waits for more.
+    assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
+    sleep(YOUNG).await;
+    assert!(timeout(SILENT / 10, read(&mut here)).await.is_err());
+    other_end.write_all(b" ").unwrap();
+    here.stream.peek(&mut [0; 1]).await.unwrap();
     assert!(here.link.makes_way());
     let error = read(&mut here).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
