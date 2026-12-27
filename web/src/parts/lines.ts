@@ -24,6 +24,8 @@ const TRIES = 40
 const SETTLES = 4
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
+/** Keys that lead somewhere from nowhere, or that are only held for another one. */
+const ALONE = ['Tab', 'Escape', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 /** Nothing has the focus, or only the page as a whole. */
 function isNowhere(): boolean {
   const has = document.activeElement
@@ -199,20 +201,29 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     box?.addEventListener('focusin', onFocus)
     box?.addEventListener('focusout', onBlur)
     box?.addEventListener('wheel', letGo, { passive: true })
-    // While the focus is on its way, nothing has it, and a key is lost. What comes after that
-    // key was meant to follow it: the rest of a word, or Enter after an arrow. So all of it
-    // is lost. Keys with ⌘ are no part of that, as for all keys that rest.
-    const onKey = ({ metaKey, ctrlKey }: KeyboardEvent) => {
-      if (wanted.current && isNowhere() && !metaKey && !ctrlKey) restKeys()
+    // While nothing has the focus, a key is lost: the focus is on its way to a line, or on
+    // its way back after somebody closed a menu, which takes a picture or two. What comes
+    // after that key was meant to follow it: the rest of a word, or Enter after an arrow. So
+    // all of it is lost. Tab isn't lost, it leads somewhere, and neither is a key that is
+    // only held for another one. Keys with ⌘ are no part of this, as for all keys that rest.
+    const onKey = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
+      if (isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
     }
     window.addEventListener('keydown', onKey, true)
-    // Whoever presses something goes there by themselves, and isn't taken back to a line.
-    const onPress = () => {
+    // The note that a line left its list is only for the way back. Whoever presses something,
+    // or has the focus on something else by now, went there by themselves, and isn't taken
+    // back to a line.
+    const forget = () => {
       if (at.current) at.current.hasLeft = false
     }
-    window.addEventListener('pointerdown', onPress, true)
+    const onElsewhere = ({ target }: FocusEvent) => {
+      if (target instanceof Element && !target.closest(`[data-key], ${HANGS}`)) forget()
+    }
+    window.addEventListener('pointerdown', forget, true)
+    window.addEventListener('focusin', onElsewhere, true)
     return () => {
-      window.removeEventListener('pointerdown', onPress, true)
+      window.removeEventListener('pointerdown', forget, true)
+      window.removeEventListener('focusin', onElsewhere, true)
       box?.removeEventListener('focusin', onFocus)
       box?.removeEventListener('focusout', onBlur)
       box?.removeEventListener('wheel', letGo)

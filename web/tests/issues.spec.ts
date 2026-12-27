@@ -425,6 +425,56 @@ for (const how of ['Esc', 'a choice']) {
   })
 }
 
+test('whoever goes somewhere else by the keyboard after an agent moved their card isn’t taken back to it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  // A menu that has nothing to do with the card is open while an agent moves the card.
+  await page.getByRole('button', { name: 'Filter', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await isThere(page, page.getByRole('menu'))
+  await until(page, async () => {
+    expect(await page.evaluate(() => document.activeElement?.closest('.pop') !== null)).toBe(true)
+  })
+  await others(page, 'TST-17', 'status', 5)
+  await isThere(page, column(page, 'In review').locator('[data-issue="TST-17"]'))
+  await page.keyboard.press('Escape')
+  await until(page, () => expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused({ timeout: 100 }))
+  // The folded column opens, and its first card has the focus. The next key is for that one.
+  await enter(page, 'Done 8 issues')
+  await isFocused(page, 'TST-40')
+  await page.clock.runFor(300)
+  expect(await focused(page)).toBe('TST-40')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-40' }))
+})
+
+test('a key in the moment after a menu was closed by hand, before the focus is back, takes the rest of the word with it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.keyboard.press('Escape')
+  await isNowhere(page)
+  // Nothing hears this one. Without its "s", "a" would open the owners of the card.
+  await page.keyboard.press('s')
+  await isFocused(page, 'TST-17')
+  const before = await sent(page)
+  await page.keyboard.type('canceled')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await sent(page)).toEqual(before)
+})
+
+test('Tab from nowhere is no lost key: what is pressed after it works at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await isNowhere(page)
+  for (let i = 0; i < 12 && !(await page.getByRole('button', { name: 'Search in this view' }).evaluate((one) => one === document.activeElement)); i++) await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Search in this view' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+})
+
 test('whoever presses another card after an agent moved theirs isn’t taken back to it', async ({ page }) => {
   await open(page, { layout: 'board' })
   await row(page, 'TST-17').focus()
