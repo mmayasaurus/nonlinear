@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
+    Call, CopyKind, DraftView, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind,
+    Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -23,6 +23,7 @@ fn a_call_reads_as_it_is_written() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": ["TST-2"] } }),
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
+        json!({ "window": "drafts" }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [
@@ -231,6 +232,12 @@ fn rows_and_what_they_come_with_look_like_this() {
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
 
+    let draft = json!({
+        "key": "draft.TST-1.comment", "value": { "from": "", "text": "Half a" }, "at": 1,
+    });
+    let read: DraftView = from_value(draft.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), draft);
+
     let copies = [
         CopyKind::Everyday,
         CopyKind::Test,
@@ -244,7 +251,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
+            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
+            "drafts"
         ])
     );
 }
