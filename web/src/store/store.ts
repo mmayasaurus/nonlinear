@@ -209,11 +209,21 @@ export class Store {
         if (document.visibilityState === 'hidden') this.saveDrafts()
         else this.#onClock()
       }
-      document.addEventListener('visibilitychange', onSeen)
-      window.addEventListener('pagehide', this.#goes)
+      // The app's web view says nothing when its window closes. But whoever closes it turns away
+      // from what they wrote first: with ⌘, or with the pointer on its way to the red button.
+      const onKey = ({ key }: KeyboardEvent) => {
+        if (key === 'Meta') this.saveDrafts()
+      }
+      const until = new AbortController()
+      const { signal } = until
+      document.addEventListener('visibilitychange', onSeen, { signal })
+      document.addEventListener('focusout', this.saveDrafts, { signal })
+      document.documentElement.addEventListener('mouseleave', this.saveDrafts, { signal })
+      window.addEventListener('keydown', onKey, { capture: true, signal })
+      window.addEventListener('blur', this.saveDrafts, { signal })
+      window.addEventListener('pagehide', this.#goes, { signal })
       this.#ends.push(() => {
-        document.removeEventListener('visibilitychange', onSeen)
-        window.removeEventListener('pagehide', this.#goes)
+        until.abort()
       })
     }
     this.#follow().catch((why: unknown) => {

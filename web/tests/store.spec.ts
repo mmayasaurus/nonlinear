@@ -202,3 +202,32 @@ test('the region of the Mac decides how days and numbers are written', async ({ 
   const page = await openWindow({ shows: 'dev', region: 'AT' })
   await expect(page.getByText('en-AT', { exact: true })).toBeVisible()
 })
+
+test('a draft is saved at once when somebody turns away from it', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await page.clock.install()
+  await page.reload()
+  await expect(page.getByText('here', { exact: true })).toBeVisible()
+  // From here on the half second after the last letter never passes.
+  await page.clock.pauseAt(Date.now() + 5_000)
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  const saved = async () => (await nonlinear.call({ window: 'drafts' })).map(({ value }) => (value as { text: string }).text)
+  await field.focus()
+  // The first key of ⌘W and ⌘Q.
+  await page.keyboard.type('One')
+  await page.keyboard.down('Meta')
+  await expect.poll(saved).toEqual(['One'])
+  await page.keyboard.up('Meta')
+  // To another field.
+  await page.keyboard.type(' two')
+  await page.keyboard.press('Tab')
+  await expect.poll(saved).toEqual(['One two'])
+  // On the way to the red button the pointer leaves the page. A test has no window to leave.
+  await field.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' three')
+  expect(await saved()).toEqual(['One two'])
+  await page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')))
+  await expect.poll(saved).toEqual(['One two three'])
+})
