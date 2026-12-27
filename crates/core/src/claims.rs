@@ -912,6 +912,9 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     }
 }
 
+/// What to do first to go on with an issue that the owner took away.
+const ASK_FIRST: &str = " Ask the owner before you claim it again.";
+
 /// What became of the last claim that a crew member had on an issue which it doesn't have
 /// now.
 struct Ended {
@@ -986,6 +989,12 @@ fn how_it_ended(
         issue_name(conn, issue)?,
         ago(now - at, limits.gap),
     );
+    // The owner took it away on purpose, by ending the claim or by giving the issue to
+    // somebody else. So the agent asks before it takes it back.
+    let by_owner = [Ending::Owner, Ending::Moved, Ending::Overruled]
+        .iter()
+        .any(|way| Some(way.reason()) == reason.as_deref());
+    let go_on = |otherwise: &'static str| if by_owner { ASK_FIRST } else { otherwise };
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
     if holder.is_some() || in_the_trash {
@@ -993,10 +1002,10 @@ fn how_it_ended(
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
-            to_go_on = " To go on checking it, claim it again first.";
+            to_go_on = go_on(" To go on checking it, claim it again first.");
         }
     } else if !finishes(&status) {
-        to_go_on = " If you're still working on it, claim it again first.";
+        to_go_on = go_on(" If you're still working on it, claim it again first.");
     }
     Ok(Some(Ended {
         message,
@@ -1004,6 +1013,8 @@ fn how_it_ended(
         lost: Ending::lost(reason.as_deref()),
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
+            // For the words about what to type: not how to claim it again.
+            "by_owner": by_owner,
         }),
     }))
 }
@@ -1026,9 +1037,11 @@ impl Store {
             }
             let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
             Ok(ended.filter(|ended| ended.lost).map(|ended| {
-                let to_go_on = ended.to_go_on.trim_end_matches(" first.");
-                let stop = if to_go_on.is_empty() { "" } else { "." };
-                format!("{}{to_go_on}{stop}", ended.message)
+                // Nothing was refused, so there is nothing to do "first".
+                match ended.to_go_on.strip_suffix(" first.") {
+                    Some(to_go_on) => format!("{}{to_go_on}.", ended.message),
+                    None => format!("{}{}", ended.message, ended.to_go_on),
+                }
             }))
         })
     }

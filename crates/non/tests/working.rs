@@ -424,6 +424,28 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     assert!(why.contains("\nTo claim it: non claim TST-1\n"), "{why}");
 }
 
+/// The guide for agents says: if the owner ended your claim, ask them first. So `non`
+/// doesn't tell that agent to claim it again, neither when it is refused nor after a
+/// comment.
+#[test]
+fn an_agent_whose_claim_the_owner_ended_is_told_to_ask_first() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null } } }));
+    let ended = "Your claim on TST-1 ended less than a minute ago: the owner ended it. Nobody \
+                 has it now. Ask the owner before you claim it again.";
+    assert_eq!(
+        a.fails(2, &["done", &id, "It works"]),
+        format!("{ended}\nWhat else there is: non next\n")
+    );
+    let said = a.does(&["comment", &id, "Half of it."]);
+    assert_eq!(last(&said), ended, "{said}");
+    let (_, refused) = a.json(&["done", &id, "It works"]);
+    assert_eq!(refused["error"]["detail"]["by_owner"], true, "{refused}");
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();

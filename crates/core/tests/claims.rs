@@ -1795,9 +1795,14 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         let (code, message, detail) = stood_down(b.store.unclaim(ctx, &id, None));
         assert_eq!(code, StandDownCode::ClaimEnded);
         assert!(message.contains(says), "{message}");
-        // Nobody can claim an issue that is finished.
-        let advice = message.contains("claim it again");
-        assert_eq!(advice, reason != "finished", "{message}");
+        // Nobody can claim an issue that is finished. And what the owner took away on
+        // purpose isn't taken back without a word to them.
+        let by_owner = ["owner", "moved"].contains(&reason);
+        let advice = message.contains("claim it again first.");
+        assert_eq!(advice, reason != "finished" && !by_owner, "{message}");
+        let ask = message.ends_with(" Ask the owner before you claim it again.");
+        assert_eq!(ask, by_owner, "{message}");
+        assert_eq!(detail["by_owner"], by_owner, "{message}");
         assert_eq!(detail["reason"], reason);
         assert_eq!(detail["ended_at"], json!(b.clock.now()));
         let rows = claims(&b);
