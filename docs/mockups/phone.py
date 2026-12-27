@@ -4,10 +4,10 @@ import random
 from kit import *
 from accounts import MONO, footer, line, says, title
 from board import ISS
-from daily import CARET, DOWN, SAYS, page, seg, switch
+from daily import CARET, DOWN, page, seg, switch
 from icon import tool
 from issue import TEXT, issue14, scene, sign
-from needs_you import HIDDEN, LOOK, NOW, OTHER, WORK, newsmark
+from needs_you import HIDDEN, LOOK, OTHER, newsmark
 from screens import MUT, PH
 from teams import form
 from waiting import SAID6
@@ -178,7 +178,7 @@ def checking(p, tight=False):
 def PhoneCheck(dark=False, small=False):
     p = Page()
     right = f'<span style="padding-right: 10px; font-size: 15px; {MUT}">4 of 4</span>'
-    foot = f'<div style="display: grid; grid-template-columns: 1fr 1.35fr; gap: 10px"><a {to("PhoneBack")} style="{OTHER_}; padding: 6px">{p.ic("undo", 20)}Send back</a><button style="{YES}">{p.ic("check", 21)}Accept</button></div>'
+    foot = f'<div style="display: grid; grid-template-columns: 1fr {1 if small else 1.35}fr; gap: {8 if small else 10}px"><a {to("PhoneBack")} style="{OTHER_}; padding: 6px">{p.ic("undo", 20)}Send back</a><button style="{YES}">{p.ic("check", 21)}Accept</button></div>'
     return screen("a check with its proof", p, back(p, "Waiting", right) + checking(p, small) + low(foot), dark, small=small)
 def PhoneBack():
     p = Page()
@@ -306,8 +306,8 @@ def PhoneUsedUp(more=False):
     sift = f'<button aria-label="Filter" style="{ROUND}; color: var(--acc)">{p.ic("filter", 25)}</button>'
     body = head(p, "Issues", sift) + goes_on(rows(p, "Your comment waits to be sent"), "0") + finding(p) + band(p, "away", "Nothing new until 7 PM", "Today’s free allowance is used up", "PhoneUsedUpMore") + tabs(p, "issues")
     if more:
-        body += between(p, "Today’s free allowance is used up", "Your phone and your Mac meet online, and that is free up to a limit each day. It begins anew at 7 PM. It costs nothing, and nothing is lost.", "It goes out after 7 PM, as soon as Nonlinear is open.",
-            [("Your comment", "NON-14: “Try it with 500, too.”", "")], ["Read, answer, accept, send back", "Your Mac and your agents go on"], ["News from your agents, since 4:12 PM", "What you do here reaches your Mac"], True)
+        body += between(p, "Today’s free allowance is used up", "Your phone and your Mac meet online, and that is free up to a limit each day. It begins anew at 7&nbsp;PM. It costs nothing, and nothing is lost.", "It goes out after 7 PM, as soon as Nonlinear is open.",
+            [("Your comment", "NON-14: “Try it with 500, too.”", "")], ["Read, answer, accept, send back", "Your Mac and your agents go on"], ["News from your agents, since 4:12 PM", "Your answers and changes, on the Mac"], True)
     return screen("the free allowance is used up" + (", what works and what waits" if more else ""), p, body, time="4:40")
 
 # ------------------------------------------------ Pasting the code, when the camera doesn't work
@@ -332,16 +332,16 @@ def PhoneSaidNot():
     """The question is open again, and can be answered right here."""
     p = Page()
     toast = f'<div role="status" style="display: flex; align-items: center; gap: 11px; margin-bottom: 20px; padding: 11px 14px; border-radius: 12px; background: var(--soft); --ko: var(--soft); font-size: 15px; line-height: 1.4">{p.ic("undo", 21, "color: var(--acc)")}<span>Merino is told that you didn’t say that. <strong>The question is open again.</strong></span></div>'
-    return screen("not what I said: the question is open again", p, asking(p, "Merino", 6, "open again just now", OK3, "“All of it is merged, and they take 4 GB.”", "Meanwhile: nothing is removed.", "Yes, remove them", "No, keep them", toast=toast))
+    return screen("not what I said: the question is open again", p, asking(p, "Merino", 6, "open again just now", OK3, "“All of it is merged, and they take 4 GB.”", "Merino hears it at its next step. What it did in between is in the history.", "Yes, remove them", "No, keep them", toast=toast))
 
 # ------------------------------------------------ The crew: who is at work, and what each one has
 PULLS = {14: (33, "draft", "5 of 6 checks passed", "--mut"), 12: (31, "open", "every check passed", "--mut"), 28: (32, "open", "1 of 6 checks failed", "--stuck"), 9: (24, "open", "2 comments to answer", "--prog"), 3: (29, "merged", "", "--mut")}
 def pullline(p, n):
     if n not in PULLS: return ""
     k, state, more, c = PULLS[n]
-    return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 15px"><span style="flex: none; width: 20px; display: flex; justify-content: center">{p.ic("pr", 18, f"color: var({"--done" if state == "merged" else "--rev" if state == "open" else "--mut"})")}</span><span style="{MUT}">Pull request {k}, {state}{f", <span style=\"color: var({c}); font-weight: {400 if c == "--mut" else 600}\">{more}</span>" if more else ""}</span></span>'
+    return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 15px"><span style="flex: none; width: 20px; display: flex; justify-content: center">{p.ic("pr", 18, f"color: var({"--done" if state == "merged" else "--rev" if state == "open" else "--mut"})")}</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; {MUT}">Pull request {k}, <span style="color: var({c}); font-weight: {400 if c == "--mut" else 600}">{more or state}</span></span></span>'
 def agentrow(p, who, says_, c, heard, n, href="", first=False):
-    has_ = f'<span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px"><span style="flex: none; width: 20px; display: flex">{p.st(ISS[n][0], 20)}</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NON-{n}, {ISS[n][2]}</span></span>' if n else ""
+    has_ = f'<span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px"><span style="flex: none; width: 20px; display: flex">{p.st("stuck" if c == "--stuck" else ISS[n][0], 20)}</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NON-{n}, {ISS[n][2]}</span></span>' if n else ""
     return f'<a {href} style="display: flex; gap: 13px; padding: 11px 0 12px; {"" if first else "border-top: 1px solid var(--line)"}">{p.av(who, 42)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="display: flex; align-items: baseline; gap: 8px"><strong style="font-size: 17px">{who}</strong><span style="flex: 1; font-size: 15px; color: var({c}); {"" if c == "--mut" else "font-weight: 600"}">{says_}</span><span style="font-size: 15px; {MUT}">{heard}</span></span>{has_}{pullline(p, n)}</span></a>'
 def PhoneCrew():
     p = Page()
@@ -357,7 +357,7 @@ def PhoneCrewOne():
     now = f'<div style="border: 1px solid var(--line); border-radius: 16px; background: var(--card); --ko: var(--card); overflow: hidden"><a {at(14)} style="display: flex; gap: 12px; padding: 13px 15px 14px">{p.st("progress", 23)}<span style="flex: 1; line-height: 1.32"><strong style="font-size: 17px">{ISS[14][2]}</strong><br><span style="font-size: 15px; {MUT}">NON-14, for 12 minutes</span><span style="display: flex; gap: 4px; margin: 10px 0 6px">{bits}</span><span style="font-size: 15px; {MUT}">2 of 3 shown to work</span></span></a>{pr}</div>'
     brief = lambda st, n, t, sub, first=False: f'<a {at(n)} style="display: flex; align-items: center; gap: 12px; min-height: 56px; box-sizing: border-box; padding: 7px 0; {"" if first else "border-top: 1px solid var(--line)"}">{p.st(st, 22)}<span style="line-height: 1.32"><span style="font-size: 16px; font-weight: 600">{t}</span><br><span style="font-size: 15px; {MUT}">NON-{n}, {sub}</span></span></a>'
     who_ = f'<div style="display: flex; align-items: center; gap: 15px">{p.av("Merino", 58)}<div style="line-height: 1.35"><h1 style="margin: 0; font-size: 25px; line-height: 1.2; font-weight: 700">Merino</h1><span style="font-size: 16px; {MUT}">Working, heard from 20 sec ago</span></div></div>'
-    body = f'<div style="display: flex; flex-direction: column; gap: 18px">{who_}<section>{lab("Has now")}{now}</section><section>{lab("Has to do next")}{brief("todo", 35, ISS[35][2], "blocked by 3 issues", True)}</section><section>{lab("In the last day")}{brief("done", 29, OTHER[29], "done at 1:52 PM", True)}{brief("merged", 6, ISS[6][2], "waits for your check")}</section></div>'
+    body = f'<div style="display: flex; flex-direction: column; gap: 18px">{who_}<section>{lab("Has now")}{now}</section><section>{lab("Also owns")}{brief("todo", 35, ISS[35][2], "blocked by 3 issues", True)}</section><section>{lab("In the last day")}{brief("done", 29, OTHER[29], "done at 1:52 PM", True)}{brief("merged", 6, ISS[6][2], "waits for your check")}</section></div>'
     return screen("one of the crew", p, back(p, "Crew", where="PhoneCrew") + goes_on(body, f"8px {PAD}px 0") + low(words(p, "talk", "Write to Merino"), True, "10px 16px 32px"))
 
 # ------------------------------------------------ The locked screen, and the settings of this phone
@@ -397,14 +397,14 @@ def macpage(p, gone=False, used=False, picking=False):
     red = f'<button style="{SEC}; color: var(--stuck)">Cancel this phone…</button>'
     one = lambda first, *a: line(phonepic(p, a[3] if len(a) > 3 else "--mut"), a[0], a[1], a[2], "", first=first).replace('<div style="width: 118px; display: flex; justify-content: flex-end"></div>', f'<div style="padding-top: 3px">{red if len(a) < 4 else ""}</div>')
     lost = one(False, "Fred’s old iPhone", says("Canceled just now. It gets nothing new, and nothing from it counts.", "--stuck"), f'<p style="margin: 4px 0 0; max-width: 62ch; line-height: 1.5">What it had is still on it. The next time that Nonlinear is opened on it with internet, it clears itself, and this line goes away.</p><a style="display: inline-block; margin-top: 7px; font-weight: 600; color: var(--acc)">Erase the whole phone with Apple’s Find My</a>', "--stuck") if gone else one(False, "Fred’s old iPhone", says("Last here on December 23 at 6:40 PM"), says("Paired on December 12"))
-    rows_ = one(True, "Fred’s iPhone", f'<p style="margin: 0; display: flex; align-items: center; gap: 6px">{p.st("done", 16)}Here now</p>', says("Paired on December 20")) + lost
+    rows_ = one(True, "Fred’s iPhone", says("Last here at 4:12 PM") if used else f'<p style="margin: 0; display: flex; align-items: center; gap: 6px">{p.st("done", 16)}Here now</p>', says("Paired on December 20")) + lost
     list_ = f'<ul style="list-style: none; margin: 0 0 20px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{rows_}</ul>'
     meter = f'<div style="display: flex; align-items: center; gap: 12px"><span role="img" aria-label="13 percent" style="width: 220px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--rev) 18%, var(--panel)); overflow: hidden"><span style="display: block; width: 13%; height: 100%; background: var(--rev)"></span></span><span>13% of today’s free allowance</span></div>'
     if used: meter = f'<div style="display: flex; align-items: center; gap: 9px; min-height: 32px">{p.ic("away", 18, "color: var(--prog)")}<span><strong style="color: var(--prog)">Used up since 4:12 PM.</strong> The phones get nothing new until 7 PM.</span></div>'
     hours = "".join(menuline(f'<span style="display: flex; width: 16px">{p.ic("check", 16, "color: var(--acc)") if t == "10:00 PM" else ""}</span>', t, on=t == "9:30 PM") for t in ("8:30 PM", "9:00 PM", "9:30 PM", "10:00 PM", "10:30 PM", "11:00 PM"))
     menu = f'<span role="menu" aria-label="From when" style="{POP}; position: absolute; z-index: 2; left: 0; top: 36px; width: 150px">{hours}</span>' if picking else ""
     quiet = f'<div style="display: flex; align-items: center; gap: 9px; margin-left: -6px">{switch(True, "Quiet")}<span style="margin-left: 8px">from</span>{field_(p, "10:00 PM", over=menu)}<span>to</span>{field_(p, "7:00 AM")}<span style="{MUT}">by the clock of the phone</span></div>'
-    rest = form("Quiet hours", quiet, False, "Your phones show no notices then. At 7 AM one line says how many things wait. This Mac goes by its own Focus.", True) + form("What goes along", seg(p, "All open work", "All open work", "Questions and titles only"), False, "All open work lets you judge a question on the phone. Only titles leaves less on a lost one.") + form("The online copy", meter, False, "Your agents and this Mac go on as always. It costs nothing, and nothing is lost." if used else "It costs nothing. If it is ever used up, the phones wait until 7 PM, and nothing is lost.") + form("Switch phones off", f'<button style="{SEC}">Switch it all off…</button>', False, "Cancels every phone and empties the online copy. Nonlinear on this Mac goes on as it is.")
+    rest = form("Quiet hours", quiet, False, "Your phones show no notices then. At 7 AM one line says how many wait. The Mac has its own Focus.", True) + form("What goes along", seg(p, "All open work", "All open work", "Questions and titles only"), False, "All open work lets you judge a question on the phone. Only titles leaves less on a lost one.") + form("The online copy", meter, False, "Your agents and this Mac go on as always. It costs nothing, and nothing is lost." if used else "It costs nothing. If it is ever used up, the phones wait until 7 PM, and nothing is lost.") + form("Switch phones off", f'<button style="{SEC}">Switch it all off…</button>', False, "Cancels every phone and empties the online copy. Nonlinear on this Mac goes on as it is.")
     intro = "Your phone gets a locked copy of your work through the internet. Only that phone and this Mac can open it."
     body = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: 34px 40px 0"><div style="width: 780px; max-width: 100%"><p style="margin: 0 0 20px; font-size: 15px; line-height: 1.5">{intro}</p>{list_}{rest}</div></div>'
     return sidebar(p, "prefs") + main(bar + body)
