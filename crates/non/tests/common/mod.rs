@@ -205,6 +205,17 @@ impl Team {
         real + rest
     }
 
+    /// The name of a run as this team's programs say it. Every test calls its runs "run-1"
+    /// and the like, and the server tells whose a run is by its name alone, whatever the
+    /// team. What is so already stays.
+    pub fn run(&self, name: &str) -> String {
+        let own = format!("@{}", self.number);
+        match name.ends_with(&own) {
+            true => name.into(),
+            false => format!("{name}{own}"),
+        }
+    }
+
     /// As the test calls it.
     pub fn plain(&self, text: &str) -> String {
         let mut text = text.to_owned();
@@ -267,6 +278,14 @@ impl Team {
         keys[name_key(&self.real(name))].as_str().unwrap().into()
     }
 }
+
+/// The variables in which a program says which run it is.
+const RUNS: [&str; 4] = [
+    "NONLINEAR_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+];
 
 /// Somebody in a folder who types `non`.
 #[derive(Clone)]
@@ -343,7 +362,12 @@ impl Agent<'_> {
         if let Some(name) = &self.name {
             command.env("NONLINEAR_AGENT", self.team.real(name));
         }
-        command.envs(self.vars.iter().map(|(name, value)| (name, value)));
+        for (name, value) in &self.vars {
+            match RUNS.contains(&name.as_str()) {
+                true => command.env(name, self.team.run(value)),
+                false => command.env(name, value),
+            };
+        }
         command.args(words.iter().map(|word| self.team.real(word)));
         command
     }
@@ -353,6 +377,15 @@ impl Agent<'_> {
     }
 
     pub fn non_with(&self, words: &[&str], input: Option<&[u8]>) -> Said {
+        // What a program says to its hook names the run too.
+        let event = input.filter(|_| words.first() == Some(&"hook"));
+        let event = event.and_then(|event| serde_json::from_slice::<Value>(event).ok());
+        let named = event.and_then(|mut event| {
+            let run = self.team.run(event.get("session_id")?.as_str()?);
+            event["session_id"] = json!(run);
+            Some(event.to_string().into_bytes())
+        });
+        let input = named.as_deref().or(input);
         let Said { code, out, err } = run(self.command(words), input);
         Said {
             code,

@@ -207,16 +207,17 @@ fn an_agent_that_was_only_told_its_name_is_heard_by_its_run() {
     let a = agent(&team, "agent-a");
     let id = team.issue("One");
     let hooks = nameless(&a);
-    // Every test asks the same server, and here the run alone says who it is.
-    let run = team.real("run-1 of TST");
-    let session = claude(&run);
-    let whose = || team.server.store.whose_run(&run, None).unwrap();
+    let session = claude("run-1");
+    let whose = || {
+        let store = &team.server.store;
+        store.whose_run(&team.run("run-1"), None).unwrap()
+    };
     // The program starts, and nobody has said a name yet.
     let start = session.starts(&a.folder, "startup");
     assert_eq!(hook(&hooks, session, &start), None);
     assert_eq!(whose(), None);
     // The agent does what the text says.
-    let typed = hooks.with(CLAUDE, &run);
+    let typed = hooks.with(CLAUDE, "run-1");
     typed.does(&["--agent", "agent-a", "sign-on"]);
     typed.does(&["--agent", "agent-a", "claim", &id]);
     let limit = || about::<i64>(&a, "expires_at - last_heard");
@@ -260,9 +261,7 @@ fn a_hook_without_a_name_never_goes_by_the_folder() {
     let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
     let id = team.issue("One");
     let hooks = nameless(&a);
-    // Every test asks the same server, and here the run alone says who it is.
-    let runs = [1, 2, 3, 4].map(|run| team.real(&format!("run-{run} of TST")));
-    let [first, second, next, of_codex] = runs.each_ref().map(|run| claude(run));
+    let [first, second, next] = ["run-1", "run-2", "run-3"].map(claude);
     let typed = |run: Session, words: &[&'static str]| {
         let words = [&["--agent", "agent-a"], words].concat();
         hooks.with(CLAUDE, run.name).non(&words)
@@ -295,7 +294,8 @@ fn a_hook_without_a_name_never_goes_by_the_folder() {
         "iif(cleared_at IS NULL, 'false', 'true')"
     ));
     assert_eq!(hook(&hooks, next, &next.starts(&a.folder, "clear")), None);
-    assert_eq!(about::<String>(&a, "json_quote(external_id)"), first.name);
+    let run: String = about(&a, "json_quote(external_id)");
+    assert_eq!(run, team.run(first.name));
     let heard: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, next), None);
     assert_eq!(about::<i64>(&a, "last_heard"), heard);
@@ -321,7 +321,7 @@ fn a_hook_without_a_name_never_goes_by_the_folder() {
     // The commands of Codex name no run, so its shift is known by none, and its hooks
     // count for nobody until Codex is seen to give both the same name.
     let hooks = nameless(&b);
-    let of_codex = codex(of_codex.name);
+    let of_codex = codex("run-4");
     let typed = hooks.with("CODEX_SESSION_ID", of_codex.name);
     typed.does(&["--agent", "agent-b", "sign-on"]);
     assert_eq!(about::<Option<String>>(&b, "json_quote(external_id)"), None);
@@ -1151,7 +1151,9 @@ fn a_server_that_comes_back_hears_from_the_agent_again() {
     let (hook, stop) = {
         let team = Team::on(Arc::clone(&server));
         let a = agent(&team, "agent-a");
-        let session = claude("run-1");
+        // The event goes to the program as it is written here, so with the run's whole name.
+        let run = team.run("run-1");
+        let session = claude(&run);
         assert!(starts(&a, session).starts_with(HERE));
         let id = team.issue("One");
         a.ok(&["claim", &id]);

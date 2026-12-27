@@ -858,7 +858,7 @@ fn says_first(mcp: &mut Mcp, agent: &Agent, session: Session, call: &str, tool: 
         (&json!("mcp_tool"), &json!("nonlinear"))
     );
     let event = json!({
-        "session_id": session.name,
+        "session_id": agent.team.run(session.name),
         "cwd": agent.folder,
         "hook_event_name": "PreToolUse",
         "tool_name": format!("mcp__nonlinear__{tool}"),
