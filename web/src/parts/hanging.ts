@@ -284,14 +284,13 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
     const it = box.current
     return () => {
       if (!it?.contains(document.activeElement)) return
-      const page = it.closest('main')
       const isTheirs = given.current ? given.current() : wasPressedIn(it)
       // Only now it is known whether it went: React's strict mode only tries this out.
       queueMicrotask(() => {
         if (it.isConnected) return
         if (!isTheirs) restKeys()
         const has = document.activeElement
-        if (!has || has === document.body) (where() ?? page ?? document.querySelector('main'))?.focus()
+        if (!has || has === document.body) (where() ?? document.querySelector('main'))?.focus()
       })
     }
   }, [])
