@@ -72,7 +72,7 @@ impl Watch for Together {
             });
             self.all_here.notify_all();
         }
-        // If they don't all come, the round goes on without them, and `most_at_once` says so.
+        // If they don't all come, the round goes on without them, and `all_came` says so.
         let missing = |seen: &mut Vec<Seen>| seen.len() < self.all;
         let here = self.all_here.wait_timeout_while(seen, LONG, missing);
         let mut seen = here.unwrap().0;
@@ -98,17 +98,21 @@ impl Together {
         }
     }
 
+    /// Fails if some of them never asked. The others weren't kept waiting for ever.
+    fn all_came(&self) {
+        let (came, all) = (self.seen.lock().unwrap().len(), self.all);
+        assert!(
+            came == all,
+            "only {came} of {all} had asked for the issue after {LONG:?}, so it was no race"
+        );
+    }
+
     /// How many claims waited for the server at one moment, at the most: handed on, and not
     /// answered yet. It takes in 100 connections at a time, and the others wait at its door.
     /// Then how long it took from the first that was handed on until the last was answered.
     /// After that this is ready for another round.
     fn most_at_once(&self) -> (usize, Duration) {
         let seen = std::mem::take(&mut *self.seen.lock().unwrap());
-        let (came, all) = (seen.len(), self.all);
-        assert_eq!(
-            came, all,
-            "so many had asked within {LONG:?}, so it was no race"
-        );
         let waits = |now: Instant, one: &&Seen| {
             one.handed_on.unwrap() <= now && now < one.answered.unwrap()
         };
@@ -234,22 +238,16 @@ impl Race {
         }
         // Whoever got no answer hasn't lost against anybody.
         let all = self.agents.len();
-        let told = |part: &str| {
-            never_there
-                .iter()
-                .filter(|said| said.contains(part))
-                .count()
-        };
-        // The second says both.
-        let unsure = told(NOT_KNOWN);
-        let not_in = told("Nonlinear isn't running.") - unsure;
+        let unsure = never_there.iter().filter(|said| said.contains(NOT_KNOWN));
+        let unsure = unsure.count();
+        let not_in = never_there.len() - unsure;
         assert!(
             never_there.is_empty(),
             "{} of {all} got no answer about {id}, so this says nothing about claims. {not_in} of \
              them were not let in within the 5 seconds that `non` waits at the server's door, \
-             where 100 get in at a time. {unsure} had asked already when their connection broke, \
-             which happens to one that has shown no key after a second in which the server waited \
-             for it, while others want to get in. The last of all ended after {:.1} s, and a quiet \
+             where 100 get in at a time. {unsure} had got in, and their connection ended before \
+             there was an answer: while others wait, whoever has shown no key yet has to make way \
+             after 0.1 seconds of silence, or after one second in all. The last of all ended after {:.1} s, and a quiet \
              Mac needs about 2. So if it was much more, this Mac is too slow just now: run it \
              again when it has less to do. One of them said: {}",
             never_there.len(),
@@ -334,6 +332,7 @@ fn rounds(name: &'static str, count: usize, agents: usize) {
         let ran = race.runs(&id);
         sends_everybody_to(&race.place, race.server.port);
         timed.note(last_one(ran.last));
+        together.all_came();
         race.one_has(&id, &ran);
         let (most, took) = together.most_at_once();
         // If they came one by one after all, this was no race.
