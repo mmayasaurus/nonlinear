@@ -34,12 +34,12 @@ pub enum WindowOp {
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
-    /// `CrewMember`, by name.
+    /// `CrewMember`, by name, with 20 lines of work for each at most.
     Crew,
-    /// The same of one of them, by its number. Answers a `CrewMember`.
+    /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
     WorkOf { crew: i64 },
-    /// Asks each AI program how it is signed in, which can take a few seconds. Answers
-    /// `Accounts`.
+    /// Asks each AI program how it is signed in, four at a time. That can take a few seconds,
+    /// and longer with many accounts of a program that hangs. Answers `Accounts`.
     Accounts,
     /// Adds an account with a folder of its own. Answers its number.
     AddAccount(NewAccount),

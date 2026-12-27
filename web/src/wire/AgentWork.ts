@@ -27,6 +27,12 @@ lately: Array<Lately>,
  */
 waiting_on_you: number, 
 /**
- * Each issue that it has or checks, by its ID, and the session that has it.
+ * Each issue in `has` and `checks`, by its ID, and the session that has it.
  */
-held_by: Array<[string, string]>, };
+held_by: Array<[string, string]>, 
+/**
+ * How many lines the four lists have together. `WindowOp::Crew` brings the first 20 of
+ * them for each agent: what it has comes first, then what it owns, then what it did.
+ * `WindowOp::WorkOf` brings all.
+ */
+all: number, };

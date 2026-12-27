@@ -12,6 +12,9 @@ use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Stor
 /// How long it is told what became of an issue.
 const LATELY: Ms = 24 * 60 * 60_000;
 
+/// How many lines of work come with each agent if all of them are asked for.
+const FEW: u32 = 20;
+
 /// Something that an agent has to do with an issue.
 struct Tie {
     crew: i64,
@@ -56,7 +59,8 @@ impl Store {
             let ties = ties(conn, only, now - LATELY)?;
             let issues: Vec<i64> = ties.iter().map(|tie| tie.issue).collect();
             let rows = rows_of(conn, &issues, quiet)?;
-            let mut works = works(ties, &rows);
+            let most = if only.is_some() { u32::MAX } else { FEW };
+            let mut works = works(ties, &rows, most);
             let mut signs = signs(conn, only, awake)?;
             let there = crew(conn)?.into_iter();
             let members = there
@@ -184,8 +188,8 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
 }
 
 /// Puts it together for each of the crew. Of an issue in the trash there is no row, so it
-/// is nowhere in here.
-fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>) -> HashMap<i64, AgentWork> {
+/// is nowhere in here. Each gets `most` lines, and how many there are.
+fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, most: u32) -> HashMap<i64, AgentWork> {
     let mut works: HashMap<i64, AgentWork> = HashMap::new();
     let mut said = HashSet::new();
     for Tie { crew, issue, how } in ties {
@@ -201,6 +205,17 @@ fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>) -> HashMap<i64, AgentWor
             continue;
         }
         let work = works.entry(crew).or_default();
+        let how = match how {
+            How::Was(what, at) => match still(what, row) {
+                Some(what) => How::Was(what, at),
+                None => continue,
+            },
+            how => how,
+        };
+        work.all += 1;
+        if work.all > most {
+            continue;
+        }
         let row = row.clone();
         match how {
             How::Has { check, session } => {
@@ -211,11 +226,7 @@ fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>) -> HashMap<i64, AgentWor
                 }
             }
             How::Owns => work.owns.push(row),
-            How::Was(what, at) => {
-                if let Some(what) = still(what, &row) {
-                    work.lately.push(Lately { row, what, at });
-                }
-            }
+            How::Was(what, at) => work.lately.push(Lately { row, what, at }),
         }
     }
     works

@@ -36,8 +36,12 @@ pub struct AgentWork {
     pub lately: Vec<Lately>,
     /// How many of its questions wait for the owner.
     pub waiting_on_you: u32,
-    /// Each issue that it has or checks, by its ID, and the session that has it.
+    /// Each issue in `has` and `checks`, by its ID, and the session that has it.
     pub held_by: Vec<(String, String)>,
+    /// How many lines the four lists have together. `WindowOp::Crew` brings the first 20 of
+    /// them for each agent: what it has comes first, then what it owns, then what it did.
+    /// `WindowOp::WorkOf` brings all.
+    pub all: u32,
 }
 
 /// What became of an issue in the last 24 hours, as far as this agent goes. Only the last

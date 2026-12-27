@@ -101,6 +101,33 @@ fn the_whole_crew_comes_at_once_and_says_the_same() {
     ));
 }
 
+/// An agent can own hundreds of issues, and the page asks for everybody after each change.
+#[test]
+fn the_whole_crew_brings_twenty_lines_of_each_and_how_many_there_are() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let all: Vec<String> = (0..24)
+        .map(|nth| b.issue(&format!("number {nth}")))
+        .collect();
+    // The last thing that it did, then what it has, and then what it owns.
+    claim(&b, &one, &all[0]);
+    b.store.unclaim(&one.ctx(), &all[0], None).unwrap();
+    claim(&b, &one, &all[1]);
+    for id in &all[2..] {
+        owns(&b, &one, id);
+    }
+    claim(&b, &two, &b.issue("another"));
+    let crew = b.store.crew_at_work().unwrap();
+    let (few, whole) = (&crew[0].work, work(&b, &one));
+    let counts = |work: &AgentWork| (work.has.len(), work.owns.len(), work.lately.len(), work.all);
+    assert_eq!(counts(&whole), (1, 22, 1, 24));
+    assert_eq!(counts(few), (1, 19, 0, 24));
+    // The first ones, and the session of what it has with them.
+    assert_eq!(few.owns, whole.owns[..19]);
+    assert_eq!(few.held_by, whole.held_by);
+    assert_eq!(counts(&crew[1].work), (1, 0, 0, 1));
+}
+
 #[test]
 fn what_became_of_an_issue_is_told_for_a_day() {
     let b = Bench::quick();
@@ -181,6 +208,11 @@ fn its_open_questions_are_counted() {
     assert_eq!(work(&b, &one).waiting_on_you, 1);
     assert_eq!(work(&b, &two).waiting_on_you, 0);
     b.store.answer(&owner_ctx(), ask, "This one.").unwrap();
+    assert_eq!(work(&b, &one).waiting_on_you, 0);
+    // One in a team that is in the trash waits for nobody.
+    b.store.ask(&one.ctx(), question(&id)).unwrap();
+    assert_eq!(work(&b, &one).waiting_on_you, 1);
+    seed(&b, "seed", "UPDATE teams SET trashed_at = 1");
     assert_eq!(work(&b, &one).waiting_on_you, 0);
 }
 

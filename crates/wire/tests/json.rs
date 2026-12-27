@@ -3,8 +3,8 @@
 
 use nonlinear_wire::{
     AccountView, AiProgram, Became, Call, CopyKind, CrewMember, ErrorBody, Flag, FolderId, Health,
-    HistoryLine, HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows,
-    ServerFile, Sign, SignedIn, WindowOp, hook_command, is_hook_command,
+    HistoryLine, HookChange, HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Place,
+    Reply, Rows, ServerFile, Sign, SignedIn, WindowOp, hook_command, is_hook_command,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -255,7 +255,7 @@ fn rows_and_what_they_come_with_look_like_this() {
 fn what_the_page_about_the_crew_gets_looks_like_this() {
     let work = json!({
         "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
-        "held_by": [["TST-1", "a session"]],
+        "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
                        "strengths": "", "account": "Claude", "teams": ["TST"] });
@@ -295,9 +295,27 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
     });
     let read: HookPlace = from_value(place.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), place);
+    let change = json!({ "file": "~/.codex/hooks.json", "lines": ["x"], "moves": 2, "seen": "y" });
+    let read: HookChange = from_value(change.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), change);
     let does = json!({ "change_hooks": { "place": "claude", "does": "take_away", "seen": "x" } });
     let read: WindowOp = from_value(does.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), does);
+}
+
+/// Only a hook says which settings its program read. An older `non` says nothing about it.
+#[test]
+fn a_place_says_which_settings_a_hook_is_from() {
+    let mut place =
+        json!({ "program": "claude", "folder": "/x", "worktree": null, "session": null });
+    let read: Place = from_value(place.clone()).unwrap();
+    assert_eq!(read.settings, None);
+    assert_eq!(to_value(&read).unwrap(), place);
+    for settings in [json!("usual"), json!({ "folder": "/y" })] {
+        place["settings"] = settings;
+        let read: Place = from_value(place.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), place);
+    }
 }
 
 /// Whatever `non` and data folder they are of. Nobody else's command may pass for one: it
