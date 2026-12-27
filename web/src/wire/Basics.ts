@@ -22,7 +22,12 @@ crew: Array<CrewView>,
 /**
  * Those who aren't in the crew any more, whoever retired last first.
  */
-retired: Array<RetiredView>, prefs: { [key in string]: JsonValue }, copy: CopyKind, 
+retired: Array<RetiredView>, prefs: { [key in string]: JsonValue }, 
+/**
+ * What the agents call the owner, if the owner has said so. It stands in the owner's
+ * own line of the crew. `owner` still means the owner wherever somebody is named.
+ */
+owner_name: string | null, copy: CopyKind, 
 /**
  * The last event that is in here.
  */

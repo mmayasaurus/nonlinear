@@ -36,7 +36,30 @@ fn a_call_reads_as_it_is_written() {
             { "what": { "project": 4 }, "changes": [] },
         ] }),
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
-        json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
+        json!({ "owner": { "place": {
+            "id": "TST-1", "from": 2, "status": 3, "after": null, "had": null,
+        } } }),
+        json!({ "owner": { "place": {
+            "id": "TST-1", "from": 2, "status": 3, "after": "TST-2",
+            "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
+        json!({ "owner": { "mark_done": {
+            "id": "TST-1", "text": "", "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
+        json!({ "owner": { "join_labels": { "from": 1, "into": 2, "seen": null } } }),
+        json!({ "owner": { "join_labels": { "from": 1, "into": 2, "seen": {
+            "issues": 3, "projects": 1, "lose_issues": 1, "lose_projects": 0,
+        } } } }),
+        json!({ "owner": { "call_owner": { "name": "Skipper" } } }),
+        json!({ "owner": { "call_owner": { "name": null } } }),
+        json!({ "window": { "before_join": { "from": 1, "into": 2 } } }),
+        json!({ "create": { "anyway": false, "issue": {
+            "team": "TST", "title": "All at once", "description": "", "kind": null,
+            "area": null, "priority": 0, "project": null, "parent": null, "labels": [],
+            "done_means": [], "touches": [], "outside": false, "status": 3,
+            "owners": ["owner", "agent-a"], "due_on": "2027-01-31",
+            "files": [{ "name": "plan.md", "sha": "ab" }],
+        } } }),
         json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
         json!({ "owner": { "undo": { "event": 5 } } }),
         json!({ "owner": { "undo": { "event": 5, "anyway": "0a1b2c3d4e5f6071" } } }),
@@ -58,6 +81,23 @@ fn what_can_be_left_out_means_no() {
         panic!("an issue");
     };
     assert!(!anyway && !issue.outside && issue.team.is_none());
+    // It begins where every issue begins, with no owner, no day and no file.
+    assert!(issue.status.is_none() && issue.owners.is_empty());
+    assert!(issue.due_on.is_none() && issue.files.is_empty());
+    // Whoever doesn't say who had an issue saw nobody on its card. That ends no claim.
+    for moved in [
+        json!({ "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } }),
+        json!({ "mark_done": { "id": "TST-1", "text": "" } }),
+    ] {
+        let read = from_value(moved).unwrap();
+        let (OwnerOp::Place { had, .. } | OwnerOp::MarkDone { had, .. }) = read else {
+            panic!("{read:?}");
+        };
+        assert_eq!(had, None);
+    }
+    // And whoever has seen nothing of a join can only ask for one that loses nothing.
+    let join = from_value(json!({ "join_labels": { "from": 1, "into": 2 } })).unwrap();
+    assert!(matches!(join, OwnerOp::JoinLabels { seen: None, .. }));
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
     // A yes that doesn't say to what is no yes. Then the owner is asked, as if there were none.
@@ -182,6 +222,7 @@ fn what_would_undo_something_is_never_only_left_out() {
             json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3 } } }),
             "after",
         ),
+        (json!({ "owner": { "call_owner": {} } }), "name"),
     ] {
         let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
         let missing = format!("missing field `{field}`");
