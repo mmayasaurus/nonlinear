@@ -3,12 +3,12 @@ import sys, os, re, json, importlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "project")
-bad = kit.check_contrast()
+bad = kit.check_contrast() + importlib.import_module("workbench").too_faint()
 print("contrast problems:", bad or "none")
 todo = {"Main": ("board", "build")}
 if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
     todo.update(importlib.import_module("screens").ALL)
-NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E + importlib.import_module("issue_states").E + importlib.import_module("day").E + importlib.import_module("waiting").E + importlib.import_module("files").E + importlib.import_module("small_ones").E, importlib.import_module("chats").F + importlib.import_module("chat_states").F]  # one for each group of stage 1b, each a list of rows; the last one is the chats
+NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E + importlib.import_module("issue_states").E + importlib.import_module("day").E + importlib.import_module("waiting").E + importlib.import_module("files").E + importlib.import_module("small_ones").E, importlib.import_module("chats").F + importlib.import_module("chat_states").F, importlib.import_module("workbench").G]  # one for each group of stage 1b, each a list of rows; the last two are the chats and the workbench
 todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in r})
 todo["AppIcon"] = importlib.import_module("icon").AppIcon
 pages = {}

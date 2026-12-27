@@ -2646,6 +2646,194 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "Code.dc.html": {
+   "x": 0,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "The code of an issue, live while an agent works",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeBeside.dc.html": {
+   "x": 1520,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "One changed file: old and new beside each other",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeBelow.dc.html": {
+   "x": 3040,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "One changed file: one below the other",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeDark.dc.html": {
+   "x": 4560,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "The code of an issue, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "CodeSmall.dc.html": {
+   "x": 6080,
+   "y": 63760,
+   "w": 960,
+   "h": 640,
+   "title": "The code of an issue, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeNote.dc.html": {
+   "x": 0,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Marking lines and writing a note",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeNotes.dc.html": {
+   "x": 1520,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "The agent\u2019s answer, right at the lines",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeAgents.dc.html": {
+   "x": 3040,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Several agents at work, beside each other",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeChat.dc.html": {
+   "x": 4560,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "A chat beside the code, with the agent\u2019s issues and pull requests",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeEdit.dc.html": {
+   "x": 0,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Writing by hand, while an agent writes in the same file",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeBoth.dc.html": {
+   "x": 1520,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "You both changed the same lines",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeFind.dc.html": {
+   "x": 3040,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Finding a file or a word",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeError.dc.html": {
+   "x": 4560,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "An error, with its explanation",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeTerminal.dc.html": {
+   "x": 0,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "The terminal below",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeApp.dc.html": {
+   "x": 1520,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "The running app beside the code",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeTests.dc.html": {
+   "x": 3040,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Tests that ran, in plain words",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ShowMe.dc.html": {
+   "x": 0,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "Show me what changed: in words and pictures",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "ShowMeDark.dc.html": {
+   "x": 1520,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "Show me what changed, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "ShowMeSmall.dc.html": {
+   "x": 3040,
+   "y": 68280,
+   "w": 960,
+   "h": 640,
+   "title": "Show me what changed, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2915,7 +3103,26 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "Code.dc.html",
+  "CodeBeside.dc.html",
+  "CodeBelow.dc.html",
+  "CodeDark.dc.html",
+  "CodeSmall.dc.html",
+  "CodeNote.dc.html",
+  "CodeNotes.dc.html",
+  "CodeAgents.dc.html",
+  "CodeChat.dc.html",
+  "CodeEdit.dc.html",
+  "CodeBoth.dc.html",
+  "CodeFind.dc.html",
+  "CodeError.dc.html",
+  "CodeTerminal.dc.html",
+  "CodeApp.dc.html",
+  "CodeTests.dc.html",
+  "ShowMe.dc.html",
+  "ShowMeDark.dc.html",
+  "ShowMeSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
