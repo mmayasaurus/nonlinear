@@ -1354,6 +1354,10 @@ fn why_a_claim_ended_is_said_in_words() {
         "finished",
         "waiting",
         "checked",
+        "new status",
+        "another team",
+        "retired",
+        "trash",
     ];
     b.store
         .write(&owner_ctx(), "seed", &(), |tx| {
@@ -1364,7 +1368,9 @@ fn why_a_claim_ended_is_said_in_words() {
             Ok(())
         })
         .unwrap();
-    let lines = b.store.history(Some(&id), None, 10).unwrap();
+    let mut lines = b.store.history(Some(&id), None, 50).unwrap();
+    lines.retain(|line| line.what == "claim.end");
+    assert_eq!(lines.len(), reasons.len());
     for (line, reason) in lines.iter().rev().zip(reasons) {
         let words = line.after.as_deref().unwrap();
         // One that has no words of its own is given as it is stored.

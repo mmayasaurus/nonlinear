@@ -423,6 +423,9 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     let ids = [b.issue("One"), b.issue("Two"), b.issue("Free")];
     b.store.claim(&a.ctx(), &ids[0], false, &[]).unwrap();
     b.store.comment(&a.ctx(), &ids[0], "Half of it.").unwrap();
+    // Nobody speaks of this one.
+    let stays = b.issue("It stays");
+    b.store.claim(&a.ctx(), &stays, false, &[]).unwrap();
     let to_check = || b.store.set_status(&owner_ctx(), &ids[1], "needs_check");
     to_check().unwrap();
     b.store.claim(&c.ctx(), &ids[1], false, &[]).unwrap();
@@ -505,11 +508,21 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
         .collect();
     assert_eq!(had, [("TST-1", "agent-a"), ("TST-2", "agent-c")]);
     assert_eq!(difference(&before, &all_there_is(&b)), Vec::<String>::new());
-    let handoffs = b.store.view_issue(&ids[0]).unwrap().handoffs;
-    let handoff = &handoffs[0];
-    assert_eq!((&*handoff.tried, handoff.automatic), ("Half of it.", true));
-    let why = "The owner put it in the trash.";
-    assert_eq!(handoff.reason.as_deref(), Some(why));
+    // Exactly these claims ended, and each left a handoff. A check has no work to hand on.
+    assert_eq!(
+        b.store.view_issue(&stays).unwrap().claim.unwrap().crew,
+        "agent-a"
+    );
+    assert_eq!(b.store.view_issue(&stays).unwrap().handoffs, []);
+    for (id, tried) in [(&ids[0], "Half of it."), (&ids[1], "")] {
+        let handoffs = b.store.view_issue(id).unwrap().handoffs;
+        let [handoff] = handoffs.as_slice() else {
+            panic!("{handoffs:?}")
+        };
+        assert_eq!((&*handoff.tried, handoff.automatic), (tried, true));
+        let why = "The owner put it in the trash.";
+        assert_eq!(handoff.reason.as_deref(), Some(why));
+    }
     stands_down(
         b.store.done(&a.ctx(), &ids[0], "Done.").map(|_| 0),
         "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. Nobody has it now. If \

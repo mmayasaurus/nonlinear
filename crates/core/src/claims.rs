@@ -1093,17 +1093,22 @@ pub(crate) fn ended_in_the_trash(tx: &Tx, issue: &Found) -> Result<Option<CoreEr
         return Ok(None);
     };
     let reason = Some(Ending::Trashed.reason());
-    let ended = last_ended(tx.conn, issue.id, crew)?;
-    Ok(ended
-        .filter(|ended| ended.reason.as_deref() == reason)
-        .map(|ended| {
-            ended.told(
-                tx,
-                &issue.name,
-                what_happened(reason),
-                " Stop working on it.",
-            )
-        }))
+    let Some(ended) =
+        last_ended(tx.conn, issue.id, crew)?.filter(|ended| ended.reason.as_deref() == reason)
+    else {
+        return Ok(None);
+    };
+    let mut refusal = ended.told(
+        tx,
+        &issue.name,
+        what_happened(reason),
+        " Stop working on it.",
+    );
+    // Otherwise `non` would say how to claim it.
+    if let CoreError::StandDown { detail, .. } = &mut refusal {
+        detail["in_the_trash"] = json!(true);
+    }
+    Ok(Some(refusal))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

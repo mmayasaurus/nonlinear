@@ -399,6 +399,32 @@ fn a_refusal_says_which_command_helps() {
     assert!(!why.contains("sign-on"), "{why}");
 }
 
+/// Nobody can claim it there, so that isn't what it is told to type.
+#[test]
+fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let one = json!({ "kind": "issue", "id": id, "held_by": "agent-a" });
+    let events = team.owner(json!({ "owner": { "trash": [one] } }));
+    for words in [
+        &["comment", &id, "Half of it."][..],
+        &["done", &id, "It works"],
+    ] {
+        assert_eq!(
+            a.fails(2, words),
+            "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. \
+             Stop working on it.\nWhat else there is: non next\n"
+        );
+    }
+    // Once it is back, somebody can.
+    let undo = json!({ "event": events[0], "anyway": false });
+    team.owner(json!({ "owner": { "undo": undo } }));
+    let why = a.fails(2, &["done", &id, "It works"]);
+    assert!(why.contains("\nTo claim it: non claim TST-1\n"), "{why}");
+}
+
 #[test]
 fn an_agent_is_in_one_place_at_a_time() {
     let team = Team::new();
