@@ -81,6 +81,11 @@ test('a screen is called by what it shows', () => {
   expect(nameOf(ofProject, { project: one, page: 'issues', words: {} })).toBe('Phone app')
   expect(nameOf(ofProject, { project: one, page: 'brain', words: {} })).toBe('Phone app: Shared brain')
   expect(nameOf(ofIssue, { issue: 'TST-14', words: {} })).toBe('TST-14')
+  // A name that breaks is no reason for the window to.
+  const broken = () => {
+    throw new Error('no name')
+  }
+  expect(nameOf({ address: '/a', name: broken }, { words: {} })).toBe('This screen')
 })
 
 test('a list of screens that is wrong says what is wrong with it', () => {
@@ -109,6 +114,9 @@ test('the window begins at the first entry of the sidebar that is there', () => 
   const [waiting, all, ofProject] = built
   if (!waiting || !all || !ofProject) throw new Error('the lines of this test changed')
   expect(homeOf(built, 'TST')).toBe('/waiting')
+  // By the order of the sidebar, not of the list, and never at something that stands over a screen.
+  expect(homeOf([all, waiting], 'TST')).toBe('/waiting')
+  expect(homeOf([{ address: '/new', name: '', place: 'news', over: true, screen: Nothing }, all], 'TST')).toBe('/team/TST/issues')
   expect(homeOf([all, ofProject], 'TST')).toBe('/team/TST/issues')
   // A team's place without a team, and what needs more than a team, is no place to begin.
   expect(homeOf([all, ofProject], undefined)).toBeUndefined()

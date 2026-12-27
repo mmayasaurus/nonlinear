@@ -53,6 +53,9 @@ export interface Screen {
   pages?: Readonly<Record<string, string>>
   /** It stands over the screen that was there before, as a dialog does: "New issue". */
   over?: true
+  /** It makes something new. So it has no entry and no key in a backup that is only looked
+      into, where nothing can be made. */
+  makes?: true
   /** It stands alone in the window, without the sidebar: the first start. */
   alone?: true
   /** The number beside its entry: how many things wait. A hook. Nothing or 0 shows none. */
@@ -234,7 +237,12 @@ export function lookUp(screen: Built, parts: Readonly<Record<string, string | un
 
 /** What a screen is called, with what it shows. */
 export function nameOf({ name, pages }: Screen, at: At, row?: IssueRow): string {
-  const own = typeof name === 'string' ? name : name({ ...at, row })
+  let own = 'This screen'
+  try {
+    own = typeof name === 'string' ? name : name({ ...at, row })
+  } catch {
+    // A name that can't be made takes no window down: the screen itself says what it shows.
+  }
   const page = at.page !== undefined && pages && at.page !== Object.keys(pages)[0] ? pages[at.page] : undefined
   return page === undefined ? own : `${own}: ${page}`
 }

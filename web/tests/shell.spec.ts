@@ -767,6 +767,121 @@ test('an error in one screen takes down that screen and not the window, and noth
   await expect(note).toHaveValue('What I was writing')
 })
 
+test('what a screen gives the window can break too, and takes nothing else down', async ({ openWindow }) => {
+  const messages = (page: Page) => page.getByRole('region', { name: 'Messages' })
+  // The number beside an entry, which is a hook of the screen's.
+  const count = await openWindow({ ...shell, path: '/waiting?breaks=count' })
+  await expect(heading(count, 'Waiting on you')).toBeVisible()
+  await expect(messages(count)).toContainText('The number beside “Inbox” stopped working.')
+  await expect(messages(count)).toContainText('The rest of the window works as before. What went wrong: A made-up fault in count.')
+  await expect(entry(count, 'Inbox')).toHaveText('Inbox')
+  await expect(entry(count, /Waiting on you/)).toHaveText(/Waiting on you\d+/)
+  await entry(count, 'Inbox').click()
+  await expect(heading(count, 'Inbox')).toBeVisible()
+
+  // Something that is always there.
+  const always = await openWindow({ ...shell, path: '/waiting?breaks=always' })
+  await expect(heading(always, 'Waiting on you')).toBeVisible()
+  await always.getByRole('main').focus()
+  await keys(always, '?')
+  await expect(messages(always)).toContainText('Shortcuts stopped working.')
+  await expect(always.getByRole('dialog')).toHaveCount(0)
+  await expect(heading(always, 'Waiting on you')).toBeVisible()
+  await always.getByRole('main').focus()
+  await keys(always, 'g', 'i')
+  await expect(heading(always, 'Inbox')).toBeVisible()
+  // "Try again" brings it back, closed. Opened, it breaks again and says so again.
+  await messages(always).getByRole('button', { name: 'Try again' }).click()
+  await expect(messages(always)).not.toContainText('Shortcuts stopped working.')
+  await always.getByRole('main').focus()
+  await keys(always, '?')
+  await expect(messages(always)).toContainText('Shortcuts stopped working.')
+
+  // A screen that stands over another: it goes, and the one below is there again.
+  const over = await openWindow({ ...shell, path: '/inbox?breaks=over' })
+  await expect(heading(over, 'Inbox')).toBeVisible()
+  await entry(over, /Waiting on you/).click()
+  await over.getByRole('main').focus()
+  await keys(over, 'c')
+  await expect(messages(over)).toContainText('New issue stopped working.')
+  await expect(heading(over, 'Waiting on you')).toBeVisible()
+  expect(path(over)).toBe('/waiting')
+  await expect(over.getByRole('dialog')).toHaveCount(0)
+  await expect(over.getByRole('alert')).toHaveCount(0)
+
+  // The name of a screen.
+  const name = await openWindow({ ...shell, path: '/issue/TST-3?breaks=name' })
+  await expect(heading(name, 'TST-3')).toBeVisible()
+  await expect(name).toHaveTitle('This screen')
+  await expect(name.getByRole('main')).toHaveAccessibleName('This screen')
+})
+
+test('a screen stays as it is while something stands over it: its choice, what it keeps, and its place', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues?view=board' })
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  const list = page.locator('[data-place=issues]')
+  await list.evaluate((box) => {
+    box.scrollTo(0, 500)
+  })
+  await page.getByRole('row', { name: /^TST-20 / }).focus()
+  await keys(page, 'x')
+  const marked = page.locator('output[aria-label=Marked]')
+  await expect(marked).toHaveText('TST-20 is marked')
+  await keys(page, 'c')
+  const dialog = page.getByRole('dialog', { name: 'New issue' })
+  await expect(dialog).toBeVisible()
+  expect(path(page)).toBe('/new')
+  // Behind it everything is as it was.
+  await expect(page.locator('main .made-up-line')).toContainText('Shown as a board.')
+  await expect(marked).toHaveText('TST-20 is marked')
+  expect(await list.evaluate((box) => box.scrollTop)).toBe(500)
+  // What is typed in it are letters, and no key of the list below.
+  await dialog.getByRole('textbox', { name: 'Title' }).pressSequentially('x')
+  // If the list below moves meanwhile, that is noted for its own place in the history.
+  await list.evaluate((box) => {
+    box.scrollTo(0, 540)
+  })
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(540)
+  await keys(page, 'Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(path(page)).toBe('/team/TST/issues?view=board')
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await expect(marked).toHaveText('TST-20 is marked')
+  expect(await list.evaluate((box) => box.scrollTop)).toBe(540)
+  // The focus is back on the line that it was on, and the list is where it was.
+  await expect.poll(() => focused(page)).toBe('TST-20')
+  // And all of it is still kept for the way back.
+  await keys(page, 'Enter')
+  await expect(heading(page, 'TST-20')).toBeVisible()
+  await page.goBack()
+  await expect(marked).toHaveText('TST-20 is marked')
+  await expect.poll(() => list.evaluate((box) => box.scrollTop)).toBe(540)
+  await expect.poll(() => focused(page)).toBe('TST-20')
+})
+
+test('a link to a page elsewhere is opened outside of the window, and a no is said once', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/inbox', mayComplain: true })
+  const link = page.getByRole('link', { name: 'A page elsewhere' })
+  const [request] = await Promise.all([
+    page.waitForRequest((asked) => asked.url().endsWith('/v1/call') && (asked.postData() ?? '').includes('open_link')),
+    link.click(),
+  ])
+  expect((request.postDataJSON() as { op: unknown }).op).toEqual({ window: { open_link: { url: 'https://example.com/a-page' } } })
+  await expect(heading(page, 'Inbox')).toBeVisible()
+  expect(path(page)).toBe('/inbox')
+  await expect(page.getByRole('region', { name: 'Messages' })).toHaveText('')
+
+  const refusal = { stand_down: null, message: 'No browser could be opened. Try again.', detail: null, notice: null }
+  await page.route('**/v1/call', async (route) => {
+    if (!(route.request().postData() ?? '').includes('open_link')) return route.fallback()
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(refusal) })
+  })
+  await link.click()
+  const messages = page.getByRole('region', { name: 'Messages' })
+  await expect(messages).toContainText('The link wasn’t opened.')
+  await expect(messages.getByText('No browser could be opened. Try again.')).toHaveCount(1)
+})
+
 test('when Nonlinear doesn’t answer, a bar says since when, everything can be read, and it comes back by itself', async ({ nonlinear, openWindow }, testInfo) => {
   const page = await openWindow({ ...shell, path: '/waiting', mayComplain: true })
   await expect(heading(page, 'Waiting on you')).toBeVisible()
@@ -826,6 +941,15 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   const backup = await openWindow({ ...shell, path: '/waiting?copy=backup', size: 'least', font: 'lexend' })
   await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can look at everything in it, and change nothing.')
   await expectWellMade(backup)
+  // Nothing can be made in it, so nothing offers to: no "New issue", and no key for it.
+  await expect(entry(page, 'New issue')).toBeVisible()
+  await expect(entry(backup, 'New issue')).toHaveCount(0)
+  await expect(entry(backup, 'Inbox')).toBeVisible()
+  await backup.getByRole('main').focus()
+  await keys(backup, 'c')
+  await keys(backup, 'g', 'i')
+  await expect(heading(backup, 'Inbox')).toBeVisible()
+  await expect(backup.getByRole('dialog')).toHaveCount(0)
   const practice = await openWindow({ ...shell, path: '/waiting?copy=practice', size: 'least', font: 'lexend' })
   await expect(bar(practice)).toHaveText('Practice copy, from today, 1:10 PM Try anything you like. Your real board never notices.')
   await expectWellMade(practice)

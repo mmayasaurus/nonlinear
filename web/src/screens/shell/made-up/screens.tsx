@@ -16,10 +16,21 @@ import { Head } from '../head.tsx'
 import { useChoice } from '../router.tsx'
 import { addressOf, type AlwaysProps, type Line, type ScreenProps } from '../screen.ts'
 
+/** What goes wrong on purpose, for the tests: `?breaks=count` at the first address. */
+const breaks = new URLSearchParams(window.location.search).get('breaks')
+function mayBreak(what: string) {
+  if (breaks === what) throw new Error(`A made-up fault in ${what}.`)
+}
+
 const flagged = ['waiting_on_you', 'needs_your_check'] as const
 
 function useWaiting(): number {
   return useRows().filter(({ flags }) => flags.some((flag) => flagged.some((one) => one === flag))).length
+}
+
+function useNew(): number {
+  mayBreak('count')
+  return 12
 }
 
 /** Something to write in, something that changes, something that says so, and something that
@@ -56,6 +67,9 @@ function Plain({ words }: ScreenProps) {
       <Head title="Inbox" />
       <div className="made-up">
         <p>Nothing new. {Object.keys(words).length}</p>
+        <p>
+          <TextLink href="https://example.com/a-page" look="words">A page elsewhere</TextLink>
+        </p>
       </div>
     </>
   )
@@ -146,6 +160,7 @@ function withPages(address: string, title: string, pages: Readonly<Record<string
 /** A screen that stands over the one below, as "New issue" does. */
 function NewIssue({ close }: ScreenProps) {
   const { drafts, write } = useDrafts('new')
+  mayBreak('over')
   return (
     <Dialog title="New issue" isOpen onClose={close} close="Close, and keep the draft">
       <div className="made-up">
@@ -157,6 +172,7 @@ function NewIssue({ close }: ScreenProps) {
 
 /** Something that is always there, and opens with its key. */
 function Shortcuts({ isOpen, onClose }: AlwaysProps) {
+  if (isOpen) mayBreak('always')
   return (
     <Dialog title="Shortcuts" isOpen={isOpen} onClose={onClose} close="Close">
       <div className="made-up">
@@ -174,9 +190,9 @@ const ofPreferences = { general: 'General', look: 'Appearance', backups: 'Backup
 /** As ../../all.ts will be once screens are built: some lines have a screen, and "My issues"
     and "Usage and stats" have none yet. */
 export const madeUp: readonly Line[] = [
-  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, screen: NewIssue },
+  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true, screen: NewIssue },
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useWaiting, loud: true, screen: Waiting },
-  { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: () => 12, screen: Plain },
+  { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useNew, screen: Plain },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine' },
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: Issues },
   {
@@ -192,7 +208,14 @@ export const madeUp: readonly Line[] = [
     pages: ofProject,
     screen: withPages('/project/:project/:page?', '', ofProject),
   },
-  { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? '')), screen: Issue },
+  {
+    address: '/issue/:issue',
+    name: ({ issue, row }) => {
+      mayBreak('name')
+      return row ? `${row.id}, ${row.title}` : (issue ?? '')
+    },
+    screen: Issue,
+  },
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' } },
   {
     address: '/crew/:page?',

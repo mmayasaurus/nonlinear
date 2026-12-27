@@ -8,6 +8,7 @@ import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { Broke } from './broke.tsx'
 import { addressOf, entryOf, type Built } from './screen.ts'
 
 // The sidebar: the team, what needs the owner, the places of the team and its projects, and at
@@ -118,7 +119,11 @@ function Entry({ line, team, isHere }: { line: Built; team: string | undefined; 
       <Link className="side-entry" href={address} aria-current={isHere ? 'page' : undefined}>
         {line.icon && <Icon name={line.icon} />}
         <span className="side-name">{typeof line.name === 'string' ? line.name : ''}</span>
-        {line.useCount && <Count useCount={line.useCount} loud={line.loud === true} />}
+        {line.useCount && (
+          <Broke as="piece" name={`The number beside “${typeof line.name === 'string' ? line.name : address}”`}>
+            <Count useCount={line.useCount} loud={line.loud === true} />
+          </Broke>
+        )}
       </Link>
     </li>
   )

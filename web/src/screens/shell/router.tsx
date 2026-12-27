@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { createContext, use, useCallback, useMemo, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
 import { BrowserRouter, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
 import type { Built } from './screen.ts'
@@ -94,6 +94,10 @@ export function find(screens: readonly Built[], path: string): { screen: Built; 
   return screen ? { screen, parts: found.params } : undefined
 }
 
+/** The choices of a screen that something else stands over, such as "New issue": the address
+    is the other one's then, and the screen below stays as it was. */
+export const ChoicesBelow = createContext<string | undefined>(undefined)
+
 /** A choice of a view that belongs to its address: which tab, how it is grouped. Whoever opens
     the same address sees the same. It stands behind the `?`, and the usual one isn't written.
     `among` says what it can be. Anything else counts as the usual one.
@@ -102,11 +106,15 @@ export function find(screens: readonly Built[], path: string): { screen: Built; 
     const [view, setView] = useChoice('view', 'board', ['board', 'list'])
     ``` */
 export function useChoice<T extends string>(name: string, usual: T, among: readonly T[]): [T, (to: T) => void] {
-  const [all, setAll] = useSearchParams()
+  const below = use(ChoicesBelow)
+  const [inAddress, setAll] = useSearchParams()
+  const all = below === undefined ? inAddress : new URLSearchParams(below)
   const written = all.get(name)
   const value = among.find((one) => one === written) ?? usual
   const set = useCallback(
     (to: T) => {
+      // Nothing can be chosen in a screen that something stands over.
+      if (below !== undefined) return
       setAll(
         (before) => {
           const next = new URLSearchParams(before)
@@ -118,7 +126,7 @@ export function useChoice<T extends string>(name: string, usual: T, among: reado
         { replace: true },
       )
     },
-    [setAll, name, usual],
+    [setAll, name, usual, below],
   )
   return [value, set]
 }

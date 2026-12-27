@@ -11,7 +11,7 @@ import type { Line } from './shell/screen.ts'
 export const screens: readonly Line[] = [
   // Beside the team's name.
   { address: '/search', name: 'Search', place: 'head', icon: 'search', key: 'search' },
-  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true },
+  { address: '/new', name: 'New issue', place: 'head', icon: 'write', key: 'new', over: true, makes: true },
 
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting' },
@@ -25,7 +25,7 @@ export const screens: readonly Line[] = [
     name: ({ team }) => `Settings of ${team?.name ?? 'a team'}`,
     pages: { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' },
   },
-  { address: '/teams/new', name: 'Add a team', over: true },
+  { address: '/teams/new', name: 'Add a team', over: true, makes: true },
   {
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
@@ -33,7 +33,7 @@ export const screens: readonly Line[] = [
     pages: { issues: 'Issues', brain: 'Shared brain' },
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}` },
-  { address: '/projects/new', name: 'Add a project', over: true },
+  { address: '/projects/new', name: 'Add a project', over: true, makes: true },
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')) },

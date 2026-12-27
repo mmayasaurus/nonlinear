@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
-import { Toasts } from '../../parts/toast.tsx'
+import { toast, Toasts } from '../../parts/toast.tsx'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
@@ -13,7 +13,7 @@ import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { findFocus, moveOn, nameOfFocus, placeOf } from './places.ts'
-import { find, Router, useAddress, useGo } from './router.tsx'
+import { ChoicesBelow, find, Router, useAddress, useGo } from './router.tsx'
 import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { NARROWEST, Sidebar, WIDEST } from './sidebar.tsx'
 import './shell.css'
@@ -30,9 +30,11 @@ export interface ShellProps {
 
 export function Shell(props: ShellProps) {
   return (
-    <Router>
-      <Window {...props} />
-    </Router>
+    <Broke as="window" name="Nonlinear">
+      <Router>
+        <Window {...props} />
+      </Router>
+    </Broke>
   )
 }
 
@@ -67,6 +69,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const go = useGo()
   const built = useMemo(() => lines.filter(isBuilt), [lines])
   const always = useMemo(() => lines.filter(isAlways), [lines])
+  const copy = madeUp ?? basics.copy
+  // In a backup that is only looked into nothing can be made, so nothing offers to.
+  const isStill = typeof copy === 'object' && 'backup' in copy
+  const offered = useMemo(() => (isStill ? built.filter(({ makes }) => makes !== true) : built), [built, isStill])
 
   // ---- The team that the sidebar shows ----
 
@@ -80,11 +86,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const here = whereTo(built, basics, address.path, home)
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
-  const [under, setUnder] = useState(isOver ? '/' : address.path)
-  if (!isOver && under !== address.path) setUnder(address.path)
-  let shown = isOver ? whereTo(built, basics, under, home) : here
+  // With its own choices, and its own place in the history.
+  const [under, setUnder] = useState(isOver ? { path: '/', choices: '', entry: address.entry } : address)
+  if (!isOver && under !== address) setUnder(address)
+  const below = isOver ? under : address
+  let shown = isOver ? whereTo(built, basics, under.path, home) : here
   if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home)
-  const shownPath = isOver ? under : address.path
+  const shownPath = below.path
 
   // The sidebar follows the address to another team.
   const named = shown.to === 'screen' ? shown.at.team?.prefix : undefined
@@ -129,10 +137,11 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     // An address that was put in the place of another is the same entry under a new name.
     if (address.came === 'instead') moveOn(was.entry, address.entry)
     const frame = main.current
-    if (!frame || isOver) return
+    // The same screen as before, which never went away: back from something that stood over it.
+    if (!frame || isOver || was.path === shownPath) return
     if (address.came === 'back') return bringBack(frame, address.entry)
     // A new screen: the focus goes to where it begins, unless the screen took it itself.
-    if (was.path !== shownPath && !frame.contains(document.activeElement)) frame.focus()
+    if (!frame.contains(document.activeElement)) frame.focus()
     return
   }, [address, shownPath, isOver])
 
@@ -168,7 +177,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         setOpen(piece.name)
         return true
       }
-      const line = built.find(({ key }) => key === does)
+      const line = offered.find(({ key }) => key === does)
       const leads = line && entryOf(line, team)
       if (leads === undefined) return false
       go.to(leads)
@@ -180,8 +189,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const openLink = useCallback(
     (url: string) => {
-      store.call({ window: { open_link: { url } } }).catch(() => {
-        // The window says what the server said: NotSaved shows every call that was refused.
+      store.call({ window: { open_link: { url } } }).catch((why: unknown) => {
+        toast({ text: 'The link wasn’t opened.', note: why instanceof Error ? why.message : String(why), wrong: true })
       })
     },
     [store],
@@ -199,12 +208,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const around = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys }), [address.entry, takeKeys])
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys }), [below.entry, takeKeys])
+  /** For a screen that stands over another: it has no keys of the list, and its own entry. */
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
   const close = () => {
     // Opened in this window: back to where it was opened. Else to the screen below it.
     if (address.came === 'new') go.back()
-    else go.to(under === '/' ? (home ?? '/') : under, { instead: true })
+    else go.to(under.path === '/' ? (home ?? '/') : under.path + under.choices, { instead: true })
   }
 
   return (
@@ -214,12 +225,12 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
           </div>
-          <CopyBar copy={madeUp ?? basics.copy} />
+          <CopyBar copy={copy} />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
           <div className="window-body">
             {!isAlone && (
               <Sidebar
-                built={built}
+                built={offered}
                 teams={basics.teams}
                 team={team}
                 onTeam={onTeam}
@@ -239,26 +250,31 @@ function Window({ lines, copy: madeUp }: ShellProps) {
               aria-label={name}
               onScrollCapture={({ target }) => {
                 if (!(target instanceof HTMLElement) || target.dataset['place'] === undefined) return
-                placeOf(address.entry).scrolled.set(target.dataset['place'], { top: target.scrollTop, left: target.scrollLeft })
+                placeOf(below.entry).scrolled.set(target.dataset['place'], { top: target.scrollTop, left: target.scrollLeft })
               }}
               onFocusCapture={({ target, currentTarget }) => {
-                if (target !== currentTarget) placeOf(address.entry).focus = nameOfFocus(target, currentTarget)
+                if (target !== currentTarget) placeOf(below.entry).focus = nameOfFocus(target, currentTarget)
               }}
             >
-              <Shown key={shownPath} leads={shown} path={shownPath} choices={isOver ? '' : address.choices} home={homeNamed} close={close} onGone={setGone} />
+              <ChoicesBelow value={isOver ? under.choices : undefined}>
+                <Shown key={shownPath} leads={shown} path={shownPath} choices={below.choices} home={homeNamed} close={close} onGone={setGone} />
+              </ChoicesBelow>
             </main>
           </div>
         </div>
-        {isOver && <Shown key={address.path} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} />}
-        {always.map(({ name: piece, always: Piece }) => (
-          <Piece
-            key={piece}
-            isOpen={open === piece}
-            onClose={() => {
-              setOpen((now) => (now === piece ? undefined : now))
-            }}
-          />
-        ))}
+      </Around>
+      <Around value={aroundOver}>
+        {isOver && <Shown key={address.path} leads={here} path={address.path} choices={address.choices} home={homeNamed} close={close} onGone={setGone} isOver />}
+        {always.map(({ name: piece, always: Piece }) => {
+          const onClose = () => {
+            setOpen((now) => (now === piece ? undefined : now))
+          }
+          return (
+            <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
+              <Piece isOpen={open === piece} onClose={onClose} />
+            </Broke>
+          )
+        })}
       </Around>
       <Toasts>
         <NotSaved />
@@ -275,15 +291,18 @@ interface ShownProps {
   close: () => void
   /** There is no such issue, the server says. */
   onGone: (id: string) => void
+  /** It stands over another screen. */
+  isOver?: boolean
 }
 
 /** What an address leads to, drawn. */
-function Shown({ leads, path, choices, home, close, onGone }: ShownProps) {
+function Shown({ leads, path, choices, home, close, onGone, isOver = false }: ShownProps) {
   if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
   const { screen, at, parts } = leads
   const drawn = (
-    <Broke name={nameOf(screen, at)}>
+    // What stands over the page goes if it breaks, and the screen below is there again.
+    <Broke name={nameOf(screen, at)} {...(isOver && { as: 'piece', onBroke: close })}>
       <screen.screen {...at} close={close} />
     </Broke>
   )

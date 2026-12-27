@@ -1,17 +1,30 @@
 import { Component, type ReactNode } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { Head } from './head.tsx'
 
 interface BrokeProps {
-  /** What the screen is called. */
+  /** What it is called. */
   name: string
+  /** How it says that it broke.
+      - `screen`: in its own place, with a way to try again.
+      - `piece`: it goes, and a message says so. For what is small, such as a number in the
+        sidebar, and for what stands over the page.
+      - `window`: in the place of everything. */
+  as?: 'screen' | 'piece' | 'window'
+  /** For a piece, once it is gone: to close what was open. */
+  onBroke?: () => void
   children: ReactNode
 }
 
-/** Around one screen. If something in it goes wrong while it is drawn, only that screen is
-    gone: the sidebar and everything else in the window go on. What was written in a field is
-    a draft in the store, so it is there again when the screen is. */
+const rest = 'The rest of the window works as before.'
+const kept = 'What you wrote in a field is kept as a draft, and is there again when the screen is.'
+
+/** Around whatever is not the window's own code: a screen, the number that a screen gives its
+    entry, something that is always there. If one of them goes wrong while it is drawn, only it
+    is gone, and the sidebar and everything else go on. What was written in a field is a draft
+    in the store, so nothing typed is lost. */
 export class Broke extends Component<BrokeProps, { wrong: string | undefined }> {
   override state: { wrong: string | undefined } = { wrong: undefined }
 
@@ -19,32 +32,54 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
     return { wrong: error instanceof Error ? error.message : String(error) }
   }
 
+  override componentDidCatch(error: unknown) {
+    const { name, as, onBroke } = this.props
+    if (as !== 'piece') return
+    toast({
+      text: `${name} stopped working.`,
+      note: `${rest} What went wrong: ${error instanceof Error ? error.message : String(error)}`,
+      wrong: true,
+      stays: true,
+      action: { name: 'Try again', onPress: this.again },
+    })
+    onBroke?.()
+  }
+
+  again = () => {
+    this.setState({ wrong: undefined })
+  }
+
   override render() {
     const { wrong } = this.state
-    if (wrong === undefined) return this.props.children
+    const { name, as = 'screen', children } = this.props
+    if (wrong === undefined) return children
+    if (as === 'piece') return null
+    const said = (
+      <div className="nowhere" role="alert">
+        <Empty
+          icon="blocked"
+          title={as === 'window' ? 'This window stopped working' : 'This screen stopped working'}
+          actions={<Button look="primary" onPress={this.again}>Try again</Button>}
+          note={`What went wrong: ${wrong}`}
+        >
+          {as === 'window'
+            ? `Something in it went wrong, so nothing can be shown. Nothing is wrong with your issues, and your agents can go on working. ${kept}`
+            : `Something in it went wrong, so it can’t be shown. ${rest} ${kept}`}
+        </Empty>
+      </div>
+    )
+    if (as === 'window') {
+      return (
+        <main className="main main-alone window-broke" tabIndex={-1}>
+          <Head title={name} />
+          {said}
+        </main>
+      )
+    }
     return (
       <>
-        <Head title={this.props.name} />
-        <div className="nowhere" role="alert">
-          <Empty
-            icon="blocked"
-            title="This screen stopped working"
-            actions={
-              <Button
-                look="primary"
-                onPress={() => {
-                  this.setState({ wrong: undefined })
-                }}
-              >
-                Try again
-              </Button>
-            }
-            note={`What went wrong: ${wrong}`}
-          >
-            Something in it went wrong, so it can’t be shown. The rest of the window works as before. What you wrote in a
-            field is kept as a draft, and is there again when the screen is.
-          </Empty>
-        </div>
+        <Head title={name} />
+        {said}
       </>
     )
   }
