@@ -111,8 +111,8 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about three
-minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
+`crates/app`, run this too, outside a command sandbox. It opens windows for about five
+minutes when other work is going on, and it touches nothing of the owner's:
 
 ```sh
 CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
