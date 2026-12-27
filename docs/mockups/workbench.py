@@ -207,14 +207,14 @@ def Code(small=False):
     if small:
         body = area(filehead(p, folded=True, small=True), does(p, FIRST), sheet_(below(two, more=now)))
         return page("The code of an issue, smallest window", p, sidebar(p, "board", True) + main(head(p, small=True) + body), True)
-    body = area(filehead(p), does(p, FIRST), sheet_(below(ls) + same(13) + below(two, more=now)))
+    body = area(filehead(p), does(p, FIRST), sheet_(below(ls) + same(14) + below(two, more=now)))
     return page("The code of an issue, while an agent works", p, sidebar(p, "board") + main(head(p) + across(filelist(p), body)))
 def CodeBeside():
     p = Page()
     a, b = beside(lines(WHY, 12, 12)); c, d = beside(lines(CLAIM, 30, 34))
     cap = lambda t, s: f'<div style="flex: none; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 16px; border-bottom: 1px solid var(--line); {SMALL}"><span style="font-weight: 600">{t}</span><span style="{MUT}">{s}</span></div>'
     side = lambda t, s, inner, line_="": f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; {line_}">{cap(t, s)}{sheet_(inner, t)}</div>'
-    body = area(filehead(p, how="Beside"), does(p, FIRST), across(side("Before", "when the work began", a + same(13) + c), side("Now", "14 new, 7 gone", b + same(13) + d, "border-left: 1px solid var(--line)")))
+    body = area(filehead(p, how="Beside"), does(p, FIRST), across(side("Before", "when the work began", a + same(14) + c), side("Now", "14 new, 7 gone", b + same(14) + d, "border-left: 1px solid var(--line)")))
     return page("One changed file, old and new beside each other", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False), body)))
 def CodeBelow():
     p = Page()
@@ -457,7 +457,7 @@ def CodeFind():
     say = lab("On the issue") + f'<div role="option" aria-selected="false" style="display: flex; align-items: center; gap: 10px; min-height: 34px; margin: 0 8px; padding: 0 10px">{p.st("progress", 17)}<span style="{SMALL}; {MUT}">Done means</span><span style="flex: 1; font-weight: 500">{hit("The second agent is refused, with the owner’s name")}</span></div>'
     foot = f'<div style="display: flex; align-items: center; gap: 9px; margin-top: 9px; padding: 10px 18px; border-top: 1px solid var(--line); {SMALL}; {MUT}">{p.ic("key", 15)}<span style="flex: 1">1 file that may hold passwords was left out.</span>{kbd("↑", "↓")} choose {kbd("⏎")} open</div>'
     d = dialog("Find a file or a word", 800, find + files_ + in_ + say + foot)
-    under_ = area(filehead(p), does(p, FIRST), sheet_(below(lines(WHY, 12, 12)) + same(13) + below(lines(CLAIM, 30, 34))))
+    under_ = area(filehead(p), does(p, FIRST), sheet_(below(lines(WHY, 12, 12)) + same(14) + below(lines(CLAIM, 30, 34))))
     return page("Finding a file or a word", p, sidebar(p, "board") + main(head(p) + across(filelist(p, follow=False), under_)) + veil(d, 96))
 
 # ------------------------------------------------ An error, explained where it is

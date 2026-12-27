@@ -2844,6 +2844,144 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "AskLook.dc.html": {
+   "x": 0,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a command that only reads",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AskSend.dc.html": {
+   "x": 1520,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a command that sends something out",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AskUnknown.dc.html": {
+   "x": 3040,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a command that Nonlinear can\u2019t explain",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AskChanged.dc.html": {
+   "x": 4560,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "A command that isn\u2019t what it was",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AskSendDark.dc.html": {
+   "x": 6080,
+   "y": 70540,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a command that sends something out, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "AskSendSmall.dc.html": {
+   "x": 7600,
+   "y": 70540,
+   "w": 960,
+   "h": 640,
+   "title": "The part that sends is ticked, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeMain.dc.html": {
+   "x": 0,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "The main copy, which can only be read",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeReview.dc.html": {
+   "x": 1520,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Reviewing a pull request, with the talks from GitHub",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeReviewSend.dc.html": {
+   "x": 3040,
+   "y": 71670,
+   "w": 1440,
+   "h": 900,
+   "title": "Before a review is sent",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneCode.dc.html": {
+   "x": 0,
+   "y": 72800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: what changed, in words",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneFile.dc.html": {
+   "x": 470,
+   "y": 72800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: one changed file, with a note",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneNote.dc.html": {
+   "x": 940,
+   "y": 72800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: writing a note on lines",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneCodeOff.dc.html": {
+   "x": 1410,
+   "y": 72800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: the code stays on the Mac",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhoneCodeDark.dc.html": {
+   "x": 1880,
+   "y": 72800,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: what changed, dark",
+   "page": "new",
+   "expand": "fill"
   }
  },
  "order": [
@@ -3133,7 +3271,21 @@
   "CodeTests.dc.html",
   "ShowMe.dc.html",
   "ShowMeDark.dc.html",
-  "ShowMeSmall.dc.html"
+  "ShowMeSmall.dc.html",
+  "AskLook.dc.html",
+  "AskSend.dc.html",
+  "AskUnknown.dc.html",
+  "AskChanged.dc.html",
+  "AskSendDark.dc.html",
+  "AskSendSmall.dc.html",
+  "CodeMain.dc.html",
+  "CodeReview.dc.html",
+  "CodeReviewSend.dc.html",
+  "PhoneCode.dc.html",
+  "PhoneFile.dc.html",
+  "PhoneNote.dc.html",
+  "PhoneCodeOff.dc.html",
+  "PhoneCodeDark.dc.html"
  ],
  "notes": {},
  "designSystems": []
