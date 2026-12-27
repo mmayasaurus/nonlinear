@@ -17,7 +17,7 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewFile, NewIssue,
+    ChangedSince, CoreError, Edit, Field, Had, HadIt, HistoryLine, IssueRow, NewFile, NewIssue,
     NewLabel, Part, Rows, ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
@@ -402,7 +402,10 @@ impl Walk {
                     let before = b.store.before_trash(one.kind, &one.id);
                     let held = before.map(|before| before.held).unwrap_or_default();
                     ToTrash {
-                        held_by: held.first().map(|held| held.crew.clone()),
+                        held_by: held.first().map(|held| Had {
+                            crew: held.crew.clone(),
+                            since: held.since,
+                        }),
                         ..one.into()
                     }
                 };

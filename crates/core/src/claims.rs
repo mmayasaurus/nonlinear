@@ -863,7 +863,8 @@ pub(crate) fn holding(
         }
     };
     let mut statement = conn.prepare(&format!(
-        "SELECT t.prefix || '-' || i.number, i.title, i.outside, crew.name, claims.kind = 'check'
+        "SELECT t.prefix || '-' || i.number, i.title, i.outside, crew.name, claims.kind = 'check',
+             claims.started_at
          FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
          JOIN crew ON crew.id = claims.crew_id
          WHERE claims.ended_at IS NULL AND i.trashed_at IS NULL AND {which}
@@ -877,6 +878,7 @@ pub(crate) fn holding(
                 outside: r.get(2)?,
                 crew: r.get(3)?,
                 check: r.get(4)?,
+                since: r.get(5)?,
             })
         })?
         .collect::<Result<_, _>>()?;

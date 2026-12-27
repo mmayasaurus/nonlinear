@@ -301,7 +301,7 @@ pub struct Joining {
 /// Who had an issue when its card was drawn: what `IssueRow::claim` said then. Whoever moves an
 /// issue to where its claim ends says this with it. If somebody else has it by now, or the
 /// same agent with a later claim, nothing happens, and the refusal says who has it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Had {

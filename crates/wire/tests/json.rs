@@ -376,6 +376,7 @@ fn the_trash_and_an_undo_look_like_this() {
         "kind": "team", "id": "TST", "title": "Test", "holds": holds,
         "held": [{
             "id": "TST-1", "title": "An issue", "outside": true, "crew": "agent-a", "check": false,
+            "since": 1234,
         }],
         "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
     }]));
@@ -385,7 +386,7 @@ fn the_trash_and_an_undo_look_like_this() {
     // Who has it only stands there if the owner was shown that somebody does.
     same::<ToTrash>(json!([
         { "kind": "issue", "id": "TST-1" },
-        { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
+        { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
     same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));

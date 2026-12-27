@@ -810,12 +810,17 @@ async fn what_is_said_about_a_run() {
     for id in [&checked, &strange] {
         let _: ClaimReply = ask(&s, &a, claim(id)).await;
     }
+    let since = |id: &str| {
+        let page = s.store.rows(Rows::These(vec![id.into()])).unwrap();
+        page.rows[0].claim.as_ref().unwrap().since
+    };
     let held = |id: &str, title: &str, outside, check| HeldIssue {
         id: id.into(),
         title: title.into(),
         outside,
         crew: "agent-a".into(),
         check,
+        since: since(id),
     };
     let to_check = held(&checked, "To check", false, true);
     let to_do = held(&strange, "From outside", true, false);
@@ -1467,9 +1472,9 @@ async fn what_goes_away() {
     assert_eq!((&*held[0].id, &*held[0].crew), (two, "agent-a"));
 
     // Both or none, and the refusal says the same as the question did.
-    let to_trash = |held_by: Option<&str>| {
+    let to_trash = |held_by: Option<Had>| {
         let mut both: Vec<ToTrash> = these(&[one, two]).into_iter().map(Into::into).collect();
-        both[1].held_by = held_by.map(Into::into);
+        both[1].held_by = held_by;
         Op::Owner(OwnerOp::Trash(both))
     };
     let op = to_trash(None);
@@ -1483,8 +1488,20 @@ async fn what_goes_away() {
         let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
         trash.items.into_iter().map(|item| item.id).collect()
     };
-    // With the name from there the claim ends, and the agent is told at its next step.
-    let events: Vec<i64> = ask(&s, &window, to_trash(Some(&held[0].crew))).await;
+    // A name alone says nothing about which claim was shown.
+    let other = Had {
+        crew: held[0].crew.clone(),
+        since: held[0].since - 1,
+    };
+    let refused = serde_json::to_value(to_trash(Some(other))).unwrap();
+    assert_eq!(s.call(&window, refused).await.status, 409);
+    // With who has it, as the question said it, the claim ends, and the agent is told at its
+    // next step.
+    let shown = Had {
+        crew: held[0].crew.clone(),
+        since: held[0].since,
+    };
+    let events: Vec<i64> = ask(&s, &window, to_trash(Some(shown))).await;
     // The status that the second one lost with its claim can be taken back too.
     assert_eq!(events.len(), 3);
     assert_eq!(there().await.len(), 2);

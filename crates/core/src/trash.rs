@@ -8,6 +8,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use nonlinear_wire::name_key;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
@@ -24,8 +25,8 @@ use crate::undo::Event;
 use crate::undo_ends::came_in_since;
 use crate::undo_rules::events_of_step;
 use crate::{
-    Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind, Tx,
-    brain, given_back, retired,
+    Actor, ChangedSince, CoreError, Ctx, Had, HeldIssue, Ms, Store, ToTrash, TrashId, TrashKind,
+    Tx, brain, given_back, retired,
 };
 
 impl Store {
@@ -44,8 +45,8 @@ impl Store {
     }
 
     /// The same for several things, all of them or none, as one step. An issue also goes if
-    /// somebody has it, as long as that is who `held_by` names: the claim ends then. Gives back
-    /// the numbers of the events that can be taken back.
+    /// somebody has it, as long as that is the very claim that `held_by` says: the claim ends
+    /// then. Gives back the numbers of the events that can be taken back.
     pub fn trash_all(&self, ctx: &Ctx, these: &[ToTrash]) -> Result<Vec<i64>, CoreError> {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
@@ -54,8 +55,8 @@ impl Store {
             let (mut found, mut agreed) = (Vec::new(), Vec::new());
             for one in these {
                 let it = Binned::find(tx.conn, one.kind, &one.id)?;
-                if let (TrashKind::Issue, Some(name)) = (one.kind, &one.held_by) {
-                    agreed.push((it.id, name.as_str()));
+                if let (TrashKind::Issue, Some(had)) = (one.kind, &one.held_by) {
+                    agreed.push((it.id, had));
                 }
                 found.push(it);
             }
@@ -390,11 +391,12 @@ impl Binned {
 // ---- In ----
 
 /// Refuses all of it if somebody works on any of it. `agreed` has the issues whose claim may
-/// end, by their numbers, each with the name of who has it.
+/// end, by their numbers, each with who had it when the owner was shown: a claim that began
+/// since then is another one, also if it is the same agent's.
 fn nobody_works_there(
     conn: &Connection,
     these: &[Binned],
-    agreed: &[(i64, &str)],
+    agreed: &[(i64, &Had)],
 ) -> Result<(), CoreError> {
     let mut held = Vec::new();
     let mut what = Vec::new();
@@ -405,7 +407,14 @@ fn nobody_works_there(
             _ => holding(conn, one.kind, one.id)?,
         };
         if one.kind == TrashKind::Issue {
-            there.retain(|held| !agreed.contains(&(one.id, &held.crew)));
+            let is_it = |held: &HeldIssue, had: &Had| {
+                name_key(&had.crew) == name_key(&held.crew) && had.since == held.since
+            };
+            let shown = |held: &HeldIssue| {
+                let mut agreed = agreed.iter().filter(|(issue, _)| *issue == one.id);
+                agreed.any(|(_, had)| is_it(held, had))
+            };
+            there.retain(|held| !shown(held));
         }
         if !there.is_empty() {
             what.push(one.name.clone());

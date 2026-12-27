@@ -120,6 +120,8 @@ pub struct HeldIssue {
     pub crew: String,
     /// It is claimed to check the work, not to do it.
     pub check: bool,
+    /// When that claim began. With `crew` this is the `Had` that says which claim was shown.
+    pub since: Ms,
 }
 
 /// Another issue that touches some of the same files.

@@ -410,7 +410,10 @@ fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
     let a = team.agent("agent-a");
     let id = team.issue("One");
     a.does(&["claim", &id]);
-    let one = json!({ "kind": "issue", "id": id, "held_by": "agent-a" });
+    // The owner saw who has it, and since when.
+    let shown = team.owner(json!({ "view": { "id": id } }));
+    let held_by = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let one = json!({ "kind": "issue", "id": id, "held_by": held_by });
     let events = team.owner(json!({ "owner": { "trash": [one] } }));
     for words in [
         &["comment", &id, "Half of it."][..],
