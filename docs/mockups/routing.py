@@ -136,7 +136,7 @@ def picking(p, on, small=False):
     return f'<section style="margin: {14 if small else 20}px 0 {12 if small else 16}px"><h2 id="picks" style="margin: 0 0 7px; font-size: 15px; font-weight: 700">Who picks?</h2>{radios(p, "Who picks?", PICKS[on], *PICKS.values())}<p style="margin: 7px 0 0; line-height: 1.5">{says_}</p></section>'
 def jobspage(p, small=False, on="both"):
     mine, rest = [j for j in JOBS if j[2] is not None], [j for j in JOBS if j[2] is None]
-    more = f'<li style="border-top: 1px solid var(--line)">{fold(p, f"{len(rest)} more", "", ", ".join(j[0] for j in rest), f"<span style=\"{MUT}\">{LEAD} picks</span>", pad=14)}</li>'
+    more = f'<li style="border-top: 1px solid var(--line)">{fold(p, f"{len(rest)} more", "", ", ".join(j[0] for j in rest), f"<span style=\"{MUT}\">{"Whoever has the work" if on == "mine" else f"{LEAD} picks"}</span>", pad=14)}</li>'
     rows = [jobrow(p, j, i == 0, small, on) for i, j in enumerate(mine)] + [more, adding(p, "Add a job")]
     return crewpage(p, "jobs", column(intro("Here you say who does which kind of work.", small) + leadcard(p, small) + picking(p, on, small) + card(rows, "Kinds of work"), small), small)
 def Jobs(small=False):
