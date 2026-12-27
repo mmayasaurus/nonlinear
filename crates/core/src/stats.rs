@@ -383,7 +383,7 @@ impl All {
         finished: &Places,
     ) -> Result<Work, CoreError> {
         let mut work = Work::default();
-        let jumps = Jumps::since(conn, 0)?;
+        let jumps = Jumps::of(conn, 0, i64::MAX)?;
         // Whose work it was in the end. If they had let go of it, nobody's.
         let worked = self.worked_on();
         for issue in finished {

@@ -31,7 +31,7 @@ struct Jump {
     to: Ms,
 }
 
-/// Every jump that there was, in order.
+/// Jumps of the clock, in order.
 pub(crate) struct Jumps(Vec<Jump>);
 
 /// A time without a jump in it.
@@ -60,14 +60,14 @@ pub(crate) struct Held {
 }
 
 impl Jumps {
-    /// Those that came after an event.
-    pub(crate) fn since(conn: &Connection, event: i64) -> Result<Jumps, CoreError> {
+    /// Those that came after an event, up to another one.
+    pub(crate) fn of(conn: &Connection, after: i64, until: i64) -> Result<Jumps, CoreError> {
         let mut statement = conn.prepare(
             "SELECT id, after ->> 'from', after ->> 'to' FROM events
-             WHERE kind = 'clock.gap' AND id > ?1 ORDER BY id",
+             WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2 ORDER BY id",
         )?;
         let jumps = statement
-            .query_map([event], |r| {
+            .query_map([after, until], |r| {
                 Ok(Jump {
                     event: r.get(0)?,
                     from: r.get(1)?,

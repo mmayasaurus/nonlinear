@@ -285,8 +285,11 @@ impl Store {
                     })
                 })?
                 .collect::<Result<_, _>>()?;
+            // Only what was recorded while somebody worked on it.
+            let ends = |claim: &stats_times::Held| claim.ended_event.unwrap_or(i64::MAX);
             let first = claims.iter().map(|claim| claim.after_event).min();
-            let jumps = Jumps::since(conn, first.unwrap_or(i64::MAX))?;
+            let last = claims.iter().map(ends).max();
+            let jumps = Jumps::of(conn, first.unwrap_or(0), last.unwrap_or(0))?;
             let mut spent = 0;
             for claim in &claims {
                 let stretches = jumps.between(claim).into_iter();
