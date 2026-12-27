@@ -280,10 +280,10 @@ impl Run<'_> {
 /// ever complete, so this is for whoever starts it. Only the names, never what is in them.
 fn keys_left(command: &Command) -> Vec<String> {
     let like_a_key = |name: &str| {
-        let name = name.to_uppercase();
-        ["_API_KEY", "_TOKEN", "_SECRET"]
-            .iter()
-            .any(|end| name.ends_with(end))
+        // So that each of these can also be the whole name.
+        let name = format!("_{}", name.to_uppercase());
+        let ends = ["_API_KEY", "_ACCESS_KEY", "_TOKEN", "_SECRET", "_PASSWORD"];
+        ends.iter().any(|end| name.ends_with(end))
     };
     let own: Vec<_> = command.get_envs().map(|(name, _)| name).collect();
     let left = env::vars_os().filter(|(name, value)| !value.is_empty() && !own.contains(&&**name));

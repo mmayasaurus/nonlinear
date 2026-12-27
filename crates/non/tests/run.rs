@@ -281,9 +281,19 @@ fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
         "a_client_secret",
         // It is taken out, unless it is kept.
         "OPENAI_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "MY_PASSWORD",
+        "api_key",
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
         // These don't look like one.
         "TOKENS",
         "KEYBOARD",
+        "NOTOKEN",
+        "PASSWORD_FILE",
+        // This one hides a sign, so a list could show something else than its name.
+        "A\u{202e}B_TOKEN",
     ] {
         rich = rich.with(name, "worth-money");
     }
@@ -296,12 +306,16 @@ fn what_else_looks_like_a_key_is_named_before_the_program_starts() {
         )
     };
     let said = says(&rich, &[], "echo $GITHUB_TOKEN");
-    let names = "> GITHUB_TOKEN\n> SOME_SERVICE_API_KEY\n> a_client_secret\n";
-    assert_eq!((said.code, said.err), (Some(0), told(names)));
+    let names = |kept: &str| {
+        format!(
+            "> AWS_SECRET_ACCESS_KEY\n> GITHUB_TOKEN\n> MY_PASSWORD\n{kept}> PASSWORD\n> SECRET\n\
+             > SOME_SERVICE_API_KEY\n> TOKEN\n> a_client_secret\n> api_key\n"
+        )
+    };
+    assert_eq!((said.code, said.err), (Some(0), told(&names(""))));
     assert_eq!(said.out, "worth-money\n");
     let said = says(&rich, &["--keep-env", "OPENAI_API_KEY"], "true");
-    let names = "> GITHUB_TOKEN\n> OPENAI_API_KEY\n> SOME_SERVICE_API_KEY\n> a_client_secret\n";
-    assert_eq!(said.err, told(names));
+    assert_eq!(said.err, told(&names("> OPENAI_API_KEY\n")));
 }
 
 #[test]
