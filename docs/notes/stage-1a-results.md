@@ -51,7 +51,7 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 
 **Not tried:** a power cut, or a Mac that crashes. Then what the disk hasn't written yet can be lost too, and killing a program doesn't show that. A full disk and a disk with faults are tried in smaller tests only. Things in the trash aren't in this test yet, because the trash is being built just now. The place for them is marked.
 
-**What could still go wrong.** The test chooses its moments by chance. 200 kills make a hole unlikely, and don't rule one out. And a very busy Mac makes Nonlinear slow: while somebody else's whole test run was going, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the first 85 changes, and most likely the busy Mac needed longer just then. Now the test gives up only when nothing at all gets done for a minute. The same run then passed seven times.
+**What could still go wrong.** The test chooses its moments by chance. 200 kills make a hole unlikely, and don't rule one out. And a very busy Mac makes Nonlinear slow: while somebody else's whole test run was going, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the changes until the next kill, which were up to 98, and most likely the busy Mac needed longer just then. Now the test gives up only when nothing at all gets done for a minute. The same run then passed seven times.
 
 ## 3. A claim ends after 30 quiet minutes, and never too early
 
