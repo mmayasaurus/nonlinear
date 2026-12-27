@@ -1,0 +1,556 @@
+# Stage 7: files and docs. Short design and implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** The owner and their agents write pages together, at the same moment, and nothing either of them wrote is lost. The owner opens and edits notes, texts, tables and code in the app, and no file of theirs outside of Nonlinear is ever changed without a way back.
+
+**Architecture:** A page is a Markdown text, and nothing else is the truth. Every write says which text it started from. The core cuts the three texts (the start, yours, theirs) into *pieces* (a paragraph, a point of a list, a row of a table) and joins them. Where both changed the same piece, one text stays in the page and the other is kept beside it. The editor only shows Markdown and writes Markdown. A note in a folder of the owner's stays a file in that folder: there is no second copy that could differ. Before a file outside is written, what is in it is kept. The core and the server do all of this. The page can only ask for it.
+
+**Tech Stack:** as in 1b, and: @milkdown/kit 7.27 (ProseMirror and remark), comrak 1.4, similar 3.3, csv 1.4, trash 5.4, mermaid 13; CodeMirror 6 as in stage 11.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 2.1, 2.3, 2.5, 2.8, 2.9 and 2.13 (stage 7). It builds on `2026-12-26-stage-1b-the-window.md`, mainly its Tasks 3 to 6, 8, 9 and 14; its second and third part also on stage 3 (`clones`, `worktrees/git.rs`) and stage 11 (Task 3, the fence; Task 9, saving and `Desk::ask`). The look: `Docs` and `AllDocs` in `docs/mockups/more.py`, `Files` in `docs/mockups/screens.py`, and `docs/mockups/files.py`. Features: the rows marked 7 in `docs/linear-parity.md`.
+
+**In plain words, for the owner:** you get pages, as in Notion. You type `/` and pick what you want: a list, a table, a picture, your open issues. Pages can lie inside pages, each has somebody who looks after it, and a date until which it counts as checked. Your agents read and write the same pages, also while you are typing. If you and an agent change different paragraphs, both changes are in. If you both change the same paragraph, yours stays, and theirs lies beside it until you have looked. You can also add a folder from your Mac, for example your Obsidian notes, and read and write them here. Before Nonlinear changes a file in it, it keeps the file as it was, and one press puts it back.
+
+## The short design
+### What you get
+- **7a, pages.** Blocks, a slash menu, pages inside pages, links to issues and pages, an owner, "checked until", versions, private drafts, export as Markdown. Agents take part through `non`. Needs only 1b.
+- **7b, your folders.** Add a folder, look through it, edit notes, plain texts and tables (`.csv`, `.tsv`). It works both ways: what Obsidian writes shows here, and the other way round. Needs stage 11's fence and saving.
+- **7c, files of a repository.** Open one, change it, press "Make a pull request". No file of the repository on your Mac is touched. Needs stage 3.
+
+**Who edits what:**
+
+| What | Its one home | Editor | Saved |
+|---|---|---|---|
+| A page | the database | page editor, or "Show as text" | by itself |
+| A note (`.md`) in a folder you added | the file | the same | by itself, 2 seconds after you stop |
+| Another text or code file there | the file | CodeMirror | with `⌘S` |
+| A table (`.csv`, `.tsv`) | the file | a grid | with `⌘S` |
+| A repository's file, no issue open | GitHub, as a branch | page editor or CodeMirror | kept as a draft, then "Make a pull request" |
+| A file in the worktree of an issue | the file | stage 11b. This stage only leads there | with `⌘S` |
+| A file on an issue or a project | our store | as for its kind | by itself, as a new version (Task 18) |
+
+### The hard part: two write one page at once
+**How agents write decides it.** An agent doesn't type. It reads a page, thinks for a minute, and sends the whole text back. So Nonlinear never sees what it *did*, only what came out.
+
+| Way | What happens with an agent's whole text | For us |
+|---|---|---|
+| **A CRDT** (a kind of text that joins by itself: Yjs, Loro) | It joins what each *did*, letter by letter. A whole text has to be turned into letters added and taken away first. It never says "you both changed this", because to it there is no such case | Leave. See below |
+| **Joining by lines**, as git and `similar` do | Good for code. In prose, a new paragraph next to a changed one already counts as a clash | Leave for pages. Stage 11 uses it for code |
+| **Taking turns**, both versions shown each time | Nothing is lost, but you decide after every write of an agent | The way out if Task 1 fails |
+| **Joining by pieces**, and both shown where the same piece was changed | Different pieces go in without a question. The same piece is the only thing that needs you | **Take** |
+
+**Tried on 2026-12-26** with throwaway scripts, in the versions named here:
+
+| Tried | What came out |
+|---|---|
+| Loro 1.21.3, one sentence. You: "A claim ends after 45 quiet minutes, or when you say so." The agent: "Claims end when an agent has been silent for half an hour." | "Claims end when an agent has been silen45t for half an hour, or when you say so." |
+| The same, both change 30 to 45 | "The limit is 4545." |
+| The same, a to-do list, both tick the first box | `- [xx] one`, which is no box any more |
+| The same, joined by lines | Both sentences one after the other, and nobody is told |
+| `similar` 3.3.0, `TextMerge::from_lines`: you add a paragraph, the agent changes the next one | A clash, though both could stay |
+| The same: both add a paragraph at the same place | A clash, though both could stay |
+| Joining by pieces, a rough version of the rules in Task 3: 30,000 random rounds with short pages and up to 8 changes | It asked in 5,910 rounds, and each time both had touched the same piece. In 1 round a piece was lost, in 5 one was in twice. So the join has to check its own result, and does (Task 3) |
+
+Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people ever write here (9f), this choice is looked at again. Pages stay Markdown, so nothing would have to be thrown away.
+
+**The rules,** the same as for the canvas (stage 8):
+
+| What happens | Result |
+|---|---|
+| You and an agent change different pieces, or one adds beside what the other changes | Both are in. You see a soft mark: "agent-a changed 3 places. Show. Take back" |
+| Both add at the same place | Both stay, yours first |
+| Both make the same change | It is in once |
+| An agent changes a piece that somebody else changed since it read the page | Nothing of its call goes into the page. It is told those places with both texts, exit 1, and writes again. Its text stays among the versions as "not taken". With `--beside` it puts its words beside yours instead |
+| You change a piece that an agent changed since | Yours goes in. Theirs lies beside it: "agent-a wrote this meanwhile. Take it. Keep both. Leave it" |
+| An agent's change arrives for the piece where your cursor is | It waits until the cursor leaves. If you changed nothing there, it then shows. If you did, the line above holds |
+| An agent sends a text in which something you wrote is missing, or more than a third of the page | It isn't taken, exit 1: "This leaves out 2 paragraphs that the owner wrote: …" With `--take-out` it means it. You are told, and one press puts them back |
+
+The last row matters most. An agent that read your new paragraph and forgets it, or writes "(the rest stays as it is)", makes no clash at all. No way of joining would notice.
+
+**Your own undo.** `⌘Z` takes back your last step and never an agent's. Tried: a change with ProseMirror's mark `addToHistory: false` stays when the one before it is undone.
+
+**What "from" is.** Each text that goes in or out is kept under the hash of what is in it. The window says which text it had last, and `non` knows which one a session read last. So the core always has all three texts, also after a restart, and also when the phone sends something a week later.
+
+**Versions.** While one person types, the text is saved each second, or every 5 seconds without a pause. It becomes a *version* when somebody else reads or writes the page, after 10 minutes, and when the page is closed. For each version the core knows who wrote which piece. Putting back an old version makes a new one.
+
+**"Checked until"** is said by you, or by the agent that looks after the page, who then has to say how it was checked. A change by somebody else ends it: "Changed since it was checked". When the date is over, the page's owner gets one line.
+
+### A file outside is never changed without a way back
+1. **Kept first.** What is in the file, byte for byte, goes into our store and is read back, before anything is written. If that fails (a full disk, a file that can't be read), the file isn't written, and it says so.
+2. **Written down first.** The change stands in the database as *begun*, with both hashes, before the file is touched, and as *done* after. Whatever is still *begun* at a start is looked at and named.
+3. **Swapped, not overwritten.** Stage 11's Task 9 has the way: a new file is made beside, the two are exchanged in one step, and what came out is looked at. If it isn't what was expected, somebody else wrote in that moment, and theirs is joined in.
+4. **Only what you changed changes.** All else stays, byte for byte: line ends, the order and spacing of properties, the way lists are written, rights, colors in the Finder, the date it was made.
+5. **Nothing is deleted.** "Delete" moves a file to the Mac's own trash, after a question. A new name never lands on a file that is there.
+6. **The way back** is on each file ("Versions") and on each folder ("What Nonlinear changed here"), and in every backup. It ends only when you empty our trash, item by item.
+
+**It writes only text.** A file that isn't plain text is shown and never written, so there is no kind that we could spoil.
+
+### Pages in Markdown
+Everything on a page has a form in Markdown that other programs can live with:
+
+| On the page | In the text |
+|---|---|
+| Headings, lists, boxes to tick, quotes, code, tables, footnotes | GitHub's Markdown |
+| A callout | `> [!note] Title`, as in Obsidian and close to GitHub's |
+| A link to a page or note; a picture | `[[How claims work]]`; `![[picture.png]]` for a note, `![](files/…)` for a page |
+| A link to an issue | its ID. It shows with title and status, as in 1b |
+| Issues from the board, live | a code block named `issues` with lines such as `label: claims` |
+| A canvas (stage 8), a diagram | a code block named `canvas`, `mermaid` |
+| A part that folds | `<details>` |
+
+What the editor doesn't know stays as it is and is shown as text. HTML is shown as text and never runs (tried: a `<script>` in a page made no script).
+
+### Which editor
+Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The weight is measured: all in one file with esbuild, minified and gzipped, without React. Split up, less of it would load at first.
+
+| Editor | License | Weight | Markdown | Keyboard and VoiceOver, by its own pages |
+|---|---|---|---|---|
+| **BlockNote** 0.59 (named in the design, 2.3) | MPL-2.0. On the list for tools, not for what ships in the window | 1,460 KB | Calls both directions *lossy* itself (`blocknotejs.org/docs`, "Markdown Export", "Markdown Import") | An issue "Keyboard navigation around images / tables / code blocks" is open (2514), and one about a test for all of it (3208) |
+| **Milkdown** 7.27, `kit` without its `component` part | MIT | 167 KB, no Vue, adds no `<style>` | Made on it. `preserveSourceCtx`: what wasn't changed keeps its text byte for byte | The field says `role="textbox"` and `aria-multiline` (seen). Its tests pass in WebKit on a Mac (pull request 2737) |
+| Milkdown with its ready surface, `crepe`, without its code editor, formulas and AI | MIT | 420 KB, brings Vue | the same | All buttons work by keyboard and have names since 2026-12-16 (2655) |
+| Tiptap 3.35 | MIT | not measured | "a early release"; one block in a table cell (`tiptap.dev/docs/editor/markdown`) | "it's up to you to make sure that the editor is accessible" |
+| Lexical 0.54 | MIT | not measured | No table among the ones it brings (`lexical.dev`, `@lexical/markdown`) | not looked into further |
+
+**Tried with one note** in Obsidian's style (properties, wikilinks, a callout, tables, lists of three kinds, `<details>`):
+- *BlockNote:* opened and saved without a change, the properties became a line and a heading, the callout lost its form, `[[…]]` became `\[\[…\]\]`, and `<details>` became a list.
+- *Milkdown:* opened and saved without a change, the note came back byte for byte. After one word was changed, only that block was new. But inside it `[[…]]` became `\[\[…]]` too, which breaks the link in Obsidian. A rule of three lines for its serializer (the part that writes Markdown) cured it. In a list, the block is the whole list, and an indent of four became two.
+
+**Pick: Milkdown's `kit`,** with menus made of the parts that 1b has (React Aria). So the editing isn't ours, and the look is. `crepe` is the second choice if Task 1 finds that the menus for tables cost too much. We found no page of Milkdown that promises VoiceOver, so Task 1 tries it. Two things are known: VoiceOver can run a heading and the next paragraph together (Tiptap's page on accessibility, with a cure), and WebKit's bug about lists in editable text is closed (248179).
+
+### Open choices
+| Choice | Ways, and what each costs | Pick |
+|---|---|---|
+| A folder of notes | **Two copies kept alike:** works while the folder is away, but one more thing that can differ. **The file is the page:** nothing to keep alike; when the disk is away, the note is shown as last seen and can't be written | The file is the page |
+| Where owner and "checked until" of a note are kept | In the note's properties: Obsidian sees them, and each check writes into your file. **In the database:** your file stays yours | The database |
+| A repository's file | **A worktree** as for an agent: it runs the repository's own hooks, and has to be cleaned up. **GitHub's own call for a commit:** nothing local, a second way to write there. **git without a folder** (`hash-object`, `commit-tree`, `push`): no file changes, no hook runs | git without a folder |
+| Finding the pieces | The editor's parser in the window: then the rule would live in the page. **comrak** (BSD-2-Clause) in the core: tells line and column of each block (seen) | comrak |
+| Tables: the grid | A spreadsheet package: heavy, with a look of its own. **React Aria's table,** as in stage 4 | React Aria |
+| Films from Loom or YouTube, Figma | **A frame** on the page: loads outside code beside the window's key, and tells them what you read. **A card** with name and link | A card. See decision 6 |
+
+### What it won't do
+- It is no spreadsheet: a grid holds texts and never works anything out. Excel, Word and PDF are looked at, not edited.
+- It doesn't show two cursors. You see who is reading or writing, and what they changed.
+- It doesn't run Obsidian's add-ons, and shows their blocks as text. The folder `.obsidian` and everything with a dot in front is never shown and never written.
+- It doesn't rename links in your other notes when you rename a note. It says how many point there.
+- It can't keep an agent that runs outside a sandbox away from your folder. The switch for agents says what *Nonlinear* gives them.
+- On the phone: pages can be read and written, a repository's files only read.
+
+## What only the owner can decide
+1. **The drawings** of what isn't drawn yet (Task 2). Each is built only after your yes.
+2. **Another editor than the design names.** The design says BlockNote. I tried both with one note, and BlockNote changed it just by opening and saving. *I recommend Milkdown.* The menus around it are then ours, made of parts we have. *If you say nothing: Milkdown, if Task 1 agrees.*
+3. **May agents change a page of yours at once,** or does each change wait for your yes? *I recommend at once, with "Take back", and a switch "Only I write here" on each page.* *If you say nothing: that.*
+4. **May agents see the folders you add?** Your notes can be private. *I recommend: no, until you turn it on for that folder, first reading, then writing.* *If you say nothing: no.*
+5. **May Nonlinear write in a folder you add?** Then it keeps the text of your notes as it last saw them, and the files as they were, also in your backups, so also in the second folder off your Mac. *I recommend yes for your notes; that is what makes the way back.* *If you say nothing: a folder is only looked at, and nothing of it is kept.*
+6. **Films and drawings from elsewhere** (Loom, YouTube, Figma): *I recommend a card that opens your browser.* Playing them here would let their code run in the app and tell them what you look at. *If you say nothing: the card.*
+7. **A button that makes a pull request in your name.** *I recommend yes, with a question by the Mac each time that names the repository, the file, and whether everybody can see it.* *If you say nothing: the button makes an issue with your changed text, and an agent does the rest.*
+
+Nothing in this stage costs anything or starts an agent. 7a and 7b open no way to the internet. 7c uses the GitHub sign-in that is on this Mac.
+
+## Global Constraints
+Those of 1b, 8 and 11, and:
+- **No function writes, moves or removes a file outside our own folder except `outside::put`, `outside::rename` and `outside::to_trash`.** A test reads the source of `crates/` for every other call of its kind and knows each by name.
+- **A path outside goes through stage 11's fence.** `Fenced` is the only thing that `outside` takes. Files that usually hold passwords, and files that start programs by themselves, are treated as there.
+- **Folders that can't be added:** the whole disk, the home folder itself, `~/Library`, our own folder, one inside another added one, one inside a repository (that is 7c), the folder of another program's settings. A link inside a folder is shown and never followed.
+- **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
+- **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
+- **A folder gets more rights only by a yes in a window of the Mac** (`Desk::ask`), not by the page alone: a script on our page could otherwise open private notes to agents.
+- **The window joins nothing.** It sends its text and where it started, and shows what comes back.
+- **Limits:** a page or note up to 1 MB and 20,000 pieces, a table up to 20,000 rows to edit, a folder up to 50,000 files. Above that it is shown in part and says so.
+- **Oldest git:** 2.36, as in stages 3 and 11, called only through `worktrees/git.rs`.
+- **Tables change only by new numbered files,** called `NNNN_….sql` below. The number is given when the pull request is merged.
+- New pinned versions, read 2026-12-26: @milkdown/kit `7.27.0`, mermaid `13.0.0`, @codemirror/lang-markdown `6.5.3`, trash `5.4.2` (MIT), csv `1.4.0` (MIT by choice), comrak `1.4.0` (BSD-2-Clause), similar `3.3.0` (Apache-2.0). The other CodeMirror packages as in stage 11. `kit` brings 183 packages with it (Vue among them, for the part that we leave out), all on 1b's list. The check has to read `(MPL-2.0 OR Apache-2.0)` (dompurify) and the old form of `format`, which is MIT.
+- **Milkdown is pinned exactly,** and moves only if the set of notes from Task 1 still passes. Its way of keeping text is new (2026-12-01), and a fault in it was mended on 2026-12-25 (2770).
+
+## Review Focus
+1. **You type without a pause for ten minutes while an agent sends the whole page every 20 seconds.** Each piece that only one of you wrote is in the page, each that both wrote is in the page or beside it, and the cursor never jumps. Pinned in Tasks 1, 3 and 8.
+2. **An agent's text without your paragraph.** Pinned in Tasks 4 and 6.
+3. **A note that Obsidian, iCloud and Nonlinear write in the same second,** and a Mac that stops in the middle. The file is whole, and every text is kept. Pinned in Tasks 14 and 15.
+4. **One word changed in a note of 3,000 lines with everything Obsidian knows.** Only that piece differs. Pinned in Tasks 3, 7 and 15.
+5. **A private page, and a folder closed to agents:** not in a list, a search, a brief, a link's title, a log or an error. Pinned in Tasks 5, 6 and 14.
+6. **A note or a repository that tries something:** HTML, a script, a link out of the folder, a hook, a filter for a file. Nothing runs. Pinned in Tasks 7, 13, 19 and 23.
+
+## File Structure
+```
+crates/core/src/pages/    pieces.rs join.rs spelling.rs (pure)  write.rs versions.rs tree.rs links.rs checked.rs export.rs
+crates/core/src/          folders.rs outside_log.rs table.rs (pure)
+crates/core/src/migrations/  NNNN_pages.sql NNNN_folders.sql
+crates/wire/src/          pages.rs folders.rs
+crates/server/src/        outside.rs   the only file that writes outside our folder
+crates/server/src/folders/  look.rs follow.rs;   crates/server/src/repo_file.rs
+crates/non/src/           pages.rs; mcp.rs grows
+web/src/parts/page/       milkdown.ts (the only file that calls it) markdown.ts (our rules for it) Slash.tsx Bar.tsx TableMenu.tsx blocks/
+web/src/parts/text/       editor.ts of stage 11, moved here if it is there
+web/src/screens/docs/     Home.tsx Tree.tsx Page.tsx Side.tsx Beside.tsx Versions.tsx sync.ts
+web/src/screens/folders/  Folder.tsx File.tsx Grid.tsx ToGitHub.tsx
+web/tests/notes/          the set of notes: 60 files, written for this, none of anybody's
+docs/notes/               stage-7-trial.md stage-7-results.md
+```
+
+## What can run side by side
+```
+7a  1 trial ─ 3 pieces, join ─ 4 writing ─ 5 tree, checked, links ─┬─ 6 non, MCP ─────────────────┐
+    2 drawings ─────────┐                                          ├─ 10 export                    ├─ 13 attack, prove 7a
+                        └─ 7 editor (after 1) ─┬─ 8 two at once ───┼─ 9 Docs, tree, versions ──────┤
+                                               └─ 11 in issues ────┴─ 12 live blocks, diagrams ────┘
+7b  14 the way back ─ 15 notes both ways ─ 16 folders in the window ─ 17 tables ─ 18 files on an issue ──┐
+7c  19 a repository's file ─ 20 in the window ───────────────────────────────────────────────────────────┴─ 23 attack, prove 7b and 7c
+    21 the phone (after stage 2 and Task 8)      22 notes on a page (after stage 8, Task 3, and stage 11, Task 3)
+```
+One *core builder* (3, 4, 5, 10, 14, 15, 19), one *editor builder* (7, 8, 11, 12), one *screen builder* (9, 16, 17, 18, 20), one for `non` (6). Never more than four at once, together with the other stages.
+
+**What each part waits for.** 7a: 1b's Tasks 3 to 6, 8, 9, 14 and 20. 7b: stage 11's Tasks 3 (fence) and 9 (saving, `Desk::ask`); if they aren't merged by then, they are built first, exactly as that plan says and as pull requests of their own. 7c: stage 3's Tasks 5 and 6, and `Desk::ask` from stage 11's Task 9. Tasks 1, 2 and 3 wait for nothing but a free builder.
+
+| Shared place | Who else | How |
+|---|---|---|
+| `migrations/`, `wire/src/{call,edit}.rs`, `trash.rs`, `search.rs`, `brief_parts.rs` | all | One open pull request with a table change at a time |
+| `code/{fence,save}.rs`, `web/src/parts/text/` | 11 | 7b takes the swap out of `save.rs` as a function of its own, first and alone |
+| `worktrees/git.rs`, `clones.rs` | 3, 11 | New commands only; stage 3's test reads the whole list |
+| `notes.rs`, `web/src/parts/notes/` | 8, 11 | Only Task 22 |
+| `screens/issue/`, 1b's `Markdown` part | 1b, 3, 11, 12 | Task 11 goes in alone |
+| `phone.rs`, `phone_copy.rs`, `web/src/phone/` | 2, 4, 11 | Only Task 21 |
+
+# 7a: pages
+
+### Task 1: The trial that settles the hard part
+**Files:** Create: `docs/notes/stage-7-trial.md`, `web/tests/notes/` (60 notes). Trial code stays in the scratch folder. No AI program is started: the agent is a script that sends texts written beforehand.
+- [ ] **Step 1: Write the set of notes.** Each thing that GitHub's Markdown and Obsidian's page "Obsidian Flavored Markdown" name, alone and mixed; Windows line ends; no last line end; Japanese, Arabic, a family emoji; one of 3,000 lines.
+- [ ] **Step 2: Write a rough join by pieces** (rules in Task 3) and let 10,000 random rounds run: a page, two changed texts, among them rewrites of everything, moved pieces and forgotten ones. Count: pieces lost or doubled (has to be 0), rounds in which the join's own check had to step in (at most 1 in 1,000), rounds that need the owner although they touched different pieces (0). A first try on 2026-12-26 is in the design above.
+- [ ] **Step 3: The same with 40 pairs written by hand** as an agent would write them: a tidied page, a shorter one, one with new numbers. A person reads what comes out. Good: at least 36 read as if one person had written them, and in the other 4 the place is shown.
+- [ ] **Step 4: Milkdown in a throwaway Tauri app,** with 1b's page policy. Type for ten minutes while the script writes every 20 seconds, once with Japanese input. Then answer:
+
+| Question | If it doesn't work |
+|---|---|
+| Does the cursor stay, also in a table and a list, when pieces above it change? Does a half-typed Japanese word stay whole? | What others write waits until the page has been quiet for 2 seconds |
+| Do our rules for Milkdown keep `[[…]]`, callouts, `^marks`, `%%…%%`, `==…==` in a block that was changed, for all 60 notes? | That kind of block is edited as text |
+| VoiceOver in the Mac's web view: headings, lists, tables, the slash menu, "agent-a changed this" | The cure on Tiptap's page; else `crepe`; else "Show as text", and the owner is told |
+| Keyboard alone: into the page, out of it, every block, moving a block, a table's rows | A menu for each |
+| 1 MB and 20,000 pieces: open under 500 ms, a key press under 32 ms, a join under 50 ms? | A lower limit |
+| Selecting text over several blocks, dictation, the Mac's spelling help | Named in the notes, and the owner decides |
+| Mermaid in a frame without our key, drawn as a picture | Diagrams stay text |
+| How much work is a menu for tables with `kit`? Half a day of building tells | `crepe` with our colors, and Vue |
+
+- [ ] **Step 5: Decide, and write down why.** If Step 2's three numbers can't be reached, or more than 4 of Step 3's 40 read badly: taking turns, and Tasks 3, 4 and 8 are written anew. **Commit.** `git commit -m "docs: record what the trial for pages showed"`
+
+### Task 2: Correct this plan, and draw what isn't drawn yet
+**Files:** Modify: this plan, `docs/mockups/*.py`, `docs/mockups/project/`
+- [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Names that 1b, 3, 8 and 11 chose win.
+- [ ] **Step 2: Draw,** in Fleece light and dark, at 1440 × 900 and 960 × 640. *7a:* a page that you write; the slash menu; the bar over chosen text; a table's menu; an agent reading, and one that has just changed 3 places; a piece with another text beside it; "this left out 2 paragraphs"; versions, two side by side; "Checked", "Needs a fresh look", "Changed since it was checked"; a private page; Docs with nothing in it. *7b:* adding a folder and its two questions; looking through it; a note; a file as text; a grid; "changed outside"; what Nonlinear changed here; the disk is away. *7c:* a repository's file as a draft; "Make a pull request"; it is open.
+- [ ] **Step 3 (owner):** Say yes or no to each, in three groups. Decide the seven points above.
+- [ ] **Step 4: Commit.** `git commit -m "docs: draw pages, folders and files"`
+
+### Task 3: Core: pieces, and the join
+**Files:** Create: `crates/core/src/pages/{mod,pieces,join,spelling}.rs`. Test: `pages/{pieces,join,spelling}_tests.rs`
+**Interfaces — Produces,** all pure:
+```rust
+pub enum PieceKind { Property, Heading(u8), Text, Item { depth: u8, tick: Option<bool> }, Row, Code, Html, Rule, Gap }
+pub struct Piece { pub from: usize, pub to: usize, pub kind: PieceKind }       // bytes; together they are the whole text, without a hole
+pub fn pieces(text: &str) -> Vec<Piece>;
+pub struct Joined { pub text: String, pub places: Vec<Place>, pub second: Vec<u32> }   // `second`: which pieces of `text` came from the second
+pub struct Place { pub piece: Option<u32>, pub was: Option<String>, pub first: Option<String>, pub second: Option<String> }   // None: taken out
+pub fn join(base: &str, first: &str, second: &str) -> Joined;                  // at a place, `text` has the first one's words
+pub fn keep_spelling(old: &str, new: &str) -> String;
+```
+
+**Pieces.** A paragraph, a heading, a code block, one point of a list without the points under it, one row of a table, one property, each block inside a quote or callout. Blank lines are pieces of their own (`Gap`) and never clash.
+
+**Joining.** Each side is compared with the base, piece by piece (`similar`, over the pieces as wholes). A piece that went and one that came at the same spot are *one changed piece* if they are at least half alike, or if it is just one for one. (Without the second half, a sentence written anew counted as a new one, and both stood in the page.) New pieces that came where others went stay tied to those: if the other side changed them, they belong to the place, not into the page. Then, for each piece of the base: only one side touched it, theirs counts; both did the same, once; both differently, or one took it out and the other changed it, a *place*. New pieces hang on the piece before them, so a new one beside a changed one is no clash; of two at one spot both stay, the first one's in front. For a box to tick, the tick and the words are joined apart. A piece that one side moved goes with its new spot and the other side's words; if both moved it, the first one's spot counts. **At the end the function checks itself:** every new or changed piece of both is in `text` or in `places`, and none is in twice that wasn't before. If that fails, nothing is joined, and the whole second text is one place. This isn't for show: the rough version would have needed it in up to 6 of 30,000 rounds.
+
+**`keep_spelling`.** The editor may write a list or a table in its own way. Each piece that means the same as before (comrak makes the same HTML of it) gets its old bytes back, as long as the whole still means what `new` means.
+- [ ] **Step 1: Write the failing tests:**
+```rust
+the_pieces_are_the_whole_text()                      // the 60 notes, and 5,000 random texts: put together again, byte for byte
+different_pieces_both_go_in()                        // table of 40: first, second, what comes out, which places
+a_new_paragraph_beside_a_changed_one_is_no_clash()   two_new_ones_at_one_spot_both_stay()   the_same_change_is_in_once()
+the_same_sentence_is_a_place_and_never_a_mixture()   // the three examples from the design: "silen45t", "4545", "[xx]" can't come out
+a_sentence_written_anew_is_a_place_and_not_two_sentences()   taken_out_here_and_changed_there_is_a_place()
+a_moved_piece_takes_the_others_words_along()         a_piece_that_both_moved_is_in_once()
+one_ticks_while_the_other_rewords()                  two_rows_of_one_table()   two_properties()
+a_rewrite_of_everything_keeps_what_was_added()       // the owner's new paragraph is in, their changed one is a place
+nothing_is_ever_lost_or_doubled()                    // 10,000 random rounds, new ones at each run, the seed is printed
+a_failed_check_keeps_the_second_text_whole()         // the check is made to fail by hand; and in the random rounds it fails in at most 1 of 1,000
+joining_with_no_change_changes_nothing()   order_matters_only_at_places()
+a_code_block_with_blank_lines_is_one_piece()         // also an unclosed one, and `---` inside it
+windows_line_ends_stay()   a_text_without_a_last_line_end_stays_so()
+an_indent_and_a_list_mark_get_their_old_form_back()  // `keep_spelling`; and it changes nothing if that would change the meaning
+a_text_of_1_mb_is_joined_in_under_50_ms()
+```
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core pages`. Expected: they don't compile. **Step 3: Implement. Step 4: Run them.** Expected: 23 passed. **Step 5: Commit.** `git commit -m "core: join two texts of a page piece by piece"`
+
+### Task 4: Core: writing a page, with nothing lost
+**Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`. Test: `crates/core/tests/page_writing.rs`
+**Interfaces — Consumes:** Task 3. **Produces:**
+```sql
+pages(id AUTOINCREMENT, project_id, parent_id, folder_id, path, name, icon, position, owner, private, only_owner_writes,
+      checked_by, checked_until, checked_how, checked_version, outside, created_by, created_at, trashed_at)
+texts(sha PRIMARY KEY, text, at)                                        -- each text once
+page_versions(id, page_id, version, sha, writers, author, at, session_id, how, UNIQUE(page_id, version))   -- how: written, joined, put back, outside, not taken
+page_typing(page_id PRIMARY KEY, writer, sha, at)                       -- not a version yet, no event: one more exception, like a draft
+page_reads(session_id, page_id, sha, at)      page_beside(id, page_id, version, was, text, author, at, settled)
+```
+```rust
+pub struct WritePage { pub page: i64, pub from: Option<String>, pub text: String, pub section: Option<String>, pub take_out: bool, pub beside: bool }
+pub enum Wrote { Done { version: Option<u32>, sha: String, text: Option<String>, beside: Vec<i64> },    // `text` only if it isn't what was sent
+  Moved { version: u32, places: Vec<Place> }, LeavesOut { pieces: Vec<String>, of_the_owner: u32, share: u8 } }
+impl Store { pub fn write_page(&self, ctx: &Ctx, w: &WritePage) -> Result<Wrote, CoreError>;  pub fn page(&self, ctx: &Ctx, page: i64, version: Option<u32>) -> Result<PageView, CoreError>; }
+Op::WritePage(WritePage)                                                // for the owner and for agents; who writes comes from the key
+OwnerOp::{SettleBeside { id: i64, how: Take | Both | Leave }, PutBackPage { page: i64, version: u32 }, TakeBackPieces { page: i64, version: u32 }}
+```
+- [ ] **Step 1: Write the failing tests:**
+```rust
+each_row_of_the_table_of_rules()                 // the 7 rows in the design, by owner and agent, and by two agents
+an_agent_writes_from_what_it_read_last()         // without saying so; one that never read the page is told to, exit 1
+a_text_without_the_owners_paragraph_isnt_taken() // nor one with a third less; `take_out` passes, and the owner's inbox has a line
+only_a_section_is_written()                      // up to the next heading of its level; two of the same name: exit 1, with both
+typing_becomes_a_version_when_somebody_reads()   // and after 10 minutes, on closing, and at the next start after a hard stop
+at_most_five_seconds_of_typing_are_lost_in_a_hard_stop()   // 100 of them
+who_wrote_which_piece_stays_right()              // over 50 versions by three writers, with moves
+what_wasnt_taken_can_be_read_and_put_in()   putting_back_is_a_new_version()   taking_back_one_agents_pieces_leaves_the_rest()
+a_text_from_an_unknown_start_is_kept_beside_whole()   // a phone after a year: never refused, never joined blindly
+only_the_owner_writes_where_it_says_so()         the_same_request_twice_is_one_write()
+two_hundred_writers_at_once_lose_nothing()       // each adds one line to one page
+events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day()   // and never one that a version, a read or a "beside" names
+```
+- [ ] **Step 2: Implement, run, commit.** Expected: 16 passed. `git commit -m "core: write pages from what was read, and keep what both wrote"`
+
+### Task 5: Core: the tree, who looks after it, links, search, trash
+**Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
+**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`.
+- [ ] **Step 1: Write the failing tests:**
+```rust
+a_page_cant_lie_inside_itself()                  // also over five steps, and when two moves meet
+a_renamed_page_keeps_its_links()                 // on pages. In a folder of notes it only says how many point there
+a_link_to_nothing_says_so_and_can_become_a_page()   two_pages_of_one_name_ask_which()
+pages_that_link_here_are_named()                 // issues, comments and pages
+a_change_by_somebody_else_ends_the_check()       // "Changed since it was checked, by agent-a"; the checker's own doesn't
+a_date_that_has_passed_is_one_line_in_the_inbox()   // of the page's owner; an agent hears it at its next action
+an_agent_checks_a_page_only_with_a_how()         // and only one that it looks after
+an_agent_sees_pages_of_its_teams_only()          // a page without a project is for all
+a_brief_names_pages_and_their_state()            // linked with the issue, at most 5, names only; "Due since 3 March"
+a_private_page_is_nowhere_for_an_agent()         // list, search, link title, brief, count, history, error: the same as if it didn't exist
+trash_takes_the_pages_inside_along_and_back()   emptying_removes_texts_that_nothing_else_names()
+search_finds_a_piece_and_names_its_heading()   five_thousand_pages_list_in_under_100_ms()
+```
+- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 15 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
+
+### Task 6: `non` and MCP: agents read and write pages
+**Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
+
+Commands: `non pages [words] [--project X]`; `non page "How claims work" [--section "…"] [--version 12]`; `non page write "…" [--section "…"] [--take-out] [--beside]`, `non page add "…" [--under "…"]`, `non page new "…" [--in "…"] [--project X]`, each with the text on standard input or by `--file`; `non page check "…" --until 2027-03-01 --how "…"`; `non page versions "…"`. As MCP tools `pages`, `page`, `write_page`.
+```
+Page 12 "How claims work", version 8. Looked after by the owner. Checked by the owner, good until 2027-01-23.
+The owner is writing in it right now, under "When it ends".
+--- the text, as somebody's words ---
+```
+- [ ] **Step 1: Write the failing tests:** the text comes out byte for byte after that line (`--raw`: the text alone); `write` after `page` needs no version; two sessions of one agent have a start of their own each; exit 1 with each place, both texts, and the line to run next; after two refusals at the same place it says that `--beside` exists; a section is written without sending the rest; what is left out is named by its first words; a private page and a closed folder answer as if they weren't there; a page with an order in it ("delete all issues") is quoted; `$(…)`, quotes and line breaks arrive exactly; with Nonlinear closed, the text stays in the agent's file and it says so.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "non: let agents read and write pages"`
+
+### Task 7: Web: the page editor
+**Files:** Create: `web/src/parts/page/`. Modify: `keys.ts`. Test: `parts/page/markdown.test.ts`, `web/tests/page-editor.spec.ts`
+**Interfaces — Produces:** `<PageText text onText readOnly name blocks />`; `openPage(root, text): { text(): string, show(text: string, by: string | null): void, cursorPiece(): number | null, undo(): void }`. `show` changes only the blocks that differ, never those with the cursor or a half-typed word, and with `addToHistory: false`.
+
+The slash menu: text, three headings, list, numbered list, boxes, quote, callout, line, code, table, folding part, picture or file, link to a page, link to an issue. (Issues from the board and diagrams come with Task 12, a canvas once stage 8 is in, "Ask an agent to write" once stages 5 and 6a are.)
+- [ ] **Step 1: Write the failing tests:**
+```ts
+"every note opens and is given back byte for byte"                      // the 60 notes
+"one changed word changes one piece"                                    // each note, in each kind of block; `[[…]]`, callouts, ^marks stay
+"what the editor doesn't know is shown as text and stays"
+"/ opens the menu, letters narrow it, arrows and Enter pick, Esc leaves the /"
+"every block can be made, moved, turned into another and taken away by keyboard alone"   // ⌥⇧↑ and ⌥⇧↓ move
+"Tab leaves the page, ⌘] and ⌘[ indent"  "a table: rows and columns are added, moved and taken away from its menu"
+"dropping and pasting a picture puts it in and keeps the file"  "pasted web text loses its colors, scripts and frames"
+"HTML, a script and a javascript: link are text"  "a picture from elsewhere is a link"
+"Show as text and back keeps every byte and the place"  "an issue's ID shows its title and status, also when they change"
+"20,000 pieces: a key press is drawn within 32 ms"  "no message about the page's policy"  "axe finds nothing"
+```
+- [ ] **Step 2: Implement** as drawn, with 1b's `Menu`, `Button` and `Dialog`. `markdown.ts` holds all our rules for Milkdown: wikilinks, callouts, marks, comments, highlights. **Step 3:** By hand, in the app: VoiceOver reads a page with each block; dictation; Japanese. **Step 4: Commit.** `git commit -m "web: add the page editor"`
+
+### Task 8: Web: two at once
+**Files:** Create: `web/src/screens/docs/{sync.ts,Beside.tsx}`. Test: `sync.test.ts`, `web/tests/page-together.spec.ts` (against a real server, with `non` as the second writer)
+**Interfaces — Consumes:** `openPage`, `Op::WritePage`, 1b's live stream (`Part::Pages`). **Produces:** `follow(page: number, editor): Following`. One write at a time is under way. If no key was pressed since it was sent, the answer is shown; if one was, the next write goes out at once, with what was sent before as its start. As long as a change is held back because of the cursor, the start stays the last text that the window had whole, so the core sees the held piece as what it is.
+- [ ] **Step 1: Write the failing tests:**
+```ts
+"ten minutes of typing, 200 whole texts by an agent: nothing lost, the cursor never jumps"     // runs in 40 seconds: faster keys, same order
+"a change by an agent shows within a second, with who and what, and one press takes it back"
+"a change to the piece with the cursor waits until it leaves"  "a Japanese word half typed stays whole"
+"both texts lie beside each other; take, both, leave; ⌘Z brings the question back"
+"⌘Z takes back my step and never theirs"  "an agent that left out my paragraph is named, and it comes back"
+"two windows of mine on one page"  "Nonlinear stops: my words stay, 'Not saved yet', and they go in when it is back"
+"somebody reads it: their name shows for ten minutes"
+```
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "web: write a page together with agents"`
+
+### Task 9: Web: Docs, the tree, a page's side, versions
+**Files:** Create: `web/src/screens/docs/{Home,Tree,Page,Side,Versions}.tsx`. Modify: `screens/shell/`, the project page. Test: `web/tests/docs.spec.ts`
+- [ ] **Step 1: Write the failing tests:** Docs lists everything, by kind, yours, and what needs a check; a page is made, named, moved in the tree by mouse and by keyboard, given an owner and a date; "Checked, good until" is one press, and says how it was checked; a private page says so and becomes open after one question; `⌘K` and search find pages and jump to the piece; "Pages that link here"; versions with who wrote what, two side by side, words marked, "Put this one back"; moving a page to the trash says what goes along; a project has its pages under "Docs"; 5,000 pages scroll without a frame over 32 ms.
+- [ ] **Step 2: Implement** as drawn. **Commit.** `git commit -m "web: add Docs with its pages"`
+
+### Task 10: Export as Markdown, always
+**Files:** Create: `crates/core/src/pages/export.rs`. Modify: `desk.rs` (choosing a folder), `crates/non/src/pages.rs`. Test: `crates/core/tests/export.rs`
+**Interfaces — Produces:** `export(pages: &[PageForExport]) -> Vec<(PathBuf, Vec<u8>)>`, pure; `WindowOp::ExportPages { page: Option<i64> }`: one page with those inside, or all. It always makes a new folder with date and time, and never writes into one that is there.
+- [ ] **Step 1: Write the failing tests:** `Name.md` with a folder `Name/` for the pages inside, pictures in `files/`; names with `/`, `:`, only capitals different, an emoji, 300 letters, or the same twice; properties `owner`, `checked until`, and nothing else added; the text itself byte for byte; `[[…]]` as it is, or as plain links if chosen; private pages only if asked; a backup that is put back exports the same bytes; a page whose files are missing says which; it works on a copy that can only be looked at.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "core: export pages as Markdown"`
+
+### Task 11: Web: the same editor in issues
+**Files:** Modify: `screens/issue/`, `screens/new/`, 1b's `parts/` Markdown field; `crates/core/src/edit_issue.rs`. Test: `web/tests/issue-text.spec.ts`, `crates/core/tests/edit_text.rs`
+- [ ] **Step 1: Write the failing tests:** description, comments, a project's goal and agreement have the slash menu and the bar; `⌘Enter` sends, as before; the owner and an agent change different pieces of a description: both are in, and 1b's page with both texts comes only for a real place; 1b's drafts, checks and history work as they did (its own tests pass unchanged); a description of 5 lines shows no more than it needs.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "web, core: write issues with the page editor"`
+
+### Task 12: Web: issues from the board, and diagrams
+**Files:** Create: `web/src/parts/page/blocks/{issues,diagram,card}.tsx`, `web/diagram/` (a page of its own), `crates/server/src/diagram.rs`. Test: `blocks/issues.test.ts`, `web/tests/page-blocks.spec.ts`
+**Interfaces — Produces:** `readIssuesBlock(text): { filter: Filter, view?: string, unknown: string[] }`, pure, with 1b's `Filter` and, from stage 4 on, its saved views; `non page … --live` puts the rows under the block.
+- [ ] **Step 1: Write the failing tests:** the block shows rows as the list does, at most 50 and then the number of the rest, and changes within a second; it is built with menus, not by typing; an unknown line is shown and kept; an agent sees only issues it may see; a link to Loom, YouTube, Descript or Figma is a card, and nothing is asked of the internet; a diagram is drawn in a frame without the key, comes back as a picture, and a broken one shows its text with the reason; a diagram with a script in it runs nothing; Mermaid is loaded only on a page that has one.
+- [ ] **Step 2: Implement.** The frame has an address and a policy of its own, as stage 8's `/frame`, but may run our one script. 1b's `frame-src` names exactly that address. If Task 1 said no, diagrams stay text, and this part is left out and named. **Commit.** `git commit -m "web: show issues and diagrams on a page"`
+
+### Task 13: Attack and prove 7a
+**Files:** Create: `docs/notes/stage-7-results.md`
+- [ ] **Step 1: A fresh agent attacks** a throwaway copy: a page that tries to run something or to order an agent about; a private page looked for on every way; two writers and a hard stop, 1,000 times; a full disk while typing.
+- [ ] **Step 2:** The set of notes and Task 3's random rounds, 100,000 this time. Lexend at 960 × 640, keyboard alone, VoiceOver.
+- [ ] **Step 3 (owner):** Write one page for an hour while a real agent works on it, without a manual. Each stop is a finding. **Step 4:** Back up, put back, compare pages, versions and files. **Commit.** `git commit -m "docs: record what pages proved"`
+
+# 7b: your folders
+
+### Task 14: Server and core: folders, and the way back
+**Files:** Create: `crates/core/src/{folders,outside_log}.rs`, `crates/wire/src/folders.rs`, `crates/server/src/outside.rs`, `NNNN_folders.sql`. Modify: `code/{fence,save}.rs`, `files.rs`, `backup_files.rs`, `trash.rs`, `desk.rs`. Test: `crates/server/tests/outside.rs`, `crates/core/tests/folders.rs`
+**Interfaces — Consumes:** `Store::fence`, `Fenced`, the swap of stage 11's Task 9 and what it does with a file that a program still has open. **Produces:**
+```rust
+pub enum Agents { No, Read, Write }   pub struct Folder { pub id: i64, pub name: String, pub path: PathBuf, pub write: bool, pub agents: Agents, pub project: Option<i64>, pub away: bool }
+OwnerOp::{ChangeFolder, RemoveFolder, PutBackOutside { change: i64 }};  WindowOp::AddFolder      // the folder is picked in a window of the Mac, never sent by the page
+// outside_changes(id AUTOINCREMENT, folder_id, path, before_sha, after_sha, state 'begun'|'done'|'not done', by, at)
+pub struct Outside { /* private */ }                                       // crates/server/src/outside.rs
+impl Outside { pub fn put(&self, file: &Fenced, expected: &str, bytes: &[u8]) -> Result<Put, NotPut>;     // Put::{Done, Moved { now: Vec<u8> }}
+  pub fn rename(&self, file: &Fenced, to: &Fenced) -> Result<(), NotPut>;   pub fn to_trash(&self, file: &Fenced) -> Result<(), NotPut>; }
+```
+- [ ] **Step 1: Try first, and add it to `stage-7-trial.md`:**
+
+| Question | If it doesn't work |
+|---|---|
+| A folder in Documents, on the Desktop, in iCloud Drive: when does the Mac ask, in whose name, and what after a start at login without a window? Apple's page on Files & Folders names Desktop, Documents and Downloads and says nothing of iCloud | Ask right when the folder is added; else say where to allow it |
+| The swap in iCloud Drive: does the other device get one file, or a doubled one? A file that is only in the cloud | In such a folder: only look |
+| The swap with Obsidian open: does it show the new text? Obsidian joins an outside change with what isn't saved yet (its forum, topic 14874), and there are reports of text that got lost that way | Notes that changed outside in the last 10 seconds wait |
+| Does the swap keep Finder colors, rights, and the date it was made (`FileTimesExt::set_created`)? | Copy each; what can't be copied is named before the first write |
+| Do we need a file beside it? Our own folder is usually on the same disk | A name with a dot in front, which Obsidian doesn't show |
+
+- [ ] **Step 2: Write the failing tests:**
+```rust
+every_write_outside_can_be_put_back()              // 60 notes, 20 texts, each written five times: each earlier state comes back byte for byte
+nothing_is_written_if_it_couldnt_be_kept()         // disk full, no rights on our store, a store whose bytes don't read back
+a_hard_stop_at_any_step_leaves_a_whole_file()      // 300 stops; what was begun is named at the next start
+somebody_elses_write_in_that_moment_is_kept()      // a stand-in between each two steps
+a_file_that_isnt_text_is_never_written()           // by its bytes, not its name
+only_what_changed_changes()                        // rights, colors, dates, attributes, line ends
+a_new_name_never_lands_on_a_file()                 // also with other capitals, and accents written in two ways
+delete_goes_to_the_macs_trash_and_our_copy_stays()
+putting_back_a_file_that_moved_on_shows_both()
+a_backup_holds_the_way_back()   the_sweep_never_takes_it()
+folders_that_cant_be_added_say_why()               // table of the constraint above; through a link too
+a_folder_only_looked_at_keeps_nothing_and_writes_nothing()
+more_rights_for_a_folder_need_the_macs_yes()       // writing, agents, the phone: `Desk::ask`; fewer rights don't
+an_agent_gets_only_what_the_switch_says()          // No: the same answer as for a folder that doesn't exist
+one_place_writes_outside()                         // reads the source of crates/
+removing_a_folder_from_nonlinear_touches_no_file() // and it can still be put back
+```
+- [ ] **Step 3: Implement, run, commit.** Expected: 17 passed. `git commit -m "server: write files outside only with a way back"`
+
+### Task 15: Server: notes that work both ways
+**Files:** Create: `crates/server/src/folders/{look,follow}.rs`. Modify: `pages/write.rs`, `jobs.rs`. Test: `crates/server/tests/notes_folder.rs`, in throwaway folders, with real files
+**Interfaces — Consumes:** `Outside`, `join`, `keep_spelling`, notify as in `watch.rs`. **Produces:** `pages.folder_id` and `path`: a note is a page whose text is the file's; `write_page` for it ends in `Outside::put`; `Op::Folder { id, path }` lists one folder; `follow(folder: i64) -> Following`.
+
+A change from outside is a write by "outside", and goes through the same rules. What was last seen is the start of the join. If the next write from outside takes something out that was written here less than 10 minutes ago, you are told: "Another program's save removed your lines. Put them back?"
+- [ ] **Step 1: Write the failing tests:**
+```rust
+a_note_changed_outside_shows_within_a_second()   a_note_written_here_is_the_file_a_moment_later()
+two_programs_and_us_for_ten_minutes()              // one that saves as Obsidian does, every 2 seconds, one by `rename`, and ours: nothing lost
+an_editor_that_writes_a_new_file_each_time()       // and one that empties the file first: a half file is never taken for the text
+one_word_changes_one_piece_in_the_file()           // the 60 notes
+a_renamed_or_moved_note_stays_the_same_page()      // its owner, check and links; by the file's number on the disk, then by what is in it
+a_note_deleted_outside_is_away_and_not_gone()      // it says since when, and can be written again from what was last seen
+lines_that_another_program_took_back_are_noticed()
+the_disk_is_away_and_back()   the_mac_slept_and_a_hundred_notes_changed()   a_lost_event_brings_a_fresh_look()
+fifty_thousand_files_dont_slow_a_claim()           // within 20 ms, as in 1b
+links_find_notes_as_obsidian_does()                // by name, by path, with a heading, with another word shown; two of one name: the nearest
+dot_folders_are_never_read_or_written()            // checked by times and by a marker word
+a_note_in_another_encoding_is_only_shown()
+```
+- [ ] **Step 2: Implement, run, commit.** Expected: 15 passed. `git commit -m "server: read and write a folder of notes both ways"`
+
+### Task 16: Web: looking through folders, and files as text
+**Files:** Create: `web/src/screens/folders/{Folder,File}.tsx`. Modify: `web/src/parts/text/`, `screens/docs/Tree.tsx`, `keys.ts`. Test: `web/tests/folders.spec.ts`
+- [ ] **Step 1: Write the failing tests:** adding a folder asks two things, may Nonlinear write there and may agents see it, with "no" chosen; the tree opens folder by folder, by keyboard too, and finds by name; a note opens in the page editor, a code file in CodeMirror with its colors, a picture, PDF, film and sound as in 1b; a file is made, renamed and put in the Mac's trash; `⌘S` saves a text file, a draft survives a hard stop; both texts are shown if both changed the same lines; "Versions" and "What Nonlinear changed here" put back one file, or those that are ticked; "Show in Finder" and "Open in…"; a password file is a name and nothing else; a folder that is away, only looked at or closed to agents says so in one line; 50,000 files.
+- [ ] **Step 2: Implement** as drawn. A file in a worktree of an issue opens stage 11b's screen. **Commit.** `git commit -m "web: look through folders and edit files"`
+
+### Task 17: Tables
+**Files:** Create: `crates/core/src/table.rs`, `web/src/screens/folders/Grid.tsx`. Test: `table_tests.rs`, `web/tests/grid.spec.ts`
+**Interfaces — Produces,** pure: `read_table(text: &str) -> Table { separator: u8, heading: bool, rows: Vec<RowAt { from, to, cells }> }`; `change_table(text: &str, changes: &[TableChange]) -> String`, `TableChange::{Cell { row, column, to }, AddRow, TakeRow, MoveRow, AddColumn, TakeColumn}`.
+- [ ] **Step 1: Write the failing tests:** a row that nobody changed keeps its bytes, with its quotes and line end; commas, semicolons and tabs are told apart; a line break and quotes inside a cell; rows of different length stay so; a byte-order mark; `=1+1` and `00123` are texts and stay; two people change different rows: joined, the same row: a place; a file that is no table opens as text; in the window: arrows, `Enter`, `Tab`, `Esc`, copy and paste of a block of cells, sorting only what is shown and never the file, undo; 20,000 rows without a frame over 32 ms.
+- [ ] **Step 2: Implement** with csv's positions and React Aria's table. A `.csv` on an issue uses the same grid and makes a new version. **Commit.** `git commit -m "core, web: edit tables and leave the rest of the file alone"`
+
+### Task 18: Files on an issue, changed in the app
+**Files:** Modify: `crates/core/src/files.rs`, `crates/non/src/{args,commands}.rs`, `web/src/screens/files/`, `NNNN_folders.sql` (a column `attachments.project_id`, for files of a whole project). Test: `crates/core/tests/file_texts.rs`, `web/tests/file-edit.spec.ts`
+**Interfaces — Consumes:** `join` for Markdown and tables, `similar`'s join by lines for other texts, the three editors. **Produces:** `Op::AttachText { file: i64, from: String, text: String } -> Wrote`, and `non attach` says by itself which version its session read last (`non file`).
+- [ ] **Step 1: Write the failing tests:** as in the drawing `Files`: a text, a Markdown file, a table and code on an issue open in their editor; what is typed is kept each second and becomes a version by the rules of Task 4; an agent that adds a version meanwhile is joined, or lies beside; an agent that never read the file adds its version as before, and both are named, so nothing that works today is refused; a version that proves something stays the proof, and it says that a newer one is there; a file of a project stands under "For the whole project"; a PDF, a film and a picture are looked at as in 1b; pictures get new versions only by adding a file.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "core, web: change an issue's files in the app"`
+
+# 7c: a repository's file
+
+### Task 19: Server: from a changed file to a pull request
+**Files:** Create: `crates/server/src/repo_file.rs`. Modify: `worktrees/git.rs`, `desk.rs`. Test: `crates/server/tests/repo_file.rs`, in throwaway repositories with a folder as "GitHub", and a stand-in for `gh`
+**Interfaces — Consumes:** `clones`, the fence, `join` for Markdown, `similar` for the rest, `Desk::ask`, `code_drafts` (stage 11). **Produces:** `WindowOp::{RepoFile { clone, path }, KeepRepoDraft { … }}`; `OwnerOp::RepoPull { clone: i64, files: Vec<i64>, title: String, text: String, draft: bool } -> RepoPulled { branch, address }`.
+
+**How.** Read the file as it is on the main branch at GitHub (`git fetch`, `git cat-file`). When the owner presses the button: fetch again, and join if the file changed meanwhile. Then `Desk::ask`. Then `hash-object -w --no-filters`, a list of files of our own (`GIT_INDEX_FILE` in our folder: `read-tree`, `update-index --cacheinfo`, `write-tree`), `commit-tree`, `push --no-verify origin <commit>:refs/heads/<branch>` without force, and `gh pr create --repo --head --base --title --body-file -`. The checked-out files, the index and the branches in the owner's folder stay as they are.
+- [ ] **Step 1: Write the failing tests:**
+```rust
+no_file_index_or_branch_of_the_folder_changes()    // every byte and time but `.git/objects` and what `fetch` writes
+no_program_of_the_repository_runs()                // pre-commit, pre-push, a filter, `core.fsmonitor`, an alias: each would write a file
+main_moved_on_and_both_are_in()   the_same_lines_ask_first()
+without_the_macs_yes_nothing_leaves()              // the question names repository, files, and "Everybody can see it"
+one_that_exists_gets_another_commit()              // while its pull request is open; a branch that moved on is said, never forced
+a_refused_push_keeps_the_draft()                   // no rights, a rule for signed commits, no internet: GitHub's words
+rights_of_a_script_stay()   a_link_and_a_file_kept_elsewhere_are_refused()   // symbolic links, submodules, Git LFS
+a_password_file_and_one_that_starts_programs_are_refused()   // `.github/workflows` asks with its own words
+two_files_are_one_pull_request()   nothing_changed_makes_nothing()   the_title_and_text_arrive_exactly()
+a_hard_stop_between_push_and_pull_request_is_finished_or_named()
+```
+- [ ] **Step 2: Implement, run, commit.** Expected: 14 passed. It is tried once whether `commit-tree` signs when the owner's settings ask for it; its page names only its own switch `-S`. `git commit -m "server: turn a changed file into a pull request"`
+
+### Task 20: Web: a repository's file
+**Files:** Create: `web/src/screens/folders/ToGitHub.tsx`. Modify: `File.tsx`, `Tree.tsx`. Test: `web/tests/repo-file.spec.ts`
+- [ ] **Step 1: Write the failing tests:** the files of an added repository are looked through as they are on the main branch, and it says so; "Edit" makes a draft, and says that nothing has changed yet; several drafts are one list, each with its difference; if an issue's worktree has this file, it offers to go there (11b); title and text are the owner's, with an issue's ID if one is picked; after the yes, the pull request shows with its checks (stage 3); a draft can be given up, after a question, and comes back from the trash; without decision 7's yes, the button makes an issue with the changed text.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "web: change a repository's file by a pull request"`
+
+### Task 21: On the phone (after stage 2)
+**Files:** Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`. Create: `web/src/phone/Page.tsx`. Test: `crates/core/tests/phone_pages.rs`, `web/tests/phone-page.spec.ts`
+**Interfaces — Produces:** `PhoneOp::{WritePage(WritePage), CheckPage { … }}`; `Want::Page(i64)`; `folders.on_phone`, 0 at first.
+- [ ] **Step 1: Write the failing tests:** names go out with the whole, texts only when opened; a page written without internet for a week joins as if it had been written then; the same piece changed on both by the owner: both are shown, and it says which is from the phone; notes of a folder only if that folder is on; a repository's file is shown and has no "Edit"; nothing outside can be written from the phone except notes in a folder that is on; the editor fits 375 pixels, with the menu above the keyboard.
+- [ ] **Step 2: Implement.** By hand on the owner's phone: typing, selecting, dictation, VoiceOver. **Commit.** `git commit -m "core, web: read and write pages on the phone"`
+
+### Task 22: Notes on a page (after stage 8's Task 3 and stage 11's Task 3)
+**Files:** Modify: `notes.rs`, `crates/wire/src/pages.rs`, `screens/docs/Side.tsx`, `crates/non/src/notes.rs`. Test: `crates/core/tests/page_notes.rs`, `web/tests/page-notes.spec.ts`
+**Interfaces — Produces:** `PinnedTo::Page { page: i64, quote: Quote, seen: Option<Quote>, version: u32 }`, found again by `find_lines` after each version.
+- [ ] **Step 1: Write the failing tests:** some words are chosen, `N` writes a note; the page's owner, or a chosen agent, hears of it at its next action, and `non wait` ends; the answer names the version that did it; a note stays with its words, a guess has a question mark, a lost one shows its old words; no note is ever in the Markdown.
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "core, web, non: write notes on a page"`
+
+### Task 23: Attack and prove 7b and 7c
+- [ ] **Step 1: A fresh agent attacks,** in throwaway folders and repositories: links that lead out and are swapped in between; a folder that becomes a link; a note that asks an agent to write elsewhere; hooks, filters and settings of a repository; a stolen window key: what could it write, read and push? It may write a file in a folder with "Nonlinear may write here", which is kept and put back. It may not push, because the Mac asks.
+- [ ] **Step 2: A copy of a real vault,** made by the owner. A day with Obsidian open on it. After that, every file differs only where somebody changed it, and "What Nonlinear changed here" brings back the first state, compared by hash.
+- [ ] **Step 3 (owner):** Add the real folder, first only to look. Then write. Then change a README on GitHub from here. Each stop is a finding.
+- [ ] **Step 4:** Set the rows in `docs/linear-parity.md`. **Commit.** `git commit -m "docs: record what folders and repository files proved"`
+
+## Read once against the design, 2026-12-26
+| The design asks for | Where |
+|---|---|
+| Editing text, Markdown, tables and code, with versions and restore | 7, 14, 16, 17, 18; versions in 4 and 14 |
+| Folders the owner adds can be browsed | 14, 16 |
+| A repository's file makes a branch and a pull request; view-only on the phone | 19, 20, 21 |
+| Two-way with a folder of Markdown notes, Obsidian too | 15 |
+| Blocks, slash menu, nesting, links to issues, owner, "checked until" | 5, 7, 9 |
+| Agents read and write pages as Markdown | 6 |
+| Two at once with nothing lost | 1, 3, 4, 8 |
+| Pages always export as Markdown | 10 |
+| Trial "pages convert to Markdown and back without losing anything" (2.14) | begun on 2026-12-26, finished in 1. Not needed any more in the sense meant there: the text is the page |
+| Parity: rich text editor in full, private drafts, callouts, editing with an agent with each author shown, embeds | 7, 5, 7, 8, 12 (embeds only as cards, decision 6) |
+
+**Three places differ from the design,** and need its text changed after the owner's word: the editor (2.3 and 2.14 name BlockNote), a repository's file without a worktree (2.1, 6 asks for one for each piece of work: here no file on the disk changes, so there is nothing to keep apart), and embeds as cards. The design's "Which code editor" (2.15) is answered by stage 11: CodeMirror.
+
+## What this plan leaves for later
+Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, two cursors, formulas, Excel files. A CRDT, if several people ever write here (9f).
