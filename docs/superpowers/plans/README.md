@@ -20,7 +20,7 @@ Each stage ends with something the owner can use. The order in the design still 
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
 | [API keys, and agents in the cloud](2026-12-27-api-keys-and-cloud-agents.md), added on 2026-12-27 | planned, not drawn yet. Part A (keys, on this Mac) comes after 12b; part B (the company's cloud) is the second half of stage 10. Both need a yes of their own |
-| [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task mends something that can happen today. Each program needs a trial with a real account and a yes of its own |
+| [More AI programs](2026-12-27-more-ai-programs.md): Kimi, Grok, Muse, GLM and DeepSeek beside Claude, Codex and Gemini, added on 2026-12-27 | planned, not drawn yet. Its first task needs nothing of the rest: Grok also runs the hooks that are in Claude Code. Each program needs a trial with a real account and a yes of its own |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 

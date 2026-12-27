@@ -56,7 +56,7 @@ ACP is the Agent Client Protocol, one shared way for an app to talk with an agen
 - **Kimi's plan is for a person who is there.** Moonshot's guidelines say "personal interactive use only", and that "scripted batch execution" goes beyond it. So what Nonlinear starts by itself doesn't run on that plan (decision 1).
 - **Muse sends more than one expects.** With a plan, "Contributor mode" is on from the start: Meta may train its models with prompts, code and files. The form says so before the sign-in, and Nonlinear turns it off for each run that it starts (decision 2).
 - **A second Muse account waits for a trial.** `XDG_CONFIG_HOME` also moves the settings of `git` and `gh` for everything that Muse starts, and Muse seems to keep its sign-in in the Mac's Keychain. Until both were tried: one account.
-- **Grok reads Claude Code's hooks, on from the start.** So whoever has our hooks in Claude Code gets them in Grok too, and they would report a Grok session as one of Claude. Task 1 mends that, because it can happen today.
+- **Grok runs Claude Code's hooks, on from the start.** By its own page it reads `~/.claude/settings.json`, where ours are, and trusts that file always. So whoever has our hooks in Claude Code and also uses Grok has them run there too, under Claude's name. Task 1 sees to that first, because it needs nothing of the rest.
 - **ZCode and DeepSeek Harness aren't offered.** Z.ai documents no way to run ZCode without its window. DeepSeek calls its Harness a preview with changes that break things, and its pages don't say how it takes a key. Both companies document Codex as a way.
 
 ## How it works
@@ -90,14 +90,15 @@ Accounts that are saved already say only the program and "has a key of its own".
 
 ### Which way is used, and how it is checked
 
-| | Signed in | On a key |
-|---|---|---|
-| All | The names in `PAID` are taken out of the environment | An environment made from a short list, a settings folder without a sign-in, the meter's address and a pass |
-| Kimi | Started with a model called `kimi-code/…`, which only the sign-in has | `api_key_env` names a variable with the pass |
-| Grok | Our folder has no `[model.…]` with a key | The pass is in `XAI_API_KEY`. No `auth.json` is in the folder, or the sign-in would go first |
-| Muse | `muse usage` has to show the plan's share first, else nothing starts. A stored key would go first, and nobody would see it | A command that prints the pass, in the folder's settings (`endpoint_transport`) |
-| GLM | The plan's key is in the account's folder, put there by you. It works only with the plan | Codex with a folder of its own |
-| DeepSeek | - | Codex with a folder of its own |
+A run on a key always has a settings folder of its own without a sign-in. How each program is sent to the meter stands in the plan for keys, under "Does each company fit the meter?". A run on a plan:
+
+| | What makes sure that it is the plan |
+|---|---|
+| All | The names in `PAID` are taken out of the environment |
+| Kimi | Started with a model called `kimi-code/…`, which only the sign-in has |
+| Grok | Our folder has no `[model.…]` with a key, which would go first |
+| Muse | `muse usage` has to show the plan's share first, else nothing starts. A stored key would go first, and nobody would see it |
+| GLM | The plan's key is in the account's folder, put there by you. It works only with the plan |
 
 If a program changed one of these, the run ends before its first step, with a sentence.
 
@@ -130,6 +131,7 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 - **GLM stays in Claude Code** for the accounts that are there. New ones may also take Codex, because Z.ai documents both. Anthropic says that it doesn't support Claude Code with models of others, so the form says that in one line. DeepSeek is offered in Codex only: OpenAI allows other companies there, and DeepSeek's own page shows how.
 - **No made-up "signed in".** One could look for the file with the sign-in in Kimi's or Grok's folder. That it is there doesn't say that it is good, and we never look at sign-ins. The line says "Signed in on 3 January, as far as Nonlinear knows" from the day of a run that worked, and "Not known" before that.
 - **Muse and Kimi over ACP for talking, not for running alone.** `muse acp` may change in any release. It is tried again with every new version, and if it breaks, only that chat isn't offered.
+- **Removing a Kimi account** can't sign it out by a command, because Kimi has none outside of its own window. Its sign-in is a file in the account's folder, and goes to the Mac's Trash with it. The question says so, and that you can take the device away on Kimi's page.
 - **Hooks don't stop anybody.** Kimi's, Grok's and Muse's could refuse a command. Ours still never block, as `AGENTS.md` says. What must not happen is held by the run's own fence.
 
 ## For the owner to decide
@@ -139,7 +141,8 @@ Beside each account stands one line, if there is something to know. Nonlinear ca
 | 1. **Kimi's plan and work without you.** Moonshot's guidelines allow only interactive use. Runs that Nonlinear starts by itself could get your membership limited | On the plan: chats and work that you start and follow yourself. Everything by itself (goals, the clock, automatic choice): on a Kimi key only | As I recommend |
 | 2. **Muse's "Contributor mode".** Off means a little less use of your plan. On means that Meta may train with your code | Off for everything that Nonlinear starts. The form says how to turn it off in Muse itself, too | Off |
 | 3. **xAI's terms.** Their page doesn't let programs read it, so nobody here has read what they say about another app that starts Grok | You open the page once and send its text, before Task 5 begins | Grok waits |
-| 4. **Which one first?** Each needs one real account of yours for about ten minutes. Buy nothing for this | Whichever of the five you have already. If you have none: Kimi, Grok, Muse, in this order, and each says "Not tried yet" until then | That order, without the trials nothing is offered |
+| 4. **The new programs only on accounts that you add.** Each gets a folder of its own. Then a key in your own Kimi or Grok settings can't be used by mistake. The price: you sign in once more, and if you type `kimi` or `grok` in Terminal yourself, Nonlinear doesn't hear that session. It hears those that `non run` or Nonlinear starts | That way | As I recommend |
+| 5. **Which one first?** Each needs one real account of yours for about ten minutes. Buy nothing for this | Whichever of the five you have already. If you have none: Kimi, Grok, Muse, in this order, and each says "Not tried yet" until then | That order, without the trials nothing is offered |
 
 # The build plan
 
@@ -198,9 +201,9 @@ docs/notes/programs/                 kimi.md, grok.md, muse.md, glm.md, deepseek
 ### Task 1: A Grok session isn't one of Claude
 **Files:** Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hooks.rs`
 
-It can come before everything else, because it can happen on any Mac with Grok Build and our hooks in Claude Code. Grok gives each hook the variables `GROK_HOOK_EVENT` and `GROK_SESSION_ID`.
+It can come before everything else: it concerns any Mac with Grok Build and our hooks in Claude Code. This is from Grok's page and wasn't tried. Grok gives each hook the variables `GROK_HOOK_EVENT` and `GROK_SESSION_ID`, and on standard input `hookEventName` and `sessionId`, which Claude Code writes as `hook_event_name` and `session_id`. Grok sends `hook_event_name` too, so that one doesn't tell them apart.
 
-- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from inside a Grok session still has that variable. First look up what Grok sends on standard input, and find a field that tells the two apart. If there is none, such a session isn't heard, and the guide says so: better quiet than wrong.
+- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from inside a Grok session still has that variable and is heard, because `hookEventName` isn't on its standard input.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
 
 ### Task 2: One table, and nothing looks different
@@ -298,6 +301,7 @@ Each is a pull request of its own, with the same steps. What differs is in the t
 
 | Question for the trial | If not |
 |---|---|
+| Does `muse login` work by itself? Meta's page on signing in names only the first start and `/login`; the page on editors names `muse login` | The button opens `muse`, and says what to press |
 | Do `XDG_CONFIG_HOME` and `XDG_DATA_HOME` keep two sign-ins apart, although Muse uses the Keychain? | One account stays the rule |
 | In such a run: do `git` and `gh`, started by Muse, still find their settings and sign-in? With `GH_CONFIG_DIR` and `GIT_CONFIG_GLOBAL` set to the usual places? | One account, and no key through Muse (Meta's page shows Codex as another way) |
 | Does `muse usage` tell a plan from a stored key? | Then the two can't be told apart, and Muse isn't offered for runs at all |
