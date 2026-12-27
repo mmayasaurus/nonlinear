@@ -394,6 +394,45 @@ fn a_closed_server_never_slows_the_agent() {
     each("it is another one");
 }
 
+/// Whose settings a hook stands in shows which of the owner's files works.
+#[test]
+fn a_hook_says_which_settings_its_program_was_given() {
+    let (dir, _) = stand_in();
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let says = |session: Session, set: &[(&str, &str)]| {
+        let mut command = non(&home, &work);
+        command
+            .env("TMPDIR", dir.path())
+            .env("NONLINEAR_AGENT", "agent-a")
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CODEX_HOME")
+            .envs(set.iter().copied())
+            .args(["hook", "--program", session.program]);
+        let ends = session.ends(&work, "other").to_string();
+        unnoticed(command, Some(ends.as_bytes()), "an end");
+        let place = fake.asked().last().unwrap().json()["place"].clone();
+        assert_eq!(place["program"], session.program);
+        place.get("settings").cloned()
+    };
+    let both = [("CLAUDE_CONFIG_DIR", "/one"), ("CODEX_HOME", "/two")];
+    assert_eq!(says(claude("run-1"), &[]), Some(json!("usual")));
+    assert_eq!(
+        says(claude("run-1"), &both),
+        Some(json!({ "folder": "/one" }))
+    );
+    assert_eq!(
+        says(codex("run-1"), &both),
+        Some(json!({ "folder": "/two" }))
+    );
+    assert_eq!(says(codex("run-1"), &both[..1]), Some(json!("usual")));
+    // Nobody else could tell where that is.
+    let odd = [("CLAUDE_CONFIG_DIR", "beside")];
+    assert_eq!(says(claude("run-1"), &odd), None);
+}
+
 #[test]
 fn rubbish_input_is_harmless() {
     let team = Team::new();

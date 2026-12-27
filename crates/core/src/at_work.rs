@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, named_params};
-use serde::Serialize;
 
 use crate::claims::{ON_SHIFT, awake_until, quiet_before, working};
 use crate::rows::{crew, rows_of};
@@ -29,17 +28,6 @@ enum How {
     Owns,
     /// The end of a claim, or the verdict of a check.
     Was(Became, Ms),
-}
-
-/// When a hook of an agent's program last said something. For whoever wants to know whether
-/// hooks arrive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct HookSign {
-    /// As the hook names it.
-    pub program: String,
-    /// What the agent runs on, if that is known.
-    pub account: Option<String>,
-    pub at: Ms,
 }
 
 impl Store {
@@ -86,35 +74,6 @@ impl Store {
                     }
                 });
             Ok(members.collect())
-        })
-    }
-
-    /// When a hook last said something, for each program and each account that agents run
-    /// on. Only the hooks of agents say anything.
-    pub fn hook_signs(&self) -> Result<Vec<HookSign>, CoreError> {
-        self.read(|conn| {
-            // Once the program has ended, only the last sign of the session is known. The
-            // companion of `non run` can have been the one that gave it, a moment later.
-            // A session from before its agent got another account ran on the old one.
-            let mut statement = conn.prepare(
-                "SELECT program, account_label, max(coalesce(program_heard, last_heard))
-                 FROM sessions JOIN crew ON crew.id = sessions.crew_id
-                 LEFT JOIN (SELECT after ->> 'crew' AS whose, max(at) AS at FROM events
-                            WHERE kind = 'crew.account' GROUP BY whose) moved
-                     ON moved.whose = crew.id
-                 WHERE hooked AND started_at >= coalesce(moved.at, 0)
-                 GROUP BY program, account_label ORDER BY program, account_label",
-            )?;
-            let signs = statement
-                .query_map([], |r| {
-                    Ok(HookSign {
-                        program: r.get(0)?,
-                        account: r.get(1)?,
-                        at: r.get(2)?,
-                    })
-                })?
-                .collect::<Result<_, _>>()?;
-            Ok(signs)
         })
     }
 }

@@ -919,6 +919,7 @@ fn run_ends(b: &Bench, agent: &Agent) {
         worktree: None,
         session: Some("a run".into()),
         program_run: None,
+        settings: None,
     });
     let spot = spot.unwrap();
     for report in [Report::Started(Start::New), Report::Ended] {

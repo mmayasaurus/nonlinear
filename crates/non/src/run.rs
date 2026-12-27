@@ -173,6 +173,7 @@ impl Run<'_> {
             program: label(program),
             session: Some(run.clone()),
             program_run: None,
+            settings: None,
             ..here
         };
         let runs_on = match sign_on(&home, &named, &place) {

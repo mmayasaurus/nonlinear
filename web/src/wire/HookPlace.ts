@@ -33,8 +33,8 @@ added: boolean,
  */
 outdated: boolean, 
 /**
- * When a hook of an agent there last said something, since they were added. `null` also
- * if nobody can tell from which of two places it came.
+ * When a hook of an agent last said something out of this file, since they were added.
+ * Like `on_shift`, this changes without an event.
  */
 last_sign: number | null, 
 /**

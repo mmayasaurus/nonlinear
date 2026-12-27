@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use nonlinear_core::{Account, CoreError, Ctx, HookSign, Ms, Store};
+use nonlinear_core::{Account, CoreError, Ctx, Ms, Store};
 use nonlinear_wire::{
-    AiProgram, HookChange, HookDoes, HookPlace, HookedPart, hex, hook_groups, is_readable_line,
-    name_key,
+    AiProgram, HookChange, HookDoes, HookPlace, HookedPart, SettingsOf, hex, hook_groups,
+    is_readable_line,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -41,8 +41,8 @@ struct Place {
     program: AiProgram,
     part: HookedPart,
     file: PathBuf,
-    /// Whose sessions read it. Whoever has no account runs on the usual sign-in.
-    account: Account,
+    /// It is in the own folder of an account, which Nonlinear has made.
+    of_an_account: bool,
 }
 
 /// What hooks need to know besides the places: the `non` that they run, and the data folder
@@ -69,46 +69,59 @@ pub(crate) fn list(
     let hooks = Hooks { places, data };
     let all = all(places, &store.accounts()?);
     let (signs, since) = (store.hook_signs()?, store.hooks_added()?);
-    let mut shown: Vec<(HookPlace, Option<Ms>)> = Vec::new();
-    for place in &all {
+    let shown = all.iter().map(|place| {
         let (there, trouble) = match hooks.look(place) {
             Ok(there) => (Some(there), None),
             Err(Odd(why)) => (None, Some(why)),
         };
         let added = there.as_ref().is_some_and(|there| there.missing == 0);
-        let outdated = there.is_some_and(|there| there.outdated > 0);
-        let sign = newest_sign(place, &signs, since.get(&place.id).copied());
-        let shows = HookPlace {
+        // What was heard before they went in says nothing about these.
+        let since = since.get(&place.id).copied().unwrap_or(Ms::MIN);
+        let sign = signs.get(&place.id).copied();
+        HookPlace {
             id: place.id.clone(),
             name: place.name.clone(),
             program: place.program,
             part: place.part,
             file: as_read(places, &place.file),
             added,
-            outdated,
-            last_sign: None,
+            outdated: there.is_some_and(|there| there.outdated > 0),
+            last_sign: sign.filter(|sign| added && *sign >= since),
             trouble,
+        }
+    });
+    Ok(shown.collect())
+}
+
+/// Notes which place a hook has just spoken from, by the settings that its program read. Of
+/// any other folder nothing is noted.
+pub(crate) fn spoke(
+    places: &Places,
+    store: &Store,
+    program: &str,
+    settings: &SettingsOf,
+) -> Result<(), CoreError> {
+    let is_it = |place: &Place| {
+        let usual = || match place.program {
+            AiProgram::Claude => Some(places.home.join(".claude")),
+            AiProgram::Codex => Some(places.home.join(".codex")),
+            AiProgram::Antigravity => None,
         };
-        shown.push((shows, sign.filter(|_| added)));
-    }
-    // A sign says which program and which account it is from. If two files are for the same,
-    // nobody can tell which of them worked, and the owner may still have to approve one.
-    let from = |place: &Place| (place.program, place.account.id);
-    let clear = |nth: usize| {
-        let same = |(other, (shows, _)): &(usize, &(HookPlace, Option<Ms>))| {
-            *other != nth && shows.added && from(&all[*other]) == from(&all[nth])
+        let folder = match settings {
+            SettingsOf::Usual => usual(),
+            SettingsOf::Folder(folder) => Some(folder.clone()),
         };
-        !shown.iter().enumerate().any(|one| same(&one))
+        let own = place.file.parent();
+        let same = own.zip(folder).is_some_and(|(own, it)| is_same(own, &it));
+        same && place.program.word() == program
     };
-    let clear: Vec<bool> = (0..shown.len()).map(clear).collect();
-    let with_signs = shown
-        .into_iter()
-        .zip(clear)
-        .map(|((mut shows, sign), clear)| {
-            shows.last_sign = sign.filter(|_| clear);
-            shows
-        });
-    Ok(with_signs.collect())
+    match all(places, &store.accounts()?)
+        .iter()
+        .find(|one| is_it(one))
+    {
+        Some(place) => store.note_hook_sign(&place.id),
+        None => Ok(()),
+    }
 }
 
 /// What a change would do to one file. Nothing is written.
@@ -198,7 +211,7 @@ fn all(places: &Places, accounts: &[Account]) -> Vec<Place> {
             program: account.program,
             part,
             file: folder.join(file),
-            account: account.clone(),
+            of_an_account: account.folder.is_some(),
         });
     };
     for account in accounts {
@@ -256,19 +269,6 @@ fn find(places: &Places, store: &Store, id: &str) -> Result<Place, Refusal> {
             "Nonlinear knows no such place for hooks. Look at the list again.",
         )
     })
-}
-
-/// When a hook last spoke for a place, since hooks were put into it.
-fn newest_sign(place: &Place, signs: &[HookSign], since: Option<Ms>) -> Option<Ms> {
-    let of_it = |sign: &&HookSign| {
-        let account = match &sign.account {
-            Some(label) => name_key(label) == name_key(&place.account.label),
-            None => place.account.id.is_none(),
-        };
-        sign.program == place.program.word() && account
-    };
-    let newest = signs.iter().filter(of_it).map(|sign| sign.at).max()?;
-    since.is_none_or(|since| newest >= since).then_some(newest)
 }
 
 /// A path with `~` for the home folder.
@@ -408,6 +408,13 @@ fn read(place: &Place) -> Result<Seen, Odd> {
     let odd = |why: String| Odd(why);
     let name = name_of(place.program);
     let folder = place.file.parent().unwrap_or(&place.file);
+    if !folder.is_dir() && place.of_an_account {
+        return Err(odd(
+            "The folder of this account isn't there any more. Put it back, or add the account \
+             again under another name."
+                .into(),
+        ));
+    }
     if !folder.is_dir() {
         return Err(odd(format!(
             "The folder for its settings isn't there yet. Start {name} once, then look again."

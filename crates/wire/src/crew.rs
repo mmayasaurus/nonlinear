@@ -160,8 +160,8 @@ pub struct HookPlace {
     /// Adding writes over them where they are. If that can't be done, it says so, and they
     /// have to be taken away first.
     pub outdated: bool,
-    /// When a hook of an agent there last said something, since they were added. `null` also
-    /// if nobody can tell from which of two places it came.
+    /// When a hook of an agent last said something out of this file, since they were added.
+    /// Like `on_shift`, this changes without an event.
     pub last_sign: Option<Ms>,
     /// Why the file can't be read or changed. Nothing in it was touched then.
     pub trouble: Option<String>,

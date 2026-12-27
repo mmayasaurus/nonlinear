@@ -8,7 +8,7 @@ use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use common::open::Open;
+use common::open::{Open, files_in, holds};
 use common::window_ops::places;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::Places;
@@ -384,37 +384,59 @@ fn every_folder_of_settings_has_a_line_of_its_own() {
     assert_eq!(added, [false, false, false, false, true]);
     b.s.asks(&json!({ "hook_change": { "place": "/etc/hosts", "does": "add" } }))
         .refused(404);
+    // Starting the program once wouldn't bring this one back.
+    let all = b
+        .home
+        .join("Library/Application Support/Nonlinear Accounts");
+    fs::rename(&all, b.home.join("away")).unwrap();
+    let trouble = b.place("account-1").trouble.unwrap();
+    assert!(trouble.contains("Put it back"), "{trouble}");
 }
 
-/// A hook has just spoken in a session of a crew member who runs on this account.
-fn speaks(b: &Bench, program: &str, account: Option<&str>) {
-    let whose = format!("on {}", account.unwrap_or("none"));
-    let crew = "INSERT OR IGNORE INTO crew(name, name_key, family, account_label)
-                VALUES(?1, ?1, 'one', ?2)";
-    let sign = "INSERT INTO sessions(id, crew_id, program, folder, hooked, started_at, last_heard,
-                    last_moved, expires_at)
-                VALUES(hex(randomblob(8)), (SELECT id FROM crew WHERE name = ?1), ?2, '/x', 1, ?3,
-                    ?3, ?3, ?3)";
-    b.s.store
-        .write(&owner_ctx(), "speaks", &(), |tx| {
-            tx.conn.execute(crew, rusqlite::params![whose, account])?;
-            tx.conn
-                .execute(sign, rusqlite::params![whose, program, tx.now])?;
-            tx.event("seed", None, Value::Null, Value::Null)
-        })
-        .unwrap();
+/// Says something about a run of `agent-a`, as `non` does.
+fn says(b: &Bench, program: &str, settings: Option<Value>, report: Value) {
+    let mut place = json!({ "program": program, "folder": b.home, "session": "run-1" });
+    if let Some(settings) = settings {
+        place["settings"] = settings;
+    }
+    let op = json!({ "run": report });
+    let call = json!({ "request_id": uuid::Uuid::new_v4(), "place": place, "op": op });
+    let key = format!("Bearer {}", b.s.crew_key());
+    let headers = [("Authorization", key.as_str())];
+    b.s.send("POST /v1/call", &headers, call.to_string().as_bytes())
+        .ok();
 }
 
+/// A hook has just spoken in a program that was given this folder of settings, or none.
+fn speaks(b: &Bench, program: &str, folder: Option<&Path>) {
+    let settings = folder.map_or(json!("usual"), |folder| json!({ "folder": folder }));
+    says(b, program, Some(settings), json!("working"));
+}
+
+fn signs(b: &Bench) -> Vec<(String, bool)> {
+    let list = b.list().into_iter();
+    list.map(|one| (one.id, one.last_sign.is_some())).collect()
+}
+
+/// It is about the file that the hook stands in, and not about the account that its agent has:
+/// only `non run` starts an agent on that one.
 #[test]
-fn a_sign_counts_for_its_own_place_and_from_when_the_hooks_went_in() {
+fn a_sign_counts_for_the_settings_that_the_session_read() {
     let b = bench(CopyKind::Test, |places| {
         fs::create_dir(places.home.join(".codex")).unwrap();
     });
     let new = json!({ "label": "Second", "program": "claude", "own_key": false });
     b.s.asks(&json!({ "add_account": new })).ok();
-    let signs = || -> Vec<bool> {
-        let list = b.list().into_iter();
-        list.map(|one| one.last_sign.is_some()).collect()
+    let seed = "UPDATE crew SET account_label = 'Second'";
+    b.s.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(seed, [])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    let is = |claude, codex, second| {
+        [("claude", claude), ("codex", codex), ("account-1", second)]
+            .map(|(id, sign)| (id.to_owned(), sign))
     };
     speaks(&b, "claude", None);
     b.s.clock.advance(1000);
@@ -422,19 +444,44 @@ fn a_sign_counts_for_its_own_place_and_from_when_the_hooks_went_in() {
         b.does(place, "add");
     }
     // What was heard before says nothing about these: Codex may have to approve them again.
-    assert_eq!(signs(), [false; 3]);
+    assert_eq!(signs(&b), is(false, false, false));
     b.s.clock.advance(1000);
-    speaks(&b, "claude", Some("SECOND"));
-    assert_eq!(signs(), [false, false, true]);
-    speaks(&b, "codex", Some("Codex"));
-    assert_eq!(signs(), [false, true, true]);
-    // Whoever has no account runs on the usual sign-in.
+    // Somebody has started it by hand, or an app has.
     speaks(&b, "claude", None);
-    assert_eq!(signs(), [true; 3]);
+    assert_eq!(signs(&b), is(true, false, false));
+    let folder = nonlinear_core::Store::accounts(&b.s.store).unwrap();
+    let folder = folder[3].folder.clone().unwrap();
+    let all = b
+        .home
+        .join("Library/Application Support/Nonlinear Accounts");
+    speaks(&b, "claude", Some(&all.join(&folder)));
+    assert_eq!(signs(&b), is(true, false, true));
+    // The usual folder by its name, through a link, is still the usual one.
+    symlink(b.home.join(".codex"), b.home.join("a link")).unwrap();
+    speaks(&b, "codex", Some(&b.home.join("a link")));
+    assert_eq!(signs(&b), is(true, true, true));
+}
+
+/// Nothing is noted of a folder that is none of these, and nobody finds it anywhere.
+#[test]
+fn a_folder_that_nobody_knows_is_kept_nowhere() {
+    let b = test();
+    b.does("claude", "add");
+    let theirs = b.home.join("nobodys-business");
+    fs::create_dir(&theirs).unwrap();
+    speaks(&b, "claude", Some(&theirs));
+    speaks(&b, "something else", None);
+    assert_eq!(signs(&b), [("claude".to_owned(), false)]);
+    speaks(&b, "claude", Some(&b.home.join(".claude")));
+    assert_eq!(signs(&b), [("claude".to_owned(), true)]);
+    assert!(!b.s.lines.all().join("\n").contains("nobodys"));
+    for (path, bytes) in files_in(&b.s.dir.path().join("data")) {
+        assert!(!holds(&bytes, "nobodys"), "{}", path.display());
+    }
 }
 
 #[test]
-fn of_two_places_for_the_same_nobody_can_tell_which_one_spoke() {
+fn of_two_places_for_the_same_each_has_its_own_sign() {
     let b = bench(CopyKind::Test, |places| {
         let own = places.home.join("my-codex");
         fs::create_dir(&own).unwrap();
@@ -442,14 +489,35 @@ fn of_two_places_for_the_same_nobody_can_tell_which_one_spoke() {
         places.codex = Some(own);
     });
     b.does("codex", "add");
-    speaks(&b, "codex", None);
-    assert!(b.place("codex").last_sign.is_some());
-    assert!(b.place("codex-app").last_sign.is_none());
     b.does("codex-app", "add");
-    b.s.clock.advance(1000);
     speaks(&b, "codex", None);
-    assert!(b.place("codex").last_sign.is_none());
-    assert!(b.place("codex-app").last_sign.is_none());
+    let is = |app, terminal| {
+        [("claude", false), ("codex-app", app), ("codex", terminal)]
+            .map(|(id, sign)| (id.to_owned(), sign))
+    };
+    assert_eq!(signs(&b), is(true, false));
+    speaks(&b, "codex", Some(&b.home.join("my-codex")));
+    assert_eq!(signs(&b), is(true, true));
+}
+
+/// The companion of `non run` says every now and then that the program is still there. That is
+/// no sign that hooks work.
+#[test]
+fn the_time_of_a_sign_is_when_a_hook_spoke() {
+    let b = test();
+    b.does("claude", "add");
+    b.s.clock.advance(1000);
+    says(&b, "claude", None, json!({ "started": "new" }));
+    assert_eq!(b.place("claude").last_sign, None);
+    let usual = Some(json!("usual"));
+    says(&b, "claude", usual, json!("working"));
+    let then = b.place("claude").last_sign.unwrap();
+    assert_eq!(then, b.s.store.now());
+    b.s.clock.advance(60_000);
+    for report in ["running", "ended"] {
+        says(&b, "claude", None, json!(report));
+    }
+    assert_eq!(b.place("claude").last_sign, Some(then));
 }
 
 #[test]

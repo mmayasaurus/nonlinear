@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, SignOn, Spot, Store};
-use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, WindowOp, is_readable_line};
+use nonlinear_wire::{BackedUp, Call, Op, OwnerOp, Place, SettingsOf, WindowOp, is_readable_line};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
@@ -17,7 +17,7 @@ use crate::auth::Caller;
 use crate::door::{App, blocking};
 use crate::listen::Link;
 use crate::refusal::Refusal;
-use crate::{accounts, jobs, window};
+use crate::{accounts, hooks, jobs, window};
 
 /// What the log calls a call that can't be read.
 pub(crate) const UNREADABLE: &str = "unreadable call";
@@ -382,12 +382,17 @@ pub(crate) fn visit(store: &Store, needs: Needs, who: &Visitor) -> Result<Option
 /// a folder really is.
 fn readable(place: &Place) -> Result<(), Refusal> {
     let path = |path: &Path| path.to_string_lossy().into_owned();
+    let settings = match &place.settings {
+        Some(SettingsOf::Folder(folder)) => Some(folder.as_path()),
+        Some(SettingsOf::Usual) | None => None,
+    };
     for (field, limit, text) in [
         ("program", LABEL_LIMIT, Some(place.program.clone())),
         ("session", LABEL_LIMIT, place.session.clone()),
         ("program_run", LABEL_LIMIT, place.program_run.clone()),
         ("folder", PATH_LIMIT, Some(path(&place.folder))),
         ("worktree", PATH_LIMIT, place.worktree.as_deref().map(path)),
+        ("settings", PATH_LIMIT, settings.map(path)),
     ] {
         let fits = text.is_none_or(|text| {
             !text.trim().is_empty() && text.chars().count() <= limit && is_readable_line(&text)
@@ -592,6 +597,16 @@ impl Asked<'_> {
                 let Some(who) = &self.visitor else {
                     return Err(not_an_agent());
                 };
+                // It has spoken, whatever becomes of what it says. And that it can't be noted
+                // is no trouble of the agent's.
+                let (settings, places) = (&self.place.settings, &self.app.settings.places);
+                if let (Some(settings), Some(places)) = (settings, places) {
+                    let noted = hooks::spoke(places, store, &self.place.program, settings);
+                    if let Err(error) = noted {
+                        let log = &self.app.settings.log;
+                        log.line(format!("the sign of a hook couldn't be noted: {error}"));
+                    }
+                }
                 value(store.report(ctx, &self.place.program, &who.spot, report))
             }
             Op::Told { notice } => value(store.told(self.crew()?, &notice)),

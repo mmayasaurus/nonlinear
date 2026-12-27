@@ -111,6 +111,7 @@ fn place_in(
         folder,
         session,
         program_run,
+        settings: None,
     })
 }
 

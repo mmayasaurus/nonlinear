@@ -684,6 +684,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         worktree: None,
         session: Some("a run".into()),
         program_run: None,
+        settings: None,
     };
     says(
         &|| {

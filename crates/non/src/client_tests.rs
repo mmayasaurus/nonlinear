@@ -31,6 +31,7 @@ fn place() -> Place {
         worktree: None,
         session: None,
         program_run: None,
+        settings: None,
     }
 }
 

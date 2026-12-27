@@ -13,7 +13,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_wire::{Op, Report, Reported, Start};
+use nonlinear_wire::{Op, Report, Reported, SettingsOf, Start};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -176,7 +176,8 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
-    let place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    let mut place = place::of_a_hook(&folder, program.name(), own).ok()?;
+    place.settings = settings(program, |name| env::var_os(name));
     let home = home().ok()?;
     let run = place.session.as_deref().unwrap_or_default();
     // What gets no answer is counted apart. Otherwise a sign before each command would
@@ -245,6 +246,20 @@ fn whose(folder: PathBuf, program: Program) -> Option<(String, PathBuf)> {
         return None;
     }
     Some((identity::find(None, &started_in).ok()??.name, started_in))
+}
+
+/// Which settings the program read that runs this hook: its hooks have the same environment.
+/// Nothing if it was given a folder that nobody else can find by this.
+fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
+    let name = program.ai().folder_variable()?;
+    match variable(name).filter(|folder| !folder.is_empty()) {
+        None => Some(SettingsOf::Usual),
+        Some(folder) => {
+            let folder = PathBuf::from(folder);
+            let can_be_said = folder.is_absolute() && folder.to_str().is_some();
+            can_be_said.then_some(SettingsOf::Folder(folder))
+        }
+    }
 }
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and

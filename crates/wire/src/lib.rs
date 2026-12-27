@@ -23,7 +23,7 @@ pub use asked::{
 };
 pub use call::{
     BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
-    names_its_run,
+    SettingsOf, names_its_run,
 };
 pub use crew::{
     AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,

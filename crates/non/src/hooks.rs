@@ -47,7 +47,7 @@ impl Program {
             .find(|program| program.name() == name)
     }
 
-    fn ai(self) -> AiProgram {
+    pub(crate) fn ai(self) -> AiProgram {
         match self {
             Program::Claude => AiProgram::Claude,
             Program::Codex => AiProgram::Codex,

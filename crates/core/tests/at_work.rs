@@ -3,15 +3,12 @@
 
 mod common;
 
-use common::edits::change;
 use common::{DAY, MINUTE, newest_event, plan, question, row_id, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    AgentWork, AiProgram, Became, CoreError, CrewMember, Edit, Field, IssueRow, NewAccount, Part,
-    Report, Sign, SignOn, Spot, What,
+    AgentWork, AiProgram, Became, CoreError, CrewMember, IssueRow, NewAccount, Part, Report, Sign,
+    SignOn, Spot,
 };
-
-use serde_json::json;
 
 const HOUR: i64 = 60 * MINUTE;
 
@@ -212,6 +209,7 @@ fn working_is_on_shift_with_an_issue_and_the_app_counts_the_same() {
         worktree: None,
         session: Some("a run".into()),
         program_run: None,
+        settings: None,
     };
     // Each request is a new one.
     let ctx = || nonlinear_core::Ctx {
@@ -401,57 +399,20 @@ fn it_is_known_since_when_there_are_hooks_and_when_one_last_spoke() {
     assert_eq!(note(true)["claude"], first + MINUTE);
     assert!(note(false).is_empty());
 
-    // Whoever is in the bench is signed on by hooks of a program called "test".
+    // Each place has a sign of its own, and none of them is a line in the history.
     assert!(b.store.hook_signs().unwrap().is_empty());
-    let one = b.agent("agent-a", "one");
+    let before = newest_event(&b);
+    b.store.note_hook_sign("claude").unwrap();
     b.pass(MINUTE);
-    b.store.heard(&one.session, Sign::Hook).unwrap();
+    b.store.note_hook_sign("codex").unwrap();
     let signs = b.store.hook_signs().unwrap();
-    assert_eq!(signs.len(), 1);
-    assert_eq!(
-        (signs[0].account.as_deref(), signs[0].at),
-        (None, first + 2 * MINUTE)
-    );
-}
-
-#[test]
-fn a_sign_from_before_an_agent_got_another_account_says_nothing_of_the_new_one() {
-    let b = Bench::quick();
-    let one = b.agent("agent-a", "one");
-    b.pass(MINUTE);
-    let to = change(Field::Account, json!(null), json!("Second"));
-    let moves = Edit {
-        what: What::Crew(one.id),
-        changes: vec![to],
-    };
-    b.store.edit(&owner_ctx(), &[moves]).unwrap();
-    // Its session goes on, on the account that it was started with.
-    b.pass(MINUTE);
-    b.store.heard(&one.session, Sign::Hook).unwrap();
-    assert!(b.store.hook_signs().unwrap().is_empty());
-    b.store.sign_off(&one.ctx()).unwrap();
-    let place = nonlinear_wire::Place {
-        program: "claude".into(),
-        folder: b.dir.path().join("elsewhere"),
-        worktree: None,
-        session: None,
-        program_run: None,
-    };
-    let on = SignOn {
-        program: "claude".into(),
-        folder: place.folder,
-        worktree: None,
-        external_id: None,
-        hooked: true,
-        wrapped: false,
-        take_over: false,
-    };
-    let ctx = nonlinear_core::Ctx {
-        session: None,
-        ..one.ctx()
-    };
-    b.store.sign_on(&ctx, on).unwrap();
-    let signs = b.store.hook_signs().unwrap();
-    assert_eq!(signs.len(), 1);
-    assert_eq!(signs[0].account.as_deref(), Some("Second"));
+    let then = first + MINUTE;
+    let expected = [
+        ("claude".to_owned(), then),
+        ("codex".to_owned(), then + MINUTE),
+    ];
+    assert_eq!(signs, expected.into());
+    b.store.note_hook_sign("claude").unwrap();
+    assert_eq!(b.store.hook_signs().unwrap()["claude"], then + MINUTE);
+    assert_eq!(newest_event(&b), before);
 }
