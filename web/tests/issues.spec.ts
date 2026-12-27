@@ -212,6 +212,20 @@ test('what somebody finishes by hand lets them go on at once', async ({ page }) 
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
 })
 
+test('what somebody changed before doesn’t make a later change of an agent their own', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('p')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
+  await page.getByRole('menuitemradio', { name: 'Low' }).click()
+  await isFocused(page, 'TST-17')
+  await others(page, 'TST-17', 'status', 7)
+  await isFocused(page, 'TST-23')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('a chosen card that an agent finishes goes into the folded column, and isn’t chosen there', async ({ page }) => {
   await open(page, { layout: 'board' })
   for (const id of ['TST-9', 'TST-14', 'TST-15']) await row(page, id).click({ modifiers: ['Meta'] })
@@ -288,6 +302,15 @@ test('in a small window ⌘A leaves out the column that is folded there', async 
   await expect(bar(page)).toHaveAccessibleName(`${String((await ids(page)).length)} issues selected`)
 })
 
+/** As somebody does it with the wheel, but by exactly so much. */
+async function scroll(page: Page, id: string, by: number) {
+  await row(page, id).evaluate((one, deltaY) => {
+    const box = one.closest('.issue-cards')
+    box?.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY }))
+    if (box) box.scrollTop += deltaY
+  }, by)
+}
+
 test('folding a column lets go of what was chosen in it, and scrolling doesn’t', async ({ page }) => {
   await open(page, { layout: 'board' })
   await press(page, 'Done 8 issues')
@@ -302,13 +325,19 @@ test('folding a column lets go of what was chosen in it, and scrolling doesn’t
   await open(page, { layout: 'board', rows: '200' })
   const [first = '', second = ''] = await column(page, 'To do').locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue') ?? ''))
   for (const id of [first, second]) await row(page, id).click({ modifiers: ['Meta'] })
-  await row(page, first).evaluate((one) => {
-    const box = one.closest('.issue-cards')
-    if (box) box.scrollTop = 3000
-  })
+  await scroll(page, first, 3000)
   // The second one has the focus, so it is always drawn.
   await expect(row(page, first)).toHaveCount(0)
   await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+})
+
+test('whoever scrolls away right after choosing isn’t taken back', async ({ page }) => {
+  await still(page, { layout: 'board', rows: '200' })
+  const [first = ''] = await column(page, 'To do').locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue') ?? ''))
+  await row(page, first).click({ modifiers: ['Meta'] })
+  await scroll(page, first, 3000)
+  await page.clock.runFor(300)
+  expect(await row(page, first).evaluate((one) => one.closest('.issue-cards')?.scrollTop)).toBeGreaterThan(2500)
 })
 
 test('after issues went into the trash, the next one that is left has the focus', async ({ page }) => {
@@ -805,6 +834,43 @@ test('the bar for several covers no row, and the one with the focus stays in sig
     const end = await list.evaluate((one) => one.getBoundingClientRect().bottom)
     expect(end, layout).toBeLessThanOrEqual((await bar(page).boundingBox())?.y ?? 0)
   }
+})
+
+test('a press doesn’t move the list, also on a row that is cut by its edge', async ({ page }) => {
+  await open(page, { rows: '200' })
+  const list = page.locator('.issue-list')
+  // A part of the last one that shows is below the edge.
+  const { cut, top } = await list.evaluate((one) => {
+    const { bottom } = one.getBoundingClientRect()
+    for (let top = 0; top < 80; top += 4) {
+      one.scrollTop = top
+      for (const it of one.querySelectorAll<HTMLElement>('[data-issue]')) {
+        const box = it.getBoundingClientRect()
+        if (box.top + 12 < bottom && box.bottom > bottom + 12) return { cut: it.dataset['issue'] ?? '', top }
+      }
+    }
+    return { cut: '', top: 0 }
+  })
+  await row(page, cut).evaluate((one) => {
+    one.setAttribute('data-cut', '')
+  })
+  const box = await page.locator('[data-cut]').boundingBox()
+  const y = (box?.y ?? 0) + 5
+  // React Aria takes no press while a list scrolls.
+  await expect.poll(() => page.evaluate((at) => document.elementFromPoint(400, at)?.closest('[data-issue]')?.getAttribute('data-issue'), y)).toBe(cut)
+  await page.mouse.move(400, y)
+  const stays = async () => {
+    await page.evaluate(async () => {
+      for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame)
+    })
+    expect(await list.evaluate((one) => one.scrollTop)).toBe(top)
+  }
+  await page.mouse.down()
+  await stays()
+  await page.mouse.up()
+  await expect.poll(() => page.evaluate(() => window.gallery.opened)).toEqual([cut])
+  await expect(row(page, cut)).toBeFocused()
+  await stays()
 })
 
 test('Shift begins where the keyboard is, and Esc forgets the place', async ({ page }) => {

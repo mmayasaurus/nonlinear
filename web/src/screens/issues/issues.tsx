@@ -110,7 +110,7 @@ export function Issues(props: IssuesProps) {
   const picked = shown.filter(({ id }) => chosen.has(id))
   if (picked.length < chosen.size) setChosen(new Set(picked.map(({ id }) => id)))
 
-  const { line, returnTo, focusBack, focusOn } = useLines({
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({
     around: place,
     shown: lines,
     isOwn: (id) => {
@@ -132,7 +132,7 @@ export function Issues(props: IssuesProps) {
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)
   useEffect(() => {
-    if (wasChosen.current) line.bring?.()
+    if (wasChosen.current) stayInSight()
     wasChosen.current = false
   })
 

@@ -20,8 +20,8 @@ interface LinesProps {
 
 /** So many pictures long it looks for a line that isn't drawn yet. */
 const TRIES = 40
-/** And so many whether the line that has the focus is still there after a change. */
-const WATCH = 5
+/** After so many a list knows how high all lines are that it has just drawn. */
+const SETTLES = 4
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line
@@ -74,11 +74,16 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     cancelAnimationFrame(frame.current)
     wanted.current = keys
     let tries = 0
+    /** Nobody works on the line any more. What agents do with it doesn't matter then. */
+    const leave = () => {
+      wanted.current = null
+      if (at.current) at.current.hasFocus = false
+    }
     const look = () => {
       const has = document.activeElement
-      // Somebody went somewhere else meanwhile.
       if (has && has !== document.body && has.tagName !== 'MAIN') {
-        wanted.current = null
+        // Somebody went somewhere else meanwhile.
+        leave()
         return
       }
       const key = keys.find((one) => listOf(now.current, one))
@@ -88,7 +93,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
         line.focus()
         line.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {
-        wanted.current = null
+        leave()
         document.querySelector('main')?.focus()
       } else {
         // The list needs a picture or two until it knows how high its lines are.
@@ -106,25 +111,27 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     give(keys)
   }
-  /** The focus isn't on the line any more, and nobody took it away: the element of the line
-      went, or it shows another line now. */
-  const isLost = () => {
-    const [line, has] = [at.current, document.activeElement]
-    if (!line?.hasFocus || lineOf(has) === line.key) return false
-    return has === null || has === document.body || around.current?.contains(has) === true
-  }
   const giveAgain = () => {
     if (at.current) takeTo([at.current.key, ...at.current.next])
   }
-  /** Far away in the same list it is drawn anew as well, and that comes a picture later. */
-  const watch = (left: number) => {
-    if (isLost()) giveAgain()
-    else if (left > 0) frame.current = requestAnimationFrame(() => { watch(left - 1) })
+  const sight = useRef(0)
+  /** Keeps the line in sight that has the focus. The list scrolls to where it must be by a
+      guess, and lines that turn out to be higher push it out again. Whoever scrolls away
+      meanwhile isn't taken back. */
+  const stayInSight = (isMeant: () => boolean = () => true) => {
+    cancelAnimationFrame(sight.current)
+    let left = SETTLES
+    const look = () => {
+      if (at.current && lineOf(document.activeElement) === at.current.key && isMeant()) bring(at.current.key)
+      if (--left > 0) sight.current = requestAnimationFrame(look)
+    }
+    sight.current = requestAnimationFrame(look)
   }
 
   const onFocus = useEffectEvent(({ target }: FocusEvent) => {
     const [line, key] = [at.current, lineOf(target as Element)]
-    // The same element, and another line in it: that was React Aria, and nobody else.
+    // The same element, and another line in it: that was React Aria, and nobody else. It
+    // happens when the line goes far away in its own list, and isn't drawn any more.
     if (line?.hasFocus && line.had.one === target && line.key !== key) {
       queueMicrotask(giveAgain)
       return
@@ -133,6 +140,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     if (key !== null && list) {
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
+      // Nothing may move under the pointer while somebody presses.
+      stayInSight(() => (target as Element).closest('[data-key]')?.hasAttribute('data-focus-visible') === true)
     } else if (line) {
       line.hasFocus = false
     }
@@ -145,19 +154,27 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       line.hasFocus = relatedTarget.closest('.pop') !== null
       return
     }
-    // Nothing has it. Either the line is going right now, or somebody pressed on an empty
-    // place, and then it isn't called back.
+    // Nothing has it. Either the line is going right now, or somebody is in another app, and
+    // the line keeps it until they are back. Or somebody pressed on an empty place: then it
+    // isn't called back.
     queueMicrotask(() => {
-      if ((target as Element).isConnected && lineOf(target as Element) === line.key) line.hasFocus = false
+      const one = target as Element
+      if (one.isConnected && one !== document.activeElement && lineOf(one) === line.key) line.hasFocus = false
     })
   })
   useEffect(() => {
     const box = around.current
+    const letGo = () => {
+      cancelAnimationFrame(sight.current)
+    }
     box?.addEventListener('focusin', onFocus)
     box?.addEventListener('focusout', onBlur)
+    box?.addEventListener('wheel', letGo, { passive: true })
     return () => {
       box?.removeEventListener('focusin', onFocus)
       box?.removeEventListener('focusout', onBlur)
+      box?.removeEventListener('wheel', letGo)
+      letGo()
     }
   }, [around])
 
@@ -166,19 +183,15 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     const line = at.current
     const list = line ? listOf(shown, line.key) : undefined
     if (line && list) at.current = { ...line, list: list.id, next: after(shown, line.key) }
+    if (line?.hasFocus && !list && !isOwn(line.key)) restKeys()
     if (wanted.current) {
       give(wanted.current)
       return
     }
-    if (!line) return
-    const isElsewhere = list?.id !== line.list
-    if (!line.hasFocus) return
-    if (!list && !isOwn(line.key)) restKeys()
+    if (!line?.hasFocus || list?.id === line.list) return
     // What hangs on it closes by itself, and asks `returnTo`.
     const has = document.activeElement
-    if (has !== document.body && !around.current?.contains(has)) return
-    if (isElsewhere) giveAgain()
-    else watch(WATCH)
+    if (has === document.body || around.current?.contains(has)) giveAgain()
   })
   // Before anything else can take the focus, or a key is pressed.
   useLayoutEffect(() => {
@@ -203,6 +216,10 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   }
   return {
     line,
+    /** To call when what is around the lists takes some of their room. */
+    stayInSight: () => {
+      stayInSight()
+    },
     returnTo,
     /** For something of the screen that goes, and has the focus: it goes back to the line. To
         call while it is still there. `other` is for when nobody has been on a line yet. */

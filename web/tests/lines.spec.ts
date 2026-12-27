@@ -102,6 +102,38 @@ test('with a menu open on it, the next one has the focus too, and the keys rest'
   await rests(page, 'LIN-4')
 })
 
+test('a line that goes to another list and is gone the next moment makes the keys rest as well', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  // It is far down there, so the focus is still on its way when it goes for good.
+  await agent(page, 'LIN-2', 'done')
+  await agent(page, 'LIN-2', null)
+  await until(page, async () => {
+    expect(await focused(page)).toMatch(/^LIN-/)
+  })
+  await rests(page, await focused(page) ?? '')
+})
+
+test('without any line the page has the focus, and what agents do then doesn’t make the keys rest', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-1').focus()
+  await page.evaluate(() => {
+    for (let i = 1; i <= 120; i++) window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id: `LIN-${String(i)}`, to: null } }))
+  })
+  await expect(page.locator('.gallery-line')).toHaveCount(0)
+  await page.clock.runFor(2000)
+  await expect(page.getByRole('main')).toBeFocused()
+  await agent(page, 'LIN-7', 'open')
+  await expect(line(page, 'LIN-7')).toBeVisible()
+  const heard = page.evaluate(() => new Promise((done) => {
+    document.addEventListener('keydown', ({ key }) => {
+      done(key)
+    }, { once: true })
+  }))
+  await page.keyboard.press('k')
+  expect(await heard).toBe('k')
+})
+
 test('whoever takes a line away by hand goes on at once with the next one', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-3').focus()
@@ -120,15 +152,30 @@ test('somebody who is somewhere else isn’t called back', async ({ page }) => {
   await agent(page, 'LIN-3', null)
   await expect(line(page, 'LIN-3')).toHaveCount(0)
   await expect(other).toBeFocused()
-  // Nor whoever pressed on an empty place, where nothing takes the focus.
+  // Nor whoever let go of it without going anywhere, by a press on an empty place.
   await line(page, 'LIN-5').focus()
-  await page.getByRole('heading', { name: 'Gallery: lines that agents move' }).click()
-  await expect.poll(() => focused(page)).not.toBe('LIN-5')
-  const before = await focused(page)
+  await line(page, 'LIN-5').evaluate((one) => {
+    one.blur()
+  })
   await agent(page, 'LIN-5', 'done')
   await expect(list(page, 'Open lines').locator('[data-key="LIN-5"]')).toHaveCount(0)
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-  expect(await focused(page)).toBe(before)
+  await page.evaluate(async () => {
+    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame)
+  })
+  expect(await focused(page)).toBe('BODY')
+})
+
+test('while somebody is in another app, a line that an agent moves keeps the focus too', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  // As WebKit does it when the window isn't the one in front any more: nothing gets the
+  // focus instead, and to the page it is still where it was.
+  await line(page, 'LIN-2').evaluate((one) => {
+    one.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }))
+  })
+  expect(await focused(page)).toBe('LIN-2')
+  await agent(page, 'LIN-2', 'done')
+  await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
 })
 
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
