@@ -108,7 +108,7 @@ interface Win {
 }
 
 export interface Broken {
-  rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw'
+  rule: 'lost' | 'twice' | 'kept but never there' | 'other data' | 'sent before asking' | 'held back and sent all the same' | 'shown is not what is there' | 'waits' | 'grows' | 'lost at closing' | 'refused at closing' | 'threw'
   what: string
 }
 
@@ -204,12 +204,16 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
           const numbers = `its stream had been given event ${String(heard)}, the older data ends at ${String(ends)}, and it had rows of event ${String(shown)}: ${whose}`
           // What the store itself knew of is what it asked for when it first found the older data.
           const asked = win.net.follows.find((one) => one.life >= took && one.life <= life && one.there !== undefined)
-          const knew = !asked || sent <= (asked.calls ?? 0)
+          const isBefore = !asked || sent <= (asked.calls ?? 0)
+          const knew = isBefore
             ? 'It was sent before any start with the older data had told the window of the changes, so on the word of the start before'
             : `It first asked the older data for the changes since event ${String(asked.from)} (start ${String(asked.life)}, which had ${String(asked.there)} events then): ${
                 asked.from <= ends ? 'it knew of nothing that the older data lacks' : 'it knew of more than the older data has, which had grown past that again'
               }`
-          breaks('other data', `${about}, went by itself to data without events of which the window had got rows. The window never took it for other data: ${numbers}. ${knew} (${where})`)
+          // A window that is open has no reason to send before it has asked. One that is thrown
+          // away sends once more what is on its way, and can't ask.
+          const rule = isBefore && win.isOpen ? 'sent before asking' : 'other data'
+          breaks(rule, `${about}, went by itself to data without events of which the window had got rows. The window never took it for other data: ${numbers}. ${knew} (${where})`)
         }
       }
     }

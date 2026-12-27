@@ -480,6 +480,27 @@ test('an event that changes nothing on a screen is no reason to take the same da
   expect(await saved).toBe('kept')
 })
 
+test('once its stream has ended, a window sends nothing more on its word, also while it still waits for something', async () => {
+  const server = one()
+  const store = await open(server)
+  // Something changes, and the rows that the window asks for because of it don't come.
+  server.byHand.add('rows')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.length === 1)
+  server.cut()
+  // One turn of the clock: all that the end of the stream sets going has happened by then.
+  await new Promise((resolve) => setTimeout(resolve, 1))
+  const sent = () => server.names().filter((name) => name === 'edit').length
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  // Who answers at that address by now is not known: it could be a server with other data.
+  expect(sent()).toBe(0)
+  // The rows come at last. It finds its stream again, and with the same data it sends.
+  server.byHand.clear()
+  held(server).answer()
+  expect(await saved).toBe('kept')
+  expect(sent()).toBe(1)
+})
+
 test('a server that is just stopping says no to nothing: it is saved by the next one', async () => {
   const server = one()
   server.byHand.add('edit')

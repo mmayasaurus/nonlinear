@@ -398,8 +398,7 @@ export class Store {
           this.#set({ is: 'starting', problem: why.message })
         }
       } finally {
-        if (this.#isSure) this.#sureUntil = Date.now()
-        this.#isSure = false
+        this.#isUnsure()
       }
       if (wasHere) {
         tries = 0
@@ -482,9 +481,20 @@ export class Store {
         stream.signal,
       )
       .catch(breaks)
+    // The stream is over. From here on nothing is sent on its word, however long the window
+    // still waits for something that it asked for meanwhile: who answers by now can be a server
+    // with other data.
+    const wasSure = this.#isSure
+    this.#isUnsure()
+    stream.abort()
     await last
     if (wrong instanceof Refused) throw wrong
-    return this.#isSure
+    return wasSure
+  }
+
+  #isUnsure() {
+    if (this.#isSure) this.#sureUntil = Date.now()
+    this.#isSure = false
   }
 
   /** Notes what changed. It stays noted until it is here, whatever breaks meanwhile. */
