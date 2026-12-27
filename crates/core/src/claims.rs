@@ -51,55 +51,82 @@ const OF_THE_CHECK: &str = "Only the check was let go, not the work: ";
 const TRIED_COMMENTS: usize = 5;
 const TRIED_LENGTH: usize = 300;
 
-/// Why a claim ended.
+/// Whose doing it was that a claim ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Ending {
+enum Whose {
+    /// The agent's own: it did something that ends a claim, and knows.
+    Own,
+    /// Not the agent's. It lost the claim, and may still be at work on the issue.
+    Lost,
+}
+
+/// Makes `Ending` with a list of all the ways there are, the word that each is stored as,
+/// and whose doing it is. So a new way can't be without any of these.
+macro_rules! endings {
+    ($($(#[$about:meta])* $name:ident: $stored:literal, $whose:ident,)*) => {
+        /// Why a claim ended.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub(crate) enum Ending {
+            $($(#[$about])* $name,)*
+        }
+
+        impl Ending {
+            const ALL: &[Ending] = &[$(Ending::$name,)*];
+
+            /// As it is stored.
+            fn reason(self) -> &'static str {
+                match self {
+                    $(Ending::$name => $stored,)*
+                }
+            }
+
+            /// Whether the agent ended it itself, or lost the claim.
+            fn whose(self) -> Whose {
+                match self {
+                    $(Ending::$name => Whose::$whose,)*
+                }
+            }
+        }
+    };
+}
+
+endings! {
     /// Nothing was heard from the agent for too long.
-    Quiet,
+    Quiet: "quiet", Lost,
     /// The agent let it go.
-    Unclaimed,
+    Unclaimed: "unclaimed", Own,
     /// The agent signed off.
-    SignedOff,
+    SignedOff: "signed off", Own,
     /// The agent took over from this session in another one.
-    TakenOver,
+    TakenOver: "taken over", Lost,
     /// The session had gone quiet when the agent started another one.
-    Lapsed,
+    Lapsed: "lapsed", Lost,
     /// The owner ended it.
-    Owner,
+    Owner: "owner", Lost,
     /// The owner gave the issue to someone else.
-    Moved,
+    Moved: "moved", Lost,
     /// The issue was finished.
-    Finished,
+    Finished: "finished", Own,
     /// The agent claimed something else while its question here was open.
-    Waiting,
+    Waiting: "waiting", Own,
     /// The check gave its verdict: it failed.
-    Checked,
+    Checked: "checked", Own,
     /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
-    Overruled,
+    Overruled: "owner", Lost,
     /// Somebody moved the issue to where nobody works on it.
-    NewStatus,
+    NewStatus: "new status", Lost,
     /// The issue went to another team, and the agent doesn't work there.
-    AnotherTeam,
+    AnotherTeam: "another team", Lost,
 }
 
 impl Ending {
-    /// As it is stored.
-    fn reason(self) -> &'static str {
-        match self {
-            Ending::Quiet => "quiet",
-            Ending::Unclaimed => "unclaimed",
-            Ending::SignedOff => "signed off",
-            Ending::TakenOver => "taken over",
-            Ending::Lapsed => "lapsed",
-            Ending::Owner | Ending::Overruled => "owner",
-            Ending::Moved => "moved",
-            Ending::Finished => "finished",
-            Ending::Waiting => "waiting",
-            Ending::Checked => "checked",
-            Ending::NewStatus => "new status",
-            Ending::AnotherTeam => "another team",
-        }
+    /// Whether a claim that ended for this reason, as it is stored, was lost. A reason
+    /// that nobody knows counts as lost: an agent is better told once too often than left
+    /// at work on what somebody else has.
+    fn lost(reason: Option<&str>) -> bool {
+        let own = |way: &Ending| way.whose() == Whose::Own && Some(way.reason()) == reason;
+        !Ending::ALL.iter().any(own)
     }
 }
 
@@ -913,14 +940,10 @@ fn how_it_ended(
     } else if !finishes(&status) {
         to_go_on = " If you're still working on it, claim it again first.";
     }
-    let lost = matches!(
-        reason.as_deref(),
-        Some("quiet" | "lapsed" | "taken over" | "owner" | "new status" | "another team")
-    );
     Ok(Some(Ended {
         message,
         to_go_on,
-        lost,
+        lost: Ending::lost(reason.as_deref()),
         detail: json!({ "claim": claim, "reason": reason, "ended_at": at }),
     }))
 }

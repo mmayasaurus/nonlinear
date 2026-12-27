@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use common::events::{Session, claude, codex};
 use common::{Agent, Team};
 use nonlinear_core::testing::owner_ctx;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// What a hook prints for the agent to read, if anything.
 fn hook(agent: &Agent, session: Session, event: &Value) -> Option<String> {
@@ -344,6 +344,30 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
         a.does(&["comment", &id, "Still"]),
         format!("{on_it}\n{free}")
     );
+}
+
+/// The owner gave its issue to another agent while it worked, and nothing told it. Its
+/// comment goes through, and tells it who has the issue now.
+#[test]
+fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    b.does(&["sign-on"]);
+    let crew = b.ok(&["whoami"])["crew"].clone();
+    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    assert_eq!(who_has(&a, &id), "agent-b");
+    let on_it = format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let who = format!(
+        "Your claim on {id} ended less than a minute ago: the owner gave the issue to someone \
+         else. \"agent-b\" has it now, claimed less than a minute ago and last heard from less \
+         than a minute ago. Pick something else.\n"
+    );
+    assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
+    // It was saved all the same. Whoever has it reads nothing about a claim.
+    assert_eq!(a.ok(&["view", &id])["comments"][0]["body"], "More");
+    assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
 }
 
 /// A run has ended and said so. The next one is a program whose commands name no run, and
