@@ -1,4 +1,4 @@
-import { createContext, use, type ReactNode } from 'react'
+import { createContext, use, useRef, useState, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -216,12 +216,32 @@ function Flags({ row, isTinted, isRow = false }: { row: IssueRow; isTinted: bool
 
 function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly FlagKind[]; hidden: number }) {
   const { today, why, onEdit, off } = use(Look)
+  const [isOpen, setIsOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  /** It stands beside a card, so that all of the card can still be read. */
+  const at = useRef<Element>(null)
   return (
+    <>
+    <Button
+      ref={button}
+      size="tiny"
+      label={`${String(hidden)} more, show all`}
+      aria-expanded={isOpen}
+      onPress={() => {
+        at.current = button.current?.closest('.issue-card') ?? button.current
+        setIsOpen(!isOpen)
+      }}
+    >
+      +{hidden}
+    </Button>
     <Popup
       label={`Why ${row.id} needs a look`}
       side="right"
       width={330}
-      button={<Button size="tiny" label={`${String(hidden)} more, show all`}>+{hidden}</Button>}
+      anchor={at}
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      returnTo={() => button.current}
     >
       <div className="issue-why">
         <h3>Why {row.id} needs a look</h3>
@@ -249,5 +269,6 @@ function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly Flag
         </ul>
       </div>
     </Popup>
+    </>
   )
 }

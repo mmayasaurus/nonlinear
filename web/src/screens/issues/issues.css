@@ -141,18 +141,20 @@
       display: none;
     }
     .issue-row-who {
-      justify-content: flex-end;
-      width: 20px;
+      justify-content: center;
+      width: 26px;
+      margin: 0 -3px;
+
+      .issue-face {
+        margin: 0;
+      }
     }
   }
 
   /* How many flags don't show. */
-  .issue-row,
-  .issue-card {
-    .button-tiny:not([aria-expanded='true']) {
-      background: none;
-      color: var(--mut);
-    }
+  :is(.issue-row, .issue-card) .button-tiny:not([aria-expanded='true']) {
+    background: none;
+    color: var(--mut);
   }
 
   /* What the Display menu adds. */
@@ -172,19 +174,15 @@
 
   /* A portrait to press. It is small, but as easy to press as the others. */
   .issue-face {
-    position: relative;
     flex: none;
-    border-radius: 7px;
+    margin: -3px;
+    padding: 3px;
+    border-radius: 8px;
 
-    &::before {
-      content: '';
-      position: absolute;
-      inset: -3px;
-    }
     &[aria-pressed='true'],
     &[data-focus-visible] {
       outline: 2px solid var(--acc);
-      outline-offset: 2px;
+      outline-offset: -1px;
     }
   }
 
@@ -384,6 +382,207 @@
     > span {
       color: var(--mut);
       font-size: 13px;
+    }
+  }
+}
+
+/* The whole screen, and what stands above and over the issues. */
+@layer screens {
+  .issues {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .issues-bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+  }
+  .issues-bar-end {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+  }
+  .issues-beside {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  .issues-place {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    container: issues / inline-size;
+  }
+  .issues-strip {
+    flex: 0 0 320px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+  }
+
+  /* Room for the bar over several, so that the last one can still be reached. */
+  :is(.issue-list, .issue-cards)[data-choosing]::after {
+    content: '';
+    display: block;
+    height: 112px;
+  }
+
+  /* ---------- What is filtered ---------- */
+
+  .issue-filters {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px 11px;
+    container: issues / inline-size;
+  }
+  .issue-filters-count {
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .issue-condition {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--card);
+    --ko: var(--card);
+
+    .button {
+      flex: 0 1 auto;
+      gap: 6px;
+      min-width: 0;
+      height: auto;
+      min-height: 28px;
+      padding: 0 3px 0 9px;
+      white-space: normal;
+      text-align: left;
+    }
+  }
+  .issue-condition-kind {
+    color: var(--mut);
+    font-weight: 400;
+  }
+
+  /* ---------- Display ---------- */
+
+  .issue-display {
+    padding: 8px 14px 12px;
+    font-size: 14px;
+  }
+  .issue-display-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 38px;
+    color: var(--mut);
+
+    .picker {
+      color: var(--ink);
+    }
+    .picker-button {
+      font-size: 14px;
+    }
+  }
+  .issue-display-part {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+  }
+  .issue-display-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .issue-display-note {
+    margin-top: 10px;
+    font-size: 13px;
+  }
+  .issue-display-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 10px;
+    font-size: 13px;
+  }
+
+  /* ---------- Several at once ---------- */
+
+  .issue-several-place {
+    position: absolute;
+    right: 10px;
+    bottom: 18px;
+    left: 10px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .issue-several {
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--shadow-bar);
+    pointer-events: auto;
+    --ko: var(--card);
+  }
+  .issue-several-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+
+    span > span {
+      color: var(--mut);
+    }
+  }
+  .issue-several-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px;
+    padding: 6px;
+  }
+  .issue-several-count {
+    padding: 0 10px 0 9px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .issue-several-rule {
+    width: 1px;
+    height: 22px;
+    margin: 0 4px;
+    background: var(--line);
+  }
+  .issue-several-claim {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 8px;
+    line-height: 1.45;
+  }
+  .issue-several-back {
+    color: var(--mut);
+  }
+  @container issues (max-width: 1000px) {
+    .issue-several .button-tall {
+      padding: 0 8px;
     }
   }
 }

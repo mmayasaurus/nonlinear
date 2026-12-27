@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
@@ -21,6 +21,7 @@ export function IssueBoard(props: RowsProps) {
   const { around, list } = useRows(props)
   const board = useRef<HTMLDivElement>(null)
   const isNarrow = useNarrow(board)
+  const keep = useFocusKept(board, groups)
   /** What somebody opened or folded. The others are as usual. */
   const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(new Map())
   const isOpen = ({ id, of }: Group) =>
@@ -32,6 +33,7 @@ export function IssueBoard(props: RowsProps) {
         data-narrow={isNarrow || undefined}
         ref={board}
         {...around}
+        {...keep}
         onKeyDown={(event) => {
           if (!toNextColumn(event)) around.onKeyDown(event)
         }}
@@ -64,14 +66,13 @@ interface ColumnProps {
   onTurn: (isOpen: boolean) => void
 }
 
-function Column({ group, props: { known, today }, list, isOpen, canFold, onTurn }: ColumnProps) {
+function Column({ group, props: { known, today, chosen }, list, isOpen, canFold, onTurn }: ColumnProps) {
   const name = groupHead(group.of, known).title
   const said = `${name}, ${issues(group.rows.length)}`
   if (!isOpen) {
     return (
       <Pressed
         className="issue-strip"
-        aria-label={said}
         aria-expanded={false}
         onPress={() => {
           onTurn(true)
@@ -103,6 +104,7 @@ function Column({ group, props: { known, today }, list, isOpen, canFold, onTurn 
         <GridList
           aria-label={name}
           className="issue-cards"
+          data-choosing={chosen.size > 0 || undefined}
           items={group.rows}
           dependencies={[known, today]}
           // So that the arrow keys to the left and right are free for the next column.
@@ -142,6 +144,39 @@ function toNextColumn({ key, target, currentTarget, metaKey, ctrlKey, altKey }: 
     return true
   }
   return false
+}
+
+/** A card that goes to another column is another element there, and the focus would be lost.
+    So this remembers which issue had it, and gives it back. */
+function useFocusKept(board: { current: HTMLElement | null }, groups: readonly Group[]) {
+  const last = useRef<string | null>(null)
+  useEffect(() => {
+    let frames = 20
+    // The new column draws the card only when it knows how high all of them are.
+    let frame = requestAnimationFrame(function look() {
+      const id = last.current
+      const has = document.activeElement
+      if (id === null || (has !== null && has !== document.body)) return
+      const cards = [...(board.current?.querySelectorAll<HTMLElement>('[data-issue]') ?? [])]
+      const card = cards.find((one) => one.dataset['issue'] === id)
+      if (card) card.focus()
+      else if (--frames > 0) frame = requestAnimationFrame(look)
+      // It is gone, folded away, or far down in its column.
+      else cards[0]?.focus()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [board, groups])
+  return {
+    onFocus: ({ target }: FocusEvent) => {
+      last.current = target.closest<HTMLElement>('[data-issue]')?.dataset['issue'] ?? null
+    },
+    onBlur: ({ relatedTarget }: FocusEvent) => {
+      // Without anything that has it next, it may be the card that is going.
+      if (relatedTarget) last.current = null
+    },
+  }
 }
 
 function useNarrow(box: { current: HTMLElement | null }): boolean {

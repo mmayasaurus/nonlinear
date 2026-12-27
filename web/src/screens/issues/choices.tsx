@@ -1,0 +1,166 @@
+import type { ReactElement } from 'react'
+import type { IconName } from '../../icons/icons.ts'
+import { FlagMark, flagKinds, flagName, LabelDot, PriorityMark, priorities, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { isRecent, statusesOf, valuesOf } from './arrange.ts'
+import { finishes } from './flags.ts'
+import type { Condition, Filter, FilterBy, Known, Value, View } from './view.ts'
+import { Face, groupHead, OWNER, whoName } from './words.tsx'
+
+/** Names are never only a space, so this can't be one of them. */
+export const NONE = ' '
+
+/** A line of a menu. It can stand for several values: a status of two teams, for example. */
+export interface Choice {
+  id: string
+  values: readonly Value[]
+  name: string
+  icon: IconName | ReactElement
+  /** Lines of one group stand together, under this title. */
+  group?: string | undefined
+}
+
+export const filters: Record<FilterBy, { name: string; icon: IconName | ReactElement }> = {
+  flag: { name: 'Flag', icon: 'flag' },
+  status: { name: 'Status', icon: <StatusMark kind="todo" size={16} silent /> },
+  who: { name: 'Who has it', icon: 'crew' },
+  priority: { name: 'Priority', icon: <PriorityMark level={2} silent /> },
+  label: { name: 'Label', icon: 'tag' },
+  due: { name: 'Due', icon: 'calendar' },
+  owner: { name: 'Owner', icon: 'person' },
+  type: { name: 'Type', icon: 'shape' },
+  area: { name: 'Area', icon: 'folder' },
+  project: { name: 'Project', icon: <ProjectMark color={null} /> },
+}
+export const filterKinds = Object.keys(filters) as FilterBy[]
+
+const one = (value: string | number, name: string, icon: Choice['icon'], group?: string | null): Choice => ({
+  id: String(value), values: [value], name, icon, ...(group && { group }),
+})
+/** The line for "has none". Its place for a mark stays empty. */
+const none = (name: string): Choice => ({ id: NONE, values: [null], name, icon: <span style={{ width: 17 }} /> })
+
+const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+const sorted = (names: Iterable<string>) => [...new Set(names)].sort((a, b) => words.compare(a, b))
+
+/** What an issue can be filtered by, one line for each. What has no list of its own, such as
+    areas, comes from the issues. */
+export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known): Choice[] {
+  const names = (of: (row: IssueRow) => string | null) => sorted(rows.flatMap((row) => of(row) ?? []))
+  switch (by) {
+    case 'flag': return [...flagKinds.map((kind) => one(kind, flagName(kind), <FlagMark kind={kind} size={17} silent />)), none('No flag')]
+    case 'status':
+      return statusesOf(known).map((of) => ({
+        id: `${of.kind} ${of.name ?? ''}`, values: of.statuses, name: groupHead(of, known).title, icon: groupHead(of, known, 16).mark,
+      }))
+    case 'who':
+      return [
+        ...sorted([...known.crew.map(({ name }) => name), ...names(({ claim }) => claim?.crew ?? null)])
+          .map((name) => one(name, whoName(name), <Face name={name} known={known} />)),
+        none('Nobody'),
+      ]
+    case 'owner':
+      return [OWNER, ...sorted(known.crew.map(({ name }) => name))]
+        .map((name) => one(name, whoName(name), <Face name={name} known={known} />)).concat(none('No owner'))
+    case 'priority': return priorities.map((level) => one(level, priorityName(level), <PriorityMark level={level} silent />))
+    case 'label': return [...labelChoices(known), none('No label')]
+    case 'project': return [...projectChoices(known), none('No project')]
+    case 'due':
+      return [
+        one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),
+        one('later', 'Later', 'calendar'), none('No due date'),
+      ]
+    case 'type': return [...names(({ type }) => type).map((name) => one(name, name, 'shape')), none('No type')]
+    case 'area': return [...names(({ area }) => area).map((name) => one(name, name, 'folder')), none('No area')]
+  }
+}
+
+export function labelChoices({ labels }: Known): Choice[] {
+  const line = ({ id, name, color, group }: Known['labels'][number]) => one(id, name, <LabelDot color={color} />, group)
+  // Those of a group first, each group together.
+  const groups = sorted(labels.flatMap(({ group }) => group ?? []))
+  return [...groups.flatMap((name) => labels.filter(({ group }) => group === name)), ...labels.filter(({ group }) => group === null)].map(line)
+}
+
+export function projectChoices({ projects }: Known): Choice[] {
+  return projects.map(({ id, name, color }) => one(id, name, <ProjectMark color={color} />))
+}
+
+/** How many issues have each value, without any other filter. */
+export function counted(by: FilterBy, choices: readonly Choice[], rows: readonly IssueRow[], today: string, finished: View['finished']) {
+  const counts = new Map<Value, number>()
+  for (const row of rows) {
+    if (finishes(row.status_kind) && !isRecent(row, finished, today)) continue
+    const has = valuesOf(row, by, today)
+    for (const value of has.length > 0 ? has : [null]) counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+  return new Map(choices.map(({ id, values }) => [id, values.reduce<number>((all, value) => all + (counts.get(value) ?? 0), 0)]))
+}
+
+/** The lines of a menu, each group of them under its title. */
+export function lines(choices: readonly Choice[], right?: ReadonlyMap<string, number>, off?: string) {
+  return choices.map(({ id, name, icon }) => (
+    <MenuItem key={id} id={id} text={name} icon={icon} right={right?.get(id)} off={off}>
+      {name}
+    </MenuItem>
+  ))
+}
+
+/** Lines to tick, in sections by their groups. */
+export function TickSections({
+  label,
+  choices,
+  value,
+  onChange,
+  right,
+  off,
+}: {
+  label: string
+  choices: readonly Choice[]
+  value: readonly string[]
+  /** Which line was ticked, and whether it is on now. */
+  onChange: (id: string, isOn: boolean) => void
+  right?: ReadonlyMap<string, number>
+  off?: string | undefined
+}) {
+  const some = choices.filter(({ id }) => id !== NONE)
+  const groups = [...new Set(some.map(({ group }) => group))]
+  const section = (its: readonly Choice[], key: string, named: { label: string } | { title: string }) => {
+    const mine = value.filter((id) => its.some((choice) => choice.id === id))
+    return (
+      <MenuSection
+        key={key}
+        {...named}
+        several
+        value={mine}
+        onChange={(now) => {
+          for (const { id } of its) if (now.includes(id) !== mine.includes(id)) onChange(id, now.includes(id))
+        }}
+      >
+        {lines(its, right, off)}
+      </MenuSection>
+    )
+  }
+  const last = choices.filter(({ id }) => id === NONE)
+  return (
+    <>
+      {groups.map((group) => section(some.filter((choice) => choice.group === group), group ?? '', group === undefined ? { label } : { title: group }))}
+      {some.length > 0 && last.length > 0 && <MenuRule />}
+      {last.length > 0 && section(last, NONE, { label: last[0]?.name ?? label })}
+    </>
+  )
+}
+
+// ---------- One condition for each kind ----------
+
+export function conditionBy(filter: Filter, by: FilterBy): Condition {
+  return filter.find((condition) => condition.by === by) ?? { by, is: true, any: [] }
+}
+
+export function withCondition(filter: Filter, now: Condition): Filter {
+  // "is not" stays also while nothing is ticked yet, or the first tick would mean "is".
+  const isEmpty = now.any.length === 0 && now.is
+  if (!filter.some(({ by }) => by === now.by)) return isEmpty ? filter : [...filter, now]
+  return filter.flatMap((condition) => (condition.by === now.by ? (isEmpty ? [] : [now]) : [condition]))
+}

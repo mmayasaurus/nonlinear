@@ -1,0 +1,55 @@
+import type { Edit } from '../../wire/Edit.ts'
+import type { Field } from '../../wire/Field.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import type { Known } from './view.ts'
+
+// What is sent when somebody changes one or more issues. Each edit says what the owner saw
+// there, so nothing that an agent wrote meanwhile is lost. An issue that is so already isn't
+// in it. All of them go in one call, so one undo takes them back.
+
+const edit = (row: IssueRow, field: Field, from: JsonValue, to: JsonValue): Edit => ({
+  what: { issue: row.id }, changes: [{ field, from, to }],
+})
+
+/** Each issue gets the status of its own team that has this kind and name. One whose team has
+    no such status stays as it is. */
+export function toStatus(rows: readonly IssueRow[], ids: readonly number[], { teams }: Known): Edit[] {
+  return rows.flatMap((row) => {
+    const own = teams.find(({ prefix }) => prefix === row.team)?.statuses.find(({ id }) => ids.includes(id))
+    return own && !ids.includes(row.status) ? [edit(row, 'status', row.status, own.id)] : []
+  })
+}
+
+export function toPriority(rows: readonly IssueRow[], priority: number): Edit[] {
+  return rows.filter((row) => row.priority !== priority).map((row) => edit(row, 'priority', row.priority, priority))
+}
+
+export function toProject(rows: readonly IssueRow[], project: number | null): Edit[] {
+  return rows.filter((row) => row.project !== project).map((row) => edit(row, 'project', row.project, project))
+}
+
+/** One owner instead of all that it has. `null` is nobody. */
+export function toOwner(rows: readonly IssueRow[], owner: string | null): Edit[] {
+  return rows.flatMap((row) => {
+    const add = owner === null || row.owners.includes(owner) ? [] : [owner]
+    const remove = row.owners.filter((one) => one !== owner)
+    // Of owners and labels only what changes is sent. So two people can add one at once.
+    return add.length + remove.length > 0 ? [edit(row, 'owners', null, { add, remove })] : []
+  })
+}
+
+/** Puts a label on, or takes it off. Of a group that has only one, the other one goes. */
+export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean, { labels }: Known): Edit[] {
+  const { group = null, pick_one = false } = labels.find(({ id }) => id === label) ?? {}
+  const others = pick_one && group !== null ? labels.filter((one) => one.group === group && one.id !== label).map(({ id }) => id) : []
+  return rows.flatMap((row) => {
+    if (row.labels.includes(label) === isOn) return []
+    const remove = isOn ? row.labels.filter((id) => others.includes(id)) : [label]
+    return [edit(row, 'labels', null, { add: isOn ? [label] : [], remove })]
+  })
+}
+
+export function toFlagged(rows: readonly IssueRow[], isOn: boolean): Edit[] {
+  return rows.filter(({ flags }) => flags.includes('flagged') !== isOn).map((row) => edit(row, 'flagged', !isOn, isOn))
+}

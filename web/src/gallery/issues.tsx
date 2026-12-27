@@ -1,38 +1,108 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
-import { arrange } from '../screens/issues/arrange.ts'
-import { IssueBoard } from '../screens/issues/board.tsx'
-import { IssueList } from '../screens/issues/list.tsx'
-import { usualView } from '../screens/issues/view.ts'
+import { Issues as Screen } from '../screens/issues/issues.tsx'
+import { usualView, type View } from '../screens/issues/view.ts'
 import { usualLook, useLook } from '../theme/look.ts'
+import type { Edit } from '../wire/Edit.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { known, madeUp, many, today } from './made-up.ts'
 import './issues.css'
 
-/** The list and the board of issues, as big as the window: `gallery.html?only=issues`. With
-    `layout=board` it is the board, and with `rows=5000` it has so many. */
+type Diff = { add: (string | number)[]; remove: (string | number)[] }
+
+/** As the server would change it, for the gallery only. */
+function changed(row: IssueRow, edits: readonly Edit[]): IssueRow {
+  const its = edits.filter(({ what }) => 'issue' in what && what.issue === row.id).flatMap(({ changes }) => changes)
+  return its.reduce((now, { field, to }) => ({ ...now, ...asRow(now, field, to) }), row)
+}
+function asRow(row: IssueRow, field: string, to: JsonValue): Partial<IssueRow> {
+  if (field === 'status') {
+    const kind = known.teams[0]?.statuses.find(({ id }) => id === to)?.kind ?? 'todo'
+    return { status: Number(to), status_kind: kind, finished_at: kind === 'done' ? Date.now() : null }
+  }
+  if (field === 'flagged') return { flags: [...row.flags.filter((flag) => flag !== 'flagged'), ...(to === true ? ['flagged' as const] : [])] }
+  if (field === 'owners' || field === 'labels') {
+    const { add, remove } = to as Diff
+    return { [field]: [...(row[field] as (string | number)[]).filter((one) => !remove.includes(one)), ...add] }
+  }
+  return { [field]: to }
+}
+
+/** The screen with the list and the board, as big as the window: `gallery.html?only=issues`.
+    `layout=board` begins with the board, `rows=5000` has so many issues, and with `all` it is
+    a place that has the issues of several projects. Changes happen here only. The tests make
+    some with the event `gallery-edit`, as agents would. */
 export function Issues() {
   const from = new URLSearchParams(window.location.search)
   const mode = from.get('mode')
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
   const count = Number(from.get('rows') ?? 0)
-  const [rows] = useState(() => (count > 0 ? many(count) : madeUp))
-  const layout = from.get('layout') === 'board' ? 'board' : 'list'
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
-  const groups = useMemo(() => arrange(rows, { ...usualView, layout }, today, known), [rows, layout])
-  const props = {
-    groups, chosen, known, today, show: usualView.show,
-    onChoose: setChosen,
-    onOpen: (id: string) => { toast({ text: `This would open ${id}` }) },
-    onEdit: () => undefined,
+  const [rows, setRows] = useState(() => (count > 0 ? many(count) : madeUp))
+  const [view, setView] = useState<View>({ ...usualView, layout: from.get('layout') === 'board' ? 'board' : 'list' })
+  const [who, setWho] = useState<string | null>(null)
+  const edit = (edits: Edit[]) => {
+    setRows((now) => now.map((row) => changed(row, edits)))
+    toast({ text: `${String(edits.length)} changed in one step` })
   }
+  const say = (text: string) => {
+    toast({ text })
+  }
+  useEditsOfOthers((edits) => {
+    setRows((now) => now.map((row) => changed(row, edits)))
+  })
   return (
     <LinksProvider openLink={() => undefined} issue={() => undefined}>
       <main className="gallery-issues" tabIndex={-1}>
         <h1 className="unseen">Gallery: issues</h1>
-        {layout === 'board' ? <IssueBoard {...props} /> : <IssueList label="All issues" {...props} />}
+        <Screen
+          label="Issues of Claims and status"
+          kept="Kept for this project"
+          rows={rows}
+          known={known}
+          today={today}
+          view={view}
+          onView={setView}
+          usual={usualView}
+          showsProject={from.has('all')}
+          words={from.get('words') ?? ''}
+          {...(from.has('off') && { off: 'Not while Nonlinear doesn’t answer' })}
+          whoIsOpen={who}
+          onWho={(crew) => {
+            setWho(who === crew ? null : crew)
+          }}
+          beside={who && <p style={{ padding: 16 }}>Here is what {who} is working on.</p>}
+          onOpen={(id) => {
+            say(`This would open ${id}`)
+          }}
+          onEdit={edit}
+          onTrash={(ids) => {
+            setRows((now) => now.filter(({ id }) => !ids.includes(id)))
+            say(`${String(ids.length)} in the trash`)
+          }}
+          onMove={(ids) => {
+            say(`This would ask where to move ${ids.join(', ')}`)
+          }}
+          onCopy={(ids) => {
+            say(`This would copy ${ids.join(', ')}`)
+          }}
+        />
       </main>
       <Toasts />
     </LinksProvider>
   )
+}
+
+function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
+  const take = useEffectEvent(onEdits)
+  useEffect(() => {
+    const onEvent = (event: Event) => {
+      take((event as CustomEvent<Edit[]>).detail)
+    }
+    window.addEventListener('gallery-edit', onEvent)
+    return () => {
+      window.removeEventListener('gallery-edit', onEvent)
+    }
+  }, [])
 }

@@ -1,0 +1,208 @@
+import { useRef, useState, type ReactElement, type RefObject } from 'react'
+import { Toolbar } from 'react-aria-components/Toolbar'
+import type { IconName } from '../../icons/icons.ts'
+import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Keys } from '../../parts/keys.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
+import { Ask } from '../../parts/popup.tsx'
+import type { Edit } from '../../wire/Edit.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { ChangeMenu } from './change-menu.tsx'
+import { toFlagged } from './edits.ts'
+import type { Changing } from './rows.ts'
+import type { Known } from './view.ts'
+import { Face, issues, listed, whoName } from './words.tsx'
+
+interface SeveralProps {
+  /** What a question about all of them hangs on. */
+  place?: RefObject<HTMLDivElement | null>
+  /** The issues that are chosen. Without any the bar isn't there. */
+  rows: readonly IssueRow[]
+  known: Known
+  onEdit: (edits: Edit[]) => void
+  /** After the question was answered. The claims that agents have on them end. */
+  onTrash: (ids: string[]) => void
+  /** Opens the question to which team. All of them go, or none. */
+  onMove?: ((ids: string[]) => void) | undefined
+  onCopy?: ((ids: string[]) => void) | undefined
+  onNone: () => void
+  /** Which menu a key has opened. */
+  open: Changing | null
+  onOpen: (what: Changing | null) => void
+  off?: string | undefined
+}
+
+const changes: { what: Changing; name: string; icon: IconName | ReactElement; key?: string }[] = [
+  { what: 'status', name: 'Status', icon: <StatusMark kind="progress" size={16} silent />, key: 'S' },
+  { what: 'priority', name: 'Priority', icon: <PriorityMark level={2} size={15} silent />, key: 'P' },
+  { what: 'labels', name: 'Label', icon: 'tag', key: 'L' },
+  { what: 'project', name: 'Project', icon: <ProjectMark color={null} /> },
+  { what: 'owners', name: 'Owner', icon: 'person', key: 'A' },
+]
+
+/** Who has some of them, one after the other: "agent-a has TST-14". */
+function claimsOf(rows: readonly IssueRow[]) {
+  const by = new Map<string, string[]>()
+  for (const { id, claim } of rows) if (claim) by.set(claim.crew, [...(by.get(claim.crew) ?? []), id])
+  return [...by].map(([crew, ids]) => ({ crew, ids }))
+}
+
+const few = (ids: readonly string[]) => (ids.length > 3 ? issues(ids.length) : listed(ids))
+
+/** The bar over several issues that are chosen. It says who has one of them before anything
+    changes. */
+export function SeveralBar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, open, onOpen, off }: SeveralProps) {
+  const [isAsking, setIsAsking] = useState(false)
+  const trash = useRef<HTMLSpanElement>(null)
+  const ids = rows.map(({ id }) => id)
+  const claims = claimsOf(rows)
+  const [first, ...others] = claims
+  const them = ids.length === 1 ? 'it' : 'them'
+  if (ids.length === 0) return null
+  return (
+    <div
+      className="issue-several-place"
+      onKeyDown={(event) => {
+        // A menu or the question that hangs on it closes first.
+        if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Node)) return
+        event.stopPropagation()
+        onNone()
+      }}
+    >
+      <Toolbar ref={place} className="issue-several" aria-label={`${issues(ids.length)} selected`}>
+        {first && (
+          <p className="issue-several-note">
+            <Face name={first.crew} known={known} />
+            <span>
+              <strong>{claims.length > 3
+                ? `${String(claims.length)} agents have ${issues(claims.flatMap((one) => one.ids).length)} of these.`
+                : `${listed(claims.map((one) => `${whoName(one.crew)} has ${few(one.ids)}`))}.`}</strong>{' '}
+              <span>You’re asked before {others.length + first.ids.length > 1 ? 'a' : 'its'} claim ends.</span>
+            </span>
+          </p>
+        )}
+        <div className="issue-several-line">
+          <span className="issue-several-count" role="status">{ids.length} selected</span>
+          <span className="issue-several-rule" />
+          {changes.map(({ what, name, icon, key }) => (
+            <ChangeMenu
+              key={what}
+              what={what}
+              rows={rows}
+              known={known}
+              onEdit={onEdit}
+              isOpen={open === what}
+              onOpenChange={(isOpen) => {
+                onOpen(isOpen ? what : null)
+              }}
+              button={
+                <Button look="plain" size="tall" icon={icon} off={off}>
+                  {name}
+                  {key && <span className="where-wide" aria-hidden="true"><Keys press={[key]} /></span>}
+                </Button>
+              }
+            />
+          ))}
+          <span className="issue-several-rule" />
+          <span ref={trash}>
+            <Button
+              look="plain"
+              size="tall"
+              icon="trash"
+              off={off}
+              onPress={() => {
+                setIsAsking(true)
+              }}
+            >
+              Trash
+            </Button>
+          </span>
+          <Menu
+            label={`More for ${issues(ids.length)}`}
+            side="top end"
+            width={262}
+            button={<IconButton icon="more" label="More" size={34} iconSize={17} />}
+          >
+            {onMove && (
+              <MenuItem
+                icon="folder"
+                off={off}
+                onAction={() => {
+                  onMove(ids)
+                }}
+              >
+                Move {them} to another team…
+              </MenuItem>
+            )}
+            <MenuItem
+              icon="flag"
+              off={off ?? (toFlagged(rows, true).length === 0 ? 'Your flag is there already' : undefined)}
+              onAction={() => {
+                onEdit(toFlagged(rows, true))
+              }}
+            >
+              Put your flag on {them}
+            </MenuItem>
+            {onCopy && (
+              <MenuItem
+                icon="docs"
+                onAction={() => {
+                  onCopy(ids)
+                }}
+              >
+                Copy as Markdown
+              </MenuItem>
+            )}
+          </Menu>
+          <Button look="quiet" size="tall" icon="close" onPress={onNone}>
+            <span className="unseen">Select none</span>
+            <span className="where-wide" aria-hidden="true"><Keys press={['Esc']} /></span>
+          </Button>
+        </div>
+      </Toolbar>
+      <Ask
+        title={`Put ${issues(ids.length)} in the trash?`}
+        about={few(ids)}
+        anchor={trash}
+        side="top end"
+        width={348}
+        isOpen={isAsking}
+        onClose={() => {
+          setIsAsking(false)
+        }}
+        answers={
+          <>
+            <Button
+              look="primary"
+              off={off}
+              onPress={() => {
+                setIsAsking(false)
+                onTrash(ids)
+              }}
+            >
+              Put in the trash
+            </Button>
+            <Button
+              onPress={() => {
+                setIsAsking(false)
+              }}
+            >
+              Keep {them}
+            </Button>
+          </>
+        }
+      >
+        {claims.map((one) => (
+          <span key={one.crew} className="issue-several-claim">
+            <Face name={one.crew} known={known} size={22} />
+            <span>
+              <strong>{whoName(one.crew)} has {few(one.ids)}.</strong> {one.ids.length > 1 ? 'Its claims end' : 'Its claim ends'}, and {whoName(one.crew)} is told at its next step.
+            </span>
+          </span>
+        ))}
+        <span className="issue-several-back">You can take {them} out of the trash again.</span>
+      </Ask>
+    </div>
+  )
+}

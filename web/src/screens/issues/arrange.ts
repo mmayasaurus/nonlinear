@@ -64,7 +64,8 @@ export function arrange(rows: readonly IssueRow[], view: View, today: string, kn
 
 // ---------- What shows ----------
 
-function isRecent({ status_kind, finished_at }: IssueRow, finished: View['finished'], today: string): boolean {
+/** Whether an issue shows at all, as far as it is finished. */
+export function isRecent({ status_kind, finished_at }: IssueRow, finished: View['finished'], today: string): boolean {
   if (!finishes(status_kind) || finished === 'all') return true
   if (finished === 'none') return false
   return finished_at === null || dayAt(finished_at) >= later(today, { days: -14 })
@@ -140,7 +141,7 @@ const kindOrder = {
 /** A board has these columns even if nothing is in them. */
 const usual = ['todo', 'progress', 'review', 'needs_check', 'done']
 
-type OfStatus = Extract<GroupOf, { by: 'status' }>
+export type OfStatus = Extract<GroupOf, { by: 'status' }>
 
 function statusGroups({ teams }: Known, layout: View['layout']) {
   const order = kindOrder[layout]
@@ -170,6 +171,12 @@ function statusGroups({ teams }: Known, layout: View['layout']) {
         rank: [kindRank(status_kind), LAST, status],
       },
   }
+}
+
+/** The statuses of all teams, each name once, in the order of a list. */
+export function statusesOf(known: Known): OfStatus[] {
+  const { all } = statusGroups(known, 'list')
+  return all.sort((one, other) => byRank(one.rank, other.rank)).map(({ of }) => of)
 }
 
 const noGroups = (): Place => ({ id: 'nothing', of: { by: 'nothing' }, rank: [0] })

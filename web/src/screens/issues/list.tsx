@@ -30,7 +30,8 @@ export function IssueList({ label, ...props }: ListProps) {
       <div className="issue-list-around" {...around}>
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           {/* Dragging comes here, as `dragAndDropHooks` from React Aria's `useDragAndDrop`. */}
-          <GridList aria-label={label} className="issue-list" items={lines} dependencies={[known, today]} {...list}>
+          <GridList aria-label={label} className="issue-list"
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today]} {...list}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} isDisabled textValue={headSaid(line, known)} className="issue-group">
@@ -59,8 +60,9 @@ export function GroupHead({ group: { of, rows }, known }: { group: Group; known:
   return (
     <>
       {mark}
-      <span className="issue-group-title"><Words>{title}</Words></span>
-      <span className="issue-group-count">{rows.length}</span>
+      <span className="issue-group-title"><Words>{title}</Words></span>{' '}
+      <span className="issue-group-count">{rows.length}</span>{' '}
+      <span className="unseen">{rows.length === 1 ? 'issue' : 'issues'}</span>
     </>
   )
 }
