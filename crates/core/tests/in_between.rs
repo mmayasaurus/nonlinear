@@ -1450,6 +1450,20 @@ fn rulings(b: &Bench) -> Vec<Ruled> {
                 "Agents check each other's work",
             ],
         ),
+        // How much proof is needed: "owner" keeps every agent from taking a check.
+        (
+            What::Team("OTH".into()),
+            Field::ProofRules,
+            [
+                json!({ "*": "agent", "chore": "checks", "docs": "checks" }),
+                json!({ "*": "owner" }),
+                json!({ "*": "agent" }),
+            ],
+            [
+                "everything else: owner",
+                "everything else: agent, chore: checks, docs: checks",
+            ],
+        ),
     ]
 }
 

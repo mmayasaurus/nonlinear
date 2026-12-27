@@ -276,14 +276,19 @@ pub(crate) fn changed_by(event: &str) -> Option<(Kind, Field)> {
 }
 
 /// Whether a field is read to allow something to an agent or to refuse it: where it may work,
-/// and whether agents check each other's work. Whoever takes back an older change to one of
+/// whether agents check each other's work, and how much proof a team asks for, which says
+/// whether an agent may take a check at all. Whoever takes back an older change to one of
 /// these is asked first if the owner has changed it again since. See `edit::ruled_since`.
 ///
-/// A field that begins to decide what an agent may do belongs here.
+/// A field that begins to decide what an agent may do belongs here. The level of proof of one
+/// issue isn't here, though it does: a label sets it too, in the label's own event, and
+/// issues are compared in another place. So an older undo of it still asks nobody.
 pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
     matches!(
         (kind, field),
-        (Kind::Crew, Field::Teams) | (Kind::Team, Field::AgentsCheck)
+        (Kind::Crew, Field::Teams)
+            | (Kind::Team, Field::AgentsCheck)
+            | (Kind::Team, Field::ProofRules)
     )
 }
 
