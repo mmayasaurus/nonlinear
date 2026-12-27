@@ -69,7 +69,12 @@ export function Drafts({ now, drafts, onOpen, onThrowAway, onPutBack, alone }: D
                   icon="trash"
                   label={`Throw this draft away: ${nameOf(one)}`}
                   size={28}
-                  onPress={() => {
+                  onPress={({ target }) => {
+                    // This line goes at once. The keyboard goes on with the one beside it, or
+                    // the next Esc would go nowhere.
+                    const line = target.closest('li')
+                    const beside = line?.nextElementSibling ?? line?.previousElementSibling
+                    beside?.querySelector<HTMLElement>('.drafts-open')?.focus()
                     onThrowAway(one.id)
                     toast({
                       text: 'The draft is thrown away',

@@ -233,3 +233,13 @@ test('while the server is away writing goes on, and it says where the text is', 
   await page.keyboard.press('Meta+Enter')
   await expect(page.getByText('TST-37 is filed')).toBeVisible()
 })
+
+test('Esc closes it from every place where somebody writes', async ({ page }) => {
+  await openGallery(page)
+  for (const name of ['Title', 'Description', 'Done means, line 1']) {
+    await press(page, 'Write a new issue')
+    await newIssue(page).getByRole('textbox', { name }).focus()
+    await page.keyboard.press('Escape')
+    await expect(newIssue(page), name).toHaveCount(0)
+  }
+})

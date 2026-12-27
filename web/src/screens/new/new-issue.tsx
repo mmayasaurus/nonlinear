@@ -186,7 +186,11 @@ function Writing({
               set({ title: oneLine(now) })
             }}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              // Any other key goes on, such as Esc to the dialog. By itself it would end here.
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) {
+                event.continuePropagation()
+                return
+              }
               event.preventDefault()
               goTo(text.current)
             }}
@@ -326,16 +330,17 @@ function DoneMeans({ lines, onChange }: DoneMeansProps) {
     next.current = id
     onChange([...lines.slice(0, at + 1), { id, text: '' }, ...lines.slice(at + 1)])
   }
-  const onKey = (at: number, event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || event.metaKey) return
-    if (event.key === 'Enter') {
-      event.preventDefault()
+  /** Whether the key was for the lines. If not, it goes on. */
+  const isOurs = (at: number, { key, metaKey, nativeEvent }: KeyboardEvent): boolean => {
+    if (nativeEvent.isComposing || metaKey) return false
+    if (key === 'Enter') {
       addAfter(at)
-    } else if (event.key === 'Backspace' && lines[at]?.text === '' && lines.length > 1) {
-      event.preventDefault()
-      next.current = lines[at === 0 ? 1 : at - 1]?.id
-      onChange(lines.filter((_, i) => i !== at))
+      return true
     }
+    if (key !== 'Backspace' || lines[at]?.text !== '' || lines.length === 1) return false
+    next.current = lines[at === 0 ? 1 : at - 1]?.id
+    onChange(lines.filter((_, i) => i !== at))
+    return true
   }
   return (
     <section className="new-issue-means">
@@ -354,7 +359,8 @@ function DoneMeans({ lines, onChange }: DoneMeansProps) {
                 onChange(lines.map((one) => (one.id === id ? { id, text: oneLine(now) } : one)))
               }}
               onKeyDown={(event) => {
-                onKey(at, event)
+                if (isOurs(at, event)) event.preventDefault()
+                else event.continuePropagation()
               }}
             />
           </li>
