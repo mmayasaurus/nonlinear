@@ -160,7 +160,13 @@ impl Watches {
 
     fn look(&mut self, app: &App) -> Result<(), CoreError> {
         let how = &app.settings.watching;
-        self.keep(app.store.worktrees_to_watch()?)?;
+        let wanted = app.store.worktrees_to_watch();
+        if let Err(error) = wanted.and_then(|wanted| self.keep(wanted)) {
+            // Nobody passes on what changes for as long as this lasts, so nobody may count
+            // on it. What went wrong first says more than whether that can be noted.
+            let _ = app.store.note_watched(&[]);
+            return Err(error);
+        }
         let quiet = app.store.limits().quiet.try_into().unwrap_or(0);
         let quiet = Duration::from_millis(quiet);
         let (mut signs, mut watched) = (Vec::new(), Vec::new());
@@ -172,6 +178,12 @@ impl Watches {
             // before it began was seen by nobody, and the database may still say otherwise.
             if !watch.is_new && watch.sees_all(how, quiet) {
                 watched.push(worktree.clone());
+            }
+            if watch.finds_submodules() {
+                app.settings.log.line(
+                    "an agent's worktree has git submodules, and work in those isn't seen, so \
+                     the agent may be quiet for longer",
+                );
             }
             if sign {
                 signs.push((worktree, watch));
@@ -282,6 +294,8 @@ struct Watch {
     ended: Option<(Instant, Why)>,
     /// What was last written down about this worktree.
     said: Option<Why>,
+    /// Whether it was written down that there are submodules.
+    said_submodules: bool,
     passed_on: Option<Instant>,
     /// No round has noted yet that nobody saw what happened before it began.
     is_new: bool,
@@ -310,6 +324,7 @@ impl Watch {
             thread: thread.ok(),
             begun: Instant::now(),
             said,
+            said_submodules: false,
             passed_on: None,
             is_new: true,
         }
@@ -377,6 +392,13 @@ impl Watch {
         let state = self.shared.state();
         let in_order = state.in_order.is_some_and(|at| at.elapsed() < how.late());
         in_order && !state.stop && !self.is_over()
+    }
+
+    /// Whether there are submodules, the first time that it is so.
+    fn finds_submodules(&mut self) -> bool {
+        let new = !self.said_submodules && self.shared.state().submodules;
+        self.said_submodules |= new;
+        new
     }
 
     fn has_a_sign(&self, how: &Watching) -> bool {

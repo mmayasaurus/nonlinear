@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use common::{Lines, one, wait_for_the_last_hold};
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{
-    Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, SignOn, Store,
-    SystemClock,
+    Actor, Clock, CoreError, Ctx, Found, Home, Ms, NewCrew, QUIET, QUIET_UNSEEN, Report, SignOn,
+    Spot, Start, Store, SystemClock,
 };
 use nonlinear_server::{Log, Settings, StandIn, Watches, Watching, Window, listen, serve_until};
 use nonlinear_wire::CopyKind;
@@ -37,7 +37,7 @@ const MINUTE: Ms = 60_000;
 const A_WHILE: Duration = Duration::from_millis(500);
 
 /// Waits until something is so.
-fn until(what: &str, so: impl Fn() -> bool) {
+fn until(what: &str, mut so: impl FnMut() -> bool) {
     let since = Instant::now();
     while !so() {
         assert!(since.elapsed() < LONG, "waited too long for: {what}");
@@ -190,6 +190,7 @@ struct Running {
     store: Arc<Store>,
     clock: Arc<Counting>,
     lines: Lines,
+    port: u16,
     stop: Option<oneshot::Sender<()>>,
     served: Option<JoinHandle<Result<(), CoreError>>>,
 }
@@ -251,12 +252,14 @@ impl Running {
         };
         change(&mut settings);
         let (stop, stopped) = oneshot::channel();
+        let (listens, port) = mpsc::channel();
         let served = {
             let store = Arc::clone(&store);
             thread::spawn(move || {
                 let runtime = tokio::runtime::Runtime::new().unwrap();
                 let served = runtime.block_on(async {
                     let listener = listen(0).await?;
+                    listens.send(listener.local_addr().unwrap().port()).unwrap();
                     let stop = async { drop(stopped.await) };
                     serve_until(store, listener, settings, stop).await
                 });
@@ -272,6 +275,7 @@ impl Running {
             store,
             clock: Arc::clone(clock),
             lines,
+            port: port.recv_timeout(LONG).unwrap(),
             stop: Some(stop),
             served: Some(served),
         }
@@ -369,6 +373,15 @@ impl Running {
         });
     }
 
+    /// Lets time pass until what the agent's last command gave is nearly over. Only then
+    /// does it show what a file that changes gives: it never takes anything away.
+    fn has_little_time_left(&self, agent: &Agent) {
+        while self.of("expires_at", agent) - self.clock.clock.now() > 20 * MINUTE {
+            self.passes(MINUTE);
+            self.store.tick().unwrap();
+        }
+    }
+
     /// Waits until several rounds have come and gone. Whatever a watch has found by
     /// now is passed on after that.
     fn rounds(&self) {
@@ -428,9 +441,17 @@ fn a_saved_file_is_a_sign_of_life() {
     let (a, z) = (s.at_work("agent-a", &tree), s.at_work("agent-b", &other));
     s.watches(&[&a, &z]);
     let quiet = s.heard(&z);
+    let long = s.of("expires_at", &a);
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     s.hears(&a);
-    // From then on the limit is the one for somebody who shows what they do.
+    // It takes nothing from what the claim gave.
+    assert_eq!(s.of("expires_at", &a), long);
+    // Once that is nearly over, a file is good for the limit of somebody who shows what
+    // they do.
+    s.has_little_time_left(&a);
+    s.passes(MINUTE);
+    fs::write(tree.join("src/main.rs"), "three").unwrap();
+    s.hears(&a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     // Every other way to change a file.
     let source = |name: &str| tree.join("src").join(name);
@@ -444,7 +465,7 @@ fn a_saved_file_is_a_sign_of_life() {
             fs::rename(source("new.rs"), source("old.rs")).unwrap();
         }),
         ("one put in the place of another, as editors do", &|| {
-            fs::write(source("tmp"), "three").unwrap();
+            fs::write(source("tmp"), "four").unwrap();
             fs::rename(source("tmp"), source("main.rs")).unwrap();
         }),
         ("one that goes", &|| {
@@ -743,12 +764,16 @@ fn an_agent_that_works_in_a_submodule_keeps_its_issue() {
     let (there, aside) = (tree.join(".gitmodules"), place.top.join("aside"));
     fs::rename(&there, &aside).unwrap();
     s.watches(&[&a]);
+    s.has_little_time_left(&a);
     s.hears_of_nothing_but(&tree.join("src/main.rs"), &a);
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
     fs::rename(&aside, &there).unwrap();
     until("the longer limit", || !s.is_watched(&a));
     assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
     assert_eq!(s.says("isn't watched"), 0);
+    // Whoever wonders about the limit finds the reason, and once is enough.
+    s.rounds();
+    assert_eq!(s.says("has git submodules"), 1);
     s.stop();
 }
 
@@ -933,6 +958,173 @@ fn a_session_that_ends_is_no_longer_watched_and_a_later_claim_is() {
     s.stop();
 }
 
+/// The session of the first one stays open for its issue. It is no second one there, and
+/// what the other one does keeps nothing of it.
+#[test]
+fn what_changes_where_a_run_has_ended_is_somebody_elses_work() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let tree = place.worktree("one");
+    let (a, z) = (s.at_work("agent-a", &tree), s.at_work("agent-b", &tree));
+    let says = |report: Report| {
+        let spot = Spot::look_up(&nonlinear_wire::Place {
+            program: "test".into(),
+            folder: tree.clone(),
+            worktree: Some(tree.clone()),
+            session: Some("run-1".into()),
+            program_run: None,
+        });
+        let said = s
+            .store
+            .report(&ctx(a.crew, None), "test", &spot.unwrap(), report);
+        assert!(said.unwrap().known, "{report:?}");
+    };
+    says(Report::Started(Start::New));
+    s.rounds();
+    assert!(!s.is_watched(&a) && !s.is_watched(&z), "it could be either");
+    says(Report::Ended);
+    let ended = s.heard(&a);
+    s.watches(&[&z]);
+    fs::write(tree.join("src/new.rs"), "").unwrap();
+    s.hears(&z);
+    s.rounds();
+    assert_eq!((s.heard(&a), s.is_watched(&a)), (ended, false));
+    assert_eq!(s.of("ended_at IS NULL", &a), 1);
+    s.stop();
+}
+
+/// Claimed in one worktree, and then at work in another. The agent shows nothing but its
+/// commands and the files it changes.
+#[test]
+fn an_agent_that_goes_to_another_worktree_is_watched_there() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let calls = |tree: &Path, op: Value| {
+        let run = "run-1";
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });
+        call(s.port, key, &from, &op);
+    };
+    // The session doesn't know its run yet, and takes this one.
+    calls(&one, json!("whoami"));
+    let id = s.claims(&a);
+    s.watches(&[&a]);
+    s.has_little_time_left(&a);
+    s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
+    calls(&two, json!({ "comment": { "id": id, "body": "Here now" } }));
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET_UNSEEN);
+    s.watches(&[&a]);
+    s.has_little_time_left(&a);
+    s.hears_of_nothing_but(&two.join("src/main.rs"), &a);
+    assert_eq!(s.of("expires_at", &a), s.heard(&a) + QUIET);
+    s.stop();
+}
+
+/// The same with commands that name no run. They can't move its session, and are no sign of
+/// life, but it gets the time of an agent that nobody sees.
+#[test]
+fn an_agent_whose_commands_name_no_run_has_more_time_in_another_worktree() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.at_work("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let answers = |tree: &Path, op: Value| {
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree });
+        ask(s.port, key, &from, &op).0
+    };
+    s.watches(&[&a]);
+    // To look at something is enough, and so is to want to sign on there.
+    let sign_on = |wrapped: bool| json!({ "sign_on": { "wrapped": wrapped } });
+    for (op, code) in [(json!("whoami"), 200), (sign_on(false), 409)] {
+        assert_eq!(answers(&one, json!("whoami")), 200);
+        // A file that changes is the last that is seen of it, with little time left.
+        s.has_little_time_left(&a);
+        s.hears_of_nothing_but(&one.join("src/main.rs"), &a);
+        // Not only the save that was heard first, or a later one would be another sign.
+        s.has_seen_all(&place, &one);
+        let last = s.heard(&a);
+        assert_eq!(s.of("expires_at", &a), last + QUIET);
+        s.passes(MINUTE);
+        // A run that `non run` wants to start is never this one.
+        assert_eq!(answers(&two, sign_on(true)), 409);
+        assert_eq!(s.of("expires_at", &a), last + QUIET);
+        assert_eq!(answers(&two, op.clone()), code, "{op}");
+        assert_eq!(s.of("expires_at", &a), last + QUIET_UNSEEN, "{op}");
+        assert_eq!(s.heard(&a), last, "{op}");
+    }
+    s.stop();
+}
+
+/// Its shell stays in the worktree that it claimed in, and it works in another one. What
+/// it changes there shows nothing of it, so its commands have to be enough, also while
+/// the files where it claimed are watched.
+#[test]
+fn an_agent_that_types_in_one_worktree_and_works_in_another_keeps_its_issue() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let id = s.claims(&a);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let from = json!({ "program": "test", "folder": one, "worktree": one });
+    s.watches(&[&a]);
+    for turn in 0..6 {
+        call(s.port, key, &from, &json!("whoami"));
+        fs::write(two.join("src/main.rs"), format!("{turn}")).unwrap();
+        for _ in 0..20 {
+            s.passes(2 * MINUTE);
+            s.store.tick().unwrap();
+        }
+        let held = s.store.view_issue(&id).unwrap().claim.is_some();
+        assert!(held, "after {} minutes", (turn + 1) * 40);
+    }
+    assert!(s.is_watched(&a));
+    s.stop();
+}
+
+/// An agent whose commands name its run looks something up in another agent's worktree.
+/// That one is in a long command, and all that shows it are the files that it saves.
+#[test]
+fn a_look_from_another_agents_worktree_takes_nothing_from_it() {
+    let place = Place::new();
+    let s = Running::new(&place);
+    let (one, two) = (place.worktree("one"), place.worktree("two"));
+    let a = s.agent("agent-a", &one);
+    let key = s.store.issue_keys(&[a.crew]).unwrap();
+    let key = &key[0].1;
+    let looks = |tree: &Path| {
+        let run = "run-1";
+        let from = json!({ "program": "test", "folder": tree, "worktree": tree, "session": run });
+        call(s.port, key, &from, &json!("whoami"));
+    };
+    looks(&one);
+    let z = s.agent("agent-b", &two);
+    let theirs = s.claims(&z);
+    s.watches(&[&z]);
+    looks(&two);
+    assert_eq!(s.of(&format!("worktree = '{}'", one.display()), &a), 1);
+    for turn in 0..10 {
+        fs::write(two.join("src/main.rs"), format!("{turn}")).unwrap();
+        s.hears(&z);
+        s.has_seen_all(&place, &two);
+        for _ in 0..13 {
+            s.passes(2 * MINUTE);
+            s.store.tick().unwrap();
+        }
+    }
+    let held = s.store.view_issue(&theirs).unwrap().claim.is_some();
+    assert!(held, "over four hours of work");
+    assert!(s.is_watched(&z));
+    s.stop();
+}
+
 /// Without git nobody can tell what counts, so nobody may think that all is seen.
 #[test]
 fn without_an_answer_from_git_nothing_counts_as_watched() {
@@ -1001,6 +1193,8 @@ fn a_question_that_git_refuses_ends_no_watch() {
     assert_eq!(s.heard(&a), before);
     assert_eq!(s.of("expires_at", &a), before + QUIET_UNSEEN);
     // The watch goes on all the same, and the next sign settles it.
+    s.has_little_time_left(&a);
+    s.passes(MINUTE);
     fs::write(tree.join("src/main.rs"), "two").unwrap();
     s.hears(&a);
     until("the shorter limit", || s.is_watched(&a));
@@ -1009,11 +1203,9 @@ fn a_question_that_git_refuses_ends_no_watch() {
     s.stop();
 }
 
-#[test]
-fn trouble_with_it_is_told_once_and_ends() {
-    let s = common::Server::new();
-    let mut watches = Watches::new(Arc::clone(&s.app));
-    assert!(watches.round());
+/// Has an agent at work in a new git worktree, on a server whose rounds the test does
+/// itself. Gives back the worktree.
+fn somebody_at_work(s: &common::Server) -> PathBuf {
     let tree = s.folder("one");
     git(&tree, &["init", "-q"]);
     let store = &s.store;
@@ -1024,7 +1216,7 @@ fn trouble_with_it_is_told_once_and_ends() {
     let on = SignOn {
         program: "test".into(),
         folder: tree.clone(),
-        worktree: Some(tree),
+        worktree: Some(tree.clone()),
         external_id: None,
         hooked: false,
         wrapped: false,
@@ -1035,15 +1227,71 @@ fn trouble_with_it_is_told_once_and_ends() {
     let id = store.create_issue(&owner_ctx(), new, true).unwrap();
     let asks = ctx(crew, Some(&session));
     store.claim(&asks, &id, false, &[]).unwrap();
+    tree
+}
 
-    let change = |sql: &str| {
-        let changed = store.write(&owner_ctx(), "change", &sql, |tx| {
-            tx.conn.execute_batch(sql)?;
-            tx.event("change", None, Value::Null, Value::Null)
-        });
-        changed.unwrap();
+/// Something that every round needs to read, and can't.
+const NONSENSE: &str = "INSERT INTO settings VALUES('backup.second_folder', 'nonsense')";
+const NO_NONSENSE: &str = "DELETE FROM settings WHERE key = 'backup.second_folder'";
+
+fn change(store: &Store, sql: &str) {
+    let changed = store.write(&owner_ctx(), "change", &sql, |tx| {
+        tx.conn.execute_batch(sql)?;
+        tx.event("change", None, Value::Null, Value::Null)
+    });
+    changed.unwrap();
+}
+
+/// Then nobody looks at what changes, and the agent needs the time of one that nobody sees.
+#[test]
+fn while_there_is_trouble_nothing_counts_as_watched() {
+    let s = common::Server::new();
+    let mut watches = Watches::new(Arc::clone(&s.app));
+    let tree = somebody_at_work(&s);
+    let of = |what: &str| -> i64 { one(&s.store, &format!("SELECT {what} FROM sessions")) };
+    until("the watch to begin", || {
+        assert!(watches.round());
+        of("watched") == 1
+    });
+    // With the shorter limit, as after a sign when what the claim gave is nearly over.
+    s.pass(100 * MINUTE);
+    let mut turn = 0;
+    until("a sign of life", || {
+        turn += 1;
+        fs::write(tree.join("main.rs"), format!("{turn}")).unwrap();
+        assert!(watches.round());
+        of("expires_at - last_heard") == QUIET
+    });
+    change(&s.store, NONSENSE);
+    let events = || {
+        one::<i64>(
+            &s.store,
+            "SELECT count(*) FROM events WHERE kind = 'session.watch'",
+        )
     };
-    change("INSERT INTO settings VALUES('backup.second_folder', 'nonsense')");
+    let before = events();
+    for _ in 0..3 {
+        assert!(!watches.round());
+        assert_eq!(of("watched"), 0);
+        assert_eq!(of("expires_at - last_heard"), QUIET_UNSEEN);
+    }
+    assert_eq!(events(), before + 1);
+    // It goes on by itself.
+    change(&s.store, NO_NONSENSE);
+    until("the watch to count again", || {
+        assert!(watches.round());
+        of("watched") == 1
+    });
+}
+
+#[test]
+fn trouble_with_it_is_told_once_and_ends() {
+    let s = common::Server::new();
+    let mut watches = Watches::new(Arc::clone(&s.app));
+    assert!(watches.round());
+    somebody_at_work(&s);
+    let store = &s.store;
+    change(store, NONSENSE);
     let told = || -> Vec<String> {
         let asks = store.open_asks().unwrap();
         let of_it = asks.into_iter().map(|ask| ask.question);
@@ -1059,7 +1307,7 @@ fn trouble_with_it_is_told_once_and_ends() {
         .iter()
         .filter(|line| line.contains(" watching for changes of files failed: "));
     assert_eq!(failed.count(), 2);
-    change("DELETE FROM settings WHERE key = 'backup.second_folder'");
+    change(store, NO_NONSENSE);
     assert!(watches.round());
     assert_eq!(told(), [] as [String; 0]);
 }
@@ -1296,6 +1544,37 @@ fn a_backup_that_is_looked_into_watches_nothing() {
     }
 }
 
+/// What a server answers to a call from a place, which has to work.
+fn call(port: u16, key: &str, place: &Value, op: &Value) -> Value {
+    let (code, answer) = ask(port, key, place, op);
+    assert_eq!(code, 200, "{answer}");
+    answer["ok"].clone()
+}
+
+/// What it answers to a call, and with which code.
+fn ask(port: u16, key: &str, place: &Value, op: &Value) -> (u16, Value) {
+    let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+    let call = serde_json::to_vec(&call).unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    let head = format!(
+        "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\
+         Connection: close\r\nContent-Length: {}\r\n\r\n",
+        call.len()
+    );
+    stream
+        .write_all(&[head.as_bytes(), &call].concat())
+        .unwrap();
+    let mut answer = BufReader::new(stream);
+    let mut line = String::new();
+    answer.read_line(&mut line).unwrap();
+    while answer.read_line(&mut String::new()).unwrap() > 2 {}
+    let mut body = String::new();
+    answer.read_to_string(&mut body).unwrap();
+    let code = line.split(' ').nth(1).unwrap().parse().unwrap();
+    (code, serde_json::from_str(&body).unwrap())
+}
+
 /// The real program, with its own clock and its usual settings.
 struct Program {
     child: Child,
@@ -1356,27 +1635,7 @@ impl Program {
     /// What it answers to a call that has to work.
     fn call(&self, key: &str, folder: &Path, op: &Value) -> Value {
         let place = json!({ "program": "test", "folder": folder, "worktree": folder });
-        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
-        let call = serde_json::to_vec(&call).unwrap();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        let head = format!(
-            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Bearer {key}\r\n\
-             Connection: close\r\nContent-Length: {}\r\n\r\n",
-            self.port,
-            call.len()
-        );
-        stream
-            .write_all(&[head.as_bytes(), &call].concat())
-            .unwrap();
-        let mut answer = BufReader::new(stream);
-        let mut line = String::new();
-        answer.read_line(&mut line).unwrap();
-        while answer.read_line(&mut String::new()).unwrap() > 2 {}
-        let mut body = String::new();
-        answer.read_to_string(&mut body).unwrap();
-        assert!(line.contains(" 200 "), "{line}{body}");
-        serde_json::from_str::<Value>(&body).unwrap()["ok"].clone()
+        call(self.port, key, &place, op)
     }
 
     /// Adds agents and gives each one an issue that it has claimed in its worktree.

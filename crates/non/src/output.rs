@@ -65,6 +65,18 @@ fn write(to: impl Write, what: What) -> io::Result<()> {
     to.flush()
 }
 
+/// A text as `What::Text` would print it, for one that goes out inside of JSON, and
+/// that somebody reads after that has been undone.
+pub(crate) fn as_text(text: &str) -> String {
+    let lines = text.split('\n').map(|line| {
+        let mut shown = Vec::new();
+        // Writing to memory never fails.
+        let _ = safely(line, &mut shown);
+        String::from_utf8_lossy(&shown).into_owned()
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// A value as JSON in plain ASCII, for a header.
 pub(crate) fn ascii(value: &impl Serialize) -> Result<String, Error> {
     let mut written = Vec::new();
