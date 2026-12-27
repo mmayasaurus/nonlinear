@@ -2183,3 +2183,43 @@ fn inside_a_named_run_only_the_program_at_work_is_its_agent() {
     assert_eq!(whose("program-1").as_deref(), Some("agent-a"));
     assert_eq!(whose("program-2"), None);
 }
+
+/// A stop can be the first hook of a run that a command made known. With nothing to ask,
+/// it is saved as what shows that the hooks are heard. If its answer gets lost, the same
+/// request comes again. It gets an answer then too, whatever the agent has claimed since.
+#[test]
+fn a_stop_that_was_the_first_hook_of_its_run_can_come_again() {
+    for claims_meanwhile in [false, true] {
+        let b = Bench::quick();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        run.signs_on(false, false).unwrap();
+        let ctx = run.ctx(None);
+        let stops = || {
+            b.store
+                .report(&ctx, run.program, &run.spot(), Report::Stopping)
+        };
+        let known = Reported {
+            known: true,
+            issues: Vec::new(),
+        };
+        assert_eq!(stops().unwrap(), known);
+        if claims_meanwhile {
+            run.claims(&b.issue("One"));
+        }
+        let after = newest(&b);
+        assert_eq!(stops().unwrap(), known, "{claims_meanwhile}");
+        assert_eq!(newest(&b), after, "{claims_meanwhile}");
+        // One that had something to ask still gets its first answer again.
+        if claims_meanwhile {
+            let ctx = run.ctx(None);
+            let asks = || {
+                b.store
+                    .report(&ctx, run.program, &run.spot(), Report::Stopping)
+            };
+            let asked = asks().unwrap();
+            assert_eq!(asked.issues.len(), 1);
+            assert_eq!(asks().unwrap(), asked);
+        }
+    }
+}

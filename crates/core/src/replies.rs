@@ -27,6 +27,24 @@ impl Store {
         })
     }
 
+    /// Whether this request was answered before as this kind of change. What there is to do
+    /// about a request can depend on the moment that it comes in, and then it is saved as
+    /// one of several kinds. Only the kind that it was saved as gives it its first answer
+    /// again: asked for as another one, it would be refused as a used request.
+    pub(crate) fn has_answered_as(&self, ctx: &Ctx, op: &str) -> Result<bool, CoreError> {
+        let Some(id) = ctx.request_id else {
+            return Ok(false);
+        };
+        let actor = ctx.actor.author()?;
+        self.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM requests WHERE id = ?1 AND actor = ?2 AND op = ?3)",
+                params![id.to_string(), actor, op],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
     /// Clears away the replies older than seven days. They are only copies, kept
     /// for repeated requests: what the requests did stays.
     pub fn forget_old_replies(&self) -> Result<(), CoreError> {
