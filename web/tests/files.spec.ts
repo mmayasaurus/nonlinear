@@ -100,7 +100,8 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   await expect(page.locator('.drop-over')).toContainText('Nothing can go on TST-14 now')
   await drag(page, ['a.png'], 'drop')
   await expect(page.locator('.drop-over')).toHaveCount(0)
-  await expect(said(page)).not.toContainText('Attached')
+  // What is attached stands here in the same moment.
+  await expect(page.locator('.files-going')).toHaveCount(0)
   await button(page, 'Attach').hover()
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
 })
@@ -175,7 +176,9 @@ test('each number stands beside its line, also where lines are empty', async ({ 
   await open(page, 'FileGaps')
   const heights = await page.locator('.text-part').evaluateAll((all) => all.map((part) => {
     part.scrollIntoView()
-    return { lines: (part.getAttribute('data-numbers') ?? '').split('\n').length, high: part.querySelector('span')?.getBoundingClientRect().height }
+    // The place itself is as high as the numbers in any case. So the text in it is measured.
+    const high = [...part.querySelectorAll(':scope > span > span')].reduce((all, piece) => all + piece.getBoundingClientRect().height, 0)
+    return { lines: (part.getAttribute('data-numbers') ?? '').split('\n').length, high }
   }))
   expect(heights.length).toBeGreaterThan(3)
   for (const { lines, high } of heights) expect(high).toBe(lines * 21)
