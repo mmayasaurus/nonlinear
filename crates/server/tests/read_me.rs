@@ -897,6 +897,33 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
         let names = all.map(|one| one.file_name().into_string().unwrap());
         names.collect()
     };
+    // On the new Mac somebody has begun with nothing first, and chosen that folder there.
+    let begun = Place::new();
+    let mut server = Running::start(&begun.top);
+    server.is_quiet();
+    server.stops();
+    let of_nothing = second.join("nonlinear-backup-9998-01-01T00-00-00Z-0123abcd");
+    copy_folder(&begun.data.join("backups"), &of_nothing);
+    let latest = |folder: &Path| {
+        let mut all = names(folder);
+        all.retain(|name| year(name) && !name.ends_with(".partial"));
+        folder.join(all.into_iter().max().unwrap())
+    };
+    let empty = Place::new();
+    fs::create_dir(&empty.data).unwrap();
+    fs::copy(
+        latest(&of_nothing).join(DATABASE),
+        empty.data.join(DATABASE),
+    )
+    .unwrap();
+    let server = Running::start(&empty.top);
+    let (status, _) = server.ask(json!({ "comments": { "id": id } }));
+    assert_eq!(status, 404);
+    drop(server);
+    says(
+        "If they aren't, do this again with the backup before, or with an older folder: somebody may \
+         have begun with an empty database first.",
+    );
     backups.retain(|folder| names(folder).iter().any(|name| year(name)));
     let backups = backups.into_iter().max().unwrap();
     // Whoever has only this folder finds the steps in it.
@@ -910,9 +937,7 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     let before = content(&backups);
     says("When they are sorted by name, the newest is the last one whose name begins with a year.");
     says("Leave out any whose name ends in .partial: it was cut off.");
-    let mut newest = names(&backups);
-    newest.retain(|name| year(name) && !name.ends_with(".partial"));
-    let newest = backups.join(newest.into_iter().max().unwrap());
+    let newest = latest(&backups);
 
     let new = Place::new();
     says("Then make a new, empty folder that is called Nonlinear.");
@@ -921,7 +946,8 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     fs::copy(newest.join(DATABASE), new.data.join(DATABASE)).unwrap();
     says("Copy the whole folder \"files\" too, which is beside the backups.");
     copy_folder(&backups.join("files"), &new.data.join("files"));
-    says("5. Start Nonlinear. Look whether your issues are there, and open an attached file.");
+    says("5. Start Nonlinear, and look whether your issues are there.");
+    says("Open an attached file.");
     let mut server = Running::start(&new.top);
     server.is_quiet();
     says("what was done after that isn't in it.");
@@ -957,6 +983,8 @@ fn the_page_of_the_project_says_the_same_about_a_new_folder() {
         "when they are sorted by name, the newest is the last one whose name begins with a year.",
         "leave out any whose name ends in .partial: it was cut off.",
         "make a new, empty folder",
+        "if they aren't, do this again with the backup before, or with an older folder: somebody \
+         may have begun with an empty database first.",
         "copy the whole folder files too, which is beside the backups.",
         "says that there is no second backup folder, choose it again.",
         "leave the backups where they are.",

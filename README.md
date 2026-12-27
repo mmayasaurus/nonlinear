@@ -55,8 +55,9 @@ no button for this yet, so it is done in the Finder.
    the newest is the last one whose name begins with a year. Leave out any whose name ends in
    `.partial`: it was cut off.
 5. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
-6. Start Nonlinear, and look whether everything is there. If it says that there is no second
-   backup folder, choose it again.
+6. Start Nonlinear, and look whether your issues are there. If they aren't, do this again with
+   the backup before, or with an older folder: somebody may have begun with an empty database
+   first. If Nonlinear says that there is no second backup folder, choose it again.
 
 Leave the backups where they are.
 

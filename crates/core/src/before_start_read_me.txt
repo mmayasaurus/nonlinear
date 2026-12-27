@@ -147,8 +147,10 @@ whose name ends in .partial: it was cut off.
    from that backup is needed.
 4. Copy the whole folder "files" too, which is beside the backups. It has the
    attached files, under names that only Nonlinear knows.
-5. Start Nonlinear. Look whether your issues are there, and open an attached
-   file. If one is missing, stop Nonlinear and do step 4 again.
+5. Start Nonlinear, and look whether your issues are there. If they aren't, do
+   this again with the backup before, or with an older folder: somebody may have
+   begun with an empty database first. Open an attached file. If one is missing,
+   stop Nonlinear and do step 4 again.
 6. If Nonlinear says that there is no second backup folder, choose it again.
    That makes a new folder beside the old one.
 
