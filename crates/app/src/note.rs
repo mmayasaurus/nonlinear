@@ -37,10 +37,11 @@ impl Note {
 
     /// Notes that there is a database in this folder now. Nothing of ours ever takes that back.
     pub fn keep(&self, data: &Path) -> io::Result<()> {
+        // Without a place `says_so` is a yes too, and nothing is kept anywhere.
+        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
         if self.says_so() {
             return Ok(());
         }
-        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
         let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
         fs::create_dir_all(folder)?;
         let mut new = NamedTempFile::new_in(folder)?;

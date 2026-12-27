@@ -74,3 +74,11 @@ fn one_that_cant_be_kept_is_an_error() {
     assert!(kept.is_err());
     assert!(!note.says_so());
 }
+
+/// Then nothing says that there was a database, although the answer is yes to be on the safe side.
+#[test]
+fn without_a_place_for_it_nothing_is_kept_and_somebody_is_told() {
+    let note = Note::in_the_settings(None);
+    assert!(note.keep(Path::new("/data")).is_err());
+    assert!(note.says_so());
+}
