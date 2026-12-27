@@ -496,6 +496,65 @@ test('the last chosen issue goes by a filter that came from outside, or by a win
   await typesOn(page)
 })
 
+test('the issue with the focus goes by a filter that came from outside, or by a window that got narrow: the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await give(page, { filter: [{ by: 'priority', is: true, any: [3] }] })
+  await isFocused(page, 'TST-23')
+  await typesOn(page)
+
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-6').focus()
+  await page.setViewportSize({ width: 900, height: 1000 })
+  await until(page, async () => {
+    expect(await focused(page)).toMatch(/^TST-(?!6$)/)
+  })
+  await expect(row(page, 'TST-6')).toHaveCount(0)
+  await typesOn(page)
+})
+
+test('an agent who changes the card with the focus without moving it doesn’t hold up the next key', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'priority', 1)
+  await until(page, () => expect(row(page, 'TST-17')).toHaveAccessibleName(/Urgent priority/, { timeout: 100 }))
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
+test('the only chosen issue goes while the question about its claim is open: it closes, and Enter moves nothing', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'To do', exact: true }))
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await isThere(page, page.getByRole('button', { name: 'Move it, end the claim' }))
+  await others(page, 'TST-14', 'status', 7)
+  await until(page, () => expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  await typesOn(page)
+})
+
+test('a trash of the chosen issue that never came true: when an agent takes it away later, the keys rest', async ({ page }) => {
+  await still(page, { layout: 'board', slow: '' })
+  await row(page, 'TST-17').focus()
+  await page.keyboard.press('x')
+  await press(page, 'Trash')
+  await isThere(page, page.getByRole('button', { name: 'Put in the trash' }))
+  await page.getByRole('button', { name: 'Put in the trash' }).click()
+  expect(await page.evaluate(() => window.gallery.trashed)).toEqual([['TST-17']])
+  await row(page, 'TST-23').focus()
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await page.clock.runFor(2_000)
+  await page.evaluate(() => {
+    window.gallery.give({ rows: window.gallery.rows.filter(({ id }) => id !== 'TST-17') })
+  })
+  await expect(bar(page)).toHaveCount(0)
+  await typesOn(page)
+})
+
 test('if only one of several chosen issues goes, a key is still for the others, at once', async ({ page }) => {
   await still(page, { layout: 'board' })
   for (const id of ['TST-17', 'TST-23']) await row(page, id).click({ modifiers: ['Meta'] })

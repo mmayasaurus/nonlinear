@@ -147,6 +147,18 @@ test('whoever closes the menu of a line that stays goes on at once', async ({ pa
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
 })
 
+test('whoever is somewhere else when an agent takes their last line away, and comes back later, goes on at once', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await page.getByRole('button', { name: 'Somewhere else' }).focus()
+  await agent(page, 'LIN-2', null)
+  await expect(line(page, 'LIN-2')).toHaveCount(0)
+  // Nobody was typing for that line, so nothing rests when a line has the focus again.
+  await line(page, 'LIN-5').focus()
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-5' })).toBeVisible({ timeout: 100 }))
+})
+
 const chosen = (page: Page) => page.getByRole('status').filter({ hasText: 'chosen' })
 
 test('when an agent takes away the last chosen line, the keys rest: they were for that one', async ({ page }) => {

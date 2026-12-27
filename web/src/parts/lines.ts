@@ -205,7 +205,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     now.current = shown
     const line = at.current
     const list = line ? listOf(shown, line.key) : undefined
-    if (line && list) at.current = { ...line, list: list.id, next: after(shown, line.key), isTaken: false }
+    if (line && list) at.current = { ...line, list: list.id, next: after(shown, line.key) }
     if (line && !list && !isOwn(line.key)) {
       if (line.hasFocus) restKeys()
       // Somebody may still be working on it: in a menu that hangs on it, or they have just
