@@ -383,6 +383,10 @@ pub struct Reply {
     pub life: Option<String>,
 }
 
+/// What the server says of a crash of its own. Then nobody knows what was done.
+pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
+                           whether what you asked for was done before you ask again.";
+
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

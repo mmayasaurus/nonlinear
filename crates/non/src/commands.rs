@@ -20,8 +20,8 @@ use crate::place;
 use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
-    open_questions, summed_up, unknown, whoami, with_option,
+    SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, not_saved,
+    nothing_next, open_questions, summed_up, unknown, whoami, with_option,
 };
 use crate::{input, mcp, save};
 
@@ -298,7 +298,13 @@ impl Ready {
 
     fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
-        reply.map_err(|error| failed(error, command))
+        reply.map_err(|error| {
+            let lost = not_saved(&error, command);
+            let mut failed = failed(error, command);
+            // Here and not in the hint, so that it is in the JSON too.
+            failed.message.extend(lost.map(|lost| format!("\n{lost}")));
+            failed
+        })
     }
 
     /// Asks for something that changes nothing, and shows what came.
