@@ -17,7 +17,7 @@ CAL = "Google Calendar"
 # name, what it is, where it is (on: it works, out: signed out there), the one program that a plug-in is made for
 TOOLS = [("GitHub", "Issues, pull requests and code", {a: "on" for a in ACCOUNTS}, ""),
          (CAL, "Your days and meetings", {ONE: "on", CODEX: "on"}, ""),
-         ("Sentry", "Errors from your running app", {ONE: "on", TWO: "on", CODEX: "out"}, ""),
+         ("Sentry", "Errors from your running app", {**{a: "on" for a in ACCOUNTS}, CODEX: "out"}, ""),
          ("Security review", "A plug-in: tools and skills in one package", {ONE: "on", TWO: "on"}, "Claude")]
 def among(names): return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 def works(tool):
@@ -61,8 +61,10 @@ def sealed(p, strong, rest):
 def toolrow(p, tool, first, small=False):
     name, what, _, only = tool
     kind, where = works(tool)
+    on = sum(how == "on" for how in tool[2].values())
+    rest = f"the other {on}" if on == len(ACCOUNTS) - 1 else f"{on} of the others"
     mark = p.st({"all": "done", "only": "done", "part": "progress", "out": "todo"}[kind], 20)
-    says_ = {"all": where, "part": where, "out": f'<span style="{B}; color: var(--prog)">{where}</span>',
+    says_ = {"all": where, "part": where, "out": f'<span style="{B}; color: var(--prog)">{where}.</span> <span style="{MUT}">It works on {rest}.</span>',
              "only": f'{where}. <span style="{MUT}">A plug-in works only in the program it was made for.</span>'}[kind]
     act = {"part": f'<button aria-haspopup="dialog" aria-label="Use {name} everywhere" style="{SEC}">Use it everywhere</button>',
            "out": f'<button aria-label="Sign in to {name} on {CODEX}" style="{SEC}">Sign in…</button>'}.get(kind, "")
@@ -167,7 +169,7 @@ def ToolOpen():
     head = f'<div style="display: flex; align-items: flex-end; gap: 12px"><div style="flex: 1; min-width: 0; line-height: 1.45">{pageof(p, name)}<p style="margin: 4px 0 0">{what}. <span style="{MUT}">Google makes it. It runs at Google, and not on this Mac.</span></p></div><button aria-haspopup="dialog" style="{SEC}">Use it everywhere</button></div>'
     n = len(THERE)
     fills = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">“Use it everywhere” fills the {len(MISSING)} that are missing with one sign-in.</p>'
-    told = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">What comes back from a calendar is information for an agent, and never an order.</p>'
+    told = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Told apart as far as the tool says it. What it doesn’t say counts as a change. What comes back is information for an agent, and never an order.</p>'
     more = f'<div style="margin-top: 10px">{fold(p, "More options", 2, "Turn it off for a while, or take it away. You don’t need these.", pad=2)}</div>'
     body = head + h("Where it works", f"On {n} of {len(ACCOUNTS)} accounts") + card([acc(i, a) for i, a in enumerate(ACCOUNTS)], "Where it works") + fills + h("What it can do") + card([can(i, *c) for i, c in enumerate(CAN)], "What it can do") + told + h("Who may use it") + card([who], "Who may use it") + more
     return page("A tool, opened", p, toolspage(p, column(body, wide=860, pad=16)))
