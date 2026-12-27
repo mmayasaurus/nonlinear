@@ -9,7 +9,7 @@ export type TokenDay = {
  */
 day: string, 
 /**
- * Read and written, without what was read again. `null`: nobody knows whether there was
- * anything on that day, which isn't the same as 0.
+ * Read and written, without what was read again. `null`: nobody knows how much it was or
+ * whether there was anything at all on that day, which isn't the same as 0.
  */
 tokens: number | null, };

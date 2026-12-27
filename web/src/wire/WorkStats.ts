@@ -40,7 +40,8 @@ agents: Array<AgentStats>,
  */
 projects: Array<ProjectStats>, 
 /**
- * How long questions waited until the owner answered. `null`: none was answered.
+ * How long questions waited until the owner answered. `null`: none was answered in this
+ * time. That doesn't say that none was asked.
  */
 waited: HowLong | null, 
 /**

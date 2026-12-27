@@ -187,6 +187,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
   database, a log or an error. An error of `serde_json` has words of the line in it, so none is
   passed on. `crates/server/tests/usage.rs` looks for a word of a made-up conversation in every
   file of the data folder.
+- An answer counts once, by the name that the program gave it. So whoever finds a new kind of
+  line asks first by which name its answers go, and whether the same ones stand elsewhere too.
+- `Jumps` in `crates/core/src/stats_times.rs` is the one way to leave sleep out of the time that
+  somebody had an issue. It goes by the order of the history, because a clock can be wrong.
 - A session forgets the name of its run once that has ended. `session_runs` keeps it, and two
   triggers fill that, so nobody has to think of it.
 - Whoever looks for `check.pass`, `check.fail` or `issue.stuck` in all of the history names all

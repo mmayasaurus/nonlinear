@@ -18,6 +18,11 @@ export type Tokens = {
  */
 is_counting: boolean, 
 /**
+ * What this is about: from when to when. Each day counts as a whole, the last one until
+ * now if it is today.
+ */
+from: number, to: number, 
+/**
  * The oldest first, and none left out.
  */
 days: Array<TokenDay>, 
@@ -30,6 +35,10 @@ agents: Array<AgentTokens>,
  * sessions are among it.
  */
 no_agent: Counts | null, programs: Array<ProgramTokens>, 
+/**
+ * Whose files are read, by the names that people know: "Claude" and "Codex".
+ */
+counted_programs: Array<string>, 
 /**
  * The ones with the most first.
  */
