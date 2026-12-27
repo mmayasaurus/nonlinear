@@ -38,6 +38,9 @@ export const words = {
 
   isNotSaved: (what: string) => `${what} isn’t saved.`,
   wasLetGo: (what: string) => `${what} was let go.`,
+  wontBeSaved: 'It isn’t saved, and won’t be.',
+  /** Of something that was sent and got no answer. */
+  mayBeSaved: 'Nonlinear may have saved it before it stopped answering. Look when it is back.',
   /** Somebody chose to keep what is there. `what` says which text of theirs it was. */
   putAway: 'Your text was put away.',
   itWas: (what: string) => `${what}.`,

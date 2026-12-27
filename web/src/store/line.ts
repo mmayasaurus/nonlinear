@@ -32,8 +32,12 @@ export interface Unsaved {
   both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
-  /** Lets it go. Not one that has been sent and may be done: wait for its answer. Gives back
-      what takes that back, for an "Undo". */
+  /** It can be let go now: somebody has to decide about it, or it only waits because
+      Nonlinear is away. Not while it is being sent, and not once the server has it. */
+  canDrop: boolean
+  /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
+  mayBeDone: boolean
+  /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
   drop: () => () => void
   /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
       is there: the window says so, with an Undo. `both` is for two texts only: what is there
@@ -404,10 +408,16 @@ export class Line {
     })
   }
 
+  /** Nothing goes that is being sent at this moment, or that the server has: its answer comes.
+      What goes by itself as soon as Nonlinear answers can go while it is away: else a window
+      with it could never be closed. */
+  #canDrop(one: Waiting): boolean {
+    if (!this.#all.includes(one) || one.state === 'said' || one.state === 'sending') return false
+    return !isOnItsWay(one) || !this.#around.isHere()
+  }
+
   #drop(one: Waiting): () => void {
-    // One that may have been done can't be taken back by forgetting it.
-    const isHere = this.#all.includes(one)
-    if (!isHere || one.state === 'said' || one.state === 'sending' || (isOnItsWay(one) && one.unsure)) return () => undefined
+    if (!this.#canDrop(one)) return () => undefined
     this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#around.draw()
@@ -551,6 +561,8 @@ export class Line {
       op,
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
+      canDrop: this.#canDrop(one),
+      mayBeDone: one.unsure || one.mayBeDone === true,
       ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around

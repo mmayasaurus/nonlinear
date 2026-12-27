@@ -596,12 +596,21 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await edit(page, change('title', title, 'Typed meanwhile'))
   await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
-  // What only waits can't be let go or sent again: it goes by itself.
+  // What only waits can't be sent again: it goes by itself. It can be let go, or a window
+  // could never be closed while Nonlinear is away.
+  const leave = () => page.evaluate(() => (window as unknown as { store: Store }).store.leave())
+  expect(await leave()).toBe('needs_you')
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
-  await expect(list(page).getByRole('button', { name: 'Let it go' })).toHaveCount(0)
   await expect(list(page).getByRole('button', { name: 'Save it again' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  const said = page.locator('.toast')
+  await expect(said).toContainText('The title of TST-3 was let go.')
+  await expect(said.locator('.toast-note')).toHaveText('It isn’t saved, and won’t be.')
+  expect(await leave()).toBe('done')
+  await said.getByRole('button', { name: 'Undo' }).click()
+  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
   // Now it is on its way.

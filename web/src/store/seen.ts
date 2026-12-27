@@ -85,7 +85,7 @@ function shared(basics: Basics | undefined, before: SharedBasics | undefined): S
 }
 
 function sayTheSame(some: readonly Unsaved[], others: readonly Unsaved[]): boolean {
-  const says = ({ key, op, state, says: words, both }: Unsaved) => ({ key, op, state, words, both })
+  const says = ({ key, op, state, says: words, both, canDrop, mayBeDone }: Unsaved) => ({ key, op, state, words, both, canDrop, mayBeDone })
   return some.length === others.length && same(some.map(says), others.map(says))
 }
 

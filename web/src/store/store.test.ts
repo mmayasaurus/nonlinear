@@ -875,13 +875,67 @@ test('a call without an answer is never sent as a new one, whatever somebody pre
   held(server).lose({ done: true })
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
-  // It may have been done, so it can't be let go either.
   store.unsaved()[0]?.again()
-  store.unsaved()[0]?.drop()
   expect(store.unsaved()).toHaveLength(1)
   server.byHand.clear()
   server.comeBack('two')
   expect(await saved).toBe(1)
+  expect(count).toBe(1)
+})
+
+test('what only waits because Nonlinear is away can be let go, so that the window can be closed, and taken back', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.edit(edit('TST-1', 'priority', 0, 2)).catch(() => undefined)
+  store.write('TST-1', 'comment', 'Half a')
+  store.saveDrafts()
+  // The window stays for them, and would for as long as Nonlinear is away.
+  expect(store.leave()).toBe('needs_you')
+  const left = store.unsaved()
+  expect(left).toMatchObject([
+    { state: 'only_here', needsYou: false, canDrop: true, mayBeDone: false },
+    { state: 'only_here', needsYou: false, canDrop: true, mayBeDone: false },
+  ])
+  const undo = left.map((one) => one.drop())
+  expect(store.unsaved()).toEqual([])
+  expect(store.row('TST-1')?.priority).toBe(0)
+  expect(store.drafts('TST-1').drafts).toEqual({})
+  expect(store.leave()).toBe('done')
+  // Whoever takes that back has them again, and they go once Nonlinear is back.
+  for (const back of undo) back()
+  expect(store.unsaved()).toHaveLength(2)
+  expect(store.leave()).toBe('needs_you')
+  server.comeBack()
+  await until('both to be saved', () => server.rows.get('TST-1')?.priority === 2 && draftOn(server, 'draft.TST-1.comment') === 'Half a')
+})
+
+test('what was sent and has no answer can be let go while Nonlinear is away, and says that it may have been done', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { comment: () => ++count }
+  const store = await open(server)
+  server.byHand.add('comment')
+  store.call({ comment: { id: 'TST-1', body: 'Some words' } }).catch(() => undefined)
+  // While it is on its way and Nonlinear is there, its answer comes: nothing to let go.
+  expect(store.unsaved()).toMatchObject([{ state: 'saving', canDrop: false, mayBeDone: false }])
+  store.unsaved()[0]?.drop()
+  expect(store.unsaved()).toHaveLength(1)
+  // The server does it, and stops before it says so.
+  held(server).lose({ done: true })
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ state: 'only_here', canDrop: true, mayBeDone: true })
+  const undo = left?.drop()
+  expect(store.unsaved()).toEqual([])
+  expect(store.leave()).toBe('done')
+  // Taken back, it goes as the same request, and isn't done a second time.
+  undo?.()
+  server.byHand.clear()
+  server.comeBack()
+  await until('it to be saved', () => store.standing().is === 'here' && store.unsaved().length === 0)
   expect(count).toBe(1)
 })
 

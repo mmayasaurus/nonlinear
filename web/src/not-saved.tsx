@@ -144,11 +144,15 @@ export function NotSaved() {
           what: nameOfChange(one.op, basics),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
-          ...(one.needsYou && {
+          ...(one.canDrop && {
             // One press, and a while to take it back.
             onDrop: () => {
               const undo = one.drop()
-              toast({ text: words.wasLetGo(nameOfChange(one.op, basics)), action: { name: words.undo, icon: 'undo', onPress: undo } })
+              toast({
+                text: words.wasLetGo(nameOfChange(one.op, basics)),
+                note: one.mayBeDone ? words.mayBeSaved : words.wontBeSaved,
+                action: { name: words.undo, icon: 'undo', onPress: undo },
+              })
             },
           }),
           ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
