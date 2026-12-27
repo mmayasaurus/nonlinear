@@ -45,8 +45,8 @@ pub enum WindowOp {
         limit: u32,
     },
     /// Answers `Numbers`: how many things wait for the owner, and how many lines of the
-    /// Inbox weren't read. Ask again after every change that names an issue or one of the
-    /// parts `asks`, `inbox`, `teams` and `trash`.
+    /// Inbox weren't read. Ask again after every change that names the part `inbox`: that
+    /// one is named for the lines and for these numbers.
     Numbers,
     /// Answers a list of `InboxKind`: which kinds make a notice on the Mac. The owner
     /// chooses with `SetPref`, under `mac_notices`: an object with the name of a kind and

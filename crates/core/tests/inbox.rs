@@ -6,7 +6,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::bin::{empty, put_back, trash};
-use common::edits::{invalid, row};
+use common::edits::{drag, invalid, row};
 use common::{MINUTE, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
@@ -311,6 +311,16 @@ fn what_waits_is_counted_once_and_never_stands_in_the_inbox() {
     finishes(&b, &a, second, "Ready for you.");
     b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
     assert_eq!(numbers(&b), (3, 1));
+    // Another column for what waits to be checked is no end of the wait.
+    let look = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Second look", "needs_check");
+    drag(&b, second, look.unwrap(), None).unwrap();
+    let over: Option<i64> = one(
+        &b,
+        "SELECT done_at FROM inbox WHERE kind = 'needs_your_check'",
+    );
+    assert_eq!((over, numbers(&b)), (None, (3, 1)));
 
     let waiting = b.store.waiting().unwrap();
     let open = waiting.asks.iter().filter(|ask| ask.answered_at.is_none());
@@ -863,7 +873,7 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
              1 + at % (SELECT max(id) FROM issues),
              1 + at % (SELECT max(id) FROM events), '[1]', iif(at % 10 = 0, NULL, at)
          FROM n;
-         UPDATE issues SET trashed_at = 1 WHERE id % 50 = 0;",
+         UPDATE issues SET trashed_at = 1 WHERE id % 50 = 1;",
     );
     let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
     // The best of a few, because whatever else this computer does takes time too.
@@ -889,5 +899,13 @@ fn the_numbers_and_the_first_page_come_in_under_50_ms() {
          WHERE l.read_at IS NULL AND i.trashed_at IS NULL
            AND l.kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
     );
-    assert_eq!(b.store.numbers().unwrap().unread, slow);
+    let unread = b.store.numbers().unwrap().unread;
+    assert_eq!(unread, slow);
+    // Some of them are about what is in the trash, or the two would be the same anyway.
+    let of_all: u32 = one(
+        &b,
+        "SELECT count(*) FROM inbox WHERE read_at IS NULL
+           AND kind IN ('stuck', 'needs_somebody', 'sent_back', 'finished')",
+    );
+    assert!(of_all > unread, "{of_all} {unread}");
 }

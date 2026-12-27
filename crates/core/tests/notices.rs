@@ -449,13 +449,15 @@ fn an_agent_hears_once_that_the_owner_commented_on_an_issue_that_it_has() {
         .trash(&owner_ctx(), TrashKind::Comment, &third.to_string())
         .unwrap();
     assert_eq!(due(&b, &a), None);
-    // Nobody marks comments that aren't there yet.
+    // Nobody marks comments that aren't there yet: only what there is by then.
+    owner_comments(&b, "TST-1", "One more thing.");
     let far = Notice {
         news: vec![commented(1000)],
         ..notice
     };
     mark(&b, &a, &far);
-    owner_comments(&b, "TST-1", "One more thing.");
+    assert_eq!(due(&b, &a), None);
+    owner_comments(&b, "TST-1", "And another.");
     claims(&b, &a, "TST-2");
     owner_comments(&b, "TST-2", "Here too.");
     assert_eq!(

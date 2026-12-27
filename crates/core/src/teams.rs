@@ -338,7 +338,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         said = said.field(Field::NotStuck, json!(stuck), Value::Null);
     }
     said.save(tx, "issue.status")?;
-    if from_kind == claims::NEEDS_CHECK {
+    if from_kind == claims::NEEDS_CHECK && to.kind != claims::NEEDS_CHECK {
         inbox::check_is_over(tx, issue)?;
     }
     if finished.is_some() && !finishes(&from_kind) {
