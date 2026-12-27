@@ -353,37 +353,61 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
     }
 }
 
+/// Where a run keeps what the owner has in a program's variable while an account's folder is in
+/// there, so that a run inside of it finds the usual sign-in again.
+fn kept_in(name: &str) -> String {
+    format!("NONLINEAR_USUAL_{name}")
+}
+
 /// What has to change in the program's environment, so that it runs on its agent's account
 /// and on no other: the folder of an account that has its own, without what its program would
 /// take before the sign-in in there. In a run that was started inside another one, the folder
-/// of that one's account goes. A folder that the owner has set themselves stays.
+/// of that one's account goes, and the owner's own comes back. A folder that the owner has set
+/// themselves stays.
 ///
 /// Those of the accounts are where the server says, and in `usual`: a server that can't be asked,
 /// or that knows of no accounts, says nothing of them.
-fn folders<'a>(
-    runs_on: Option<&'a RunsOn>,
+///
+/// Only folders come back. A token that was taken out is a secret, and isn't left lying in the
+/// environment of an agent on another account.
+fn folders(
+    runs_on: Option<&RunsOn>,
     usual: Option<&Path>,
     variable: impl Fn(&str) -> Option<OsString>,
-) -> Vec<(&'static str, Option<&'a Path>)> {
+) -> Vec<(String, Option<OsString>)> {
     let program = runs_on.and_then(|runs_on| runs_on.program);
     let own = program.and_then(AiProgram::folder_variable);
     let own = own.zip(runs_on.and_then(|runs_on| runs_on.folder.as_deref()));
     let said = runs_on.and_then(|runs_on| runs_on.all.as_deref());
+    let is_an_accounts = |folder: &OsString| {
+        let mut all = said.into_iter().chain(usual);
+        all.any(|all| Path::new(folder).starts_with(all))
+    };
+    let mut changes = Vec::new();
     let names = AiProgram::ALL
         .into_iter()
         .filter_map(AiProgram::folder_variable);
-    let changes = names.filter_map(|name| {
-        if let Some((_, folder)) = own.filter(|(own, _)| *own == name) {
-            return Some((name, Some(folder)));
+    for name in names {
+        let (set, kept) = (variable(name), variable(&kept_in(name)));
+        let owners = match set.as_ref().is_some_and(is_an_accounts) {
+            true => kept.clone().filter(|kept| !is_an_accounts(kept)),
+            false => set.clone(),
+        };
+        let (now, keep) = match own.filter(|(own, _)| *own == name) {
+            Some((_, folder)) => (Some(folder.into()), owners),
+            None => (owners, None),
+        };
+        if now != set {
+            changes.push((name.to_owned(), now));
         }
-        let set = variable(name)?;
-        let mut all = said.into_iter().chain(usual);
-        let is_anothers = all.any(|all| Path::new(&set).starts_with(all));
-        is_anothers.then_some((name, None))
-    });
+        if keep != kept {
+            changes.push((kept_in(name), keep));
+        }
+    }
     let before = own.and(program).map(before_the_folder);
-    let before = before.into_iter().flatten().map(|name| (*name, None));
-    changes.chain(before).collect()
+    let before = before.into_iter().flatten();
+    changes.extend(before.map(|name| ((*name).to_owned(), None)));
+    changes
 }
 
 /// What there is to know if the agent's account is for another program than this one. Of a

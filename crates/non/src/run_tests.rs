@@ -1,5 +1,4 @@
 use std::ffi::OsString;
-use std::path::Path;
 
 use nonlinear_wire::{AiProgram, RunsOn};
 
@@ -12,7 +11,7 @@ fn changes(
     program: Option<AiProgram>,
     folder: Option<&str>,
     set: &[(&str, &str)],
-) -> Vec<(&'static str, Option<String>)> {
+) -> Vec<(String, Option<String>)> {
     let runs_on = RunsOn {
         label: Some("one".into()),
         known: true,
@@ -25,8 +24,16 @@ fn changes(
         found.map(|(_, to)| OsString::from(to))
     };
     let changes = folders(Some(&runs_on), None, variable).into_iter();
-    let text = |folder: &Path| folder.to_str().unwrap().to_owned();
+    let text = |to: OsString| to.into_string().unwrap();
     changes.map(|(name, to)| (name, to.map(text))).collect()
+}
+
+fn to(name: &str, folder: &str) -> (String, Option<String>) {
+    (name.to_owned(), Some(folder.to_owned()))
+}
+
+fn gone(name: &str) -> (String, Option<String>) {
+    (name.to_owned(), None)
 }
 
 #[test]
@@ -35,16 +42,13 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     // Beside the folder, what its program would take before the sign-in in there goes.
     let of_claude = changes(Some(AiProgram::Claude), Some(claude), &[]);
     let expected = [
-        ("CLAUDE_CONFIG_DIR", Some(claude.to_owned())),
-        ("CLAUDE_CODE_OAUTH_TOKEN", None),
-        ("CLAUDE_CODE_OAUTH_REFRESH_TOKEN", None),
+        to("CLAUDE_CONFIG_DIR", claude),
+        gone("CLAUDE_CODE_OAUTH_TOKEN"),
+        gone("CLAUDE_CODE_OAUTH_REFRESH_TOKEN"),
     ];
     assert_eq!(of_claude, expected);
     let of_codex = changes(Some(AiProgram::Codex), Some(codex), &[]);
-    let expected = [
-        ("CODEX_HOME", Some(codex.to_owned())),
-        ("CODEX_ACCESS_TOKEN", None),
-    ];
+    let expected = [to("CODEX_HOME", codex), gone("CODEX_ACCESS_TOKEN")];
     assert_eq!(of_codex, expected);
     // One without a folder is the usual sign-in, wherever the owner has that.
     let theirs = [
@@ -63,7 +67,6 @@ fn the_account_of_the_run_around_this_one_isnt_handed_down() {
         ("CLAUDE_CONFIG_DIR", "/home/accounts/claude-1"),
         ("CODEX_HOME", "/home/accounts/codex-1"),
     ];
-    let gone = |name| (name, None);
     let both = [gone("CLAUDE_CONFIG_DIR"), gone("CODEX_HOME")];
     assert_eq!(changes(None, None, &outer), both);
     assert_eq!(changes(Some(AiProgram::Codex), None, &outer), both);
@@ -72,6 +75,35 @@ fn the_account_of_the_run_around_this_one_isnt_handed_down() {
         Some("/home/accounts/claude-2"),
         &outer,
     );
-    let to = Some("/home/accounts/claude-2".to_owned());
-    assert_eq!(own[..2], [("CLAUDE_CONFIG_DIR", to), gone("CODEX_HOME")]);
+    let claude = to("CLAUDE_CONFIG_DIR", "/home/accounts/claude-2");
+    assert_eq!(own[..2], [claude, gone("CODEX_HOME")]);
+}
+
+/// However many accounts are between them, the owner's own folder is found again.
+#[test]
+fn the_owners_own_folder_comes_back_after_the_account() {
+    const KEPT: &str = "NONLINEAR_USUAL_CODEX_HOME";
+    let (one, two) = ("/home/accounts/codex-1", "/home/accounts/codex-2");
+    let codex = Some(AiProgram::Codex);
+    let theirs = [("CODEX_HOME", "/custom/codex")];
+    let first = [to("CODEX_HOME", one), to(KEPT, "/custom/codex")];
+    assert_eq!(changes(codex, Some(one), &theirs)[..2], first);
+    let inside = [("CODEX_HOME", one), (KEPT, "/custom/codex")];
+    let second = [to("CODEX_HOME", two), gone("CODEX_ACCESS_TOKEN")];
+    assert_eq!(changes(codex, Some(two), &inside), second);
+    // On the usual sign-in, for whichever program, there is nothing to keep any more.
+    let back = [to("CODEX_HOME", "/custom/codex"), gone(KEPT)];
+    for program in [None, codex, Some(AiProgram::Claude)] {
+        assert_eq!(changes(program, None, &inside), back);
+    }
+    // What was set inside of the run counts, and an old word about it doesn't.
+    let newer = [("CODEX_HOME", "/newer"), (KEPT, "/custom/codex")];
+    assert_eq!(changes(None, None, &newer), [gone(KEPT)]);
+    let none = [(KEPT, "/custom/codex")];
+    let first = [to("CODEX_HOME", one), gone(KEPT)];
+    assert_eq!(changes(codex, Some(one), &none)[..2], first);
+    // An account's folder is never the owner's own.
+    let odd = [("CODEX_HOME", one), (KEPT, two)];
+    let away = [gone("CODEX_HOME"), gone(KEPT)];
+    assert_eq!(changes(None, None, &odd), away);
 }

@@ -707,6 +707,28 @@ fn a_run_is_on_the_account_of_its_agent() {
     assert_eq!(says(&theirs, &[], FOLDERS).out, "[/elsewhere][]\n");
 }
 
+/// The usual sign-in of a run inside of another is where the owner has it, too, and that isn't in
+/// the variable any more: the account of the run around it is.
+#[test]
+fn a_run_inside_of_another_finds_the_owners_own_folder_again() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let one = on_account(&a, "Codex for a", AiProgram::Codex);
+    let non = env!("CARGO_BIN_EXE_non");
+    let inside = format!(
+        "{FOLDERS}; exec '{non}' run --agent '{}' -- /bin/sh -c '{FOLDERS}'",
+        team.real("agent-b")
+    );
+    let outer = a.clone().with("CODEX_HOME", "/of my own/codex");
+    let one = one.display();
+    let said = says(&outer, &[], &inside);
+    assert_eq!(said.out, format!("[][{one}]\n[][/of my own/codex]\n"));
+    all_over(&a);
+    all_over(&b);
+    // Where the owner has none of their own, there is none to come back to.
+    assert_eq!(says(&a, &[], &inside).out, format!("[][{one}]\n[][]\n"));
+}
+
 /// A token in the owner's shell belongs to one plan, and its program takes it before the
 /// sign-in in any folder.
 #[test]
