@@ -635,6 +635,46 @@ fn a_page_whose_key_is_from_before_hears_what_to_do() {
 // ---- What the window sees ----
 
 #[test]
+fn whatever_the_window_is_told_names_the_newest_event() {
+    let s = open();
+    let id = s.issue("one");
+    let line = |s: &Open| {
+        let lines = s
+            .asks(&json!({ "history": { "issue": null, "limit": 1 } }))
+            .ok();
+        let line = &lines[0];
+        json!({ "event": line["event"], "at": line["at"], "what": line["what"] })
+    };
+    let first = line(&s);
+    assert_eq!(
+        first["event"],
+        common::one::<i64>(&s.store, "SELECT max(id) FROM events")
+    );
+    // Whatever it asks, and what its stream says.
+    assert_eq!(s.window(&json!("whoami")).json()["newest"], first);
+    assert_eq!(s.asks(&json!("basics")).json()["newest"], first);
+    let mut following = s.follow(0);
+    assert_eq!(following.next().unwrap()["newest"], first);
+
+    // The answer to a change names the event of that change already.
+    let edit = json!({ "edit": [{ "what": { "issue": id }, "changes": [
+        { "field": "title", "from": "one", "to": "another" },
+    ] }] });
+    let answer = s.window(&edit).json();
+    let second = line(&s);
+    assert_ne!(second, first);
+    assert_eq!(second["what"], "issue.title");
+    assert_eq!(answer["newest"], second);
+    assert_eq!(following.next().unwrap()["newest"], second);
+
+    // A program hears nothing of it, and what is refused doesn't say it.
+    let program = s.call(&s.owner_key(), &json!("whoami")).json();
+    assert_eq!(program.get("newest"), None);
+    let refused = s.asks(&json!({ "history": { "issue": "TST-9", "limit": 5 } }));
+    assert_eq!((refused.status, refused.json().get("newest")), (404, None));
+}
+
+#[test]
 fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
     let s = open();
     let id = s.issue("one");

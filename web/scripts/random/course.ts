@@ -187,7 +187,10 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const one = typed.get(token)
       // What the window lost after this was typed, and what the data that it goes to still lacks.
       const lost = win && one ? win.lost.slice(one.losses).filter((loss) => loss.start <= life && !world.has(loss)) : []
-      if (win && one && one.win === win.name && lost.length > 0 && one.again !== true && one.anew !== true) {
+      // Whoever answered "theirs" to a question has decided too: their text is kept as a draft of
+      // what the window showed by then.
+      const hasDecided = one?.again === true || one?.anew === true || one?.letGo?.startsWith('theirs') === true
+      if (win && one && one.win === win.name && lost.length > 0 && !hasDecided) {
         const where = win.isOpen ? `the window is open and ${win.store.standing().is}` : 'at the last moment of a window that closed'
         const about = `${token}, typed in ${win.name} at step ${String(one.step)}`
         // Two things that look the same from the server. Either the window never noticed, and

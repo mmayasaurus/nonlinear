@@ -13,7 +13,7 @@ use rusqlite::{Connection, params};
 
 use crate::overlaps::with_the_same_files;
 use crate::store::newest_event;
-use crate::{Changes, CoreError, Part, Store};
+use crate::{Changes, CoreError, Newest, Part, Store};
 
 /// How many issues are named at once. With more it is quicker to load all of them.
 const NAMED: usize = 500;
@@ -192,6 +192,28 @@ const SINCE: &str = "
     FROM events WHERE id > ?1";
 
 impl Store {
+    /// The newest event, with when it was and of which kind it is, as its line of the
+    /// history says it. Event 0 if nothing has happened yet.
+    pub fn newest(&self) -> Result<Newest, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT id, at, kind FROM events ORDER BY id DESC LIMIT 1";
+            let mut statement = conn.prepare(sql)?;
+            let mut rows = statement.query([])?;
+            Ok(match rows.next()? {
+                Some(row) => Newest {
+                    event: row.get(0)?,
+                    at: row.get(1)?,
+                    what: row.get(2)?,
+                },
+                None => Newest {
+                    event: 0,
+                    at: 0,
+                    what: String::new(),
+                },
+            })
+        })
+    }
+
     /// Which issues and which other parts changed after this event. It names whatever
     /// may look different now, so sometimes one that doesn't.
     ///

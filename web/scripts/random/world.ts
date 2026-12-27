@@ -13,6 +13,7 @@ import type { Call } from '../../src/wire/Call.ts'
 import type { Changes } from '../../src/wire/Changes.ts'
 import type { Edit } from '../../src/wire/Edit.ts'
 import type { IssueRow } from '../../src/wire/IssueRow.ts'
+import type { Newest } from '../../src/wire/Newest.ts'
 import type { Op } from '../../src/wire/Op.ts'
 import type { Part } from '../../src/wire/Part.ts'
 import type { Reply } from '../../src/wire/Reply.ts'
@@ -146,7 +147,7 @@ export class World {
         flight.net.shownAt = ok['at']
         flight.net.shown = this.data.events.slice(0, ok['at'])
       }
-      if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}` })
+      if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
       flight.waits = false
     } catch (why) {
       this.#fate(flight, 'refused', why instanceof Error ? why.message : 'odd')
@@ -196,7 +197,7 @@ export class World {
         stream.at = this.at
         stream.first = false
         stream.net.heardAt = this.at
-        stream.heard({ ok: changes as unknown as JsonValue, notice: null, life: `life-${String(this.life)}` })
+        stream.heard({ ok: changes as unknown as JsonValue, notice: null, life: `life-${String(this.life)}`, newest: this.#newest() })
       } else stream.heard(null)
     }
   }
@@ -219,6 +220,12 @@ export class World {
     for (const flight of [...this.flights]) this.deliver(flight)
     this.alive = false
     for (const stream of [...this.streams]) stream.end()
+  }
+
+  /** The newest event, as each answer names it. */
+  #newest(): Newest {
+    const event = this.data.events.at(-1)
+    return { event: this.at, at: event?.when ?? 0, what: event?.kind ?? '' }
   }
 
   /** Who did those of the events that a window got rows of which this data lacks, or that of a

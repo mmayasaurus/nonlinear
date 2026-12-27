@@ -82,6 +82,9 @@ export interface Around {
   wasJustSure: () => boolean
   /** Why nothing can ever be sent from this window again. */
   forGood: () => string | undefined
+  /** Nonlinear has other data now, and the window hasn't loaded it yet: what somebody types is
+      typed into what is gone. */
+  showsWhatIsGone: () => boolean
   /** Asks for whatever a call changed. Gives the number of the load that will bring it, or 0
       if nothing on a screen can be another now. */
   askFor: (op: Op) => number
@@ -141,7 +144,8 @@ export class Line {
         tell,
       }
       this.#all.push(one)
-      const forGood = this.#around.forGood()
+      // Nothing goes any more, or what the window shows is of data that is gone.
+      const forGood = this.#around.forGood() ?? (this.#around.showsWhatIsGone() ? words.otherData : undefined)
       if (forGood !== undefined) this.#hold(one, forGood)
       this.#around.draw()
       this.send()

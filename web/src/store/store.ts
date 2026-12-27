@@ -8,6 +8,7 @@ import type { Field } from '../wire/Field.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
+import type { Newest } from '../wire/Newest.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
 import type { Reply } from '../wire/Reply.ts'
@@ -110,7 +111,6 @@ interface Asked {
 const nothingMade = { basics: undefined, onTop: [], said: nothingYet }
 
 /** Where this window has got to in the history: enough to tell one database from another. */
-type Landmark = Pick<HistoryLine, 'event' | 'at' | 'what'>
 
 export interface Patience {
   /** How long an answer may take. */
@@ -156,9 +156,11 @@ export class Store {
   #life: string | undefined
   /** The last event that this window has heard of. */
   #at = 0
-  #landmark: Landmark | undefined
-  /** The event that the landmark was looked up for. Of a later one the window has only heard. */
-  #markedAt = -1
+  /** The newest event that any answer of this server has named: all that the window shows is
+      from up to there. By it the window knows the same data again after a new start. */
+  #newest: Newest | undefined
+  /** Nonlinear has other data, and this window still shows what it had loaded before. */
+  #showsWhatIsGone = false
   #lastHeard = Date.now()
   /** Why the server couldn't give something, in its own words. */
   #trouble: string | undefined
@@ -210,6 +212,7 @@ export class Store {
         isHere: () => this.#standing.is === 'here',
         wasJustSure: () => Math.abs(Date.now() - this.#sureUntil) < A_MOMENT,
         forGood: () => (this.#standing.is === 'over' ? words.over : undefined),
+        showsWhatIsGone: () => this.#showsWhatIsGone,
         askFor: this.#askFor,
         isOver: ({ message }) => {
           this.#isOver(message)
@@ -441,8 +444,8 @@ export class Store {
     this.#draftsSaid = drafts.ok as unknown as DraftView[]
     this.#take(r, undefined)
     this.#at = Math.min(b.at, r.at)
-    await this.#mark()
     this.#life = basics.life ?? ''
+    for (const reply of [basics, rows, drafts]) this.#saw(reply)
     // What a screen asked for meanwhile may be from before a change that nobody tells of now.
     for (const asked of this.#asked.values()) asked.isOld = true
     this.#draw()
@@ -458,9 +461,12 @@ export class Store {
     let wrong: unknown
     const catchUp = async (said: Reply) => {
       const changes = said.ok as unknown as Changes
-      if (!this.#isSure && said.life !== this.#life) await this.#anotherLife(said.life ?? '', changes)
+      if (!this.#isSure && said.life !== this.#life) await this.#anotherLife(said.life ?? '', changes, said.newest)
       else this.#hear(changes)
+      this.#saw(said)
       if (!(await this.#reload())) throw new Lost(words.notThereYet)
+      // All of it was loaded anew since.
+      this.#showsWhatIsGone = false
       if (this.#isSure || stream.signal.aborted) return
       this.#isSure = true
       this.#set({ is: 'here' })
@@ -523,38 +529,37 @@ export class Store {
 
   /** The server was started again. Everything is loaded anew. What isn't saved is only sent if
       it works with the same data: `TST-14` can be another issue in an old backup. */
-  async #anotherLife(life: string, { at }: Changes) {
+  async #anotherLife(life: string, { at }: Changes, newest: Newest | null | undefined) {
     this.#sureUntil = -Infinity
-    // If it has heard of events that it hasn't looked up yet, it can't tell: older data may have
-    // grown past them again, with events of its own.
-    const isSame = at >= this.#at && this.#markedAt === this.#at && (await this.#isStillThere())
+    const seen = this.#newest
+    // It is the same data if the newest event that this window was ever told of is still there,
+    // as the same event. Fewer events are older data. As many or more can be older data too,
+    // which has grown again with events of its own: those were at another time.
+    const isSame = seen !== undefined && newest != null && newest.event >= seen.event && (await this.#isStillThere(seen))
     if (!isSame) {
       this.saveDrafts()
       this.#line.hold(words.otherData)
-      this.#landmark = undefined
+      this.#newest = undefined
+      this.#showsWhatIsGone = true
     }
     this.#life = life
     this.#at = at
     this.#isAllOld()
   }
 
-  async #isStillThere(): Promise<boolean> {
-    const mark = this.#landmark
-    if (!mark) return false
-    const line = await this.#newest(mark.event)
-    return line?.event === mark.event && line.at === mark.at && line.what === mark.what
+  /** Whether the newest line of the history up to that event is that event. */
+  async #isStillThere(seen: Newest): Promise<boolean> {
+    if (seen.event === 0) return true
+    const { ok } = await this.#look({ window: { history: { issue: null, before: seen.event + 1, limit: 1 } } })
+    const [line] = ok as unknown as HistoryLine[]
+    return line?.event === seen.event && line.at === seen.at && line.what === seen.what
   }
 
-  async #mark() {
-    const at = this.#at
-    this.#landmark = await this.#newest(at)
-    this.#markedAt = at
-  }
-
-  /** The newest line of the history up to an event. */
-  async #newest(event: number): Promise<Landmark | undefined> {
-    const { ok } = await this.#look({ window: { history: { issue: null, before: event + 1, limit: 1 } } })
-    return (ok as unknown as HistoryLine[])[0]
+  /** Notes the newest event that an answer of this server names. One of another start doesn't
+      count before the window has looked at what that one has. */
+  #saw({ newest, life }: Reply) {
+    if (!newest || life !== this.#life) return
+    if (!this.#newest || newest.event > this.#newest.event) this.#newest = newest
   }
 
   // ---- Loading ----
@@ -589,9 +594,7 @@ export class Store {
   #hasOld(): boolean {
     for (const [key, { isOld, watchers }] of this.#asked) if (isOld && watchers.size === 0) this.#asked.delete(key)
     const { all, basics, drafts, named, issues } = this.#old
-    // Also when only the place in the history is: an event may change nothing that is shown.
-    const isBehind = this.#markedAt !== this.#at
-    return all || basics || drafts || named.size > 0 || issues.size > 0 || isBehind || [...this.#asked.values()].some(({ isOld }) => isOld)
+    return all || basics || drafts || named.size > 0 || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
   }
 
   async #loadOnce(): Promise<boolean> {
@@ -612,7 +615,6 @@ export class Store {
           : undefined,
         basics || all ? this.#look({ window: 'basics' }) : undefined,
         drafts ? this.#look({ window: 'drafts' }) : keys.length > 0 ? this.#look({ window: { drafts_named: { keys } } }) : undefined,
-        this.#mark(),
         ...asked.map((one) => this.#ask(one)),
       ])
       if (page) this.#take(page.ok as RowsPage, every ? undefined : names)
@@ -665,7 +667,9 @@ export class Store {
     }
     const timer = takesItsTime(op) ? undefined : setTimeout(giveUp, this.#patience.answer)
     try {
-      return await this.#carrier.call({ request_id: id, place, op }, until.signal)
+      const reply = await this.#carrier.call({ request_id: id, place, op }, until.signal)
+      this.#saw(reply)
+      return reply
     } finally {
       clearTimeout(timer)
     }

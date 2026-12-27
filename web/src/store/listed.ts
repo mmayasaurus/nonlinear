@@ -5,6 +5,7 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import type { Newest } from '../wire/Newest.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
 import type { Reply } from '../wire/Reply.ts'
@@ -72,8 +73,12 @@ export class Listed implements Carrier {
   isGone = false
   /** The key is no good any more. */
   isOver = false
-  /** The issues or parts of each event, by its number, and the draft if it changed one. */
-  #events: { issues: string[]; parts: Part[]; draft?: string }[] = [{ issues: [], parts: [] }]
+  /** Its streams stay open and say nothing, as when the Mac has slept. */
+  isSilent = false
+  /** The issues or parts of each event, by its number, the draft if it changed one, and when it
+      was. No two events that were ever made have the same time. */
+  #events: { issues: string[]; parts: Part[]; draft?: string; when: number }[] = [{ issues: [], parts: [], when: 1_001 }]
+  #made = 1
   #first = new Map<string, JsonValue>()
   #streams = new Set<Stream>()
 
@@ -107,22 +112,25 @@ export class Listed implements Carrier {
     for (const held of this.held) held.lose()
   }
 
-  /** With the same data, or with what `other` says. */
-  comeBack(life = this.life, other?: { rows: readonly IssueRow[]; at: number }) {
+  /** With the same data, or with what `other` says: the data of another day, with so many
+      events of its own. Or, as `aBackup`, what this data was at that event, with these rows. */
+  comeBack(life = this.life, other?: { rows: readonly IssueRow[]; at: number; aBackup?: boolean }) {
     this.life = life
     if (other) {
       this.rows = new Map(other.rows.map((one) => [one.id, one]))
       this.at = other.at
-      this.#events = Array.from({ length: other.at }, () => ({ issues: [], parts: [] }))
-      this.#first.clear()
       this.when += 100_000
+      this.#events = other.aBackup
+        ? this.#events.slice(0, other.at)
+        : Array.from({ length: other.at }, () => ({ issues: [], parts: [], when: this.when + ++this.#made }))
+      this.#first.clear()
       this.basics = { ...this.basics, prefs: {} }
       this.drafts.clear()
     }
     this.isGone = false
   }
 
-  /** The time of the first event. Another database has other times. */
+  /** About when its events are. Another database has other times. */
   when = 1_000
 
   names(): string[] {
@@ -155,7 +163,7 @@ export class Listed implements Carrier {
       const answer = (ok?: JsonValue) => {
         try {
           const done = ok === undefined ? this.#do(call) : this.#remember(call, ok)
-          resolve({ ok: done, notice: null, life: this.life })
+          resolve({ ok: done, notice: null, life: this.life, newest: this.#newest() })
         } catch (why) {
           reject(why instanceof Error ? why : new Error('odd'))
         }
@@ -217,15 +225,20 @@ export class Listed implements Carrier {
   }
 
   #event(event: { issues: string[]; parts: Part[]; draft?: string }) {
-    this.#events.push(event)
+    this.#events.push({ ...event, when: this.when + ++this.#made })
     this.at += 1
-    for (const stream of this.#streams) this.#tell(stream)
+    if (!this.isSilent) for (const stream of this.#streams) this.#tell(stream)
+  }
+
+  /** The newest event, as each answer names it. */
+  #newest(): Newest {
+    return { event: this.at, at: this.#events[this.at - 1]?.when ?? 0, what: this.at === 0 ? '' : 'issue.title' }
   }
 
   #tell(stream: Stream) {
     const changes = this.#since(stream.at)
     stream.at = this.at
-    stream.heard({ ok: changes, notice: null, life: this.life })
+    stream.heard({ ok: changes, notice: null, life: this.life, newest: this.#newest() })
   }
 
   #since(at: number): Changes {
@@ -286,7 +299,7 @@ export class Listed implements Carrier {
   #history(before: number | null): JsonValue {
     const event = Math.min(this.at, (before ?? Infinity) - 1)
     const line: HistoryLine = {
-      event, at: this.when + event, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
+      event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
       can_undo: false, outside: false,
     }
     return event < 1 ? [] : [line]

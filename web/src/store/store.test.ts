@@ -431,35 +431,96 @@ test('what was heard of just before a break is asked for after it', async () => 
 test('a backup that ends just before what this window has heard of is other data', async () => {
   const server = one()
   const store = await open(server)
-  // It hears of an event, and is cut off before it has read the line of the history about it.
-  server.byHand.add('history')
+  // It hears of an event, and is cut off before it has loaded anything for it.
+  server.byHand.add('rows')
   server.change('TST-2', { priority: 1 })
-  await until('the history to be asked for', () => server.held.length === 1)
+  await until('the rows to be asked for', () => server.held.length === 1)
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
   server.byHand.clear()
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1 })
   // Up to there the backup is the same.
-  server.when -= 100_000
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
   expect(await saved).toEqual(new Lost(words.otherData))
+})
+
+test('a server that stops just after this window has heard of something is the same one when it is back', async () => {
+  const server = one()
+  const store = await open(server)
+  // It hears of an event, and is cut off before anything that it asks because of it is answered.
+  server.byHand.add('rows').add('history')
+  server.change('TST-2', { priority: 1 })
+  await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  server.comeBack('two')
+  // Nobody has to save it again.
+  expect(await saved).toBe('kept')
+  expect(store.unsaved()).toEqual([])
+  expect(store.row('TST-2')?.priority).toBe(1)
+})
+
+test('data without an event that this window was only shown, and never told of, is other data', async () => {
+  const server = one()
+  const store = await open(server)
+  // An agent changes something, and the stream says nothing, as after the Mac has slept. A
+  // screen asks for the issue meanwhile, and so the window shows what the agent did.
+  server.isSilent = true
+  server.change('TST-2', { title: 'By an agent' })
+  const seen: unknown[] = []
+  store.watch({ view: { id: 'TST-2' } }, { issues: ['TST-2'] })
+  server.answers['view'] = () => ({ id: 'TST-2', title: 'By an agent' })
+  store.subscribe(() => seen.push(store.answered({ view: { id: 'TST-2' } }).answer))
+  await until('the issue to be shown', () => seen.some((one) => one !== undefined))
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
+  // A backup from before the agent's change, in which something else has happened since: it
+  // has as many events as the window was shown.
+  server.isSilent = false
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
+  server.change('TST-1', { priority: 4 })
+  expect(await saved).toEqual(new Lost(words.otherData))
+  expect(server.rows.get('TST-1')?.title).toBe('The issue TST-1')
+})
+
+test('what is typed while the window still shows the data that is gone is held back as well', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  // Another day's data. The window finds that out, and what it loads of it doesn't come yet.
+  server.byHand.add('rows')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of another day' })], at: 40 })
+  await until('the rows to be asked for', () => server.held.some(({ name }) => name === 'rows'))
+  expect(store.row('TST-1')?.title).toBe('The issue TST-1')
+  // Somebody types into what they still see.
+  const saved = outcome(store.call({ comment: { id: 'TST-2', body: 'About the second one' } }))
+  expect(await saved).toEqual(new Lost(words.otherData))
+  server.byHand.clear()
+  held(server).answer()
+  await until('the window to be here', () => store.standing().is === 'here')
+  expect(server.names()).not.toContain('comment')
+  // What is typed into what the window shows of the new data goes.
+  expect(await outcome(store.edit(edit('TST-1', 'title', 'Of another day', 'Mine')))).toBe('kept')
 })
 
 test('older data that has grown again past what this window had only heard of is other data too', async () => {
   const server = one()
   const store = await open(server)
-  // It hears of an event, and is cut off before it has read the line of the history about it.
-  server.byHand.add('history')
+  // It hears of an event, and is cut off before it has loaded anything for it.
+  server.byHand.add('rows')
   server.change('TST-2', { priority: 1 })
-  await until('the history to be asked for', () => server.held.length === 1)
+  await until('the rows to be asked for', () => server.held.length === 1)
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
   server.byHand.clear()
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
-  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1 })
   // Up to there the backup is the same. And something else has happened in it since, so it has
   // as many events as the window had heard of.
-  server.when -= 100_000
+  server.comeBack('two', { rows: [row('TST-1'), row('TST-2')], at: 1, aBackup: true })
   server.change('TST-2', { priority: 4 })
   expect(await saved).toEqual(new Lost(words.otherData))
   expect(server.rows.get('TST-1')?.title).toBe('The issue TST-1')
@@ -468,11 +529,10 @@ test('older data that has grown again past what this window had only heard of is
 test('an event that changes nothing on a screen is no reason to take the same data for other data', async () => {
   const server = one()
   const store = await open(server)
-  const looks = () => server.names().filter((name) => name === 'history').length
-  const before = looks()
   // Such as a sign that an agent was told something.
   server.changePart('inbox', {})
-  await until('the window to look where it has got to', () => looks() > before)
+  // One turn of the clock: the window has heard of it by then.
+  await new Promise((resolve) => setTimeout(resolve, 1))
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
@@ -1253,7 +1313,7 @@ test('a window that goes before anything is loaded opens no stream after that', 
   await until('the first look', () => server.held.length === 1)
   store.close()
   held(server).answer()
-  await until('the rest of the first load', () => server.names().includes('history'))
+  await until('the rest of the first load', () => server.names().includes('drafts'))
   // Whatever it does next, it has done by then.
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 1))
   expect(server.streams).toBe(0)

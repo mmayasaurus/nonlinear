@@ -18,8 +18,8 @@ use futures_util::FutureExt;
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use nonlinear_core::{CoreError, Spot, Store, random_bytes, without_path};
 use nonlinear_wire::{
-    CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Notice, Place,
-    Reply, ServerFile, hex,
+    CHALLENGE_HEADER, CopyKind, ErrorBody, FolderId, Health, MAX_CALL, MAX_FILE, Newest, Notice,
+    Place, Reply, ServerFile, hex,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -423,6 +423,13 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     })
 }
 
+/// The newest event, for the window. If it can't be read, the window is told nothing, and
+/// knows as much as before: that is no reason to keep an answer from it.
+async fn newest_of(app: &Arc<App>) -> Option<Newest> {
+    let app = Arc::clone(app);
+    blocking(move || app.store.newest()).await.ok()?.ok()
+}
+
 /// Answers a request, whatever becomes of it, and writes one line about it,
 /// unless it was a health check that went well.
 async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Response {
@@ -442,7 +449,18 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer(ok, also)) => {
             let notice = and_also(also, app.notice(seen.caller).await);
-            json(StatusCode::OK, &Reply { ok, notice, life })
+            // After it was answered, so it is never older than what the answer says.
+            let newest = match life {
+                Some(_) => newest_of(app).await,
+                None => None,
+            };
+            let reply = Reply {
+                ok,
+                notice,
+                life,
+                newest,
+            };
+            json(StatusCode::OK, &reply)
         }
         Err(refusal) => {
             if refusal.status == StatusCode::INTERNAL_SERVER_ERROR {

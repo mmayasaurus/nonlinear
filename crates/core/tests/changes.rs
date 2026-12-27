@@ -83,6 +83,24 @@ fn touching(b: &Bench, path: &str) -> String {
 // ---- That something changed ----
 
 #[test]
+fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
+    let b = Bench::quick();
+    b.store
+        .create_issue(&owner_ctx(), new_issue("An issue"), true)
+        .unwrap();
+    let newest = b.store.newest().unwrap();
+    assert_eq!(newest.event, newest_event(&b));
+    let line = &b.store.history(None, None, 1).unwrap()[0];
+    assert_eq!(
+        (newest.event, newest.at, &newest.what),
+        (line.event, line.at, &line.what)
+    );
+    // And when it is asked up to that number, as a window does after a start.
+    let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
+    assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
+
+#[test]
 fn a_change_is_told_after_it_is_saved_and_never_before() {
     let (store, _dir) = shared();
     let id = store
