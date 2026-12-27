@@ -1252,3 +1252,47 @@ test('a field is saved once, and whoever goes on writing meanwhile writes on top
   store.write('TST-1', 'title', null)
   expect(store.drafts('TST-1').drafts['title']).toBeUndefined()
 })
+
+test('saving a list of lines again asks first which lines are there, and goes by those', async () => {
+  const server = one()
+  server.answers['view'] = () => ({ id: 'TST-1', done_means: [{ id: 7, text: 'It holds', met: false }], touches: ['a.rs'] })
+  const store = await open(server)
+  server.byHand.add('edit')
+  const again = async (field: Field, to: JsonValue) => {
+    // The row has only two numbers of the lines, and nothing of the files.
+    store.edit(edit('TST-1', field, [], to)).catch(() => undefined)
+    held(server).refuse(400, 'Not like this.')
+    await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+    store.unsaved()[0]?.again()
+    await until('it to be sent again', () => server.held.length === 1)
+    const sent = held(server).call.op
+    // The carrier for tests knows nothing of lines: it only says yes.
+    held(server).answer([1])
+    await until('it to be saved', () => store.unsaved().length === 0)
+    return sent
+  }
+  const lines: JsonValue = [{ id: 7, text: 'It holds' }, { text: 'It is quick' }]
+  expect(await again('done_means', lines)).toEqual({ edit: edit('TST-1', 'done_means', [{ id: 7, text: 'It holds' }], lines) })
+  expect(await again('touches', ['b.rs'])).toEqual({ edit: edit('TST-1', 'touches', ['a.rs'], ['b.rs']) })
+  // What a row has as an edit names it needs no look.
+  const looks = server.names().filter((name) => name === 'view').length
+  expect(await again('priority', 3)).toEqual({ edit: edit('TST-1', 'priority', 0, 3) })
+  expect(server.names().filter((name) => name === 'view')).toHaveLength(looks)
+})
+
+test('after a fault of the server nobody knows whether it was done: trying again is the same request, never a new one', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('comment')
+  const sent = outcome(store.call({ comment: { id: 'TST-1', body: 'Only once' } }))
+  const first = held(server).call.request_id
+  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  expect(await sent).toBeInstanceOf(Refused)
+  const [left] = store.unsaved()
+  expect(left).toMatchObject({ state: 'refused', needsYou: true, says: expect.stringContaining('Look whether') as string })
+  left?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  expect(held(server).call.request_id).toBe(first)
+  held(server).answer(5)
+  await until('it to be saved', () => store.unsaved().length === 0)
+})

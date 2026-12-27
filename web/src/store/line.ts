@@ -61,6 +61,8 @@ interface Waiting {
   sentAt: number
   /** Somebody was told that it has no answer yet. */
   isSlow?: true
+  /** The server ran into a fault with it, and may have done it all the same. */
+  mayBeDone?: true
   tell: Tell[]
 }
 
@@ -86,6 +88,8 @@ export interface Around {
   isOver: (why: Refused) => void
   /** What the server said last about a field, if this window knows it. */
   valueNow: (what: What, field: Field) => JsonValue | undefined
+  /** The same of a list of lines, which has to be asked for. Nothing if it isn't one. */
+  listNow: (what: What, field: Field) => Promise<JsonValue | undefined>
   keepDraft: (about: string, name: string, draft: { from: string; text: string }) => void
   /** The server has this change of a field. */
   saved: (what: What, change: Change) => void
@@ -272,6 +276,7 @@ export class Line {
       one.clash = { about: what ?? '', field, now: field === 'labels' || field === 'owners' ? now : asFrom(field, now) }
     } else {
       one.state = 'refused'
+      if (why.status >= 500) one.mayBeDone = true
     }
     // Whoever changed it once more meanwhile wants that, and not this one.
     const isPassed = this.#passOn(one)
@@ -331,6 +336,15 @@ export class Line {
     // One that is on its way goes by itself, and always as the same request. A new one could do
     // it twice.
     if (isOnItsWay(one) || this.#around.forGood() !== undefined || !this.#all.includes(one)) return
+    if (one.mayBeDone) {
+      // The same request once more, as it was: if the server did it, it says so, and does
+      // nothing twice.
+      one.state = 'waiting'
+      one.unsure = true
+      this.#around.draw()
+      this.send()
+      return
+    }
     this.#take(one)
     this.add(op).answer.catch(() => {
       // It is in the line again, with the new reason.
@@ -451,13 +465,21 @@ export class Line {
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
       again: () => {
-        const { valueNow } = this.#around
-        this.#again(
-          one,
-          eachChange(op, (change, what) => {
-            const now = valueNow(what, change.field)
-            return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
-          }),
+        const { valueNow, listNow } = this.#around
+        const changes = changesOf(op)
+        // Lists of lines are asked for first. If Nonlinear doesn't answer, it stays as it is.
+        Promise.all(changes.map(({ what, change }) => listNow(what, change.field))).then(
+          (lists) => {
+            this.#again(
+              one,
+              eachChange(op, (change, what) => {
+                const at = changes.findIndex((other) => other.change === change && other.what === what)
+                const now = lists[at] ?? valueNow(what, change.field)
+                return now === undefined ? change : { ...change, from: asFrom(change.field, now) }
+              }),
+            )
+          },
+          () => undefined,
         )
       },
       drop: () => {

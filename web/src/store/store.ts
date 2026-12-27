@@ -7,6 +7,7 @@ import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
+import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
 import type { Reply } from '../wire/Reply.ts'
@@ -18,7 +19,7 @@ import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
 import { bothTexts, changesOf, DRAFT, draftAbout, draftsOf, isDraftKey, issuesOf, moreOf, prefOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
-import { same } from './shown.ts'
+import { plain, same } from './shown.ts'
 import { words } from './words.ts'
 
 export type { Unsaved, Winner } from './line.ts'
@@ -209,6 +210,7 @@ export class Store {
           this.#isOver(message)
         },
         valueNow: this.#valueNow,
+        listNow: this.#listNow,
         keepDraft: this.#keepDraft,
         saved: this.#fieldSaved,
         putAway: this.putAway,
@@ -708,9 +710,21 @@ export class Store {
     return this.#loads + 1
   }
 
+  /** Only where a row has it as an edit names it. Of the lines of "done means" it has two
+      numbers, and of the owners their names. */
   readonly #valueNow = (what: What, field: Field): JsonValue | undefined => {
     const row = 'issue' in what ? this.#rows.get(what.issue) : undefined
-    return (row as unknown as Partial<Record<Field, JsonValue>> | undefined)?.[field]
+    if (!row) return undefined
+    if (field === 'status' || field === 'order') return row[field]
+    return field in plain ? row[plain[field as keyof typeof plain]] : undefined
+  }
+
+  /** The lines of a list as they are on the server now, in the form in which an edit expects
+      to find them. Nothing if this isn't such a list. */
+  readonly #listNow = async (what: What, field: Field): Promise<JsonValue | undefined> => {
+    if (!('issue' in what) || (field !== 'done_means' && field !== 'touches')) return undefined
+    const view = (await this.#look({ view: { id: what.issue } })).ok as unknown as IssueView
+    return field === 'touches' ? view.touches : view.done_means.map(({ id, text }) => ({ id, text }))
   }
 
   /** A text that lost goes below what somebody has written there since, never in its place. */

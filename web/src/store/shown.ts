@@ -97,7 +97,7 @@ function names(list: readonly string[], to: JsonValue): string[] {
 }
 
 /** The same word in the row and in an edit. */
-const plain = {
+export const plain = {
   title: 'title',
   type: 'type',
   area: 'area',
