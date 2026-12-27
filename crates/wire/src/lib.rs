@@ -8,6 +8,8 @@ mod quote;
 mod rows;
 mod server_file;
 mod text;
+#[cfg(all(test, feature = "types"))]
+mod types_tests;
 mod views;
 mod window;
 mod words;

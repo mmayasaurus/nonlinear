@@ -9,16 +9,23 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "check": "npm run types && eslint . --max-warnings 0",
+    "check": "npm run types && eslint . --max-warnings 0 && stylelint 'src/**/*.css'",
     "types": "node node_modules/@typescript/native/bin/tsc -p tsconfig.page.json && node node_modules/@typescript/native/bin/tsc -p tsconfig.tools.json",
     "test": "vitest run",
     "build": "vite build",
     "licenses": "vite build && node scripts/check-licenses.ts",
-    "e2e": "vite build && playwright test"
+    "gallery": "vite --host 127.0.0.1 --open /gallery.html",
+    "e2e": "vite build && vite build --mode gallery && playwright test"
   },
   "dependencies": {
+    "@internationalized/date": "3.12.4",
+    "diff": "10.0.1",
+    "mdast-util-find-and-replace": "3.0.5",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -33,6 +40,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "spdx-satisfies": "6.0.1",
+    "stylelint": "18.3.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.77.0",
     "vite": "8.4.6",

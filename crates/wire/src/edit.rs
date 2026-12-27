@@ -9,6 +9,7 @@ use serde_json::Value;
 
 /// Changes to one thing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     pub what: What,
@@ -18,6 +19,7 @@ pub struct Edit {
 /// One field: what the asker saw there, and what should be there instead. Both are
 /// written as `Field` says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Change {
     pub field: Field,
@@ -28,6 +30,7 @@ pub struct Change {
 /// What is edited: an issue by its ID, a team by its prefix, anything else by its
 /// number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum What {
     Issue(String),
@@ -50,6 +53,7 @@ macro_rules! fields {
         /// The order counts: the changes to one thing are made in it.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize,
                  Deserialize)]
+        #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
         #[serde(rename_all = "snake_case")]
         pub enum Field {
             $($(#[$about])* $name,)*
@@ -203,6 +207,7 @@ fields! {
 
 /// A project to add. Everything else about it is set by an edit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewProject {
     /// The team's prefix.
@@ -226,6 +231,7 @@ pub struct NewProject {
 /// A label to add. In a group that is there it goes by the group's rule, and a new
 /// group allows one label at most.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewLabel {
     /// The team's prefix. `null` is for every team.
@@ -237,6 +243,7 @@ pub struct NewLabel {
 
 /// An issue that was moved to another team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Moved {
     /// The ID it had. It still finds the issue.
     pub from: String,

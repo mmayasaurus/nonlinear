@@ -1,0 +1,78 @@
+@layer parts {
+  .toasts {
+    position: fixed;
+    right: 24px;
+    bottom: 20px;
+    left: 24px;
+    /* Over every dialog and menu. */
+    z-index: 200000;
+    pointer-events: none;
+
+    > div {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+  }
+
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: min(620px, 100%);
+    min-height: 44px;
+    padding: 7px 8px 7px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: var(--shadow-bar);
+    pointer-events: auto;
+    animation: toast-comes 160ms ease-out;
+    --ko: var(--card);
+  }
+
+  .toast-words {
+    min-width: 0;
+    padding-right: 6px;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+
+  .toast-first {
+    display: block;
+    font-weight: 700;
+  }
+
+  [data-wrong] > .toast-text {
+    color: var(--stuck);
+    font-weight: 600;
+  }
+  [data-wrong] > .toast-first {
+    font-weight: 700;
+  }
+
+  .toast-note {
+    display: block;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .toasts-more {
+    width: fit-content;
+    margin: 8px auto 0;
+    padding: 2px 10px;
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--mut);
+    font-size: 13px;
+    box-shadow: var(--shadow-bar);
+  }
+}
+
+@keyframes toast-comes {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}

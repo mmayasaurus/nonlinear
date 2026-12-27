@@ -1,0 +1,48 @@
+@layer parts {
+  .popup {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    font-family: var(--font-app);
+    outline: none;
+  }
+
+  .ask {
+    padding: 15px 16px 16px;
+  }
+
+  .ask-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .ask-title {
+    font-size: 16px;
+    line-height: 1.3;
+    text-wrap: pretty;
+  }
+
+  .ask-about,
+  .ask-note {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .ask-note {
+    color: var(--mut);
+  }
+
+  .ask-text {
+    margin-top: 11px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .ask-answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+}

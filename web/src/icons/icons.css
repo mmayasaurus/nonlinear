@@ -1,0 +1,51 @@
+@layer parts {
+  .mark,
+  .portrait {
+    flex: none;
+  }
+
+  .portrait {
+    display: block;
+    user-select: none;
+  }
+
+  .portrait-ours {
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    background: var(--card);
+  }
+
+  .outside-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .grip {
+    color: var(--mut);
+    opacity: 0.7;
+  }
+
+  .label-dot {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 6px;
+  }
+
+  .flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .flag-quiet {
+    font-weight: 500;
+  }
+}
