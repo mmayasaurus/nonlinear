@@ -185,7 +185,7 @@ export function Issues(props: IssuesProps) {
     instead = <Empty title="Everything here is finished" icon="check" actions={<Button onPress={showFinished}>Show what is finished</Button>} />
   }
   return (
-    <ClaimQuestion {...{ rows, known, returnTo, off }} onEdit={send}>
+    <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues">
         <div className="issues-bar">
           <Segments

@@ -859,6 +859,36 @@ test('if nobody has it any more, the question goes, says so, and the keys rest',
   expect(await sent(page)).toEqual([])
 })
 
+test('the question about several lets go of an issue that goes out of sight, asks anew, and doesn’t send it', async ({ page }) => {
+  for (const how of ['an agent finishes it', 'it doesn’t fit the filter any more']) {
+    await open(page, { layout: 'board' })
+    if (how !== 'an agent finishes it') await give(page, { filter: [{ by: 'due', is: false, any: ['overdue'] }] })
+    await moveAll(page, 'To do', 'TST-14', 'TST-15', 'TST-9')
+    await expect(question(page, /^agent-a and agent-b have 2 of these 3/), how).toBeVisible()
+    if (how === 'an agent finishes it') await others(page, 'TST-9', 'status', 7)
+    else await others(page, 'TST-9', 'due_on', '2020-01-02')
+    await expect(row(page, 'TST-9'), how).toHaveCount(0)
+    await expect(bar(page), how).toHaveAccessibleName('2 issues selected')
+    // It speaks of what the bar speaks of, and that is all it sends.
+    const ask = question(page, /^agent-a and agent-b have both of these/)
+    await expect(ask, how).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await ask.getByRole('button', { name: 'Move all 2, end the claims' }).click()
+    await expect.poll(() => sent(page), how).toEqual([['TST-14 status 3', 'TST-15 status 3']])
+  }
+})
+
+test('if the only issue that somebody has goes out of sight, the question goes, and nothing is sent', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await moveAll(page, 'To do', 'TST-14', 'TST-9', 'TST-6')
+  await expect(question(page, /^agent-a has one of these 3/)).toBeVisible()
+  await others(page, 'TST-14', 'status', 7)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+  await expect(page.locator('.toasts')).toContainText('so nothing was changed')
+  expect(await sent(page)).toEqual([])
+})
+
 test('if nobody has any of several any more, that is said too', async ({ page }) => {
   await open(page)
   await moveAll(page, 'To do', 'TST-15', 'TST-21', 'TST-6')

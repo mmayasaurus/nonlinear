@@ -1,4 +1,4 @@
-import { createContext, use, useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, use, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
@@ -27,6 +27,9 @@ export function useAsked(): ChangeAsked {
 interface QuestionProps {
   /** All issues of the place, as they are now. */
   rows: readonly IssueRow[]
+  /** Those of them that can be seen. Nothing changes an issue that is folded or filtered away,
+      also if it was asked about while it still showed. */
+  shown: readonly IssueRow[]
   known: Known
   /** They are changed, all in one step. It was asked already if that was needed. */
   onEdit: (edits: Edit[]) => void
@@ -37,15 +40,18 @@ interface QuestionProps {
 
 /** Goes around everything that changes issues. Before a change ends the claim of an agent it
     asks, once for all of them. Agents go on working meanwhile: if somebody else has one of
-    them by now, it asks anew, and if nobody has any, it goes and says so. */
-export function ClaimQuestion({ rows, known, onEdit, returnTo, off, children }: QuestionProps & { children: ReactNode }) {
+    them by now, or one of them can't be seen any more, it asks anew about what is left. If
+    nobody has any of those, it goes and says so. */
+export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, children }: QuestionProps & { children: ReactNode }) {
   const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; who: string } | null>(null)
-  const ends = asked ? endings(rows, asked.edits, known) : []
-  const who = whoHas(ends)
+  const seen = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
+  const edits = asked ? asked.edits.filter(({ what }) => !('issue' in what) || seen.has(what.issue)) : []
+  const ends = asked ? endings(rows, edits, known) : []
+  const who = whoHas(ends, edits)
   /** What to say after it went by itself, or nothing if it is asked anew. */
   const [news, setNews] = useState<{ says: string | null } | null>(null)
   if (asked && who !== asked.who) {
-    setAsked(ends.length > 0 ? { ...asked, who } : null)
+    setAsked(ends.length > 0 ? { ...asked, edits, who } : null)
     setNews({ says: ends.length > 0 ? null : goneSaid(asked.edits, rows) })
   }
   useLayoutEffect(() => {
@@ -57,7 +63,7 @@ export function ClaimQuestion({ rows, known, onEdit, returnTo, off, children }: 
 
   const change: ChangeAsked = (edits, on) => {
     const now = endings(rows, edits, known)
-    if (now.length > 0) setAsked({ edits, on, who: whoHas(now) })
+    if (now.length > 0) setAsked({ edits, on, who: whoHas(now, edits) })
     else if (edits.length > 0) onEdit(edits)
   }
   return (
@@ -79,9 +85,10 @@ export function ClaimQuestion({ rows, known, onEdit, returnTo, off, children }: 
   )
 }
 
-/** What the question is about, for telling whether it still is. */
-function whoHas(ends: readonly Ending[]): string {
-  return ends.map(({ row, crew }) => `${row.id} ${crew}`).join(', ')
+/** What the question is about, for telling whether it still is: who has which of them, and how
+    many would change. */
+function whoHas(ends: readonly Ending[], edits: readonly Edit[]): string {
+  return `${ends.map(({ row, crew }) => `${row.id} ${crew}`).join(', ')} of ${String(edits.length)}`
 }
 
 function goneSaid(edits: readonly Edit[], rows: readonly IssueRow[]): string {
