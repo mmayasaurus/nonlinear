@@ -6,7 +6,7 @@ mod common;
 
 use common::asked::{lines_after, undo};
 use common::bin::{attach, trashed};
-use common::edits::{basics, edit, events_after, invalid, row, status};
+use common::edits::{agent_in, basics, edit, events_after, invalid, row, status};
 use common::{create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{CoreError, Ctx, Field, IssueView, NewFile, NewIssue, TrashKind, What};
@@ -216,6 +216,46 @@ fn an_agent_that_says_a_status_or_owners_hears_who_can() {
     );
     assert_eq!(issue.due_on.as_deref(), Some("2027-01-31"));
     assert_eq!(issue.attachments[0].versions[0].author, "agent-a");
+}
+
+/// Whoever may file an issue for another team may say its day, as they may say its title.
+#[test]
+fn an_agent_gives_a_day_to_an_issue_that_it_files_for_another_team() {
+    let b = Bench::quick();
+    seed_team(&b);
+    let a = agent_in(&b, "agent-a", &["TST"]);
+    let new = NewIssue {
+        team: Some("OTH".into()),
+        due_on: Some("2027-01-31".into()),
+        files: vec![sent(&b, &a.ctx(), "notes.txt", b"Notes.")],
+        ..new_issue("For the others")
+    };
+    let id = b.store.create_issue(&a.ctx(), new, false).unwrap();
+    let issue = view(&b, &id);
+    assert_eq!(
+        (issue.id.as_str(), issue.due_on.as_deref()),
+        ("OTH-1", Some("2027-01-31"))
+    );
+    assert_eq!(issue.attachments.len(), 1);
+    // Once it is filed, it is an issue of a team where the agent doesn't work, as before.
+    let what = What::Issue(id.clone());
+    let later = edit(what, Field::DueOn, json!("2027-01-31"), json!("2027-02-28"));
+    let refused = b.store.edit(&a.ctx(), &[later]).unwrap_err().to_string();
+    assert!(
+        refused.starts_with("You don't work in the team OTH, so you can't change OTH-1"),
+        "{refused}"
+    );
+    // And who owns it is still the owner's to say.
+    let new = NewIssue {
+        team: Some("OTH".into()),
+        owners: vec!["agent-a".into()],
+        ..new_issue("Mine there")
+    };
+    let refused = b.store.create_issue(&a.ctx(), new, false);
+    assert!(
+        matches!(refused, Err(CoreError::Forbidden(_))),
+        "{refused:?}"
+    );
 }
 
 /// Each of these is refused at another moment of the one step. None leaves anything.

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
-use crate::edit::{Purpose, edit_in};
+use crate::edit::edit_new;
 use crate::files::Brought;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
@@ -479,7 +479,7 @@ fn from_the_start(tx: &Tx, issue: &Found, new: &NewIssue, starts_in: i64) -> Res
         return Ok(());
     }
     let what = What::Issue(issue.name.clone());
-    edit_in(tx, &[Edit { what, changes }], Purpose::Change)
+    edit_new(tx, Edit { what, changes })
 }
 
 /// Adds a comment of a kind, by whoever asks, and gives back its id. The text

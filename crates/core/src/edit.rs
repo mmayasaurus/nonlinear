@@ -85,22 +85,34 @@ impl Store {
 /// last one first. One edit for all of them wouldn't do: what an event says was there is
 /// what the one before it left, and one request can change a field twice.
 pub(crate) fn edit_in(tx: &Tx, edits: &[Edit], purpose: Purpose) -> Result<(), CoreError> {
-    let planned = plan(tx, edits)?;
-    for one in &planned {
+    edit_these(tx, &plan(tx, edits, false)?, purpose)
+}
+
+/// The same for an issue that is being filed in this very step. Whoever may file it may say
+/// what it has from the start, also in a team where they don't work themselves. Which fields
+/// are the owner's to say is as ever.
+pub(crate) fn edit_new(tx: &Tx, edit: Edit) -> Result<(), CoreError> {
+    let edits = [edit];
+    edit_these(tx, &plan(tx, &edits, true)?, Purpose::Change)
+}
+
+fn edit_these(tx: &Tx, planned: &[Planned], purpose: Purpose) -> Result<(), CoreError> {
+    for one in planned {
         for (_, change) in &one.changes {
             if !goes_by_others(one.thing.kind, change.field) {
                 compare(tx, &one.thing, change, Comes::With(None), purpose)?;
             }
         }
     }
-    for one in &planned {
+    for one in planned {
         make(tx, one, purpose)?;
     }
     Ok(())
 }
 
 /// Finds what each edit is about, and refuses what can't be asked for or may not be.
-fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
+/// `is_new` is for an issue that this very step has filed.
+fn plan<'a>(tx: &Tx, edits: &'a [Edit], is_new: bool) -> Result<Vec<Planned<'a>>, CoreError> {
     let mut planned = Vec::new();
     let mut named = HashSet::new();
     for edit in edits {
@@ -127,7 +139,7 @@ fn plan<'a>(tx: &Tx, edits: &'a [Edit]) -> Result<Vec<Planned<'a>>, CoreError> {
             find_to_change(tx, id)?;
         }
         let thing = Thing::find(tx.conn, &edit.what)?;
-        if kind == Kind::Issue {
+        if kind == Kind::Issue && !is_new {
             may_change(tx, &thing.as_issue())?;
         }
         for (_, change) in &mut changes {
