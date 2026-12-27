@@ -8,10 +8,11 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, by_an_agent, lines_by_agents, name_key,
-    quoted, quoted_by, quoted_from,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, ProjectLine, by_an_agent, lines_by_agents,
+    name_key, quoted, quoted_by, quoted_from,
 };
 
+use crate::edit::number_of;
 use crate::time::Times;
 
 /// How many comments and answers `view` shows.
@@ -148,6 +149,21 @@ impl Show {
         apart(areas.iter().map(one).collect())
     }
 
+    pub(crate) fn projects(&self, projects: &[ProjectLine]) -> String {
+        let one = |project: &ProjectLine| {
+            let open = usize::try_from(project.open).unwrap_or(usize::MAX);
+            let label = format!(
+                "Project {} of {}, {}, {}. It is called",
+                project.id,
+                project.team,
+                project.state,
+                counted(open, "open issue")
+            );
+            field(&label, &project.name, false)
+        };
+        apart(projects.iter().map(one).collect())
+    }
+
     /// Where an issue stands, in one line of ours.
     fn state(&self, issue: &IssueView) -> String {
         let priority = match issue.priority {
@@ -269,6 +285,11 @@ impl Show {
                 self.at(issue.updated_at)
             ),
         ];
+        // An edit of the two has to say it.
+        lines.push(format!(
+            "The number of its title and description: {}",
+            number_of(&issue.title, &issue.description)
+        ));
         if let Some(at) = issue.finished_at {
             lines.push(format!("Finished {}.", self.at(at)));
         }
