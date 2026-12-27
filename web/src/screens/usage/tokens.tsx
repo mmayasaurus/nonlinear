@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -10,6 +10,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
+import { Narrow } from './narrow.ts'
 import { Numbers } from './numbers.tsx'
 import { Faces } from './plans.tsx'
 import { big, bigInWords, inBars, listed, many, sum, ticks } from './words.ts'
@@ -96,6 +97,7 @@ function ByDay({ days }: { days: Counted['days'] }) {
   const most = Math.max(0, ...values)
   const { at, top } = ticks(most)
   const last = bars.length - 1
+  const isNarrow = use(Narrow)
   const isKnown = bars.some(({ up }) => up !== null)
   return (
     <figure className="by-day" aria-label={label}>
@@ -106,7 +108,7 @@ function ByDay({ days }: { days: Counted['days'] }) {
       {!isKnown ? <p className="muted">Nothing was counted on these days.</p> : asTable ? (
         <DayTable label={label} bars={bars} />
       ) : (
-        <DayChart label={label} bars={bars} height={206} top={top} lines={at} say={big} up="tokens" named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
+        <DayChart label={label} bars={bars} height={isNarrow ? 124 : 206} top={top} lines={at} say={big} up="tokens" named={most > 0 ? [...new Set([values.indexOf(most), last])] : []} />
       )}
     </figure>
   )
@@ -173,7 +175,7 @@ function ByWhat({ tokens, issueHref }: { tokens: Counted; issueHref: (id: string
       )}
       <p className="usage-foot">
         {isLeftOut ? 'Not counted: only' : 'Only'} the files of {listed(tokens.counted_programs)} are read.
-        {isLeftOut && ' How full the other plans are is shown above, if they say it.'}
+        {isLeftOut && ' The other plans are shown above.'}
       </p>
     </div>
   )

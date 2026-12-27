@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { use, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { ProjectMark, StatusMark, type PickedColor } from '../../icons/marks.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
@@ -11,6 +11,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Behind, Span, WorkDay, WorkNow, WorkStats } from '../usage-and-files.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
+import { Narrow } from './narrow.ts'
 import { Count, Numbers } from './numbers.tsx'
 import { Person, spans } from './tokens.tsx'
 import { UsageFrame, type UsageLinks } from './usage.tsx'
@@ -53,7 +54,7 @@ export function UsageWork({ now, stats, span, onSpan, issueHref, waitingHref, on
             <div className="work-right">
               <ByAgent stats={stats} onShowIssues={onShowIssues} />
               <ByProject stats={stats} onShowIssues={onShowIssues} />
-              <p className="usage-foot">Press any number to see the issues behind it.</p>
+              {!isNothing && <p className="usage-foot">Press any number to see the issues behind it.</p>}
             </div>
           </div>
         )}
@@ -82,7 +83,7 @@ function Now({ now, issueHref, waitingHref }: { now: WorkNow; issueHref: (id: st
           </>
         )}{' '}
         {stuck.slice(0, 2).map(({ agent, issue }) => (
-          <span key={issue}>{agent ?? 'Somebody'} is stuck on <TextLink href={issueHref(issue)}>{issue}</TextLink>. </span>
+          <span key={issue}>{agent ?? 'Somebody'} is stuck on <span className="whole"><TextLink href={issueHref(issue)}>{issue}</TextLink>.</span> </span>
         ))}
         {stuck.length > 2 && `${String(stuck.length - 2)} more ${stuck.length === 3 ? 'is' : 'are'} stuck.`}
       </p>
@@ -102,6 +103,7 @@ const EACH_DAY = 'Finished and new issues, each day'
 /** Finished grows up and new grows down, so nobody has to tell colors apart. */
 function Pile({ stats, onShowIssues }: { stats: WorkStats } & Show) {
   const [asTable, setAsTable] = useState(false)
+  const isNarrow = use(Narrow)
   const groups = inBars(stats.days)
   const together = (group: WorkDay[], of: 'finished' | 'opened'): Behind => ({
     count: group.reduce((all, day) => all + day[of].count, 0),
@@ -139,7 +141,7 @@ function Pile({ stats, onShowIssues }: { stats: WorkStats } & Show) {
         <DayChart
           label={label}
           bars={bars.map(({ from, to, finished, opened }) => ({ from, to, up: finished.count, down: opened.count }))}
-          height={160}
+          height={isNarrow ? 88 : 160}
           top={most * 1.12}
           say={(n) => n.toLocaleString('en-US')}
           up="finished"
@@ -223,7 +225,7 @@ function Checks({ checks, onShowIssues }: { checks: WorkStats['checks'] } & Show
         {checked.map(({ id }, i) => {
           const part = share(checks[id].count)
           const x = checked.slice(0, i).reduce((before, one) => before + share(checks[one.id].count), 0)
-          return part > 0 && <rect key={id} data-part={id} x={`${String(x)}%`} width={`${String(part)}%`} height="8" />
+          return part > 0 && <rect key={id} data-part={id} x={`${String(x)}%`} height="8" style={{ width: x + part > 99.9 ? `${String(part)}%` : `calc(${String(part)}% - 2px)` }} />
         })}
       </svg>
       <ul>
@@ -238,7 +240,7 @@ function Checks({ checks, onShowIssues }: { checks: WorkStats['checks'] } & Show
   )
 }
 
-const HOURS = { name: 'At work', width: 72, isNumber: true }
+const HOURS = { name: 'At work', width: 76, isNumber: true }
 const atWork = (ms: number | null) => (ms === null ? <span className="muted">Not known</span> : hours(ms))
 
 function ByAgent({ stats, onShowIssues }: { stats: WorkStats } & Show) {

@@ -77,7 +77,7 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
           {lines.map((line) => (
             <g key={line}>
               <line x1="0" x2="100%" y1={share(top - line, top)} y2={share(top - line, top)} />
-              <text x="-9" y={share(top - line, top)} dy="0.35em">{say(line)}</text>
+              <text x="-9" y={share(top - line, top)} dy="0.35em">{say(line).replace('.0', '')}</text>
             </g>
           ))}
         </svg>
@@ -188,8 +188,10 @@ function Dates({ bars }: { bars: readonly DayBar[] }) {
     return end !== undefined && when(now, middleOf(end.to), 'day') === 'Today'
   })
   const some = bars.map((_, i) => i).filter((i) => i % every === (every > 1 ? 1 : 0) && i < last - every / 2)
-  const brief = (day: string) =>
-    new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00Z`))
+  // Over more than a year the day says nothing, and the year does.
+  const isLong = Date.parse(bars[last]?.to ?? '') - Date.parse(bars[0]?.from ?? '') > 366 * 24 * 60 * 60_000
+  const form = new Intl.DateTimeFormat('en-US', { month: 'short', ...(isLong ? { year: 'numeric' } : { day: 'numeric' }), timeZone: 'UTC' })
+  const brief = (day: string) => form.format(new Date(`${day}T12:00Z`))
   return (
     <svg className="day-chart-dates" aria-hidden="true">
       {some.map((i) => {

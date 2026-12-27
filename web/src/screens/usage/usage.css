@@ -148,6 +148,7 @@
 
   .faces {
     display: inline-flex;
+    vertical-align: middle;
     gap: 4px;
   }
 
@@ -164,6 +165,14 @@
       min-height: 22px;
       font-size: inherit;
     }
+  }
+
+  .whole {
+    white-space: nowrap;
+  }
+
+  .plan-said .button {
+    margin-left: 5px;
   }
 
   .plan-said strong {
@@ -272,10 +281,9 @@
   /* A number that can be pressed looks like the others, until somebody is at it. The place to
      press is larger than the number. */
   .count {
-    min-width: 24px;
     min-height: 24px;
-    margin: 0 -6px;
-    padding: 0 6px;
+    margin: 0 -8px;
+    padding: 0 8px;
     border-radius: 5px;
     text-align: inherit;
     font-variant-numeric: inherit;
@@ -286,11 +294,6 @@
     &:focus-visible {
       outline-offset: -2px;
     }
-  }
-
-  .numbers .count {
-    margin: 0;
-    margin-right: -6px;
   }
 
   .numbers [data-number]:has(.count) {
@@ -325,6 +328,10 @@
   .by-day-table {
     height: 230px;
     overflow-y: auto;
+
+    @container usage (width < 1040px) {
+      height: 148px;
+    }
   }
 
   .by-what {
@@ -560,8 +567,6 @@
     border-radius: 4px;
 
     rect {
-      stroke: var(--panel);
-      stroke-width: 2px;
       fill: var(--done);
     }
     [data-part='sent_back'] {

@@ -172,7 +172,7 @@ function LimitBar({ limit }: { limit: Limit }) {
         {/* When it has begun again, how much of it is used isn't known until the next answer. */}
         {!isOver && <rect width={width} height="8" rx="4" />}
       </svg>
-      {isOver ? <span className="limit-used">Not known</span> : <strong className="limit-used">{percent(limit.used)} used</strong>}
+      {isOver ? <span className="limit-used muted">Not known</span> : <strong className="limit-used">{percent(limit.used)} used</strong>}
       <span className="limit-again">
         {limit.full_again === null ? 'It didn’t say when it is full again'
           : isOver ? <>Began again <When at={limit.full_again} form="at" /></>
@@ -192,6 +192,7 @@ function OnIt({ account, limits, onShowIssues }: { account: PlanAccount; limits:
   })
   if (said === '') return null
   const { agents, issues } = account.working
+  if (issues.length === 0 && account.credits === null) return <Said icon="away" look="stuck">{said}</Said>
   const who = agents.length > 3 ? many(agents.length, 'agent') : listed(agents)
   return (
     <>
