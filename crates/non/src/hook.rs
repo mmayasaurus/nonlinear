@@ -37,6 +37,11 @@ const LONGEST: Duration = Duration::from_millis(1500);
 /// the same wherever the agent goes.
 pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
 
+/// If this is set, Claude Code takes more out of the environment of its hooks, the folder of its
+/// settings too (code.claude.com/docs/en/env-vars, "What the subprocess environment scrub
+/// removes").
+const SCRUB: &str = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
+
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);
 
@@ -253,10 +258,14 @@ pub(crate) fn whose(
 }
 
 /// Which settings the program read that runs this hook: its hooks have the same environment.
-/// Nothing if it was given a folder that nobody else can find by this.
+/// Nothing if it was given a folder that nobody else can find by this, or if there may be one
+/// that hooks don't get to see.
 fn settings(program: Program, variable: impl Fn(&str) -> Option<OsString>) -> Option<SettingsOf> {
     let name = program.ai().folder_variable()?;
     match variable(name).filter(|folder| !folder.is_empty()) {
+        None if program == Program::Claude && variable(SCRUB).is_some_and(|it| !it.is_empty()) => {
+            None
+        }
         None => Some(SettingsOf::Usual),
         Some(folder) => {
             let folder = PathBuf::from(folder);

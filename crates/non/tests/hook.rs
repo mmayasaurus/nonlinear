@@ -408,6 +408,7 @@ fn a_hook_says_which_settings_its_program_was_given() {
             .env("TMPDIR", dir.path())
             .env("NONLINEAR_AGENT", "agent-a")
             .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB")
             .env_remove("CODEX_HOME")
             .envs(set.iter().copied())
             .args(["hook", "--program", session.program]);
@@ -431,6 +432,13 @@ fn a_hook_says_which_settings_its_program_was_given() {
     // Nobody else could tell where that is.
     let odd = [("CLAUDE_CONFIG_DIR", "beside")];
     assert_eq!(says(claude("run-1"), &odd), None);
+    // With this switch Claude Code takes the folder out of what its hooks see. So that there is
+    // none says nothing then, and Codex doesn't know it.
+    let scrub = ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1");
+    assert_eq!(says(claude("run-1"), &[scrub]), None);
+    let folder = Some(json!({ "folder": "/one" }));
+    assert_eq!(says(claude("run-1"), &[scrub, both[0]]), folder);
+    assert_eq!(says(codex("run-1"), &[scrub]), Some(json!("usual")));
 }
 
 #[test]
