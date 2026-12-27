@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{CoreError, Ctx, new_key};
-use nonlinear_wire::{CopyKind, WindowOp, is_readable_line};
+use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key};
+use nonlinear_wire::{CopyKind, KeptCopies, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
 
@@ -13,6 +13,7 @@ use crate::auth::Address;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
+use crate::inside::Inside;
 use crate::listen::Link;
 use crate::refusal::Refusal;
 
@@ -136,6 +137,13 @@ pub(crate) async fn answer(
             .await
         }
         WindowOp::NewWindow { address } => {
+            // The Mac would show that address in the Nonlinear of every day.
+            if app.is_only_looked_at() {
+                return Err(Refusal::invalid(
+                    "A backup that is looked into has only this one window, so no other was \
+                     opened.",
+                ));
+            }
             is_ours(&address)?;
             let turn = app.busy.with("new window")?;
             ask(&app, window, turn, nothing_first, move |desk, ()| {
@@ -161,7 +169,51 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::LookInside { backup } => {
+            // A large backup takes a while to copy.
+            takes_its_time(link);
+            let turn = app.busy.with("look inside")?;
+            let desk = Arc::clone(&window.desk);
+            let looked = task::spawn_blocking(move || {
+                let looked = Inside::look(&app, &desk, &backup);
+                drop(turn);
+                looked
+            });
+            looked.await.map_err(|_| Refusal::crashed())??;
+            Ok(Value::Null)
+        }
+        WindowOp::KeptInCopies => {
+            only_in_a_copy(&app)?;
+            at_the_store(app, |app| {
+                let folder = app.store.dir().join(FOR_OTHERS);
+                let files = app.copies.changed_by_the_owner(&app.store);
+                Ok(json!(KeptCopies {
+                    folder,
+                    files: u32::try_from(files).unwrap_or(u32::MAX),
+                }))
+            })
+            .await
+        }
+        WindowOp::CloseCopy => {
+            only_in_a_copy(&app)?;
+            let (desk, port) = (Arc::clone(&window.desk), app.here.port);
+            // Nobody waits for it: this server ends with its window, and whoever asked gets
+            // the answer first.
+            task::spawn_blocking(move || desk.close_copy(port));
+            Ok(Value::Null)
+        }
     }
+}
+
+/// Refuses what only the window of a backup can ask for.
+fn only_in_a_copy(app: &App) -> Result<(), Refusal> {
+    if app.is_only_looked_at() {
+        return Ok(());
+    }
+    Err(Refusal::invalid(
+        "Only the window of a backup that was opened to look into can do that, and this isn't \
+         one. Nothing was done.",
+    ))
 }
 
 /// Does something with the store, as one of the calls that are worked on.

@@ -16,10 +16,10 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me,
-    Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, Sign,
-    SignInTo, Start, What, WindowOp,
+    CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, KeptCopies,
+    ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
+    NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows,
+    RowsPage, Saved, Sign, SignInTo, Start, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -79,6 +79,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
             | WindowOp::AtLogin { .. } => what_the_window_asks_of_the_mac,
+            WindowOp::LookInside { .. } | WindowOp::KeptInCopies | WindowOp::CloseCopy => {
+                a_backup_that_is_looked_into
+            }
         },
     }
 }
@@ -1312,4 +1315,57 @@ async fn what_the_window_asks_of_the_mac() {
         let expected = (json!(now), AskedOfMac::AtLogin { on });
         assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
     }
+}
+
+/// On a real port, because the copy of the backup is shown by a server of its own.
+#[test]
+fn a_backup_that_is_looked_into() {
+    use common::open::{Sender, open, until};
+    let s = open();
+    let id = s.issue("one");
+    s.attach(&id, "a.txt", b"in a file");
+    s.clock.advance(61_000);
+    let snapshot = s.store.back_up().unwrap();
+    let asks = |sender: &Sender, op: WindowOp| {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        sender.call(&op).ok()
+    };
+    let everyday = Sender {
+        port: s.port,
+        key: &s.key,
+        is_page: true,
+    };
+
+    let backup = snapshot.dir.clone();
+    let opened = asks(&everyday, WindowOp::LookInside { backup });
+    assert_eq!(opened, Value::Null);
+    let copy = s.desk.windows_of_copies().pop().unwrap();
+    let (port, of) = (copy.port, snapshot.at);
+    assert_eq!(s.desk.asked(), [AskedOfMac::LookInside { port, of }]);
+
+    let page = Sender::page_of(&copy);
+    let folder = {
+        let above = s.store.dir().parent().unwrap();
+        let mut beside = fs::read_dir(above).unwrap();
+        let folder = beside.find(|entry| entry.as_ref().unwrap().path() != s.store.dir());
+        folder.unwrap().unwrap().path()
+    };
+    fs::create_dir(folder.join("copies")).unwrap();
+    fs::write(folder.join("copies/mine.txt"), "the owner's").unwrap();
+    let kept: KeptCopies = serde_json::from_value(asks(&page, WindowOp::KeptInCopies)).unwrap();
+    let expected = KeptCopies {
+        folder: folder.join("copies"),
+        files: 1,
+    };
+    assert_eq!(kept, expected);
+
+    assert_eq!(asks(&page, WindowOp::CloseCopy), Value::Null);
+    until("the Mac to be asked", || {
+        s.desk.asked().pop() == Some(AskedOfMac::CloseCopy { port })
+    });
+    until("the copy to go", || !folder.join("nonlinear.db").exists());
+    assert_eq!(
+        fs::read(folder.join("copies/mine.txt")).unwrap(),
+        b"the owner's"
+    );
 }

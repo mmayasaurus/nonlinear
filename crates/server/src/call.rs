@@ -123,6 +123,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        // A copy beside the data folder is made for it, so not from inside such a copy.
+        Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
+        Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
+        Op::Window(WindowOp::CloseCopy) => ("close copy", Shows),
     }
 }
 

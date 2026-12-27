@@ -2592,9 +2592,15 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
+        // Not for want of a key: there is no such backup, and this is no window of one.
+        let expected = match op {
+            WindowOp::LookInside { .. } => 404,
+            WindowOp::KeptInCopies | WindowOp::CloseCopy => 400,
+            _ => 200,
+        };
         let op = json!({ "window": op });
         let answer = one.call(&window, op.clone()).await;
-        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        assert_eq!(answer.status, expected, "{op}: {}", answer.body);
         two.call(&owner, op).await.refused(403);
     }
 }
@@ -2715,37 +2721,53 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     let mut refused = 0;
     // The key that may only look is from before, and opens nothing here.
     s.call(&s.reader(), json!("whoami")).await.refused(401);
-    for who in [&window, &a] {
-        let ops = agent_ops();
-        for (op, looks) in ops {
-            let named = format!("{op:?}");
-            let answer = s.call(who, serde_json::to_value(op).unwrap()).await;
-            if looks {
-                assert_ne!(answer.status, 403, "{named}");
-            } else {
-                assert!(answer.refused(403).starts_with(only), "{named}");
-                refused += 1;
-            }
-        }
-        for op in owner_ops() {
-            let op = serde_json::to_value(Op::Owner(op)).unwrap();
-            let why = s.call(who, op.clone()).await.refused(403);
-            assert!(why.starts_with(only), "{op}: {why}");
+    for (op, looks) in agent_ops() {
+        let named = format!("{op:?}");
+        let op = serde_json::to_value(op).unwrap();
+        // An agent's key is in the database of every backup. It opens nothing here, not even
+        // to look: a backup is for the owner alone.
+        s.call(&a, op.clone()).await.refused(401);
+        let answer = s.call(&window, op).await;
+        if looks {
+            assert_ne!(answer.status, 403, "{named}");
+        } else {
+            assert!(answer.refused(403).starts_with(only), "{named}");
             refused += 1;
         }
-        let file = request(Method::PUT, "/v1/blobs", Some(&who.key));
-        let file = s.send(file.body(Body::from("new")).unwrap()).await;
-        assert!(file.refused(403).starts_with(only));
     }
-    assert!(refused > 50);
+    for op in owner_ops() {
+        let op = serde_json::to_value(Op::Owner(op)).unwrap();
+        s.call(&a, op.clone()).await.refused(401);
+        let why = s.call(&window, op.clone()).await.refused(403);
+        assert!(why.starts_with(only), "{op}: {why}");
+        refused += 1;
+    }
+    let file = request(Method::PUT, "/v1/blobs", Some(&a.key));
+    s.send(file.body(Body::from("new")).unwrap())
+        .await
+        .refused(401);
+    let file = request(Method::PUT, "/v1/blobs", Some(&window.key));
+    let file = s.send(file.body(Body::from("new")).unwrap()).await;
+    assert!(file.refused(403).starts_with(only));
+    assert!(refused > 25);
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+            WindowOp::SetPref { .. }
+                | WindowOp::SignIn { .. }
+                | WindowOp::AtLogin { on: Some(_) }
+                | WindowOp::LookInside { .. }
         );
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
+        } else if matches!(op, WindowOp::NewWindow { .. }) {
+            // The Mac would show that address in the Nonlinear of every day.
+            let why = answer.refused(400);
+            assert!(
+                why.starts_with("A backup that is looked into has only"),
+                "{why}"
+            );
         } else {
             assert_eq!(answer.status, 200, "{op:?}: {}", answer.body);
         }
@@ -2800,9 +2822,10 @@ async fn nobody_is_at_work_in_a_backup() {
     common::wait_for_the_last_hold(&store);
     drop(store);
     clock.advance(3 * MINUTE);
-    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 }).unwrap();
+    let key = window.key.clone();
     let s = Server::on(dir, clock.clone(), clock, |settings| {
-        settings.window = Some(window.unwrap());
+        settings.window = Some(window);
     });
 
     let only = "This is a backup that was opened to look into";
@@ -2826,22 +2849,32 @@ async fn nobody_is_at_work_in_a_backup() {
         sign_on(false, true, false),
         sign_on(false, false, true),
     ];
+    // It is turned away before anything is noted about it: a backup is for the owner alone.
+    // In an ordinary server each of these would be a sign of life, would move the session or
+    // would give it more time.
+    let looks = [
+        json!("whoami"),
+        json!("mine"),
+        json!({ "view": { "id": "TST-1" } }),
+    ];
     for who in &places {
         for op in &changes {
             let op = serde_json::to_value(op).unwrap();
-            let why = s.call(who, op.clone()).await.refused(403);
-            assert!(why.starts_with(only), "{op}: {why}");
+            s.call(who, op).await.refused(401);
         }
-        // Looking is fine. In an ordinary server it would be a sign of life, would move the
-        // session or would give it more time.
-        for op in [
-            json!("whoami"),
-            json!("mine"),
-            json!({ "view": { "id": "TST-1" } }),
-        ] {
-            let answer = s.call(who, op.clone()).await;
-            assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        for op in &looks {
+            s.call(who, op.clone()).await.refused(401);
         }
+    }
+    // Whoever does get in, the window, can't say such a thing for an agent either.
+    let window = Agent {
+        key,
+        ..places[0].clone()
+    };
+    for op in &changes {
+        let op = serde_json::to_value(op).unwrap();
+        let why = s.call(&window, op.clone()).await.refused(403);
+        assert!(why.starts_with(only), "{op}: {why}");
     }
     assert_eq!(all_rows(&s), before);
 }

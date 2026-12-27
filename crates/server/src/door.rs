@@ -31,6 +31,7 @@ use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
+use crate::inside::Inside;
 use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
@@ -126,6 +127,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// The backup that is open to look into, if one is.
+    pub(crate) inside: Inside,
 }
 
 /// What the line in the log says about a request.
@@ -173,6 +176,7 @@ impl App {
             live,
             busy: Busy::default(),
             copies: Copies::default(),
+            inside: Inside::default(),
         })
     }
 

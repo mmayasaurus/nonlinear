@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::{OF_THE_MAC, Store};
+use nonlinear_core::{OF_THE_MAC, Store, kept_in_copies};
 use nonlinear_wire::hex;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -167,6 +167,30 @@ impl Copies {
             things,
             all_seen: goes_on() && store.is_in_place(),
         }
+    }
+
+    /// How many files in there aren't copies as Nonlinear made them: what the owner has
+    /// unpacked, changed or put there. Nothing is taken away. This reads a copy that was
+    /// touched to its end, so nobody should wait for it who has something else to do.
+    pub(crate) fn changed_by_the_owner(&self, store: &Store) -> usize {
+        let top = store.dir().join(FOLDER);
+        if !is_folder(&top) {
+            return 0;
+        }
+        let mut as_made_still = 0;
+        for entry in fs::read_dir(&top).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let folder = entry.path();
+            if !is_folder(&folder) || hash_in(&name).is_none() {
+                continue;
+            }
+            let known = self.given().get(&*name).copied();
+            let untouched =
+                files_in(&folder).filter(|copy| as_made(known, copy, &name, &|| true).is_some());
+            as_made_still += untouched.count();
+        }
+        kept_in_copies(store.dir()).saturating_sub(as_made_still)
     }
 
     fn clear_one(

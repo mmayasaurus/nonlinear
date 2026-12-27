@@ -50,8 +50,8 @@ pub struct OpenedBackup {
 }
 
 /// What stays of such a copy, because the owner put it there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptCopies {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stayed {
     /// The folder of the copy. It is the owner's from now on.
     pub folder: PathBuf,
     /// How many files are in its folder `copies`.
@@ -177,7 +177,7 @@ pub fn kept_in_copies(folder: &Path) -> usize {
 /// the owner has in `copies` there. The folder is the owner's from then on.
 ///
 /// Any other folder is refused, and nothing in it is touched.
-pub fn close_backup(folder: &Path) -> Result<Option<KeptCopies>, CoreError> {
+pub fn close_backup(folder: &Path) -> Result<Option<Stayed>, CoreError> {
     if note_in(folder).is_none() {
         return Err(CoreError::Invalid(about_path(
             "The folder below isn't a copy that Nonlinear made to look into a backup, so nothing \
@@ -198,7 +198,7 @@ pub fn close_backup(folder: &Path) -> Result<Option<KeptCopies>, CoreError> {
         Ok(()) => Ok(None),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         // Something else is in it, or the disk doesn't let it go.
-        Err(_) => Ok(Some(KeptCopies {
+        Err(_) => Ok(Some(Stayed {
             folder: folder.to_owned(),
             files,
         })),

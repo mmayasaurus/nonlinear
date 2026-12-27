@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_server::{Desk, MacNotice};
+use nonlinear_server::{Desk, MacNotice, Opened};
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
 
@@ -23,6 +23,11 @@ pub trait Front: Send + Sync {
     fn waiting(&self, waiting: u32);
     /// The owner is asked first, if there is a reason.
     fn quit(&self);
+    /// Opens a window on a copy of a backup, which another server of this app shows. When
+    /// that window is gone, `closed` in there is called.
+    fn look_inside(&self, copy: Opened) -> Result<(), String>;
+    /// Closes the window on the copy at this port.
+    fn close_copy(&self, port: u16);
 }
 
 pub struct Mac {
@@ -166,6 +171,14 @@ impl Desk for Mac {
 
     fn quit(&self) {
         self.front.quit();
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.front.look_inside(copy)
+    }
+
+    fn close_copy(&self, port: u16) {
+        self.front.close_copy(port);
     }
 }
 

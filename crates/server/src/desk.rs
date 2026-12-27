@@ -2,6 +2,7 @@
 //! never gets there by itself: it asks the server, which looks at what it asks for first.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -9,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use nonlinear_wire::SignInTo;
+use nonlinear_wire::{Ms, SignInTo};
 use serde::Serialize;
 use tokio::time::sleep;
 
@@ -65,6 +66,37 @@ pub trait Desk: Send + Sync {
 
     /// Ends the app.
     fn quit(&self);
+
+    /// Opens a window on a copy of a backup, which another server of this program shows at
+    /// `http://127.0.0.1:<port>/`. The page there gets the key, and nobody else. When that
+    /// window is gone, however it went, `closed` has to be called once: the copy's server and
+    /// its folder only go then.
+    fn look_inside(&self, copy: Opened) -> Result<(), String>;
+
+    /// Closes the window on the copy that is shown at this port, if there is one. `closed`
+    /// is called as for any other way that the window goes.
+    fn close_copy(&self, port: u16);
+}
+
+/// A copy of a backup that a window is wanted for.
+#[derive(Clone)]
+pub struct Opened {
+    pub port: u16,
+    /// The key of that window. It goes into its page and nowhere else.
+    pub key: String,
+    /// When the backup was made.
+    pub of: Ms,
+    /// To be called when the window is gone.
+    pub closed: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl fmt::Debug for Opened {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("Opened")
+            .field("port", &self.port)
+            .field("of", &self.of)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A notice as the Mac shows it.
@@ -154,6 +186,9 @@ pub struct StandIn {
     asked: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
     hear: Option<Box<Hear>>,
+    /// The copies of backups that it was asked to open a window for, and whose window is
+    /// still there.
+    copies: Mutex<Vec<Opened>>,
 }
 
 type Hear = dyn Fn(&AskedOfMac) + Send + Sync;
@@ -174,17 +209,44 @@ pub struct Answers {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOfMac {
-    PickFolder { why: String },
-    SaveAs { name: String, from: PathBuf },
-    OpenLink { url: String },
-    OpenFile { path: PathBuf },
-    ShowInFinder { path: PathBuf },
+    PickFolder {
+        why: String,
+    },
+    SaveAs {
+        name: String,
+        from: PathBuf,
+    },
+    OpenLink {
+        url: String,
+    },
+    OpenFile {
+        path: PathBuf,
+    },
+    ShowInFinder {
+        path: PathBuf,
+    },
     Tell(MacNotice),
-    Badge { waiting: u32 },
-    NewWindow { address: String },
-    SignIn { to: SignInTo },
-    AtLogin { on: Option<bool> },
+    Badge {
+        waiting: u32,
+    },
+    NewWindow {
+        address: String,
+    },
+    SignIn {
+        to: SignInTo,
+    },
+    AtLogin {
+        on: Option<bool>,
+    },
     Quit,
+    /// Without the key.
+    LookInside {
+        port: u16,
+        of: Ms,
+    },
+    CloseCopy {
+        port: u16,
+    },
 }
 
 impl StandIn {
@@ -204,6 +266,25 @@ impl StandIn {
     pub fn asked(&self) -> Vec<AskedOfMac> {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         asked.clone()
+    }
+
+    /// The copies of backups that have a window, in the order in which they were opened.
+    pub fn windows_of_copies(&self) -> Vec<Opened> {
+        self.copies().clone()
+    }
+
+    /// As when the owner closes the window on the copy at this port.
+    pub fn close_window_of(&self, port: u16) {
+        let mut copies = self.copies();
+        let gone: Vec<Opened> = copies.extract_if(.., |copy| copy.port == port).collect();
+        drop(copies);
+        for copy in gone {
+            (copy.closed)();
+        }
+    }
+
+    fn copies(&self) -> MutexGuard<'_, Vec<Opened>> {
+        self.copies.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn note(&self, asked: AskedOfMac) -> Answers {
@@ -302,5 +383,17 @@ impl Desk for StandIn {
 
     fn quit(&self) {
         self.note(AskedOfMac::Quit);
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        let (port, of) = (copy.port, copy.of);
+        self.done(AskedOfMac::LookInside { port, of })?;
+        self.copies().push(copy);
+        Ok(())
+    }
+
+    fn close_copy(&self, port: u16) {
+        self.note(AskedOfMac::CloseCopy { port });
+        self.close_window_of(port);
     }
 }

@@ -18,7 +18,9 @@ use common::open::{Line, Open, files_in, got, holds, names, open, until, until_i
 use common::window_ops::{window_ops, window_place};
 use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
 
-use nonlinear_server::{Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
+use nonlinear_server::{
+    Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Window,
+};
 use nonlinear_wire::{AiProgram, CopyKind, SignInTo};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -184,7 +186,8 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     let desk = Arc::new(StandIn::default());
     let s = Open::at(s.leave(), "back", copy, desk.clone(), desk, |_| ());
     assert_eq!(s.call(&reader, &json!("whoami")).status, 401);
-    assert_eq!(s.call(&crew, &json!("whoami")).status, 200);
+    // Nor an agent's, though the database there knows it: a backup is for the owner alone.
+    assert_eq!(s.call(&crew, &json!("whoami")).status, 401);
     for (file, words) in before {
         assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
     }
@@ -1101,6 +1104,12 @@ impl Desk for Waiting {
     fn quit(&self) {
         self.desk.quit();
     }
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.desk.look_inside(copy)
+    }
+    fn close_copy(&self, port: u16) {
+        self.desk.close_copy(port);
+    }
 }
 
 fn waiting(dir: TempDir, change: impl FnOnce(&mut Settings)) -> (Open, Sender<()>) {
@@ -1240,6 +1249,10 @@ impl Desk for Held {
         Ok(false)
     }
     fn quit(&self) {}
+    fn look_inside(&self, _: Opened) -> Result<(), String> {
+        Ok(())
+    }
+    fn close_copy(&self, _: u16) {}
 }
 
 #[test]

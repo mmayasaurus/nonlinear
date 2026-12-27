@@ -1,6 +1,8 @@
 //! What only Nonlinear's own window asks for: the rows that it shows, and the few
 //! things that only the Mac can do. The page itself can't reach the Mac at all.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -54,6 +56,27 @@ pub enum WindowOp {
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
+    /// Opens a copy of one of the backups in a window of its own, to look into. `backup` is
+    /// the folder of the backup, exactly as `Snapshot.dir` says it. The backup itself is only
+    /// read. One at a time. Answers `null` once the window is there, which takes a moment for
+    /// a large backup.
+    LookInside { backup: PathBuf },
+    /// Only in the window of a backup: what the owner has unpacked or changed in the folder
+    /// `copies` of that copy. Answers `KeptCopies`. Ask before the window is closed: such
+    /// files stay when the rest of the copy goes.
+    KeptInCopies,
+    /// Only in the window of a backup: closes that window. The copy goes with it.
+    CloseCopy,
+}
+
+/// What stays of a copy of a backup when its window is closed, because the owner made it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct KeptCopies {
+    /// The folder `copies` of the copy.
+    pub folder: PathBuf,
+    /// How many files in it aren't as Nonlinear made them. 10,000 at most are counted.
+    pub files: u32,
 }
 
 /// Which sign-in the Mac opens.

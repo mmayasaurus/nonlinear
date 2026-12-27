@@ -73,7 +73,7 @@ mod troubles;
 mod views;
 
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
-pub use backup_opened::{KeptCopies, OpenedBackup, close_backup, kept_in_copies};
+pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};

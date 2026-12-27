@@ -39,6 +39,9 @@ pub(crate) struct KeyRing {
     /// A backup that is looked into has none.
     read: Option<Vec<u8>>,
     crew: Mutex<Crew>,
+    /// Whether the crew's keys open anything. In a backup that is looked into they don't:
+    /// that is for the owner alone, and the database there still knows every agent's key.
+    crew_gets_in: bool,
 }
 
 /// The crew's keys, and whether `keys.json` says the same.
@@ -76,6 +79,7 @@ impl KeyRing {
                 owner: None,
                 read: None,
                 crew: Mutex::default(),
+                crew_gets_in: false,
             });
         }
         let dir = store.dir();
@@ -110,6 +114,7 @@ impl KeyRing {
             owner: owner.as_deref().map(key_hash),
             read: Some(key_hash(&read)),
             crew: Mutex::new(crew),
+            crew_gets_in: true,
         })
     }
 
@@ -130,7 +135,7 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        Ok(crew?.map(Caller::Crew))
+        Ok(crew?.filter(|_| self.crew_gets_in).map(Caller::Crew))
     }
 
     /// Adds a crew member and puts its key into the file. The key goes nowhere

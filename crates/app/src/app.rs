@@ -1,6 +1,6 @@
 //! The app: what is running, which windows belong to it, and what happens when.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,13 +10,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{Clock, CoreError, Remains, SystemClock, what_remains};
-use nonlinear_server::{Desk, Log, quiet_crashes};
+use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
 use serde_json::json;
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::address::Ours;
 use crate::desk::{Front, Mac};
 use crate::given::{Given, Wrong};
 use crate::life::{Life, Now};
@@ -42,6 +43,8 @@ const PAGE: &str = "page-";
 const MORE: &str = "more-";
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
+/// The window on a copy of a backup that is looked into. The port of its server follows.
+const COPY: &str = "copy-";
 
 /// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
 /// comes into sight by itself: whoever starts the Mac wants to do something else first.
@@ -89,7 +92,12 @@ pub struct Nonlinear {
     bar: OnceLock<Bar>,
     /// The labels of windows that leave the full screen and hide after that.
     about_to_hide: Mutex<BTreeSet<String>>,
+    /// The windows on copies of backups, by their labels, and whom to tell when one is gone.
+    copies: Mutex<BTreeMap<String, Gone>>,
 }
+
+/// Told once, when the window on a copy is gone. The copy's server and folder go then.
+type Gone = Arc<dyn Fn() + Send + Sync>;
 
 /// Runs the app until it is quit.
 pub fn run() -> ExitCode {
@@ -214,6 +222,7 @@ impl Nonlinear {
             count: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
+            copies: Mutex::default(),
         });
         app.manage(Arc::clone(&me));
         let looked = Arc::clone(&me);
@@ -624,6 +633,54 @@ impl Nonlinear {
             .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
     }
 
+    /// A window on a copy of a backup, which a server of its own shows. Only on the main
+    /// thread.
+    fn look_into(self: &Arc<Self>, copy: Opened) -> Result<(), String> {
+        let ours = Ours::on(copy.port);
+        let label = format!("{COPY}{}", copy.port);
+        let shows = ours.page("/").map(|url| Shows::Page {
+            ours,
+            key: copy.key,
+            region: self.region.clone(),
+            url,
+        });
+        let shows = shows.ok_or("The copy has no page to show, so no window was opened.")?;
+        // Before the window is there, so that one that goes at once is noticed too.
+        self.copies().insert(label.clone(), copy.closed);
+        let built = windows::build(&self.app, &label, shows, &self.log)
+            .and_then(|window| self.bring_into_sight(&window));
+        built.map_err(|error| {
+            // Whoever asked for it hears that there is none, and ends the copy.
+            self.copies().remove(&label);
+            if let Some(window) = self.app.get_webview_window(&label) {
+                let _ = window.destroy();
+            }
+            format!("The window couldn't be opened. Try again. Details: {error}")
+        })
+    }
+
+    /// Closes the window on the copy that the server at this port shows.
+    fn close_the_copy(&self, port: u16) {
+        let label = format!("{COPY}{port}");
+        if let Some(window) = self.app.get_webview_window(&label) {
+            let _ = window.destroy();
+        }
+        // If the window says nothing when it goes like this.
+        self.copy_is_gone(&label);
+    }
+
+    /// The window with this label is gone. If it was one on a copy, that copy goes too.
+    fn copy_is_gone(&self, label: &str) {
+        let gone = self.copies().remove(label);
+        if let Some(gone) = gone {
+            gone();
+        }
+    }
+
+    fn copies(&self) -> MutexGuard<'_, BTreeMap<String, Gone>> {
+        self.copies.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn show_licenses(self: &Arc<Self>) {
         if !windows::has_licenses(&self.app) {
             let me = Arc::clone(self);
@@ -723,6 +780,11 @@ impl Nonlinear {
                 event: WindowEvent::CloseRequested { api, .. },
                 ..
             } => self.close_requested(&label, &api),
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Destroyed,
+                ..
+            } => self.copy_is_gone(&label),
             _ => {}
         }
     }
@@ -934,6 +996,19 @@ impl Front for Windows {
 
     fn quit(&self) {
         mac::quit();
+    }
+
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        let (say, said) = mpsc::channel();
+        Nonlinear::of(&self.app).on_main(move |me| {
+            let _ = say.send(me.look_into(copy));
+        });
+        said.recv_timeout(A_WINDOW)
+            .unwrap_or_else(|_| Err("The window didn't open in time. Try again.".into()))
+    }
+
+    fn close_copy(&self, port: u16) {
+        Nonlinear::of(&self.app).on_main(move |me| me.close_the_copy(port));
     }
 }
 

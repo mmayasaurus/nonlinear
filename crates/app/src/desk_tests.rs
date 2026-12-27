@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use nonlinear_server::{Desk, MacNotice};
+use nonlinear_server::{Desk, MacNotice, Opened};
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
 
@@ -76,6 +76,13 @@ impl Front for Noted {
     }
     fn quit(&self) {
         self.note("quit");
+    }
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.note(format!("look inside {} {}", copy.port, copy.of));
+        Ok(())
+    }
+    fn close_copy(&self, port: u16) {
+        self.note(format!("close copy {port}"));
     }
 }
 
@@ -247,4 +254,19 @@ fn what_belongs_to_the_app_goes_to_the_app() {
         address: None,
     };
     assert!(b.mac.tell(&notice).unwrap_err().contains("yet"));
+}
+
+#[test]
+fn a_window_on_a_copy_of_a_backup_is_the_apps_to_open_and_to_close() {
+    let b = bench(true, None);
+    let copy = Opened {
+        port: 4321,
+        key: "nlw_the-key-of-that-window".into(),
+        of: 5,
+        closed: Arc::new(|| ()),
+    };
+    b.mac.look_inside(copy).unwrap();
+    b.mac.close_copy(4321);
+    // The key goes to the window and nowhere else.
+    assert_eq!(b.did(), ["look inside 4321 5", "close copy 4321"]);
 }

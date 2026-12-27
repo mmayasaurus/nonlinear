@@ -49,6 +49,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::LookInside {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::KeptInCopies,
+        WindowOp::CloseCopy,
     ]
 }
 
@@ -75,5 +80,8 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         } => 14,
+        WindowOp::LookInside { .. } => 15,
+        WindowOp::KeptInCopies => 16,
+        WindowOp::CloseCopy => 17,
     }
 }
