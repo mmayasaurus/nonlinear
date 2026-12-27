@@ -794,7 +794,7 @@ fn an_answer_that_the_owner_never_gave_isnt_one() {
 }
 
 #[test]
-fn of_two_questions_on_an_issue_each_has_its_own_time() {
+fn of_several_questions_on_an_issue_each_has_its_own_time() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let id = b.issue("one");
@@ -803,25 +803,34 @@ fn of_two_questions_on_an_issue_each_has_its_own_time() {
         question.question = text.into();
         b.store.ask(&a.ctx(), question).unwrap()
     };
-    let (first, second) = (ask("This?"), ask("Or that?"));
+    let answer = |ask, text| b.store.answer(&owner_ctx(), ask, text).unwrap();
+    // The agent says that the owner said yes. They didn't, so it waits again.
+    let not_true = |ask: i64| {
+        let said = (b.store).report_answer(&a.ctx(), &ask.to_string(), Some("Yes"));
+        said.unwrap();
+        b.store.reject_report(&owner_ctx(), ask).unwrap();
+    };
+    let (first, second, third) = (ask("This?"), ask("Or that?"), ask("Or both?"));
     b.pass(10 * MINUTE);
-    b.store.answer(&owner_ctx(), second, "That.").unwrap();
+    answer(second, "That.");
     b.pass(20 * MINUTE);
-    let reported = (b.store).report_answer(&a.ctx(), &first.to_string(), Some("Yes"));
-    reported.unwrap();
-    // The owner never said yes to the first one, so it waits again.
-    b.store.reject_report(&owner_ctx(), first).unwrap();
-    b.pass(5 * MINUTE);
+    not_true(first);
     assert_eq!(stats(&b).waited.unwrap().of.count, 1);
-    b.store.answer(&owner_ctx(), first, "No.").unwrap();
+    b.pass(5 * MINUTE);
+    answer(first, "No.");
+    b.pass(5 * MINUTE);
+    not_true(third);
+    b.pass(20 * MINUTE);
+    // A better answer to the first one, while the third still waits.
+    answer(first, "Not that one either.");
+    b.pass(10 * MINUTE);
+    answer(third, "Both.");
     let waited = stats(&b).waited.unwrap();
     let times: Vec<Ms> = waited.longest.iter().map(|one| one.took).collect();
     // Each of these calls takes a moment by itself.
-    let near = |time: Ms, minutes: Ms| (time - minutes * MINUTE).abs() < 1000;
-    assert!(
-        times.len() == 2 && near(times[0], 10) && near(times[1], 5),
-        "{times:?}"
-    );
+    let near = |(time, minutes): (&Ms, Ms)| (time - minutes * MINUTE).abs() < 1000;
+    assert_eq!(times.len(), 3);
+    assert!(times.iter().zip([30, 10, 5]).all(near), "{times:?}");
 }
 
 #[test]
