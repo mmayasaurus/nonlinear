@@ -778,7 +778,7 @@ test('a text that the browser would take too long to lay out is shown as it was 
   const long = 'ப'.repeat(38)
   const title = words(long, 46_000)
   const sentence = 'அது மூன்றாவது படிக்குப் பிறகு நின்றுவிடுகிறது ஏனெனில் கோப்பு இன்னும் திறந்திருக்கிறது.'
-  const rare = words('ሰላም', 20_000)
+  const rare = words('ᠮᠣᠩᠭᠣᠯ', 20_000)
   for (const [name, text, is] of [
     ['very long words, 46,000 letters', title, 'formatted'],
     ['the same in the title of a link that is used four times', `${'[a] '.repeat(4)}\n\n[a]: https://b.example "${title}"`, 'as written'],

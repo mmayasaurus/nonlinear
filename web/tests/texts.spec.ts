@@ -276,6 +276,17 @@ test('the letters of no block of Unicode hold the window up', async ({ page }) =
   }
 })
 
+test('a page of ordinary comments in Amharic has its format at once', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  // Ethiopic is cheap for WebKit. While its letters counted as the worst ones, two of three such
+  // comments waited for a turn, and showed only their beginning until then.
+  const sentence = 'ሰላም ለሁሉም፣ ዛሬ ሥራውን እንደገና ተመለከትኩት እና ከሦስተኛው ደረጃ በኋላ ይቆማል። '
+  const comments = Array.from({ length: 100 }, (_, i) => `${String(i)} ${sentence.repeat(Math.ceil(450 / sentence.length))}`)
+  await expectSoon(page, 'a hundred comments of 450 letters in Amharic', comments)
+  expect(await written(page).count()).toBe(0)
+  await expect(page.locator('.markdown')).toHaveCount(100)
+})
+
 test('twenty texts together take no longer than one', async ({ page }) => {
   await openGallery(page, { only: 'texts' })
   for (const [name, text] of [

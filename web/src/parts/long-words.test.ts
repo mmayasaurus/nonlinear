@@ -79,8 +79,15 @@ test('only the letters in which people write keep a long word together', () => {
     expect(placesToBreak(word(from)), name).toEqual([])
     expect(placesToBreak(word(from, rare)), `${name} with a rare sign`).toEqual([16])
   }
-  // A script in which nobody is known to write such words keeps the twenty letters.
-  for (const [name, from] of [['Syriac', 0x712], ['Mongolian', 0x1820], ['Tibetan', 0xf40], ['Ethiopic', 0x1200], ['Cherokee', 0x13a0]] as const) {
+  // Scripts whose letters WebKit has a font for as a whole, and that are cheap for it.
+  for (const [name, from] of [
+    ['Syriac', 0x712], ['Dhivehi', 0x780], ['N’Ko', 0x7ca], ['Tibetan', 0xf40], ['Korean in single letters', 0x1100],
+    ['Ethiopic', 0x1200], ['Cherokee', 0x13a0], ['Canadian syllabics', 0x1401], ['Tifinagh', 0x2d30],
+  ] as const) {
+    expect(placesToBreak(word(from)), name).toEqual([])
+  }
+  // A script that isn't on the list keeps the twenty letters.
+  for (const [name, from] of [['Mongolian', 0x1820], ['Samaritan', 0x800], ['Balinese', 0x1b05], ['Javanese', 0xa984], ['Glagolitic', 0x2c00]] as const) {
     expect(placesToBreak(word(from).slice(0, 20)), name).toEqual([])
     expect(placesToBreak(word(from)), name).toEqual([16])
   }
@@ -176,8 +183,10 @@ test('a word with a letter that is not common counts as the worst one, whatever 
   // The words beside it are as they were.
   expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(9)}\u09fc ${'ব'.repeat(10)}`).costly).toBe(10 + 10 * 24 + 10)
   // A script that isn't on the list.
-  expect(slowIn('ሰላም').costly).toBe(3 * 24)
-  expect(slowIn('ሰ'.repeat(30)).costly).toBe(30 * 24)
+  expect(slowIn('ᠮᠣᠩᠭᠣᠯ').costly).toBe(6 * 24)
+  expect(slowIn('ᠮ'.repeat(30)).costly).toBe(30 * 24)
+  // Amharic is on it.
+  expect(slowIn('ሰላም').costly).toBe(3)
   // A letter of two halves counts once.
   expect(slowIn('\u{12000}'.repeat(3)).costly).toBe(3 * 24)
   // What ends a sentence is common, and so is the sign that picks a form.
