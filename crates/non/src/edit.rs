@@ -296,10 +296,11 @@ fn changes(issue: &IssueView, edits: &Edits) -> Result<Vec<Change>, Failed> {
             .or(cleared(Clear::Parent)),
     );
     let some = |one: &[String], other: &[String]| !one.is_empty() || !other.is_empty();
-    // Two who change different labels don't undo each other, so nothing is expected.
+    // The server only looks at those that would come off without being named, to make room in
+    // their group. So two who change different labels don't undo each other.
     say(
         Field::Labels,
-        Value::Null,
+        json!({ "add": issue.labels, "remove": [] }),
         some(&edits.labels, &edits.no_labels)
             .then(|| json!({ "add": edits.labels, "remove": edits.no_labels })),
     );

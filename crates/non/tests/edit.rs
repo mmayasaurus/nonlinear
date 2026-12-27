@@ -831,6 +831,35 @@ fn a_number_that_is_missing_is_said_even_if_the_server_goes_away() {
     }
 }
 
+/// Of a group with one label at most a new one takes the other off, and that has to be the
+/// one that was there. What somebody does with any other label is in nobody's way.
+#[test]
+fn a_label_that_somebody_put_on_in_the_last_moment_isnt_taken_off() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue_with(json!({ "title": "One", "labels": ["Size › Big"] }));
+    a.does(&["claim", &id]);
+    for (theirs, mine, left) in [
+        ("ui", Some("Size › Small"), &["Size › Small", "ui"][..]),
+        ("Size › Tiny", None, &["Size › Tiny", "ui"]),
+    ] {
+        let (store, whole) = (Arc::clone(&server.store), team.real(&id));
+        stand_between(&server, move |_| {
+            store.add_label(&owner_ctx(), &whole, theirs).unwrap();
+            None
+        });
+        let words = ["edit", &id, "--label", mine.unwrap_or("Size › Huge")];
+        let said = a.non(&words);
+        if mine.is_none() {
+            let why = "TST-1 has another list of labels by now, so nothing was saved.";
+            assert!(said.err.starts_with(why), "{said:?}");
+        }
+        assert_eq!(said.code, Some(i32::from(mine.is_none())), "{said:?}");
+        assert_eq!(a.ok(&["view", &id])["labels"], json!(left));
+    }
+}
+
 /// A new group allows one label at most.
 #[test]
 fn a_label_takes_the_place_of_the_other_one_in_its_group() {
