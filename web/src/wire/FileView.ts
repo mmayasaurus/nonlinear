@@ -6,6 +6,10 @@ import type { VersionView } from "./VersionView.ts";
  */
 export type FileView = { id: number, name: string, 
 /**
+ * The name is from somebody outside: they added the file, or the issue is theirs.
+ */
+outside: boolean, 
+/**
  * Newest first.
  */
 versions: Array<VersionView>, };

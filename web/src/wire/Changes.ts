@@ -11,7 +11,8 @@ export type Changes = {
 at: number, 
 /**
  * The IDs of the issues whose rows may be others now, each once. One that is
- * in the trash by now is named too.
+ * in the trash by now is named too, and one that went to another team also by the ID
+ * that it had before.
  */
 issues: Array<string>, parts: Array<Part>, 
 /**

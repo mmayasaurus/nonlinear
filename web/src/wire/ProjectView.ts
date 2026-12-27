@@ -6,6 +6,18 @@ export type ProjectView = { id: number,
  */
 team: string, name: string, goal: string, color: string | null, 
 /**
+ * `planned`, `started`, `paused`, `completed` or `canceled`.
+ */
+state: string, 
+/**
+ * 0 to 4, as in `IssueRow`.
+ */
+priority: number, 
+/**
+ * The numbers of its `LabelView`s, the lowest first.
+ */
+labels: Array<number>, 
+/**
  * The name of the crew member who leads it.
  */
 lead: string | null, starts_on: string | null, due_on: string | null, health: string | null, 

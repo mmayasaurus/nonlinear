@@ -3,11 +3,16 @@
 //! what the store asks.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod edited;
+pub mod edits;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{CopyKind, Ctx, GAP, NewAsk, NewIssue, Part};
+use nonlinear_core::{
+    CopyKind, CoreError, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What,
+};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -67,7 +72,8 @@ pub fn row_id(b: &Bench, id: &str) -> i64 {
         .read(|c| {
             Ok(c.query_row(
                 "SELECT issues.id FROM issues JOIN teams ON teams.id = team_id
-                 WHERE prefix || '-' || number = ?1",
+                 WHERE prefix || '-' || number = ?1
+                 UNION SELECT issue_id FROM issue_aliases WHERE old = ?1",
                 [id],
                 |r| r.get(0),
             )?)
@@ -164,6 +170,12 @@ pub enum Step {
     Prove(Option<usize>, usize, u32),
     Attach(usize, usize),
     Label(usize, usize),
+    /// The owner changes something of an issue, or of what issues go by. The last number is
+    /// another issue, or somebody.
+    Edit(usize, usize, usize),
+    Place(usize, usize, Option<usize>),
+    Unrelate(usize, usize),
+    MoveToTeam(usize, bool),
     Rename(usize),
     /// So many times two minutes, in which nobody says anything.
     Pass(i64),
@@ -212,6 +224,11 @@ pub fn step() -> impl Strategy<Value = Step> {
         2 => (anybody(), issue(), 0..3_u32).prop_map(|(who, at, line)| Step::Prove(who, at, line)),
         1 => (issue(), 0..3_usize).prop_map(|(at, file)| Step::Attach(at, file)),
         1 => (issue(), 0..6_usize).prop_map(|(at, label)| Step::Label(at, label)),
+        6 => (issue(), 0..EDITS, issue()).prop_map(|(at, what, to)| Step::Edit(at, what, to)),
+        2 => (issue(), 0..18_usize, prop::option::of(issue()))
+            .prop_map(|(at, status, after)| Step::Place(at, status, after)),
+        1 => (issue(), issue()).prop_map(|(a, b)| Step::Unrelate(a, b)),
+        1 => (issue(), any::<bool>()).prop_map(|(at, team)| Step::MoveToTeam(at, team)),
         1 => agent().prop_map(Step::Rename),
         2 => (1..25_i64).prop_map(Step::Pass),
     ]
@@ -241,7 +258,7 @@ const STATUSES: [&str; 9] = [
 ];
 
 /// The last one makes the owner check the work.
-const LABELS: [&str; 6] = [
+pub const LABELS: [&str; 6] = [
     "Red",
     "blue",
     "Size › Big",
@@ -323,7 +340,8 @@ impl World {
         }
     }
 
-    fn issue(&self, at: usize) -> String {
+    /// The ID of the issue at this place, or of another one if there aren't so many.
+    pub fn issue(&self, at: usize) -> String {
         self.issues[at % self.issues.len()].clone()
     }
 
@@ -410,6 +428,44 @@ impl World {
             Step::Label(at, label) => {
                 let _ = store.add_label(&owner, &self.issue(*at), LABELS[*label]);
             }
+            Step::Edit(at, what, to) => {
+                let id = self.issue(*at);
+                if let Some(edit) = an_edit(&self.b, &id, *what, *to, &self.issue(*to)) {
+                    let first = store.edit(&owner, std::slice::from_ref(&edit));
+                    // Whoever hears how many would lose a label says yes to that.
+                    if let Err(CoreError::Changed { now, .. }) = first {
+                        let mut again = edit;
+                        again.changes[0].from = now;
+                        let _ = store.edit(&owner, &[again]);
+                    }
+                }
+            }
+            Step::Place(at, status, after) => {
+                let after = after.map(|at| self.issue(at));
+                let status = i64::try_from(*status).unwrap() + 1;
+                let id = self.issue(*at);
+                if store.view_issue(&id).is_ok() {
+                    let _ = edits::drag(&self.b, &id, status, after.as_deref());
+                }
+            }
+            Step::Unrelate(from, to) => {
+                let _ = store.unrelate(&owner, &self.issue(*from), "blocks", &self.issue(*to));
+            }
+            Step::MoveToTeam(at, team) => {
+                let team = if *team { "TST" } else { "OTH" };
+                for moved in store
+                    .move_to_team(&owner, &[self.issue(*at)], team)
+                    .into_iter()
+                    .flatten()
+                {
+                    // Half of them go on under the ID that they had. That can be one from
+                    // before the last move, so this goes by the place in the list.
+                    if at % 2 == 0 {
+                        let place = at % self.issues.len();
+                        self.issues[place] = moved.to;
+                    }
+                }
+            }
             Step::Rename(who) => {
                 self.renamed += 1;
                 let name = format!("agent-{}", self.renamed);
@@ -432,6 +488,91 @@ impl World {
             }
         }
     }
+}
+
+/// How many different edits there are below.
+pub const EDITS: usize = 15;
+
+/// An edit that the owner could make: of an issue, or of what issues go by. It finds what
+/// is there. Nothing if the issue is in the trash.
+pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Option<Edit> {
+    let view = b.store.view_issue(id).ok()?;
+    let row = edits::row(b, id);
+    let basics = edits::basics(b);
+    let issue = What::Issue(id.into());
+    let team = basics.teams.iter().find(|team| team.prefix == row.team)?;
+    let somebody = basics.crew.get(to).map_or("owner", |crew| &crew.name);
+    let level = ["checks", "agent", "owner"].get(to % 4);
+    let flagged = row.flags.contains(&Flag::Flagged);
+    let group = basics.labels.iter().find(|label| label.group.is_some());
+    let (what, field, from, to) = match which {
+        0 => (
+            issue,
+            Field::Title,
+            json!(row.title),
+            json!(format!("Title {to}")),
+        ),
+        1 => (issue, Field::Priority, json!(row.priority), json!(to % 5)),
+        2 => (issue, Field::Parent, json!(row.parent), json!(other)),
+        3 => (issue, Field::Parent, json!(row.parent), json!(null)),
+        4 => {
+            let touches = json!([format!("src/{}", to % 3)]);
+            (issue, Field::Touches, json!(view.touches), touches)
+        }
+        5 => (
+            issue,
+            Field::Owners,
+            json!(null),
+            edits::add(json!([somebody])),
+        ),
+        6 => (
+            issue,
+            Field::Owners,
+            json!(null),
+            edits::remove(json!([somebody])),
+        ),
+        7 => (
+            issue,
+            Field::Type,
+            json!(row.kind),
+            json!(KINDS[to % KINDS.len()]),
+        ),
+        8 => (
+            issue,
+            Field::ProofLevel,
+            json!(view.own_proof_level),
+            json!(level),
+        ),
+        9 => (issue, Field::Flagged, json!(flagged), json!(!flagged)),
+        10 => (
+            issue,
+            Field::Labels,
+            json!(null),
+            edits::remove(json!([LABELS[to % 5]])),
+        ),
+        11 => {
+            let done = &view.done_means;
+            let from: Vec<_> = done.iter().map(|line| json!({ "id": line.id })).collect();
+            let mut lines: Vec<_> = from.iter().take(to % 3).cloned().collect();
+            lines.push(json!({ "text": format!("Line number {to}") }));
+            (issue, Field::DoneMeans, json!(from), json!(lines))
+        }
+        12 => {
+            let agents = team.agents_check;
+            let team = What::Team(team.prefix.clone());
+            (team, Field::AgentsCheck, json!(agents), json!(!agents))
+        }
+        13 => {
+            let rules = json!({ "*": level.unwrap_or(&"agent") });
+            let team_is = What::Team(team.prefix.clone());
+            (team_is, Field::ProofRules, json!(team.proof_rules), rules)
+        }
+        _ => {
+            let (label, is) = (What::Label(group?.id), group?.pick_one);
+            (label, Field::PickOne, json!(is), json!(!is))
+        }
+    };
+    Some(edits::edit(what, field, from, to))
 }
 
 // ---- How SQLite runs what it is asked ----

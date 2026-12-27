@@ -7,7 +7,7 @@
 //! ask those once for each row would be too slow. The test
 //! `a_row_says_the_same_as_the_whole_issue` holds the two together.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use nonlinear_wire::name_key;
 use rusqlite::types::FromSql;
@@ -369,9 +369,13 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 
 /// By team, then by name.
 fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
+    let sql = "SELECT project_id, label_id FROM project_labels
+               JOIN labels ON labels.id = label_id
+               WHERE trashed_at IS NULL ORDER BY label_id";
+    let mut labels: Hangs<i64> = gather(conn, sql, [])?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
-             health, agreement, boss.name, shown_name
+             health, agreement, boss.name, shown_name, state, priority
          FROM projects
          JOIN teams ON teams.id = projects.team_id
          LEFT JOIN crew lead ON lead.id = lead_crew_id
@@ -381,8 +385,9 @@ fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     )?;
     let mut projects: Vec<ProjectView> = statement
         .query_map([], |r| {
+            let id = r.get(0)?;
             Ok(ProjectView {
-                id: r.get(0)?,
+                id,
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,
@@ -394,6 +399,9 @@ fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
                 agreement: r.get(9)?,
                 orchestrator: r.get(10)?,
                 shown_name: r.get(11)?,
+                state: r.get(12)?,
+                priority: r.get(13)?,
+                labels: labels.remove(&id).unwrap_or_default(),
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -421,6 +429,15 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
             })
         })?
         .collect::<Result<_, _>>()?;
+    // One for every team decides for the group of that name in each team, too.
+    let group = |label: &LabelView| label.group.as_deref().map(name_key);
+    let for_all = labels
+        .iter()
+        .filter(|label| label.team.is_none() && label.pick_one);
+    let one_at_most: HashSet<String> = for_all.filter_map(group).collect();
+    for label in &mut labels {
+        label.pick_one |= group(label).is_some_and(|group| one_at_most.contains(&group));
+    }
     labels.sort_by_cached_key(|one| {
         let group = one.group.as_deref().map(name_key);
         (one.team.clone(), group, name_key(&one.name), one.id)

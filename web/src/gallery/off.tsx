@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, IconButton } from '../parts/button.tsx'
 import { Answer, Choices } from '../parts/choices.tsx'
+import { DayPick } from '../parts/day-pick.tsx'
 import { Field } from '../parts/field.tsx'
 import { Menu, MenuItem, SubMenu } from '../parts/menu.tsx'
 import { Picker } from '../parts/picker.tsx'
@@ -23,6 +24,8 @@ export function Off() {
   const [level, setLevel] = useState<string | null>('High')
   const [text, setText] = useState('Two agents can’t claim the same issue')
   const [reason, setReason] = useState('')
+  const [more, setMore] = useState('')
+  const [due, setDue] = useState<string | null>(null)
   const [ticked, setTicked] = useState(true)
   const [size, setSize] = useState<'roomy' | 'compact'>('roomy')
   useEffect(() => {
@@ -68,8 +71,25 @@ export function Off() {
           <div style={{ display: 'grid', gap: 10, padding: 14 }}>
             <Field label="Why" value={reason} onChange={setReason} />
             <Button onPress={pressed}>Keep it</Button>
+            <Popup
+              label="More of it"
+              side="bottom start"
+              button={<Button off={more === 'Nothing' ? 'There is nothing more to say' : undefined}>Say more</Button>}
+            >
+              <div style={{ display: 'grid', gap: 10, padding: 14 }}>
+                <Field label="What else" value={more} onChange={setMore} />
+                <Button onPress={pressed}>Add it</Button>
+              </div>
+            </Popup>
           </div>
         </Popup>
+        <DayPick
+          label="Due"
+          side="bottom start"
+          value={due}
+          onChange={setDue}
+          button={<Button icon="calendar" off={off}>{due ?? 'No day yet'}</Button>}
+        />
         <Picker label="Priority" look="plain" none="None" choices={levels} value={level} onChange={setLevel} off={off} />
         <Picker label="Priority in a row" none="None" caret choices={levels} value={level} onChange={setLevel} off={off} />
       </Row>

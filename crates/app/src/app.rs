@@ -1,0 +1,827 @@
+//! The app: what is running, which windows belong to it, and what happens when.
+
+use std::collections::BTreeSet;
+use std::env;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_core::CoreError;
+use nonlinear_server::{Desk, Log, quiet_crashes};
+use serde_json::json;
+use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+use tokio::signal::unix::{SignalKind, signal};
+
+use crate::desk::{Front, Mac};
+use crate::given::Given;
+use crate::life::{Life, Now};
+use crate::link::{self, Link};
+use crate::mac;
+use crate::menu::{self, Bar, Entry};
+use crate::outside::Outside;
+#[cfg(not(feature = "trial"))]
+use crate::outside::TheMac;
+use crate::problem::{Problem, WayOut};
+use crate::quit::{self, Answer, AtWork, Question};
+use crate::running::{self, Begun, Data, Hold, Running, TO_LET_GO, TO_THE_END};
+use crate::turn::Turn;
+use crate::windows::{self, Shows};
+
+/// What a window's label begins with. A number follows, because no two windows ever have the
+/// same one. Only of a page's first window the place is remembered.
+const PAGE: &str = "page-";
+const MORE: &str = "more-";
+const PROBLEM: &str = "problem-";
+const LICENSES: &str = "licenses";
+
+/// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
+/// comes into sight by itself: whoever starts the Mac wants to do something else first.
+const AT_LOGIN: &str = "--at-login";
+
+/// How many windows there can be besides the first one. Each follows the changes, and the
+/// server has room for 40.
+const MOST: usize = 20;
+/// How long is waited for a window that another thread asked for.
+const A_WINDOW: Duration = Duration::from_secs(10);
+/// How long the first window waits for the list of what a page may load. It takes a moment.
+const A_LIST: Duration = Duration::from_secs(5);
+
+/// Where our page shows these. The page may take over by itself: see `go`.
+const WAITING_ON_YOU: &str = "/waiting";
+const NEW_ISSUE: &str = "/new";
+
+/// What of a window's place is remembered. Not whether it was in sight: it was hidden with the
+/// red button, and has to come back all the same.
+fn place() -> StateFlags {
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
+}
+
+/// Everything about the app that runs.
+pub struct Nonlinear {
+    app: AppHandle,
+    given: Result<Given, CoreError>,
+    outside: Arc<dyn Outside>,
+    log: Log,
+    /// Until a second start finds this one.
+    turn: Mutex<Option<Turn>>,
+    life: Mutex<Life>,
+    hold: Hold,
+    /// The list of what a page may load is made, or it can't be. Windows wait for that.
+    list: (Mutex<bool>, Condvar),
+    /// This app has seen data in its folder. If there is none later, it is gone, and nothing new
+    /// may begin in its place.
+    has_had_data: AtomicBool,
+    /// For the labels of windows.
+    count: AtomicU64,
+    bar: OnceLock<Bar>,
+    /// The labels of windows that leave the full screen and hide after that.
+    about_to_hide: Mutex<BTreeSet<String>>,
+}
+
+/// Runs the app until it is quit.
+pub fn run() -> ExitCode {
+    let log = Log::standard();
+    quiet_crashes(log.clone());
+    #[cfg(feature = "trial")]
+    if let Err(why) = crate::trial::may_run() {
+        log.line(why);
+        log.finish(Instant::now() + Duration::from_secs(1));
+        return ExitCode::FAILURE;
+    }
+    let given = Given::from_the_environment();
+    let mut context = tauri::generate_context!();
+    let app = context.config().identifier.clone();
+    let identifier = match &given {
+        Ok(given) => given.data.identifier(&app),
+        Err(_) => format!("{app}.test"),
+    };
+    context.config_mut().identifier = identifier.clone();
+    let turn = Turn::wait(&identifier);
+    let at_login = env::args_os().any(|word| word == AT_LOGIN);
+
+    let setup_log = log.clone();
+    let built = tauri::Builder::default()
+        // Else it takes the keys away from whatever the owner is just typing in.
+        .activate_ignoring_other_apps(!at_login)
+        // First, so that a second start gets no further than this. It listens at a file in /tmp,
+        // and reads whatever comes there to its end. A program of the owner's can fill the memory
+        // with it, or say nothing and keep every second start out of sight. Such a program could
+        // just as well end the app.
+        .plugin(tauri_plugin_single_instance::init(|app, words, _| {
+            if !words.iter().any(|word| word == AT_LOGIN) {
+                Nonlinear::of(app).show();
+            }
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Nonlinear")
+                .macos_launcher(MacosLauncher::LaunchAgent)
+                .arg(AT_LOGIN)
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(place())
+                .map_label(|label| if label.starts_with(PAGE) { PAGE } else { label })
+                .with_filter(|label| label == PAGE)
+                .build(),
+        )
+        .menu(menu::of_the_app)
+        .on_menu_event(|app, event| {
+            if let Some(entry) = Entry::of(event.id().as_ref()) {
+                Nonlinear::of(app).chosen(entry);
+            }
+        })
+        .setup(move |app| {
+            let app = app.handle();
+            #[cfg(not(feature = "trial"))]
+            let outside = Arc::new(TheMac { app: app.clone() });
+            #[cfg(feature = "trial")]
+            let outside = Arc::new(crate::trial::Told::default());
+            let me = Nonlinear::set_up(app, given, Arc::clone(&outside) as _, setup_log, turn)?;
+            me.start(!at_login);
+            #[cfg(feature = "trial")]
+            crate::trial::listen(
+                app,
+                outside,
+                {
+                    let windows = Windows(app.clone());
+                    move |many| windows.waiting(many)
+                },
+                move || me.store(),
+            );
+            Ok(())
+        })
+        .build(context);
+    match built {
+        Ok(app) => {
+            app.run(|app, event| Nonlinear::of(app).happened(event));
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            log.line(format!("the app couldn't start: {error}"));
+            log.finish(Instant::now() + Duration::from_secs(1));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+impl Nonlinear {
+    fn of(app: &AppHandle) -> Arc<Nonlinear> {
+        Arc::clone(&app.state::<Arc<Nonlinear>>())
+    }
+
+    fn set_up(
+        app: &AppHandle,
+        given: Result<Given, CoreError>,
+        outside: Arc<dyn Outside>,
+        log: Log,
+        turn: Option<Turn>,
+    ) -> tauri::Result<Arc<Nonlinear>> {
+        let me = Arc::new(Nonlinear {
+            app: app.clone(),
+            given,
+            outside,
+            log,
+            turn: Mutex::new(turn),
+            life: Mutex::new(Life::new()),
+            hold: Hold::default(),
+            list: Default::default(),
+            has_had_data: AtomicBool::new(false),
+            count: AtomicU64::new(0),
+            bar: OnceLock::new(),
+            about_to_hide: Mutex::default(),
+        });
+        app.manage(Arc::clone(&me));
+        let looked = Arc::clone(&me);
+        let _ = me.bar.set(Bar::new(app, me.is_everyday(), move || {
+            looked.look_who_works()
+        })?);
+        let asks = Arc::clone(&me);
+        if let Err(why) = mac::ask_before_quitting(move || asks.may_end()) {
+            me.log
+                .line(format!("quitting can't be asked about first: {why}"));
+        }
+        me.stop_when_the_mac_says();
+        me.make_the_list()?;
+        Ok(me)
+    }
+
+    /// The second wall around the pages, beside WebKit's switches. Without it the windows come
+    /// all the same.
+    fn make_the_list(self: &Arc<Self>) -> tauri::Result<()> {
+        let folder = self.app.path().app_cache_dir()?.join("list");
+        let me = Arc::clone(self);
+        let make = move || {
+            let me = Arc::clone(&me);
+            mac::make_the_list(&folder, move |made| {
+                match made {
+                    // One that took too long comes to the windows that didn't wait for it.
+                    Ok(()) => {
+                        for window in me.app.webview_windows().into_values() {
+                            if let Err(why) = mac::add_the_list(&window) {
+                                me.no_list(&why.to_string());
+                            }
+                        }
+                    }
+                    Err(why) => me.no_list(&why),
+                }
+                *me.list.0.lock().unwrap_or_else(PoisonError::into_inner) = true;
+                me.list.1.notify_all();
+            });
+        };
+        #[cfg(feature = "trial")]
+        crate::trial::wait_for_the_list(make);
+        #[cfg(not(feature = "trial"))]
+        make();
+        Ok(())
+    }
+
+    fn no_list(&self, why: &str) {
+        self.log.line(format!(
+            "there is no list of what a page may load, so one wall less around it: {why}"
+        ));
+    }
+
+    /// Never on the main thread: that is where it is made.
+    fn wait_for_the_list(&self) {
+        let (is_over, tell) = &self.list;
+        let is_over = is_over.lock().unwrap_or_else(PoisonError::into_inner);
+        let (is_over, _) = tell
+            .wait_timeout_while(is_over, A_LIST, |is_over| !*is_over)
+            .unwrap_or_else(PoisonError::into_inner);
+        if !*is_over {
+            self.no_list("it takes too long. If it still comes, each window gets it then");
+        }
+    }
+
+    /// Never ask the disk while you hold this: whatever the owner does next waits for it.
+    fn life(&self) -> MutexGuard<'_, Life> {
+        self.life.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the server works with while it runs.
+    #[cfg(feature = "trial")]
+    fn store(&self) -> Option<Arc<nonlinear_core::Store>> {
+        match &self.life().now {
+            Now::Running(running) => running.store.upgrade(),
+            _ => None,
+        }
+    }
+
+    // ---- Starting and ending ----
+
+    /// Starts the server, if it doesn't run. The first window follows when it answers. It is made
+    /// in any case. If it isn't `in_sight`, it is as after a click on the red button.
+    fn start(self: &Arc<Self>, in_sight: bool) {
+        let Some(number) = self.life().start(in_sight) else {
+            return;
+        };
+        let me = Arc::clone(self);
+        // The disk may take long, and the main thread never waits for one.
+        thread::spawn(move || {
+            me.wait_for_the_list();
+            let begun = me.begin(number);
+            let is_new = begun.as_ref().is_ok_and(|begun| begun.is_new);
+            let begun = begun
+                .map(|begun| begun.running)
+                .map_err(|problem| me.named(problem));
+            let in_sight = me.life().began(begun);
+            // A folder without any data is always shown: if there was some before, the owner has
+            // to see that it is gone.
+            me.show_at("/", in_sight || is_new);
+            me.end_the_turn();
+            if is_new {
+                me.offer_the_link(false);
+            }
+        });
+    }
+
+    /// From here on a second start finds this one, or that there is none.
+    fn end_the_turn(&self) {
+        let mut turn = self.turn.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(turn.take());
+    }
+
+    fn begin(self: &Arc<Self>, number: u64) -> Result<Begun, Problem> {
+        let given = self.given.as_ref().map_err(Problem::at_the_start)?;
+        // Else this one would find the folder held, and say that another copy has it. It comes
+        // before anything that asks the disk, because the disk may be what is waited for.
+        let Some(held) = self.hold.take(TO_LET_GO) else {
+            return Err(Problem::still_finishing());
+        };
+        if !self.life().got_the_folder() {
+            // The app ends meanwhile, and nobody reads this.
+            return Err(Problem::still_finishing());
+        }
+        if let Some(folder) = given.data.folder() {
+            #[cfg(feature = "trial")]
+            crate::trial::wait_for_the_disk();
+            match running::look(&folder) {
+                Data::There => self.has_had_data.store(true, Ordering::Relaxed),
+                found @ (Data::NoDatabase | Data::NoFolder)
+                    if self.has_had_data.load(Ordering::Relaxed) =>
+                {
+                    let gone = Problem::gone(&folder, found == Data::NoDatabase);
+                    return Err(self.with_folder(gone));
+                }
+                _ => {}
+            }
+        }
+        let desk = |data: &Path| -> Arc<dyn Desk> {
+            Arc::new(Mac {
+                outside: Arc::clone(&self.outside),
+                front: Arc::new(Windows(self.app.clone())),
+                everyday: given.data.is_everyday(),
+                data: data.to_owned(),
+                programs: Mutex::default(),
+            })
+        };
+        let me = Arc::clone(self);
+        let begun = running::begin(given, held, desk, self.log.clone(), move |why| {
+            me.ended(number, why);
+        });
+        let begun = begun.map_err(|why| self.with_folder(Problem::at_the_start(&why)))?;
+        self.has_had_data.store(true, Ordering::Relaxed);
+        Ok(begun)
+    }
+
+    /// The server ended by itself.
+    fn ended(&self, number: u64, why: CoreError) {
+        let problem = self.named(self.with_folder(Problem::while_it_ran(&why)));
+        if self.life().ended(number, problem) {
+            self.show();
+        }
+    }
+
+    /// The last thing that the app does. Nothing that was said yes to is lost after this.
+    fn end(&self) {
+        // It can take some seconds. Whoever opens Nonlinear meanwhile isn't sent to this one any
+        // more, which shows nothing.
+        tauri_plugin_single_instance::destroy(&self.app);
+        self.end_the_turn();
+        Turn::tidy(&self.app.config().identifier);
+        let now = std::mem::replace(&mut self.life().now, Now::NotYet);
+        let (is_over, to_let_go) = match now {
+            Now::Running(running) => (running.stop(), TO_LET_GO),
+            // It stops as soon as it is there. Nobody hears when that is, so both come in one.
+            Now::Starting {
+                has_folder: true, ..
+            } => (true, TO_THE_END + TO_LET_GO),
+            // A start that still waits for the last server gives up at once.
+            Now::Starting { .. } | Now::Stopped(_) | Now::NotYet => (true, TO_LET_GO),
+        };
+        // A server closes its database last. That goes for one that ended by itself too.
+        if !(is_over && self.hold.end(to_let_go)) {
+            self.log
+                .line("ended without waiting any longer for the disk");
+        }
+        self.log.finish(Instant::now() + Duration::from_secs(1));
+    }
+
+    /// Whether the app may end now. Asks the owner if somebody would be left alone.
+    fn may_end(&self) -> bool {
+        match quit::before_quitting(self.at_work(), self.is_everyday()) {
+            None => true,
+            // If it can't be asked, the answer isn't yes.
+            Some(question) => self.outside.ask(&question) == Some(Answer::Second),
+        }
+    }
+
+    fn at_work(&self) -> AtWork {
+        let store = match &self.life().now {
+            Now::Running(running) => running.store.clone(),
+            // They may have issues from before.
+            Now::NotYet | Now::Starting { .. } => return AtWork::Unknown,
+            // They hear nothing from Nonlinear as it is.
+            Now::Stopped(_) => return AtWork::Agents(0),
+        };
+        running::at_work(&store)
+    }
+
+    /// When the Mac shuts down, or somebody stops the process in an orderly way. There is
+    /// nobody then who could be asked.
+    fn stop_when_the_mac_says(self: &Arc<Self>) {
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            let (Ok(mut terminate), Ok(mut interrupt), Ok(mut hangup)) = (
+                signal(SignalKind::terminate()),
+                signal(SignalKind::interrupt()),
+                // The Terminal that it was started from was closed.
+                signal(SignalKind::hangup()),
+            ) else {
+                return;
+            };
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+                _ = hangup.recv() => {}
+            }
+            // The only way out that asks nobody.
+            app.exit(0);
+        });
+    }
+
+    // ---- Windows ----
+
+    /// Does something with windows, which only the main thread may.
+    fn on_main(self: &Arc<Self>, work: impl FnOnce(&Arc<Self>) + Send + 'static) {
+        let me = Arc::clone(self);
+        let _ = self.app.run_on_main_thread(move || work(&me));
+    }
+
+    /// Brings Nonlinear into sight, whatever there is to show.
+    fn show(&self) {
+        self.show_at("/", true);
+    }
+
+    fn show_at(&self, address: &str, in_sight: bool) {
+        Nonlinear::of(&self.app).on_main({
+            let address = address.to_owned();
+            move |me| {
+                if let Err(error) = me.first_window(&address, in_sight) {
+                    me.log.line(format!("a window couldn't be opened: {error}"));
+                }
+            }
+        });
+    }
+
+    /// Whether the owner could see any window of ours, and will still see it in a moment.
+    fn is_in_sight(&self) -> bool {
+        let going = self.about_to_hide().clone();
+        self.app.webview_windows().iter().any(|(label, window)| {
+            window.is_visible().unwrap_or(false)
+                && !window.is_minimized().unwrap_or(false)
+                && !going.contains(label)
+        })
+    }
+
+    fn about_to_hide(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        let windows = self.about_to_hide.lock();
+        windows.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whoever wants to see a window that is about to hide keeps it.
+    fn bring_into_sight(&self, window: &WebviewWindow) -> tauri::Result<()> {
+        self.about_to_hide().remove(window.label());
+        windows::mend_its_size(window)?;
+        window.show()?;
+        window.unminimize()?;
+        window.set_focus()
+    }
+
+    /// The window that is there as long as Nonlinear is, made if it isn't. One that is there
+    /// keeps showing what it shows.
+    fn first_window(self: &Arc<Self>, address: &str, in_sight: bool) -> tauri::Result<()> {
+        let (label, shows) = {
+            let mut life = self.life();
+            let number = life.number;
+            match &mut life.now {
+                Now::NotYet => return Ok(()),
+                // It comes by itself, and in sight now if it wouldn't have.
+                Now::Starting { in_sight: then, .. } => {
+                    *then |= in_sight;
+                    return Ok(());
+                }
+                Now::Running(running) => {
+                    let label = format!("{PAGE}{number}");
+                    (label, page(running, address))
+                }
+                Now::Stopped(problem) => {
+                    let label = format!("{PROBLEM}{number}");
+                    let me = Arc::clone(self);
+                    let shows = Shows::Problem {
+                        problem: problem.clone(),
+                        pressed: Box::new(move |way| me.pressed(way)),
+                    };
+                    (label, Some(shows))
+                }
+            }
+        };
+        let window = match (self.app.get_webview_window(&label), shows) {
+            (Some(window), _) => window,
+            (None, Some(shows)) => {
+                let window = windows::build(&self.app, &label, shows, &self.log)?;
+                self.close_old_problems(&label);
+                window
+            }
+            (None, None) => return Ok(()),
+        };
+        if in_sight {
+            self.bring_into_sight(&window)?;
+        }
+        Ok(())
+    }
+
+    /// A window about a problem that is over goes. One with our page stays until the owner
+    /// closes it, because something may be written in it that isn't saved.
+    fn close_old_problems(&self, but: &str) {
+        for (label, window) in self.app.webview_windows() {
+            if label.starts_with(PROBLEM) && label != but {
+                let _ = window.destroy();
+            }
+        }
+    }
+
+    /// Another window of our page.
+    fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
+        let shows = match &self.life().now {
+            Now::Running(running) => page(running, address),
+            _ => None,
+        };
+        let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
+        let there = self.app.webview_windows();
+        if there.keys().filter(|label| label.starts_with(MORE)).count() >= MOST {
+            return Err(format!(
+                "There are {MOST} more windows already. Close one of them, then try again."
+            ));
+        }
+        let label = format!("{MORE}{}", self.count.fetch_add(1, Ordering::Relaxed));
+        windows::build(&self.app, &label, shows, &self.log)
+            .and_then(|window| self.bring_into_sight(&window))
+            .map_err(|error| format!("The window couldn't be opened. Try again. Details: {error}"))
+    }
+
+    fn show_licenses(self: &Arc<Self>) {
+        if !windows::has_licenses(&self.app) {
+            let me = Arc::clone(self);
+            thread::spawn(move || {
+                me.say(
+                    "Licenses",
+                    "This is a build for tests, and the licenses of what is inside aren't in it. \
+                     scripts/build-app.sh makes one that has them.",
+                );
+            });
+            return;
+        }
+        let window = match self.app.get_webview_window(LICENSES) {
+            Some(window) => Ok(window),
+            None => windows::build(&self.app, LICENSES, Shows::Licenses, &self.log),
+        };
+        if let Err(error) = window.and_then(|window| self.bring_into_sight(&window)) {
+            self.log
+                .line(format!("the licenses couldn't be shown: {error}"));
+        }
+    }
+
+    /// Shows one of our pages in the first window. The page there hears of it as an event, and
+    /// changes to it by itself, or stays if something in it isn't saved yet. If it doesn't know
+    /// the event, the address is loaded.
+    fn go(&self, address: &'static str) {
+        let label = {
+            let life = self.life();
+            matches!(life.now, Now::Running(_)).then(|| format!("{PAGE}{}", life.number))
+        };
+        let window = label.and_then(|label| self.app.get_webview_window(&label));
+        self.show_at(address, true);
+        if let Some(window) = window {
+            let event = json!({ "cancelable": true, "detail": address });
+            let _ = window.eval(format!(
+                "if (window.dispatchEvent(new CustomEvent('nonlinear:go', {event}))) \
+                 location.assign({})",
+                json!(address)
+            ));
+        }
+    }
+
+    /// The red button and ⌘W hide what belongs to the app, and close every other window.
+    fn close_requested(self: &Arc<Self>, label: &str, api: &CloseRequestApi) {
+        let first = {
+            let life = self.life();
+            let number = life.number;
+            match life.now {
+                Now::Running(_) => format!("{PAGE}{number}"),
+                Now::Stopped(_) => format!("{PROBLEM}{number}"),
+                Now::NotYet | Now::Starting { .. } => return,
+            }
+        };
+        if label != first {
+            return;
+        }
+        api.prevent_close();
+        if let Some(window) = self.app.get_webview_window(label) {
+            let _ = self.app.save_window_state(place());
+            self.hide(window);
+        }
+    }
+
+    /// Hides a window. One that fills the screen leaves it first, or a black screen would stay.
+    /// That takes a moment, and whoever brings the window into sight meanwhile wins.
+    fn hide(self: &Arc<Self>, window: WebviewWindow) {
+        if !window.is_fullscreen().unwrap_or(false) {
+            let _ = window.hide();
+            return;
+        }
+        self.about_to_hide().insert(window.label().to_owned());
+        let me = Arc::clone(self);
+        let leaving = window.clone();
+        let _ = mac::once_out_of_full_screen(&window, move || {
+            if me.about_to_hide().remove(leaving.label()) {
+                let _ = leaving.hide();
+            }
+        });
+        let _ = window.set_fullscreen(false);
+    }
+
+    // ---- What happens ----
+
+    fn happened(self: &Arc<Self>, event: RunEvent) {
+        match event {
+            // The last window was closed. The app goes on without one. When it is told to end
+            // there is a code.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            RunEvent::Exit => self.end(),
+            // A click on the icon in the Dock. What the Mac says about visible windows counts
+            // the icon in the menu bar too, so the app looks for itself.
+            RunEvent::Reopen { .. } if !self.is_in_sight() => self.show(),
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::CloseRequested { api, .. },
+                ..
+            } => self.close_requested(&label, &api),
+            _ => {}
+        }
+    }
+
+    fn chosen(self: &Arc<Self>, entry: Entry) {
+        match entry {
+            Entry::Open => self.show(),
+            Entry::NewIssue => self.go(NEW_ISSUE),
+            Entry::Waiting => self.go(WAITING_ON_YOU),
+            Entry::Licenses => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    me.wait_for_the_list();
+                    me.on_main(Self::show_licenses);
+                });
+            }
+            Entry::LinkToNon => {
+                let me = Arc::clone(self);
+                thread::spawn(move || me.offer_the_link(true));
+            }
+        }
+    }
+
+    /// A button on the page about a problem.
+    fn pressed(self: &Arc<Self>, way: WayOut) {
+        match way {
+            WayOut::TryAgain => self.start(true),
+            WayOut::Quit => mac::quit(),
+            WayOut::ShowFolder => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    if let Some(folder) = me.folder() {
+                        let _ = me.outside.show_in_finder(&folder);
+                    }
+                });
+            }
+        }
+    }
+
+    fn look_who_works(self: &Arc<Self>) {
+        let me = Arc::clone(self);
+        thread::spawn(move || {
+            let at_work = me.at_work();
+            if let Some(bar) = me.bar.get() {
+                let _ = bar.show_at_work(at_work);
+            }
+        });
+    }
+
+    /// The data folder, if there is one to show. This asks the disk, so never on the main thread.
+    fn folder(&self) -> Option<PathBuf> {
+        #[cfg(feature = "trial")]
+        crate::trial::wait_for_the_disk();
+        let folder = self.given.as_ref().ok()?.data.folder()?;
+        folder.is_dir().then_some(folder)
+    }
+
+    /// What the owner uses every day, and not a copy for tests.
+    fn is_everyday(&self) -> bool {
+        match &self.given {
+            Ok(given) => given.data.is_everyday(),
+            // Then only the port can be wrong.
+            Err(_) => cfg!(feature = "everyday"),
+        }
+    }
+
+    /// With a button for the data folder, if it is there. This asks the disk.
+    fn with_folder(&self, problem: Problem) -> Problem {
+        match self.folder() {
+            Some(_) => problem.with_its_folder(),
+            None => problem,
+        }
+    }
+
+    /// Says which Nonlinear it is about.
+    fn named(&self, problem: Problem) -> Problem {
+        if self.is_everyday() {
+            problem
+        } else {
+            problem.of_a_copy()
+        }
+    }
+
+    // ---- The link to `non` ----
+
+    /// Offers to put a link to `non` where agents find it. By itself only at the first start,
+    /// and only if there is something to do.
+    fn offer_the_link(self: &Arc<Self>, asked_for: bool) {
+        let told = match (self.is_everyday(), env::home_dir(), non()) {
+            (true, Some(user), Some(non)) => match link::look(&user, &non) {
+                Link::There if asked_for => Some(format!(
+                    "The link at {} is there, and it leads to this Nonlinear. There is nothing to \
+                     do.",
+                    link::SHOWN
+                )),
+                Link::There => None,
+                Link::Taken if !asked_for => None,
+                _ => {
+                    let made = self.ask(link::question()) == Some(Answer::First);
+                    made.then(|| link::make(&user, &non).err()).flatten()
+                }
+            },
+            (false, ..) if asked_for => Some(
+                "This is a copy for tests. Only the Nonlinear that you use every day puts a link \
+                 for your agents there."
+                    .into(),
+            ),
+            _ => None,
+        };
+        if let Some(text) = told {
+            self.say("Let your agents find Nonlinear", text);
+        }
+    }
+
+    /// Tells the owner something, from any thread but the main one.
+    fn say(self: &Arc<Self>, title: &str, text: impl Into<String>) {
+        self.ask(Question {
+            title: title.into(),
+            text: text.into(),
+            first: "OK",
+            second: None,
+        });
+    }
+
+    /// Asks the owner, from any thread but the main one.
+    fn ask(self: &Arc<Self>, question: Question) -> Option<Answer> {
+        let (say, said) = mpsc::channel();
+        let outside = Arc::clone(&self.outside);
+        mac::later(move || {
+            let _ = say.send(outside.ask(&question));
+        });
+        said.recv().ok().flatten()
+    }
+}
+
+/// Our own windows, for whoever is asked by the server.
+struct Windows(AppHandle);
+
+impl Front for Windows {
+    fn new_window(&self, address: &str) -> Result<(), String> {
+        let (say, said) = mpsc::channel();
+        let address = address.to_owned();
+        Nonlinear::of(&self.0).on_main(move |me| {
+            let _ = say.send(me.another(&address));
+        });
+        said.recv_timeout(A_WINDOW)
+            .unwrap_or_else(|_| Err("The window didn't open in time. Try again.".into()))
+    }
+
+    fn waiting(&self, waiting: u32) {
+        Nonlinear::of(&self.0).on_main(move |me| {
+            if let Some(bar) = me.bar.get() {
+                let _ = bar.show_waiting(waiting);
+            }
+            // The icon is the app's, whichever window it is said to.
+            if let Some(window) = me.app.webview_windows().values().next() {
+                let _ = window.set_badge_count((waiting > 0).then_some(waiting.into()));
+            }
+        });
+    }
+
+    fn quit(&self) {
+        mac::quit();
+    }
+}
+
+fn page(running: &Running, address: &str) -> Option<Shows> {
+    Some(Shows::Page {
+        ours: running.ours,
+        key: running.key.clone(),
+        url: running.ours.page(address)?,
+    })
+}
+
+/// `non` inside this app.
+fn non() -> Option<PathBuf> {
+    let me = env::current_exe().ok()?.canonicalize().ok()?;
+    Some(me.parent()?.join("non"))
+}

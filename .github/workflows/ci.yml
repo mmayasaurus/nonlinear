@@ -26,6 +26,96 @@ jobs:
       - run: scripts/check-names.sh
       - run: scripts/test-guards.sh
 
+  app:
+    # The Mac app as the owner gets it. Whether its windows hold what they should is the next job.
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: rustup toolchain install
+      # The versions that the script asks for, as it says to install them. They take minutes to
+      # build, so they are kept until a version changes, and right after they are built: a later
+      # step that fails doesn't cost them.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: tools
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-about
+          key: ${{ runner.os }}-${{ runner.arch }}-tauri-cli-2.13.1-cargo-about-0.9.3
+      - if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install tauri-cli@2.13.1 --locked
+          cargo install cargo-about@0.9.3 --locked --features cli
+      - if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-about
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+      # Fails if anything inside has no text of its license.
+      - run: scripts/build-app.sh
+      - run: scripts/test-app-builds.sh
+      # What only a release build can do. HOME is a folder for tests in all of them.
+      - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
+      - run: cargo test --package non --test everyday --release --features everyday --locked
+      - run: cargo clippy --package nonlinear-core --package non --all-targets --release --features nonlinear-core/everyday,non/everyday --locked -- -D warnings
+      - run: cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
+      - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
+
+  page:
+    # What a page can reach, in real windows. The other tries are only run by hand: see AGENTS.md.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
+      - run: rustup toolchain install
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: cargo test --package nonlinear-app --features trial,pages --locked --test tries --no-run
+      # Whether this Mac opens a window at all isn't up to the code. If it doesn't, that is a
+      # warning, and the tries don't run. Once one has opened, a try that fails is a failure.
+      - id: window
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          NONLINEAR_TRY_SECONDS: 60
+        run: cargo test --package nonlinear-app --features trial,pages --locked --test tries -- --exact a_window_opens_here
+      - if: steps.window.outcome != 'success'
+        run: echo "::warning::The app opened no window on this Mac, so the tries about the page didn't run. The step before says why."
+      - if: steps.window.outcome == 'success'
+        timeout-minutes: 20
+        run: |
+          cargo test --package nonlinear-app --features trial,pages --locked --test tries -- --test-threads=1 --exact \
+            a_list_that_comes_late_reaches_the_window_that_is_there \
+            a_page_can_call_nothing_of_the_app \
+            a_page_cant_call_another_computer \
+            a_page_cant_send_anything_out_in_a_name \
+            a_page_has_no_entrance_to_the_app \
+            a_page_opens_no_window_by_itself \
+            a_window_goes_to_no_other_address_whoever_wants_it \
+            no_frame_gets_the_key \
+            the_first_window_waits_for_the_list_and_not_for_ever \
+            the_list_alone_keeps_a_page_from_calling_over_a_web_socket \
+            the_list_alone_keeps_a_page_from_connecting_ahead \
+            the_page_about_a_problem_can_call_nothing_either \
+            the_page_gets_the_key_once_for_each_load_and_it_works \
+            trying_again_while_the_data_is_away_begins_nothing_new \
+            without_the_list_a_window_comes_all_the_same
+
   licenses:
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest
@@ -65,9 +155,15 @@ jobs:
       - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
 
   e2e:
-    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac.
+    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac. One half of them on
+    # each of two. No more than that: only five Macs run for us at once, and three have other jobs.
     runs-on: macos-latest
     timeout-minutes: 45
+    strategy:
+      # What one half finds says nothing about the other.
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -79,11 +175,18 @@ jobs:
         with:
           node-version-file: web/.node-version
           package-manager-cache: false
-      - run: rustup toolchain install
       - run: npm ci
       # The server with the built page inside. The browser's tests still take the page from
-      # Vite, so this is what sees to it that the server hands out the same one.
-      - run: npm run build
-      - run: cargo test --package nonlinear-server --features pages --locked --test pages
+      # Vite, so this is what sees to it that the server hands out the same one. Once is enough.
+      - if: matrix.half == 1
+        run: |
+          rustup toolchain install
+          npm run build
+          cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit
-      - run: npm run e2e
+        id: webkit
+      # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
+      # the other there and take longest, so they are cut by themselves. Or one Mac had them all.
+      - run: npm run e2e -- look.spec --shard=${{ matrix.half }}/2
+      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
+        run: npx playwright test --grep-invert look.spec --shard=${{ matrix.half }}/2

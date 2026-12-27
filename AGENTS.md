@@ -95,6 +95,55 @@ window's key behind the `#`, and then one line of JSON for each thing that the M
 have been asked for. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
 
+## The Mac app
+
+`crates/app` is the program that the owner uses: the server and its window in one. Only
+the finished app opens the everyday data folder. Every other build asks for a folder for
+tests, and has its own identifier for each, so it runs beside the finished one:
+
+```sh
+(cd web && npm ci && npm run build)
+cargo build -p nonlinear-app --features pages
+HOME="$(mktemp -d)" NONLINEAR_HOME="$(mktemp -d)" NONLINEAR_PORT=0 target/debug/nonlinear-app
+```
+
+Keep `HOME` in that line. Without it the app keeps the places of its windows in the owner's
+Library.
+
+What a person does with the app is tried out from inside it. If you changed anything in
+`crates/app`, run this too, outside a command sandbox. It opens windows for about three
+minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
+
+```sh
+cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+```
+
+A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
+didn't let the app have the keys. CI runs only the tries about what a page can reach, by
+their names: if you add or rename one of them, do the same in the job `page` in
+`.github/workflows/ci.yml`. If its Mac opens no window, that job only warns and stays green.
+
+- `scripts/build-app.sh` builds the finished app and says where it is. Don't start that one:
+  it would open the owner's data. `--trial` gives it another identifier, but it still opens the
+  everyday folder of whoever `HOME` says. So start it only with `HOME` set to a folder for
+  tests.
+- Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
+  Tauri commands and no permissions. A page asks the server, and the server asks the app
+  through `Desk`. `tests/rules.rs` checks that.
+- A script in a page could send the window's key to another computer without the page's policy
+  being asked. Two walls hold that, both in `src/mac.rs`: a list of what a page may load
+  (`LIST`), and four switches of the web view that Apple doesn't document (`SWITCHED_OFF`). If a
+  macOS has no such switch, the app's log says so and a try fails: then look for another way
+  before you change the try. Only `LinkDNSPrefetchEnabled` may be missing, because the list
+  holds that too, as WebKit's source says. No try can see a name being looked up.
+- The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
+  Change the drawing, not the files.
+- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
+  and says what to do. `crates/app/licenses` keeps the few that come without one.
+
+## The page
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.
@@ -110,8 +159,10 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
-- `licenses` can't see a file that was copied into `web/` by hand. Look at the
-  license of such a file yourself.
+- `licenses` can't see what was copied into `web/` by hand. Look at its license
+  yourself. If you copied something into a file of ours, such as numbers from a list, put
+  the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
+  that in a comment beside what you copied. The app's page "Licenses" goes by that comment.
 - There are two TypeScripts. `@typescript/native` is version 7 and checks the
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
@@ -130,7 +181,8 @@ for each type. Those files are made. Never change one by hand.
   ```
 
 - After every change in `crates/wire/` run this, and commit what it changed in
-  `web/src/wire/`. GitHub runs it too, and fails if anything changes.
+  `web/src/wire/`. Run it after a merge that changed something there, too. GitHub also
+  runs it, and fails if anything changes.
 
   ```sh
   cargo test -p nonlinear-wire --features types
@@ -194,6 +246,13 @@ When you build a screen:
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
   changes with the time. No timer of your own, and no `Date.now()` while drawing.
+- **A day to pick:** `DayPick` for one day, `DayRange` for a beginning and an end, from
+  `web/src/parts/day-pick.tsx`. A day goes in and comes out as the core keeps it,
+  `2026-12-28` or `null`, and no time zone moves it. The week and the order of "3/4" go
+  by the region of the Mac. The page can't find that out by itself, so the app has to
+  say it once: `<I18nProvider locale="en-AT">` around everything, always `en` and then
+  the region. After a new beginning give `DayRange` its new `from` at once, and don't
+  wait for the server: the end comes back together with the `from` that it was given.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
   link in a text is only words. Never set `location`. Its `issue` is asked for the IDs in
@@ -208,6 +267,13 @@ When you build a screen:
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
   refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
   another name, or that is a part of a longer text.
+- **A part puts what it is given to show into `AnyWords`,** from
+  `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
+  as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
+  around that name. Each place in a part where such a text can stand is in `places`, in
+  `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
+  so if a new part isn't there. A new place in a part that is there you have to put in
+  yourself.
 - **Whoever adds something to `Markdown`:** a text may show four times what was written,
   and 20,000 on top. One place holds that: `countAll` in `web/src/parts/markdown.tsx`
   counts every piece and every letter right before the text is drawn. So whatever a text

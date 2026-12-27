@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ago, agoShort, daysOver, lasting, noonOf, when, type Form } from './ago.tsx'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { ago, agoShort, Day, dayInWords, daysOver, isDay, lasting, when, When, type Form } from './ago.tsx'
 import { clockNow, onClock } from './clock.ts'
 
 const MINUTE = 60_000
@@ -96,15 +98,20 @@ test('a day as it stands between others, whichever day it is now', () => {
 
 test('a day without a time, such as when something is due', () => {
   const today = local(2026, 11, 26, 23, 59)
-  const said = (on: string) => when(noonOf(on) ?? NaN, today, 'day')
-  expect(['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2027-01-15'].map(said)).toEqual([
-    'Yesterday', 'Today', 'Tomorrow', 'December 28', 'January 15',
+  const said = (on: string) => dayInWords(on, '2026-12-26', 'day')
+  expect(['2026-12-20', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2027-01-15'].map(said)).toEqual([
+    'Sunday', 'Yesterday', 'Today', 'Tomorrow', 'December 28', 'January 15',
   ])
+  expect(dayInWords('2027-01-01', '2026-12-26', 'on')).toBe('January 1')
+  expect(dayInWords('2026-12-27', '2026-12-26', 'on')).toBe('tomorrow')
+  expect(dayInWords('2027-01-01', '2026-12-26', 'brief')).toBe('Fri, January 1')
+  expect(dayInWords('2026-12-26', '2026-12-26', 'plain')).toBe('December 26')
   const over = (on: string) => daysOver(on, today)
   expect(['2026-12-28', '2026-12-26', '2026-12-25', '2026-12-24', '2025-12-26'].map(over)).toEqual([0, 0, 1, 2, 365])
   // What isn't a day is none, and never "Overdue by NaN days".
-  for (const no of ['', '2026-13-01', '2026-02-30', 'soon', '2026-12-26T10:00:00Z']) {
-    expect(noonOf(no), no).toBeUndefined()
+  for (const no of ['', '0000-01-01', '2026-13-01', '2026-02-30', 'soon', '2026-12-26T10:00:00Z']) {
+    expect(isDay(no), no).toBe(false)
+    expect(dayInWords(no, '2026-12-26', 'day'), no).toBe('')
     expect(over(no), no).toBe(0)
   }
 })
@@ -117,11 +124,32 @@ test('a day of 23 or 25 hours is one day', () => {
   }
 })
 
+const own = process.env['TZ']
 beforeEach(() => {
   vi.useFakeTimers()
 })
 afterEach(() => {
   vi.useRealTimers()
+  if (own === undefined) delete process.env['TZ']
+  else process.env['TZ'] = own
+})
+
+test('after a flight a day is still that day, and times are those of the new place', () => {
+  const zones = ['America/New_York', 'Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC']
+  for (const [i, zone] of zones.entries()) {
+    process.env['TZ'] = zone
+    // It is one page all the time, and it is noon wherever it is now.
+    const noon = new Date(2026, 11, 28, 12).getTime()
+    vi.setSystemTime(noon)
+    const drawn = (part: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(part).replace(/<[^>]*>/g, '')
+    expect(drawn(createElement(Day, { on: '2027-01-01', form: 'date' })), zone).toBe('Friday, January 1')
+    expect(drawn(createElement(Day, { on: '2026-12-28' })), zone).toBe('Today')
+    expect(drawn(createElement(Day, { on: '2026-12-25' })), zone).toBe('Friday')
+    expect(daysOver('2026-12-27', noon), zone).toBe(1)
+    expect(when(noon, noon, 'line'), zone).toMatch(/^Today, 12:00\sPM$/)
+    expect(when(noon - 3 * 24 * 60 * MINUTE, noon, 'at'), zone).toMatch(/^Friday at 12:00\sPM$/)
+    expect(renderToStaticMarkup(createElement(When, { at: noon })), String(i)).toMatch(/title="December 28, 2026 at 12:00\sPM"/)
+  }
 })
 
 test('a thousand times have one timer, and the last one out stops it', () => {

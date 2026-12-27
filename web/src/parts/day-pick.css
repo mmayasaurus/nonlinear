@@ -42,7 +42,7 @@
     min-width: 0;
     padding-left: 4px;
 
-    &:last-of-type {
+    & ~ & {
       padding: 0 4px 0 0;
     }
     label {
@@ -63,6 +63,15 @@
     &[data-on] input {
       border-color: var(--acc);
     }
+  }
+
+  .day-wrong {
+    margin-top: 4px;
+    padding-left: 2px;
+    color: var(--stuck);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
   }
 
   .day-choices {
@@ -94,6 +103,9 @@
     }
   }
 
+  .day-note {
+    display: block;
+  }
   .day-foot {
     display: flex;
     align-items: center;

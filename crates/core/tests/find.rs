@@ -2670,3 +2670,61 @@ fn an_answered_issue_is_the_askers_by_its_newest_answer() {
     assert_eq!(offered(&b, &a), answered([&own, &shared]));
     assert_eq!(offered(&b, &z), answered([&shared, &own]));
 }
+
+/// By their names of today, and as our own words: an issue from outside only ever gets
+/// labels that its team has.
+#[test]
+fn a_brief_names_the_labels() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let plain = b.issue("Without any");
+    let id = b.issue("With two");
+    for label in ["Red", "Size › Big"] {
+        b.store.add_label(&owner_ctx(), &id, label).unwrap();
+    }
+    seed(&b, "UPDATE issues SET outside = 1 WHERE title = 'With two'");
+    let of = |id: &str| b.store.brief(&a.ctx(), id, None).unwrap();
+    assert!(
+        of(&id).contains("\nLabels:\n> Red\n> Size › Big\n"),
+        "{}",
+        of(&id)
+    );
+    assert!(!of(&plain).contains("Labels"));
+}
+
+/// What only the owner owns is the owner's own to do. With an agent beside them it is
+/// work like any other.
+#[test]
+fn next_leaves_the_owners_own_issues_out() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let offered = || -> Vec<String> {
+        let items = b.store.next(&a.ctx(), None, 0).unwrap();
+        items.into_iter().map(|item| item.issue.id).collect()
+    };
+    let (theirs, both, nobodys) = (b.issue("Theirs"), b.issue("Both"), b.issue("Nobody's"));
+    seed(
+        &b,
+        &format!(
+            "INSERT INTO issue_owners(issue_id, crew_id) VALUES(1, NULL), (2, NULL), (2, {})",
+            a.id
+        ),
+    );
+    assert_eq!(offered(), [both.as_str(), nobodys.as_str()]);
+    // Nobody checks it for them either, unless they give it away.
+    seed(
+        &b,
+        "UPDATE issues SET status_id = (SELECT id FROM statuses WHERE kind = 'needs_check')
+         WHERE id = 1",
+    );
+    assert_eq!(offered(), [both.as_str(), nobodys.as_str()]);
+    seed(&b, "DELETE FROM issue_owners WHERE issue_id = 1");
+    assert!(offered().contains(&theirs));
+    // It can still be claimed by whoever is told to.
+    seed(
+        &b,
+        "INSERT INTO issue_owners(issue_id, crew_id) VALUES(3, NULL)",
+    );
+    assert_eq!(offered().len(), 2);
+    b.store.claim(&a.ctx(), &nobodys, false, &[]).unwrap();
+}

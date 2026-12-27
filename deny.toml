@@ -18,6 +18,11 @@ allow = [
     "Unicode-3.0",
     "MPL-2.0",
 ]
-# `notify`, which watches files, can't do without this one. The Boost license is as free
-# as MIT and asks for nothing in a finished program.
-exceptions = [{ crate = "xxhash-rust", allow = ["BSL-1.0"] }]
+exceptions = [
+    # `notify`, which watches files, can't do without this one. The Boost license is as free
+    # as MIT and asks for nothing in a finished program.
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+    # The Mac app brings it along. Only a build for Linux uses it, to find out which computer
+    # it builds for.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]

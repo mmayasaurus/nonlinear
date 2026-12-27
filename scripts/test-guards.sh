@@ -450,6 +450,23 @@ put web/src/dist/a.ts "// Wobble"
 names
 expect "a folder of ours with such a name is searched" 1 "web/src/dist/a.ts:1:// Wobble"
 
+new_repo
+mkdir -p "$repo/crates/app/pages" "$repo/crates/app/gen/snork" "$repo/crates/app/binaries"
+put crates/app/pages/licenses.html "Copyright Wobble"
+put crates/app/gen/snork/a.json "wobble"
+put crates/app/binaries/snork "wobble"
+names
+expect "what building the app makes is not ours" 0
+put crates/app/pages/problem.html "Wobble"
+names
+expect "a page of ours beside it is searched" 1 "crates/app/pages/problem.html:1:Wobble"
+new_repo
+mkdir -p "$repo/crates/app/src/gen" "$repo/crates/app/snork"
+put crates/app/src/gen/a.rs "// Wobble"
+names
+expect "a folder of ours in the app is searched" 1 "crates/app/src/gen/a.rs:1:// Wobble"
+expect "and so is what it is called" 1 "crates/app/snork"
+
 for folder in crates web; do
   new_repo
   mv "$repo/$folder" "$repo/elsewhere"

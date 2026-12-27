@@ -48,6 +48,10 @@ attachments: Array<FileView>, touches: Array<string>,
  */
 proof_level: string, 
 /**
+ * The level that was chosen for this issue. None if its team's rules decide.
+ */
+own_proof_level: string | null, 
+/**
  * Nobody but the owner can accept the work, by that level or because the owner
  * does this team's checks.
  */

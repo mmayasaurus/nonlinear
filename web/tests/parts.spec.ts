@@ -560,3 +560,49 @@ test('a link in a text never takes the window anywhere', async ({ page, context 
   // What isn't an address of the web is no link at all.
   await expect(text.getByRole('link', { name: /Accept|plan/ })).toHaveCount(0)
 })
+
+test.describe('in New York', () => {
+  test.use({ timezoneId: 'America/New_York' })
+  test('after a flight each time says the new place, also in what stands behind it', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-26T15:00:00Z') })
+    await openGallery(page)
+    /** What stands behind each time, and what it should be in a zone. */
+    const behind = async (timeZone: string) => {
+      const says = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeStyle: 'short', timeZone })
+      const times = await page.locator('time[title]').evaluateAll((all) =>
+        all.map((one) => [one.getAttribute('title') ?? '', one.getAttribute('datetime') ?? '']),
+      )
+      // Between the time and AM or PM the space isn't the same everywhere.
+      const plain = (text: string) => text.replace(/\s/g, ' ')
+      return [times.map(([title = '']) => plain(title)), times.map(([, at = '']) => plain(says.format(new Date(at))))]
+    }
+    const [before = [], there] = await behind('America/New_York')
+    expect(before.length).toBeGreaterThan(20)
+    expect(before).toEqual(there)
+    // `Date` goes along when the Mac changes its zone, and nothing else in the page does.
+    await page.evaluate(() => {
+      const wall = (at: Date) => new Date(at.getTime() + 14 * 3_600_000)
+      Object.assign(Date.prototype, {
+        getFullYear(this: Date) {
+          return wall(this).getUTCFullYear()
+        },
+        getMonth(this: Date) {
+          return wall(this).getUTCMonth()
+        },
+        getDate(this: Date) {
+          return wall(this).getUTCDate()
+        },
+        getHours(this: Date) {
+          return wall(this).getUTCHours()
+        },
+      })
+    })
+    await page.clock.runFor(10_000)
+    await expect
+      .poll(async () => {
+        const [after = [], here = []] = await behind('Pacific/Kiritimati')
+        return after.filter((title, i) => title !== here[i])
+      })
+      .toEqual([])
+  })
+})

@@ -1,7 +1,17 @@
-import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import {
+  use,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
+import { AnyWords } from './any-words.tsx'
 import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
@@ -61,10 +71,13 @@ export function Popup({
     // What somebody has written in a `Field` would be lost.
     stays: () => dialog.current?.querySelector('.field-box') !== null,
   })
+  const { height, hold } = useHeld()
+  // It can hang in another small window, and then what is off there is off here too.
+  const around = use(AllOff)
   const inside = (
-    <AllOff value={reasonOf(button)}>
+    <AllOff value={reasonOf(button) ?? around}>
       <Dialog ref={dialog} className="popup" aria-label={label}>
-        {({ close }) => (typeof children === 'function' ? children(close) : children)}
+        {({ close }) => <AnyWords>{typeof children === 'function' ? children(close) : children}</AnyWords>}
       </Dialog>
     </AllOff>
   )
@@ -72,7 +85,8 @@ export function Popup({
     className: 'pop',
     placement: side,
     offset: 6,
-    style: { width },
+    style: { width, height },
+    onPointerDownCapture: hold,
     restoreFocus: focusAfter(returnTo),
   } as const
   if (!('button' in of)) {
@@ -89,6 +103,34 @@ export function Popup({
       <Popover {...place}>{inside}</Popover>
     </DialogTrigger>
   )
+}
+
+/** The height of a window while something in it is pressed. A press can change what is in it,
+    such as which lines there are. Near the edge of the screen it would move then, and the
+    press would end on something else. So its height changes only when the press is over. */
+function useHeld() {
+  const [height, setHeight] = useState<number>()
+  useEffect(() => {
+    if (height === undefined) return
+    const listening = new AbortController()
+    const release = () => {
+      setHeight(undefined)
+    }
+    // Whoever drags a link or a text never lets go of a pointer: that ends in "dragend".
+    for (const end of ['pointerup', 'pointercancel', 'dragend']) {
+      window.addEventListener(end, release, listening)
+    }
+    return () => {
+      listening.abort()
+    }
+  }, [height])
+  return {
+    height,
+    hold: ({ button, ctrlKey, currentTarget }: PointerEvent<HTMLElement>) => {
+      // The menu of the browser doesn't say when the button is let go.
+      if (button === 0 && !ctrlKey) setHeight(currentTarget.getBoundingClientRect().height)
+    },
+  }
 }
 
 interface AskProps {
@@ -145,19 +187,19 @@ export function Ask({
     >
       <div className="ask">
         <div className="ask-top">
-          {lead}
+          <AnyWords inRow>{lead}</AnyWords>
           <Heading className="ask-title" level={3}>
             <Words>{title}</Words>
-            {about && <span className="ask-about">{about}</span>}
-            {note && <span className="ask-note">{note}</span>}
+            {about && <span className="ask-about"><AnyWords>{about}</AnyWords></span>}
+            {note && <span className="ask-note"><AnyWords>{note}</AnyWords></span>}
           </Heading>
         </div>
         {children && (
           <Text slot="description" elementType="div" className="ask-text">
-            {children}
+            <AnyWords>{children}</AnyWords>
           </Text>
         )}
-        <div className="ask-answers">{answers}</div>
+        <div className="ask-answers"><AnyWords inRow>{answers}</AnyWords></div>
       </div>
     </Popup>
   )

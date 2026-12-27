@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
+import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
@@ -77,22 +78,48 @@ function clean(text: string): string {
   return straight.replace(/[^\r\n]+/g, (line) => (rightToLeft.test(line) ? line : line.replace(marks, '')))
 }
 
+/** A piece of the text, as the parser gives it. */
+interface Piece {
+  type?: string
+  children?: Piece[]
+  position?: { start: { line: number }; end: { line: number } }
+}
+
 /** Such a character can also be written by its number: `&#x202E;`. The parser would make it
-    the character itself. So it is shown as agents read it. A hidden hyphen isn't shown. */
+    the character itself. So it is shown as agents read it. A hidden hyphen isn't shown. One of
+    the three marks may stay in the lines in which `clean` leaves them too. */
 function showNumbers() {
-  return (tree: { children: unknown[] }, file: { toString: () => string }) => {
-    // Those that `clean` left in are the writer's own.
-    const strange = someMark.test(file.toString()) ? turning : new RegExp(`${turning.source}|${marks.source}`, 'g')
+  return (tree: Piece, file: { toString: () => string }) => {
+    // The parser counts the lines in the same way.
+    const lines = file.toString().split(/\r\n|\r|\n/)
+    // `clean` took the marks themselves out of these. So each one that is there now had a number.
+    const isStrange = lines.map((line) => line.includes('&') && !rightToLeft.test(line))
     const numberOf = (sign: string) => `&#x${sign.charCodeAt(0).toString(16).toUpperCase()};`
-    const show = (words: string) => words.replace(hiddenHyphen, '').replace(strange, numberOf)
-    const open: unknown[] = [tree]
+    const withoutMarks = (words: string) => words.replace(marks, numberOf)
+    const open = [{ piece: tree, around: true }]
     for (let next = open.pop(); next; next = open.pop()) {
-      const node = next as Record<string, unknown> & { children?: unknown[] }
-      for (const key of ['value', 'alt', 'title', 'label', 'lang', 'meta']) {
-        const words = node[key]
-        if (typeof words === 'string') node[key] = show(words)
+      const { piece, around } = next
+      const { type, children = [], position } = piece
+      // What stands behind the backticks of code is in its first line.
+      const own = position && isStrange.slice(position.start.line - 1, type === 'code' ? position.start.line : position.end.line)
+      // Some have no place in the text, such as the words around an address. Then what is around
+      // them counts.
+      const mayBeStrange = own?.includes(true) ?? around
+      const show = (key: string, words: string) => {
+        // In code a number stays a number, so nobody has to look for one.
+        if (!mayBeStrange || (key === 'value' && type !== 'text')) return words
+        // Lines at 0, 2, 4, and between them what ends them.
+        const parts = key === 'value' ? words.split(/(\r\n|\r|\n)/) : []
+        // If they aren't as many as in the text, nobody knows which is which. Then all are shown.
+        if (parts.length !== (own?.length ?? 0) * 2 - 1) return withoutMarks(words)
+        return parts.map((part, i) => (own?.[i / 2] ? withoutMarks(part) : part)).join('')
       }
-      open.push(...(node.children ?? []))
+      const said = piece as Record<string, unknown>
+      for (const key of ['value', 'alt', 'title', 'label', 'lang', 'meta']) {
+        const words = said[key]
+        if (typeof words === 'string') said[key] = show(key, words.replace(hiddenHyphen, '')).replace(turning, numberOf)
+      }
+      for (const child of children) open.push({ piece: child, around: mayBeStrange })
     }
   }
 }
@@ -200,9 +227,9 @@ const LATER = Symbol('later')
 /** Texts that had their chance, each with what was known about its issues then. Such a text
     isn't tried again as long as those stay as they are, and as long as it is remembered. */
 const givenUp = new Map<string, string>()
-/** All of them together have no more characters than this. A page that lives for days sees
+/** All of them together have no more characters than this. A page can live for weeks, and sees
     very many texts. */
-const MOST_GIVEN_UP = 2_000_000
+const MOST_GIVEN_UP = 5_000_000
 let remembered = 0
 
 /** The oldest are forgotten first. One of those is tried once more when it is drawn again. A
@@ -226,8 +253,8 @@ function forget(text: string) {
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
-function layout({ letters, costly, accents, changes }: Slow, pieces = 0): number {
-  return pieces * 0.015 + letters * 0.001 + costly * 0.0015 + accents * 0.01 + changes * 0.025
+function layout(slow: Slow, pieces: number): number {
+  return pieces * 0.015 + slow.letters * 0.001 + costOf(slow)
 }
 
 /** The text with its format, or nothing if it can only be shown as it was written. The parser
@@ -298,19 +325,6 @@ export function shownBy(written: string, issue?: LinksAround['issue']): number {
     has to be fast for every text. */
 const FIRST = { characters: 20_000, milliseconds: 10 }
 const MORE = { characters: 1_000_000, milliseconds: 500 }
-
-/** Where the next part of a text ends. */
-function endOfPart(text: string, from: number, { characters, milliseconds }: typeof FIRST): number {
-  let end = Math.min(from + characters, text.length)
-  // Shorter by half, until it is little enough. A hundred letters always are, and of those that
-  // cost next to nothing there may be `characters`.
-  const costOf = (part: string) => layout({ ...slowIn(part), letters: 0 })
-  while (end - from > 100 && costOf(text.slice(from, end)) > milliseconds) end = from + Math.floor((end - from) / 2)
-  if (end === text.length) return end
-  // At the end of a line, if there is one near. Between two lines nobody sees it.
-  const line = text.lastIndexOf('\n', end - 1) + 1
-  return line > (from + end) / 2 ? line : end
-}
 
 function AsWritten({ text }: { text: string }) {
   const [ends, setEnds] = useState(() => [endOfPart(text, 0, FIRST)])
@@ -634,16 +648,16 @@ function stopBeforeItGrows({ most }: Watch) {
 }
 
 /** A piece of the text as it will be drawn. */
-interface Piece {
+interface Drawn {
   tagName?: string
   value?: string
   properties?: Record<string, unknown>
-  children?: Piece[]
+  children?: Drawn[]
 }
 
 /** What a piece brings along by itself: what it says, and all that stands in its attributes,
     such as an address, a title or the words of a picture. */
-function wordsIn({ value, properties = {} }: Piece): string[] {
+function wordsIn({ value, properties = {} }: Drawn): string[] {
   const words = value === undefined ? [] : [value]
   for (const one of Object.values(properties)) {
     if (typeof one === 'string') words.push(one)
@@ -662,7 +676,7 @@ function wordsIn({ value, properties = {} }: Piece): string[] {
     number. And it counts what the browser has to lay out, and stops a text for which that
     would take too long. */
 function countAll(watch: Watch) {
-  return (tree: Piece) => {
+  return (tree: Drawn) => {
     const open = (tree.children ?? []).map((piece) => ({ piece, depth: 1, times: 1 }))
     for (let next = open.pop(); next; next = open.pop()) {
       const { piece, depth } = next

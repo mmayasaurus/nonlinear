@@ -72,8 +72,8 @@ impl Refusal {
             detail: json!({ "why": given_back(&why.to_string()) }),
             ..Refusal::invalid(
                 "Nonlinear can't read that call. The server may be older than the command that \
-                 sent it. Stop the server, with Ctrl-C where it runs, and start \
-                 `nonlinear-server` again from the same version as the command.",
+                 sent it. Stop Nonlinear, and start it again from the same version as the \
+                 command.",
             )
         }
     }
@@ -81,6 +81,7 @@ impl Refusal {
 
 impl From<CoreError> for Refusal {
     fn from(error: CoreError) -> Self {
+        let words = error.to_string();
         match error {
             CoreError::StandDown {
                 code,
@@ -92,13 +93,20 @@ impl From<CoreError> for Refusal {
                 message,
                 detail,
             },
+            // Nobody has to stand down. Whoever asked looks at what is there, and decides.
+            CoreError::Changed { what, field, now } => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message: words,
+                detail: json!({ "what": what, "field": field, "now": now }),
+            },
             CoreError::NotFound(message) => Refusal::new(StatusCode::NOT_FOUND, message),
             CoreError::Invalid(message) => Refusal::invalid(message),
             CoreError::Forbidden(message) => Refusal::forbidden(message),
             CoreError::Internal(message) => {
                 Refusal::new(StatusCode::INTERNAL_SERVER_ERROR, message)
             }
-            CoreError::Stopping => Refusal::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string()),
+            CoreError::Stopping => Refusal::new(StatusCode::SERVICE_UNAVAILABLE, words),
         }
     }
 }

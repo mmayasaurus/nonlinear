@@ -1,5 +1,6 @@
 import { createContext, use, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
+import { AnyWords } from './any-words.tsx'
 import './link.css'
 
 /** What everything that leads somewhere needs from the window around it. */
@@ -64,14 +65,15 @@ export function Leads({
 }: Leading & { label?: string | undefined; className: string; children: ReactNode }) {
   const around = useLinks()
   const { page, outside } = whereTo(href)
+  const words = <AnyWords>{children}</AnyWords>
   if (page !== undefined) {
     return (
       <Link className={className} href={page} aria-label={label}>
-        {children}
+        {words}
       </Link>
     )
   }
-  if (!outside || !around) return <span>{children}</span>
+  if (!outside || !around) return <span>{words}</span>
   return (
     <Link
       className={className}
@@ -80,7 +82,7 @@ export function Leads({
         around.openLink(outside.href)
       }}
     >
-      {children}
+      {words}
     </Link>
   )
 }

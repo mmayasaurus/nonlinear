@@ -18,8 +18,8 @@ use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_path};
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
-    AiProgram, CopyKind, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, Notice, Op, OwnerOp,
-    Sign, SignInTo, WindowOp, name_key,
+    AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
+    NewLabel, NewProject, Notice, Op, OwnerOp, Sign, SignInTo, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -188,6 +188,39 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::SetSecondBackupFolder { folder: None },
         OwnerOp::BackUpNow,
+        OwnerOp::AddProject(NewProject {
+            team: "TST".into(),
+            name: "A project".into(),
+            goal: String::new(),
+            color: None,
+            state: None,
+            priority: 0,
+            lead: None,
+            starts_on: None,
+            due_on: None,
+        }),
+        OwnerOp::AddStatus {
+            team: "TST".into(),
+            name: "Soon".into(),
+            kind: "todo".into(),
+        },
+        OwnerOp::AddLabelToTeam(NewLabel {
+            team: None,
+            group: None,
+            name: "Red".into(),
+            color: None,
+        }),
+        OwnerOp::Place {
+            id: id(),
+            // Done, which is what the calls before this one made it.
+            from: 7,
+            status: 2,
+            after: None,
+        },
+        OwnerOp::MoveToTeam {
+            ids: vec![id()],
+            team: "TST".into(),
+        },
     ]
 }
 
@@ -204,6 +237,11 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::MarkDone { .. } => 6,
         OwnerOp::SetSecondBackupFolder { .. } => 7,
         OwnerOp::BackUpNow => 8,
+        OwnerOp::AddProject(_) => 9,
+        OwnerOp::AddStatus { .. } => 10,
+        OwnerOp::AddLabelToTeam(_) => 11,
+        OwnerOp::Place { .. } => 12,
+        OwnerOp::MoveToTeam { .. } => 13,
     }
 }
 
@@ -233,6 +271,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         line: String::new(),
         asks: Vec::new(),
+        moves: Vec::new(),
     };
     let ask = NewAsk {
         issue: id(),
@@ -259,6 +298,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let handoff = NewHandoff {
         tried: text(),
         ..NewHandoff::default()
+    };
+    let edit = Edit {
+        what: What::Issue("TST-2".into()),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(1),
+        }],
     };
     vec![
         (Op::Whoami, true),
@@ -405,6 +452,24 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        // On the issue that it filed above, because it has let go of the other one.
+        (Op::Edit(vec![edit]), false),
+        (
+            Op::Relate {
+                from: "TST-2".into(),
+                kind: "blocks".into(),
+                to: id(),
+            },
+            false,
+        ),
+        (
+            Op::Unrelate {
+                from: "TST-2".into(),
+                kind: "blocks".into(),
+                to: id(),
+            },
+            false,
+        ),
     ]
 }
 
@@ -441,6 +506,9 @@ fn agent_place(op: &Op) -> usize {
         Op::Unclaim { .. } => 26,
         Op::SignOff => 27,
         Op::File { .. } => 28,
+        Op::Edit(_) => 29,
+        Op::Relate { .. } => 30,
+        Op::Unrelate { .. } => 31,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -1334,7 +1402,8 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
     ] {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
-        assert!(why.contains("start `nonlinear-server` again"), "{why}");
+        // It may be the app that runs, and then another server beside it helps nobody.
+        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
     }
     // Places that say nothing or too much.
     for body in [
@@ -2110,6 +2179,10 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
     for op in [
         json!({ "add_crew": { "name": "agent-b", "family": "b" } }),
         json!({ "rename_crew": { "id": 1, "name": "agent-c" } }),
+        json!({ "edit": [{
+            "what": { "crew": 1 },
+            "changes": [{ "field": "name", "from": "agent-a", "to": "agent-c" }],
+        }] }),
     ] {
         let clock = Arc::new(Meanwhile::default());
         let dir = TempDir::new().unwrap();
@@ -2120,7 +2193,12 @@ async fn a_key_never_goes_into_a_folder_that_was_put_there_meanwhile() {
         let elsewhere = TempDir::new().unwrap();
         let (data, moved) = (s.store.dir().to_owned(), elsewhere.path().join("moved"));
         *clock.then.lock().unwrap() = Some(Box::new(move || replace(&data, &moved)));
-        let why = s.call(&owner, json!({ "owner": op })).await.refused(503);
+        let op = if op.get("edit").is_some() {
+            op
+        } else {
+            json!({ "owner": op })
+        };
+        let why = s.call(&owner, op).await.refused(503);
         assert!(why.contains("was moved or replaced"), "{why}");
         assert!(why.contains("Put back what was there"), "{why}");
         assert!(!why.contains("nothing was done"), "{why}");
@@ -2451,6 +2529,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     // It is the owner in the history too, and nobody else.
     let who = "SELECT group_concat(DISTINCT actor) FROM events WHERE actor <> 'system'";
     assert_eq!(one.one::<String>(who), two.one::<String>(who));
+    // A name that it gives with an edit gets into the file with the keys, as the owner's does.
+    one.agent("agent-k").await;
+    let id: i64 = one.one("SELECT max(id) FROM crew");
+    let key = one.key_of("agent-k");
+    let name = json!({ "field": "name", "from": "agent-k", "to": "agent-m" });
+    let edit = json!({ "edit": [{ "what": { "crew": id }, "changes": [name] }] });
+    one.call(&window, edit).await.ok();
+    assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
         let op = json!({ "window": op });

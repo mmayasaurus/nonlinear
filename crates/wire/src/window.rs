@@ -15,6 +15,7 @@ use crate::Rows;
 /// asks again. While one of a kind waits for the owner, a second one of that kind is
 /// refused. Those that only the owner can finish, with a dialog, take as long as that.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
     /// Answers a `RowsPage`.
@@ -57,6 +58,7 @@ pub enum WindowOp {
 
 /// Which sign-in the Mac opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SignInTo {
     /// That of an AI program. `account` is the number of an account that Nonlinear knows,
@@ -71,6 +73,7 @@ pub enum SignInTo {
 
 /// An AI program with a sign-in of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum AiProgram {
     Claude,

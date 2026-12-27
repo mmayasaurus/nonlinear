@@ -20,6 +20,7 @@ const all = (page: Page): Record<string, Locator> => ({
   'what opens a menu': part(page).getByRole('button', { name: 'Give it to…' }),
   'what opens a popup': part(page).getByRole('button', { name: 'Put a flag on it' }),
   'what opens a note': part(page).getByRole('button', { name: 'Give a reason' }),
+  'what opens a day': part(page).getByRole('button', { name: 'No day yet' }),
   'a picker': part(page).getByRole('button', { name: 'High Priority', exact: true }),
   'a picker in a row': part(page).getByRole('button', { name: 'High Priority in a row' }),
   'a tick': part(page).getByRole('checkbox', { name: 'Shown to work' }),
@@ -149,7 +150,7 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   // After it has closed by itself, the keys rest for a moment.
   const pause = () => page.clock.fastForward(500)
   const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
-  for (const what of ['what opens a menu', 'what opens a popup', 'a picker', 'a picker in a row']) {
+  for (const what of ['what opens a menu', 'what opens a popup', 'what opens a day', 'a picker', 'a picker in a row']) {
     const one = all(page)[what] ?? page.locator('nothing')
     await change()
     await one.focus()
@@ -180,6 +181,49 @@ test('what goes off while it is open closes, and says why', async ({ page }) => 
   await keys(page, 'Escape')
   await expect(page.locator('.pop')).toHaveCount(0)
   await expect(part(page).getByRole('button', { name: 'What is behind it' })).toBeFocused()
+})
+
+test('a small window that hangs in another one is off for the reason of that one too', async ({ page }) => {
+  await openGallery(page)
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
+  await change()
+  await part(page).getByRole('button', { name: 'Give a reason' }).focus()
+  await keys(page, 'Enter')
+  // While the second one is open, only that one is there for VoiceOver.
+  const popup = (label: string) => page.locator(`.popup[aria-label="${label}"]`)
+  await popup('A reason').getByRole('textbox', { name: 'Why' }).fill('It was lost')
+  await popup('A reason').getByRole('button', { name: 'Say more' }).focus()
+  await keys(page, 'Enter')
+  const more = popup('More of it').getByRole('textbox', { name: 'What else' })
+  await more.focus()
+  await page.keyboard.type('Nobody said w')
+  await change()
+  await expect(more).toHaveAttribute('readonly')
+  await expect(more).toBeFocused()
+  await expect(tip(page)).toHaveText(words)
+  await page.keyboard.type('hy')
+  await expect(more).toHaveValue('Nobody said w')
+  await keys(page, 'Tab')
+  const add = popup('More of it').getByRole('button', { name: 'Add it' })
+  await expect(add).toBeFocused()
+  await expect(add).toHaveAccessibleDescription(words)
+  await expect(tip(page)).toHaveText(words)
+  await keys(page, 'Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'It was pressed' })).toHaveCount(0)
+  // The first one is still there, with what was written.
+  await expect(popup('A reason').locator('input')).toHaveValue('It was lost')
+  await change()
+  await expect(more).not.toHaveAttribute('readonly')
+  await more.focus()
+  await keys(page, 'End')
+  await page.keyboard.type('hy')
+  await expect(more).toHaveValue('Nobody said why')
+  // A reason of its own is nearer.
+  await more.fill('Nothing')
+  await expect(add).toHaveAccessibleDescription('There is nothing more to say')
+  await change()
+  await expect(popup('A reason').locator('input')).toHaveAttribute('readonly')
+  await expect(add).toHaveAccessibleDescription('There is nothing more to say')
 })
 
 test('it keeps the focus while it is off, and works again afterwards', async ({ page }) => {

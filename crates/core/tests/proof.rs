@@ -707,6 +707,55 @@ fn being_stuck_ends_when_the_work_does() {
     }
 }
 
+/// Whoever checks says that it is stuck so that the owner hears of it. What somebody else
+/// said about it isn't theirs, and claiming the check later is no way around that.
+#[test]
+fn whoever_checks_takes_off_only_a_mark_of_its_own() {
+    let (b, id, a, z) = two();
+    let third = b.agent("agent-c", "family-z");
+    let mark = || view(&b, &id).stuck;
+    let says = |who: &Ctx, why: Option<&str>| b.store.stuck(who, &id, why);
+    let not_its_own = || {
+        let before = (mark(), count(&b, "events"));
+        for why in [None, Some("Mine.")] {
+            assert_eq!(
+                forbidden(says(&z.ctx(), why)),
+                "While TST-1 waits for a check, you can take off or replace only a mark as stuck \
+                 that you set yourself."
+            );
+        }
+        assert_eq!((mark(), count(&b, "events")), before);
+    };
+    // Said by the agent at work, before the owner sent it to be checked.
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    says(&a.ctx(), Some("No idea.")).unwrap();
+    set_status(&b, &id, "needs_check");
+    not_its_own();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    not_its_own();
+    // By the owner.
+    says(&owner_ctx(), Some("No iPad.")).unwrap();
+    not_its_own();
+    says(&owner_ctx(), None).unwrap();
+    // By nobody else: it can say so, in other words too, and take that back.
+    for why in [Some("I can't run it."), Some("Not here."), None] {
+        says(&z.ctx(), why).unwrap();
+        assert_eq!(mark().as_deref(), why);
+    }
+    // By one that checked it before.
+    says(&z.ctx(), Some("I can't run it.")).unwrap();
+    b.store.unclaim(&z.ctx(), &id, None).unwrap();
+    b.store.claim(&third.ctx(), &id, false, &[]).unwrap();
+    forbidden(says(&third.ctx(), None));
+
+    // Whoever works on it next goes on with it, whoever said that.
+    b.store.check(&third.ctx(), &id, false, "No.").unwrap();
+    assert!(mark().is_some());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    says(&a.ctx(), None).unwrap();
+    assert_eq!(mark(), None);
+}
+
 #[test]
 fn a_call_that_changes_nothing_records_nothing() {
     let (b, id, a, _) = two();
@@ -973,7 +1022,9 @@ fn a_claim_ends_when_the_owner_moves_it_across_needs_a_check() {
         assert_eq!(v.claim, None, "{kind}");
         assert_eq!(v.status_kind, kind);
         assert_eq!(last_reason(&b).as_deref(), Some("owner"), "{kind}");
-        assert_eq!(count(&b, "handoffs"), 0, "{kind}");
+        // Whoever takes it next reads why nobody checked it.
+        let says = format!("The owner moved it to \"{}\".", v.status);
+        assert_eq!(v.handoffs[0].reason.as_deref(), Some(&*says), "{kind}");
     }
     // A work claim, moved in.
     let (b, id, a, _) = two();
@@ -1297,7 +1348,8 @@ fn the_history_says_what_done_and_a_check_changed() {
     b.store.prove(&a.ctx(), &id, Some(1), "seen", None).unwrap();
     b.store.done(&a.ctx(), &id, "Built it.").unwrap();
     let moved = history(&b, "issue.status");
-    assert_eq!(moved.last().unwrap().0["stuck"], "Hm.");
+    let stuck = &moved.last().unwrap().0["fields"]["not_stuck"];
+    assert_eq!(stuck["reason"], "Hm.");
     assert_eq!(view(&b, &id).stuck, None);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.check(&z.ctx(), &id, true, "Good.").unwrap();

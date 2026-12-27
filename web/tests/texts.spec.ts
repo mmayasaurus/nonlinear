@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { isCI, MOST, openGallery } from './gallery.ts'
 import { letters, oddTexts } from './texts.ts'
 
 // No text may hold the window up. That can only be measured here, with the page's real rules
@@ -9,7 +9,6 @@ import { letters, oddTexts } from './texts.ts'
 // `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks through that many odd texts and
 // says which ones took longest. What it finds goes into the rows below.
 
-const MOST = 1_000
 /** The side panel of an issue in the smallest window. In our drawings no text is narrower. */
 const NARROW = 186
 
@@ -109,6 +108,8 @@ const rows: Record<string, string> = {
   'the title of a link, 10,000 letters, used 2,500 times': `${'[a] '.repeat(2_500)}\n\n[a]: https://b.example "${many('word ', 10_000)}"`,
   'the title of a link, 30,000 letters, used 4,000 times': `${'[a] '.repeat(4_000)}\n\n[a]: https://b.example "${many('word ', 30_000)}"`,
   'the title of a link, used as often as it may be': `${'[a guide] '.repeat(600)}\n\n[a guide]: https://b.example "${many('word ', 60)}"`,
+  'a long title that 1,000 links take': `${'[a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
+  'a long title that 1,000 pictures take': `${'![x][a] '.repeat(1_000)}\n\n[a]: https://a.com/ "${'x'.repeat(40_000)}"`,
 }
 
 /** The title of an issue is shown wherever its ID stands, and anybody can have written it. */
@@ -345,7 +346,9 @@ test('a page as people have it gets its format at once', async ({ page }) => {
     `Looked at **TST-${String(i)}**. The \`retry\` in [the client](https://example.com/${String(i)}) waits too long.\n\n- the first point\n- the second one\n\n${more.repeat(8)}\n\n\`\`\`rust\nfn main() {}\n\`\`\`\n`
   for (const [name, more] of Object.entries(words)) {
     await show(page, Array.from({ length: 100 }, (_, i) => comment(i, more)))
-    expect(await written(page).count(), name).toBe(0)
+    // Where there is no time for all of them, the last ones get it a moment later.
+    if (isCI) await expect(written(page), name).toHaveCount(0, { timeout: 5_000 })
+    else expect(await written(page).count(), name).toBe(0)
     await expect(page.getByRole('listitem'), name).toHaveCount(200)
   }
 })

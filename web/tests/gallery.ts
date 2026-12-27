@@ -2,6 +2,14 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, type Page } from '@playwright/test'
 import { themes } from '../src/theme/palettes.ts'
 
+/** The Macs of GitHub have three cores, and share them with others. */
+export const isCI = process.env['CI'] !== undefined
+
+/** So long the page may stand still for a text, in milliseconds. What the tests look for are texts
+    that hold it up for many seconds. A slow Mac can take a second and a half for one that takes
+    half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
+export const MOST = isCI ? 3_000 : 1_000
+
 /** One side of each theme. */
 export const palettes = themes.flatMap(({ id }) =>
   (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),

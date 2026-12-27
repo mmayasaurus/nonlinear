@@ -4,7 +4,12 @@ import type { AttachmentView } from "./AttachmentView.ts";
 /**
  * One line of what "done" means for an issue.
  */
-export type DoneMeans = { text: string, met_at: number | null, proof: string | null, 
+export type DoneMeans = { 
+/**
+ * Its number, which it keeps when it is moved or gets other words. A proof names a
+ * line by its place instead, counted from 1.
+ */
+id: number, text: string, met_at: number | null, proof: string | null, 
 /**
  * Who proved it.
  */

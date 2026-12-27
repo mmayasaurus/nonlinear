@@ -2,7 +2,9 @@
 import type { IssueRow } from "./IssueRow.ts";
 
 /**
- * Rows, by team and then by number.
+ * Rows, by team and then by number. An issue that is asked for by an ID that it had in
+ * another team comes under the one of today. So whoever holds rows takes off all that they
+ * ask for anew, and then puts in what came.
  */
 export type RowsPage = { rows: Array<IssueRow>, 
 /**

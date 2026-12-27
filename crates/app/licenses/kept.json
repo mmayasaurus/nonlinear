@@ -1,0 +1,39 @@
+[
+  {
+    "file": "alloc-stdlib.txt",
+    "from": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE",
+    "packages": ["alloc-stdlib 0.3.0"]
+  },
+  {
+    "file": "rusqlite_migration.txt",
+    "from": "https://github.com/cljoly/rusqlite_migration/blob/5064861787f6f0d8123561eb8af94a03edbaf6d8/LICENSE.txt",
+    "packages": ["rusqlite_migration 2.9.0"]
+  },
+  {
+    "file": "objc2.txt",
+    "from": "https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
+    "only_names_it": true,
+    "packages": [
+      "block2 0.6.2",
+      "dispatch2 0.3.1",
+      "objc2 0.6.5",
+      "objc2-app-kit 0.3.2",
+      "objc2-cloud-kit 0.3.2",
+      "objc2-core-data 0.3.2",
+      "objc2-core-foundation 0.3.2",
+      "objc2-core-graphics 0.3.2",
+      "objc2-core-image 0.3.2",
+      "objc2-core-services 0.3.2",
+      "objc2-core-text 0.3.2",
+      "objc2-core-video 0.3.2",
+      "objc2-encode 4.1.0",
+      "objc2-exception-helper 0.1.1",
+      "objc2-foundation 0.3.2",
+      "objc2-quartz-core 0.3.2",
+      "objc2-security 0.3.2",
+      "objc2-service-management 0.3.2",
+      "objc2-uniform-type-identifiers 0.3.2",
+      "objc2-web-kit 0.3.2"
+    ]
+  }
+]

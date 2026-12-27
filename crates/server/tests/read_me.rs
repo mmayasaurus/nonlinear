@@ -106,6 +106,17 @@ fn add_agent(server: &Running, name: &str) {
     assert_eq!(status, 200, "{answer}");
 }
 
+/// Work that an older database doesn't have: another agent, and two issues that are stuck.
+/// What searches go by must stay as it is meanwhile. If only a part of that is in a pair,
+/// SQLite finds it damaged, and more in the log doesn't put that right.
+fn works_after_the_older_one(server: &Running, agent: &str, stuck: [&str; 2]) {
+    add_agent(server, agent);
+    for id in stuck {
+        let stuck = json!({ "stuck": { "id": id, "why": format!("it waits for {agent}") } });
+        assert_eq!(server.ask(stuck).0, 200);
+    }
+}
+
 /// The key that an agent finds at the moment. The file has the names in capitals.
 fn key_of(place: &Place, name: &str) -> String {
     let keys = fs::read(place.data.join("keys.json")).unwrap();
@@ -172,11 +183,7 @@ impl Swapped {
 
         // What the older database doesn't have. A copy from then would be the wrong one.
         let server = Running::start(&place.top);
-        add_agent(&server, "agent-b");
-        for id in [&issues[3], &issues[11]] {
-            let stuck = json!({ "stuck": { "id": id, "why": "it waits" } });
-            assert_eq!(server.ask(stuck).0, 200);
-        }
+        works_after_the_older_one(&server, "agent-b", [&issues[3], &issues[11]]);
         fs::copy(place.data.join(LOG), old.join(LOG)).unwrap();
         drop(server);
         Running::start(&place.top).stops();
@@ -389,8 +396,6 @@ fn whoever_does_what_the_text_says_has_everything_back() {
     says("If it starts, first look whether anything is missing in it.");
     says("If not, leave everything as it is.");
     says("or if Nonlinear had already run between the swap and the date of the folder: the");
-    says("press Control-C in the Terminal window in which nonlinear-server runs.");
-    says("If you can't find it, restart the Mac.");
     let all = [
         What::BothMovedOut,
         What::BothSwapped,
@@ -443,6 +448,34 @@ fn whoever_does_what_the_text_says_has_everything_back() {
             let (status, answer) = server.ask_with(&key, mine.clone()).unwrap();
             assert_eq!(status, 200, "{what:?}: {answer}");
         }
+    }
+}
+
+/// Whoever moves the files of a database that is in use loses work. The app can be there without
+/// a window, and beside a server that has the folder. It needs a while to end, and it can come
+/// back by itself with the Mac. That the menu really has these words is a rule of the app's own
+/// tests.
+#[test]
+fn the_text_says_how_to_stop_nonlinear_wherever_it_runs() {
+    let in_this_order = [
+        "1. Stop Nonlinear.",
+        "It can run in two ways, also in both at once, so look for both:",
+        "As the app, maybe without a window.",
+        "Click its icon in the menu bar, which looks like an N, and choose \"Quit Nonlinear\".",
+        "If you can't see the icon, Control-click Nonlinear in the Dock, and choose \"Quit\".",
+        "If it asks first, choose \"Quit\".",
+        "Then wait until the icon is gone, and until a Control-click in the Dock no longer shows \"Quit\".",
+        "That can take half a minute.",
+        "As nonlinear-server in a Terminal window. Press Control-C there, and wait until it has ended.",
+        "If you find neither, restart the Mac.",
+        "Look for both again a few minutes later: if Nonlinear has come back by itself, quit it as above before you go on.",
+        "2. If you need a folder from here",
+    ];
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut rest = text.as_str();
+    for words in in_this_order {
+        let after = rest.split_once(words);
+        (_, rest) = after.unwrap_or_else(|| panic!("not there, or too early: {words}"));
     }
 }
 
@@ -545,16 +578,24 @@ fn a_second_time_counts_from_when_that_file_was_taken_away() {
     says("count from when the file that you have was taken away");
     let mut swapped = Swapped::new(What::Database, 1);
     let first = swapped.first_folder().unwrap();
-    let old = swapped.place.top.join("old").join(DATABASE);
     assert!(swapped.does_as_told(From::Right, Some(From::Folder(first))));
     assert_eq!(swapped.missing(), [] as [&str; 0]);
 
-    // Most wrong pairs don't start, so it is tried with more and more in the log.
+    // How full the pages are decides whether a wrong pair starts. So each try has an older
+    // database of its own, and more in the log than the one before.
     let place = swapped.place.top.clone();
+    let old = place.join("weeks later.db");
     let mut again = false;
     for n in 0..30 {
+        Running::start(&place).stops();
+        fs::copy(swapped.place.data.join(DATABASE), &old).unwrap();
         let server = Running::start(&place);
-        server.say("TST-21", &format!("weeks later {n}"), 10);
+        works_after_the_older_one(&server, &format!("agent-c{n}"), ["TST-4", "TST-12"]);
+        server.stops();
+        let server = Running::start(&place);
+        for more in 0..=n {
+            server.say("TST-21", &format!("weeks later {more}"), 10);
+        }
         server.say("TST-21", LAST, 10);
         drop(server);
         swapped.before = rows(&swapped.place.data);
@@ -568,6 +609,11 @@ fn a_second_time_counts_from_when_that_file_was_taken_away() {
         fs::rename(right, swapped.place.data.join(DATABASE)).unwrap();
     }
     assert!(again, "a wrong pair that is sound");
+    let missing = swapped.missing();
+    assert!(
+        missing.iter().any(|row| row.contains("AGENT-C")),
+        "{missing:?}"
+    );
 
     let second = swapped.first_folder().unwrap();
     assert!(second > first, "{second}, {first}");

@@ -11,4 +11,8 @@ version: number,
 /**
  * The attachment's newest version by now.
  */
-newest: number, };
+newest: number, 
+/**
+ * The name is from somebody outside.
+ */
+outside: boolean, };

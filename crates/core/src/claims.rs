@@ -15,11 +15,12 @@ use crate::asks::waits;
 use crate::clock::ago;
 use crate::crew;
 use crate::issues::{Found, find_issue, issue_name, optional, shown_id};
+use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
-use crate::teams::{finishes, move_to};
+use crate::teams::{Status, finishes, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{Actor, ClaimReply, CoreError, Ctx, Limits, Ms, Sign, StandDownCode, Store, Tx};
 
@@ -74,6 +75,10 @@ pub(crate) enum Ending {
     /// The owner moved the issue into or out of needing a check. Kept as the
     /// owner's, and ending it leaves the status the owner chose.
     Overruled,
+    /// Somebody moved the issue to where nobody works on it.
+    NewStatus,
+    /// The issue went to another team, and the agent doesn't work there.
+    AnotherTeam,
 }
 
 impl Ending {
@@ -90,6 +95,8 @@ impl Ending {
             Ending::Finished => "finished",
             Ending::Waiting => "waiting",
             Ending::Checked => "checked",
+            Ending::NewStatus => "new status",
+            Ending::AnotherTeam => "another team",
         }
     }
 }
@@ -106,6 +113,8 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("finished") => "the issue was finished",
         Some("waiting") => "you claimed something else while it waited for an answer",
         Some("checked") => "the check got its verdict",
+        Some("new status") => "the issue was given another status",
+        Some("another team") => "the issue went to another team",
         _ => "it was ended",
     }
 }
@@ -263,6 +272,15 @@ impl Store {
             }
             start(tx, issue.id, &session, false)?;
             Ok(())
+        })
+    }
+
+    /// How many agents have an issue now, to work on it or to check it. For the app, which
+    /// asks the owner before it leaves them alone.
+    pub fn agents_at_work(&self) -> Result<u32, CoreError> {
+        self.read(|conn| {
+            let count = "SELECT count(DISTINCT crew_id) FROM claims WHERE ended_at IS NULL";
+            Ok(conn.query_row(count, [], |r| r.get(0))?)
         })
     }
 
@@ -761,12 +779,24 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     Ok(claim)
 }
 
-/// Ends a claim. Nothing else does. `words` are the agent's own, if it gave any.
+/// Ends a claim. `words` are the agent's own, if it gave any.
 pub(crate) fn end(
     tx: &Tx,
     claim: &Held,
     ending: Ending,
     words: Option<&str>,
+) -> Result<(), CoreError> {
+    end_with(tx, claim, ending, words, None)
+}
+
+/// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
+/// handoff, which there always is then.
+fn end_with(
+    tx: &Tx,
+    claim: &Held,
+    ending: Ending,
+    words: Option<&str>,
+    note: Option<&str>,
 ) -> Result<(), CoreError> {
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
@@ -775,8 +805,11 @@ pub(crate) fn end(
         params![tx.now, ending.reason(), claim.id],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
-    if ending != Ending::Finished && (!claim.check || words.is_some()) {
-        hand_on(tx, claim, words)?;
+    let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
+    if note.is_some() || hands_on {
+        let of_what = if claim.check { OF_THE_CHECK } else { "" };
+        let words = words.map(|words| format!("{of_what}{words}"));
+        hand_on(tx, claim, words.as_deref().or(note))?;
     }
     tx.event(
         "claim.end",
@@ -784,12 +817,13 @@ pub(crate) fn end(
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
         json!({ "reason": ending.reason(), "words": words }),
     )?;
-    // One that is moved goes straight to whoever has it next, and the owner's
-    // own choice of status stands.
-    if !claim.check
-        && !matches!(ending, Ending::Moved | Ending::Overruled)
-        && status_kind(tx.conn, claim.issue)? == "progress"
-    {
+    // One that is moved goes straight to whoever has it next. A status that somebody
+    // chose stands, and one that is finished doesn't come back.
+    let stays = matches!(
+        ending,
+        Ending::Moved | Ending::Overruled | Ending::NewStatus | Ending::Finished
+    );
+    if !claim.check && !stays && status_kind(tx.conn, claim.issue)? == "progress" {
         move_to(tx, claim.issue, "todo")?;
     }
     crew::end_with_last_claim(tx, &claim.session)
@@ -799,8 +833,6 @@ pub(crate) fn end(
 /// what it said last, and the branch. If the agent wrote one, only the reason is
 /// added to the latest.
 fn hand_on(tx: &Tx, claim: &Held, reason: Option<&str>) -> Result<(), CoreError> {
-    let of_what = if claim.check { OF_THE_CHECK } else { "" };
-    let reason = reason.map(|reason| format!("{of_what}{reason}"));
     let written: Option<i64> = tx.conn.query_row(
         "SELECT max(id) FROM handoffs WHERE issue_id = ?1 AND claim_id = ?2",
         [claim.issue, claim.id],
@@ -863,14 +895,27 @@ fn said_last(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
     Ok(said.join("\n"))
 }
 
-/// The name that a branch for the issue could have.
+/// The name that a branch for the issue could have. It goes by the ID and the title from
+/// when the agent began, because that is when it made one.
 fn default_branch(tx: &Tx, claim: &Held) -> Result<String, CoreError> {
-    let title: String = tx.conn.query_row(
-        "SELECT title FROM issues WHERE id = ?1",
-        [claim.issue],
-        |r| r.get(0),
-    )?;
-    Ok(branch_name(&issue_name(tx.conn, claim.issue)?, &title))
+    let first = |kind: &str, was: &str| {
+        format!(
+            "(SELECT before ->> '{was}' FROM events
+              WHERE issue_id = claims.issue_id AND kind = '{kind}' AND id > after_event
+              ORDER BY id LIMIT 1)"
+        )
+    };
+    let sql = format!(
+        "SELECT {}, coalesce({}, issues.title) FROM claims
+         JOIN issues ON issues.id = claims.issue_id WHERE claims.id = ?1",
+        first("issue.team", "$.issue"),
+        first("issue.title", "$.fields.title")
+    );
+    let (id, title): (Option<String>, String) = tx
+        .conn
+        .query_row(&sql, [claim.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let id = id.map_or_else(|| issue_name(tx.conn, claim.issue), Ok)?;
+    Ok(branch_name(&id, &title))
 }
 
 /// A comment as an automatic handoff quotes it.
@@ -881,17 +926,50 @@ fn cut(body: String) -> String {
     }
 }
 
-/// Ends the claim on an issue that the owner is moving into or out of needing
-/// a check, so that a claim's kind always fits the status.
-pub(crate) fn end_at_the_boundary(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreError> {
+/// Ends the claim on an issue that somebody is about to move by hand, with a handoff
+/// that says who did and where to. Not if it is still being worked on there: moving an
+/// issue from In progress to In review takes it from nobody. A claim's kind always fits
+/// the status, so one also ends if the issue comes to need a check, or needs none any
+/// more.
+pub(crate) fn end_by_a_move(tx: &Tx, issue: i64, to: &Status) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue)? else {
+        return Ok(());
+    };
     let from = status_kind(tx.conn, issue)?;
-    if from != to
-        && (from == NEEDS_CHECK || to == NEEDS_CHECK)
-        && let Some(claim) = holder(tx.conn, issue)?
-    {
-        end(tx, &claim, Ending::Overruled, None)?;
+    let ending = if from != to.kind && (from == NEEDS_CHECK || to.kind == NEEDS_CHECK) {
+        Ending::Overruled
+    } else if finishes(&to.kind) {
+        Ending::Finished
+    } else if matches!(to.kind.as_str(), "triage" | "backlog" | "todo") {
+        Ending::NewStatus
+    } else {
+        return Ok(());
+    };
+    let who = match tx.ctx.actor {
+        Actor::Owner => "The owner",
+        _ => "Nonlinear",
+    };
+    let note = format!("{who} moved it to \"{}\".", to.name);
+    end_with(tx, &claim, ending, None, Some(&note))
+}
+
+/// Ends the claim on an issue that is about to go to another team, unless its agent may
+/// work there too. The handoff says where it went. `id` is what it is called there.
+pub(crate) fn end_in_another_team(
+    tx: &Tx,
+    issue: &Found,
+    team: i64,
+    id: &str,
+) -> Result<(), CoreError> {
+    let Some(claim) = holder(tx.conn, issue.id)? else {
+        return Ok(());
+    };
+    if may_work_in(tx.conn, claim.crew, team)? {
+        return Ok(());
     }
-    Ok(())
+    let team = team_prefix(tx.conn, team)?;
+    let note = format!("The owner moved it to the team {team}, where it is {id} now.");
+    end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
@@ -932,7 +1010,8 @@ pub(crate) fn let_go_waiting(
             continue;
         }
         let name = issue_name(tx.conn, claim.issue)?;
-        if others.contains(&name) {
+        let named = |id: &String| others.contains(id);
+        if named(&name) || old_ids(tx.conn, claim.issue)?.iter().any(named) {
             continue;
         }
         end(tx, &claim, Ending::Waiting, None)?;
@@ -977,7 +1056,7 @@ pub(crate) fn may_work_in(conn: &Connection, crew: i64, team: i64) -> Result<boo
     )?)
 }
 
-fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
+pub(crate) fn team_prefix(conn: &Connection, team: i64) -> Result<String, CoreError> {
     Ok(
         conn.query_row("SELECT prefix FROM teams WHERE id = ?1", [team], |r| {
             r.get(0)

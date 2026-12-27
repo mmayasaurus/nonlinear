@@ -1687,8 +1687,7 @@ fn every_way_of_ending_says_why_and_leaves_a_handoff() {
                  AND automatic = 1 AND tried = '' AND works = '' AND next = ''",
             [claim.id],
         );
-        // A finished issue has nobody to hand it to.
-        assert_eq!(handoffs, i64::from(reason != "finished"), "{reason}");
+        assert_eq!(handoffs, 1, "{reason}");
     }
 }
 
@@ -1724,15 +1723,25 @@ fn finishing_an_issue_in_any_way_ends_its_claim() {
         let v = view(&b, &id);
         assert_eq!(v.claim, None, "{kind}");
         assert_eq!(v.status_kind, kind);
-        assert_eq!(v.handoffs, []);
+        // Somebody was at it, and may want to know why it is over.
+        let says = format!("The owner moved it to \"{}\".", v.status);
+        assert_eq!(v.handoffs[0].reason.as_deref(), Some(&*says));
         assert_eq!(reasons(&b), [Some("finished".into())]);
+        // One who finishes it has nobody to tell.
+        let own = b.issue("Another");
+        let checks = "UPDATE issues SET proof_level = 'checks'";
+        seed(&b, checks);
+        b.store.claim(&a.ctx(), &own, false, &[]).unwrap();
+        b.store.done(&a.ctx(), &own, "Did it.").unwrap();
+        assert_eq!(view(&b, &own).handoffs, []);
+        assert_eq!(reasons(&b).last(), Some(&Some("finished".into())));
     }
     let (b, id, a, _) = two_agents();
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    for kind in ["backlog", "review"] {
-        set_status(&b, &id, kind);
-        assert!(held(&b, &id), "{kind} doesn't finish it");
-    }
+    set_status(&b, &id, "review");
+    assert!(held(&b, &id), "it is still being worked on");
+    set_status(&b, &id, "backlog");
+    assert!(!held(&b, &id), "nobody works on it there");
 }
 
 #[test]
@@ -2038,6 +2047,28 @@ fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
 }
 
 // ---- All at once, and in any order ----
+
+/// The app asks this before it ends.
+#[test]
+fn agents_at_work_are_counted_once_each() {
+    let b = bench();
+    let count = || b.store.agents_at_work().unwrap();
+    assert_eq!(count(), 0);
+    let ids = [b.issue("one"), b.issue("two"), b.issue("three")];
+    let (one, two) = (b.agent("agent-a", "x"), b.agent("agent-b", "y"));
+    // On shift, and with nothing to do.
+    assert_eq!(count(), 0);
+    for id in &ids[..2] {
+        b.store.claim(&one.ctx(), id, false, &[]).unwrap();
+    }
+    assert_eq!(count(), 1);
+    b.store.claim(&two.ctx(), &ids[2], false, &[]).unwrap();
+    assert_eq!(count(), 2);
+    b.store.unclaim(&one.ctx(), &ids[0], None).unwrap();
+    assert_eq!(count(), 2);
+    b.store.unclaim(&one.ctx(), &ids[1], None).unwrap();
+    assert_eq!(count(), 1);
+}
 
 #[test]
 fn eight_agents_at_once_make_one_winner() {

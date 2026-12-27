@@ -10,4 +10,8 @@ export type ErrorBody = {
  * Why an agent has to stand down, such as `claimed`. Empty for everything
  * else that can go wrong.
  */
-stand_down: string | null, message: string, detail: JsonValue, notice: Notice | null, };
+stand_down: string | null, message: string, detail: JsonValue, notice: Notice | null, 
+/**
+ * As in `Reply`.
+ */
+life?: string | null, };
