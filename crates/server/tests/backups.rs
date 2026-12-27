@@ -177,8 +177,14 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     assert_eq!(away["state"], json!("away"));
     assert_eq!(away["last_copy"], json!(made.at));
     assert_eq!(away["name"], json!("second"));
-    // The next backup finds that out, and the words of that come along.
+    // The next backup finds that out. Nothing is said yet: a disk that goes along comes back.
     s.clock.advance(61_000);
+    s.store.back_up().unwrap();
+    let away = backups(&s)["second"].clone();
+    assert_eq!(away["state"], json!("away"));
+    assert_eq!(away["why"], Value::Null);
+    // Once the newest copy is over a day old, the owner is told, and the words come along.
+    s.clock.advance(24 * 3_600_000);
     s.store.back_up().unwrap();
     let away = backups(&s)["second"].clone();
     assert_eq!(away["state"], json!("away"));

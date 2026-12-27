@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::backup_files::{Lacking, tell_of_files};
 use crate::backup_keep::{
@@ -17,8 +17,8 @@ use crate::backup_keep::{
 use crate::backup_known::SECOND_COPIED;
 use crate::backup_make::{DATABASE, Made, Order, copy_file, is_sound, make};
 use crate::backup_notices::{
-    self as notices, DAMAGED, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies, raise,
-    told_otherwise, works_again,
+    self as notices, DAMAGED, DAY, FAILED, NO_SECOND, NOT_COPIED, UNREACHABLE, no_longer_applies,
+    raise, told_otherwise, works_again,
 };
 use crate::backup_second::{Choice, is_there, kept_choice};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
@@ -141,6 +141,9 @@ enum Second {
     NotChosen,
     /// An earlier backup is still busy in this folder.
     Busy(PathBuf),
+    /// The folder isn't there: its disk is away. That is told only once the newest copy is
+    /// more than a day old, because a disk that goes along every day comes back every day.
+    Away,
     Copied(Made),
     Failed(CoreError),
 }
@@ -381,7 +384,7 @@ impl Store {
     /// Copies the snapshot that was just checked to the second folder.
     fn second_copy(&self, top: &Path, first: &Made, now: Ms, written: &dyn Fn(&Path)) -> Second {
         if !is_there(top) {
-            return Second::Failed(CoreError::Invalid(UNREACHABLE.text()));
+            return Second::Away;
         }
         let order = Order {
             top,
@@ -452,7 +455,7 @@ impl Store {
             let none = BTreeSet::new();
             let missing_there = match &second {
                 Second::Copied(made) if concerns => Some(&made.missing),
-                Second::Busy(_) | Second::Failed(_) if concerns => None,
+                Second::Busy(_) | Second::Away | Second::Failed(_) if concerns => None,
                 _ => Some(&none),
             };
             // A newer one knows better about the attachments.
@@ -470,6 +473,14 @@ impl Store {
         // Nobody would hear of the trouble, so it is given back instead.
         match second {
             Second::Failed(error) => Err(error),
+            // If that can't be read either, it is said rather than kept.
+            Second::Away
+                if self
+                    .read(|conn| is_away_for_long(conn, now))
+                    .unwrap_or(true) =>
+            {
+                Err(CoreError::Invalid(UNREACHABLE.text()))
+            }
             Second::Busy(folder) if self.running.is_late(&folder, now) => {
                 Err(CoreError::Invalid(UNREACHABLE.text()))
             }
@@ -496,9 +507,36 @@ impl Store {
             // It may only be slow, and says itself what came of it.
             Second::Busy(folder) if !self.running.is_late(folder, now) => Ok(()),
             Second::Copied(_) => works_again(tx, &UNREACHABLE),
-            Second::Busy(_) | Second::Failed(_) => raise(tx, &UNREACHABLE, &UNREACHABLE.text()),
+            // Not yet. If it is told already, for this or for something else, that stays.
+            Second::Away if !is_away_for_long(tx.conn, now)? => Ok(()),
+            Second::Busy(_) | Second::Away | Second::Failed(_) => {
+                raise(tx, &UNREACHABLE, &UNREACHABLE.text())
+            }
         }
     }
+}
+
+/// Whether the folder for second copies has been without a new copy for more than a day:
+/// since its newest copy, or since it was chosen if that was later or there never was a
+/// copy. If neither is known, it counts as long, and the owner is told at once.
+fn is_away_for_long(conn: &Connection, now: Ms) -> Result<bool, CoreError> {
+    let copied: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [SECOND_COPIED],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let copied = copied.and_then(|at| at.parse::<Ms>().ok());
+    let chosen: Option<Ms> = conn.query_row(
+        "SELECT max(at) FROM events WHERE kind = 'backup.second_folder'",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(match copied.max(chosen) {
+        Some(since) => now.saturating_sub(since) > DAY,
+        None => true,
+    })
 }
 
 /// Takes away the snapshots in a backup folder whose time is up. Only for after

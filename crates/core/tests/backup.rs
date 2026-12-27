@@ -1378,7 +1378,8 @@ fn while_the_second_disk_is_out_the_first_copy_alone_counts() {
 
     let out = chosen.path().join("out");
     fs::rename(&own, &out).unwrap();
-    b.clock.advance(HOUR);
+    // Out for more than a day.
+    b.clock.advance(DAY + HOUR);
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
     assert_eq!(open_notices(&b, NOT_COPIED), told, "it is bad here too");
@@ -2164,6 +2165,8 @@ fn a_second_copy_that_is_still_running_leaves_what_was_said_of_it() {
     let own = fs::canonicalize(second(&b, chosen.path())).unwrap();
     let away = chosen.path().join("away");
     fs::rename(&own, &away).unwrap();
+    // It never got a copy, and was chosen over a day ago.
+    b.clock.advance(DAY + 1000);
     b.store.back_up().unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
     fs::rename(&away, &own).unwrap();
@@ -2475,9 +2478,13 @@ fn a_missing_second_folder_is_reported_not_fatal() {
         assert!(made.dir.join("nonlinear.db").exists());
         assert_eq!(names(disk.path()), ["away"], "never made again");
     }
+    // Nothing is said after three hours: only once the newest copy is over a day old.
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+    assert_eq!(b.store.snapshots().unwrap().len(), 4);
+    b.clock.advance(DAY);
+    b.store.back_up().unwrap();
     let open = open_notices(&b, UNREACHABLE);
     assert_eq!(open.len(), 1, "{open:?}");
-    assert_eq!(b.store.snapshots().unwrap().len(), 4);
 
     // Only the folder of its own is gone.
     fs::rename(disk.path().join("away"), disk.path().join("disk")).unwrap();
@@ -2856,6 +2863,8 @@ fn trouble_with_a_folder_that_is_no_longer_chosen_is_over() {
                 .join(format!("away-{}", names(place.path()).len())),
         )
         .unwrap();
+        // It never got a copy, and by now it was chosen over a day ago.
+        b.clock.advance(DAY + 1000);
         b.store.back_up().unwrap();
         assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
     };
@@ -3005,8 +3014,10 @@ fn trouble_after_a_backup_that_worked_is_told_at_once() {
     assert_eq!(fail(), 1);
 }
 
+/// Once it is told, it is one notice. If the owner closes it and the folder stays away, it
+/// comes back a day after that. A copy that works ends it, and the day begins anew.
 #[test]
-fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
+fn a_second_folder_that_stays_away_is_told_again_a_day_after_the_owner_closed_the_notice() {
     let b = quick();
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
@@ -3017,18 +3028,21 @@ fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
         fs::rename(&away, &own).unwrap();
         open_notices(&b, UNREACHABLE).len()
     };
-    assert_eq!(gone(), 1);
-    heard(&b, UNREACHABLE);
-    // The first copy works each time, which says nothing about the second.
-    b.clock.advance(DAY);
-    assert_eq!(gone(), 0);
     b.store.back_up().unwrap();
+    assert_eq!(gone(), 0);
+    b.clock.advance(DAY + 1000);
     assert_eq!(gone(), 1);
-    // Without one that works, it comes back after a day.
+    // The first copy works each time, which says nothing about the second.
     heard(&b, UNREACHABLE);
     b.clock.advance(DAY);
     assert_eq!(gone(), 0);
     b.clock.advance(1);
+    assert_eq!(gone(), 1);
+    // A copy that works ends it. Then nothing is said for a day.
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+    assert_eq!(gone(), 0);
+    b.clock.advance(DAY + 1000);
     assert_eq!(gone(), 1);
 
     // Another folder is another matter.
@@ -3040,7 +3054,89 @@ fn trouble_after_a_second_copy_that_worked_is_told_at_once() {
     assert!(live(&b, &format!("{by} = 'system'")) > 0);
     assert_eq!(live(&b, &format!("{by} <> 'system'")), 0);
     fs::rename(&other, place.path().join("away")).unwrap();
+    // It was chosen a moment ago and never got a copy.
     b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE), []);
+    b.clock.advance(DAY + 1000);
+    b.store.back_up().unwrap();
+    assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
+}
+
+/// A disk that goes along in a bag is away every day and back every evening. A notice each
+/// time is one that nobody reads any more. So a second folder that is away is told only once
+/// its newest copy is more than a day old.
+#[test]
+fn a_second_folder_that_is_away_is_told_once_its_newest_copy_is_over_a_day_old() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    let away = chosen.path().join("away");
+    let told = || open_notices(&b, UNREACHABLE).len();
+    b.store.back_up().unwrap();
+    fs::rename(&own, &away).unwrap();
+    // For a day, nothing.
+    for _ in 0..24 {
+        b.clock.advance(HOUR);
+        b.store.back_up().unwrap();
+        assert_eq!(told(), 0);
+    }
+    // A backup's time is a whole second.
+    b.clock.advance(1000);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 1);
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 1, "one notice, however long it is away");
+
+    // It comes back: that is over, and the day begins anew with the copy that worked.
+    fs::rename(&away, &own).unwrap();
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 0);
+    fs::rename(&own, &away).unwrap();
+    b.clock.advance(DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 0);
+    b.clock.advance(1000);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 1);
+}
+
+/// A folder that never got a copy has no newest one. It is told a day after it was chosen,
+/// whatever an earlier folder got.
+#[test]
+fn a_second_folder_that_never_got_a_copy_is_told_a_day_after_it_was_chosen() {
+    let b = quick();
+    let first = TempDir::new().unwrap();
+    second(&b, first.path());
+    b.store.back_up().unwrap();
+    b.clock.advance(3 * DAY);
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    fs::rename(&own, chosen.path().join("away")).unwrap();
+    let told = || open_notices(&b, UNREACHABLE).len();
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 0);
+    b.clock.advance(DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 0);
+    b.clock.advance(1);
+    b.store.back_up().unwrap();
+    assert_eq!(told(), 1);
+}
+
+/// Everything else that goes wrong with the second folder is told at once: here it is there,
+/// and nothing can be written into it.
+#[test]
+fn a_second_folder_that_is_there_and_takes_no_copy_is_told_at_once() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    let own = second(&b, chosen.path());
+    b.store.back_up().unwrap();
+    b.clock.advance(HOUR);
+    fs::set_permissions(&own, Permissions::from_mode(0o500)).unwrap();
+    b.store.back_up().unwrap();
+    fs::set_permissions(&own, Permissions::from_mode(0o700)).unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE).len(), 1);
 }
 
@@ -3120,13 +3216,16 @@ fn if_the_notice_cant_be_saved_the_first_error_is_given() {
     // With nothing to tell, there is nothing to report either.
     b.store.back_up().unwrap();
 
-    // The second folder's trouble would be told nowhere else.
+    // The second folder's trouble would be told nowhere else. While it has only been away
+    // for less than a day, there is none to tell.
     fs::rename(&own, chosen.path().join("moved")).unwrap();
+    b.store.back_up().unwrap();
+    b.clock.advance(DAY + 1000);
     let error = b.store.back_up().unwrap_err().to_string();
     assert!(error.starts_with(UNREACHABLE), "{error}");
     assert_eq!(
         b.store.snapshots().unwrap().len(),
-        2,
+        3,
         "the first copy is kept"
     );
     fs::rename(chosen.path().join("moved"), &own).unwrap();
