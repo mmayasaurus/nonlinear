@@ -372,7 +372,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 }
 
 /// By team, then by name.
-fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
+pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     let sql = "SELECT project_id, label_id FROM project_labels
                JOIN labels ON labels.id = label_id
                WHERE trashed_at IS NULL ORDER BY label_id";

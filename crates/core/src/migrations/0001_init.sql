@@ -174,6 +174,8 @@ CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, bod
 CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, and behind a slash the number of its account,
   name TEXT NOT NULL, used REAL NOT NULL,                     -- if that isn't the usual one. used: in percent
   window_minutes INTEGER, full_again INTEGER, at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
+-- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
+CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Which runs a session ever was. It forgets the name of a run once that has ended, and only then is it counted.
 CREATE TABLE session_runs(run TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions,
   PRIMARY KEY(run, session_id)) STRICT, WITHOUT ROWID;
