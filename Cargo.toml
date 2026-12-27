@@ -91,3 +91,8 @@ dbg_macro = "deny"
 [profile.release]
 # Else the finished programs name the folders of whoever built them, hundreds of times.
 trim-paths = "object"
+
+# The names of its functions are a quarter of it, and nobody would read them: it says by
+# itself where a crash was. The app keeps its own, for the reports that the Mac makes.
+[profile.release.package.non]
+strip = "symbols"
