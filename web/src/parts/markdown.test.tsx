@@ -886,6 +886,30 @@ test('of the texts that were given up only the last ones are remembered', () => 
   expect(drawn(second)).toContain('markdown-written')
 })
 
+test('a text that is forgotten gives back all that was remembered of it, the titles of its issues too', () => {
+  // Each of these names thirty issues with long titles. So it is remembered with about 17,000
+  // letters, and only a few hundred of them are its own.
+  const title = 'word '.repeat(100)
+  const issue: AnIssue = (id) => ({ title, href: `/issue/${id}` })
+  const ids = Array.from({ length: 30 }, (_, i) => `TST-${String(i + 1)}`).join(' ')
+  const naming = (i: number) => `${ids} number ${String(i)}`
+  expect(drawn(naming(0), false, issue)).not.toContain('markdown-written')
+  const giveUp = (text: string) => {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
+    expect(drawn(text, false, issue), text).toContain('markdown-written')
+    vi.restoreAllMocks()
+  }
+  // There is room for about 300 of them, so 400 of these are forgotten. If their titles were
+  // still counted then, that alone would be more than may be remembered, and each new one
+  // would be forgotten right away.
+  for (let i = 1; i <= 700; i++) giveUp(naming(i))
+  // The last one is remembered: it isn't read again as if nobody had tried.
+  expect(drawn(naming(700), false, issue)).toContain('markdown-written')
+  // And the first ones are forgotten.
+  expect(drawn(naming(1), false, issue)).not.toContain('markdown-written')
+})
+
 test('a text is never taken for less deep than it is', () => {
   // How deep each one really is, by the rules of Markdown.
   for (const [text, depth] of [
