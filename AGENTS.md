@@ -298,6 +298,9 @@ if that takes an hour because the server is away. If the server says no, it brea
   const unsaved = useUnsaved({ issue: 'TST-14' })
   ```
 
+Not there yet: a part that shows by itself whatever isn't saved, wherever somebody is in the
+window. Until it is, a screen that changes something has to show what `useUnsaved` says.
+
 **When Nonlinear doesn't answer.**
 
 - `useNotNow`: why nothing can be changed at the moment, for `off`. `undefined` if it can.
