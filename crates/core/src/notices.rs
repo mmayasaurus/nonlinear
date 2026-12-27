@@ -32,12 +32,20 @@ impl Store {
     /// Every reply asks this. A failure means "no notice", and must never fail
     /// the reply that the notice would go with.
     pub fn notice_for(&self, crew: i64) -> Result<Option<Notice>, CoreError> {
+        self.notice_after(crew, None)
+    }
+
+    /// The same for an answer that says `said` already. If that tells the agent of a claim
+    /// that it lost, the notice doesn't say it a second time. It stays due, because nobody
+    /// can mark what wasn't in a notice: so the agent may hear it once more with its next
+    /// answer, and never twice in one.
+    pub fn notice_after(&self, crew: i64, said: Option<&str>) -> Result<Option<Notice>, CoreError> {
         let when = (self.now(), self.limits());
         let (news, moves, claims) = self.read(|conn| {
             Ok((
                 news(conn, crew)?,
                 moves(conn, crew)?,
-                of_claims(conn, crew, when)?,
+                of_claims(conn, crew, when, said)?,
             ))
         })?;
         if news.is_empty() && moves.is_empty() && claims.is_empty() {
@@ -179,7 +187,12 @@ const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.
 /// which of its issues the owner said something, and which claims it lost. Never more of
 /// each than can be marked at once. Nothing about an issue in the trash, apart from the
 /// claim that ended because it went there.
-fn of_claims(conn: &Connection, crew: i64, when: (Ms, Limits)) -> Result<Vec<OfClaim>, CoreError> {
+fn of_claims(
+    conn: &Connection,
+    crew: i64,
+    when: (Ms, Limits),
+    said: Option<&str>,
+) -> Result<Vec<OfClaim>, CoreError> {
     let mut all = Vec::new();
     let news = |claim, name: String, says| OfClaim {
         about: NoticeNews {
@@ -230,7 +243,7 @@ fn of_claims(conn: &Connection, crew: i64, when: (Ms, Limits)) -> Result<Vec<OfC
     )?;
     let mut rows = statement.query([crew])?;
     while let Some(row) = rows.next()? {
-        let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew)? else {
+        let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew, said)? else {
             continue;
         };
         let mut one = news(row.get(0)?, row.get(2)?, says);

@@ -273,6 +273,30 @@ fn json_is_valid_for_every_command() {
     );
     json(&a, &["ask", "list"]);
     json(&a, &["ask", "answered", &ask.to_string(), "One"]);
+    // A choice with what explains it below its first line. The pick names it by that line.
+    let day = "A day\nThen they go by themselves.";
+    let explained = json(
+        &a,
+        &[
+            "ask",
+            "TST-1",
+            "For how long?",
+            "--choice",
+            day,
+            "--choice",
+            "Never",
+            "--pick",
+            "A day",
+        ],
+    );
+    let open = json(&a, &["ask", "list"]);
+    let mut asked = open.as_array().unwrap().iter();
+    let asked = asked.rfind(|one| one["id"] == explained).unwrap();
+    assert_eq!(asked["choices"], json!([day, "Never"]));
+    assert_eq!(asked["pick"], "A day");
+    json(&a, &["ask", "answered", &explained.to_string(), day]);
+    let answered = json(&a, &["view", "TST-1"]);
+    assert_eq!(answered["asks"][1]["answer"], "A day");
     json(&a, &["resolve", "TST-1", "Like this"]);
     json(&a, &["view", "TST-1"]);
     assert_eq!(

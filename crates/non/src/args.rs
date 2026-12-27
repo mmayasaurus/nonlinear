@@ -300,6 +300,7 @@ pub(crate) enum Command {
         override_usage = "non ask [OPTIONS] <ID> <QUESTION>...\n       non ask list\n       \
                           non ask answered <ID-OR-NUMBER> [ANSWER]...",
         after_help = IN_QUOTES.to_owned()
+            + EXPLAINED
             + "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
                       --pick Bell"
     )]
@@ -312,7 +313,7 @@ pub(crate) enum Command {
         /// What you need to know
         #[arg(value_name = "QUESTION", required = true)]
         question: Vec<String>,
-        /// An answer to choose from. Repeat it for each
+        /// An answer to choose from. Repeat it for each. Lines after its first explain it
         #[arg(long = "choice", value_name = "TEXT")]
         choices: Vec<String>,
         /// What you would choose
@@ -435,6 +436,12 @@ const AFTER_ID: &str = "Everything after the ID is text, so options go before it
 
 /// What the help of the commands says that have options and a text of several words.
 const IN_QUOTES: &str = "Put each text of more than one word in quotes.\n\n";
+
+/// How a choice gets an explanation.
+const EXPLAINED: &str = "A choice can have an explanation: everything after its first line. The \
+                         owner answers\nwith the first line, and `--pick` names a choice by it:\n  \
+                         non ask ABC-12 \"Which sound?\" --choice \"Bell\n  It is heard two rooms \
+                         away.\" --choice Drum\n\n";
 
 /// A command line that was read.
 #[derive(Debug)]

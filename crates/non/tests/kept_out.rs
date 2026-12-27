@@ -365,9 +365,17 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
          than a minute ago. Pick something else.\n"
     );
     assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
-    // It was saved all the same. Whoever has it reads nothing about a claim.
+    // It was saved all the same. Whoever has it reads nothing about a claim that ended. It
+    // hears once that the owner gave it the issue, and what to do first.
     assert_eq!(a.ok(&["view", &id])["comments"][0]["body"], "More");
-    assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
+    let given = format!(
+        "The owner gave you {id}. Run `non brief {id}`, then work on it. Its title:\n> One\n"
+    );
+    assert_eq!(
+        b.does(&["comment", &id, "Mine"]),
+        format!("{on_it}\n{given}")
+    );
+    assert_eq!(b.does(&["comment", &id, "Mine too"]), on_it);
 }
 
 /// A run has ended and said so. The next one is a program whose commands name no run, and

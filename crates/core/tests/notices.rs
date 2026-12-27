@@ -536,6 +536,21 @@ fn an_agent_hears_once_that_somebody_else_ended_its_claim() {
     // An agent that has the issue again knows how it went.
     claims(&b, &a, "TST-1");
     b.store.end_claim(&owner_ctx(), "TST-1", None).unwrap();
+    // What it asks for next is refused in the same words. They aren't said twice in one
+    // answer, and what no notice had in it can't be marked, so it stays due.
+    let refused = b.store.unclaim(&a.ctx(), "TST-1", None).unwrap_err();
+    let refused = refused.to_string();
+    assert!(
+        refused.starts_with("Your claim on TST-1 ended"),
+        "{refused}"
+    );
+    assert_eq!(b.store.notice_after(a.id, Some(&refused)).unwrap(), None);
+    let other = "TST-2 is fine.";
+    assert_eq!(
+        b.store.notice_after(a.id, Some(other)).unwrap(),
+        due(&b, &a)
+    );
+    assert!(due(&b, &a).is_some());
     claims(&b, &a, "TST-1");
     assert_eq!(due(&b, &a), None);
     // Nothing was heard from it for too long: it hears that when it is back.

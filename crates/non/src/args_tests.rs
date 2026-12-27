@@ -355,6 +355,27 @@ fn json_is_known_before_the_rest_can_be_read() {
     }
 }
 
+/// Everything after the first line of a choice explains it, so a line break in one has to
+/// arrive as it was typed. And the help says how.
+#[test]
+fn a_choice_keeps_its_explanation_and_the_help_shows_one() {
+    let explained = "Bell\n  It is heard two rooms away.";
+    let read = reads(&["ask", "TST-1", "Which sound?", "--choice", explained]);
+    let Command::Ask { choices, .. } = read.cli.command else {
+        panic!("not a question");
+    };
+    assert_eq!(choices, [explained]);
+    let help = shown(&["help", "ask"]);
+    let says = "A choice can have an explanation: everything after its first line. The owner \
+                answers\nwith the first line, and `--pick` names a choice by it:\n  non ask ABC-12 \
+                \"Which sound?\" --choice \"Bell\n  It is heard two rooms away.\" --choice Drum\n";
+    assert!(help.contains(says), "{help}");
+    assert!(
+        help.contains("Repeat it for each. Lines after its first explain it"),
+        "{help}"
+    );
+}
+
 #[test]
 fn help_is_there_for_each_command() {
     let top = shown(&["--help"]);

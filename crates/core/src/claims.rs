@@ -1039,16 +1039,20 @@ impl Store {
 }
 
 /// What an agent is told about a claim that it lost, whatever it does next: when it ended
-/// and why, who has the issue now, and what to do to go on.
+/// and why, who has the issue now, and what to do to go on. Nothing if `said` has it
+/// already: a refusal of what it asked for, or what it heard after a comment, says the same
+/// in the same answer.
 pub(crate) fn how_it_was_lost(
     conn: &Connection,
     when: (Ms, Limits),
     issue: i64,
     crew: i64,
+    said: Option<&str>,
 ) -> Result<Option<String>, CoreError> {
     let holder = holder(conn, issue)?;
     let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-    Ok(ended.map(Ended::as_news))
+    let news = ended.filter(|ended| !said.is_some_and(|said| said.contains(&ended.message)));
+    Ok(news.map(Ended::as_news))
 }
 
 // ---- Starting and ending ----
@@ -1117,8 +1121,10 @@ fn end_with(
     words: Option<&str>,
     note: Option<&str>,
 ) -> Result<(), CoreError> {
-    // What its agent did itself, it knows.
-    let untold = (ending.whose() == Whose::Lost).then_some(1);
+    // What its agent did itself, it knows: also that a new session of its own took the
+    // place of the one that had this claim, which it was told before it asked for that.
+    let own = ending.whose() == Whose::Own || tx.ctx.actor == Actor::Crew(claim.crew);
+    let untold = (!own).then_some(1);
     tx.conn.execute(
         "UPDATE claims SET ended_at = ?1, end_reason = ?2,
              ended_event = (SELECT coalesce(max(id), 0) FROM events), end_untold = ?4

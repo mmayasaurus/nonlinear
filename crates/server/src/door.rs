@@ -375,13 +375,18 @@ impl App {
         }
     }
 
-    /// What an agent hasn't heard yet. Trouble with that never spoils an answer.
-    async fn notice(self: &Arc<Self>, caller: Option<Caller>) -> Option<Notice> {
+    /// What an agent hasn't heard yet, apart from what `said` tells it in the same answer.
+    /// Trouble with that never spoils an answer.
+    async fn notice(
+        self: &Arc<Self>,
+        caller: Option<Caller>,
+        said: Option<&str>,
+    ) -> Option<Notice> {
         let Some(Caller::Crew(crew)) = caller else {
             return None;
         };
-        let app = Arc::clone(self);
-        blocking(move || app.store.notice_for(crew))
+        let (app, said) = (Arc::clone(self), said.map(str::to_owned));
+        blocking(move || app.store.notice_after(crew, said.as_deref()))
             .await
             .ok()?
             .ok()?
@@ -436,7 +441,8 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let response = match answer {
         Ok(Good::Whole(response)) => response,
         Ok(Good::Answer(ok, also)) => {
-            let notice = and_also(also, app.notice(seen.caller).await);
+            let notice = app.notice(seen.caller, also.as_deref()).await;
+            let notice = and_also(also, notice);
             json(StatusCode::OK, &Reply { ok, notice, life })
         }
         Err(refusal) => {
@@ -444,7 +450,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 trouble = format!(": {}", without_folder(&app.store, &refusal.message));
             }
             read_the_rest(&request.headers, body);
-            let notice = app.notice(seen.caller).await;
+            let notice = app.notice(seen.caller, Some(&refusal.message)).await;
             refused(refusal, notice, life)
         }
     };
