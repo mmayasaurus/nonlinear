@@ -624,3 +624,87 @@ test('a change that is held back doesn’t hold up the next one', async () => {
   expect(server.rows.get('TST-1')).toMatchObject({ title: 'Of the backup', priority: 2 })
   expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.otherData }])
 })
+
+const move = (from: number, status: number) => ({ id: 'TST-1', from, status, after: null })
+
+test('a dragged card: the second drag expects what the first one found, and either can win', async () => {
+  // The first is refused, and the second goes on from where the card really is.
+  const server = one()
+  const places: JsonValue[] = []
+  const answers = {
+    place: (op: unknown) => {
+      const { place } = (op as { owner: { place: { id: string; from: number; status: number } } }).owner
+      places.push([place.from, place.status])
+      const now = server.rows.get('TST-1')?.status ?? 0
+      if (now !== place.from && now !== place.status) {
+        throw new Refused(409, { message: 'It is in another column.', life: 'one', detail: { what: 'TST-1', field: 'status', now: { status: now, finished_at: 5 } } })
+      }
+      server.change('TST-1', { status: place.status })
+      return [server.at]
+    },
+  }
+  server.answers = answers
+  const store = await open(server)
+  server.byHand.add('place')
+  const [first, second] = [outcome(store.place(move(1, 2))), outcome(store.place(move(2, 3)))]
+  expect(store.row('TST-1')?.status).toBe(3)
+  held(server).refuse(400, 'Not now.')
+  await first
+  await until('the second', () => server.held.length === 1)
+  held(server).answer()
+  await second
+  expect(places).toEqual([[1, 3]])
+
+  // Somebody else moved it. What is there now has more in it than what is asked for.
+  server.change('TST-1', { status: 4 })
+  await until('the column', () => store.row('TST-1')?.status === 4)
+  server.byHand.clear()
+  server.change('TST-1', { status: 2 })
+  await outcome(store.place(move(4, 1)))
+  const [changed] = store.unsaved()
+  expect(changed).toMatchObject({ state: 'changed', both: { field: 'status', now: 2, mine: 1 } })
+  changed?.answer('mine')
+  await until('it to be over', () => store.unsaved().length === 0)
+  expect(places.at(-1)).toEqual([2, 1])
+})
+
+test('nothing is sent while it isn’t known whether the server has other data', async () => {
+  const server = one()
+  const store = await open(server, { first: 1, longest: 1 })
+  server.byHand.add('comment')
+  const saved = outcome(store.call({ comment: { id: 'TST-1', body: 'Some words' } }))
+  // The server is another one within a moment, and the window hears of that late.
+  server.byHand.add('history')
+  held(server).lose()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  server.cut()
+  await until('the window to look', () => server.held.some(({ name }) => name === 'history'))
+  await settled()
+  expect(server.names().filter((name) => name === 'comment')).toHaveLength(1)
+  server.byHand.clear()
+  for (const one of [...server.held]) one.answer()
+  expect(await saved).toEqual(new Lost(words.otherData))
+})
+
+test('drafts of a hundred things at once are the same objects until they change', async () => {
+  const store = await open(one())
+  const about = Array.from({ length: 100 }, (_, i) => `TST-${String(i)}`)
+  store.write('TST-7', 'comment', { from: '', text: 'x' })
+  const first = about.map((id) => store.drafts(id))
+  expect(about.map((id) => store.drafts(id)).every((one, i) => one === first[i])).toBe(true)
+  store.write('TST-8', 'comment', { from: '', text: 'x' })
+  const then = about.map((id) => store.drafts(id))
+  expect(then.filter((one, i) => one !== first[i])).toEqual([store.drafts('TST-8')])
+})
+
+test('when the server says why it can’t go on, the window has its words', async () => {
+  const server = one()
+  const store = await open(server)
+  server.changes = () => Promise.reject(new Refused(503, { message: '40 windows are open already.', detail: null, life: null }))
+  server.cut()
+  await until('the window to notice', () => store.standing().is === 'away')
+  await until('the words', () => {
+    const now = store.standing()
+    return now.is === 'away' && now.says === '40 windows are open already.'
+  })
+})

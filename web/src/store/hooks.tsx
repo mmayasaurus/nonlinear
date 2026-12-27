@@ -22,7 +22,7 @@ export function StoreProvider({
   starting: (problem: string | undefined) => ReactNode
   children: ReactNode
 }) {
-  const hasAll = useSyncExternalStore(store.subscribe, () => store.basics() !== undefined)
+  const hasAll = useSyncExternalStore(store.subscribe, () => store.basics() !== undefined && store.standing().is !== 'starting')
   const standing = useSyncExternalStore(store.subscribe, store.standing)
   if (!hasAll) return starting(standing.is === 'starting' ? standing.problem : standing.is === 'over' ? standing.says : undefined)
   return <Here value={store}>{children}</Here>
@@ -66,8 +66,8 @@ export function useAnswer<O extends Op>(op: O, goesBy: GoesBy): Answered<AnswerT
 }
 
 export function useIssue(id: string): { issue: IssueView | undefined; isGone: boolean; problem: string | undefined } {
-  const { answer, problem } = useAnswer({ view: { id } }, { issues: [id] })
-  return { issue: answer, isGone: answer === undefined && problem !== undefined, problem }
+  const { answer, problem, isGone } = useAnswer({ view: { id } }, { issues: [id] })
+  return { issue: answer, isGone, problem }
 }
 
 export function usePref<T extends JsonValue>(key: string, fallback: T): [T, (value: T) => void] {
