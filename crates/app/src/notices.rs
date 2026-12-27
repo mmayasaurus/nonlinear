@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use nonlinear_server::{Log, MacNotice, Told};
-use nonlinear_wire::MacShows;
+use nonlinear_wire::{MacShows, ToldInPage};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
@@ -35,8 +35,9 @@ const TIMES: u32 = 40;
 
 /// What the Mac says about notices has changed: a `MacShows`. For every window.
 pub const CHANGED: &str = "nonlinear:notices";
-/// Something happened while this window was in front: `{ title, text, address }`, in the words
-/// of a notice. The page shows a toast, and a press on it leads to the address.
+/// Something happened while this window was in front: a `ToldInPage`. The page shows a toast, and
+/// says that it does with `preventDefault`. **If it doesn't, the Mac shows a notice,** so without
+/// that every toast comes with a banner.
 pub const TOLD: &str = "nonlinear:told";
 /// The first thing happened that would have been worth a notice, and the Mac hasn't asked the
 /// owner yet: `{ what, by, at }`. The page asks whether the Mac should, and says that it does
@@ -125,8 +126,7 @@ pub struct Known {
 impl Notices {
     /// Tells the owner, on the Mac or in the page.
     pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
-        if self.page.is_in_front() {
-            self.say_in_the_page(std::slice::from_ref(notice));
+        if self.page.is_in_front() && self.say_in_the_page(std::slice::from_ref(notice)) {
             return Ok(Told::InThePage);
         }
         let mut coming = self.coming();
@@ -169,9 +169,7 @@ impl Notices {
         if last.since.is_empty() {
             return;
         }
-        if self.page.is_in_front() {
-            drop(coming);
-            self.say_in_the_page(&last.since);
+        if self.page.is_in_front() && self.say_in_the_page(&last.since) {
             return;
         }
         // Turned off meanwhile. Then nobody would see it.
@@ -197,10 +195,15 @@ impl Notices {
         }
     }
 
-    fn say_in_the_page(&self, all: &[MacNotice]) {
+    /// True if the page took it.
+    fn say_in_the_page(&self, all: &[MacNotice]) -> bool {
         let card = Card::of(all, None);
-        let words = json!({ "title": card.title, "text": card.text, "address": card.address });
-        self.page.tell_the_front(TOLD, &words);
+        let words = ToldInPage {
+            title: card.title,
+            text: card.text,
+            address: card.address,
+        };
+        self.page.tell_the_front(TOLD, &json!(words))
     }
 
     /// The lines that a notice stands for now, or will in a moment.

@@ -80,6 +80,22 @@ pub enum MacShows {
     Unable,
 }
 
+/// Something that happened while the owner has this window in front, in the words that a notice
+/// on the Mac would have. It comes with the event `nonlinear:told`, in `detail`.
+///
+/// The page shows a toast, and a press on it leads to `address`. It has to call
+/// `preventDefault` on the event, or nobody has told the owner as far as the app knows. Then
+/// the Mac shows a notice too, so every toast would come with a banner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ToldInPage {
+    /// Anybody may have written some of this, and of `text`.
+    pub title: String,
+    pub text: String,
+    /// One of our own page, from the first `/` on.
+    pub address: String,
+}
+
 /// Which sign-in the Mac opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

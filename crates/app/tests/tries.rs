@@ -3140,6 +3140,18 @@ fn while_a_window_is_in_front_the_page_says_it() {
     assert!(app.asked_nothing("notice"));
 }
 
+/// A page that is only just there, or that doesn't know the event.
+#[test]
+fn what_the_page_in_front_doesnt_take_comes_as_a_notice() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    mac_says(&app, "allowed", "allowed");
+    app.keys(&page, &["a"]);
+    let told = app.send(json!({ "tell": notice(1, "stuck") }));
+    assert_eq!(told["Ok"], "shown");
+    assert_eq!(app.asked("notice")["title"], "agent-a is stuck");
+}
+
 /// From the first notice that nobody was told, to the switch in the Mac's settings.
 #[test]
 fn the_page_offers_notices_and_hears_when_the_mac_allows_them() {

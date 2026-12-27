@@ -512,3 +512,17 @@ fn nobody_is_offered_what_the_mac_does_already() {
 fn without_a_place_for_the_note_nothing_is_offered() {
     assert!(Offered::in_the_settings(None).says_so());
 }
+
+/// It may only just have been loaded, or hang. Each thing is told once, so somebody has to say it.
+#[test]
+fn what_the_page_doesnt_take_the_mac_shows() {
+    let b = bench();
+    b.in_front(true);
+    b.windows.is_deaf.store(true, Ordering::SeqCst);
+    assert_eq!(b.tell(1, NoticeKind::Stuck), Told::Shown);
+    assert_eq!(b.there(), ["agent-a is stuck"]);
+    // The same for those that were to become one.
+    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::WithOthers);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+}
