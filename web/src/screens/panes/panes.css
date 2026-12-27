@@ -1,0 +1,248 @@
+@layer screens {
+  .screen {
+    height: 100%;
+    min-height: 0;
+    /* How much room there is decides, not how large the window is: something can stand beside it. */
+    container: screen / inline-size;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+
+  .screen-inside {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .screen-head {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    min-height: 56px;
+    padding: 11px 18px;
+    border-bottom: 1px solid var(--line);
+
+    h1 {
+      font-size: 17px;
+    }
+    > p {
+      color: var(--mut);
+    }
+  }
+
+  .screen-right {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .screen-quiet {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    min-height: 0;
+    padding: 150px 40px 24px;
+    overflow: auto;
+
+    @container screen (max-width: 860px) {
+      padding-top: 84px;
+    }
+  }
+
+  .panes {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
+  .pane-list {
+    flex: 0 0 390px;
+    min-width: 0;
+    padding: 14px 10px;
+    border-right: 1px solid var(--line);
+    overflow: auto;
+    outline: none;
+
+    @container screen (max-width: 860px) {
+      flex-basis: 300px;
+      padding-top: 12px;
+    }
+  }
+
+  .pane-group + .pane-group {
+    margin-top: 14px;
+
+    @container screen (max-width: 860px) {
+      margin-top: 10px;
+    }
+  }
+
+  .pane-title {
+    padding: 0 12px 3px;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .pane-part {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 7px;
+    color: var(--ink);
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 700;
+
+    small {
+      color: var(--mut);
+      font-family: var(--font-app);
+      font-size: 13px;
+      font-weight: 400;
+    }
+  }
+
+  .pane-item {
+    display: flex;
+    gap: 11px;
+    padding: 9px 12px 10px;
+    border-radius: 9px;
+    cursor: default;
+
+    &[data-hovered] {
+      background: var(--well);
+      --ko: var(--well);
+    }
+    &[data-selected] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+
+  .opened {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .opened-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    outline-offset: -2px;
+  }
+
+  .opened-text {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 32px 44px 28px;
+
+    @container screen (max-width: 860px) {
+      gap: 15px;
+      padding: 20px 26px;
+    }
+
+    h2 {
+      max-width: 26em;
+      font-size: 25px;
+      line-height: 1.22;
+      text-wrap: balance;
+      overflow-wrap: anywhere;
+
+      @container screen (max-width: 860px) {
+        font-size: 20px;
+      }
+    }
+  }
+
+  .opened-who {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+
+    > div {
+      min-width: 0;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    .link {
+      color: var(--mut);
+    }
+  }
+
+  .opened-name {
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  /* The question with what belongs to it stands closer together. */
+  .opened-main {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+
+  .opened-note {
+    max-width: 72ch;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .opened-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .opened-foot {
+    flex: none;
+    padding: 15px 44px 20px;
+    border-top: 1px solid var(--line);
+
+    @container screen (max-width: 860px) {
+      padding: 12px 26px 14px;
+    }
+
+    > div {
+      max-width: 660px;
+    }
+  }
+
+  .problem {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    max-width: 640px;
+    color: var(--stuck);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+
+    .mark {
+      margin-top: 1px;
+    }
+  }
+
+  .quote {
+    max-width: 62ch;
+    font-size: 15px;
+    line-height: 1.55;
+
+    .markdown > p:first-child::before {
+      content: '“';
+    }
+    .markdown > p:last-child::after {
+      content: '”';
+    }
+  }
+}

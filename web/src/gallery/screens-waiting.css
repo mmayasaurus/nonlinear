@@ -1,0 +1,26 @@
+@layer screens {
+  .one-screen {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+
+    > nav {
+      flex: none;
+      width: 236px;
+      padding: 18px;
+
+      @media (max-width: 1000px) {
+        width: 224px;
+      }
+    }
+    > main {
+      flex: 1;
+      min-width: 0;
+      margin: 8px 8px 8px 0;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      overflow: hidden;
+    }
+  }
+}

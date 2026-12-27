@@ -1,0 +1,164 @@
+import { useImperativeHandle, useRef, type ReactNode, type Ref } from 'react'
+import { Header } from 'react-aria-components/Header'
+import { ListBox, ListBoxItem, ListBoxSection } from 'react-aria-components/ListBox'
+import { Words } from '../../parts/long-words.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import './panes.css'
+
+interface ScreenProps {
+  title: string
+  /** Beside the title, in muted words. */
+  sub?: ReactNode
+  /** At the right: the buttons for the whole screen. */
+  right?: ReactNode
+  children: ReactNode
+}
+
+/** A screen with its head. It fills whatever is around it. */
+export function Screen({ title, sub, right, children }: ScreenProps) {
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <header className="screen-head">
+          <h1><Words>{title}</Words></h1>
+          {sub && <p>{sub}</p>}
+          {right && <div className="screen-right">{right}</div>}
+        </header>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** One quiet message in the middle of a screen that has nothing to show. */
+export function Quiet({ children }: { children: ReactNode }) {
+  return <div className="screen-quiet">{children}</div>
+}
+
+export interface PaneItem {
+  /** Stays the same as long as it is the same thing, whatever becomes of it. */
+  key: string
+  /** What VoiceOver says, and what typing ahead goes by. */
+  said: string
+  content: ReactNode
+}
+
+export interface PaneGroup {
+  key: string
+  title: string
+  /** Behind the title: how many there are, or since when. */
+  note?: ReactNode
+  /** Above the title, if a larger part begins here: "While you were away". */
+  part?: ReactNode
+  items: readonly PaneItem[]
+}
+
+export interface PaneListRef {
+  /** Gives the focus to the line that is open. */
+  focus: () => void
+}
+
+interface PaneListProps {
+  /** For VoiceOver: "What waits for you". */
+  label: string
+  groups: readonly PaneGroup[]
+  /** The key of the one that is open. */
+  open: string | null
+  onOpen: (key: string) => void
+  ref?: Ref<PaneListRef>
+}
+
+/** The list at the left. Tab stops at it once. The arrow keys go from line to line, and what
+    they come to is opened at the right. */
+export function PaneList({ label, groups, open, onOpen, ref }: PaneListProps) {
+  const list = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => ({
+    focus: () => {
+      list.current?.querySelector<HTMLElement>('[role=option][aria-selected=true]')?.focus()
+    },
+  }))
+  return (
+    <ListBox
+      ref={list}
+      aria-label={label}
+      className="pane-list"
+      selectionMode="single"
+      selectionBehavior="replace"
+      disallowEmptySelection
+      escapeKeyBehavior="none"
+      selectedKeys={open === null ? [] : [open]}
+      onSelectionChange={(keys) => {
+        const [first] = keys === 'all' ? [] : [...keys]
+        if (first !== undefined) onOpen(String(first))
+      }}
+    >
+      {groups.map(({ key, title, note, part, items }) => (
+        <ListBoxSection key={key} id={key} className="pane-group">
+          <Header className="pane-title">
+            {part && <span className="pane-part">{part}</span>}
+            <span>
+              <Words>{title}</Words>
+              {note !== undefined && <> {note}</>}
+            </span>
+          </Header>
+          {items.map((item) => (
+            <ListBoxItem key={item.key} id={item.key} textValue={item.said} className="pane-item">
+              {item.content}
+            </ListBoxItem>
+          ))}
+        </ListBoxSection>
+      ))}
+    </ListBox>
+  )
+}
+
+/** The list at the left, and at the right what is open. */
+export function Panes({ children }: { children: ReactNode }) {
+  return <div className="panes">{children}</div>
+}
+
+interface OpenedProps {
+  face: ReactNode
+  /** Who it comes from: "agent-a is asking". */
+  who: ReactNode
+  /** Which issue it is about, as a link. */
+  about?: ReactNode
+  children: ReactNode
+  /** What can be done about it, at the bottom, always in sight. */
+  foot?: ReactNode
+}
+
+/** What is open at the right. */
+export function Opened({ face, who, about, children, foot }: OpenedProps) {
+  return (
+    <section className="opened" aria-label="What is open">
+      <Scroller label="What is open" className="opened-scroll">
+        <article className="opened-text">
+          <div className="opened-who">
+            {face}
+            <div>
+              <div className="opened-name">{who}</div>
+              {about}
+            </div>
+          </div>
+          {children}
+        </article>
+      </Scroller>
+      {foot && (
+        <div className="opened-foot">
+          <div>{foot}</div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** What somebody of the crew said, in quotation marks. */
+export function Quote({ text, outside = false }: { text: string; outside?: boolean }) {
+  return (
+    <div className="quote">
+      <Markdown text={text} outside={outside} />
+    </div>
+  )
+}
