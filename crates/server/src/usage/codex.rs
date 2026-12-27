@@ -5,8 +5,9 @@
 //!   `codex-rs/protocol` and `codex-rs/rollout`). `session_meta` begins a file, `turn_context`
 //!   names the model. A `token_usage_record` is one answer with its own name. A `token_count`
 //!   has the sum of the whole session and what the last request took; older versions write
-//!   only that. What was kept from before, and what is kept for later, is a part of
-//!   `input_tokens`.
+//!   only that. What the program's own reviewer took is a `raw_response_completed` with a
+//!   `guardian`, and is in none of these sums. What was kept from before, and what is kept for
+//!   later, is a part of `input_tokens`.
 //! - That a session which was copied from another one begins with all that stands in that one,
 //!   its numbers too, and what shows where it ends: the same source (`ordinal`), and the source
 //!   and the tests of `ccusage` (github.com/ccusage/ccusage, MIT; none of its code is here):
@@ -29,6 +30,10 @@ use super::{Lines, Said, model, names, number};
 /// How many earlier sums a new one is held against. Two sessions can write into one file in
 /// turn, each with its own.
 const SUMS: usize = 8;
+
+/// The kind of a line about an answer to the program's own reviewer, which decides on what an
+/// agent asks to be allowed.
+const REVIEWED: &str = "\"raw_response_completed\"";
 
 /// What the lines go by that came before.
 #[derive(Default, Serialize, Deserialize)]
@@ -73,6 +78,7 @@ impl Lines for Codex {
             "\"token_usage_record\"",
             "\"token_count\"",
             "\"thread_settings_applied\"",
+            REVIEWED,
         ];
         if !names(line, &ours) {
             return Said::nothing();
@@ -83,6 +89,9 @@ impl Lines for Codex {
                 "session_meta" => serde_json::from_str(line).map(|line| self.begins(line)),
                 "turn_context" => serde_json::from_str(line).map(|line| self.next_turn(line)),
                 "token_usage_record" => serde_json::from_str(line).map(|line| self.named(line)),
+                "event_msg" if names(line, &[REVIEWED]) => {
+                    serde_json::from_str(line).map(|line| self.reviewed(line))
+                }
                 "event_msg" => serde_json::from_str(line).map(|line| self.event(line)),
                 _ => return Said::nothing(),
             },
@@ -139,6 +148,20 @@ struct Record {
     model: Option<String>,
     usage: Usage,
     thread_token_usage: Option<Usage>,
+}
+
+/// One answer to a reviewer. The same kind of line without one is about an answer that has a
+/// `token_usage_record`.
+#[derive(Deserialize)]
+struct Reviewed {
+    guardian: Option<Guardian>,
+    response_id: Option<String>,
+    token_usage: Option<Usage>,
+}
+
+#[derive(Deserialize)]
+struct Guardian {
+    model: String,
 }
 
 #[derive(Deserialize)]
@@ -258,6 +281,39 @@ impl Codex {
         push(&mut self.named, (used, all));
         let model = model(answer.model).or_else(|| self.model.clone());
         said(&["codex", &answer.response_id], run, at, model, used)
+    }
+
+    /// What the program's own reviewer took. It stands in no sum, and none follows it.
+    fn reviewed(&mut self, line: Line<Reviewed>) -> Said {
+        self.is_past(line.ordinal, None);
+        let Reviewed {
+            guardian,
+            response_id,
+            token_usage,
+        } = line.payload;
+        let Some(Guardian { model: name }) = guardian else {
+            return Said::nothing();
+        };
+        if self.is_copied && !self.is_unclear {
+            return Said::nothing();
+        }
+        let id = response_id.filter(|id| !id.is_empty());
+        let used = token_usage.and_then(|usage| usage.of_one());
+        let at = line.timestamp.and_then(|at| at.parse::<Timestamp>().ok());
+        let is_ours = self.thread.is_some() && !self.is_copied;
+        let (Some(id), Some(used), Some(at), true) = (id, used, at, is_ours) else {
+            return Said::odd();
+        };
+        if used == Sum::default() {
+            return Said::nothing();
+        }
+        said(
+            &["codex", &id],
+            self.run.clone(),
+            at,
+            model(Some(name)),
+            used,
+        )
     }
 
     fn event(&mut self, line: Line<Event>) -> Said {

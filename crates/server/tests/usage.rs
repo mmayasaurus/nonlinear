@@ -1048,6 +1048,85 @@ fn what_a_helper_of_codex_did_belongs_to_the_session_that_it_worked_for() {
 }
 
 #[test]
+fn what_codexs_own_reviewer_takes_counts_beside_the_session() {
+    let w = World::new();
+    let reviewed = |answer: &str, used: [i64; 3]| {
+        let usage = w.count(used, used)["payload"]["info"]["last_token_usage"].clone();
+        json!({ "timestamp": w.time(), "type": "event_msg", "payload": {
+            "type": "raw_response_completed", "response_id": answer,
+            "guardian": {
+                "parent_turn_id": T2, "model": "codex-auto-review", "incomplete_error": false
+            },
+            "token_usage": usage, "usage_metadata": null
+        }})
+    };
+    let one = w.codex("one.jsonl");
+    let answer = reviewed("resp_r", [3000, 1200, 120]);
+    write(
+        &one,
+        &[
+            meta(T1),
+            turn(Some(T2)),
+            w.count([100, 0, 10], [100, 0, 10]),
+            // It is in no sum of the session, and none follows it.
+            answer.clone(),
+            answer.clone(),
+            w.count([200, 0, 20], [100, 0, 10]),
+        ],
+    );
+    // A copy of the session has it too.
+    write(
+        &w.codex("two.jsonl"),
+        &[
+            copied_from(T3, T1),
+            turn(Some(T2)),
+            answer.clone(),
+            turn(Some(T4)),
+        ],
+    );
+    w.look();
+    let its = ("codex-auto-review".to_owned(), [1800, 120, 1200]);
+    assert_eq!(by_model(&w), [its, ("gpt-5.5".into(), [200, 20, 0])]);
+    assert_eq!(per_run(&w), [(T1.into(), 2000)]);
+    assert_eq!(w.not_understood(1), 0);
+
+    // With something missing it is no number. Without a reviewer it is an answer that stands
+    // somewhere else too.
+    let without = |field: &str| {
+        let mut line = reviewed(&format!("resp_{field}"), [50, 0, 5]);
+        line["payload"][field].take();
+        line
+    };
+    let mut nameless = reviewed("resp_n", [50, 0, 5]);
+    nameless["payload"]["guardian"] = json!({ "parent_turn_id": T2 });
+    let mut timeless = reviewed("resp_t", [50, 0, 5]);
+    timeless["timestamp"].take();
+    let odd = [
+        without("response_id"),
+        reviewed("", [50, 0, 5]),
+        without("token_usage"),
+        nameless,
+        timeless,
+    ];
+    write(&one, &odd);
+    write(&one, &[without("guardian")]);
+    // Nobody knows whose this is.
+    write(&w.codex("three.jsonl"), &[reviewed("resp_3", [50, 0, 5])]);
+    // Nor whether this is copied.
+    write(
+        &w.codex("four.jsonl"),
+        &[
+            copied_from(T4, T1),
+            turn(None),
+            reviewed("resp_4", [50, 0, 5]),
+        ],
+    );
+    w.look();
+    assert_eq!(per_run(&w), [(T1.into(), 2000)]);
+    assert_eq!(w.not_understood(1), 7);
+}
+
+#[test]
 fn what_codex_keeps_for_later_is_a_part_of_what_was_new() {
     let w = World::new();
     let with = |kept: i64, line: Value| {
