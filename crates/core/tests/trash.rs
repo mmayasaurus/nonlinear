@@ -1783,7 +1783,8 @@ fn every_column_with_a_text_is_thought_of() {
         ),
         (
             "sessions",
-            "cleared_in crew_id external_id folder id program program_run run_before worktree",
+            "account cleared_in crew_id external_id folder id program program_run run_before
+             worktree",
         ),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
