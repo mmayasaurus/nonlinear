@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, Permissions};
 use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -110,7 +110,17 @@ fn a_file_that_has_changed_since_stays_and_leaves_no_copy() {
     assert!(!b.file.exists());
 }
 
-/// Its program writes at the worst moments: whatever is the newest is what stays.
+/// The copies that the answer names, by what is in them.
+fn copies(done: Result<(), NotWritten>) -> Vec<String> {
+    let Err(NotWritten::KeptBeside(copies)) = done else {
+        panic!("{done:?}");
+    };
+    let read = copies.iter().map(|copy| fs::read_to_string(copy).unwrap());
+    read.collect()
+}
+
+/// Its program writes at the worst moments: whatever is the newest is what stays, and each
+/// text that came out is beside it.
 #[test]
 fn nothing_that_its_program_writes_meanwhile_is_lost() {
     for texts in [
@@ -119,13 +129,51 @@ fn nothing_that_its_program_writes_meanwhile_is_lost() {
         &["one", "two", "three", "four"],
     ] {
         let b = bench("old");
+        fs::set_permissions(&b.file, Permissions::from_mode(0o640)).unwrap();
         let seen = read(&b.file).unwrap();
-        let done = seen.replace_with("new", &after(texts));
-        assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
+        let writes_all = after(texts);
+        let and_rights = |new: &Path, file: &Path| {
+            let done = writes_all(new, file);
+            // What its program writes has the rights that it gives.
+            fs::set_permissions(new, Permissions::from_mode(0o640)).unwrap();
+            done
+        };
+        let done = seen.replace_with("new", &and_rights);
+        assert_eq!(copies(done), texts);
         assert_eq!(&b.text(), texts.last().unwrap());
-        assert_eq!(b.others(), Vec::<String>::new(), "{texts:?}");
+        let mut others = b.others();
+        others.sort_by_key(|text| texts.iter().position(|one| one == text));
+        assert_eq!(others, texts);
+        for entry in fs::read_dir(b.dir.path()).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path() != b.file {
+                let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o640, "{}", entry.path().display());
+            }
+        }
     }
-    // One that never stops is given up on, and what came out last is still beside it.
+    // It reads ours while that is in there for a moment, adds its next change, and writes all of
+    // it once its last one is back. That one is in the settings no more, but beside them.
+    let b = bench("old");
+    let seen = read(&b.file).unwrap();
+    let times = Cell::new(0);
+    let read_by_it = RefCell::new(String::new());
+    let adds = |new: &Path, file: &Path| {
+        times.set(times.get() + 1);
+        match times.get() {
+            1 => writes(file, "old+one"),
+            2 => *read_by_it.borrow_mut() = fs::read_to_string(file).unwrap(),
+            _ => {}
+        }
+        swap(new, file)?;
+        if times.get() == 2 {
+            writes(file, &format!("{}+two", read_by_it.borrow()));
+        }
+        Ok(())
+    };
+    assert_eq!(copies(seen.replace_with("new", &adds)), ["old+one"]);
+    assert_eq!(b.text(), "new+two");
+    // One that never stops is given up on, and everything that came out is still beside it.
     let b = bench("old");
     let seen = read(&b.file).unwrap();
     let times = Cell::new(0);
@@ -134,15 +182,11 @@ fn nothing_that_its_program_writes_meanwhile_is_lost() {
         writes(file, &times.get().to_string());
         swap(new, file)
     };
-    let done = seen.replace_with("new", &always);
-    assert!(matches!(done, Err(NotWritten::KeptBeside)), "{done:?}");
-    let mut left = b.others();
-    left.push(b.text());
-    left.sort();
-    let last = times.get();
-    let mut expected = vec![(last - 1).to_string(), last.to_string()];
-    expected.sort();
-    assert_eq!(left, expected);
+    let copies = copies(seen.replace_with("new", &always));
+    let all: Vec<String> = (1..=times.get()).map(|nth| nth.to_string()).collect();
+    assert_eq!(copies, all);
+    // Each text went in the next time but the last one, which is only beside it.
+    assert_eq!(b.text(), all[all.len() - 2]);
 }
 
 /// The way back is barred too. Then what came out is kept, and never goes with the new file.
@@ -159,8 +203,7 @@ fn what_cant_go_back_stays_beside_it() {
         }
         Err(Errno::IO.into())
     };
-    let done = seen.replace_with("new", &once);
-    assert!(matches!(done, Err(NotWritten::KeptBeside)), "{done:?}");
+    assert_eq!(copies(seen.replace_with("new", &once)), ["theirs"]);
     assert_eq!(b.others(), ["theirs"]);
 }
 

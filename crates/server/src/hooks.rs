@@ -150,12 +150,16 @@ pub(crate) fn change(
     }
     read.replace(&changed.text).map_err(|why| match why {
         NotWritten::Changed => changed_meanwhile(),
-        NotWritten::KeptBeside => Refusal::new(
-            StatusCode::CONFLICT,
-            "Its program wrote into the file at the same moment, so it isn't sure what is in it \
-             now. Nothing is lost: the other text is beside it, in the newest file with \
-             \"before-nonlinear\" in its name. Look at both.",
-        ),
+        NotWritten::KeptBeside(copies) => {
+            let hooks = Hooks { places, data };
+            let (refusal, are_in) = hooks.both_wrote(&place, &copies);
+            // Its program can have taken our lines over into its own text. Then they are there
+            // from now on, whatever becomes of this answer.
+            if are_in == Some(added) {
+                let _ = note(store, ctx, &place, added);
+            }
+            refusal
+        }
         // Its words can have the path of the file in them, and nothing of what is in it.
         NotWritten::Failed(error) => Refusal::new(
             StatusCode::BAD_GATEWAY,
@@ -315,6 +319,37 @@ impl Hooks<'_> {
                 ..splice::There::default()
             }),
         }
+    }
+
+    /// What there is to say if its program wrote at the same moment: where the copies are, and
+    /// what is in the settings now. Also whether all of ours are in there, or none.
+    fn both_wrote(&self, place: &Place, copies: &[PathBuf]) -> (Refusal, Option<bool>) {
+        let (now, are_in) = match self.look(place) {
+            Ok(there) if there.missing == 0 && there.outdated == 0 => (
+                "The settings have Nonlinear's hooks in them now.",
+                Some(true),
+            ),
+            Ok(there) if !there.some && there.outdated == 0 => (
+                "The settings have none of Nonlinear's hooks in them now.",
+                Some(false),
+            ),
+            Ok(_) => (
+                "The settings have only some of Nonlinear's hooks in them now, or old ones.",
+                None,
+            ),
+            Err(_) => ("The settings can't be read right now.", None),
+        };
+        let copies: Vec<String> = copies.iter().map(|it| as_read(self.places, it)).collect();
+        let copies = match copies.as_slice() {
+            [one] => format!("a copy: {one}"),
+            all => format!("{} copies: {}", all.len(), all.join(", ")),
+        };
+        let why = format!(
+            "The program wrote into its settings at the same moment, and one of its own changes may \
+             be missing there. Beside them there is {copies}. {now} Compare them, then look at the \
+             lines again."
+        );
+        (Refusal::new(StatusCode::CONFLICT, why), are_in)
     }
 
     fn plan(&self, place: &Place, does: HookDoes) -> Result<(Seen, Changed), Refusal> {

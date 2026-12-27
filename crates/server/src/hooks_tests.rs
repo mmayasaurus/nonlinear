@@ -1,7 +1,11 @@
-use axum::http::StatusCode;
-use nonlinear_wire::{AiProgram, hook_groups};
+use std::fs;
 
-use super::is_sure;
+use axum::http::StatusCode;
+use nonlinear_wire::{AiProgram, HookedPart, hook_groups};
+use tempfile::TempDir;
+
+use super::{Hooks, Place, is_sure};
+use crate::programs::Places;
 use crate::splice::{self, Changed};
 
 /// Whatever goes wrong while the new text is worked out, it isn't written.
@@ -33,4 +37,48 @@ fn nothing_goes_in_that_isnt_sure() {
         assert_eq!(why.status, StatusCode::INTERNAL_SERVER_ERROR);
         assert!(why.message.contains("left it alone"), "{}", why.message);
     }
+}
+
+/// Whoever reads that has to find the copies, and to know what the settings are like now.
+#[test]
+fn if_both_wrote_it_is_said_where_the_copies_are_and_what_is_in_the_settings() {
+    let dir = TempDir::new().unwrap();
+    let non = dir.path().join("non");
+    fs::write(&non, "").unwrap();
+    let places = Places {
+        non: Some(non.clone()),
+        ..Places::under(dir.path())
+    };
+    let hooks = Hooks {
+        places: &places,
+        data: None,
+    };
+    let place = Place {
+        id: "claude".into(),
+        name: "Claude".into(),
+        program: AiProgram::Claude,
+        part: HookedPart::Terminal,
+        file: dir.path().join("settings.json"),
+        of_an_account: false,
+    };
+    let groups = hook_groups(place.program, non.to_str().unwrap(), None);
+    let all = splice::add(Some("{}"), place.program, &groups)
+        .unwrap()
+        .text;
+    let some = all.replacen("\"SessionEnd\"", "\"Another\"", 1);
+    let copies = ["one", "two"].map(|name| dir.path().join(name));
+    for (text, says, are_in) in [
+        (all.as_str(), "have Nonlinear's hooks in them", Some(true)),
+        ("{}", "have none of Nonlinear's hooks", Some(false)),
+        (&some, "only some of", None),
+        ("{", "can't be read right now", None),
+    ] {
+        fs::write(&place.file, text).unwrap();
+        let (refusal, are) = hooks.both_wrote(&place, &copies);
+        assert_eq!((refusal.status, are), (StatusCode::CONFLICT, are_in));
+        assert!(refusal.message.contains(says), "{}", refusal.message);
+        assert!(refusal.message.contains("2 copies: ~/one, ~/two."));
+    }
+    let (refusal, _) = hooks.both_wrote(&place, &copies[..1]);
+    assert!(refusal.message.contains("there is a copy: ~/one."));
 }

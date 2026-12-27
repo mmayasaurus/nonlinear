@@ -3,8 +3,13 @@
 //!
 //! Its program writes into it whenever it likes, and knows nothing of Nonlinear. So the new
 //! file and the old one change places in one step, and then what came out is looked at. If
-//! that isn't what the owner has seen, it goes back. What somebody else has written is never
-//! gone: it is in the file, or in the copy beside it.
+//! that isn't what the owner has seen, a copy of it is kept, and then it goes back. For that
+//! moment its program can read our text, and write that again without its own last change. So
+//! what somebody else has put there is never gone: it is in the file, or in a copy beside it.
+//!
+//! Two things stay as they are. Whoever has opened our file in that moment, and writes into it
+//! once it is out again, writes into a file that is gone: nobody can know of that. And a disk
+//! that can't let two files change places has no such exchange: see `write_over`.
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -22,8 +27,9 @@ pub(crate) const MOST: u64 = 4 * 1024 * 1024;
 /// What the name of a copy ends with, before its time.
 const COPY: &str = "before-nonlinear";
 
-/// How often what came out goes back, if its program writes a new one each time.
-const TRIES: usize = 100;
+/// How often what came out goes back, if its program writes a new one each time. There is a
+/// copy of each.
+const TRIES: usize = 10;
 
 /// A file as it was read.
 pub(crate) struct Seen {
@@ -83,9 +89,9 @@ pub(crate) enum NotWritten {
     /// It isn't the file any more that was seen.
     Changed,
     Failed(io::Error),
-    /// Its program wrote at the same moment, and what came out couldn't go back. It is kept
-    /// beside the settings, and nobody can say which of the two is in them.
-    KeptBeside,
+    /// Its program wrote at the same moment. Everything that came out is in these files beside
+    /// the settings, the oldest first. What is in the settings now has to be looked up.
+    KeptBeside(Vec<PathBuf>),
 }
 
 impl From<io::Error> for NotWritten {
@@ -152,7 +158,7 @@ impl Seen {
         let is_seen = came_out.as_ref().is_ok_and(|out| out == before.as_bytes());
         let (old, why) = match is_seen {
             true => match self.keep(old) {
-                Ok(()) => {
+                Ok(_) => {
                     self.settle();
                     return Ok(());
                 }
@@ -160,9 +166,15 @@ impl Seen {
             },
             false => (old, NotWritten::Changed),
         };
-        let is_back = self.put_back(old, text.as_bytes(), came_out.ok(), swap);
+        let copies = self.put_back(old, (before, text), came_out.ok(), swap);
+        for copy in &copies {
+            let _ = File::open(copy).and_then(|copy| copy.sync_all());
+        }
         self.settle();
-        Err(if is_back { why } else { NotWritten::KeptBeside })
+        Err(match copies.is_empty() {
+            true => why,
+            false => NotWritten::KeptBeside(copies),
+        })
     }
 
     /// As late as it can be.
@@ -185,32 +197,50 @@ impl Seen {
 
     /// Gives the file back what came out of it, instead of the text `ours`. If its program has
     /// written another one by then, that is the newest, and it goes in instead, until nothing
-    /// newer comes out. `came_out` is nothing if it couldn't be read. Says whether the file
-    /// has it back.
+    /// newer comes out. Each text that comes out, but for the one that the owner saw, gets a copy
+    /// before anything goes back. `came_out` is nothing if it couldn't be read. Gives back the
+    /// copies.
     fn put_back(
         &self,
         old: NamedTempFile,
-        ours: &[u8],
+        (seen, ours): (&str, &str),
         came_out: Option<Vec<u8>>,
         swap: Swap,
-    ) -> bool {
-        let (mut is_there, mut goes_back) = (Some(ours.to_vec()), came_out);
-        for _ in 0..TRIES {
-            if swap(old.path(), &self.file).is_err() {
-                break;
-            }
-            match fs::read(old.path()) {
-                Ok(out) if Some(&out) == is_there.as_ref() => return true,
-                Ok(newer) => {
-                    is_there = goes_back;
-                    goes_back = Some(newer);
+    ) -> Vec<PathBuf> {
+        let (mut is_there, mut out) = (Some(ours.as_bytes().to_vec()), came_out);
+        let (mut copies, mut tries) = (Vec::new(), 0);
+        loop {
+            let news = out.as_ref().filter(|out| *out != seen.as_bytes());
+            let copy = news.and_then(|out| self.copy(out, &old).ok());
+            let has_copy = copy.is_some();
+            copies.extend(copy);
+            tries += 1;
+            if tries > TRIES || swap(old.path(), &self.file).is_err() {
+                // It stays where it is, so it has to be kept: nobody can say where else it is.
+                if !has_copy {
+                    copies.push(match self.keep(old) {
+                        Ok(copy) => copy,
+                        Err((old, _)) => stays(old),
+                    });
                 }
-                Err(_) => break,
+                return copies;
             }
+            let next = fs::read(old.path()).ok();
+            if next.is_some() && next == is_there {
+                return copies;
+            }
+            is_there = out;
+            out = next;
         }
-        // Nobody can say whether it is anywhere else. So it stays beside it.
-        let _ = self.keep(old).map_err(|(old, _)| old.keep());
-        false
+    }
+
+    /// Keeps a text that came out, for those who may read the file that it was in.
+    fn copy(&self, text: &[u8], of: &NamedTempFile) -> io::Result<PathBuf> {
+        let copy = beside(&self.name)?;
+        copy.as_file().write_all(text)?;
+        copy.as_file()
+            .set_permissions(of.path().metadata()?.permissions())?;
+        self.keep(copy).map_err(|(_, why)| why)
     }
 
     /// For a disk that can't let two files change places. What is written between the last look
@@ -223,14 +253,14 @@ impl Seen {
         self.last_look(before)?;
         new.persist(&self.file).map_err(|error| error.error)?;
         // It is done by now. If the copy can't have its name, it keeps the one that it has.
-        let _ = self.keep(old).map_err(|(old, _)| old.keep());
+        let _ = self.keep(old).map_err(|(old, _)| stays(old));
         self.settle();
         Ok(())
     }
 
-    /// Keeps a file beside the settings, under a name that nothing has yet. Gives it back if
-    /// that can't be done.
-    fn keep(&self, mut old: NamedTempFile) -> Result<(), (NamedTempFile, io::Error)> {
+    /// Keeps a file beside the settings, under a name that nothing has yet, and says which.
+    /// Gives it back if that can't be done.
+    fn keep(&self, mut old: NamedTempFile) -> Result<PathBuf, (NamedTempFile, io::Error)> {
         let time = Timestamp::now().strftime("%Y-%m-%dT%H-%M-%SZ").to_string();
         let name = self.name.file_name().unwrap_or_default().to_string_lossy();
         for nth in 1..100 {
@@ -242,8 +272,8 @@ impl Seen {
             let copy = self
                 .name
                 .with_file_name(format!("{name}.{COPY}-{time}{more}"));
-            old = match old.persist_noclobber(copy) {
-                Ok(_) => return Ok(()),
+            old = match old.persist_noclobber(&copy) {
+                Ok(_) => return Ok(copy),
                 Err(error) => match error.error.kind() {
                     ErrorKind::AlreadyExists => error.file,
                     // The link is on another disk than the file.
@@ -274,6 +304,12 @@ fn beside(file: &Path) -> io::Result<NamedTempFile> {
         .prefix(".nonlinear-")
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(folder)
+}
+
+/// Leaves a file under the name that it has.
+fn stays(mut file: NamedTempFile) -> PathBuf {
+    file.disable_cleanup(true);
+    file.path().into()
 }
 
 /// The same file in the folder of another one.
