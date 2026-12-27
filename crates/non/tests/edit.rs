@@ -485,6 +485,45 @@ fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
     );
 }
 
+/// Before a word about numbers, or about fields that are the owner's: that would sound as if
+/// there were a way.
+#[test]
+fn whoever_may_not_change_it_hears_that_first() {
+    let team = alone();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue_with(json!({ "title": "One", "description": "Its text" }));
+    let done = team.issue("Done");
+    a.does(&["claim", &id]);
+    a.does(&["claim", &done]);
+    a.does(&["done", &done, "It is there"]);
+    let before = events(&team);
+    let number = seen(&b, &id);
+    for words in [
+        &["--desc", "x"][..],
+        &["--title", "x", "--seen", "1"],
+        &["--desc", "x", "--seen", &number],
+        &["--status", "Done"],
+    ] {
+        let words = [&["edit", id.as_str()], words].concat();
+        let said = b.fails(2, &words);
+        assert!(
+            said.starts_with("\"agent-a\" has TST-1"),
+            "{words:?}: {said}"
+        );
+        let (code, said) = b.json(&words);
+        assert_eq!((code, &said["error"]["stand_down"]), (2, &json!("claimed")));
+    }
+    let said = a.fails(2, &["edit", &done, "--desc", "x"]);
+    assert!(said.starts_with("Your claim on TST-2 ended"), "{said}");
+    // Whoever has it hears of the number, and asking left nothing in the history.
+    let said = a.fails(1, &["edit", &id, "--desc", "x"]);
+    assert!(said.contains("--seen"), "{said}");
+    assert_eq!(events(&team), before);
+    a.does(&["unclaim", &id]);
+    let said = a.fails(2, &["edit", &id, "--desc", "x"]);
+    assert!(said.starts_with("Your claim on TST-1 ended"), "{said}");
+}
+
 #[test]
 fn what_only_the_owner_changes_says_so_and_what_to_do_instead() {
     let team = Team::new();

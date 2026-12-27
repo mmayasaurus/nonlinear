@@ -34,9 +34,23 @@ impl Ready {
     ) -> Result<Done, Failed> {
         makes_sense(edits)?;
         let issue = self.look_up(id)?;
+        let changes = match changes(&issue, edits) {
+            Ok(changes) => changes,
+            Err(refused) => {
+                // Whoever may not change it at all hears that, and not which number to give.
+                let nothing = Op::EditIssue {
+                    id: issue.id.clone(),
+                    changes: Vec::new(),
+                    blocked_by: Vec::new(),
+                    not_blocked_by: Vec::new(),
+                };
+                self.call(command, nothing)?;
+                return Err(refused);
+            }
+        };
         let op = Op::EditIssue {
             id: issue.id.clone(),
-            changes: changes(&issue, edits)?,
+            changes,
             blocked_by: edits.blocked_by.clone(),
             not_blocked_by: edits.no_blocked_by.clone(),
         };
@@ -51,7 +65,7 @@ impl Ready {
         done.map_err(|failed| {
             // Somebody was quicker, in the moment since it was looked up.
             let of_a_text = [json!(Field::Title), json!(Field::Description)];
-            if failed.stand_down.is_some() || !of_a_text.contains(&failed.detail["field"]) {
+            if !of_a_text.contains(&failed.detail["field"]) {
                 return failed;
             }
             self.look_up(id).map_or(failed, |now| other_texts(&now))
