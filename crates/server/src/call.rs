@@ -642,7 +642,7 @@ impl Asked<'_> {
                 value(Ok(emptied))
             }
             OwnerOp::JoinLabels { from, into, seen } => {
-                value(store.join_labels(ctx, from, into, seen.as_ref()))
+                value(store.join_labels(ctx, from, into, seen.as_deref()))
             }
             OwnerOp::FileIssue { issue, anyway } => value(store.file(ctx, issue, anyway)),
             OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),

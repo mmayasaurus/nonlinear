@@ -47,9 +47,9 @@ fn a_call_reads_as_it_is_written() {
             "id": "TST-1", "text": "", "had": { "crew": "agent-a", "since": 1234 },
         } } }),
         json!({ "owner": { "join_labels": { "from": 1, "into": 2, "seen": null } } }),
-        json!({ "owner": { "join_labels": { "from": 1, "into": 2, "seen": {
-            "issues": 3, "projects": 1, "lose_issues": 1, "lose_projects": 0,
-        } } } }),
+        json!({ "owner": { "join_labels": {
+            "from": 1, "into": 2, "seen": "0123456789abcdef",
+        } } }),
         json!({ "owner": { "file_issue": { "anyway": true, "issue": {
             "team": null, "title": "For the window", "description": "", "kind": null,
             "area": null, "priority": 0, "project": null, "parent": null, "labels": [],

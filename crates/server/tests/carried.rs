@@ -1146,14 +1146,14 @@ async fn two_labels_that_become_one() {
         into: big,
     };
     let seen: Joining = ask(&s, &window, Op::Window(before)).await;
-    let expected = Joining {
-        issues: 1,
-        projects: 0,
-        lose_issues: 1,
-        lose_projects: 0,
-    };
-    assert_eq!(seen, expected);
-    let join = |seen: Option<Joining>| OwnerOp::JoinLabels {
+    let counted = [
+        seen.issues,
+        seen.projects,
+        seen.lose_issues,
+        seen.lose_projects,
+    ];
+    assert_eq!(counted, [1, 0, 1, 0]);
+    let join = |seen: Option<String>| OwnerOp::JoinLabels {
         from: old,
         into: big,
         seen,
@@ -1164,10 +1164,14 @@ async fn two_labels_that_become_one() {
     assert_eq!(answer.status, 409, "{}", answer.body);
     assert_eq!(
         answer.body["detail"]["now"],
-        json!({ "issues": 1, "projects": 0 })
+        json!({ "issues": 1, "projects": 0, "mark": seen.mark })
     );
+    // A yes to something else is no yes.
+    let other = serde_json::to_value(Op::Owner(join(Some("0123456789abcdef".into()))));
+    let answer = s.call(&s.owner(), other.unwrap()).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
     assert_eq!(view(&s, &id).await.labels, ["Old", "Size › Small"]);
-    let events: Vec<i64> = owner(&s, join(Some(seen))).await;
+    let events: Vec<i64> = owner(&s, join(Some(seen.mark))).await;
     assert_eq!(events.len(), 3);
     assert_eq!(view(&s, &id).await.labels, ["Size › Big"]);
     let names: String = s.one(

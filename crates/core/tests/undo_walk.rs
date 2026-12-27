@@ -443,7 +443,8 @@ impl Walk {
                 };
                 // The owner has seen what it does.
                 let seen = b.store.before_join(from.id, into.id).ok();
-                let _ = b.store.join_labels(&owner, from.id, into.id, seen.as_ref());
+                let seen = seen.as_ref().map(|seen| seen.mark.as_str());
+                let _ = b.store.join_labels(&owner, from.id, into.id, seen);
             }
             Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];

@@ -11,7 +11,7 @@ use common::bin::{put_back, trash, trashed};
 use common::edits::{basics, changed, events_after, invalid, kinds, new_project, row, set};
 use common::{newest_event, parts};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Actor, CoreError, Ctx, Field, Joining, NewLabel, Part, TrashKind, What};
+use nonlinear_core::{Actor, CoreError, Ctx, Field, NewLabel, Part, TrashKind, What};
 use serde_json::json;
 
 fn label_of(b: &Bench, team: Option<&str>, group: Option<&str>, name: &str) -> i64 {
@@ -148,13 +148,13 @@ fn everything_with_the_one_label_has_the_other_afterwards_once() {
     let (b, old, new, other) = (&w.b, w.old, w.new, w.other);
     let before = b.store.before_join(old, new).unwrap();
     // Two issues get it, one of them in the trash. The one with both isn't counted.
-    let expected = Joining {
-        issues: 2,
-        projects: 1,
-        lose_issues: 0,
-        lose_projects: 0,
-    };
-    assert_eq!(before, expected);
+    let counted = [
+        before.issues,
+        before.projects,
+        before.lose_issues,
+        before.lose_projects,
+    ];
+    assert_eq!(counted, [2, 1, 0, 0]);
     let at = newest_event(b);
     let events = join(b, old, new).unwrap();
     assert_eq!(
@@ -420,21 +420,20 @@ fn where_the_other_label_allows_no_second_one_of_its_group_the_owner_is_asked_fi
         (what.as_str(), field),
         ("the label \"Size › Big\"", Field::Labels)
     );
-    assert_eq!(now, json!({ "issues": 2, "projects": 0 }));
-    assert_eq!((all(), newest_event(&b)), (before.clone(), at));
-    // Nor with a number that is too small.
-    let fewer = Joining {
-        lose_issues: 1,
-        ..seen
-    };
-    assert!(
-        b.store
-            .join_labels(&owner_ctx(), old, big, Some(&fewer))
-            .is_err()
+    // The refusal has the mark too, for whoever asks the owner right then.
+    assert_eq!(
+        now,
+        json!({ "issues": 2, "projects": 0, "mark": seen.mark })
     );
+    assert_eq!((all(), newest_event(&b)), (before.clone(), at));
+    // Nor with a yes to something else.
+    let other = b
+        .store
+        .join_labels(&owner_ctx(), old, big, Some("0123456789abcdef"));
+    assert!(matches!(other, Err(CoreError::Changed { .. })), "{other:?}");
     let events = b
         .store
-        .join_labels(&owner_ctx(), old, big, Some(&seen))
+        .join_labels(&owner_ctx(), old, big, Some(&seen.mark))
         .unwrap();
     assert_eq!(all(), [set_of(&[big]), set_of(&[big]), set_of(&[big])]);
     // The one in the trash comes out with one label of the group, as the group allows.
@@ -444,6 +443,84 @@ fn where_the_other_label_allows_no_second_one_of_its_group_the_owner_is_asked_fi
     // And the way back gives each of them the label that it lost.
     undo(&b, events[0]).unwrap();
     assert_eq!(all(), before);
+}
+
+/// The yes is to the list that was shown: which things lose which labels. If it is as long
+/// by the time of the join and has something else in it, nobody has said yes to that.
+#[test]
+fn a_yes_counts_for_what_was_shown_and_for_nothing_else() {
+    let b = Bench::quick();
+    let old = label(&b, "Old");
+    let big = label_of(&b, Some("TST"), Some("Size"), "Big");
+    let small = label_of(&b, Some("TST"), Some("Size"), "Small");
+    let tiny = label_of(&b, Some("TST"), Some("Size"), "Tiny");
+    let (one, two) = (
+        issue(&b, "Loses Small", &[old, small]),
+        issue(&b, "Loses nothing", &[old]),
+    );
+    let with = |name: &str, labels: &[i64]| {
+        let project = b.store.add_project(&owner_ctx(), new_project(name));
+        let project = project.unwrap();
+        let add = json!({ "add": labels, "remove": [] });
+        let on = common::edits::edit(What::Project(project), Field::Labels, json!(null), add);
+        b.store.edit(&owner_ctx(), &[on]).unwrap();
+        project
+    };
+    let (first, second) = (with("First", &[old, small]), with("Second", &[old]));
+    let shown = b.store.before_join(old, big).unwrap();
+    assert_eq!((shown.lose_issues, shown.lose_projects), (1, 1));
+    assert_eq!(shown.mark.len(), 16);
+    // Asked again, it is the same mark as long as nothing changed.
+    assert_eq!(b.store.before_join(old, big).unwrap(), shown);
+    let swap = |from: i64, to: i64| json!({ "add": [to], "remove": [from] });
+    let on_project = |project: i64, labels: serde_json::Value| {
+        let what = What::Project(project);
+        let labels = common::edits::edit(what, Field::Labels, json!(null), labels);
+        b.store.edit(&owner_ctx(), &[labels]).unwrap();
+    };
+    type Change<'a> = &'a dyn Fn();
+    let changes: [(&str, Change); 4] = [
+        // As many as before, and another one of them.
+        ("another issue", &|| {
+            let off = json!({ "add": [], "remove": [small] });
+            set(&b, &one, Field::Labels, json!(null), off).unwrap();
+            put(&b, &two, &[small]);
+        }),
+        // The same issue, and another label.
+        ("another label", &|| {
+            set(&b, &two, Field::Labels, json!(null), swap(small, tiny)).unwrap();
+        }),
+        ("another project", &|| {
+            on_project(first, json!({ "add": [], "remove": [small] }));
+            on_project(second, json!({ "add": [small], "remove": [] }));
+        }),
+        ("another label of a project", &|| {
+            on_project(second, swap(small, tiny));
+        }),
+    ];
+    let mut shown = shown;
+    for (what, change) in changes {
+        change();
+        let (before, at) = (worn(&b, &one), newest_event(&b));
+        let refused = b
+            .store
+            .join_labels(&owner_ctx(), old, big, Some(&shown.mark));
+        let (_, _, now) = changed(refused);
+        let again = b.store.before_join(old, big).unwrap();
+        assert_ne!(again.mark, shown.mark, "{what}");
+        assert_eq!(
+            now,
+            json!({ "issues": 1, "projects": 1, "mark": again.mark }),
+            "{what}"
+        );
+        assert_eq!((worn(&b, &one), newest_event(&b)), (before, at), "{what}");
+        shown = again;
+    }
+    b.store
+        .join_labels(&owner_ctx(), old, big, Some(&shown.mark))
+        .unwrap();
+    assert_eq!(worn(&b, &two), set_of(&[big]));
+    assert_eq!(worn_by_project(&b, second), set_of(&[big]));
 }
 
 /// Two labels of one group that allows one: nothing can have both, so one takes the place
@@ -787,7 +864,7 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
     assert_eq!(seen.issues, (wearers - rows_with(&b, new)) as u64);
     let events = b
         .store
-        .join_labels(&owner_ctx(), old, new, Some(&seen))
+        .join_labels(&owner_ctx(), old, new, Some(&seen.mark))
         .unwrap();
     assert_eq!(events.len() as i64, wearers + 2);
     assert_eq!((rows_with(&b, old), rows_with(&b, new)), (0, wearers));

@@ -278,9 +278,9 @@ pub struct Moved {
     pub hidden_status: Option<String>,
 }
 
-/// What joining one label into another does, counted before it is done. The one who asks for
-/// it sends back what they were shown.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// What joining one label into another does, counted before it is done. Whoever asks for the
+/// join after that sends back the `mark`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Joining {
@@ -292,6 +292,10 @@ pub struct Joining {
     /// allows one at most.
     pub lose_issues: u64,
     pub lose_projects: u64,
+    /// A short mark of what would lose which label. It is another one as soon as that is
+    /// another list, also if it is as long. `OwnerOp::JoinLabels::seen` takes it: a yes says
+    /// what it is a yes to.
+    pub mark: String,
 }
 
 /// Who had an issue when its card was drawn: what `IssueRow::claim` said then. Whoever moves an

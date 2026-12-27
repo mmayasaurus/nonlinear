@@ -6,8 +6,10 @@
 //! each issue and project by itself: so what somebody changed on one of them since is seen, as
 //! with any other change to labels.
 
+use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
@@ -35,14 +37,15 @@ impl Store {
     /// back the numbers of the events that can be taken back. Owner only.
     ///
     /// Where the second is in a group that allows one label at most, it takes the place of
-    /// another one of that group. `seen` is what the owner was shown beforehand. If more
-    /// would lose a label than that says, nothing happens, and the refusal gives the numbers.
+    /// another one of that group. `seen` is the mark of what the owner was shown beforehand.
+    /// If what would lose which label is another list by now, nothing happens, and the
+    /// refusal gives the numbers and the mark of that.
     pub fn join_labels(
         &self,
         ctx: &Ctx,
         from: i64,
         into: i64,
-        seen: Option<&Joining>,
+        seen: Option<&str>,
     ) -> Result<Vec<i64>, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -56,14 +59,14 @@ impl Store {
             let since = newest_event(tx.conn)?;
             let plan = Plan::of(tx.conn, from, into)?;
             let now = plan.joining();
-            let knows = seen.is_some_and(|seen| {
-                now.lose_issues <= seen.lose_issues && now.lose_projects <= seen.lose_projects
-            });
+            // A number says too little: as many can lose a label, and others than were shown.
+            let knows = seen == Some(now.mark.as_str());
             if now.lose_issues + now.lose_projects > 0 && !knows {
+                let (issues, projects) = (now.lose_issues, now.lose_projects);
                 return Err(CoreError::Changed {
                     what: plan.into.called,
                     field: Field::Labels,
-                    now: json!({ "issues": now.lose_issues, "projects": now.lose_projects }),
+                    now: json!({ "issues": issues, "projects": projects, "mark": now.mark }),
                 });
             }
             // The one that goes stands before, and the one that everything has instead after.
@@ -160,6 +163,7 @@ fn said_of(tx: &Tx, on: On, came: &[i64], went: &[i64]) -> Result<(), CoreError>
 
 /// All that joining two labels does, before any of it is done.
 struct Plan {
+    from: i64,
     into: Known,
     wearers: Vec<Wearer>,
 }
@@ -218,7 +222,11 @@ impl Plan {
                 wearers.push(Wearer::of(conn, on(id), team, from.id, into.id)?);
             }
         }
-        Ok(Plan { into, wearers })
+        Ok(Plan {
+            from: from.id,
+            into,
+            wearers,
+        })
     }
 
     fn joining(&self) -> Joining {
@@ -234,7 +242,27 @@ impl Plan {
             projects: count(false, &gets),
             lose_issues: count(true, &loses),
             lose_projects: count(false, &loses),
+            mark: self.mark(),
         }
+    }
+
+    /// A short mark of what would lose which label: each such issue and project with the
+    /// labels that come off it. For these two labels only.
+    fn mark(&self) -> String {
+        let losing = self.wearers.iter().filter(|wearer| wearer.off.len() > 1);
+        let one = |wearer: &Wearer| {
+            let (is_issue, id) = match wearer.on {
+                On::Issue(id) => (true, id),
+                On::Project(id) => (false, id),
+            };
+            let mut off = wearer.off.clone();
+            off.sort_unstable();
+            json!([is_issue, id, off]).to_string()
+        };
+        let mut all: Vec<String> = losing.map(one).collect();
+        all.sort_unstable();
+        let said = json!([self.from, self.into.id, all]).to_string();
+        hex(&Sha256::digest(said)[..8])
     }
 }
 

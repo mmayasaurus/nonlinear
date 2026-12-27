@@ -12,8 +12,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    Edit, Had, Joining, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Edit, Had, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
+    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -348,15 +348,16 @@ pub enum OwnerOp {
     EmptyTrash(Vec<ShownInTrash>),
     /// Joins the label `from` into the label `into`, by their numbers: every issue and
     /// project that has the first has the second afterwards, and the first goes into the
-    /// trash. `seen` is what `WindowOp::BeforeJoin` answered. If more of them would lose a
-    /// label of a group by now than that says, nothing happens, and `detail` has the numbers
-    /// in `now`, as `issues` and `projects`. Answers what `Op::Edit` does: whoever takes back
-    /// one of those events takes back all of it.
+    /// trash. `seen` is the `mark` that `WindowOp::BeforeJoin` answered, and it is needed
+    /// only if something would lose a label of a group. If what would lose which label is
+    /// another list by now than the one that was shown, nothing happens, and `detail` has in
+    /// `now` how many `issues` and `projects` it is and the `mark` of that. Answers what
+    /// `Op::Edit` does: whoever takes back one of those events takes back all of it.
     JoinLabels {
         from: i64,
         into: i64,
         #[serde(default)]
-        seen: Option<Joining>,
+        seen: Option<String>,
     },
     /// Files an issue as `Op::Create` does, and answers a `Filed`: the ID, and the number
     /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
