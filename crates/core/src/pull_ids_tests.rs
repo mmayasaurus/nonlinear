@@ -14,7 +14,9 @@ fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
         state: PullState::Open,
         from: Some("a/b".into()),
         by_a_person: true,
+        created_at: 0,
         merged_at: None,
+        closed_at: None,
         updated_at: 0,
     }
 }

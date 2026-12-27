@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 const REPO: &str = "somebody/something";
 /// When the repository was linked, by GitHub's clock. That of the Mac says something else.
 const LINKED: Ms = 1_000_000;
+/// How far the Mac's clock is ahead of GitHub's. A bench begins when the repository is linked.
+const AHEAD: Ms = 1_700_000_000_000 - LINKED;
 
 use PullState::{Closed, Draft, Merged, Open};
 
@@ -57,7 +59,9 @@ fn pull(number: u32, branch: &str, at: Ms) -> SeenPull {
         state: Open,
         from: Some(REPO.into()),
         by_a_person: true,
+        created_at: LINKED + at * 1000,
         merged_at: None,
+        closed_at: None,
         updated_at: LINKED + at * 1000,
     }
 }
@@ -68,6 +72,7 @@ fn now(one: &SeenPull, state: PullState, at: Ms) -> SeenPull {
     SeenPull {
         state,
         merged_at: (state == Merged).then_some(updated_at),
+        closed_at: matches!(state, Merged | Closed).then_some(updated_at),
         updated_at,
         ..one.clone()
     }
@@ -77,14 +82,32 @@ fn seen_as(name: &str, facts: Option<RepoFacts>) -> RepoSeen {
     RepoSeen {
         linked_as: name.into(),
         answered_at: LINKED,
+        ahead: Some(AHEAD),
+        last_look: None,
         whole: true,
         facts,
     }
 }
 
+/// Half a second after the last thing that is new there. So whatever somebody does next in
+/// Nonlinear comes after it.
 fn look(b: &Bench, seen: &[SeenPull]) -> Vec<Followed> {
+    if let Some(newest) = seen.iter().map(|one| one.updated_at).max() {
+        until(b, newest + AHEAD + 500);
+    }
     let repo = seen_as(REPO, Some(facts(5, REPO)));
     b.store.saw_pulls(&repo, seen).unwrap()
+}
+
+/// The next whole second, counted from when the repository was linked. What happens on GitHub
+/// from then on comes after everything that was done here until now.
+fn later(b: &Bench) -> Ms {
+    (b.store.now() - AHEAD - LINKED) / 1000 + 1
+}
+
+/// Lets time pass until then, by the Mac's clock.
+fn until(b: &Bench, then: Ms) {
+    b.clock.advance((then - b.store.now()).max(0));
 }
 
 fn status(b: &Bench, id: &str) -> String {
@@ -292,18 +315,19 @@ fn opened_is_in_review() {
     for (at, from) in (1..).zip(["backlog", "todo", "progress"]) {
         let id = b.issue(&format!("From {from}"));
         set_status(&b, &id, from);
-        let one = pull(at, &id, 0);
-        assert_eq!(look(&b, &[now(&one, Draft, 1)]), []);
+        let begins = later(&b);
+        let one = pull(at, &id, begins);
+        assert_eq!(look(&b, &[now(&one, Draft, begins + 1)]), []);
         assert_eq!(status(&b, &id), from, "a draft isn't ready");
         assert_eq!(
-            look(&b, &[now(&one, Open, 2)]),
+            look(&b, &[now(&one, Open, begins + 2)]),
             [followed(&id, at, from, "review")]
         );
     }
     // Whoever has it still has it.
     let id = b.issue("Claimed");
     claim(&b, &a, &id);
-    look(&b, &[pull(9, &id, 0)]);
+    look(&b, &[pull(9, &id, later(&b))]);
     let view = b.store.view_issue(&id).unwrap();
     assert_eq!(view.status_kind, "review");
     assert_eq!(view.claim.unwrap().crew, "agent-a");
@@ -329,8 +353,9 @@ fn merged_with_enough_proof_is_done_and_without_needs_a_check() {
     let mut number = 0;
     let mut merged = |id: &str| {
         number += 1;
-        look(&b, &[pull(number, id, 1)]);
-        look(&b, &[now(&pull(number, id, 1), Merged, 2)]);
+        let one = pull(number, id, later(&b));
+        look(&b, slice::from_ref(&one));
+        look(&b, &[now(&one, Merged, later(&b))]);
         b.store.view_issue(id).unwrap()
     };
     // The level "checks": chores and docs.
@@ -374,10 +399,12 @@ fn closed_without_merging_goes_back() {
     for (at, back) in (1..).zip([Closed, Draft]) {
         let (free, has) = (b.issue("Nobody has it"), b.issue("Somebody has it"));
         claim(&b, &a, &has);
-        let (one, two) = (pull(at, &free, 1), pull(at + 10, &has, 1));
+        let begins = later(&b);
+        let (one, two) = (pull(at, &free, begins), pull(at + 10, &has, begins));
         look(&b, &[one.clone(), two.clone()]);
+        let both = [&one, &two].map(|one| now(one, back, begins + 1));
         assert_eq!(
-            look(&b, &[now(&one, back, 2), now(&two, back, 2)]),
+            look(&b, &both),
             [
                 followed(&free, at, "review", "todo"),
                 followed(&has, at + 10, "review", "progress"),
@@ -385,7 +412,7 @@ fn closed_without_merging_goes_back() {
         );
         assert!(b.store.view_issue(&has).unwrap().claim.is_some());
         // And there again.
-        look(&b, &[now(&one, Open, 3)]);
+        look(&b, &[now(&one, Open, begins + 2)]);
         assert_eq!(status(&b, &free), "review");
     }
 }
@@ -651,13 +678,14 @@ fn an_old_merge_doesnt_finish_what_was_sent_back() {
     let mut number = 0;
     let mut sent_back = |kind: &str, back: &str, next: PullState| {
         let id = with_lines(&b, kind, 0, 0);
-        let (one, two) = (pull(number + 1, &id, 1), pull(number + 2, &id, 3));
+        let one = pull(number + 1, &id, later(&b));
         number += 2;
-        look(&b, &[now(&one, Merged, 2)]);
+        look(&b, &[now(&one, Merged, later(&b))]);
         assert!(["done", "needs_check"].contains(&&*status(&b, &id)));
         set_status(&b, &id, back);
-        look(&b, &[now(&two, next, 3)]);
-        look(&b, &[now(&two, Closed, 4)]);
+        let two = pull(number, &id, later(&b));
+        look(&b, &[now(&two, next, later(&b))]);
+        look(&b, &[now(&two, Closed, later(&b))]);
         (id, two)
     };
     for kind in ["chore", "feature"] {
@@ -674,19 +702,20 @@ fn an_old_merge_doesnt_finish_what_was_sent_back() {
         }
         // A merge after that counts.
         let (id, two) = sent_back(kind, "progress", Draft);
-        look(&b, &[now(&two, Open, 5)]);
-        look(&b, &[now(&two, Merged, 6)]);
+        look(&b, &[now(&two, Open, later(&b))]);
+        look(&b, &[now(&two, Merged, later(&b))]);
         assert_ne!(status(&b, &id), "review");
         assert_ne!(status(&b, &id), "todo");
     }
     // Sent back by a check that failed.
     let id = with_lines(&b, "feature", 0, 0);
-    look(&b, &[now(&pull(98, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(98, &id, 1), Merged, later(&b))]);
     claim(&b, &a, &id);
     b.store.check(&a.ctx(), &id, false, "It fails.").unwrap();
     let before = status(&b, &id);
-    look(&b, &[now(&pull(99, &id, 3), Draft, 3)]);
-    look(&b, &[now(&pull(99, &id, 3), Closed, 4)]);
+    let two = pull(99, &id, later(&b));
+    look(&b, &[now(&two, Draft, later(&b))]);
+    look(&b, &[now(&two, Closed, later(&b))]);
     assert_eq!((status(&b, &id), before), ("todo".into(), "todo".into()));
 }
 
@@ -935,6 +964,10 @@ fn a_look_without_news_writes_nothing() {
         );
     }
     assert_eq!((newest_event(&b), changes()), (at, before));
+    // So that nothing is said about the time that has passed.
+    b.store.tick().unwrap();
+    let at = newest_event(&b);
+    told.store(0, Ordering::SeqCst);
     // A new commit is noted, and nobody is told: nothing that is shown is another.
     let mut pushed = all[0].clone();
     pushed.commit = "a-new-one".into();
@@ -950,6 +983,207 @@ fn a_look_without_news_writes_nothing() {
     let before = changes();
     b.store.saw_pulls(&nothing, &[]).unwrap();
     assert_eq!(changes(), before);
+}
+
+// ---- What came first, and what somebody did by hand ----
+
+/// So many seconds after the repository was linked, by the Mac's clock.
+fn second(b: &Bench, at: Ms) {
+    until(b, LINKED + at * 1000 + AHEAD + 500);
+}
+
+/// A look that goes by what the last one saw, `at` seconds after the link.
+fn look_after(b: &Bench, last: Ms, seen: &[SeenPull]) -> Vec<Followed> {
+    let repo = RepoSeen {
+        last_look: Some(LINKED + last * 1000 + AHEAD),
+        ..seen_as(REPO, Some(facts(5, REPO)))
+    };
+    b.store.saw_pulls(&repo, seen).unwrap()
+}
+
+/// Nobody could ask GitHub for a while: no internet, or the Mac was asleep.
+#[test]
+fn what_is_seen_late_doesnt_undo_what_was_done_by_hand_since() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    for (number, kind) in (1..).zip(["chore", "feature"]) {
+        let base = Ms::from(number) * 100;
+        let id = with_lines(&b, kind, 0, 0);
+        let one = pull(number, &id, base);
+        look(&b, slice::from_ref(&one));
+        assert_eq!(status(&b, &id), "review");
+        // Merged at 10, back to work at 20, and a comment at 25 that says nothing about it.
+        second(&b, base + 20);
+        set_status(&b, &id, "progress");
+        claim(&b, &a, &id);
+        second(&b, base + 30);
+        let mut merged = now(&one, Merged, base + 10);
+        merged.updated_at = LINKED + (base + 25) * 1000;
+        assert_eq!(look(&b, &[merged.clone()]), [], "{kind}");
+        assert_eq!(status(&b, &id), "progress");
+        assert_eq!(shown(&b, &id), [(number, Merged)]);
+        // Whoever has it goes on.
+        assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+        // Another one is merged after that.
+        let two = pull(number + 10, &id, base + 40);
+        look(&b, &[now(&two, Merged, base + 41)]);
+        assert_ne!(status(&b, &id), "progress");
+    }
+}
+
+#[test]
+fn one_that_was_opened_before_the_last_move_by_hand_moves_nothing() {
+    let b = bench();
+    for (number, kind) in (1..).zip(["backlog", "todo", "progress"]) {
+        let base = Ms::from(number) * 100;
+        let (before, after) = (b.issue("Before"), b.issue("After"));
+        second(&b, base + 20);
+        set_status(&b, &before, "canceled");
+        set_status(&b, &before, kind);
+        set_status(&b, &after, "canceled");
+        set_status(&b, &after, kind);
+        // Both are seen for the first time, and the first one got a comment just now.
+        let mut one = pull(number, &before, base + 10);
+        one.updated_at = LINKED + (base + 29) * 1000;
+        let two = pull(number + 10, &after, base + 25);
+        second(&b, base + 30);
+        let moved = [followed(&after, number + 10, kind, "review")];
+        assert_eq!(look(&b, &[one.clone(), two]), moved);
+        assert_eq!(
+            (status(&b, &before), shown(&b, &before)),
+            (kind.into(), vec![(number, Open)])
+        );
+        // Its title says it once more. It was open all the time.
+        one.branch = "a-branch".into();
+        look(&b, &[now(&one, Open, base + 40)]);
+        assert_eq!(shown(&b, &before), []);
+        one.title = format!("Say hello {before}");
+        assert_eq!(look(&b, &[now(&one, Open, base + 41)]), []);
+        assert_eq!(
+            (status(&b, &before), shown(&b, &before)),
+            (kind.into(), vec![(number, Open)])
+        );
+    }
+}
+
+/// GitHub doesn't say when a draft became ready, or when somebody opened one again. Only what the
+/// last look saw says something about it.
+#[test]
+fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
+    let b = bench();
+    let mut number = 0;
+    for before in [Draft, Closed] {
+        for (last, wanted) in [(15, "progress"), (25, "review")] {
+            number += 1;
+            let base = Ms::from(number) * 100;
+            let id = b.issue("One");
+            let one = pull(number, &id, base);
+            look(&b, &[now(&one, before, base + 5)]);
+            second(&b, base + 20);
+            set_status(&b, &id, "progress");
+            second(&b, base + 30);
+            // A comment makes it look newer than it is.
+            look_after(&b, base + last, &[now(&one, Open, base + 29)]);
+            assert_eq!(status(&b, &id), wanted, "{before:?} {last}");
+            assert_eq!(shown(&b, &id), [(number, Open)]);
+        }
+        // Nobody knows of a last look, as after a start. Then what is stored counts.
+        number += 1;
+        let base = Ms::from(number) * 100;
+        let id = b.issue("One");
+        second(&b, base);
+        set_status(&b, &id, "progress");
+        let one = pull(number, &id, base + 5);
+        look(&b, &[now(&one, before, base + 6)]);
+        look(&b, &[now(&one, Open, base + 9)]);
+        assert_eq!(status(&b, &id), "review", "{before:?}");
+    }
+}
+
+/// Nonlinear did it because nothing was heard, and nobody has decided anything.
+#[test]
+fn what_nonlinear_did_by_itself_isnt_by_hand() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let id = with_lines(&b, "feature", 0, 0);
+    claim(&b, &a, &id);
+    let one = pull(1, &id, 10);
+    look(&b, &[now(&one, Draft, 10)]);
+    b.pass(3 * 60 * 60_000);
+    b.store.tick().unwrap();
+    assert_eq!(status(&b, &id), "todo", "its claim has run out");
+    look(&b, &[now(&one, Merged, 20)]);
+    assert_eq!(status(&b, &id), "needs_check");
+}
+
+#[test]
+fn without_a_time_nothing_moves_and_all_is_shown() {
+    let b = bench();
+    let ids = [1, 2].map(|_| with_lines(&b, "chore", 0, 0));
+    let without = |seen: &[SeenPull]| {
+        let repo = RepoSeen {
+            ahead: None,
+            ..seen_as(REPO, Some(facts(5, REPO)))
+        };
+        b.store.saw_pulls(&repo, seen).unwrap()
+    };
+    let (one, two) = (pull(1, &ids[0], 1), pull(2, &ids[1], 1));
+    assert_eq!(without(&[one.clone(), now(&two, Merged, 2)]), []);
+    assert_eq!(shown(&b, &ids[0]), [(1, Open)]);
+    assert_eq!(shown(&b, &ids[1]), [(2, Merged)]);
+    // In review for another reason. Nothing takes it back either.
+    look(&b, &[now(&one, Closed, 3)]);
+    look(&b, &[now(&one, Open, 4)]);
+    assert_eq!(status(&b, &ids[0]), "review");
+    assert_eq!(without(&[now(&one, Closed, 5)]), []);
+    assert_eq!(status(&b, &ids[0]), "review");
+    // What was merged then never counts, whatever else happens to the issue.
+    let three = pull(3, &ids[1], 6);
+    look(&b, &[now(&three, Open, 6)]);
+    look(&b, &[now(&three, Closed, 7)]);
+    assert_eq!(status(&b, &ids[1]), "todo");
+}
+
+/// Nor does it later, when another one is closed.
+#[test]
+fn what_was_merged_while_it_was_unlinked_never_counts() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let (one, two) = (pull(1, &id, 1), pull(2, &id, 9));
+    look(&b, &[now(&one, Draft, 1)]);
+    link(&b, "TST", &[REPO], &[]);
+    link(&b, "TST", &[], &[REPO]);
+    let again = RepoSeen {
+        answered_at: LINKED + 5000,
+        ..seen_as(REPO, Some(facts(5, REPO)))
+    };
+    let all = [now(&one, Merged, 3)];
+    assert_eq!(b.store.saw_pulls(&again, &all).unwrap(), []);
+    look(&b, &[now(&two, Open, 9)]);
+    look(&b, &[now(&two, Closed, 10)]);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("todo".into(), vec![(2, Closed), (1, Merged)])
+    );
+}
+
+/// Each of them by its own time.
+#[test]
+fn several_in_one_look_each_have_their_time() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    second(&b, 20);
+    set_status(&b, &id, "progress");
+    second(&b, 40);
+    let old = now(&pull(1, &id, 5), Merged, 10);
+    let draft = now(&pull(2, &id, 5), Closed, 30);
+    assert_eq!(look(&b, &[old.clone(), draft]), []);
+    assert_eq!(status(&b, &id), "progress");
+    let new = now(&pull(3, &id, 5), Merged, 30);
+    assert_eq!(
+        look(&b, &[new, old]),
+        [followed(&id, 3, "progress", "done")]
+    );
 }
 
 // ---- Whoever has the issue when it is merged ----
@@ -995,9 +1229,10 @@ fn a_merge_ends_the_claim_with_a_handoff_and_says_so() {
         let id = with_lines(&b, kind, 0, 0);
         claim(&b, &a, &id);
         b.store.comment(&a.ctx(), &id, "Halfway there.").unwrap();
-        look(&b, &[pull(number, &id, 1)]);
+        let one = pull(number, &id, later(&b));
+        look(&b, slice::from_ref(&one));
         let since = newest_event(&b);
-        look(&b, &[now(&pull(number, &id, 1), Merged, 2)]);
+        look(&b, &[now(&one, Merged, later(&b))]);
         let view = b.store.view_issue(&id).unwrap();
         assert_eq!((&*view.status_kind, view.claim), (wanted, None));
         // Nobody has to look for where its work is.
@@ -1033,7 +1268,7 @@ fn a_merge_ends_the_claim_with_a_handoff_and_says_so() {
     };
     b.store.handoff(&a.ctx(), &id, own).unwrap();
     let since = newest_event(&b);
-    look(&b, &[now(&pull(9, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(9, &id, 1), Merged, later(&b))]);
     // It goes straight to where it belongs.
     let lines = history(&b, Some(&id), since);
     let moves = lines.iter().filter(|line| line[1] == "issue.status");
@@ -1096,7 +1331,7 @@ fn taken_over(b: &Bench, number: u32) -> (String, Agent, Agent) {
     let (first, second) = (agent("first-", "one"), agent("second-", "two"));
     let id = with_lines(b, "feature", 1, 0);
     claim(b, &first, &id);
-    look(b, &[pull(number, &id, 1)]);
+    look(b, &[pull(number, &id, later(b))]);
     b.store.unclaim(&first.ctx(), &id, None).unwrap();
     (id, first, second)
 }
@@ -1122,7 +1357,7 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     b.store
         .comment(&second.ctx(), &id, "I look at it.")
         .unwrap();
-    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
     assert_eq!(status(&b, &id), "needs_check");
     // It hears that it has to stop all the same, and it still gets a handoff.
     let says = b.store.lost_claim(&second.ctx(), &id).unwrap().unwrap();
@@ -1145,7 +1380,7 @@ fn a_handoff_of_whoever_had_it_then_is_the_workers() {
     };
     let own = b.store.handoff(&second.ctx(), &id, words("Mine."));
     own.unwrap();
-    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
     let c = b.agent("agent-c", "three");
     claim(&b, &c, &id);
     for n in 0..6 {
@@ -1194,7 +1429,7 @@ fn whoever_did_something_for_it_may_not_check_it() {
         let (id, _, second) = taken_over(&b, 1);
         claim(&b, &second, &id);
         does(&b, &second, &id);
-        look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
         assert_eq!(status(&b, &id), "needs_check", "{what}");
         assert!(!may_check(&b, &second, &id), "{what}");
     }
@@ -1202,13 +1437,13 @@ fn whoever_did_something_for_it_may_not_check_it() {
     let b = bench();
     let (id, first, _) = taken_over(&b, 1);
     claim(&b, &first, &id);
-    look(&b, &[now(&pull(1, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
     assert!(!may_check(&b, &first, &id));
     // And with a claim that ended in another way it did the work, however short that was.
     let (id, _, second) = taken_over(&b, 2);
     claim(&b, &second, &id);
     b.store.unclaim(&second.ctx(), &id, None).unwrap();
-    look(&b, &[now(&pull(2, &id, 1), Merged, 2)]);
+    look(&b, &[now(&pull(2, &id, 1), Merged, later(&b))]);
     assert!(!may_check(&b, &second, &id));
 }
 

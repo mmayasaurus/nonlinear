@@ -370,6 +370,8 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
     let repo = RepoSeen {
         linked_as: "somebody/something".into(),
         answered_at: 1000,
+        ahead: Some(store.now()),
+        last_look: None,
         whole: true,
         facts: Some(RepoFacts {
             github_id: 5,
@@ -388,7 +390,9 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
         state: PullState::Merged,
         from: Some("somebody/something".into()),
         by_a_person: true,
+        created_at: 2000,
         merged_at: Some(2000),
+        closed_at: Some(2000),
         updated_at: 2000,
     };
     store.saw_pulls(&repo, &[merged]).unwrap();

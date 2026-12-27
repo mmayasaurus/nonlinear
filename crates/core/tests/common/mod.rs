@@ -165,10 +165,13 @@ pub fn link(b: &Bench, team: &str, repos: &[&str]) {
     edits::change_it(b, team, Field::Repos, json!([]), json!(repos)).unwrap();
 }
 
-fn seen_as(repo: &str, name: &str) -> RepoSeen {
+/// What is told at 2000 by GitHub's clock happened after everything else until now.
+fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
     RepoSeen {
         linked_as: repo.into(),
         answered_at: 1000,
+        ahead: Some(b.store.now() - 1999),
+        last_look: None,
         whole: true,
         facts: Some(RepoFacts {
             github_id: 5,
@@ -191,15 +194,17 @@ pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullS
         state,
         from: Some(repo.into()),
         by_a_person: true,
+        created_at: 2000,
         merged_at: (state == PullState::Merged).then_some(2000),
+        closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),
         updated_at: 2000,
     };
-    b.store.saw_pulls(&seen_as(repo, repo), &[pull]).unwrap();
+    b.store.saw_pulls(&seen_as(b, repo, repo), &[pull]).unwrap();
 }
 
 /// GitHub says that a repository has another name now.
 pub fn see_a_new_name(b: &Bench, repo: &str, name: &str) {
-    b.store.saw_pulls(&seen_as(repo, name), &[]).unwrap();
+    b.store.saw_pulls(&seen_as(b, repo, name), &[]).unwrap();
 }
 
 // ---- What can happen ----

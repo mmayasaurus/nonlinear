@@ -1,16 +1,16 @@
 //! What a pull request does to the issue that it finishes: opened is In review, merged is Done
 //! or Needs a check, and closed without that is a step back.
 //!
-//! Only a change moves an issue. How its pull requests are says nothing alone, so whatever the
-//! owner did by hand since stays.
+//! Only a change moves an issue, and only if it came after the last time that somebody moved the
+//! issue by hand. How its pull requests are says nothing alone.
 
 use nonlinear_wire::PullState;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
 use crate::issues::{is_there, issue_name, proof_level};
 use crate::teams::{Way, move_issue};
-use crate::{CoreError, Followed, Tx};
+use crate::{CoreError, Followed, Ms, Tx};
 
 /// How a pull request counts for its issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,10 +45,10 @@ pub(crate) struct Changed {
     pub issue: i64,
     /// The pull request that the history names, by its number on GitHub.
     pub pull: u32,
-    /// One of them is ready now and wasn't before.
-    pub is_ready: bool,
-    /// One of them was ready before and isn't now.
-    pub was_ready: bool,
+    /// When one of them became ready, by the Mac's clock. Nothing also if nobody can tell.
+    pub ready_at: Option<Ms>,
+    /// When one of them stopped being ready. The same.
+    pub left_at: Option<Ms>,
 }
 
 /// Moves an issue along, if what changed is a reason to.
@@ -62,14 +62,16 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     if !is_early && from != "review" {
         return Ok(None);
     }
-    let all = those_that_count(tx.conn, issue)?;
+    let by_hand = moved_by_hand(tx.conn, issue)?;
+    let is_newer = |at: Option<Ms>| at.is_some_and(|at| by_hand.is_none_or(|then| at > then));
+    let all = those_that_count(tx.conn, issue, by_hand)?;
     let has = |what: Counts| all.iter().any(|(counts, _)| *counts == what);
     let way = Way {
         pull: Some(changed.pull),
         ..Way::default()
     };
     if has(Counts::Ready) {
-        if !is_early || !changed.is_ready {
+        if !is_early || !is_newer(changed.ready_at) {
             return Ok(None);
         }
         move_issue(tx, issue, "review", way)?;
@@ -85,7 +87,7 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
         let last = merged.max().filter(|_| !is_it);
         finish(tx, issue, way, last.unwrap_or(changed.pull))?;
     } else {
-        if is_early || !changed.was_ready {
+        if is_early || !is_newer(changed.left_at) {
             return Ok(None);
         }
         // Nobody can check an issue that is in review, so whoever has it works on it.
@@ -100,31 +102,45 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     }))
 }
 
-/// How each pull request that finishes an issue counts, and its number, in the repositories that somebody
-/// still looks at.
+/// When somebody last gave the issue another status by hand: the owner or an agent, also by
+/// claiming it, letting it go, or taking back a move to another team. What a pull request did
+/// isn't by hand, and neither is what Nonlinear does by itself, such as ending a claim that
+/// nobody was heard from.
+fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError> {
+    let kind = |side: &str| {
+        format!("(SELECT statuses.kind FROM statuses WHERE statuses.id = {side} ->> 'status')")
+    };
+    let sql = format!(
+        "SELECT at FROM events WHERE issue_id = ?1 AND actor <> 'system'
+             AND (events.kind = 'issue.status'
+                 OR events.kind = 'issue.team' AND {} IS NOT {})
+         ORDER BY id DESC LIMIT 1",
+        kind("before"),
+        kind("after")
+    );
+    let at = conn.query_row(&sql, [issue], |r| r.get(0));
+    Ok(at.optional()?)
+}
+
+/// How each pull request that finishes an issue counts, and its number, in the repositories that
+/// somebody still looks at.
 ///
-/// One that was merged only counts if it named the issue by then, and that is what the history
-/// has. A merge into the main branch also has to be newer than the issue's status: an older one
-/// has had its effect, and somebody has put the issue elsewhere since. That a pull request
-/// brought it to In review is no such change.
-fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<(Counts, u32)>, CoreError> {
+/// A merge into the main branch only counts if it is newer than what somebody did by hand. An
+/// older one has had its effect, or came too late for it.
+fn those_that_count(
+    conn: &Connection,
+    issue: i64,
+    by_hand: Option<Ms>,
+) -> Result<Vec<(Counts, u32)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, from_outside, pull_requests.number
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
-             AND (pull_requests.state <> 'merged' OR EXISTS(
-                 SELECT 1 FROM events WHERE events.issue_id = ?1
-                     AND events.kind IN ('pull.new', 'pull.change')
-                     AND after ->> 'pull' = pull_id
-                     AND (after ->> 'what' = 'merged elsewhere'
-                         OR after ->> 'what' = 'merged' AND events.id > (
-                             SELECT coalesce(max(moves.id), 0) FROM events moves
-                             WHERE moves.issue_id = ?1 AND moves.kind = 'issue.status'
-                                 AND NOT (moves.after ->> 'kind' = 'review'
-                                     AND moves.after ->> 'pull' IS NOT NULL)))))",
+             AND (pull_requests.state <> 'merged' OR NOT into_default
+                 OR merged_at IS NOT NULL AND (?2 IS NULL OR merged_at > ?2))",
     )?;
-    let mut rows = statement.query([issue])?;
+    let mut rows = statement.query(params![issue, by_hand])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;

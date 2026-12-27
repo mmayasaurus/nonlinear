@@ -34,7 +34,7 @@ const HALF: usize = 100;
 const IN_A_ROW: usize = 10;
 
 /// What the history says of one that came to name an issue when it was merged already. It is
-/// shown there, and never counts for the issue: `pull_moves.rs` asks for a merge in the history.
+/// shown there, and never counts for the issue: its tie is "related", as if somebody had said so.
 const LATE: &str = "merged before";
 
 /// What GitHub said about a linked repository in one look.
@@ -44,6 +44,12 @@ pub struct RepoSeen {
     pub linked_as: String,
     /// When GitHub gave the first answer of this look, by GitHub's own clock.
     pub answered_at: Ms,
+    /// How far the Mac's clock is ahead of GitHub's, at least. Nothing if the answers didn't
+    /// say. Then nobody can tell what came first, and nothing is moved.
+    pub ahead: Option<Ms>,
+    /// When the last look began that found out everything until then, by the Mac's clock.
+    /// Whatever is another by now changed after that.
+    pub last_look: Option<Ms>,
     /// All that are open were asked for, and not only what changed. A team that has linked the
     /// repository while somebody looked waits for such a look.
     pub whole: bool,
@@ -76,7 +82,12 @@ pub struct SeenPull {
     pub from: Option<String>,
     /// GitHub says that a person has opened it. Otherwise it was a program, or nobody knows.
     pub by_a_person: bool,
+    pub created_at: Ms,
     pub merged_at: Option<Ms>,
+    /// When it was closed, also by a merge.
+    pub closed_at: Option<Ms>,
+    /// When anything about it changed, such as a comment. It says nothing about when its state
+    /// did.
     pub updated_at: Ms,
 }
 
@@ -231,6 +242,18 @@ struct Pull<'a> {
     ties: Ties,
     /// It was closed before anybody here looked at the repository, so it moves nothing.
     is_old: bool,
+    times: Times,
+}
+
+/// When something happened to a pull request, by the Mac's clock. Where GitHub doesn't say, it
+/// is the last moment at which it surely hadn't happened yet. Nothing if nobody can tell.
+#[derive(Clone, Copy, Default)]
+struct Times {
+    /// It became ready to be looked at.
+    ready: Option<Ms>,
+    merged: Option<Ms>,
+    /// It was closed, became a draft again, or lost the ID of an issue.
+    left: Option<Ms>,
 }
 
 /// What is stored of a pull request, apart from its number.
@@ -247,6 +270,11 @@ struct PullRow {
     id: i64,
     now: Now,
     commit: String,
+    /// By GitHub's clock.
+    updated_at: Ms,
+    /// By that of the Mac, as in `Times`.
+    ready_at: Option<Ms>,
+    merged_at: Option<Ms>,
 }
 
 #[derive(Default)]
@@ -316,7 +344,8 @@ impl<'a> Look<'a> {
             None => None,
         };
         let is_over = matches!(seen.state, PullState::Merged | PullState::Closed);
-        let over_at = is_over.then(|| seen.merged_at.unwrap_or(seen.updated_at));
+        let over_at = seen.merged_at.or(seen.closed_at).unwrap_or(seen.updated_at);
+        let over_at = is_over.then_some(over_at);
         let counts_for = |team: &Linked| over_at.is_none_or(|at| at > team.since);
         let is_old = !self.teams.iter().any(counts_for);
         if is_old && was.is_none() {
@@ -340,14 +369,42 @@ impl<'a> Look<'a> {
             into_default: merged.map_or(seen.base == facts.default_branch, |was| was.into_default),
             from_outside,
         };
+        let times = self.times(seen, was.as_ref(), is_old);
         let pull = Pull {
             seen,
             was,
             now,
             ties,
             is_old,
+            times,
         };
         Ok(pull.differs().then_some(pull))
+    }
+
+    fn times(&self, seen: &SeenPull, was: Option<&PullRow>, is_old: bool) -> Times {
+        let here = |at: Ms| self.repo.ahead.map(|ahead| at + ahead);
+        // It was as it is stored when that was written, and also at the last look.
+        let as_it_was = was.and_then(|was| here(was.updated_at).max(self.repo.last_look));
+        let since = here(seen.created_at).max(as_it_was);
+        let before = was.map(|was| was.now.state);
+        Times {
+            ready: match (before, was) {
+                (Some(PullState::Open), Some(was)) => was.ready_at,
+                _ => since,
+            },
+            merged: match (before, was) {
+                (Some(PullState::Merged), Some(was)) => was.merged_at,
+                // What happened while nobody had it linked never counts.
+                _ if is_old => None,
+                _ => seen.merged_at.and_then(here),
+            },
+            left: match seen.state {
+                PullState::Closed if before != Some(PullState::Closed) => {
+                    seen.closed_at.and_then(here)
+                }
+                _ => since,
+            },
+        }
     }
 
     fn ties(
@@ -594,12 +651,13 @@ impl Pull<'_> {
         let now = &self.now;
         conn.execute(
             "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
-                 from_outside, commit_id, updated_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 from_outside, commit_id, updated_at, ready_at, merged_at)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title,
                  branch = excluded.branch, state = excluded.state,
                  into_default = excluded.into_default, from_outside = excluded.from_outside,
-                 commit_id = excluded.commit_id, updated_at = excluded.updated_at",
+                 commit_id = excluded.commit_id, updated_at = excluded.updated_at,
+                 ready_at = excluded.ready_at, merged_at = excluded.merged_at",
             params![
                 repo,
                 self.seen.number,
@@ -610,6 +668,8 @@ impl Pull<'_> {
                 now.from_outside,
                 self.seen.commit,
                 self.seen.updated_at,
+                self.times.ready,
+                self.times.merged,
             ],
         )?;
         let pull: i64 = conn.query_row(
@@ -617,10 +677,16 @@ impl Pull<'_> {
             params![repo, self.seen.number],
             |r| r.get(0),
         )?;
+        // One that comes late is shown, and finishes nothing.
+        let kind = if self.is_late() {
+            "related"
+        } else {
+            "finishes"
+        };
         for issue in &self.ties.new {
             conn.execute(
-                "INSERT INTO issue_pulls(issue_id, pull_id) VALUES(?1, ?2)",
-                [*issue, pull],
+                "INSERT INTO issue_pulls(issue_id, pull_id, kind) VALUES(?1, ?2, ?3)",
+                params![issue, pull, kind],
             )?;
         }
         for issue in &self.ties.gone {
@@ -699,17 +765,19 @@ impl Pull<'_> {
                 continue;
             }
             let ready = Some(Counts::Ready);
-            let (is_ready, was_ready) = (is == ready, was == ready && is != ready);
+            let (is_ready, was_ready) = (is == ready && was != ready, was == ready && is != ready);
+            let ready_at = self.times.ready.filter(|_| is_ready);
+            let left_at = self.times.left.filter(|_| was_ready);
             match changed.iter_mut().find(|one| one.issue == issue) {
                 Some(there) => {
-                    there.is_ready |= is_ready;
-                    there.was_ready |= was_ready;
+                    there.ready_at = there.ready_at.max(ready_at);
+                    there.left_at = there.left_at.max(left_at);
                 }
                 None => changed.push(Changed {
                     issue,
                     pull: number,
-                    is_ready,
-                    was_ready,
+                    ready_at,
+                    left_at,
                 }),
             }
         }
@@ -862,36 +930,36 @@ fn linked(
 fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>, CoreError> {
     let row = conn
         .query_row(
-            "SELECT id, title, branch, state, into_default, from_outside, commit_id
+            "SELECT id, title, branch, state, into_default, from_outside, commit_id, updated_at,
+                 ready_at, merged_at
              FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
             params![repo, number],
             |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                ))
+                let state: String = r.get(3)?;
+                let row = PullRow {
+                    id: r.get(0)?,
+                    now: Now {
+                        title: r.get(1)?,
+                        branch: r.get(2)?,
+                        // Put right below, where an error can say what is wrong.
+                        state: PullState::Draft,
+                        into_default: r.get(4)?,
+                        from_outside: r.get(5)?,
+                    },
+                    commit: r.get(6)?,
+                    updated_at: r.get(7)?,
+                    ready_at: r.get(8)?,
+                    merged_at: r.get(9)?,
+                };
+                Ok((row, state))
             },
         )
         .optional()?;
-    let Some((id, title, branch, state, into_default, from_outside, commit)) = row else {
+    let Some((mut row, state)) = row else {
         return Ok(None);
     };
-    Ok(Some(PullRow {
-        id,
-        now: Now {
-            title,
-            branch,
-            state: state_of(&state)?,
-            into_default,
-            from_outside,
-        },
-        commit,
-    }))
+    row.now.state = state_of(&state)?;
+    Ok(Some(row))
 }
 
 /// A state as it is stored.

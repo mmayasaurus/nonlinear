@@ -238,7 +238,8 @@ fn lines(all: &[Value]) -> String {
 fn pull(number: u32, branch: &str, updated_at: &str) -> Value {
     json!({
         "number": number, "title": "Say hello", "body": null, "state": "open", "draft": false,
-        "merged_at": null, "updated_at": updated_at, "branch": branch, "commit": "1234567",
+        "created_at": updated_at, "closed_at": null, "merged_at": null, "updated_at": updated_at,
+        "branch": branch, "commit": "1234567",
         "from": REPO, "by": "User", "base": "main", "repo": REPO, "repo_id": 1000, "private": false,
         "default_branch": "main",
     })
@@ -246,7 +247,9 @@ fn pull(number: u32, branch: &str, updated_at: &str) -> Value {
 
 fn merged(mut one: Value, at: &str) -> Value {
     one["state"] = json!("closed");
-    (one["merged_at"], one["updated_at"]) = (json!(at), json!(at));
+    for time in ["merged_at", "closed_at", "updated_at"] {
+        one[time] = json!(at);
+    }
     one
 }
 
@@ -812,7 +815,7 @@ fn three_hundred_on_six_pages_and_one_that_comes_twice() {
     let changed: Vec<Value> = (0..60)
         .map(|n| {
             merged(
-                pull(u32::try_from(60 - n).unwrap(), &ids[59 - n], ""),
+                pull(u32::try_from(60 - n).unwrap(), &ids[59 - n], BEFORE),
                 &later(n),
             )
         })
@@ -937,6 +940,82 @@ fn only_a_person_can_name_an_issue_in_a_description() {
     for id in &ids[..3] {
         assert_eq!(status(&s, id), "todo");
         assert!(s.store.view_issue(id).unwrap().pulls.is_empty());
+    }
+}
+
+/// By the difference between the two clocks when it answered.
+#[test]
+fn what_came_first_is_told_by_the_time_of_the_same_answer() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let ids = [1, 2, 3].map(|n| s.issue(&format!("Issue {n}")));
+    let by_hand = |id: &str| {
+        let set = s.store.set_status(&owner_ctx(), id, "progress");
+        set.unwrap();
+    };
+    by_hand(&ids[0]);
+    s.clock.advance(10 * 60_000);
+    by_hand(&ids[1]);
+    // Both were opened a minute before GitHub answered. That is after the first and before the
+    // second.
+    let all = [pull(1, "tst-1", BEFORE), pull(2, "tst-2", BEFORE)];
+    gh.has(REPO, &all);
+    link(&s, &[], &[REPO]);
+    until("the first to be in review", || {
+        status(&s, &ids[0]) == "review"
+    });
+    assert_eq!(status(&s, &ids[1]), "progress");
+    let shown = s.store.view_issue(&ids[1]).unwrap().pulls;
+    assert_eq!(shown[0].number, 2);
+    // An answer that doesn't say what time it is.
+    let three = pull(3, "tst-3", "2026-12-27T02:00:00Z");
+    let page = answer(200, &[], &lines(&[three]));
+    let silent = page.replace(&format!("Date: {DATE}\r\n"), "");
+    assert_ne!(silent, page);
+    gh.prints(&all_of(REPO), 0, &silent);
+    let is_shown = || !s.store.view_issue(&ids[2]).unwrap().pulls.is_empty();
+    until("the third to be shown", is_shown);
+    assert_eq!(status(&s, &ids[2]), "todo");
+}
+
+/// GitHub doesn't say when a draft became ready. The last look saw that it wasn't.
+#[test]
+fn a_draft_that_becomes_ready_counts_from_the_last_look() {
+    let tag = "\"a\"";
+    for (what, wanted) in [
+        ("news", "review"),
+        ("nothing", "review"),
+        ("half", "progress"),
+    ] {
+        let gh = Gh::new();
+        let s = open(&gh);
+        let id = s.issue("One");
+        let mut one = pull(1, "tst-1", BEFORE);
+        one["draft"] = json!(true);
+        let mut body = lines(&[one.clone()]);
+        if what == "half" {
+            body.push_str("{\"number\":2}\n");
+        }
+        let page = answer(200, &[("Etag", tag)], &body);
+        gh.prints_with(&all_of(REPO), (what == "nothing").then_some(tag), 0, &page);
+        gh.prints(&open_of(REPO), 0, &answer(200, &[], &body));
+        link(&s, &[], &[REPO]);
+        until("the draft to be shown", || {
+            !s.store.view_issue(&id).unwrap().pulls.is_empty()
+        });
+        s.store.set_status(&owner_ctx(), &id, "progress").unwrap();
+        s.clock.advance(5 * 60_000);
+        // One of them may have begun before that.
+        some_more(&gh, 3);
+        (one["draft"], one["updated_at"]) = (json!(false), json!("2026-12-27T03:00:00Z"));
+        // Five minutes have passed for GitHub as well.
+        let date = [("Date", "Sun, 27 Dec 2026 01:05:00 GMT")];
+        gh.prints(&all_of(REPO), 0, &answer(200, &date, &lines(&[one])));
+        until("it to be open", || {
+            let pulls = s.store.view_issue(&id).unwrap().pulls;
+            pulls[0].state == nonlinear_wire::PullState::Open
+        });
+        assert_eq!(status(&s, &id), wanted, "{what}");
     }
 }
 

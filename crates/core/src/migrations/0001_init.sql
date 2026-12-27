@@ -182,6 +182,8 @@ CREATE TABLE pull_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER
   into_default INTEGER NOT NULL,                              -- it goes into the main branch, or went there
   from_outside INTEGER NOT NULL DEFAULT 0,                    -- from a copy of the repository, so anybody can have opened it
   commit_id TEXT NOT NULL, updated_at INTEGER NOT NULL,       -- by GitHub's clock
+  -- Both by the Mac's clock, for what came first. It wasn't ready before the first of them. Empty if nobody can tell.
+  ready_at INTEGER, merged_at INTEGER,
   UNIQUE(repo_id, number)) STRICT;
 CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id INTEGER NOT NULL REFERENCES pull_requests,
   -- Only one that finishes the issue moves it. With 'not' somebody has said that it isn't about the issue at all.

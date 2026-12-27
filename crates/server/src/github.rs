@@ -32,7 +32,8 @@ use crate::window::Window;
 
 /// What is wanted of each pull request, one on a line. Without this an answer has many times
 /// as much in it.
-const PULLS: &str = ".[]|{number,title,body,state,draft,merged_at,updated_at,by:.user.type,\
+const PULLS: &str = ".[]|{number,title,body,state,draft,created_at,closed_at,merged_at,updated_at,\
+    by:.user.type,\
     branch:.head.ref,commit:.head.sha,from:.head.repo.full_name,base:.base.ref,\
     repo:.base.repo.full_name,repo_id:.base.repo.id,private:.base.repo.private,\
     default_branch:.base.repo.default_branch}";
@@ -154,6 +155,11 @@ struct Known {
     /// GitHub had no answer about it the last time, though it answers.
     is_odd: bool,
     asked: Option<Instant>,
+    /// When the last look began that found out everything until then.
+    last_look: Option<Ms>,
+    /// A look had to leave something out, so nobody can tell for sure any more how all of it was
+    /// at the last one.
+    left_out: bool,
     /// All that are open were wanted then.
     was_whole: bool,
 }
@@ -588,6 +594,7 @@ impl GitHub {
                 known.was_whole = repo.whole;
                 known.clone()
             };
+            let began = app.store.now();
             let looked = self.look(app, repo, &known).await;
             let now = app.store.now();
             let mut all = lock(&self.repos);
@@ -602,12 +609,17 @@ impl GitHub {
             match looked {
                 Ok(Some(seen)) => {
                     (known.tag, known.until) = (seen.tag, seen.until);
+                    known.left_out |= seen.left_out;
+                    known.last_look = (!known.left_out).then_some(began);
                     (known.looked_at, known.gone) = (Some(now), false);
                     // If all of it is wanted again, that is for a team that came since.
                     known.was_whole = false;
                 }
                 // As it was the last time.
-                Ok(None) => (known.looked_at, known.gone) = (Some(now), false),
+                Ok(None) => {
+                    (known.looked_at, known.gone) = (Some(now), false);
+                    known.last_look = (!known.left_out).then_some(began);
+                }
                 Err(No::Gone) => (known.looked_at, known.gone) = (Some(now), true),
                 Err(No::Answer) => {
                     // Its turn is as soon as there are answers again.
@@ -673,6 +685,7 @@ impl GitHub {
                 return Err(No::Save);
             }
         }
+        let left_out = odd > 0 || (all.is_cut_short && until.is_some());
         // By the first answer: whatever was closed since then was open when it was linked.
         let answered_at = open.answered_at.or(all.answered_at);
         let answered_at = answered_at.unwrap_or_else(|| app.store.now());
@@ -686,6 +699,9 @@ impl GitHub {
             linked_as: repo.name.clone(),
             whole: repo.whole,
             answered_at,
+            // Without a time in one of the answers nobody can tell for that one.
+            ahead: open.ahead.into_iter().chain(all.ahead).min().flatten(),
+            last_look: known.last_look,
             facts,
         };
         let saved = {
@@ -700,6 +716,7 @@ impl GitHub {
             Ok(()) => Ok(Some(Seen {
                 tag: all.tag,
                 until: newest.max(until),
+                left_out,
             })),
             // Another repository has this name now.
             Err(CoreError::NotFound(_)) => Err(No::Gone),
@@ -729,10 +746,15 @@ impl GitHub {
             };
             question.only = Some(PULLS);
             question.unless = tag.clone().filter(|_| page == 0);
+            let asked_at = app.store.now();
             let answer = self.ask(app, &question).await?;
             if answer.status == 304 {
                 return Ok(false);
             }
+            // GitHub gives whole seconds, and it answered after it was asked. So this is less
+            // than the truth, if anything, and what happened there never seems later than it was.
+            into.ahead
+                .push(date_of(&answer).map(|date| asked_at - date - 1000));
             if page == 0 {
                 into.answered_at = date_of(&answer);
                 into.tag = answer.header("etag").map(Into::into);
@@ -751,6 +773,7 @@ impl GitHub {
             }
         }
         if next.is_some() {
+            into.is_cut_short = true;
             app.settings.log.line(
                 "a repository has more pull requests than Nonlinear reads at once, so the oldest \
                  were left out",
@@ -851,6 +874,7 @@ pub(crate) async fn follow(app: Arc<App>) {
 struct Seen {
     tag: Option<String>,
     until: Option<Ms>,
+    left_out: bool,
 }
 
 /// What stood on some pages.
@@ -859,6 +883,10 @@ struct Pulls {
     seen: Vec<(RepoFacts, SeenPull)>,
     /// How many can't be read. One of them must not hold up all the others for ever.
     odd: usize,
+    is_cut_short: bool,
+    /// How far the Mac's clock is ahead of GitHub's by each answer, or nothing if that one
+    /// didn't say.
+    ahead: Vec<Option<Ms>>,
     answered_at: Option<Ms>,
     tag: Option<String>,
 }
@@ -885,6 +913,8 @@ struct Line {
     state: String,
     #[serde(default)]
     draft: bool,
+    created_at: Time,
+    closed_at: Option<Time>,
     merged_at: Option<Time>,
     updated_at: Time,
     branch: String,
@@ -923,6 +953,8 @@ impl Line {
             state,
             from: self.from,
             by_a_person: self.by.as_deref() == Some(A_PERSON),
+            created_at: self.created_at.0,
+            closed_at: self.closed_at.map(|at| at.0),
             merged_at: self.merged_at.map(|at| at.0),
             updated_at: self.updated_at.0,
         };
