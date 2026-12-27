@@ -175,16 +175,16 @@ fn a_program_gets_nothing_on_its_input() {
     assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
 }
 
-/// What was started when it was over already would never end.
+/// With the server at its end, nobody even tries to start one: this one can't be, and nobody
+/// finds that out.
 #[test]
 fn nothing_is_started_once_it_is_over() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut command = Command::new("/usr/bin/touch");
-    command.arg(dir.path().join("started"));
-    let over = AtomicBool::new(true);
-    let said = ask(command, Duration::from_secs(60), &over);
-    assert_eq!(said.unwrap_err(), NoAnswer::Silent);
-    assert!(!dir.path().join("started").exists());
+    let asks = |over: bool| {
+        let command = Command::new("/nowhere/at/all");
+        ask(command, Duration::from_secs(60), &AtomicBool::new(over)).unwrap_err()
+    };
+    assert_eq!(asks(false), NoAnswer::NotStarted);
+    assert_eq!(asks(true), NoAnswer::Silent);
 }
 
 #[test]
