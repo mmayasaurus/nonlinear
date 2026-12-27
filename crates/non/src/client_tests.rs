@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -401,7 +401,10 @@ fn a_file_is_sent_whole_with_its_place() {
     let path = home.path().join("a file");
     for content in [&b"what is in it"[..], b"", &[7; 300_000]] {
         fs::write(&path, content).unwrap();
-        let reply = client.send_file(&place(), &path, LONG).unwrap();
+        let reply = {
+            let file = File::open(&path).unwrap();
+            client.send_file(&place(), (&file, &path), LONG).unwrap()
+        };
         assert_eq!(reply.ok["size"], content.len());
         let asked = fake.asked();
         let last = asked.last().unwrap();
@@ -414,22 +417,6 @@ fn a_file_is_sent_whole_with_its_place() {
             "{place}"
         );
     }
-}
-
-#[test]
-fn what_isnt_a_file_isnt_sent() {
-    let home = home();
-    let fake = Fake::on(home.path(), |_| Answer::ok(json!(1)));
-    let mut client = client(home.path());
-    for path in [home.path().join("nothing"), home.path().into()] {
-        let refused = client.send_file(&place(), &path, LONG);
-        let Err(ClientError::Words(why)) = refused else {
-            panic!("{refused:?}");
-        };
-        let last = why.lines().last().unwrap();
-        assert_eq!(last, format!("> {}", path.display()));
-    }
-    assert!(fake.asked().is_empty());
 }
 
 #[test]
@@ -568,9 +555,13 @@ fn a_file_that_was_only_sent_leaves_nothing_unsure() {
     });
     let path = home.path().join("a file");
     fs::write(&path, "what is in it").unwrap();
-    let refused = client(home.path()).send_file(&place(), &path, LONG);
+    let file = File::open(&path).unwrap();
+    let refused = client(home.path()).send_file(&place(), (&file, &path), LONG);
     // Which issue it is for is only said in the next call.
     let refused = refused.unwrap_err();
     assert!(matches!(refused, ClientError::Refused(_)), "{refused:?}");
-    assert_eq!(fake.asked().len(), 2);
+    let asked = fake.asked();
+    // All of it each time, though it is open only once.
+    let bodies = asked.iter().map(|seen| seen.body.as_slice());
+    assert_eq!(bodies.collect::<Vec<_>>(), [b"what is in it"; 2]);
 }

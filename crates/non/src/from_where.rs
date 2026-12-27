@@ -6,17 +6,20 @@
 //! copy a file first.
 
 use std::env;
-use std::fs;
+use std::fs::{self, File};
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use nix::fcntl::{FcntlArg, fcntl};
 use nonlinear_wire::{EVERYDAY_FOLDER, quoted};
-
-use crate::client::must_be_a_file;
 
 /// A file that may be attached.
 pub(crate) struct Attachable {
-    /// Without any link in it, so that what was looked at is what goes.
+    /// Open since before it was judged, and never opened by its name again: another file can
+    /// have that by then.
+    pub file: File,
+    /// Without any link in it.
     pub path: PathBuf,
     /// Where it is, if that isn't below the folder where the agent works.
     pub from: Option<String>,
@@ -31,10 +34,15 @@ pub(crate) fn look(
     anyway: bool,
     all_the_same: impl FnOnce() -> String,
 ) -> Result<Attachable, String> {
+    // Before it is opened: a pipe would keep that waiting.
     must_be_a_file(given)?;
-    let path = given
-        .canonicalize()
-        .map_err(|_| "The path that you gave can't be followed to its end. Try again.")?;
+    let (file, path) = opened(given).map_err(|_| {
+        about(
+            given,
+            "The file below can't be opened, so nothing was sent. Check that you're allowed to \
+             read it.",
+        )
+    })?;
     let usual = env::home_dir().map(|user| user.join(PathBuf::from_iter(EVERYDAY_FOLDER)));
     if is_below(&path, home) || usual.is_some_and(|usual| is_below(&path, &usual)) {
         return Err(
@@ -45,7 +53,11 @@ pub(crate) fn look(
         );
     }
     if is_below(&path, here) {
-        return Ok(Attachable { path, from: None });
+        return Ok(Attachable {
+            file,
+            path,
+            from: None,
+        });
     }
     let shown = path.to_string_lossy();
     if !anyway {
@@ -60,7 +72,33 @@ pub(crate) fn look(
         ));
     }
     let from = Some(shown.into_owned());
-    Ok(Attachable { path, from })
+    Ok(Attachable { file, path, from })
+}
+
+/// The file, and where it is without any link, as the system says it of the open file.
+fn opened(given: &Path) -> io::Result<(File, PathBuf)> {
+    let file = File::open(given)?;
+    let mut path = PathBuf::new();
+    fcntl(&file, FcntlArg::F_GETPATH(&mut path))?;
+    Ok((file, path))
+}
+
+fn about(path: &Path, why: &str) -> String {
+    format!("{why}\n{}", quoted("", &path.to_string_lossy()))
+}
+
+/// Refuses what can't be sent, whatever is in it.
+fn must_be_a_file(path: &Path) -> Result<(), String> {
+    let why = match path.metadata() {
+        Ok(found) if found.is_file() => return Ok(()),
+        Ok(found) if found.is_dir() => {
+            "The path below is a folder, and only a file can be attached. Nothing was sent. Pack \
+             the folder into one file first, or attach what matters in it."
+        }
+        Ok(_) => "What is at the path below isn't an ordinary file, so nothing was sent.",
+        Err(_) => "There is no file at the path below, or it can't be looked at. Nothing was sent.",
+    };
+    Err(about(path, why))
 }
 
 /// Whether a file is in a folder or in one below it. By what the folders are and not by
@@ -76,3 +114,7 @@ fn is_below(file: &Path, folder: &Path) -> bool {
     let mut above = file.ancestors().skip(1);
     above.any(|above| which(above) == Some(folder))
 }
+
+#[cfg(test)]
+#[path = "from_where_tests.rs"]
+mod from_where_tests;
