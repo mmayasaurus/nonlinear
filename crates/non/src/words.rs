@@ -34,10 +34,10 @@ pub(crate) fn nobody_by_a_tool() -> Failed {
         "{WHO}\nA tool takes no name. One of these says it:\n\
          - `folder`: the whole path of a folder that has a file called .fleet-agent, with your \
          name in it, in it or above it\n\
-         - the command instead of the tool, typed in the folder you work in. It begins with: \
-         non --agent NAME\n\
+         - the command instead of the tool, typed in the folder you work in, with the option \
+         --agent NAME\n\
          - the owner, who can start the tools with your name in the settings of your program: \
-         non --agent NAME mcp\n\
+         non mcp --agent NAME\n\
          Your name is the one that the owner gave you. Never use somebody else's."
     ))
 }

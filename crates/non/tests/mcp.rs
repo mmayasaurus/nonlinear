@@ -373,13 +373,14 @@ fn without_a_name_it_reads_and_says_how_to_get_one() {
     // done from here: the folder, the command instead, or the owner.
     let asked = mcp.does("whoami", json!({ "folder": here(&nobody) }));
     for said in [&said, &asked] {
-        assert!(!said.contains("the option --agent"), "{said}");
+        assert!(!said.contains("- the option --agent NAME"), "{said}");
         assert!(!said.contains("environment variable"), "{said}");
         assert!(
             said.contains("- `folder`: the whole path of a folder"),
             "{said}"
         );
-        assert!(said.contains("non --agent NAME"), "{said}");
+        assert!(said.contains("with the option --agent NAME"), "{said}");
+        assert!(said.contains("non mcp --agent NAME"), "{said}");
     }
     // The command still names all four.
     let typed = nobody.fails(1, &["comment", &id, "Hello"]);

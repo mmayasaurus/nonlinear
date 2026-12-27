@@ -188,7 +188,10 @@ fn a_project_has_labels() {
     });
     let theirs = row(&b, &theirs).labels[0];
     let refused = invalid(to(json!(null), add(json!([theirs]))));
-    assert!(refused.contains("no such label"), "{refused}");
+    assert_eq!(
+        refused,
+        "The label \"Theirs\" belongs to the team OTH. A project of another team can't have it."
+    );
     let many: Vec<String> = (0..49).map(|n| format!("Label {n}")).collect();
     let refused = invalid(to(json!(null), add(json!(many))));
     assert!(

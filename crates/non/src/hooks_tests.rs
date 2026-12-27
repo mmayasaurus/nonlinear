@@ -232,8 +232,8 @@ fn it_says_whose_hooks_count_where_no_folder_names_an_agent() {
     let nobody = "Where nobody has said which agent works in a folder, the hooks do nothing";
     assert!(
         claude.contains(&format!(
-            "{nobody} until an agent has signed on from inside its conversation (non --agent \
-             NAME sign-on).\n"
+            "{nobody} until an agent has signed on from inside its conversation, with this \
+             command: non sign-on --agent NAME\n"
         )),
         "{claude}"
     );
