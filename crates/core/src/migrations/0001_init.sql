@@ -7,6 +7,7 @@
 -- trashed_at: since when it is in the trash. emptied_at: when it was removed from there for good. Then only the row is
 -- left, without a word in it, so that its number still means it and nothing else.
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+INSERT INTO settings VALUES('safe.word', lower(hex(randomblob(16))));  -- for names in the Keychain, and so in every backup
 CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner chose in the window, as JSON
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,

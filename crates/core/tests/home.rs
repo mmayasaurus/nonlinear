@@ -78,6 +78,9 @@ mod everyday {
         };
         let home = Home::everyday().unwrap();
         assert_eq!(home.dir, data_folder_in(&user.canonicalize().unwrap()));
+        // By this it gets the real Keychain. One for tests never does.
+        assert!(home.is_everyday());
+        assert!(!Home::open(&user.join("tests")).unwrap().is_everyday());
         let mode = fs::metadata(&home.dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         // Held by one at a time, as any other.

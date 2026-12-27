@@ -194,6 +194,18 @@ impl Store {
         &self.home.dir
     }
 
+    /// Whether this is the owner's own data, and not some for tests.
+    pub fn is_everyday(&self) -> bool {
+        self.home.is_everyday()
+    }
+
+    /// The random word that this database was made with. It goes into the names of what is kept
+    /// for it outside of its folder, so that another database never finds that. It is no secret.
+    pub fn word_for_names(&self) -> Result<String, CoreError> {
+        let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+        self.read(|conn| Ok(conn.query_row(sql, [], |row| row.get(0))?))
+    }
+
     /// Whether the data folder is still where it was when it was opened, and the
     /// database in it and its log still the same files.
     pub fn is_in_place(&self) -> bool {
