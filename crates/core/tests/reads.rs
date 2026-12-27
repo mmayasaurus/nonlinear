@@ -4,13 +4,16 @@
 
 mod common;
 
+use std::time::{Duration, Instant};
+
 use common::asked::lines_after;
-use common::{MINUTE, newest_event};
+use common::{DAY, MINUTE, create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    ClaimView, CopyKind, CrewView, Ctx, HistoryBy, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn,
-    TrashKind,
+    Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, Field, HistoryBy, Part, QUIET,
+    QUIET_UNSEEN, Rows, Sign, SignOn, Spent, TrashKind, What,
 };
+use serde_json::json;
 
 fn claim_of(b: &Bench, id: &str) -> ClaimView {
     let page = b.store.rows(Rows::These(vec![id.into()])).unwrap();
@@ -198,4 +201,204 @@ fn the_history_gives_the_lines_of_whoever_is_wanted() {
             .history_by(None, None, 1000, HistoryBy::Everyone)
             .unwrap()
     );
+}
+
+// ---- Likely duplicates ----
+
+fn alike(b: &Bench, title: &str, parent: Option<&str>) -> Vec<String> {
+    let rows = b.store.alike("TST", title, parent).unwrap();
+    rows.into_iter().map(|row| row.id).collect()
+}
+
+/// The issues that filing this title is refused for.
+fn refused_for(b: &Bench, title: &str) -> Vec<String> {
+    match b.store.create_issue(&owner_ctx(), new_issue(title), false) {
+        Err(CoreError::StandDown { detail, .. }) => {
+            let issues = detail["issues"].as_array().unwrap().iter();
+            issues
+                .map(|one| one["id"].as_str().unwrap().into())
+                .collect()
+        }
+        other => panic!("it was not refused: {other:?}"),
+    }
+}
+
+/// While a title is typed, the window shows what `create` would refuse it for.
+#[test]
+fn what_is_alike_is_what_a_new_issue_would_be_refused_for() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Others").unwrap();
+    let close = b.issue("Fix the login page");
+    let closest = b.issue("Fix the login page on phones");
+    let far = b.issue("Paint the fence");
+    let mut theirs = new_issue("Fix the login page on phones");
+    theirs.team = Some("OTH".into());
+    let theirs = create(&b, theirs);
+
+    let found = alike(&b, "Fix the login page on phones", None);
+    assert_eq!(found, [closest.clone(), close.clone()]);
+    assert_eq!(found, refused_for(&b, "Fix the login page on phones"));
+    assert!(!found.contains(&far) && !found.contains(&theirs));
+    // Nothing is refused here, and nothing is saved.
+    let at = newest_event(&b);
+    assert_eq!(alike(&b, "Fix the login page", None).len(), 2);
+    assert_eq!(newest_event(&b), at);
+    // The rows are whole ones.
+    let rows = b.store.alike("TST", "Fix the login page", None).unwrap();
+    let these = Rows::These(rows.iter().map(|row| row.id.clone()).collect());
+    let mut same = b.store.rows(these).unwrap().rows;
+    same.sort_by_key(|row| rows.iter().position(|one| one.id == row.id));
+    assert_eq!(rows, same);
+
+    // A part of the work is often named after the whole.
+    assert_eq!(
+        alike(&b, "Fix the login page", Some(&close)),
+        [closest.clone()]
+    );
+    // Nothing to go by yet, and nothing that is like anything.
+    for title in ["", "  ", "\u{200b}", "Water the plants"] {
+        assert_eq!(alike(&b, title, None), [""; 0], "{title:?}");
+    }
+    // In another team it is other work.
+    let rows = b
+        .store
+        .alike("OTH", "Fix the login page on phones", None)
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, theirs);
+
+    // What can't be looked up says so.
+    let no_team = b.store.alike("NOPE", "Fix it", None).unwrap_err();
+    assert!(matches!(no_team, CoreError::NotFound(_)), "{no_team:?}");
+    let no_parent = b.store.alike("TST", "Fix it", Some("TST-99")).unwrap_err();
+    assert!(matches!(no_parent, CoreError::NotFound(_)), "{no_parent:?}");
+    let long = "word ".repeat(1000);
+    let too_long = b.store.alike("TST", &long, None).unwrap_err();
+    assert!(matches!(too_long, CoreError::Invalid(_)), "{too_long:?}");
+}
+
+/// Nothing of the trash is in it, and whoever holds the list hears when it is another.
+#[test]
+fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
+    let b = Bench::quick();
+    let title = "Fix the login page";
+    let first = b.issue(title);
+    let now = || alike(&b, title, None);
+    // Each change that makes it another list names the issue that came or went.
+    let told = |change: &dyn Fn()| {
+        let (before, at) = (now(), newest_event(&b));
+        change();
+        let (after, changes) = (now(), b.store.changes_since(at).unwrap());
+        assert_ne!(before, after);
+        for id in before.iter().chain(&after) {
+            let stayed = before.contains(id) && after.contains(id);
+            assert!(stayed || changes.issues.contains(id), "{id}: {changes:?}");
+        }
+        after
+    };
+    let second = std::cell::RefCell::new(String::new());
+    assert_eq!(
+        told(&|| *second.borrow_mut() = b.issue(title)).len(),
+        2,
+        "a new one"
+    );
+    let second = second.into_inner();
+    let trash = |id: &str| b.store.trash(&owner_ctx(), TrashKind::Issue, id).unwrap();
+    assert_eq!(told(&|| trash(&second)), [first.clone()], "the trash");
+    let put_back = || b.store.put_back(&owner_ctx(), TrashKind::Issue, &second);
+    told(&|| put_back().unwrap());
+    let retitle = |id: &str, from: &str, to: &str| {
+        let what = What::Issue(id.into());
+        let change = Change {
+            field: Field::Title,
+            from: json!(from),
+            to: json!(to),
+        };
+        let edit = Edit {
+            what,
+            changes: vec![change],
+        };
+        b.store.edit(&owner_ctx(), &[edit]).unwrap();
+    };
+    let after = told(&|| retitle(&second, title, "Paint the fence"));
+    assert_eq!(after, [first.clone()], "another title");
+    // Finished long ago, it may well be wanted again.
+    b.store.set_status(&owner_ctx(), &first, "done").unwrap();
+    assert_eq!(now(), [first.clone()]);
+    b.pass(31 * DAY);
+    assert_eq!(now(), [""; 0]);
+    // A whole team in the trash.
+    let third = b.issue(title);
+    assert_eq!(now(), [third]);
+    b.store.trash(&owner_ctx(), TrashKind::Team, "TST").unwrap();
+    let gone = b.store.alike("TST", title, None).unwrap_err();
+    assert!(matches!(gone, CoreError::NotFound(_)), "{gone:?}");
+}
+
+/// Asked half a second after each letter, so it has to be quick, and small.
+#[test]
+fn what_is_alike_is_small_and_quick_among_a_thousand_issues() {
+    let b = Bench::quick();
+    // Half of them share words with what is typed, and some share all of them.
+    for n in 0..1000 {
+        let title = match n % 10 {
+            0 => format!("Fix the login page for case {n}"),
+            1..5 => format!("Fix the page of report {n}"),
+            _ => format!("Something else, number {n}"),
+        };
+        b.issue(&title);
+    }
+    b.issue("Fix the login page");
+    let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
+    // The best of a few, because whatever else this computer does takes time too.
+    let took = (0..5).map(|_| {
+        let since = Instant::now();
+        let rows = b.store.alike("TST", "Fix the login page", None).unwrap();
+        let took = since.elapsed();
+        assert_eq!(rows.len(), 10, "ten at most");
+        let size = serde_json::to_string(&rows).unwrap().len();
+        assert!(size < 10_000, "{size} bytes");
+        took
+    });
+    let took: Vec<Duration> = took.collect();
+    assert!(took.iter().min().unwrap() < &limit, "{took:?}");
+}
+
+// ---- Time spent ----
+
+#[test]
+fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
+    let b = Bench::quick();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let mut new = new_issue("An issue");
+    new.kind = Some("feature".into());
+    let id = create(&b, new);
+    let spent = || b.store.spent(&id).unwrap();
+    let is = |ms, counting| Spent { ms, counting };
+    assert_eq!(spent(), is(0, false));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.pass(10 * MINUTE);
+    assert_eq!(spent(), is(10 * MINUTE, true));
+    assert_eq!(spent().ms, b.store.time_spent(&id).unwrap());
+    // Whoever holds it hears when somebody starts or stops, by the issue.
+    let at = newest_event(&b);
+    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    assert_eq!(b.store.changes_since(at).unwrap().issues, [id.clone()]);
+    assert_eq!(spent(), is(10 * MINUTE, false));
+    // A check is no work on it.
+    let at = newest_event(&b);
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(b.store.changes_since(at).unwrap().issues, [id.clone()]);
+    b.pass(5 * MINUTE);
+    assert_eq!(spent(), is(10 * MINUTE, false));
+
+    // Not of one in the trash, and not of one that never was.
+    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    assert_eq!(
+        b.store.spent(&id).unwrap_err().to_string(),
+        format!("{id} is in the trash.")
+    );
+    let unknown = b.store.spent("TST-99").unwrap_err();
+    assert!(matches!(unknown, CoreError::NotFound(_)), "{unknown:?}");
 }

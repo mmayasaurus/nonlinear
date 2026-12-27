@@ -51,6 +51,7 @@ mod people;
 mod prefs;
 mod projects;
 mod proof;
+mod reads;
 mod relations;
 mod remains;
 mod replies;
@@ -96,14 +97,16 @@ pub use nonlinear_wire::{
     AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change, ChangedSince,
     Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DecisionStays, DoneMeans,
     Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue,
-    HistoryBy, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE,
-    Me, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind,
-    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report,
-    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
-    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+    HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
+    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported,
+    RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
+    TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
+// What the screens read beside the rows.
+pub use nonlinear_wire::{HistoryBy, Spent};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use store::{Store, Tx};

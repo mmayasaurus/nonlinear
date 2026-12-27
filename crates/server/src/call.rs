@@ -117,6 +117,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        // ---- What the screens read beside the rows ----
+        Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
+        Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),

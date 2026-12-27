@@ -27,6 +27,8 @@ const COMMON: [&str; 36] = [
 
 /// An issue that the new one may be a copy of.
 struct Likely {
+    /// Its number in the database.
+    row: i64,
     id: String,
     title: String,
     status: String,
@@ -45,15 +47,44 @@ pub(crate) fn refuse_copy(
     title: &str,
     parent: Option<i64>,
 ) -> Result<(), CoreError> {
+    let likely = likely(conn, now, team, title, parent)?;
+    if likely.is_empty() {
+        return Ok(());
+    }
+    Err(refusal(&likely))
+}
+
+/// The issues that `refuse_copy` would name for this title, by their numbers in the database
+/// and in its order. For whoever wants to show them before anything is filed.
+pub(crate) fn alike(
+    conn: &Connection,
+    now: Ms,
+    team: i64,
+    title: &str,
+    parent: Option<i64>,
+) -> Result<Vec<i64>, CoreError> {
+    let likely = likely(conn, now, team, title, parent)?;
+    Ok(likely.into_iter().map(|issue| issue.row).collect())
+}
+
+/// The issues of a team that a new one with this title is likely the same work as, the
+/// closest first, as many as are named. The one rule for both of the above.
+fn likely(
+    conn: &Connection,
+    now: Ms,
+    team: i64,
+    title: &str,
+    parent: Option<i64>,
+) -> Result<Vec<Likely>, CoreError> {
     let mine = words(title);
     // Every word, or a long title could share only the ones not looked for.
     let Some(any) = any_of_every(&telling(&mine)) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     // Every issue that shares a word is compared: any limit here could leave out
     // the original.
     let mut statement = conn.prepare(
-        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside
+        "SELECT t.prefix || '-' || i.number, i.title, s.name, i.outside, i.id
          FROM search
          JOIN issues i ON search.kind = 'issue' AND i.id = search.ref
          JOIN teams t ON t.id = i.team_id
@@ -69,6 +100,7 @@ pub(crate) fn refuse_copy(
         let theirs: String = row.get(1)?;
         if let Some(share) = same_work(&mine, &words(&theirs)) {
             likely.push(Likely {
+                row: row.get(4)?,
                 id: row.get(0)?,
                 title: theirs,
                 status: row.get(2)?,
@@ -77,12 +109,9 @@ pub(crate) fn refuse_copy(
             });
         }
     }
-    if likely.is_empty() {
-        return Ok(());
-    }
     // The closest first. Equal ones stay in the order they were found.
     likely.sort_by(|a, b| (b.share.0 * a.share.1).cmp(&(a.share.0 * b.share.1)));
-    Err(refusal(&likely[..likely.len().min(NAMED)]))
+    Ok(likely.into_iter().take(NAMED).collect())
 }
 
 fn is_common(key: &str) -> bool {

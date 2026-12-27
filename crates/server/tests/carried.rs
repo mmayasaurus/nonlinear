@@ -17,10 +17,10 @@ use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryBy, HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
+    HistoryBy, HistoryLine, Hit, IssueRow, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
     NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
     Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
-    Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -75,6 +75,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::Alike { .. } | WindowOp::TimeSpent { .. } => what_the_screens_read,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1488,4 +1489,49 @@ async fn what_the_window_asks_of_the_mac() {
         let expected = (json!(now), AskedOfMac::AtLogin { on });
         assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
     }
+}
+
+#[tokio::test]
+async fn what_the_screens_read() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let agent = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for title in ["Fix the login page", "Fix the login page on phones"] {
+        let issue = plain(title);
+        let anyway = true;
+        let id: String = ask(&s, &window, Op::Create { issue, anyway }).await;
+        ids.push(id);
+    }
+
+    // What a new issue would likely be a copy of, without its own parent.
+    let alike = async |title: &str, parent: Option<&str>| -> Vec<String> {
+        let op = WindowOp::Alike {
+            team: "TST".into(),
+            title: title.into(),
+            parent: parent.map(str::to_owned),
+        };
+        let rows: Vec<IssueRow> = ask(&s, &window, Op::Window(op)).await;
+        rows.into_iter().map(|row| row.id).collect()
+    };
+    assert_eq!(alike("Fix the login page", None).await, ids);
+    assert_eq!(alike("Fix the login page", Some(&ids[0])).await, ids[1..]);
+    assert_eq!(alike("Water the plants", None).await, [""; 0]);
+
+    // How long somebody has worked on it.
+    let spent = async || -> Spent {
+        let id = ids[0].clone();
+        ask(&s, &window, Op::Window(WindowOp::TimeSpent { id })).await
+    };
+    let nothing = Spent {
+        ms: 0,
+        counting: false,
+    };
+    assert_eq!(spent().await, nothing);
+    let _: ClaimReply = ask(&s, &agent, claim(&ids[0])).await;
+    s.clock.advance(60_000);
+    let now = Spent {
+        ms: 60_000,
+        counting: true,
+    };
+    assert_eq!(spent().await, now);
 }

@@ -517,3 +517,32 @@ fn retired(conn: &Connection, since: Ms) -> Result<Vec<RetiredView>, CoreError> 
         .collect::<Result<_, _>>()?;
     Ok(retired)
 }
+
+/// The rows of the issues with these numbers in the database, in this order. One that is in
+/// the trash by now is left out.
+pub(crate) fn rows_in_order(
+    conn: &Connection,
+    issues: &[i64],
+    quiet_before: Ms,
+) -> Result<Vec<IssueRow>, CoreError> {
+    let these = serde_json::to_string(issues)?;
+    let listed = "i.id IN (SELECT value FROM json_each(:these))";
+    let rows = rows_where(
+        conn,
+        listed,
+        named_params! { ":these": these },
+        quiet_before,
+    )?;
+    // A row doesn't say its number, so the IDs are asked for in the order that is wanted.
+    let mut statement = conn.prepare(
+        "SELECT t.prefix || '-' || i.number FROM json_each(?1) these
+         CROSS JOIN issues i ON i.id = these.value JOIN teams t ON t.id = i.team_id
+         ORDER BY these.key",
+    )?;
+    let ids: Vec<String> = statement
+        .query_map([these], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut by_id: HashMap<String, IssueRow> =
+        rows.into_iter().map(|row| (row.id.clone(), row)).collect();
+    Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
+}

@@ -35,6 +35,24 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
+    // ---- What the screens read beside the rows ----
+    /// Answers a list of `IssueRow`: the issues of the team with this prefix that a new one
+    /// with this title would likely be a copy of, the closest first and ten at most. They are
+    /// the ones that `create` would name when it refuses, and here nothing is refused.
+    /// `parent` is the ID of the issue that the new one would be a part of. That one never
+    /// counts. A title with nothing to read in it has none.
+    ///
+    /// Every change to an issue can make this another list, and a new issue isn't known
+    /// before it is there. So ask again when `Changes` names any issue, and when the title
+    /// is another.
+    Alike {
+        team: String,
+        title: String,
+        parent: Option<String>,
+    },
+    /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
+    /// by the clock while somebody works on it.
+    TimeSpent { id: String },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.

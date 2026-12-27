@@ -81,6 +81,20 @@ pub(crate) async fn answer(
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team,
+            title,
+            parent,
+        } => {
+            at_the_store(app, move |app| {
+                value(app.store.alike(&team, &title, parent.as_deref()))
+            })
+            .await
+        }
+        WindowOp::TimeSpent { id } => {
+            at_the_store(app, move |app| value(app.store.spent(&id))).await
+        }
         WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
         WindowOp::BeforeTrash(one) => {
             at_the_store(app, move |app| {
