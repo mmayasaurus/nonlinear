@@ -38,9 +38,8 @@ for (const { name, layout, rows, waits } of places) {
         for (const wait of waits) {
           let counts = false
           for (let again = 0; again < 4 && !counts; again++) {
-            await openGallery(page, { only: 'issues', layout, rows })
             // In a list, what is finished goes out of sight like this, as it does on a board.
-            if (layout === 'list') await page.evaluate(() => { window.gallery.give({ view: { finished: 'none' } }) })
+            await openGallery(page, { only: 'issues', layout, rows, ...(layout === 'list' && { finished: 'none' }) })
             const id = rows === '0' ? 'TST-17' : ((await page.locator('[data-issue]').nth(1).getAttribute('data-issue')) ?? '')
             await page.locator(`[data-issue="${id}"]`).focus()
             await page.keyboard.press('p')

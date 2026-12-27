@@ -14,7 +14,7 @@ import { DisplayMenu } from './display.tsx'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
-import type { RowsLook } from './row.tsx'
+import { cardLook, type RowsLook } from './row.tsx'
 import type { Changing } from './rows.ts'
 import { search } from './search.ts'
 import { SeveralBar } from './several.tsx'
@@ -119,7 +119,7 @@ export function Issues(props: IssuesProps) {
   )
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
-    () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
+    () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id), looks: group.rows.map(cardLook) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
     [isBoard, seen, shown],
   )
   /** Whether all that changed since the last picture was changed here: the view, the columns
@@ -256,7 +256,7 @@ export function Issues(props: IssuesProps) {
                 const first = inSight ?? away?.rows[0]
                 // Nothing that was found is in sight: the first column that has some opens.
                 if (!inSight && away) onOpenColumns({ ...columns, [away.id]: true })
-                if (first) focusOn(first.id, inSight !== undefined)
+                if (first) focusOn(first.id)
               }}
             />
             <FilterMenu {...filtering} />

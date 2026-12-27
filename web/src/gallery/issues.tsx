@@ -49,8 +49,9 @@ interface Given {
 }
 
 /** The screen with the list and the board, as big as the window: `gallery.html?only=issues`.
-    `layout=board` begins with the board, `rows=5000` has so many issues, and with `all` it is
-    a place that has the issues of several projects. Changes happen here only. The tests make
+    `layout=board` begins with the board, `rows=5000` has so many issues, with `all` it is
+    a place that has the issues of several projects, and with `finished=none` what is finished
+    is out of sight from the start. Changes happen here only. The tests make
     some with the event `gallery-edit`, as agents would. With `slow` nothing answers yet, so
     what is changed or put in the trash by hand is only sent. */
 export function Issues() {
@@ -59,7 +60,11 @@ export function Issues() {
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
   const count = Number(from.get('rows') ?? 0)
   const [rows, setRows] = useState<readonly IssueRow[]>(() => (count > 0 ? many(count) : madeUp))
-  const [view, setView] = useState<View>({ ...usualView, layout: from.get('layout') === 'board' ? 'board' : 'list' })
+  const [view, setView] = useState<View>({
+    ...usualView,
+    layout: from.get('layout') === 'board' ? 'board' : 'list',
+    ...(from.get('finished') === 'none' && { finished: 'none' }),
+  })
   const [who, setWho] = useState<string | null>(null)
   const [known, setKnown] = useState<Known>(usuallyKnown)
   const [off, setOff] = useState<string | null>(from.has('off') ? 'Not while Nonlinear doesn’t answer' : null)

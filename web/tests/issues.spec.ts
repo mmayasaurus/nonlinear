@@ -58,6 +58,12 @@ const isFocused = (page: Page, id: string) => until(page, async () => {
   expect(await focused(page)).toBe(id)
 })
 const isThere = (page: Page, what: Locator) => until(page, () => expect(what).toBeVisible({ timeout: 100 }))
+/** Somebody goes to an issue and looks at it, for longer than a pause. Only then a key there
+    is for that issue, whatever agents do around it. */
+const looksAt = async (page: Page, id: string) => {
+  await row(page, id).focus()
+  await pause(page)
+}
 
 // High enough for all that the tests press. What is out of sight isn't drawn at all.
 test.use({ viewport: { width: 1280, height: 1000 } })
@@ -151,7 +157,7 @@ for (const [layout, menu] of [['board', true], ['board', false], ['list', true],
   test(`an issue that an agent finishes, on a ${layout}${menu ? ' with its menu open' : ''}: the next one isn’t changed`, async ({ page }) => {
     await still(page, { layout })
     if (layout === 'list') await give(page, { finished: 'none' })
-    await row(page, 'TST-17').focus()
+    await looksAt(page, 'TST-17')
     if (menu) {
       await page.keyboard.press('s')
       await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
@@ -314,7 +320,7 @@ test('neither are they if the agent changed something else than the status', asy
   await still(page, { layout: 'board', slow: '' })
   await give(page, { filter: [{ by: 'priority', is: true, any: [2] }] })
   await isThere(page, row(page, 'TST-35'))
-  await row(page, 'TST-17').focus()
+  await looksAt(page, 'TST-17')
   await page.keyboard.press('l')
   await isThere(page, page.getByRole('menuitemcheckbox', { name: 'Screens', exact: true }))
   await page.getByRole('menuitemcheckbox', { name: 'Screens', exact: true }).click()
@@ -399,7 +405,7 @@ test('an arrow key that is lost on the way counts too: Enter after it would open
 
 test('without a key on the way, the card that an agent moved takes the next key at once', async ({ page }) => {
   await still(page, { layout: 'board' })
-  await row(page, 'TST-17').focus()
+  await looksAt(page, 'TST-17')
   await others(page, 'TST-17', 'status', 5)
   await isFocused(page, 'TST-17')
   await page.keyboard.press('s')
@@ -432,7 +438,7 @@ for (const how of ['Esc', 'a choice']) {
   test(`a menu closed with ${how} just as an agent moves its card to another column: the card has the focus there, and the next key is for it`, async ({ page }) => {
     for (const wait of [0, 5, 10]) {
       await still(page, { layout: 'board' })
-      await row(page, 'TST-17').focus()
+      await looksAt(page, 'TST-17')
       await page.keyboard.press('p')
       await isThere(page, page.getByRole('menuitemradio', { name: 'Low' }))
       if (how === 'Esc') await page.keyboard.press('Escape')
@@ -460,7 +466,9 @@ test('whoever goes somewhere else by the keyboard after an agent moved their car
   await isThere(page, column(page, 'In review').locator('[data-issue="TST-17"]'))
   await page.keyboard.press('Escape')
   await until(page, () => expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused({ timeout: 100 }))
-  // The folded column opens, and its first card has the focus. The next key is for that one.
+  // Going there takes longer than a pause. The folded column opens, and its first card has
+  // the focus. The next key is for that one.
+  await pause(page)
   await enter(page, 'Done 8 issues')
   await isFocused(page, 'TST-40')
   await page.clock.runFor(300)
@@ -591,17 +599,24 @@ test('an arrow after a pause is for what stands there, and so is the next key', 
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-19' }))
 })
 
-test('an agent’s change that isn’t between the two lines of an arrow holds up nothing', async ({ page }) => {
+test('an agent’s change in another column holds up nothing, and one in the same column does, also if it isn’t between the two lines of an arrow', async ({ page }) => {
   await still(page, { layout: 'board' })
-  await row(page, 'TST-17').focus()
-  // Below both, above both, and in another column.
-  await others(page, 'TST-35', 'status', 7)
+  await looksAt(page, 'TST-17')
   await others(page, 'TST-12', 'status', 4)
-  await until(page, () => expect(row(page, 'TST-35')).toHaveCount(0, { timeout: 100 }))
+  await until(page, () => expect(column(page, 'In progress').locator('[data-issue="TST-12"]')).toHaveCount(1, { timeout: 100 }))
   await page.keyboard.press('ArrowDown')
   await isFocused(page, 'TST-23')
   await page.keyboard.press('s')
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
+  await page.keyboard.press('Escape')
+  await isFocused(page, 'TST-23')
+  await pause(page)
+  // Below both. Nobody asks any more whether the arrow would have led to the same line.
+  await others(page, 'TST-35', 'status', 7)
+  await until(page, () => expect(row(page, 'TST-35')).toHaveCount(0, { timeout: 100 }))
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-19')
+  await typesOn(page)
 })
 
 test('the arrows go on while the keys rest, and each one is looked at anew', async ({ page }) => {
@@ -784,7 +799,7 @@ test('what somebody changed here doesn’t make the arrows rest: a change of one
 
 test('whoever moves a card by hand just after an agent changed something beside it goes on with the arrows at once', async ({ page }) => {
   await still(page, { layout: 'board' })
-  await row(page, 'TST-23').focus()
+  await looksAt(page, 'TST-23')
   // An agent finishes the card below it. Then the card itself goes to another column, by hand.
   await others(page, 'TST-19', 'status', 7)
   await until(page, () => expect(row(page, 'TST-19')).toHaveCount(0, { timeout: 100 }))
@@ -823,7 +838,7 @@ test('in a list, a row that somebody moves to another group by hand takes the ar
 test('lines that somebody moved by hand don’t count for an arrow past them, but an agent’s change beside them still does', async ({ page }) => {
   await still(page, { layout: 'board' })
   await row(page, 'TST-23').click({ modifiers: ['Meta'] })
-  await row(page, 'TST-17').focus()
+  await looksAt(page, 'TST-17')
   // An agent finishes TST-19. Then TST-23, which is chosen, is finished from here.
   await others(page, 'TST-19', 'status', 7)
   await until(page, () => expect(row(page, 'TST-19')).toHaveCount(0, { timeout: 100 }))
@@ -869,7 +884,7 @@ for (const layout of ['board', 'list']) {
     test(`the only chosen issue goes, on a ${layout}: a key ${String(wait)} ms later isn’t for the one with the focus`, async ({ page }) => {
       await still(page, { layout })
       if (layout === 'list') await give(page, { finished: 'none' })
-      await row(page, 'TST-17').focus()
+      await looksAt(page, 'TST-17')
       await page.keyboard.press('x')
       await page.keyboard.press('ArrowDown')
       await isFocused(page, 'TST-23')
@@ -1038,7 +1053,7 @@ test('a trash of the chosen issue that never came true: when an agent takes it a
 test('if only one of several chosen issues goes, a key is still for the others, at once', async ({ page }) => {
   await still(page, { layout: 'board' })
   for (const id of ['TST-17', 'TST-23']) await row(page, id).click({ modifiers: ['Meta'] })
-  await row(page, 'TST-19').focus()
+  await looksAt(page, 'TST-19')
   await others(page, 'TST-17', 'status', 7)
   await expect(bar(page)).toHaveAccessibleName('1 issue selected')
   await page.keyboard.press('p')
@@ -1531,6 +1546,8 @@ test('a flag taken off by hand lets one go on at once, also if the issue goes wi
   await until(page, async () => {
     expect(await ids(page)).toEqual(['TST-17', 'TST-21'])
   })
+  // The filter came from outside. Somebody looks at what it left.
+  await pause(page)
   await press(page, '2 more, show all')
   await isThere(page, page.getByRole('button', { name: 'Take it off' }))
   await page.getByRole('button', { name: 'Take it off' }).click()

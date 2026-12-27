@@ -1,12 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
-import { lineOf, MOVES, restKeys, type Anchor } from './hanging.ts'
+import { keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
+import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
 
-/** The lines of one list as they show now, by their keys and in their order. */
-export interface ShownLines {
-  /** Stays the same: which column it is, for example. */
-  id: string
-  keys: readonly string[]
-}
+export type { ShownLines }
 
 interface LinesProps {
   /** What stands around the lists. */
@@ -25,9 +21,6 @@ const SETTLES = 4
 /** Keys that are no part of a word or of a way through a list: a lost one of these makes
     nothing rest. */
 const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
-/** For so long, in milliseconds, what stood somewhere counts for an arrow that leads there:
-    as long as the keys rest. Whoever presses a key that soon hasn't seen the change. */
-const LATELY = 400
 /** What hangs on a line: a menu, a small window, a question. */
 const HANGS = '.pop, [role=dialog], [role=alertdialog]'
 /** Nothing has the focus, or only the page as a whole. */
@@ -41,7 +34,12 @@ function isNowhere(): boolean {
     goes, also if it only went to another list, and the next key would change that neighbor.
 
     With this a line that goes to another list keeps the focus. If it goes for good, the next
-    one gets it, and the keys rest, unless it was taken away here.
+    one gets it.
+
+    And it holds back a key that does something on a line that nobody can have seen yet: one
+    that the focus came to a moment ago, in whatever way, while somebody else changed the
+    lists just before or since. `isUnseen` is that rule, and it is asked at one place, when a
+    key is pressed.
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
@@ -65,22 +63,14 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   /** What had the focus last. If that hung on something and is gone, the focus is on its
       way back. */
   const came = useRef<Element | null>(null)
-  /** What showed before each change of the last moments that nobody here made, and when.
-      `own`: the lines that were moved from here since. They don't count. */
-  const lately = useRef<{ at: number; shown: readonly ShownLines[]; own: Set<string> }[]>([])
-  /** A key that leads to another line was pressed on this one. */
-  const going = useRef<{ from: string; key: string; at: number } | null>(null)
-  /** Whether something stood otherwise a moment ago, and nobody here changed it. `differs`
-      gets what showed then and what shows now, both without the lines that were moved from
-      here. A line that was moved from here itself is never asked about. */
-  const stoodOtherwise = (keys: readonly string[], differs: (before: readonly ShownLines[], shown: readonly ShownLines[]) => boolean) => {
-    lately.current = lately.current.filter(({ at }) => performance.now() - at < LATELY)
-    return lately.current.some(({ shown: before, own }) => {
-      if (keys.some((key) => own.has(key))) return false
-      const without = (all: readonly ShownLines[]) => (own.size === 0 ? all : all.map(({ id, keys: its }) => ({ id, keys: its.filter((key) => !own.has(key)) })))
-      return differs(without(before), without(now.current))
-    })
-  }
+  /** When the focus came to the line that has it now, and between which lists. It stays as
+      it is while that line keeps the focus or gets it back: a card that an agent moves, or
+      the way back from a menu. */
+  const seen = useRef<Came | null>(null)
+  /** Which lists somebody else changed in the last moments, and when. */
+  const changes = useRef<Change[]>([])
+  /** Somebody holds the pointer down. A line that gets the focus by that was seen. */
+  const isPressing = useRef(false)
 
   const drawn = () => [...(around.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])]
   /** The list that a line has left draws it for a moment longer. That one isn't meant. */
@@ -163,7 +153,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     sight.current = requestAnimationFrame(look)
   }
 
-  const onFocus = useEffectEvent(({ target }: FocusEvent) => {
+  const onFocus = useEffectEvent(({ target, relatedTarget }: FocusEvent) => {
     const [line, key] = [at.current, lineOf(target as Element)]
     // The same element, and another line in it: that was React Aria, and nobody else. It
     // happens when the line goes far away in its own list, and isn't drawn any more.
@@ -189,17 +179,14 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
           queueMicrotask(giveAgain)
           return
         }
-        // If it was taken away, the focus stays, and the keys rest: what is typed may still
-        // be for the one that went.
+        // If it was taken away, the focus stays.
         line.hasLeft = false
-        restKeys()
       }
-      // An arrow means the line that stands there. If it was another one a moment ago, and
-      // nobody here changed that, what is typed next may still be for that one.
-      const went = going.current
-      going.current = null
-      if (went && line?.key === went.from && key !== went.from && performance.now() - went.at < LATELY) {
-        if (stoodOtherwise([went.from, key], (before, here) => !ledThere(before, here, went.from, key, went.key))) restKeys()
+      // It comes to another line than the one that had it, from a line or from outside.
+      if (seen.current?.key !== key) {
+        const left = relatedTarget instanceof Element && around.current?.contains(relatedTarget) ? lineOf(relatedTarget) : null
+        const from = left === null ? undefined : listOf(shown, left)
+        seen.current = { key, at: isPressing.current ? -Infinity : performance.now(), from: from?.id ?? null, to: list.id }
       }
       const had = { list: list.id, box: (target as Element).closest('[role=grid]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key), hasFocus: true, had }
@@ -240,15 +227,23 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     // rest, and neither are Esc, Tab and keys that are only held: nothing follows from
     // them. When nothing has the focus for another reason, as after the page opens, a key
     // is for the whole window, and nothing rests.
-    const onKey = ({ key, metaKey, ctrlKey, altKey }: KeyboardEvent) => {
+    const onKey = (event: KeyboardEvent) => {
+      const { key, metaKey, ctrlKey, altKey } = event
       const isBack = came.current !== null && !came.current.isConnected && came.current.closest(HANGS) !== null
       if ((wanted.current || isBack) && isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
-      // An arrow is never held back. But where it leads is looked at when the focus is there,
-      // or here already if it leads nowhere now and did a moment ago.
-      const line = at.current
-      if (!line || !MOVES.includes(key) || metaKey || ctrlKey || altKey || lineOf(document.activeElement) !== line.key) return
-      going.current = { from: line.key, key, at: performance.now() }
-      if (stoodOtherwise([line.key], (before, here) => hadMore(before, here, line.key, key))) restKeys()
+      // The one place where a key on a line is held back because nobody can have seen that
+      // line yet.
+      const has = box?.contains(document.activeElement) ? lineOf(document.activeElement) : null
+      const list = has === null ? undefined : listOf(now.current, has)
+      if (has === null || !list) return
+      // A list can draw another line into the element that has the focus, and nothing tells.
+      if (seen.current?.key !== has) seen.current = { key: has, at: performance.now(), from: null, to: list.id }
+      // A key that only leads along the lines goes through there too, and the pause begins
+      // again with it. So a run of arrows without a pause stays one run.
+      if (isUnseen(performance.now(), seen.current, changes.current, now.current.map(({ id }) => id))) keepBack(event)
+      // Such a key means the line that stands where it leads. So with it the focus comes
+      // anew, also if it leads nowhere now and the same line keeps it.
+      if (MOVES.includes(key) && !metaKey && !ctrlKey && !altKey) seen.current = { key: has, at: performance.now(), from: list.id, to: list.id }
     }
     window.addEventListener('keydown', onKey, true)
     // The note that a line left its list is only for the way back. Whoever presses something,
@@ -257,15 +252,19 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     const forget = () => {
       if (at.current) at.current.hasLeft = false
     }
+    const onPress = ({ type }: PointerEvent) => {
+      isPressing.current = type === 'pointerdown'
+      if (isPressing.current) forget()
+    }
     const onElsewhere = ({ target }: FocusEvent) => {
       if (!(target instanceof Element)) return
       came.current = target
       if (!target.closest(`[data-key], ${HANGS}`)) forget()
     }
-    window.addEventListener('pointerdown', forget, true)
+    for (const press of ['pointerdown', 'pointerup', 'pointercancel'] as const) window.addEventListener(press, onPress, true)
     window.addEventListener('focusin', onElsewhere, true)
     return () => {
-      window.removeEventListener('pointerdown', forget, true)
+      for (const press of ['pointerdown', 'pointerup', 'pointercancel'] as const) window.removeEventListener(press, onPress, true)
       window.removeEventListener('focusin', onElsewhere, true)
       box?.removeEventListener('focusin', onFocus)
       box?.removeEventListener('focusout', onBlur)
@@ -276,12 +275,11 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
   }, [around])
 
   const onShown = useEffectEvent(() => {
-    // What showed until now is kept for a moment, for the arrows, unless it was changed here.
-    const moved = movedIn(now.current, shown)
-    // Agents can work for hours beside somebody who presses no arrow, so what is old goes here.
-    lately.current = lately.current.filter(({ at }) => performance.now() - at < LATELY)
-    if (moved && !moved.every(isOwn)) lately.current.push({ at: performance.now(), shown: now.current, own: new Set() })
-    else if (moved) for (const { own } of lately.current) for (const key of moved) own.add(key)
+    // Agents can work for hours beside somebody who presses no key, so what is old goes here.
+    // A change counts for a pause before the focus comes, and that counts for a pause.
+    changes.current = changes.current.filter(({ at }) => performance.now() - at < 2 * PAUSE)
+    const lists = changedByOthers(now.current, shown, isOwn)
+    if (lists.length > 0) changes.current.push({ at: performance.now(), lists })
     now.current = shown
     const line = at.current
     const list = line ? listOf(shown, line.key) : undefined
@@ -295,6 +293,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       at.current = { ...line, list: list.id, next: after(shown, line.key), hasLeft: line.hasLeft === true || (isMeant && list.id !== line.list) }
     }
     if (line && !list && !isOwn(line.key)) {
+      // Nobody pressed anything for that. What is typed in this moment was for the line that
+      // went, wherever the focus is by the next key: on the neighbor, or in a field.
       if (line.hasFocus) restKeys()
       else if (isMeant) line.hasLeft = true
     }
@@ -341,10 +341,10 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       queueMicrotask(at.current ? returnTo : (other ?? returnTo))
     },
     /** For what somebody does here that leads to a line. It can also come only by that.
-        `isFirst`: it is meant as the first line of all, as from a search. If another one was
-        the first a moment ago, and nobody here changed that, the keys rest. */
-    focusOn: (key: string, isFirst = false) => {
-      if (isFirst && stoodOtherwise([key], (before) => before.find(({ keys }) => keys.length > 0)?.keys[0] !== key)) restKeys()
+        It is meant as the line that stands there, as the first hit of a search is. So the
+        focus comes anew, also to the line that had it last. */
+    focusOn: (key: string) => {
+      seen.current = null
       takeTo([key])
     },
   }
@@ -377,75 +377,4 @@ function scrollNear(key: string, keys: readonly string[], drawn: readonly HTMLEl
   const height = mine.reduce((sum, { box }) => sum + box.height, 0) / mine.length
   const view = scroller.getBoundingClientRect()
   scroller.scrollTop += nearest.box.top - view.top + (to - nearest.i) * height - view.height / 2
-}
-
-/** The lines that are in another list than before, or in none, or new, and those that stand
-    at another place within their list. `null`: nothing changed. */
-function movedIn(before: readonly ShownLines[], shown: readonly ShownLines[]): string[] | null {
-  if (before === shown) return null
-  const ids = [...new Set([...before, ...shown].map(({ id }) => id))]
-  const moved: string[] = []
-  let isSame = true
-  for (const id of ids) {
-    const [was, is] = [before.find((list) => list.id === id)?.keys ?? [], shown.find((list) => list.id === id)?.keys ?? []]
-    if (was.length === is.length && was.every((key, i) => key === is[i])) continue
-    isSame = false
-    const [had, has] = [new Set(was), new Set(is)]
-    const others = [...was.filter((key) => !has.has(key)), ...is.filter((key) => !had.has(key))]
-    moved.push(...(others.length > 0 ? others : reordered(was, is)))
-  }
-  return isSame ? null : moved
-}
-
-/** Of two orders of the same lines: the one line that went up or down, or all that stand
-    between the first and the last place that differ, if it was more than one. */
-function reordered(was: readonly string[], is: readonly string[]): string[] {
-  const from = was.findIndex((key, i) => key !== is[i])
-  const to = was.findLastIndex((key, i) => key !== is[i])
-  if (from < 0) return []
-  if (isSameRun(is.slice(from, to), was.slice(from + 1, to + 1))) return was.slice(from, from + 1)
-  if (isSameRun(is.slice(from + 1, to + 1), was.slice(from, to))) return was.slice(to, to + 1)
-  return was.slice(from, to + 1)
-}
-
-const place = (shown: readonly ShownLines[], key: string) => {
-  const list = shown.findIndex(({ keys }) => keys.includes(key))
-  return { list, id: shown[list]?.id, keys: shown[list]?.keys ?? [], i: shown[list]?.keys.indexOf(key) ?? -1 }
-}
-const isSameRun = (one: readonly string[], other: readonly string[]) => one.length === other.length && one.every((key, i) => key === other[i])
-
-/** Whether the same key, pressed on the same line, would have led to this line with what
-    showed before. In one list: the lines from one to the other are the same, and for Home
-    and End it was the first or the last one then, too. To a list beside it: all that stands
-    above both is the same, because a card goes to the one at its own height, and no list
-    that lay between them then had a line. */
-function ledThere(before: readonly ShownLines[], shown: readonly ShownLines[], from: string, to: string, key: string): boolean {
-  const [a, b, wasA, wasB] = [place(shown, from), place(shown, to), place(before, from), place(before, to)]
-  if (wasA.i < 0 || wasB.i < 0 || wasA.id !== a.id || wasB.id !== b.id) return false
-  if (a.list === b.list) {
-    const run = (at: typeof a, to: typeof b) => at.keys.slice(Math.min(at.i, to.i), Math.max(at.i, to.i) + 1)
-    if (!isSameRun(run(a, b), run(wasA, wasB)) || a.i < b.i !== wasA.i < wasB.i) return false
-    if (key === 'Home') return wasB.i === 0
-    if (key === 'End') return wasB.i === wasB.keys.length - 1
-    return true
-  }
-  const above = (at: typeof a) => at.keys.slice(0, at.i + 1)
-  // A list that lay between them then may be gone by now, with its last line.
-  const between = before.slice(Math.min(wasA.list, wasB.list) + 1, Math.max(wasA.list, wasB.list))
-  return isSameRun(above(a), above(wasA)) && isSameRun(above(b), above(wasB)) && between.every(({ keys }) => keys.length === 0)
-}
-
-/** Whether this key leads nowhere from this line now, and did before: the line is the last or
-    the first one now, in its list or of all lists, and wasn't. Then the focus stays, and
-    what is typed next was meant for the line that isn't there any more. */
-function hadMore(before: readonly ShownLines[], shown: readonly ShownLines[], from: string, key: string): boolean {
-  const [a, was] = [place(shown, from), place(before, from)]
-  if (a.i < 0 || was.i < 0) return false
-  if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    const beside = (all: readonly ShownLines[], list: number) => (key === 'ArrowRight' ? all.slice(list + 1) : all.slice(0, list)).some(({ keys }) => keys.length > 0)
-    return shown.length > 1 && !beside(shown, a.list) && beside(before, was.list)
-  }
-  const isDown = key === 'ArrowDown' || key === 'PageDown' || key === 'End'
-  const isAtEnd = (at: typeof a) => (isDown ? at.i === at.keys.length - 1 : at.i === 0)
-  return isAtEnd(a) && !isAtEnd(was)
 }

@@ -25,7 +25,8 @@ const pop = (page: Page) => page.locator('.pop')
 
 test('a line that an agent moves to another list keeps the focus, also far down there', async ({ page }) => {
   await open(page)
-  await line(page, 'LIN-2').focus()
+  // Whoever presses a line has seen it, so a key is for it at once, whatever agents do.
+  await line(page, 'LIN-2').click()
   await agent(page, 'LIN-2', 'done')
   await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
   expect(await inSight(page, 'LIN-2')).toBe(true)
@@ -73,6 +74,12 @@ test('a menu on a line that goes to another list closes, and the line gets the f
 const isFocused = (page: Page, id: string) => until(page, async () => {
   expect(await focused(page)).toBe(id)
 })
+/** Somebody goes to a line and looks at it, for longer than a pause. Only then a key there is
+    for that line, whatever agents do around it. */
+const looksAt = async (page: Page, id: string) => {
+  await line(page, id).focus()
+  await page.clock.runFor(500)
+}
 /** S does nothing now, and after a pause it opens the menu of this line. */
 /** Until this line has the focus, however many pictures that takes. For tests in which nothing
     rests: `isFocused` allows only a moment of the page's clock, so that resting keys aren't
@@ -146,7 +153,7 @@ test('somebody closes the menu of a line just as an agent takes that line away: 
 
 test('a line that an agent takes away and puts back before the focus is back takes the next key at once', async ({ page }) => {
   await openStill(page, { only: 'lines' })
-  await line(page, 'LIN-2').focus()
+  await looksAt(page, 'LIN-2')
   await page.keyboard.press('s')
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
   await page.keyboard.press('Escape')
@@ -175,7 +182,7 @@ test('whoever presses another line while theirs is moved isn’t taken back to i
 
 test('whoever closes the menu of a line that stays goes on at once', async ({ page }) => {
   await openStill(page, { only: 'lines' })
-  await line(page, 'LIN-2').focus()
+  await looksAt(page, 'LIN-2')
   await page.keyboard.press('s')
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible({ timeout: 100 }))
   await page.keyboard.press('Escape')
@@ -191,7 +198,9 @@ test('whoever is somewhere else when an agent takes their last line away, and co
   await page.getByRole('button', { name: 'Somewhere else' }).focus()
   await agent(page, 'LIN-2', null)
   await expect(line(page, 'LIN-2')).toHaveCount(0)
-  // Nobody was typing for that line, so nothing rests when a line has the focus again.
+  // Later: after more than a pause. Nobody was typing for that line, so nothing rests when a
+  // line has the focus again.
+  await page.clock.runFor(500)
   await line(page, 'LIN-5').focus()
   await page.keyboard.press('s')
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-5' })).toBeVisible({ timeout: 100 }))
@@ -258,6 +267,8 @@ test('if only one of several chosen lines goes, a key is still for the others', 
   await page.keyboard.press('ArrowDown')
   await isFocused(page, 'LIN-4')
   await expect(chosen(page)).toHaveText('2 chosen')
+  // Somebody looks at where they are, for longer than a pause.
+  await page.clock.runFor(500)
   await agent(page, 'LIN-2', null)
   await expect(chosen(page)).toHaveText('1 chosen')
   await page.keyboard.press('s')
