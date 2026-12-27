@@ -110,8 +110,9 @@ impl Store {
             for line in lines {
                 let line = line?;
                 size += serde_json::to_string(&line).map_or(0, |sent| sent.len() + 1);
-                let full = page.lines.len() == limit as usize || size > PAGE;
-                if full && !page.lines.is_empty() {
+                // However long a line is, a page that may have one has one.
+                let too_much = size > PAGE && !page.lines.is_empty();
+                if page.lines.len() == limit as usize || too_much {
                     page.more = true;
                     break;
                 }

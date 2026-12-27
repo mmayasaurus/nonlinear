@@ -884,6 +884,9 @@ fn the_shared_brain_of_a_project_is_what_counts_there() {
     assert_eq!(page(Some(all[4]), 2), (Vec::new(), false));
     assert_eq!(page(None, 5), (all.clone(), false));
     assert_eq!(page(None, 4), (all[..4].to_vec(), true));
+    // Whoever asks for none gets none, and hears that there are some.
+    assert_eq!(page(None, 0), (Vec::new(), true));
+    assert_eq!(page(Some(all[4]), 0), (Vec::new(), false));
     let too_many = b.store.brain(None, None, 1001).unwrap_err();
     assert!(matches!(too_many, CoreError::Invalid(_)), "{too_many:?}");
 }
