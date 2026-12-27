@@ -141,7 +141,8 @@ their names: if you add or rename one of them, do the same in the job `page` in
   no command. Once the app can put a backup back, change `by_hand` there too.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
-  through `Desk`. `tests/rules.rs` checks that.
+  through `Desk`. `tests/rules.rs` checks that. When the app needs to know something of a page,
+  it runs a script there and reads what that gives back at once, as `src/leaving.rs` does.
 - A script in a page could send the window's key to another computer without the page's policy
   being asked. Two walls hold that, both in `src/mac.rs`: a list of what a page may load
   (`LIST`), and four switches of the web view that Apple doesn't document (`SWITCHED_OFF`). If a
@@ -164,7 +165,14 @@ and in a browser neither is. Then take `en-US`, and otherwise `en-` with the reg
 letters or three digits are all that ever comes. A build for tries notes down what the page took,
 as `window.keptKey` and `window.keptRegion`, because by then nobody else can get at it.
 
-Nothing that a page saves in `pagehide` gets to the server when the app closes a second window.
+**Before a window goes, the app asks its page.** At the red button, at ⌘W and at Quit the app
+runs a small script in the page (`crates/app/src/leaving.js`). The store answers it: `done`,
+`saving` or `needs_you`. Only a window that is `done` closes. One that needs somebody stays, in
+front. So does one that isn't done after two seconds. A second Quit within a minute goes through
+in any case, and the pages put what isn't saved into drafts first. `crates/app/src/leaving.rs`
+says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+
+Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
@@ -242,7 +250,8 @@ they can go into a list of dependencies.
   ```
 - `useAnswer`: anything else that can be asked. Say what it goes by, and it is asked again when
   that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
-  Until the first answer `answer` is `undefined`. `problem` is a sentence.
+  One of the three has to be there. Until the first answer `answer` is `undefined`. `problem` is
+  a sentence.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
   const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
@@ -256,9 +265,11 @@ they can go into a list of dependencies.
 if that takes an hour because the server is away. If the server says no, it breaks with a
 `Refused`, and its `message` is the server's own sentence, made to be shown.
 
-- `edit`: shows the new values at once, and takes them back if they are refused. `from` is what
-  the owner saw. Several edits in one call are made together or not at all. It gives the numbers
-  of the events that can be taken back.
+- `edit`: for what somebody picks: a priority, a status, an owner. It shows the new values at
+  once, and takes them back if they are refused. `from` is what was shown when they picked.
+  Several edits in one call are made together or not at all. It gives the numbers of the events
+  that can be taken back. **For words that somebody types, use `useField` below, never `edit`
+  with a `from` of your own.**
   ```tsx
   await store.edit([{ what: { issue: 'TST-14' }, changes: [{ field: 'priority', from: 2, to: 1 }] }])
   ```
@@ -272,7 +283,8 @@ if that takes an hour because the server is away. If the server says no, it brea
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
 - `useSend`: the same for a form, with what its parts ask for. The function at the end runs once
-  the server has it, also if the form is gone by then. `forget` is for "Cancel" after a no.
+  the server has it, also if the form is gone by then. `forget` is for "Cancel" after a no. While
+  one is on its way, a second `send` does nothing, so Enter twice is one thing.
   ```tsx
   const { send, isSaving, refused, forget } = useSend()
   send({ owner: { add_crew: agent } }, close)
@@ -284,44 +296,65 @@ if that takes an hour because the server is away. If the server says no, it brea
   await store.call({ attach: { issue: 'TST-14', name: file.name, sha } })
   const { blob, isWhole } = await store.fetchFile(sha, { first: 1024 * 1024 })
   ```
-- `usePref`: a choice of the owner's, kept in the database. Never use the browser's storage.
+- `usePref`: a choice of the owner's, kept in the database. Never use the browser's storage. What
+  is kept counts only if it is of the same kind as the fallback: a text, a number, a list. If
+  that isn't enough, give a third argument that says what it has to be.
   ```tsx
   const [height, setHeight] = usePref('list.height', 'usual')
   ```
 
-**What somebody types.** Nothing of it may be lost without a word.
+**What somebody types.** Nothing of it may be lost without a word, and nothing that somebody
+else wrote meanwhile may be written over without a question.
 
-- `useDrafts`: texts that aren't sent yet, by a name for each place. Give it each letter. It is
-  saved half a second after the last one, and at once when somebody turns away: to another field
-  or window, or with ⌘. `null` puts a draft away. `states` says for each whether the server has it: `saved`, `saving`, or
-  `only_here` with a sentence to show beside the text.
+- `useField`: a field of something that is there, such as a title or a description. Give it what
+  the server says is there, at every draw. It gives the field its `value`, `onChange` and
+  `save`. The store notes what the field showed at the first letter, and the edit expects to
+  find that. So a screen never names `from` for words. What is written is a draft until the
+  server has it: it is still there after a new start. `reset` is for Esc.
   ```tsx
-  const { drafts, write, states } = useDrafts('TST-14')
-  write('comment', { from: '', text })
+  const { value, onChange, save, reset } = useField({ issue: id }, 'title', row.title)
+  <Field label="Title" value={value} onChange={onChange} onBlur={save} />
   ```
-  Put a draft away in the `then` of the call that sent it, never before.
+- `useDrafts`: texts for something that isn't there yet, such as a comment, by a name for each
+  place. Give `write` each letter. It is saved half a second after the last one, and at once when
+  somebody turns away: to another field or window, or with ⌘. `states` says for each whether the
+  server has it: `saved`, `saving`, or `only_here` with a sentence to show beside the text.
+  ```tsx
+  const { drafts, states, write, putAway, throwAway } = useDrafts('TST-14')
+  write('comment', text)
+  ```
+  **After a send, put the draft away with the text that was sent,** in the `then` of the call.
+  It stays if somebody has written on in the same field since. `throwAway` is only for "Cancel".
+  ```tsx
+  store.call({ comment: { id, body } }).then(() => putAway('comment', body), () => {})
+  ```
 - `useAllDrafts`: every draft there is, for a list of them, the one that was saved last first.
   `about` and `name` are what it was written under. `at` is `null` while the server doesn't have it.
   ```tsx
   const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
   ```
 - **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
-  window, inside `Toasts`. It says a short value that was refused once, in red, with the server's
-  sentence. It asks which of two values stays. And as long as anything else isn't saved, a bar at
-  the bottom says so, with a list of all of it. So an `edit` can end in `.catch(() => {})`, with a
-  word in it that says so.
+  window, inside `Toasts`. It says a short value that was refused, in red, with the server's
+  sentence, until somebody closes that. It asks which of two values stays. And as long as
+  anything else isn't saved, a bar at the bottom says so, with a list of all of it. That goes
+  for a change that Nonlinear hasn't answered after 5 seconds too. So an `edit` can end in
+  `.catch(() => {})`, with a word in it that says so.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
-  leaves those out as long as the screen is there. So show each of them. A change has a `state`,
-  `says` in one sentence, and `again()` and `drop()`. `needsYou`: it doesn't go by itself any
-  more. If somebody else changed the field meanwhile it is `changed`, and `both` has the two
-  values for `BothValues`. Then `answer('mine')` or `answer('theirs')` ends it. A text that loses
-  becomes a draft, of an issue under its ID and of anything else under `project-7`. For two texts
-  there is `answer('both')`: what is there, and mine below it.
+  leaves those out as long as the screen is there. **So show every one of them, not only the
+  first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()` and
+  `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself any more. If somebody
+  else changed the field meanwhile it is `changed`, and `both` has the two values for
+  `BothValues`. Then `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes
+  the draft of that field, below what is written there already. Of an issue it is under its ID,
+  and of anything else under `project-7`. For two texts there is `answer('both')`: what is there,
+  and mine below it.
   ```tsx
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
 - `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
   goes on showing them.
+- Sentences that the window says by itself about all this are in `web/src/store/words.ts`. Put
+  a new one there.
 
 **When Nonlinear doesn't answer.**
 
@@ -356,6 +389,14 @@ Each screen is looked at in the three `looks`: a light and a dark one, and Lexen
 window. `expectWellMade` finds what keeps somebody out, words that are cut off, and what is too
 small to be pressed. What somebody hears who can't see it goes into `toMatchAriaSnapshot`.
 
+**Try each thing that a screen can change with `expectRefusalIsSaid`.** It has the server say no
+to the next change, and looks for the sentence in the window. The function does in the screen
+what changes something.
+
+```ts
+await expectRefusalIsSaid(page, () => page.getByRole('button', { name: 'Urgent' }).click())
+```
+
 ```ts
 for (const { name, ...look } of looks) {
   test(`the list: ${name}`, async ({ openWindow }) => {
@@ -376,6 +417,18 @@ alone, without a browser, `web/src/store/listed.ts` answers by a list and does w
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.
+
+**After a change to the store,** also run the random courses by hand. They break it in ways that
+nobody writes a test for: answers that come late or get lost, a server that comes back with a
+backup, windows that close. `npm test` runs a few of them with seeds that stay the same.
+
+```sh
+node scripts/random/run.ts --seeds 1-3000 --steps 150
+node scripts/random/run.ts --seed 993 --steps 150 --small   # the smallest course that still breaks
+```
+
+Its first lines name the other kinds of run. If you change `scripts/random/course.ts`, say in
+the pull request what changed in it: a rule that was loosened looks the same as a mend.
 
 ## The look of the window
 
