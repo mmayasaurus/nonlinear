@@ -670,6 +670,14 @@ test('what is behind “…” is for all that are chosen', async ({ page }) => 
 
 test('all flags of a card open beside it, one can be taken off, and what is typed there is not for the card', async ({ page }) => {
   await open(page, { layout: 'board' })
+  // Nor what is pressed on the button that opens them.
+  await row(page, 'TST-21').focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '2 more, show all' })).toBeFocused()
+  for (const key of ['s', 'x']) await page.keyboard.press(key)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
   await press(page, '2 more, show all')
   const why = page.getByRole('dialog', { name: 'Why TST-21 needs a look' })
   const off = why.getByRole('button', { name: 'Take it off' })

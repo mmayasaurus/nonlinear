@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { arrange, type Group } from './arrange.ts'
+import { arrange, withHidden, type Group } from './arrange.ts'
 import { flagsOf } from './flags.ts'
 import { usualView, type Condition, type Known, type View } from './view.ts'
 
@@ -166,6 +166,19 @@ test('a board by status: in the order of the team, stuck ones in their column, a
     arrange(more, view({ layout: 'board', finished }), today, known).map(({ id }) => id.split(' ')[1])
   expect(columns('2 weeks')).toEqual(['backlog', 'todo', 'progress', 'review', 'needs_check', 'done', 'canceled'])
   expect(columns('none')).toEqual(['backlog', 'todo', 'progress', 'review', 'needs_check'])
+})
+
+test('a status that a team hides has no column, unless somebody asks for just that one', () => {
+  const rows = [row(1), row(9, { status: 1 }), row(20, { status: 21, status_kind: 'todo' })]
+  const some: Known = { ...known, teams: [...known.teams, team('OTH', [status(21, 'Someday', 'todo', true)])] }
+  const columns = (isShown: (column: string) => boolean) =>
+    shape(arrange(rows, view({ layout: 'board' }), today, withHidden(some, isShown))).filter(([, ...its]) => its.length > 0)
+  expect(columns(() => false)).toEqual([['status todo to do', 1]])
+  expect(columns((column) => column === 'status todo someday')).toEqual([['status todo someday', 20], ['status todo to do', 1]])
+  expect(columns(() => true)).toHaveLength(3)
+  // A list shows all of them anyway, and what the team says stays as it is.
+  expect(ids(arrange(rows, view(), today, some)).sort()).toEqual([1, 20, 9])
+  expect(some.teams.flatMap(({ statuses }) => statuses.filter(({ hidden }) => hidden))).toHaveLength(2)
 })
 
 test('statuses of two teams with the same name are one group, and one with another name is its own', () => {
