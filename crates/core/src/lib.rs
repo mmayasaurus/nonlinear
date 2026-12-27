@@ -1,7 +1,9 @@
 //! Every rule, and the only code that touches the database.
 
 mod access;
+mod accounts;
 mod asks;
+mod at_work;
 mod backup;
 mod backup_files;
 mod backup_keep;
@@ -34,6 +36,7 @@ mod files;
 mod history;
 mod history_fields;
 mod home;
+mod hooks;
 mod issues;
 mod keys;
 mod label_names;
@@ -71,6 +74,8 @@ mod to_tell;
 mod troubles;
 mod views;
 
+pub use accounts::Account;
+pub use at_work::HookSign;
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
@@ -84,12 +89,13 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, Change, Changes, ClaimReply,
-    ClaimView, CommentView, CopyKind, CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff,
-    HeldIssue, HistoryLine, Hit, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me,
-    Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, Role,
-    Rows, RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView, VersionView, What,
+    AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
+    Basics, Became, Change, Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember,
+    CrewView, DoneMeans, Edit, Field, FileView, Flag, Handoff, HeldIssue, HistoryLine, Hit,
+    IssueRow, IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk,
+    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk,
+    NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported, Role, Rows,
+    RowsPage, Shift, Sign, Snapshot, Start, StatusView, TeamView, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::Moved as MovedIssue;

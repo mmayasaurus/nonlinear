@@ -1,0 +1,463 @@
+//! Who is at work and on what, as the owner sees it, and the accounts that agents run on.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::edits::change;
+use common::{DAY, MINUTE, newest_event, plan, question, row_id, seed};
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    AgentWork, AiProgram, Became, CoreError, CrewMember, Edit, Field, IssueRow, NewAccount, Part,
+    Report, Sign, SignOn, Spot, What,
+};
+
+use serde_json::json;
+
+const HOUR: i64 = 60 * MINUTE;
+
+fn member(b: &Bench, agent: &Agent) -> CrewMember {
+    b.store.member_at_work(agent.id).unwrap()
+}
+
+fn work(b: &Bench, agent: &Agent) -> AgentWork {
+    b.store.work_of(agent.id).unwrap()
+}
+
+fn ids(rows: &[IssueRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.id.as_str()).collect()
+}
+
+fn lately(work: &AgentWork) -> Vec<(&str, Became)> {
+    let all = work.lately.iter();
+    all.map(|one| (one.row.id.as_str(), one.what)).collect()
+}
+
+fn claim(b: &Bench, agent: &Agent, id: &str) {
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+}
+
+fn status(b: &Bench, id: &str, kind: &str) {
+    b.store.set_status(&owner_ctx(), id, kind).unwrap();
+}
+
+/// Makes a crew member one of an issue's owners.
+fn owns(b: &Bench, agent: &Agent, id: &str) {
+    let (issue, crew) = (row_id(b, id), agent.id);
+    let sql = format!("INSERT INTO issue_owners(issue_id, crew_id) VALUES({issue}, {crew})");
+    seed(b, "seed", &sql);
+}
+
+// ---- What an agent has ----
+
+#[test]
+fn what_it_has_checks_and_owns_is_told_apart() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let [has, checks, owned, finished] =
+        ["has", "checks", "owned", "finished"].map(|title| b.issue(title));
+    claim(&b, &one, &has);
+    status(&b, &checks, "needs_check");
+    claim(&b, &one, &checks);
+    // What it has isn't said again because it owns it too.
+    for id in [&has, &owned, &finished] {
+        owns(&b, &one, id);
+    }
+    status(&b, &finished, "done");
+
+    let work_of_one = work(&b, &one);
+    assert_eq!(ids(&work_of_one.has), [&has]);
+    assert_eq!(ids(&work_of_one.checks), [&checks]);
+    assert_eq!(ids(&work_of_one.owns), [&owned]);
+    assert_eq!(lately(&work_of_one), []);
+    let held = [
+        (has.clone(), one.session.clone()),
+        (checks, one.session.clone()),
+    ];
+    assert_eq!(work_of_one.held_by, held);
+    // The row is the same as in a list.
+    assert_eq!(work_of_one.has[0].claim.as_ref().unwrap().crew, "agent-a");
+    assert_eq!(work(&b, &two), AgentWork::default());
+
+    // An issue that goes to another agent leaves the first one.
+    b.store.end_claim(&owner_ctx(), &has, Some(two.id)).unwrap();
+    assert_eq!(ids(&work(&b, &two).has), [&has]);
+    assert!(work(&b, &one).has.is_empty());
+}
+
+#[test]
+fn the_whole_crew_comes_at_once_and_says_the_same() {
+    let b = Bench::quick();
+    let agents = ["agent-b", "agent-a", "agent-c"].map(|name| b.agent(name, "one"));
+    for agent in &agents[..2] {
+        claim(&b, agent, &b.issue("one more"));
+    }
+    let crew = b.store.crew_at_work().unwrap();
+    let names: Vec<&str> = crew.iter().map(|one| one.crew.name.as_str()).collect();
+    assert_eq!(names, ["agent-a", "agent-b", "agent-c"]);
+    for agent in &agents {
+        let of_it = crew.iter().find(|one| one.crew.id == agent.id).unwrap();
+        assert_eq!(of_it, &member(&b, agent));
+    }
+    assert!(matches!(
+        b.store.member_at_work(99),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn what_became_of_an_issue_is_told_for_a_day() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let [done, let_go, good, bad] = ["done", "let go", "good", "bad"].map(|title| b.issue(title));
+    // `agent-a` works on three and lets one go. `agent-b` checks two of them.
+    for id in [&done, &good, &bad] {
+        claim(&b, &one, id);
+        b.store.done(&one.ctx(), id, "It works.").unwrap();
+        b.pass(MINUTE);
+    }
+    claim(&b, &one, &let_go);
+    b.store.unclaim(&one.ctx(), &let_go, None).unwrap();
+    b.pass(MINUTE);
+    for (id, pass) in [(&good, true), (&bad, false)] {
+        claim(&b, &two, id);
+        b.store.check(&two.ctx(), id, pass, "I looked.").unwrap();
+        b.pass(MINUTE);
+    }
+    // What was sent back isn't done any more, whatever its agent said.
+    let expected = [
+        (let_go.as_str(), Became::LetGo),
+        (&good, Became::Done),
+        (&done, Became::Done),
+    ];
+    assert_eq!(lately(&work(&b, &one)), expected);
+    let expected = [(bad.as_str(), Became::SentBack), (&good, Became::Checked)];
+    assert_eq!(lately(&work(&b, &two)), expected);
+
+    // Whoever has it again has it, and nothing is said of before.
+    claim(&b, &one, &let_go);
+    let now = work(&b, &one);
+    assert_eq!(ids(&now.has), [&let_go]);
+    assert_eq!(lately(&now).len(), 2);
+
+    b.sleep(DAY - 5 * MINUTE);
+    assert!(!work(&b, &two).lately.is_empty());
+    b.sleep(6 * MINUTE);
+    assert_eq!(lately(&work(&b, &two)), []);
+}
+
+/// The owner's verdict ends the check that an agent has, in the same words as its own.
+#[test]
+fn the_owners_verdict_isnt_the_agents() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    for pass in [true, false] {
+        let id = b.issue(if pass { "good" } else { "bad" });
+        status(&b, &id, "needs_check");
+        claim(&b, &one, &id);
+        b.store
+            .check(&owner_ctx(), &id, pass, "I looked myself.")
+            .unwrap();
+        assert_eq!(work(&b, &one).lately[0].what, Became::LetGo, "{pass}");
+    }
+}
+
+#[test]
+fn an_issue_in_the_trash_is_nowhere() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let [has, was] = ["has", "was"].map(|title| b.issue(title));
+    claim(&b, &one, &was);
+    b.store.unclaim(&one.ctx(), &was, None).unwrap();
+    claim(&b, &one, &has);
+    b.store.ask(&one.ctx(), question(&has)).unwrap();
+    assert_eq!(work(&b, &one).waiting_on_you, 1);
+    seed(&b, "seed", "UPDATE issues SET trashed_at = 1");
+    assert_eq!(work(&b, &one), AgentWork::default());
+}
+
+#[test]
+fn its_open_questions_are_counted() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("one");
+    let ask = b.store.ask(&one.ctx(), question(&id)).unwrap();
+    assert_eq!(work(&b, &one).waiting_on_you, 1);
+    assert_eq!(work(&b, &two).waiting_on_you, 0);
+    b.store.answer(&owner_ctx(), ask, "This one.").unwrap();
+    assert_eq!(work(&b, &one).waiting_on_you, 0);
+}
+
+// ---- Who counts as being at work ----
+
+/// The list of the crew and the app's question before it quits go by the same.
+#[test]
+fn working_is_on_shift_with_an_issue_and_the_app_counts_the_same() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let is = |on_shift: bool, working: bool| {
+        let now = member(&b, &one);
+        assert_eq!((now.on_shift, now.working), (on_shift, working));
+        assert_eq!(b.store.agents_at_work().unwrap(), u32::from(working));
+    };
+    is(true, false);
+    claim(&b, &one, &b.issue("one"));
+    is(true, true);
+    b.store.sign_off(&one.ctx()).unwrap();
+    is(false, false);
+
+    // Its program has ended. The issue waits for the next run, and nobody works on it.
+    let folder = b.dir.path().join(format!("crew-{}", one.id));
+    let place = nonlinear_wire::Place {
+        program: "test".into(),
+        folder,
+        worktree: None,
+        session: None,
+        program_run: None,
+    };
+    let spot = Spot::look_up(&place).unwrap();
+    // Each request is a new one.
+    let ctx = || nonlinear_core::Ctx {
+        session: None,
+        ..one.ctx()
+    };
+    let run = SignOn {
+        program: "claude".into(),
+        folder: place.folder.clone(),
+        worktree: None,
+        external_id: Some("a run".into()),
+        hooked: true,
+        wrapped: true,
+        take_over: false,
+    };
+    let session = b.store.sign_on(&ctx(), run).unwrap();
+    is(true, false);
+    let run = Agent {
+        session,
+        ..one.clone()
+    };
+    claim(&b, &run, &b.issue("two"));
+    is(true, true);
+    let spot = Spot::look_up(&nonlinear_wire::Place {
+        session: Some("a run".into()),
+        ..place
+    })
+    .map_or(spot, |spot| spot);
+    b.store
+        .report(&ctx(), "claude", &spot, Report::Ended)
+        .unwrap();
+    is(false, false);
+    assert_eq!(member(&b, &one).work.has.len(), 1);
+}
+
+#[test]
+fn whoever_was_silent_for_too_long_isnt_on_shift() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let never = nonlinear_core::NewCrew {
+        name: "agent-b".into(),
+        family: "two".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: None,
+        teams: Vec::new(),
+    };
+    let (never, _) = b.store.add_crew(&owner_ctx(), never).unwrap();
+    let never = b.store.member_at_work(never).unwrap();
+    assert_eq!((never.on_shift, never.last_heard), (false, None));
+
+    let heard = member(&b, &one).last_heard.unwrap();
+    b.pass(5 * MINUTE);
+    b.store.heard(&one.session, Sign::Hook).unwrap();
+    assert_eq!(member(&b, &one).last_heard, Some(heard + 5 * MINUTE));
+    b.pass(3 * HOUR);
+    assert!(!member(&b, &one).on_shift);
+    // The Mac slept, which counts against nobody.
+    b.store.sign_off(&one.ctx()).unwrap();
+    let two = b.agent("agent-c", "one");
+    b.sleep(10 * HOUR);
+    assert!(member(&b, &two).on_shift);
+}
+
+/// A long history must not make the page slow: what is looked up goes by an index, or
+/// through the claims once.
+#[test]
+fn the_history_isnt_read_from_end_to_end() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    status(&b, &id, "needs_check");
+    claim(&b, &one, &id);
+    b.store.check(&one.ctx(), &id, true, "Fine.").unwrap();
+    let asked = common::listen_to_reading(&b);
+    b.store.crew_at_work().unwrap();
+    let asked = asked.lock().unwrap().clone();
+    assert!(!asked.is_empty());
+    for sql in asked {
+        for step in plan(&b, &sql, Some(1)) {
+            assert!(!step.starts_with("SCAN events"), "{sql}: {step}");
+        }
+    }
+}
+
+// ---- Accounts ----
+
+fn new(label: &str, program: AiProgram, own_key: bool) -> NewAccount {
+    NewAccount {
+        label: label.into(),
+        program,
+        own_key,
+    }
+}
+
+#[test]
+fn the_usual_sign_ins_are_always_there_and_others_come_after() {
+    let b = Bench::quick();
+    let labels = || -> Vec<(Option<i64>, String)> {
+        let all = b.store.accounts().unwrap().into_iter();
+        all.map(|one| (one.id, one.label)).collect()
+    };
+    let usual = [
+        (None, "Claude".to_owned()),
+        (None, "Codex".into()),
+        (None, "Antigravity".into()),
+    ];
+    assert_eq!(labels(), usual);
+    let add = |label: &str, program, own_key, folder: &str| {
+        b.store
+            .add_account(&owner_ctx(), &new(label, program, own_key), folder)
+    };
+    let at = newest_event(&b);
+    assert_eq!(add(" Second ", AiProgram::Claude, false, "x1").unwrap(), 1);
+    assert_eq!(add("Codex 2", AiProgram::Codex, false, "x2").unwrap(), 2);
+    assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), 3);
+    let more = labels();
+    assert_eq!(more[..3], usual);
+    assert_eq!(more[3], (Some(1), "Second".into()));
+    let third = b.store.accounts().unwrap().pop().unwrap();
+    assert_eq!(third.folder.as_deref(), Some("x3"));
+    assert!(third.own_key);
+    assert_eq!(b.store.changes_since(at).unwrap().parts, [Part::Crew]);
+}
+
+#[test]
+fn an_account_that_cant_be_is_refused_in_words() {
+    let b = Bench::quick();
+    let add = |label: &str, program, own_key| {
+        let added = b
+            .store
+            .add_account(&owner_ctx(), &new(label, program, own_key), "x");
+        match added {
+            Err(CoreError::Invalid(why)) => why,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(add("CLAUDE", AiProgram::Claude, false).contains("\"Claude\" already"));
+    assert!(add("  ", AiProgram::Claude, false).contains("empty"));
+    assert!(add("a\nb", AiProgram::Claude, false).contains("line breaks"));
+    assert!(add("Two", AiProgram::Antigravity, false).contains("whole Mac"));
+    assert!(add("Two", AiProgram::Codex, true).contains("Claude"));
+    assert_eq!(b.store.accounts().unwrap().len(), 3);
+    // And nobody but the owner adds one.
+    let one = b.agent("agent-a", "one");
+    let theirs = b
+        .store
+        .add_account(&one.ctx(), &new("Two", AiProgram::Claude, false), "x");
+    assert!(matches!(theirs, Err(CoreError::Forbidden(_))));
+    let hooks = b.store.note_hooks(&one.ctx(), "claude", "Claude", true);
+    assert!(matches!(hooks, Err(CoreError::Forbidden(_))));
+}
+
+#[test]
+fn an_agents_account_is_found_by_its_name() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    let runs_on = |label: Option<&str>| {
+        let label = label.map_or("NULL".into(), |label| format!("'{label}'"));
+        seed(
+            &b,
+            "seed",
+            &format!("UPDATE crew SET account_label = {label}"),
+        );
+        let (label, account) = b.store.account_of(one.id).unwrap();
+        (label, account.map(|account| account.id))
+    };
+    b.store
+        .add_account(&owner_ctx(), &new("Second", AiProgram::Claude, false), "x")
+        .unwrap();
+    assert_eq!(runs_on(None), (None, None));
+    assert_eq!(runs_on(Some("Claude")), (Some("Claude".into()), Some(None)));
+    let second = (Some("second".into()), Some(Some(1)));
+    assert_eq!(runs_on(Some("second")), second);
+    assert_eq!(runs_on(Some("By hand")), (Some("By hand".into()), None));
+}
+
+// ---- Hooks ----
+
+#[test]
+fn it_is_known_since_when_there_are_hooks_and_when_one_last_spoke() {
+    let b = Bench::quick();
+    let note = |added| {
+        let ctx = owner_ctx();
+        b.store.note_hooks(&ctx, "claude", "Claude", added).unwrap();
+        b.store.hooks_added().unwrap()
+    };
+    assert!(b.store.hooks_added().unwrap().is_empty());
+    let first = note(true)["claude"];
+    b.pass(MINUTE);
+    assert_eq!(note(true)["claude"], first + MINUTE);
+    assert!(note(false).is_empty());
+
+    // Whoever is in the bench is signed on by hooks of a program called "test".
+    assert!(b.store.hook_signs().unwrap().is_empty());
+    let one = b.agent("agent-a", "one");
+    b.pass(MINUTE);
+    b.store.heard(&one.session, Sign::Hook).unwrap();
+    let signs = b.store.hook_signs().unwrap();
+    assert_eq!(signs.len(), 1);
+    assert_eq!(
+        (signs[0].account.as_deref(), signs[0].at),
+        (None, first + 2 * MINUTE)
+    );
+}
+
+#[test]
+fn a_sign_from_before_an_agent_got_another_account_says_nothing_of_the_new_one() {
+    let b = Bench::quick();
+    let one = b.agent("agent-a", "one");
+    b.pass(MINUTE);
+    let to = change(Field::Account, json!(null), json!("Second"));
+    let moves = Edit {
+        what: What::Crew(one.id),
+        changes: vec![to],
+    };
+    b.store.edit(&owner_ctx(), &[moves]).unwrap();
+    // Its session goes on, on the account that it was started with.
+    b.pass(MINUTE);
+    b.store.heard(&one.session, Sign::Hook).unwrap();
+    assert!(b.store.hook_signs().unwrap().is_empty());
+    b.store.sign_off(&one.ctx()).unwrap();
+    let place = nonlinear_wire::Place {
+        program: "claude".into(),
+        folder: b.dir.path().join("elsewhere"),
+        worktree: None,
+        session: None,
+        program_run: None,
+    };
+    let on = SignOn {
+        program: "claude".into(),
+        folder: place.folder,
+        worktree: None,
+        external_id: None,
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = nonlinear_core::Ctx {
+        session: None,
+        ..one.ctx()
+    };
+    b.store.sign_on(&ctx, on).unwrap();
+    let signs = b.store.hook_signs().unwrap();
+    assert_eq!(signs.len(), 1);
+    assert_eq!(signs[0].account.as_deref(), Some("Second"));
+}
