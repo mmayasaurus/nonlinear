@@ -271,7 +271,10 @@ impl Nonlinear {
             outside: Arc::clone(&outside),
             later,
             #[cfg(not(feature = "trial"))]
-            last_input: Box::new(mac::last_input),
+            last_input: {
+                let log = log.clone();
+                Box::new(move || mac::last_input(&log))
+            },
             #[cfg(feature = "trial")]
             last_input: Box::new(crate::trial::last_input),
             offered: Note::in_the_settings(settings.clone(), note::OFFERED),
