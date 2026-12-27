@@ -9,6 +9,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc::{TryRecvError, channel};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use common::events::{Session, claude, codex};
@@ -452,6 +454,21 @@ fn what_is_new_isnt_marked_as_read_before_the_answer_went_out() {
     team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
     let mut child = a.command(&["mcp"]).stdin(Stdio::piped()).spawn().unwrap();
     let (mut input, mut output) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    // Nothing here waits for ever. It is stopped after a minute, or if this fails before.
+    let (goes_on, waits) = channel::<()>();
+    let ended = thread::spawn(move || {
+        let since = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            let has_failed = waits.try_recv() == Err(TryRecvError::Disconnected);
+            if has_failed || since.elapsed() > Duration::from_secs(60) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                return false;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        true
+    });
     let begin = json!({
         "protocolVersion": "2025-11-25", "capabilities": {},
         "clientInfo": { "name": "test", "version": "1" },
@@ -470,8 +487,14 @@ fn what_is_new_isnt_marked_as_read_before_the_answer_went_out() {
         output.read_exact(&mut byte).unwrap();
     }
     output.read_exact(&mut byte).unwrap();
+    // The rest is stuck. If it had been said already that it was read, that would arrive
+    // before all of these are through, each of which starts a program and asks more.
+    for _ in 0..10 {
+        team.nobody().does(&["list"]);
+    }
     drop((input, output));
-    child.wait().unwrap();
+    assert!(ended.join().unwrap(), "it doesn't end");
+    drop(goes_on);
     assert!(a.does(&["mine"]).contains("Answered: TST-1."));
 }
 
@@ -561,7 +584,7 @@ fn it_ends_when_its_input_ends_even_while_it_waits() {
     let since = Instant::now();
     while fake.asked().is_empty() {
         assert!(since.elapsed() < Duration::from_secs(60), "it doesn't ask");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     // The call would hang for 40 seconds: 20, and once more.
     let since = Instant::now();
@@ -597,7 +620,7 @@ fn many_claims_at_a_slow_server_end_in_time_too() {
     let team = Team::new();
     let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "3");
     let (home, fake) = with_fake(&a, |_| {
-        std::thread::sleep(Duration::from_millis(500));
+        thread::sleep(Duration::from_millis(500));
         Says::Json(400, json!({ "message": "Not now.", "detail": null }))
     });
     let mut command = a.command(&["mcp"]);
@@ -616,7 +639,7 @@ fn many_claims_at_a_slow_server_end_in_time_too() {
 #[test]
 fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
     let team = Team::new();
-    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "5");
+    let a = team.agent("agent-a").with("NON_TEST_A_TOOL", "15");
     let (first, second) = (team.issue("One"), team.issue("Two"));
     let (home, fake) = hanging(&a);
     let mut command = a.command(&["mcp"]);

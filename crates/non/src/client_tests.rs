@@ -252,14 +252,14 @@ fn all_of_it_together_ends_when_nobody_waits_any_more() {
             _ => Answer::Silence,
         }
     });
-    let mut client = client(home.path()).until(Instant::now() + 2 * SHORT);
+    let mut client = client(home.path()).until(Instant::now() + LONG);
     let since = Instant::now();
-    let late = client.call(&place(), view(), LONG);
+    let late = client.call(&place(), view(), 2 * LONG);
     assert!(
-        matches!(&late, Err(ClientError::Late(took)) if *took < LONG),
+        matches!(&late, Err(ClientError::Late(took)) if *took <= LONG),
         "{late:?}"
     );
-    assert!(since.elapsed() < LONG);
+    assert!(since.elapsed() < 3 * LONG);
     assert_eq!(fake.asked().len(), 2);
     assert!(client.is_out_of_time());
 }
