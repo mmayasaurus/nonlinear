@@ -35,7 +35,7 @@ const LONGEST: Duration = Duration::from_millis(1500);
 
 /// The folder in which Claude Code was started, in the environment of its hooks. It stays
 /// the same wherever the agent goes.
-const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
+pub(crate) const CLAUDE_STARTED_IN: &str = "CLAUDE_PROJECT_DIR";
 
 /// How often it is said that an agent uses tools.
 const EVERY: Duration = Duration::from_secs(20);
@@ -172,7 +172,7 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
     let Said { report, heard } = event.said()?;
     // Most sessions on a Mac are none of an agent of ours, and nobody is asked about
     // them.
-    let (name, folder) = whose(event.folder()?, program)?;
+    let (name, folder) = whose(None, event.folder()?, program)?;
     // Without a name it could be any run here.
     let own = event.session_id.as_str();
     let own = own.filter(|own| !own.trim().is_empty())?;
@@ -234,8 +234,12 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
 /// without a name in the middle of its work, or to one that is nobody's. Claude Code
 /// says where it was started, and that is where the agent is at work then. A name in the
 /// folder itself goes before that.
-fn whose(folder: PathBuf, program: Program) -> Option<(String, PathBuf)> {
-    if let Some(named) = identity::find(None, &folder).ok()? {
+pub(crate) fn whose(
+    agent: Option<&str>,
+    folder: PathBuf,
+    program: Program,
+) -> Option<(String, PathBuf)> {
+    if let Some(named) = identity::find(agent, &folder).ok()? {
         return Some((named.name, folder));
     }
     // Codex has no such variable, and one that Claude Code has started may have got it.
