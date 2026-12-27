@@ -211,6 +211,100 @@ for each type. Those files are made. Never change one by hand.
 - Every number is a `number`, which is exact up to 2 to the power of 53. Send what
   could be bigger as text.
 
+## What is behind the screens
+
+Everything goes to the server and comes from it through `web/src/store/`. A screen never
+calls the server itself, and `check` refuses `fetch` and its like anywhere else. The parts
+of a screen get all they need as props. What puts a screen together takes it from the hooks
+here. In a component, `const store = useStore()` gives the functions. They stay the same, so
+they can go into a list of dependencies.
+
+**What is there** is current by itself. Nothing has to be asked for anew.
+
+- `useRows`: every open issue and what was finished in the last 14 days, by team and number,
+  with what was changed here a moment ago already in it. An issue that didn't change is the
+  same object as before, so a `memo` row isn't drawn again. Filter and sort with `useMemo`.
+  ```tsx
+  const rows = useRows({ team: 'TST' })
+  ```
+- `useRow`: one of them. `undefined` if it isn't among those.
+  ```tsx
+  const row = useRow('TST-14')
+  ```
+- `useIssue`: all about one issue, with its comments. `isGone`: it is in the trash, or never was.
+  ```tsx
+  const { issue, isGone, problem } = useIssue('TST-14')
+  ```
+- `useAnswer`: anything else that can be asked. Say what it goes by, and it is asked again when
+  that changes. Until the first answer `answer` is `undefined`. `problem` is a sentence.
+  ```tsx
+  const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
+  const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  ```
+- `useBasics`: teams with their statuses, projects, labels, crew, and which copy this is.
+  ```tsx
+  const { teams, copy } = useBasics()
+  ```
+
+**To change something.** Each of these gives a promise. It is kept once the server has it, also
+if that takes an hour because the server is away. If the server says no, it breaks with a
+`Refused`, and its `message` is the server's own sentence, made to be shown.
+
+- `edit`: shows the new values at once, and takes them back if they are refused. `from` is what
+  the owner saw. Several edits in one call are made together or not at all. It gives the numbers
+  of the events that can be taken back.
+  ```tsx
+  await store.edit([{ what: { issue: 'TST-14' }, changes: [{ field: 'priority', from: 2, to: 1 }] }])
+  ```
+- `place`: a card that was dragged. It shows there at once.
+  ```tsx
+  await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
+  ```
+- `call`: anything else. TypeScript knows what each call answers. It is never done twice, however
+  often the connection breaks. What opens something on the Mac is asked once only.
+  ```tsx
+  const number = await store.call({ comment: { id: 'TST-14', body } })
+  ```
+- `usePref`: a choice of the owner's, kept in the database. Never use the browser's storage.
+  ```tsx
+  const [height, setHeight] = usePref('list.height', 'usual')
+  ```
+
+**What somebody types.** Nothing of it may be lost without a word.
+
+- `useDrafts`: texts that aren't sent yet, by a name for each place. Give it each letter. It is
+  saved half a second after the last one, and at once when the window goes out of sight. `null`
+  puts a draft away. `states` says for each whether the server has it: `saved`, `saving`, or
+  `only_here` with a sentence to show beside the text.
+  ```tsx
+  const { drafts, write, states } = useDrafts('TST-14')
+  write('comment', { from: '', text })
+  ```
+  Put a draft away in the `then` of the call that sent it, never before.
+- `useUnsaved`: every change that the server doesn't have, of one thing or of all. Each has a
+  `state`, `says` in one sentence, and `again()` and `drop()`. If somebody else changed the field
+  meanwhile it is `changed`, and `both` has the two values for `BothValues`. Then
+  `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes a draft.
+  ```tsx
+  const unsaved = useUnsaved({ issue: 'TST-14' })
+  ```
+
+**When Nonlinear doesn't answer.**
+
+- `useNotNow`: why nothing can be changed at the moment, for `off`. `undefined` if it can.
+  ```tsx
+  <Button off={useNotNow()} onPress={save}>Save</Button>
+  ```
+- `useStanding`: `here`, `away` with the time of what is on the screen, or `over`: Nonlinear was
+  started again, and this window can never save anything more. `store.tryNow()` is for "Try now".
+  ```tsx
+  const standing = useStanding()
+  if (standing.is === 'away') return <Bar since={standing.asOf} />
+  ```
+
+A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
+be sent again when its answer got lost. It doesn't compile without one.
+
 ## The look of the window
 
 - The parts that every screen is made of are in `web/src/parts/`, the icons, marks
