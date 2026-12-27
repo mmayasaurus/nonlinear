@@ -1202,9 +1202,7 @@ fn health_proves_that_this_server_wrote_server_json() {
     };
     // Whoever brings nothing gets what everybody gets.
     let plain = ask("").json();
-    let expected = json!({
-        "name": "nonlinear", "version": "0.1.0", "pid": std::process::id(),
-    });
+    let expected = json!({ "name": "nonlinear", "version": "0.1.0" });
     assert_eq!(plain, expected);
     let mut proofs = Vec::new();
     for challenge in ["0a".repeat(32), "0b".repeat(32)] {
@@ -1212,6 +1210,7 @@ fn health_proves_that_this_server_wrote_server_json() {
         assert!(!String::from_utf8_lossy(&health.body).contains(&there.secret));
         let health: Health = serde_json::from_slice(&health.body).unwrap();
         assert_eq!(health.proof, there.proof(&challenge));
+        assert_eq!(health.pid, Some(std::process::id()));
         assert!(there.is_from(&health, &challenge));
         assert!(!there.is_from(&health, &"0c".repeat(32)));
         proofs.push(health.proof.unwrap());

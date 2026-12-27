@@ -130,7 +130,7 @@ pub fn health(file: &ServerFile, seen: &Seen) -> Answer {
     let health = Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: file.pid,
+        pid: Some(file.pid),
         proof: file.proof(challenge),
     };
     Answer::Json(200, serde_json::to_value(health).unwrap())

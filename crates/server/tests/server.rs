@@ -58,7 +58,6 @@ async fn no_key_is_refused() {
     let expected = json!({
         "name": "nonlinear",
         "version": env!("CARGO_PKG_VERSION"),
-        "pid": std::process::id(),
     });
     assert_eq!(health.body, expected);
 }
