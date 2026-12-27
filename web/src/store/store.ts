@@ -32,6 +32,8 @@ export type Standing =
   | { is: 'away'; asOf: number }
   | { is: 'over'; asOf: number; says: string }
 
+export type Winner = 'mine' | 'theirs' | 'both'
+
 /** A change that the server doesn't have.
     - `saving`: it is on its way.
     - `only_here`: it waits, because Nonlinear doesn't answer or has other data now.
@@ -47,13 +49,16 @@ export interface Unsaved {
   again: () => void
   /** Lets it go. */
   drop: () => void
-  /** Ends `changed`. A text that loses becomes a draft. */
-  answer: (which: 'mine' | 'theirs') => void
+  /** Ends `changed`. A text that loses becomes a draft. `both` is for two texts only: what is
+      there now, and mine below it, to be tidied up by hand. */
+  answer: (which: Winner) => void
 }
 
 /** What an answer goes by: it is asked for again when one of these changes. */
 export interface GoesBy {
   issues?: readonly string[]
+  /** Any issue, also one that isn't known yet: such as for a list of what waits. */
+  anyIssue?: boolean
   parts?: readonly Part[]
 }
 
@@ -114,10 +119,10 @@ interface Waiting {
 
 interface Asked {
   op: Op
-  goesBy: GoesBy
   answer: JsonValue | undefined
   problem: string | undefined
-  watchers: number
+  /** What it goes by for each one who watches it. */
+  watchers: Set<GoesBy>
   isOld: boolean
   /** The number of the last time that it was asked. */
   asked: number
@@ -271,11 +276,12 @@ export class Store {
   }
 
   readonly close = () => {
+    // The last letters too.
+    this.saveDrafts()
     this.#closed = true
     for (const end of this.#ends.splice(0)) end()
     this.#stream?.abort()
     this.#wake?.()
-    for (const { timer } of this.#typing.values()) clearTimeout(timer)
   }
 
   readonly subscribe = (tell: () => void): (() => void) => {
@@ -409,8 +415,8 @@ export class Store {
     for (const id of issues) this.#old.issues.add(id)
     if (parts.some((part) => basicParts.has(part))) this.#old.basics = true
     for (const asked of this.#asked.values()) {
-      const { issues: by = [], parts: of = [] } = asked.goesBy
-      if (too_many || by.some((id) => issues.includes(id)) || of.some((part) => parts.includes(part))) asked.isOld = true
+      // What nobody looks at is forgotten with the next change: nobody says what it goes by.
+      asked.isOld ||= too_many || asked.watchers.size === 0 || goesByOneOf(asked, issues) || goesByPart(asked, parts)
     }
   }
 
@@ -473,8 +479,8 @@ export class Store {
   async #loadAll(): Promise<boolean> {
     for (;;) {
       const asks = [...this.#asked.entries()].filter(([, one]) => one.isOld)
-      for (const [key, one] of asks) if (one.watchers === 0) this.#asked.delete(key)
-      const watched = asks.map(([, one]) => one).filter(({ watchers }) => watchers > 0)
+      for (const [key, one] of asks) if (one.watchers.size === 0) this.#asked.delete(key)
+      const watched = asks.map(([, one]) => one).filter(({ watchers }) => watchers.size > 0)
       const { all, basics, issues } = this.#old
       if (!all && !basics && issues.size === 0 && watched.length === 0) return true
       if (this.#closed || this.#standing.is === 'over') return false
@@ -511,16 +517,12 @@ export class Store {
   }
 
   /** Puts rows in. An issue that went to another team comes under its new ID, so all that were
-      asked for go first. One that didn't change stays the same object. */
+      asked for go first. */
   #take({ rows }: RowsPage, names: readonly string[] | undefined) {
     const now = Date.now()
     const next = new Map(names ? this.#rows : [])
     for (const id of names ?? []) next.delete(id)
-    for (const row of rows) {
-      if (!isCurrent(row, now)) continue
-      const before = this.#rows.get(row.id)
-      next.set(row.id, before && same(before, row) ? before : row)
-    }
+    for (const row of rows) if (isCurrent(row, now)) next.set(row.id, row)
     this.#rows = next
   }
 
@@ -551,16 +553,18 @@ export class Store {
     const key = JSON.stringify(op)
     let asked = this.#asked.get(key)
     if (!asked) {
-      asked = { op, goesBy, answer: undefined, problem: undefined, watchers: 0, isOld: false, asked: 0, shown: nothingYet }
+      asked = { op, answer: undefined, problem: undefined, watchers: new Set(), isOld: false, asked: 0, shown: nothingYet }
       this.#asked.set(key, asked)
       this.#askAlone(asked)
-      const unseen = [...this.#asked].filter(([, one]) => one.watchers === 0 && one !== asked)
+      const unseen = [...this.#asked].filter(([, one]) => one.watchers.size === 0 && one !== asked)
       for (const [old] of unseen.slice(0, Math.max(0, unseen.length - KEPT))) this.#asked.delete(old)
     }
-    asked.watchers += 1
-    const one = asked
+    // A copy, because two who watch the same may go by the same object.
+    const mine = { ...goesBy }
+    const { watchers } = asked
+    watchers.add(mine)
     return () => {
-      one.watchers -= 1
+      watchers.delete(mine)
     }
   }
 
@@ -621,7 +625,7 @@ export class Store {
 
   readonly place = (to: Place): Promise<number[]> => this.call({ owner: { place: to } })
 
-  readonly fetchFile = (sha: string, until?: AbortSignal) => this.#carrier.file.fetch(sha, until)
+  readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
   readonly sendFile: Carrier['file']['send'] = (file, how) => this.#carrier.file.send(file, how)
 
   // ---- Changes on their way ----
@@ -698,7 +702,7 @@ export class Store {
     for (const id of issuesOf(one.op)) this.#old.issues.add(id)
     this.#old.basics ||= one.things.length > issuesOf(one.op).length
     for (const asked of this.#asked.values()) {
-      const isNamed = asked.goesBy.issues?.some((id) => issuesOf(one.op).includes(id)) === true
+      const isNamed = goesByOneOf(asked, issuesOf(one.op))
       // Which issue a comment is on isn't known here.
       const isPerhaps = typeof asked.op === 'object' && 'view' in asked.op && issuesOf(one.op).length === 0
       if (isNamed || isPerhaps) asked.isOld = true
@@ -792,16 +796,20 @@ export class Store {
     this.#send()
   }
 
-  #answer(one: Waiting, which: 'mine' | 'theirs') {
+  #answer(one: Waiting, which: Winner) {
     if (one.state !== 'changed') return
     const { field, now = null } = one
+    const there = field !== undefined && typed.has(field) && typeof now === 'string' ? now : undefined
     let mine: { what: What; to: JsonValue } | undefined
     const op = eachChange(one.op, (change, { what }) => {
       if (mine || change.field !== field) return change
       mine = { what, to: change.to }
-      return { ...change, from: now }
+      const isBoth = which === 'both' && there !== undefined && typeof change.to === 'string'
+      return { ...change, from: now, to: isBoth ? bothTexts(there, change.to as string, change.field) : change.to }
     })
-    if (which === 'mine') {
+    // Two that aren't texts can't be put into one. Then nothing is decided.
+    if (which === 'both' && (there === undefined || typeof mine?.to !== 'string')) return
+    if (which !== 'theirs') {
       this.#again(one, op)
       return
     }
@@ -1044,6 +1052,16 @@ export class Store {
       },
     }
   }
+}
+
+const goesByOneOf = ({ watchers }: Asked, issues: readonly string[]) =>
+  issues.length > 0 && [...watchers].some(({ anyIssue, issues: by }) => anyIssue === true || by?.some((id) => issues.includes(id)))
+const goesByPart = ({ watchers }: Asked, parts: readonly Part[]) =>
+  [...watchers].some(({ parts: by }) => by?.some((part) => parts.includes(part)))
+
+/** One below the other. Those of one line stay one line. */
+function bothTexts(there: string, mine: string, field: Field): string {
+  return field === 'title' ? `${there} ${mine}` : `${there.trimEnd()}\n\n${mine}`
 }
 
 const nothingYet: Answered<JsonValue> = { answer: undefined, problem: undefined }

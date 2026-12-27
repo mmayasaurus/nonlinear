@@ -98,7 +98,7 @@ if (!root) throw new Error('dev.html has no element with the id "root".')
 if (!given.carrier) throw new Error('This page needs the address that the test copy printed.')
 const store = new Store(given.carrier)
 store.start()
-Object.assign(window, { drawn })
+Object.assign(window, { drawn, store })
 document.documentElement.dataset['theme'] = 'fleece-light'
 createRoot(root).render(
   <I18nProvider locale={given.locale}>

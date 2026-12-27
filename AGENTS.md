@@ -236,7 +236,8 @@ they can go into a list of dependencies.
   const { issue, isGone, problem } = useIssue('TST-14')
   ```
 - `useAnswer`: anything else that can be asked. Say what it goes by, and it is asked again when
-  that changes. Until the first answer `answer` is `undefined`. `problem` is a sentence.
+  that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
+  Until the first answer `answer` is `undefined`. `problem` is a sentence.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
   const { answer: lines } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
@@ -265,6 +266,13 @@ if that takes an hour because the server is away. If the server says no, it brea
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
+- `sendFile` and `fetchFile`: a file, and how far it is. With `first` only so many bytes come, and
+  `isWhole` says whether that was all.
+  ```tsx
+  const { sha } = await store.sendFile(file, { onProgress })
+  await store.call({ attach: { issue: 'TST-14', name: file.name, sha } })
+  const { blob, isWhole } = await store.fetchFile(sha, { first: 1024 * 1024 })
+  ```
 - `usePref`: a choice of the owner's, kept in the database. Never use the browser's storage.
   ```tsx
   const [height, setHeight] = usePref('list.height', 'usual')
@@ -284,7 +292,8 @@ if that takes an hour because the server is away. If the server says no, it brea
 - `useUnsaved`: every change that the server doesn't have, of one thing or of all. Each has a
   `state`, `says` in one sentence, and `again()` and `drop()`. If somebody else changed the field
   meanwhile it is `changed`, and `both` has the two values for `BothValues`. Then
-  `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes a draft.
+  `answer('mine')` or `answer('theirs')` ends it. A text that loses becomes a draft. For two
+  texts there is `answer('both')`: what is there, and mine below it.
   ```tsx
   const unsaved = useUnsaved({ issue: 'TST-14' })
   ```

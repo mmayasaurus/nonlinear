@@ -93,3 +93,19 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   const { prefs } = await nonlinear.call({ window: 'basics' })
   expect(prefs).toEqual({ 'draft.TST-1.comment': { from: '', text: 'Half a sentence' } })
 })
+
+test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {
+  // WebKit calls a request failed that the page itself has ended. That the connection ends is
+  // in src/store/carrier.test.ts.
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByRole('status').first()).toHaveText('here')
+  const found = await page.evaluate(async () => {
+    const { store } = window as unknown as { store: import('../src/store/store.ts').Store }
+    const MB = 1024 * 1024
+    const [there, back]: [number[], number[]] = [[], []]
+    const { sha, size } = await store.sendFile(new Blob([new Uint8Array(3 * MB)]), { onProgress: (part) => there.push(part) })
+    const got = await store.fetchFile(sha, { first: MB, onProgress: (part) => back.push(part) })
+    return { size: size / MB, got: got.blob.size / MB, of: got.size / MB, isWhole: got.isWhole, there: there.at(-1), back: back.at(-1) }
+  })
+  expect(found).toEqual({ size: 3, got: 1, of: 3, isWhole: false, there: 1, back: 1 })
+})

@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
 import { Listed, row, type Held } from './listed.ts'
-import { Store } from './store.ts'
+import { Store, type Patience } from './store.ts'
 import { words } from './words.ts'
 
 /** Waits for something, and never for a time. */
@@ -19,10 +19,11 @@ async function until(what: string, so: () => boolean) {
 const stores: Store[] = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
+  vi.useRealTimers()
 })
 
-async function open(server: Listed) {
-  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+async function open(server: Listed, patience: Partial<Patience> = {}) {
+  const store = new Store(server, { first: 2, longest: 5, typing: 5, ...patience })
   stores.push(store)
   store.start()
   await until('the store to be there', () => store.standing().is === 'here')
@@ -62,8 +63,11 @@ test('a change by an agent shows without a reload', async () => {
   expect(store.rows().map(({ title }) => title)).toEqual(['By an agent', 'The issue TST-2'])
   // What didn't change is the same object, so it isn't drawn again.
   expect(store.rows()[1]).toBe(second)
+  // Also if it was named, and came again as it was.
+  server.change('TST-2', {})
   server.change('TST-3', {})
   await until('the new one', () => store.rows().length === 3)
+  expect(store.rows()[1]).toBe(second)
   server.change('TST-1', null)
   await until('it to go', () => store.row('TST-1') === undefined)
 })
@@ -385,4 +389,193 @@ test('what a screen watches is asked for again when what it goes by changes', as
   server.change('TST-1', { priority: 2 })
   await until('the row', () => store.row('TST-1')?.priority === 2)
   expect(server.names().filter((name) => name === 'ask_list')).toHaveLength(2)
+  // Whoever comes back to it gets what is so now, and not what was.
+  store.watch('ask_list', { parts: ['asks'] })
+  await until('a new answer', () => store.answered('ask_list').answer === 3)
+})
+
+test('a window in which nobody does anything notices too that Nonlinear was started again', async () => {
+  const server = one()
+  const store = await open(server)
+  server.isOver = true
+  server.cut()
+  await until('the window to notice', () => store.standing().is === 'over')
+})
+
+test('what was heard of just before a break is asked for after it', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('rows')
+  server.change('TST-1', { title: 'By an agent' })
+  await until('the row to be asked for', () => server.held.length === 1)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.byHand.clear()
+  server.comeBack()
+  await until('the row', () => store.row('TST-1')?.title === 'By an agent')
+})
+
+test('nothing is asked of the Mac while the server is away, and it says so', async () => {
+  const server = one()
+  const store = await open(server)
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(await outcome(store.call({ window: { pick_folder: { why: 'Where to' } } }))).toEqual(new Lost(words.away))
+  expect(server.names()).not.toContain('pick_folder')
+})
+
+test('an answer that never comes is no reason to wait for ever', async () => {
+  const server = one()
+  const store = await open(server, { answer: 20 })
+  server.byHand.add('edit')
+  const saved = store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'))
+  await until('it to be sent again', () => server.names().filter((name) => name === 'edit').length > 1)
+  server.byHand.clear()
+  await saved
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+})
+
+test('of two answers to one question the newer one counts', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { ask_list: () => ++count }
+  const store = await open(server)
+  server.byHand.add('ask_list')
+  store.watch('ask_list', { parts: ['asks'] })
+  server.changePart('asks', {})
+  await until('it to be asked again', () => server.held.length === 2)
+  const [first, second] = server.held
+  second?.answer('new')
+  await until('the new answer', () => store.answered('ask_list').answer === 'new')
+  first?.answer('old')
+  server.change('TST-1', { priority: 1 })
+  await until('the next change', () => store.row('TST-1')?.priority === 1)
+  expect(store.answered('ask_list').answer).toBe('new')
+})
+
+test('whoever wants to close the window hears of each letter that isn’t saved', async () => {
+  const server = one()
+  const store = await open(server, { typing: 60_000 })
+  expect(store.hasUnsaved()).toBe(false)
+  store.write('TST-1', 'comment', { from: '', text: 'x' })
+  expect(store.hasUnsaved()).toBe(true)
+  // The window goes out of sight, or is closed: then it is saved without a pause.
+  store.saveDrafts()
+  await until('the draft', () => !store.hasUnsaved())
+  expect(server.basics.prefs['draft.TST-1.comment']).toEqual({ from: '', text: 'x' })
+  store.write('TST-1', 'comment', { from: '', text: 'xy' })
+  store.close()
+  expect(server.basics.prefs['draft.TST-1.comment']).toEqual({ from: '', text: 'xy' })
+})
+
+test('a server whose stream ends at once isn’t asked without a pause', async () => {
+  const server = one()
+  const store = await open(server, { first: 60_000, longest: 60_000 })
+  let asked = 0
+  const { changes } = server
+  server.changes = async (at, heard, stop) => {
+    asked += 1
+    const ends = changes(at, heard, stop)
+    setTimeout(() => { server.cut() }, 5)
+    await ends
+  }
+  server.cut()
+  // There is nothing to wait for: it is about what doesn't happen.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(asked).toBeLessThan(2)
+  expect(store.rows()).toHaveLength(2)
+})
+
+/** Moves the clock on, and has the page look at it. Everything else goes on as usual. */
+function onAClock() {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  return (ms: number) => { vi.advanceTimersByTime(ms) }
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+test('a connection that has died without a word is noticed by the clock', async () => {
+  const pass = onAClock()
+  const server = one()
+  await open(server)
+  const count = () => server.names().filter((name) => name === 'rows').length
+  // With a sign of life every 15 seconds nothing happens.
+  let asked = 0
+  const { changes } = server
+  server.changes = (...all) => {
+    asked += 1
+    return changes(...all)
+  }
+  for (let i = 0; i < 6; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(asked).toBe(0)
+  expect(count()).toBe(1)
+  pass(60_000)
+  await until('it to ask again', () => asked === 1)
+})
+
+test('when an agent was last heard comes without an event, once a minute', async () => {
+  const pass = onAClock()
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, running_quiet: false }
+  const server = new Listed([row('TST-1', { claim }), row('TST-2')])
+  const store = await open(server)
+  server.rows.set('TST-1', row('TST-1', { claim: { ...claim, last_heard: 2 } }))
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('the time', () => store.row('TST-1')?.claim?.last_heard === 2)
+  const named = server.sent.filter(({ op }) => JSON.stringify(op).includes('"these"'))
+  expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
+})
+
+test('both texts can go into one, one below the other', async () => {
+  const server = one()
+  const store = await open(server)
+  const add = (text: string) => { server.rows.set('TST-1', { ...row('TST-1'), description: text } as never) }
+  for (const [field, there, both] of [
+    ['description', 'Theirs.\n', 'Theirs.\n\nMine.'],
+    ['title', 'Theirs', 'Theirs Mine.'],
+  ] as const) {
+    if (field === 'description') add(there)
+    else server.change('TST-1', { title: there })
+    await outcome(store.edit(edit('TST-1', field, 'What I saw', 'Mine.')))
+    const [changed] = store.unsaved()
+    expect(changed?.both).toMatchObject({ now: there, mine: 'Mine.' })
+    changed?.answer('both')
+    await until('it to be over', () => store.unsaved().length === 0)
+    expect((server.rows.get('TST-1') as unknown as Record<string, unknown>)[field]).toBe(both)
+  }
+})
+
+test('two values that are no texts can’t be put into one, and nothing is lost by asking', async () => {
+  const server = one()
+  const store = await open(server)
+  server.change('TST-1', { priority: 3 })
+  await outcome(store.edit(edit('TST-1', 'priority', 0, 1)))
+  store.unsaved()[0]?.answer('both')
+  expect(store.unsaved()).toMatchObject([{ state: 'changed', both: { now: 3, mine: 1 } }])
+  expect(server.rows.get('TST-1')?.priority).toBe(3)
+})
+
+test('an answer can go by any issue, and two who watch the same go each by their own', async () => {
+  const server = one()
+  let count = 0
+  server.answers = { ask_list: () => ++count }
+  const store = await open(server)
+  const answer = () => store.answered('ask_list').answer
+  store.watch('ask_list', { issues: ['TST-1'] })
+  const stop = store.watch('ask_list', { issues: ['TST-2'] })
+  await until('an answer', () => answer() === 1)
+  server.change('TST-2', { priority: 1 })
+  await until('the answer for the second', () => answer() === 2)
+  stop()
+  server.change('TST-2', { priority: 2 })
+  await until('the row', () => store.row('TST-2')?.priority === 2)
+  expect(answer()).toBe(2)
+  store.watch('ask_list', { anyIssue: true })
+  server.change('TST-77', {})
+  await until('the answer for any issue', () => answer() === 3)
 })
