@@ -181,7 +181,7 @@ Start work that nobody approved, also not "small things". Watch your issues and 
 
 Those of 1b, 3 and 12, and:
 
-- **Starting is for the pane and for the driver, and the driver starts only what a yes covers.** No `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` starts, widens or goes on. The test of stage 11 that goes through all lists holds this too.
+- **Starting something that works is for the pane and for the driver, and the driver starts only what a yes covers.** No `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` starts, widens or goes on with a program that has a folder, a shell or tools of a project. **One exception, and it is named in the test of stage 11 that goes through all lists:** `WindowOp::Chats` of stage 12 may start a chat that can't touch anything (12a), and in 6a the chat of the orchestrator, whose only tools are Nonlinear's own. That start doesn't go from 6a into 6b: nothing that a goal starts comes from it.
 - **Every start, merge and hand-over asks one function of the core,** `covered`, inside the transaction that writes it down. There is no second place that decides.
 - **Written first, then done.** Each step to the outside (a start, a push, a merge) is a row before it happens. After a crash the row is looked at, and nothing is done twice.
 - **The orchestrator has our tools and no others:** no shell, no file tool, no web, no tool server of a project.
