@@ -27,7 +27,7 @@ The approved look, and the scripts that draw it.
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
-- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one sign-in for all of them, three suggestions; the library of skills
+- `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, three suggestions and one of them before it is added; the library of skills, and the skills that one issue got
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -257,7 +257,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
-- The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, each at most 240 characters. Warnings and money never hide in it.
+- The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, and those of the tools and skills are added to it in `tools.py`, each at most 240 characters. Warnings and money never hide in it.
 - Easy first: at most about five things are in sight on a page of settings. The rest is behind one folded line (`fold` in `routing.py`) that says how many there are, that nobody needs them, and how many are changed. Each section has its own line, directly under what it belongs to; no page gathers all that is advanced. What costs money, gives rights or is wrong right now is never folded. The steps of a way and the rules that are on always stay in sight.
 - The box "What should be different?" is on top of Ways of working and Instructions.
 - The text in `InstructionsRevise` was written for the drawing. It is not the text of Codex.
@@ -269,9 +269,22 @@ The owner hasn't said yes to these yet.
 
 | What | Drawings |
 |---|---|
-| What is connected, on which accounts, and three suggestions | `Tools`, `ToolsDark`, `ToolsSmall` |
-| One sign-in for all accounts | `ToolEverywhere` |
-| The library of skills | `Skills` |
+| What is connected already, on which accounts it works, and three suggestions; the same with its folded options open | `Tools`, `ToolsMore`, `ToolsDark`, `ToolsSmall` |
+| One tool, opened: a line for each account, what it can do, who may use it | `ToolOpen` |
+| One sign-in for all accounts; the same with the second way open | `ToolEverywhere`, `ToolEverywhereEach` |
+| A suggestion, before it is added | `ToolAdd` |
+| The library of skills; the skills that one issue got | `Skills`, `IssueSkills` |
+
+- "Crew and accounts" gets a seventh tab, "Tools and skills", after Instructions. Only these drawings show it. `crewhead` in `kit.py` takes it as an option, so every older drawing is as it was.
+- Seven tabs don't fit the smallest window beside the name of the page. There the name leaves the head, and all tabs stay in sight (`ToolsSmall`): the list at the left says where one is, and a screen reader still gets the name. The two small drawings of who does what and of a way still have six tabs and the name.
+- A tool is something an agent can use. A skill is a guide for one kind of work. A plug-in is a package of both, made for one program. "MCP" stands once, small, on the page of the tools.
+- Tools and skills are two halves of one page, with a switch on top.
+- One row for each thing, and never one for each account. The second line of a row says where it works, always in the same words: "On all your accounts", "On 2 of 6", "Signed out on", "Only on".
+- "Use it everywhere" takes the sign-in through Nonlinear where it can. The window says why a new sign-in is needed: Nonlinear never reads the sign-in of another program. What an account has of its own stays as it is.
+- A tool that reads is offered to every agent. One that changes or sends something asks first. That sentence stays in sight, and who may use which tool is folded while it is as at first.
+- Before a tool is added, the window says who made it, where it runs, and what it can do. "It can do on this Mac what you can do" stands only at a tool that runs on this Mac. The window adds nothing: the app asks once more, in a window that it draws itself.
+- A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
+- The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
 
 ### Stage 8: the canvas
 

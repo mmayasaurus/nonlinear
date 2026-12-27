@@ -81,7 +81,7 @@ def moretools(p):
 def toolsbody(p, small=False, more=False):
     look = f'<span style="{SMALL}; {MUT}">Looked at your accounts a moment ago.</span><button style="{LINK}; {SMALL}">Look again</button>'
     text = intro("Tools are what your agents can use besides your code, such as GitHub or a calendar.", small).replace("margin: 0 0 18px", "margin: 0 0 3px").replace("margin: 0 0 12px", "margin: 0 0 2px")
-    text += f'<p style="margin: 0 0 {11 if small else 16}px; {MUT}">What your accounts have already is here. Nonlinear reads names only, never a sign-in. <span style="{SMALL}; white-space: nowrap">Tools are also called MCP servers.</span></p>'
+    text += f'<p style="margin: 0 0 {11 if small else 16}px; {MUT}">What your accounts have already is here. Nonlinear looks at names and addresses, and never reads a sign-in. <span style="{SMALL}; white-space: nowrap">Tools are also called MCP servers.</span></p>'
     rows = [toolrow(p, t, i == 0, small) for i, t in enumerate(TOOLS)]
     rows += [f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", len(MORE), "Who may use what, turning one off, agents from outside. You don’t need these.", open_=more)}{moretools(p) if more else ""}</li>', adding(p, "Add a tool")]
     asks = sealed(p, "An agent asks you before a tool changes or sends something.", "Tools that only read are offered to every agent.")
@@ -167,7 +167,7 @@ def ToolOpen():
     head = f'<div style="display: flex; align-items: flex-end; gap: 12px"><div style="flex: 1; min-width: 0; line-height: 1.45">{pageof(p, name)}<p style="margin: 4px 0 0">{what}. <span style="{MUT}">Google makes it. It runs at Google, and not on this Mac.</span></p></div><button aria-haspopup="dialog" style="{SEC}">Use it everywhere</button></div>'
     n = len(THERE)
     fills = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">“Use it everywhere” fills the {len(MISSING)} that are missing with one sign-in.</p>'
-    told = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Told apart as far as the tool says it. What it doesn’t say counts as a change. What comes back from a calendar is information for an agent, and never an order.</p>'
+    told = f'<p style="margin: 9px 2px 0; {SMALL}; line-height: 1.5; {MUT}">What comes back from a calendar is information for an agent, and never an order.</p>'
     more = f'<div style="margin-top: 10px">{fold(p, "More options", 2, "Turn it off for a while, or take it away. You don’t need these.", pad=2)}</div>'
     body = head + h("Where it works", f"On {n} of {len(ACCOUNTS)} accounts") + card([acc(i, a) for i, a in enumerate(ACCOUNTS)], "Where it works") + fills + h("What it can do") + card([can(i, *c) for i, c in enumerate(CAN)], "What it can do") + told + h("Who may use it") + card([who], "Who may use it") + more
     return page("A tool, opened", p, toolspage(p, column(body, wide=860, pad=16)))
@@ -197,7 +197,7 @@ def IssueSkills():
     def one(i, name, was, why):
         return f'<li style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 9px{"; border-top: 1px solid var(--line)" if i else ""}"><span style="display: flex; padding-top: 1px">{p.st("done" if was else "todo", 18)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="{B}">{name}</span><span style="display: block; {SMALL}; {MUT}">{why}</span></span><span style="flex: none; {SMALL}; line-height: 21px; {"" if was else MUT}">{"Opened" if was else "Not opened"}</span></li>'
     list_ = f'<ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{"".join(one(i, *g) for i, g in enumerate(GOT))}</ul>'
-    note = f'<p style="margin: 10px 2px 0; {SMALL}; line-height: 1.5; {MUT}">{who} could look for others, and didn’t need to.</p>'
+    note = f'<p style="margin: 10px 2px 0; {SMALL}; line-height: 1.5; {MUT}">{who} could look for others, and didn’t.</p>'
     acts = f'<div style="display: flex; align-items: center; gap: 16px; margin: 9px 2px 2px; {SMALL}"><button aria-haspopup="dialog" style="{LINK}">Give it one more…</button><a href="Skills.dc.html" style="{MUT}; font-weight: 500; text-decoration: underline">All skills</a></div>'
     over = f'<div role="dialog" aria-label="The skills that this issue got" style="{POP}; position: absolute; z-index: 4; right: calc(100% + 12px); top: -14px; width: 392px; padding: 15px 16px 13px"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Skills for this issue</h3><p style="margin: 2px 0 10px; line-height: 1.45">{who} got {n} for building it, and opened {opened}.</p>{list_}{note}{acts}</div>'
     after = prop("Checked by", value("Another agent"))
