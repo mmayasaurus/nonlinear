@@ -1,16 +1,19 @@
-//! What somebody has begun since a change, and what taking that change back would end: a claim,
-//! and that an issue is stuck.
+//! What came about since a change, and what taking that change back would end: a claim, and that
+//! an issue is stuck. Or what would go along: what is in a project or a team by now that is to
+//! go into the trash again.
 //!
-//! Neither is a field that has another value now, so the edits that take something back don't
-//! notice. They only find a status that fits what it was.
+//! None of it is a field that has another value now, so what takes something back doesn't
+//! notice by itself. An edit, for example, only finds a status that fits what it was.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, ToSql};
 use serde_json::json;
 
 use crate::edit_events::name_of;
 use crate::stuck::{Stuck, stuck_now};
+use crate::things::begin;
+use crate::trash::Binned;
 use crate::views::shown;
-use crate::{Actor, ChangedSince, CoreError, Field, given_back};
+use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, given_back};
 
 /// What a sentence calls a claim. It has no field.
 const CLAIM: &str = "claim";
@@ -128,4 +131,96 @@ pub(crate) fn claims_over(
 /// Whether that is a claim that ended.
 pub(crate) fn is_a_claim(one: &ChangedSince) -> bool {
     one.field.is_none() && one.called == CLAIM
+}
+
+/// What came into a project or a team since this step has put it back. `None` if nothing did.
+/// It would go into the trash with it, and whoever takes that back can't know. Also gives back
+/// a sentence for afterwards.
+pub(crate) fn came_in_since(
+    conn: &Connection,
+    one: &Binned,
+    step: &[i64],
+) -> Result<Option<(ChangedSince, String)>, CoreError> {
+    let new = "WITH since AS (SELECT * FROM events
+                   WHERE id > (SELECT max(value) FROM json_each(:step)))";
+    let issues = match one.kind {
+        // Those that came back with it are in the step.
+        TrashKind::Project => {
+            "SELECT id FROM issues WHERE project_id = :it AND trashed_at IS NULL AND id NOT IN
+                 (SELECT issue_id FROM events
+                  WHERE id IN (SELECT value FROM json_each(:step)) AND issue_id IS NOT NULL)"
+        }
+        TrashKind::Team => {
+            "SELECT id FROM issues WHERE team_id = :it AND trashed_at IS NULL AND id IN
+                 (SELECT issue_id FROM since
+                  WHERE kind IN ('issue.create', 'issue.team', 'issue.put_back'))"
+        }
+        _ => return Ok(None),
+    };
+    let of_the_team = one.kind == TrashKind::Team;
+    let mut came = Vec::new();
+    for (kind, sql) in [
+        (TrashKind::Issue, issues),
+        (
+            TrashKind::Project,
+            "SELECT id FROM projects WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN
+                 (SELECT after ->> 'project' FROM since
+                  WHERE kind IN ('project.add', 'project.put_back'))",
+        ),
+        (
+            TrashKind::Label,
+            "SELECT id FROM labels WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN
+                 (SELECT after ->> 'label' FROM since
+                  WHERE kind IN ('label.create', 'label.put_back'))",
+        ),
+        (
+            TrashKind::Fact,
+            "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = project_id
+             WHERE iif(:is_team, :it IN (brain.team_id, projects.team_id), project_id = :it)
+                 AND brain.trashed_at IS NULL AND brain.id IN
+                 (SELECT after ->> 'brain' FROM since
+                  WHERE kind IN ('brain.add', 'brain.put_back'))",
+        ),
+    ] {
+        let mut statement = conn.prepare(&format!("{new} {sql} ORDER BY 1"))?;
+        let step = json!(step).to_string();
+        let values: [(&str, &dyn ToSql); 3] =
+            [(":step", &step), (":it", &one.id), (":is_team", &of_the_team)];
+        // Not each of them asks for whether it is a team.
+        for (name, value) in values {
+            if let Some(at) = statement.parameter_index(name)? {
+                statement.raw_bind_parameter(at, value)?;
+            }
+        }
+        let mut rows = statement.raw_query();
+        while let Some(row) = rows.next()? {
+            came.push(Binned::numbered(conn, kind, row.get(0)?)?.name);
+        }
+    }
+    if came.is_empty() {
+        return Ok(None);
+    }
+    let which = came.join(", ");
+    let (things, they) = match came.len() {
+        1 => ("thing", "it"),
+        _ => ("things", "they"),
+    };
+    let also = format!(
+        "{} has {} more {things} by now, and {they} would go with it: {which}.",
+        begin(&one.name),
+        came.len()
+    );
+    let after = format!(" With it went what came in since: {which}.");
+    let since = ChangedSince {
+        what: one.name.clone(),
+        field: None,
+        called: "contents".into(),
+        now: Some(which),
+        back: None,
+        // Nobody has changed the thing itself.
+        by: None,
+        at: None,
+        also: Some(also),
+    };
+    Ok(Some((since, after)))
 }

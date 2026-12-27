@@ -921,6 +921,166 @@ fn whoever_was_retired_by_hand_gets_no_issue_back() {
     assert_eq!(row(&b, &id).owners, [""; 0]);
 }
 
+// ---- What came in since it is back ----
+
+/// Whoever puts a project into the trash by hand sees what goes along. Whoever takes back that
+/// it came out sees only an old line, and an agent can have filed the work of an hour since.
+#[test]
+fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Win"))
+        .unwrap();
+    let file = |title: &str, ctx: &Ctx| {
+        let mut new = new_issue(title);
+        new.project = Some(project);
+        b.store.create_issue(ctx, new, true).unwrap()
+    };
+    let (was_there, went) = (file("Was there", &owner_ctx()), file("Goes", &owner_ctx()));
+    let (moves, by_itself) = (b.issue("Moves in"), file("By itself", &owner_ctx()));
+    trash(&b, TrashKind::Issue, &by_itself);
+    let goes_and_comes_back = || {
+        let it = these(&[(TrashKind::Project, &project)]);
+        b.store.trash_all(&owner_ctx(), &it).unwrap();
+        b.store.put_all_back(&owner_ctx(), &it).unwrap()[0]
+    };
+    let back = goes_and_comes_back();
+
+    // Nothing came in, so nobody has to be asked. One that left has nothing to do with it.
+    let none = json!(null);
+    set(&b, &went, Field::Project, json!(project), none.clone()).unwrap();
+    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
+    let back = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let back = back.events[0];
+
+    let filed = file("Filed since", &a.ctx());
+    set(&b, &moves, Field::Project, none, json!(project)).unwrap();
+    put_back(&b, TrashKind::Issue, &by_itself);
+    let fact = b
+        .store
+        .learn(&a.ctx(), "learned", "The fact", None, Some(project))
+        .unwrap();
+    let before = all_there_is(&b);
+    let (over, words) = asked(&b, back);
+    let which = format!("{moves}, {by_itself}, {filed}, fact number {fact}");
+    let also = format!(
+        "The project \"Win\" has 4 more things by now, and they would go with it: {which}."
+    );
+    let more = ChangedSince {
+        what: "the project \"Win\"".into(),
+        field: None,
+        called: "contents".into(),
+        now: Some(which.clone()),
+        back: None,
+        by: None,
+        at: None,
+        also: Some(also.clone()),
+    };
+    assert_eq!(over, [more]);
+    assert_eq!(
+        words,
+        format!(
+            "Taking this back would change more than that, so nothing was saved. {also} Look at \
+             what is there now, then decide."
+        )
+    );
+
+    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
+    assert_eq!(
+        undone.message,
+        format!(
+            "The project \"Win\" is in the trash again. With it went what came in since: {which}."
+        )
+    );
+    // It is no row of its own there, and comes back with the project, by hand or by undo.
+    assert_eq!(trashed(&b).len(), 1);
+    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    same(&before, &b, "by undo");
+    let back = goes_and_comes_back();
+    same(&before, &b, "by hand");
+    // All of it was there when it came back this time.
+    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
+    assert!(b.store.view_issue(&was_there).is_err());
+}
+
+/// Only the team itself is marked then, so nothing says of what is in it that it went along.
+#[test]
+fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
+    let b = two_teams();
+    let owner = owner_ctx;
+    let file = |title: &str| {
+        let mut new = new_issue(title);
+        new.team = Some("OTH".into());
+        create(&b, new)
+    };
+    let theirs = |name: &str| {
+        let mut new = new_project(name);
+        new.team = "OTH".into();
+        b.store.add_project(&owner(), new).unwrap()
+    };
+    let was_there = theirs("Was there");
+    let (_, by_itself) = (file("Was there"), file("By itself"));
+    trash(&b, TrashKind::Issue, &by_itself);
+    trash(&b, TrashKind::Team, "OTH");
+    put_back(&b, TrashKind::Team, "OTH");
+    let back = newest_event(&b);
+    let undone = b.store.undo(&owner(), back, false).unwrap();
+    assert_eq!(undone.message, "The team OTH is in the trash again.");
+    let back = b.store.undo(&owner(), undone.events[0], false).unwrap();
+    let back = back.events[0];
+
+    let filed = file("Filed since");
+    let moved = b
+        .store
+        .move_to_team(&owner(), &[b.issue("Moves in")], "OTH");
+    let moved = moved.unwrap().issues.remove(0).to;
+    put_back(&b, TrashKind::Issue, &by_itself);
+    let project = theirs("New");
+    let label = label_for(&b, Some("OTH"), "New");
+    let fact = b
+        .store
+        .learn(&owner(), "rule", "The fact", None, Some(was_there))
+        .unwrap();
+    // These only changed.
+    let edit = |what, field, from: &str, to: &str| {
+        change_it(&b, what, field, json!(from), json!(to)).unwrap();
+    };
+    edit(
+        What::Project(was_there),
+        Field::Name,
+        "Was there",
+        "Another",
+    );
+    let before = all_there_is(&b);
+    let (over, _) = asked(&b, back);
+    let which = format!(
+        "{by_itself}, {filed}, {moved}, the project \"New\", the label \"Size › New\", \
+         fact number {fact}"
+    );
+    assert_eq!(over.len(), 1);
+    assert_eq!(over[0].now.as_ref(), Some(&which));
+    let undone = b.store.undo(&owner(), back, true).unwrap();
+    assert!(undone.message.contains(&which), "{}", undone.message);
+    put_back(&b, TrashKind::Team, "OTH");
+    same(&before, &b, "by hand");
+    let _ = (project, label);
+
+    // One thing is said in other words.
+    trash(&b, TrashKind::Team, "OTH");
+    put_back(&b, TrashKind::Team, "OTH");
+    let back = newest_event(&b);
+    let filed = file("One more");
+    let also = asked(&b, back).0[0].also.clone().unwrap();
+    assert_eq!(
+        also,
+        format!("The team OTH has 1 more thing by now, and it would go with it: {filed}.")
+    );
+}
+
 // ---- What is said of what is in the trash ----
 
 #[test]

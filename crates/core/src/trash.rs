@@ -20,6 +20,7 @@ use crate::sizes::changed_at_once;
 use crate::store::newest_event;
 use crate::things::begin;
 use crate::undo::Event;
+use crate::undo_ends::came_in_since;
 use crate::undo_rules::events_of_step;
 use crate::{
     Actor, ChangedSince, CoreError, Ctx, HeldIssue, Ms, Store, TrashId, TrashKind, Tx, brain,
@@ -616,6 +617,11 @@ pub(crate) fn turn_around(
         return retired::retire_again(tx, &name, one.id, event.id, step);
     }
     nobody_works_there(tx.conn, std::slice::from_ref(&one))?;
+    let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     put_in(tx, &one, Some(event))?;
-    Ok((format!("{name} is in the trash again."), Vec::new()))
+    let went = went.unwrap_or_default();
+    Ok((
+        format!("{name} is in the trash again.{went}"),
+        Vec::from_iter(more),
+    ))
 }

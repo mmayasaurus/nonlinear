@@ -28,7 +28,9 @@ pub struct Undone {
 pub struct ChangedSince {
     /// An issue's ID, or what the thing is and its name.
     pub what: String,
-    /// `null` for the team of an issue, and for a claim that began since and would end.
+    /// `null` for the team of an issue, for a claim that began since and would end, and for what
+    /// came into a project or a team since and would go into the trash with it. `called` is
+    /// `claim` or `contents` then.
     pub field: Option<Field>,
     /// What a sentence calls it, after "the".
     pub called: String,
@@ -41,7 +43,8 @@ pub struct ChangedSince {
     pub by: Option<String>,
     pub at: Option<Ms>,
     /// What else would go with it, as a whole sentence, such as who would lose the issue that
-    /// they work on or own, or that some issues would lose a label.
+    /// they work on or own, that some issues would lose a label, or what else would go into the
+    /// trash.
     pub also: Option<String>,
 }
 
