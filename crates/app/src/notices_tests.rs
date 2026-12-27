@@ -9,7 +9,8 @@ use nonlinear_wire::MacShows;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::{CHANGED, Center, Known, Later, Notices, OFFER, Offered, Page, Standing, TOLD};
+use super::{CHANGED, Center, Known, Later, Notices, OFFER, Page, Standing, TOLD};
+use crate::note::{Note, OFFERED};
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
 use crate::words::Card;
@@ -192,7 +193,7 @@ fn on(mac: Arc<MadeUp>, sign: &str) -> Bench {
         outside: Arc::clone(&settings) as _,
         later: come_later,
         last_input: Box::new(move || *input.lock().unwrap()),
-        offered: Offered::in_the_settings(Some(dir.path().join("settings"))),
+        offered: Note::in_the_settings(Some(dir.path().join("settings")), OFFERED),
         log: Log::new(move |line| log.lock().unwrap().push(line.to_owned())),
         sign: sign.into(),
         above: None,
@@ -589,7 +590,7 @@ fn the_offer_comes_once_and_only_after_something_was_missed() {
     b.notices.came_to_the_front();
     assert_eq!(b.heard(), []);
     let folder = b.dir.path().join("settings");
-    assert!(Offered::in_the_settings(Some(folder)).says_so());
+    assert!(Note::in_the_settings(Some(folder), OFFERED).says_so());
     assert_eq!(*b.mac.asked.lock().unwrap(), 0);
 }
 
@@ -602,12 +603,6 @@ fn nobody_is_offered_what_the_mac_does_already() {
     b.mac_says(MacShows::Allowed);
     b.notices.came_to_the_front();
     assert_eq!(b.heard(), changed("allowed"));
-}
-
-/// Then nobody could ever note it, and the owner would be asked at each start.
-#[test]
-fn without_a_place_for_the_note_nothing_is_offered() {
-    assert!(Offered::in_the_settings(None).says_so());
 }
 
 /// It may only just have been loaded, or hang. Each thing is told once, so somebody has to say it.

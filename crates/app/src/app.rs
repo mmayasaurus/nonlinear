@@ -23,8 +23,8 @@ use crate::life::{Life, Now};
 use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
-use crate::note::Note;
-use crate::notices::{Center, Later, Notices, Offered};
+use crate::note::{self, Note};
+use crate::notices::{Center, Later, Notices};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
@@ -273,7 +273,7 @@ impl Nonlinear {
             last_input: Box::new(mac::last_input),
             #[cfg(feature = "trial")]
             last_input: Box::new(crate::trial::last_input),
-            offered: Offered::in_the_settings(settings.clone()),
+            offered: Note::in_the_settings(settings.clone(), note::OFFERED),
             log: log.clone(),
             // Without a folder no server runs, and nothing is told.
             sign: sign.unwrap_or_default(),
@@ -294,7 +294,7 @@ impl Nonlinear {
             hold: Hold::default(),
             list: Default::default(),
             has_had_data: AtomicBool::new(false),
-            note: Note::in_the_settings(settings),
+            note: Note::in_the_settings(settings, note::HAD_ONE),
             count: AtomicU64::new(0),
             clicks: AtomicU64::new(0),
             bar: OnceLock::new(),
@@ -478,7 +478,7 @@ impl Nonlinear {
     /// From here on nothing new begins there by itself, in no later start either.
     fn there_is_one(&self, folder: &Path) {
         self.has_had_data.store(true, Ordering::Relaxed);
-        if let Err(error) = self.note.keep(folder) {
+        if let Err(error) = self.note.keep(&note::had_one_in(folder)) {
             // Without the error's own words, which may have a path in them.
             self.log.line(format!(
                 "couldn't note that there is a database, so if it is ever gone, the next start \

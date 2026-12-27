@@ -11,17 +11,14 @@
 //!
 //! None of this may be called on the main thread: it waits for the Mac and for the page.
 
-use std::fs;
-use std::io::{self, ErrorKind, Write};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use nonlinear_server::{Log, MacNotice, Told};
 use nonlinear_wire::{MacShows, ToldInPage};
 use serde_json::{Value, json};
-use tempfile::NamedTempFile;
 
+use crate::note::Note;
 use crate::outside::Outside;
 use crate::words::{Card, NAME, clean};
 
@@ -43,6 +40,13 @@ const TRIES: u32 = 10;
 /// How often the Mac is looked at after a no, and how many times: for two minutes.
 const AGAIN: Duration = Duration::from_secs(3);
 const TIMES: u32 = 40;
+
+/// What the note says to whoever finds it.
+const OFFERED_ONCE: &str = "\
+Nonlinear has asked once whether the Mac should tell you when an agent needs you.
+As long as this file is here, it doesn't ask again by itself. You can turn notices
+on in Preferences.
+";
 
 // The events that the page hears. Each is a `CustomEvent` with something in `detail`.
 
@@ -117,7 +121,8 @@ pub struct Notices {
     pub later: Later,
     /// How long ago somebody used a key or the mouse of this Mac.
     pub last_input: Box<dyn Fn() -> Duration + Send + Sync>,
-    pub offered: Offered,
+    /// The owner was asked once whether the Mac should show notices.
+    pub offered: Note,
     pub log: Log,
     /// Stands for the data folder in the name of each notice. The Mac has one list for all copies
     /// of the app, and the lines of each begin at 1.
@@ -460,7 +465,7 @@ impl Notices {
     /// Preferences.
     fn has_offered(&self) {
         self.known().missed = None;
-        if let Err(error) = self.offered.keep() {
+        if let Err(error) = self.offered.keep(OFFERED_ONCE) {
             // Without the error's own words, which may have a path in them.
             self.log.line(format!(
                 "couldn't note that notices were offered, so they will be offered once more \
@@ -476,44 +481,6 @@ impl Notices {
 
     fn known(&self) -> MutexGuard<'_, Known> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// A note in the app's own settings folder: the owner was asked whether the Mac should tell
-/// them something.
-pub struct Offered {
-    /// Nothing if nobody can say where the app's settings are.
-    path: Option<PathBuf>,
-}
-
-impl Offered {
-    pub fn in_the_settings(folder: Option<PathBuf>) -> Offered {
-        Offered {
-            path: folder.map(|folder| folder.join("offered-notices.txt")),
-        }
-    }
-
-    /// No only if there is no note. If nobody can say, nobody is asked again and again.
-    fn says_so(&self) -> bool {
-        let looked = self.path.as_ref().map(fs::symlink_metadata);
-        !matches!(looked, Some(Err(error)) if error.kind() == ErrorKind::NotFound)
-    }
-
-    fn keep(&self) -> io::Result<()> {
-        if self.says_so() {
-            return Ok(());
-        }
-        let path = self.path.as_ref().ok_or(ErrorKind::NotFound)?;
-        let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
-        fs::create_dir_all(folder)?;
-        let mut new = NamedTempFile::new_in(folder)?;
-        new.write_all(
-            b"Nonlinear has asked once whether the Mac should tell you when an agent needs you.\n\
-              As long as this file is here, it doesn't ask again by itself. You can turn notices\n\
-              on in Preferences.\n",
-        )?;
-        new.persist(path)?;
-        Ok(())
     }
 }
 
