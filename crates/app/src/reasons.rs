@@ -270,7 +270,10 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 vec![
                     line_to_try_again(
                         "If you moved what was in the folder, put it back and ",
-                        ". Look in the Trash too. The database is called nonlinear.db.",
+                        format!(
+                            ". Look in the Trash too. The database is called nonlinear.db.{}",
+                            in_its_place(at.remains)
+                        ),
                     ),
                     from_the_second_folder(at.remains),
                     begin_anew(),
@@ -335,21 +338,21 @@ fn if_you_moved_it(remains: &Remains, at: &Place) -> Line {
     let newest = remains.newest_backup.as_ref().map_or(String::new(), |one| {
         format!("The newest backup is from {}. ", at.day_and_time(one.at))
     });
-    // One that nobody used may be in the way. The Finder would offer to replace it, and some other
-    // program may have made it.
-    let in_its_place = if remains
-        .of_a_database
-        .iter()
-        .any(|name| name == "nonlinear.db")
-    {
+    line_to_try_again(
+        format!("{newest}If you moved the database yourself, put it back and "),
+        format!(". It is called nonlinear.db.{}", in_its_place(remains)),
+    )
+}
+
+/// One that nobody used may be in the way. The Finder would offer to replace it, and some other
+/// program may have made it.
+fn in_its_place(remains: &Remains) -> &'static str {
+    let mut names = remains.of_a_database.iter();
+    if names.any(|name| name == "nonlinear.db") {
         " Another nonlinear.db is in its place. Move that out first, and keep it."
     } else {
         ""
-    };
-    line_to_try_again(
-        format!("{newest}If you moved the database yourself, put it back and "),
-        format!(". It is called nonlinear.db.{in_its_place}"),
-    )
+    }
 }
 
 /// For whoever has no backup in the folder. Only the database knows whether there is a second

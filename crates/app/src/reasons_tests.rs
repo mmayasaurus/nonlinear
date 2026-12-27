@@ -798,6 +798,19 @@ fn whoever_has_nothing_left_can_begin_anew() {
         );
         holds(&problem);
     }
+    // As a copy leaves it that broke off, or a start that was cut off after somebody started over.
+    File::create(folder.join(DATABASE)).unwrap();
+    let empty = what_remains(&folder);
+    let problem = gone(
+        &Gone::Everything(Empty),
+        &at(&folder, &empty),
+        When::AtTheStart,
+    );
+    says(
+        &problem,
+        &["Another nonlinear.db is in its place. Move that out first, and keep it"],
+    );
+    holds(&problem);
     let away = dir.path().join("away");
     let problem = gone(&Gone::Folder, &at(&away, &remains), When::AtTheStart);
     // The Finder hides the place, so a button leads there, and else the Finder's own menu.
