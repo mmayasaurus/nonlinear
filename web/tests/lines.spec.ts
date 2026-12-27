@@ -114,6 +114,18 @@ test('a line that goes to another list and is gone the next moment makes the key
   await rests(page, await focused(page) ?? '')
 })
 
+test('whoever goes to another line while the focus is on its way has it there, and it stays', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', 'done')
+  expect(await focused(page)).toBe('BODY')
+  await line(page, 'LIN-5').focus()
+  await page.clock.runFor(500)
+  await isFocused(page, 'LIN-5')
+  await agent(page, 'LIN-5', 'done')
+  await until(page, () => expect(list(page, 'Done lines').locator('[data-key="LIN-5"]')).toBeFocused({ timeout: 100 }))
+})
+
 test('without any line the page has the focus, and what agents do then doesn’t make the keys rest', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-1').focus()

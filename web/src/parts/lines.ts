@@ -74,10 +74,11 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     cancelAnimationFrame(frame.current)
     wanted.current = keys
     let tries = 0
-    /** Nobody works on the line any more. What agents do with it doesn't matter then. */
+    /** Nobody works on the line any more. What agents do with it doesn't matter then. Or
+        somebody went to another line meanwhile, and works on that one. */
     const leave = () => {
       wanted.current = null
-      if (at.current) at.current.hasFocus = false
+      if (at.current && lineOf(document.activeElement) !== at.current.key) at.current.hasFocus = false
     }
     const look = () => {
       const has = document.activeElement
@@ -150,8 +151,8 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     const line = at.current
     if (!line || wanted.current) return
     if (relatedTarget instanceof Element) {
-      // What hangs on the line has the focus now. That is still work on this line.
-      line.hasFocus = relatedTarget.closest('.pop') !== null
+      // Also if what hangs on the line has it now: that asks `returnTo` when it goes.
+      line.hasFocus = false
       return
     }
     // Nothing has it. Either the line is going right now, or somebody is in another app, and
