@@ -161,6 +161,18 @@ fn a_title_is_one_line_that_can_be_read() {
     assert_eq!(clean(&"a".repeat(100), 100), "a".repeat(100));
     assert_eq!(clean(&"a".repeat(101), 100), format!("{}…", "a".repeat(99)));
     assert_eq!(clean("one two three", 8), "one two…");
+    // At the last space, if that is near. A sign that is made of several isn't cut in two then.
+    let long = "word ".repeat(23);
+    let family = "👩\u{200d}👩\u{200d}👧\u{200d}👦";
+    let flag = "\u{1f1e6}\u{1f1f9}";
+    for last in [family, flag, "abcdefgh"] {
+        assert_eq!(
+            clean(&format!("{long}{last} and more"), 118),
+            format!("{}…", long.trim_end())
+        );
+    }
+    let one_word = format!("begin {}", "a".repeat(200));
+    assert_eq!(clean(&one_word, 100).chars().count(), 100);
 }
 
 /// Whatever somebody writes. The characters are those that turn, hide, join or break.

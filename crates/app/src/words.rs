@@ -11,6 +11,9 @@ const TITLE: usize = 120;
 /// The same for a name. It stands in one line with what happened.
 pub const NAME: usize = 40;
 
+/// How far from the end a text is cut at a space.
+const NEAR: usize = 20;
+
 /// A notice as the Mac shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -166,12 +169,23 @@ pub fn clean(text: &str, longest: usize) -> String {
     }
 }
 
+/// Cuts at the last space, if there is one among the last letters. Some signs are made of several
+/// characters, such as a family or a flag, and half of one is another sign.
 fn shorter(text: &str, longest: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= longest {
-        return text;
+    let letters: Vec<char> = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .collect();
+    if letters.len() <= longest {
+        return letters.into_iter().collect();
     }
-    let begins: String = text.chars().take(longest.saturating_sub(1)).collect();
+    let most = longest.saturating_sub(1);
+    // The one behind them may be the space.
+    let near = most.saturating_sub(NEAR)..=most;
+    let space = near.rev().find(|&at| letters[at] == ' ');
+    let begins: String = letters[..space.unwrap_or(most)].iter().collect();
     format!("{}…", begins.trim_end())
 }
 
