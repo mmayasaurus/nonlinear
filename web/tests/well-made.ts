@@ -23,13 +23,54 @@ export async function expectWellMade(page: Page) {
   await expectBigEnough(page)
 }
 
-/** No words are wider or higher than what they stand in, where nothing scrolls. */
+/** No words are wider or higher than what they stand in, where nothing scrolls. None stand outside
+    of the window where nobody can scroll to them. And what is in a field of one line has room
+    in it. */
 export async function expectNothingCutOff(page: Page, what?: string) {
   const cut = await page.evaluate(() => {
     const found: string[] = []
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) found.push('the page')
+    const scrolls = (how: string) => how === 'auto' || how === 'scroll'
+    /** How far the words of this one stand outside of the window, if nothing brings them in. */
+    const outside = (one: Element): string | undefined => {
+      const words = [...one.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== '')
+      if (words.length === 0 || !one.checkVisibility({ visibilityProperty: true })) return undefined
+      // What stands in something that scrolls can be scrolled to. What is fixed doesn't go with
+      // the page, and the page itself only goes right and down.
+      let isFixed = false
+      for (let box: Element | null = one; box; box = box.parentElement) {
+        const { position, overflowX, overflowY } = getComputedStyle(box)
+        if (box !== one && box !== document.body && box !== document.documentElement && (scrolls(overflowX) || scrolls(overflowY))) return undefined
+        if (position === 'fixed') isFixed = true
+      }
+      const range = document.createRange()
+      for (const [side, far] of [['left', -1], ['top', -1], ['right', 1], ['bottom', 1]] as const) {
+        let most = 0
+        for (const node of words) {
+          range.selectNodeContents(node)
+          for (const box of range.getClientRects()) {
+            const [at, edge] = side === 'left' || side === 'right' ? [box[side], innerWidth] : [box[side], innerHeight]
+            const scrolled = isFixed ? 0 : side === 'left' ? scrollX : side === 'top' ? scrollY : undefined
+            // To the right of a page and below it, somebody scrolls. The check of the page above
+            // finds what makes it wider than the window.
+            if (scrolled === undefined) continue
+            most = Math.max(most, far === -1 ? -(at + scrolled) : at - edge)
+          }
+        }
+        if (most > 1) return `${String(Math.round(most))} pixels out of the window at the ${side}: ${one.outerHTML.slice(0, 160)}`
+      }
+      return undefined
+    }
     for (const one of document.querySelectorAll('body *')) {
-      if (one.closest('.unseen, svg, select, input, textarea, [aria-hidden=true]')) continue
+      if (one.closest('.unseen, svg, [aria-hidden=true]')) continue
+      if (one instanceof HTMLInputElement) {
+        const hasWords = ['text', 'search', 'url', 'email', 'tel', 'number'].includes(one.type)
+        const little = one.scrollWidth - one.clientWidth
+        if (hasWords && one.checkVisibility() && little > 1) found.push(`${String(little)} pixels too little room for its text: ${one.outerHTML.slice(0, 160)}`)
+      }
+      if (one.closest('select, input, textarea')) continue
+      const out = outside(one)
+      if (out !== undefined) found.push(out)
       // React Aria puts what only VoiceOver reads into boxes of one pixel.
       if (one.clientWidth <= 1) continue
       const { overflowX, overflowY } = getComputedStyle(one)
@@ -51,7 +92,12 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
     const found: string[] = []
     let seen = 0
     for (const one of document.querySelectorAll(
-      ['button', 'input', 'textarea', '[role=link]', 'a'].map((what) => `:is(${all}) ${what}`).join(),
+      [
+        ...['button', 'input', 'textarea', 'select', 'a'],
+        ...['link', 'button', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'tab', 'checkbox', 'radio', 'switch'].map((role) => `[role=${role}]`),
+      ]
+        .map((what) => `:is(${all}) ${what}`)
+        .join(),
     )) {
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue

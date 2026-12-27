@@ -149,7 +149,8 @@ test('the page has the owner’s colors before anything of it runs, and no other
 
 test('an answer that gets lost on the way: the server has done it, and does it no second time', async ({ nonlinear, openWindow }) => {
   await twoIssues(nonlinear.call)
-  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  // WebKit writes this line for an answer that the test cuts off below.
+  const page = await openWindow({ shows: 'dev', mayComplain: true, causes: [/^info: Web Inspector blocked \S+\/v1\/call from loading$/] })
   await expect(page.getByText('here', { exact: true })).toBeVisible()
   const lost: string[] = []
   await page.route('**/v1/call', async (route) => {

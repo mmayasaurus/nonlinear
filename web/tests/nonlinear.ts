@@ -160,6 +160,7 @@ async function takeDevPage(page: Page, address: string) {
       const { pathname } = new URL(route.request().url())
       const file = pathname.startsWith('/assets/') ? pathname.slice(1) : 'dev.html'
       const ending = /\.\w+$/.exec(file)?.[0] ?? ''
+      if (!existsSync(join(folder, file))) return route.fulfill({ status: 404, headers: { 'Content-Security-Policy': POLICY } })
       await route.fulfill({
         body: readFileSync(join(folder, file)),
         headers: { 'Content-Type': kinds[ending] ?? 'application/octet-stream', 'Content-Security-Policy': POLICY },
@@ -181,8 +182,43 @@ interface OpenWindow {
   font?: string
   /** Where the Mac is, such as `AT`. */
   region?: string
-  /** What the browser may complain about, such as a server that is gone. */
+  /** For a test in which the server says no, or is gone: the browser writes a line into the
+      console for each answer that is a no and for each request that fails, and only those lines
+      pass. Whatever else the window says fails the test as in any other window. */
   mayComplain?: boolean
+  /** What this test causes by its own doing and no screen could, such as the browser's line for
+      an answer that the test cuts off. Each is matched against a whole line, as the failing test
+      prints it: `info: Web Inspector blocked ...`. */
+  causes?: RegExp[]
+}
+
+/** What each window that a test opened has said so far, and whether a picture is being taken. */
+const windows = new WeakMap<Page, { said: string[]; inPicture: boolean }>()
+
+/** The line that WebKit writes when Playwright takes a picture: it puts a style sheet of its own
+    into the page for that, and the page's policy refuses it. */
+const byPicture = /^error: Refused to apply a stylesheet because /
+
+/** What has happened in the page so far has been told to the test: the browser tells it in the
+    order in which it happened. */
+const told = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done)))
+
+/** Takes a picture of a window that `openWindow` opened, into a file. Use this and not
+    `page.screenshot()`: it asks first that the window has said nothing in its console, so no
+    picture shows a screen that complained, and it leaves out the one line that the picture
+    itself causes. */
+export async function picture(page: Page, path: string) {
+  const window = windows.get(page)
+  if (!window) throw new Error('picture() takes a window that openWindow opened')
+  await told(page)
+  expect(window.said, 'what the window said before the picture').toEqual([])
+  window.inPicture = true
+  try {
+    await page.screenshot({ path })
+    await told(page)
+  } finally {
+    window.inPicture = false
+  }
 }
 
 interface Tools {
@@ -206,7 +242,7 @@ export const test = base.extend<Tools>({
   openWindow: async ({ browser, nonlinear }, use) => {
     const complaints: string[] = []
     const open: Page[] = []
-    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false } = {}) => {
+    await use(async ({ path = '/', shows = 'window', size = 'usual', colorScheme = 'light', theme, font, region, mayComplain = false, causes = [] } = {}) => {
       for (const [key, value] of [[lookPrefs.theme, theme], [lookPrefs.font, font]] as const) {
         if (value !== undefined) await nonlinear.call({ window: { set_pref: { key, value } } })
       }
@@ -216,11 +252,24 @@ export const test = base.extend<Tools>({
       })
       await context.addInitScript({ content: nonlinear.script(region) })
       const page = await context.newPage()
-      if (!mayComplain) {
-        page.on('console', (message) => complaints.push(`${message.type()}: ${message.text()}`))
-        page.on('requestfailed', (request) => complaints.push(`failed: ${new URL(request.url()).pathname}`))
+      const window = { said: [] as string[], inPicture: false }
+      windows.set(page, window)
+      const says = (line: string) => {
+        if (causes.some((one) => one.test(line))) return
+        if (window.inPicture && byPicture.test(line)) return
+        window.said.push(line)
+        complaints.push(line)
       }
-      page.on('pageerror', (error) => complaints.push(`error: ${error.message}`))
+      page.on('console', (message) => {
+        if (mayComplain && message.text().startsWith('Failed to load resource')) return
+        says(`${message.type()}: ${message.text()}`)
+      })
+      page.on('requestfailed', (request) => {
+        if (!mayComplain) says(`failed: ${new URL(request.url()).pathname}`)
+      })
+      page.on('pageerror', (error) => {
+        says(`error: ${error.message}`)
+      })
       if (shows === 'dev') await takeDevPage(page, nonlinear.address)
       await page.goto(nonlinear.address + path)
       open.push(page)

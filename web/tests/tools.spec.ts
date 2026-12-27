@@ -1,6 +1,8 @@
 import type { Store } from '../src/store/store.ts'
 import type { Edit } from '../src/wire/Edit.ts'
-import { expect, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test } from './nonlinear.ts'
+import { existsSync } from 'node:fs'
+import type { Page } from '@playwright/test'
+import { expect, expectBigEnough, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test } from './nonlinear.ts'
 
 // The tools that the tests of all screens use, tried on the page for development.
 
@@ -28,6 +30,129 @@ for (const { name, ...look } of looks) {
   })
 }
 
+test('the font that needs the most room is tried in the smallest window', () => {
+  expect(looks.filter(({ size }) => size === 'least').map((look) => ('font' in look ? look.font : 'the usual one'))).toEqual(['lexend'])
+})
+
+// ---- What a window says in its console ----
+
+const ready = async (page: Page) => {
+  await expect(page.getByText('here', { exact: true })).toBeVisible()
+}
+/** It has been said, and the test has heard it: what the browser tells comes in the order in
+    which it happened. */
+const heard = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done)))
+
+const said: [string, (page: Page) => Promise<unknown>][] = [
+  ['an error in its console', (page) => page.evaluate(() => { console.error('bad') })],
+  ['a warning in its console', (page) => page.evaluate(() => { console.warn('bad') })],
+  ['a line that was left in its console', (page) => page.evaluate(() => { console.log('left behind') })],
+  ['an error that is thrown', (page) => page.evaluate(() => { setTimeout(() => { throw new Error('bad') }) })],
+  // eslint-disable-next-line @typescript-eslint/no-floating-promises -- that nobody catches it is the point
+  ['a promise that breaks', (page) => page.evaluate(() => { Promise.reject(new Error('bad')) })],
+  ['a style that the page may not have', (page) => page.evaluate(() => {
+    const style = document.createElement('style')
+    style.textContent = 'p { color: red }'
+    document.head.append(style)
+  })],
+]
+// Each of these has to fail, and only by what the tools find at its end: that it has to fail is
+// its last line, so whatever goes wrong before that is a failure like any other. A window that
+// `mayComplain` is no other in this.
+for (const mayComplain of [false, true]) {
+  for (const [what, act] of said) {
+    test(`a test fails by ${what}${mayComplain ? ', also in a window that may complain' : ''}`, async ({ openWindow }) => {
+      const page = await openWindow({ shows: 'dev', mayComplain })
+      await ready(page)
+      await act(page)
+      await heard(page)
+      test.fail()
+    })
+  }
+  test(`a window that says nothing passes${mayComplain ? ', also one that may complain' : ''}`, async ({ openWindow }) => {
+    const page = await openWindow({ shows: 'dev', mayComplain })
+    await ready(page)
+    await heard(page)
+  })
+}
+
+const missing = (page: Page) =>
+  page.evaluate(async () => {
+    const answer = await fetch('/assets/nothing-of-that-name.js')
+    return answer.status
+  })
+
+test('what the browser writes for an answer that is a no fails a test', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  expect(await missing(page)).toBe(404)
+  await heard(page)
+  test.fail()
+})
+
+test('and it is all that passes in a window that may complain', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await ready(page)
+  expect(await missing(page)).toBe(404)
+  await heard(page)
+})
+
+test('a test names what it causes itself, and only that passes', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
+  await ready(page)
+  await page.evaluate(() => { console.log('This test says it itself') })
+  await heard(page)
+})
+
+test('what a test names is not all that it may say', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', causes: [/^log: This test says it itself$/] })
+  await ready(page)
+  await page.evaluate(() => { console.log('This test says it itself, and more') })
+  await heard(page)
+  test.fail()
+})
+
+// ---- Pictures ----
+
+for (const mayComplain of [false, true]) {
+  test(`a picture of a window${mayComplain ? ' that may complain' : ''} is taken, and the test passes`, async ({ openWindow }, testInfo) => {
+    const page = await openWindow({ shows: 'dev', mayComplain })
+    await ready(page)
+    const path = testInfo.outputPath('window.png')
+    await picture(page, path)
+    expect(existsSync(path)).toBe(true)
+    // And once more, with what the first one caused long over.
+    await picture(page, testInfo.outputPath('again.png'))
+  })
+}
+
+test('no picture is taken of a window that has complained', async ({ openWindow }, testInfo) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  await page.evaluate(() => { console.log('left behind') })
+  const path = testInfo.outputPath('window.png')
+  await expect(picture(page, path)).rejects.toThrow(/said before the picture[^]*left behind/)
+  expect(existsSync(path)).toBe(false)
+  // And the line fails the test at its end, as it does without a picture.
+  test.fail()
+})
+
+test('what a picture causes passes only while it is taken', async ({ openWindow }, testInfo) => {
+  const page = await openWindow({ shows: 'dev' })
+  await ready(page)
+  await picture(page, testInfo.outputPath('window.png'))
+  // The same line as the picture's, from the page.
+  await page.evaluate(() => {
+    const style = document.createElement('style')
+    style.textContent = 'p { color: red }'
+    document.head.append(style)
+  })
+  await heard(page)
+  test.fail()
+})
+
+// ---- What is wrong with a screen ----
+
 test('whatever is wrong with a screen is found', async ({ openWindow }) => {
   const page = await openWindow({ shows: 'dev' })
   await expect(page.getByRole('row').first()).toBeVisible()
@@ -53,6 +178,73 @@ test('whatever is wrong with a screen is found', async ({ openWindow }) => {
       document.getElementById('odd')?.remove()
     })
   }
+  await expectNothingCutOff(page)
+})
+
+const put = (page: Page, html: string, style: Record<string, string>) =>
+  page.evaluate(([what, how]) => {
+    const box = document.createElement('div')
+    box.id = 'odd'
+    box.innerHTML = what
+    document.querySelector('main')?.prepend(box)
+    const odd = box.querySelector<HTMLElement>('[data-odd]')
+    if (!odd) throw new Error('nothing odd')
+    Object.assign(odd.style, how)
+  }, [html, style] as const)
+const takeAway = (page: Page) =>
+  page.evaluate(() => {
+    document.getElementById('odd')?.remove()
+  })
+
+test('what is too small to be pressed is found, whatever it is made of', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  const small = { width: '14px', height: '14px', fontSize: '12px', lineHeight: '14px', padding: '0', minHeight: '0', minWidth: '0' }
+  const before = await expectBigEnough(page)
+  for (const html of [
+    '<div role="button" tabindex="0" data-odd>x</div>',
+    '<div role="menu" aria-label="A menu"><div role="menuitem" tabindex="0" data-odd>x</div></div>',
+    '<div role="listbox" aria-label="A list"><div role="option" tabindex="0" aria-selected="false" data-odd>x</div></div>',
+    '<div role="tablist" aria-label="Tabs"><div role="tab" tabindex="0" aria-selected="false" data-odd>x</div></div>',
+    '<div role="checkbox" aria-checked="false" aria-label="A box" tabindex="0" data-odd></div>',
+    '<div role="switch" aria-checked="false" aria-label="A switch" tabindex="0" data-odd></div>',
+    '<select aria-label="A choice" data-odd><option>a</option></select>',
+  ]) {
+    await put(page, html, small)
+    await expect(expectBigEnough(page), html).rejects.toThrow(/14 by 14: /)
+    // And one that is big enough counts as one more, and is no fault.
+    await page.locator('[data-odd]').evaluate((odd: HTMLElement) => Object.assign(odd.style, { width: '30px', height: '30px' }))
+    expect(await expectBigEnough(page), html).toBe(before + 1)
+    await takeAway(page)
+  }
+})
+
+test('words that stand where nobody gets to see them are found', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  await expectNothingCutOff(page)
+  for (const [html, style, says] of [
+    ['<p data-odd>Nobody sees this</p>', { position: 'fixed', left: '-300px', top: '10px' }, /pixels out of the window at the left: <p data-odd/],
+    ['<p data-odd>Nobody sees this</p>', { position: 'fixed', left: '1500px', top: '10px' }, /pixels out of the window at the right: <p data-odd/],
+    ['<p data-odd>Nobody sees this</p>', { position: 'fixed', top: '2000px' }, /pixels out of the window at the bottom: <p data-odd/],
+    ['<p data-odd>Nobody sees this</p>', { position: 'fixed', top: '-200px' }, /pixels out of the window at the top: <p data-odd/],
+    ['<p data-odd>Nobody sees this</p>', { position: 'absolute', left: '-300px', top: '10px' }, /pixels out of the window at the left: <p data-odd/],
+    ['<div data-odd><p>Half of this is out</p></div>', { position: 'fixed', right: '-40px', top: '10px' }, /pixels out of the window at the right: <p>Half/],
+    ['<input aria-label="A field" value="A very long text that has no room in here at all" data-odd>', { width: '60px', height: '30px' }, /pixels too little room for its text: <input/],
+  ] as const) {
+    await put(page, html, style)
+    await expect(expectNothingCutOff(page), JSON.stringify(style)).rejects.toThrow(says)
+    await takeAway(page)
+  }
+  // What stands in the window, and a field that has room, are no fault.
+  await put(page, '<p data-odd>Everybody sees this</p>', { position: 'fixed', right: '0', bottom: '0' })
+  await expectNothingCutOff(page)
+  await takeAway(page)
+  await put(page, '<input aria-label="A field" value="Short" data-odd>', { width: '200px', height: '30px' })
+  await expectNothingCutOff(page)
+  await takeAway(page)
+  // Nor is what somebody can scroll to.
+  await put(page, `<div data-odd>${'<br>'.repeat(40)}<p>Far down in a box that scrolls</p></div>`, { position: 'fixed', left: '0', top: '0', height: '50px', overflow: 'auto' })
   await expectNothingCutOff(page)
 })
 
