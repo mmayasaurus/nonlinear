@@ -75,6 +75,27 @@ async fn who_makes_way_and_who_does_not() {
     }
 }
 
+/// Whoever always has something more to say never lets the server wait, so the second alone would
+/// spare them for ever.
+#[tokio::test(start_paused = true)]
+async fn whoever_goes_on_asking_without_a_key_is_young_for_three_answers() {
+    let link = Link::default();
+    for answers in 0..6 {
+        link.facts().moved = Instant::now();
+        assert_eq!(link.makes_way(), answers > 3, "after {answers} answers");
+        link.facts().told = false;
+        let working = link.working();
+        assert!(
+            !link.makes_way(),
+            "while the server works on number {answers}"
+        );
+        drop(working);
+    }
+    // Whoever shows a key after that is known all the same.
+    link.has_good_key();
+    assert!(!link.makes_way());
+}
+
 #[test]
 fn a_window_gives_up_only_the_connections_that_it_does_not_use() {
     let ago = |ms| {

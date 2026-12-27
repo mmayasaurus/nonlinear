@@ -28,6 +28,10 @@ const CONNECTIONS: usize = 100;
 /// counts in which the server waits for what the other end has to say. Whoever has
 /// said it can't help it if the server is slow.
 const YOUNG: Duration = Duration::from_secs(1);
+/// It has at most so many answers without a good key in that time. Whoever always has one more
+/// question never lets the server wait, and would stay for ever. `non` asks one before it shows
+/// its key.
+const STRANGE: u32 = 3;
 /// Nothing happens on one that has been silent for this long. A flood of them,
 /// or a web page, would otherwise keep every agent waiting.
 const SILENT: Duration = Duration::from_millis(100);
@@ -186,6 +190,8 @@ struct Facts {
     known: bool,
     /// That was the window's.
     window: bool,
+    /// How many answers it has had without a good key.
+    strange: u32,
     /// It was told to make way for another one.
     told: bool,
     /// Since when a request is being read or answered.
@@ -209,6 +215,7 @@ impl Default for Facts {
             waited: now,
             known: false,
             window: false,
+            strange: 0,
             told: false,
             answering: None,
             working: None,
@@ -222,7 +229,8 @@ impl Facts {
     /// Whether it can go when there is no room for another one.
     fn can_go(&self) -> bool {
         let busy = self.answering.is_some() || self.moved.elapsed() < SILENT;
-        let is_young = self.waited.saturating_duration_since(self.came) < YOUNG;
+        let waited = self.waited.saturating_duration_since(self.came);
+        let is_young = waited < YOUNG && self.strange <= STRANGE;
         let spared = self.working.is_some() || (busy && is_young);
         if self.known {
             self.window && !busy
@@ -320,6 +328,9 @@ pub(crate) struct Working(Link);
 impl Drop for Working {
     fn drop(&mut self) {
         let mut facts = self.0.facts();
+        if !facts.known {
+            facts.strange = facts.strange.saturating_add(1);
+        }
         if let Some(since) = facts.working.take() {
             facts.came += since.elapsed();
         }
