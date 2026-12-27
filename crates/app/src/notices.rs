@@ -316,7 +316,7 @@ impl Notices {
     /// Nothing more is told after this. What waits now never comes on the Mac, and the log says so.
     /// This doesn't wait for the Mac.
     pub fn the_app_ends(&self) {
-        let coming = match self.coming.try_lock() {
+        let mut coming = match self.coming.try_lock() {
             Ok(coming) => coming,
             Err(TryLockError::Poisoned(coming)) => coming.into_inner(),
             Err(TryLockError::WouldBlock) => {
@@ -326,7 +326,11 @@ impl Notices {
                 );
             }
         };
-        let many = coming.as_ref().map_or(0, |coming| coming.since.len());
+        // Taken out, so that a timer that is still on its way finds nothing.
+        let waited = coming
+            .as_mut()
+            .map(|coming| std::mem::take(&mut coming.since));
+        let many = waited.map_or(0, |waited| waited.len());
         if many > 0 {
             self.log.line(format!(
                 "the app ended before the Mac was told everything, so {} only in Nonlinear itself",

@@ -699,6 +699,19 @@ fn what_the_page_took_doesnt_come_again() {
     assert_eq!(b.how_often_shown(), 1);
 }
 
+/// A timer may still be on its way while the app ends. The log has said that these never come.
+#[test]
+fn what_waited_at_the_end_never_comes_after_all() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.notices.the_app_ends();
+    let said = b.said.lock().unwrap().clone();
+    assert!(said[0].contains("so 1 thing stands only"), "{said:?}");
+    b.time_goes_by();
+    assert_eq!(b.how_often_shown(), 1);
+}
+
 #[test]
 fn it_isnt_tried_for_ever() {
     let b = bench();
@@ -727,7 +740,7 @@ fn at_the_end_the_log_says_how_many_still_waited() {
     b.tell(1, NoticeKind::Asked);
     b.notices.the_app_ends();
     assert!(said().is_empty());
-    for (line, stand) in [(2, "1 thing stands"), (3, "2 things stand")] {
+    for (line, stand) in [(2, "1 thing stands"), (3, "1 thing stands")] {
         b.tell(line, NoticeKind::Asked);
         b.notices.the_app_ends();
         let said = said();
