@@ -538,6 +538,28 @@ test('a text for which the parser takes long is given up in time', () => {
   expect(drawn('one two three four five six seven')).toContain('markdown-written')
 })
 
+test('of the texts that were given up only the last ones are remembered', () => {
+  const [first, second] = ['this one took very long for the parser', 'and so did the one that came after it']
+  const giveUp = (text: string) => {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 100))
+    expect(drawn(text), text).toContain('markdown-written')
+    vi.restoreAllMocks()
+  }
+  // Three million letters. Nobody has to try for long with these.
+  const more = (name: string) => {
+    for (let i = 0; i < 60; i++) drawn(`${name} ${String(i)} ${'a'.repeat(50_000)}`)
+  }
+  giveUp(first)
+  more('one')
+  expect(drawn(first)).toContain('markdown-written')
+  giveUp(second)
+  more('two')
+  // Now it is only tried once more, and this time it doesn't take long.
+  expect(drawn(first)).not.toContain('markdown-written')
+  expect(drawn(second)).toContain('markdown-written')
+})
+
 test('a text is never taken for less deep than it is', () => {
   // How deep each one really is, by the rules of Markdown.
   for (const [text, depth] of [

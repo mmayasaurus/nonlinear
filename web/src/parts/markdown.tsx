@@ -186,8 +186,22 @@ function count(text: string, what: RegExp): number {
 /** Nothing is left for it now, but its turn comes. */
 const LATER = Symbol('later')
 
-/** Texts that had their chance. It isn't tried again as long as the page lives. */
+/** Texts that had their chance, the oldest first. None of them is tried again. The page can live
+    for weeks, so all of them together have room for `MOST_GIVEN_UP` letters, and then the oldest
+    go. Such a text is only tried once more. */
 const givenUp = new Set<string>()
+const MOST_GIVEN_UP = 5_000_000
+let lettersGivenUp = 0
+
+function giveUp(text: string) {
+  givenUp.add(text)
+  lettersGivenUp += text.length
+  for (const oldest of givenUp) {
+    if (lettersGivenUp <= MOST_GIVEN_UP) return
+    givenUp.delete(oldest)
+    lettersGivenUp -= oldest.length
+  }
+}
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
@@ -211,7 +225,7 @@ function format(text: string, isItsTurn: boolean): ReactNode | typeof LATER {
     return ReactMarkdown({ ...optionsFor(watch), children: text })
   } catch (error) {
     if (error instanceof TimeIsUp && most < SHARE) return LATER
-    givenUp.add(text)
+    giveUp(text)
     return undefined
   } finally {
     spend(performance.now() - began + layout(watch.slow, watch.pieces))
