@@ -243,3 +243,110 @@ test('Esc closes it from every place where somebody writes', async ({ page }) =>
     await expect(newIssue(page), name).toHaveCount(0)
   }
 })
+
+const menu = (page: Page) => page.getByRole('dialog', { name: 'Command menu' })
+const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuitem', { name })
+/** What the server finds now, for the words that stand there. */
+const nowFound = (page: Page, ...ids: string[]) =>
+  page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-found', { detail })), ids)
+
+for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'CommandSmall'], [BIG, 'dark', 'CommandDark']] as const) {
+  test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
+    await page.setViewportSize(size)
+    const said = await openGallery(page, { mode })
+    await press(page, 'Find or do something')
+    await expect(menu(page).getByRole('searchbox')).toBeFocused()
+    for (const words of ['Change the status', 'Show the history', 'Put it in the trash', 'New issue', 'Trash', 'Inbox']) {
+      await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
+    }
+    await expect(line(page, /^Inbox/).locator('kbd')).toHaveText(['G', 'I'])
+    // The arrow keys go through all of it, and bring each line into sight.
+    await page.keyboard.press('ArrowUp')
+    await expect(line(page, /^Trash$/)).toBeInViewport({ ratio: 0.95 })
+    await expect(line(page, /^Trash$/)).toHaveAttribute('data-focused', 'true')
+    await page.keyboard.press('ArrowDown')
+    await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 0.95 })
+    await expect(line(page, /^Change the status/)).toHaveAttribute('data-focused', 'true')
+    await expect(menu(page).getByRole('button', { name: 'All shortcuts' })).toBeInViewport({ ratio: 1 })
+    // axe wants Tab to get to whatever scrolls, and can't know of those keys. So it looks
+    // while there is room for all.
+    await page.setViewportSize({ width: size.width, height: 1200 })
+    await expectNoBarriers(page, '.dialog-frame')
+    await page.setViewportSize(size)
+    expect(said).toEqual([])
+    await picture(page, name)
+  })
+}
+
+test('CommandFind: issues, and what to do if it isn’t there', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await openGallery(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  await expect(menu(page).getByRole('menuitem')).toHaveText([/^TST-21/, /^TST-34/, /^TST-32/, /^Search everything for “tracker”/, 'New issue called “tracker”'])
+  await expectNoBarriers(page, '.dialog-frame')
+  expect(said).toEqual([])
+  await picture(page, 'CommandFind')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(menu(page)).toHaveCount(0)
+  await expect(page.getByText(/^This would open TST-/)).toBeVisible()
+  // Its words become the title.
+  await press(page, 'Find or do something')
+  await page.keyboard.type('something new')
+  await line(page, 'New issue called “something new”').click()
+  await expect(menu(page)).toHaveCount(0)
+  await expect(titleOf(page)).toHaveValue('something new')
+})
+
+test('a press counts for the line on which it began, or for none', async ({ page }) => {
+  await openGallery(page)
+  await press(page, 'Find or do something')
+  await page.keyboard.type('tracker')
+  const second = line(page, /TST-34/)
+  const down = async () => {
+    await expect(second).toBeVisible()
+    const box = await second.boundingBox()
+    if (!box) throw new Error('The line isn’t there.')
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.down()
+    return at
+  }
+  const nothingWasDone = async () => {
+    await expect(menu(page)).toBeVisible()
+    await expect(page.getByText(/^This would open|^It would/)).toHaveCount(0)
+  }
+  // It has gone, and another one stands there.
+  await down()
+  await nowFound(page, 'TST-21', 'TST-32')
+  await expect(second).toHaveCount(0)
+  await page.mouse.up()
+  await nothingWasDone()
+  // Somebody moves away from it on purpose.
+  await nowFound(page, 'TST-21', 'TST-34', 'TST-32')
+  const { x, y } = await down()
+  await page.mouse.move(x, y - 34)
+  await page.mouse.up()
+  await nothingWasDone()
+  // It has only moved down.
+  await down()
+  await nowFound(page, 'TST-21', 'TST-32', 'TST-35', 'TST-34')
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(6)
+  await page.mouse.up()
+  await expect(page.getByText('This would open TST-34')).toBeVisible()
+  await expect(page.getByText(/^This would open/)).toHaveCount(1)
+  await expect(menu(page)).toHaveCount(0)
+})
+
+test('while the server is away the menu says what can’t be done, and does the rest', async ({ page }) => {
+  await openGallery(page)
+  await page.evaluate(() => window.dispatchEvent(new Event('gallery-new-answers')))
+  await press(page, 'Find or do something')
+  await expect(line(page, /^Change the status/)).toContainText('Not while Nonlinear doesn’t answer')
+  await expect(line(page, /^Change the status/)).toBeDisabled()
+  await page.keyboard.type('history')
+  await expect(menu(page).getByRole('menuitem')).toHaveCount(3)
+  await line(page, 'Show the history').click()
+  await expect(page.getByText('It would do this with TST-14: history')).toBeVisible()
+})

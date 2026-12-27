@@ -3,14 +3,17 @@ import type { Does } from '../keys.ts'
 import { Button } from '../parts/button.tsx'
 import { MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
+import { CommandMenu } from '../screens/command/command-menu.tsx'
+import { anywhere, hasWords, onIssue } from '../screens/command/commands.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
 import { NewIssue } from '../screens/new/new-issue.tsx'
 import { Shortcuts } from '../screens/shortcuts/shortcuts.tsx'
 import { useShortcuts } from '../screens/shortcuts/use-shortcuts.ts'
+import type { IssueRow } from '../wire/IssueRow.ts'
 import { basics, made, rows, type KeptDraft } from './new-and-find-data.ts'
 import { Part, Row } from './part.tsx'
 
-type Open = 'shortcuts' | 'new' | null
+type Open = 'shortcuts' | 'new' | 'command' | null
 
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const wouldOpen = (id: string) => {
@@ -54,11 +57,39 @@ function useDrafts() {
         return all.filter((one) => one.draft.id !== id)
       })
     },
+    begin: (title: string) => {
+      const id = crypto.randomUUID()
+      setKept([{ draft: { ...emptyDraft(id, { team: 'TST', project: 1 }), title }, savedAt: Date.now() }, ...kept])
+      setNow(id)
+    },
     filed: () => {
       setKept(kept.filter((one) => one.draft.id !== now))
       begin()
     },
   }
+}
+
+/** Finds issues as the server would, after a moment. A test can say what it found:
+    `gallery-found`, with the IDs. */
+function useFound() {
+  const [asked, setAsked] = useState('')
+  const [found, setFound] = useState<{ words: string; issues: readonly IssueRow[] }>({ words: '', issues: [] })
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const fits = asked.trim() === '' ? [] : rows.filter(({ id, title }) => hasWords(`${id} ${title}`, asked))
+      setFound({ words: asked, issues: fits })
+    }, 100)
+    const other = (event: Event) => {
+      const ids = (event as CustomEvent<string[]>).detail
+      setFound({ words: asked, issues: ids.flatMap((id) => rows.filter((one) => one.id === id)) })
+    }
+    window.addEventListener('gallery-found', other)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('gallery-found', other)
+    }
+  }, [asked])
+  return { found, ask: setAsked }
 }
 
 /** New issue, the command menu, search, and the list of shortcuts, with made-up issues. */
@@ -70,6 +101,8 @@ export function NewAndFind() {
   const [filed, setFiled] = useState<{ id: string; hasOwner: boolean }>()
   const [number, setNumber] = useState(37)
   const drafts = useDrafts()
+  const { found, ask } = useFound()
+  const off = isAway ? AWAY : undefined
   const close = () => {
     setOpen(null)
     setFiled(undefined)
@@ -91,7 +124,7 @@ export function NewAndFind() {
     (does) => {
       if (!listens) return false
       setLast(does)
-      if (does === 'shortcuts' || does === 'new') setOpen(does)
+      if (does === 'shortcuts' || does === 'new' || does === 'command') setOpen(does)
       return true
     },
   )
@@ -105,6 +138,13 @@ export function NewAndFind() {
           }}
         >
           Write a new issue
+        </Button>
+        <Button
+          onPress={() => {
+            setOpen('command')
+          }}
+        >
+          Find or do something
         </Button>
         <Button
           onPress={() => {
@@ -158,7 +198,38 @@ export function NewAndFind() {
           drafts.change({ ...drafts.draft, files: [...drafts.draft.files, { sha: crypto.randomUUID(), name: 'notes.txt' }] })
         }}
         more={<MenuItem icon="shape">Type</MenuItem>}
-        off={isAway ? AWAY : undefined}
+        off={off}
+      />
+      <CommandMenu
+        isOpen={open === 'command'}
+        onClose={close}
+        groups={[
+          ...rows
+            .filter(({ id }) => id === 'TST-14')
+            .map((issue) =>
+              onIssue(issue, basics.crew, (what) => {
+                toast({ text: `It would do this with ${issue.id}: ${what}` })
+              }, off),
+            ),
+          ...anywhere((what) => {
+            if (what === 'new') setOpen('new')
+            else toast({ text: `It would do this: ${what}` })
+          }, off),
+        ]}
+        found={found}
+        onSearch={ask}
+        crew={basics.crew}
+        onOpenIssue={wouldOpen}
+        onSearchEverything={(words) => {
+          toast({ text: `It would search for ${words}` })
+        }}
+        onNewIssue={(title) => {
+          drafts.begin(title)
+          setOpen('new')
+        }}
+        onShortcuts={() => {
+          setOpen('shortcuts')
+        }}
       />
     </Part>
   )

@@ -1,0 +1,42 @@
+@layer screens {
+  .command {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* The marks are of different widths. The words begin at the same place. */
+  .command-lead {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    width: 20px;
+  }
+
+  .command-id {
+    display: inline-block;
+    min-width: 57px;
+    padding-right: 8px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .command-foot {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    /* The button is higher than the words. The foot isn't. */
+    margin: -4px 0;
+
+    > span {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    > .button {
+      margin-left: auto;
+      font-size: 13px;
+    }
+  }
+}
