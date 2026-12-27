@@ -2049,6 +2049,28 @@ fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
 
 // ---- All at once, and in any order ----
 
+/// The app asks this before it ends.
+#[test]
+fn agents_at_work_are_counted_once_each() {
+    let b = bench();
+    let count = || b.store.agents_at_work().unwrap();
+    assert_eq!(count(), 0);
+    let ids = [b.issue("one"), b.issue("two"), b.issue("three")];
+    let (one, two) = (b.agent("agent-a", "x"), b.agent("agent-b", "y"));
+    // On shift, and with nothing to do.
+    assert_eq!(count(), 0);
+    for id in &ids[..2] {
+        b.store.claim(&one.ctx(), id, false, &[]).unwrap();
+    }
+    assert_eq!(count(), 1);
+    b.store.claim(&two.ctx(), &ids[2], false, &[]).unwrap();
+    assert_eq!(count(), 2);
+    b.store.unclaim(&one.ctx(), &ids[0], None).unwrap();
+    assert_eq!(count(), 2);
+    b.store.unclaim(&one.ctx(), &ids[1], None).unwrap();
+    assert_eq!(count(), 1);
+}
+
 #[test]
 fn eight_agents_at_once_make_one_winner() {
     let b = bench();

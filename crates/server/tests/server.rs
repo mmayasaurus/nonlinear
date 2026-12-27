@@ -1436,7 +1436,8 @@ async fn what_the_server_cannot_read_is_refused_in_plain_words() {
     ] {
         let why = s.post(&a.key, body).await.refused(400);
         assert!(why.contains("may be older than the command"), "{why}");
-        assert!(why.contains("start `nonlinear-server` again"), "{why}");
+        // It may be the app that runs, and then another server beside it helps nobody.
+        assert!(why.contains("Stop Nonlinear, and start it again"), "{why}");
     }
     // Places that say nothing or too much.
     for body in [

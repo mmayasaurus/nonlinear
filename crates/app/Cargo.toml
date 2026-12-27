@@ -1,0 +1,109 @@
+[package]
+name = "nonlinear-app"
+description = "Nonlinear for the Mac"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# As in the workspace, except for the first one: two files here talk to the Mac's own
+# interface, and that can't be done without `unsafe`. Each of them allows it for itself.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+print_stdout = "deny"
+dbg_macro = "deny"
+
+[features]
+# The window's page. `npm run build` in web/ has to make it first.
+pages = ["nonlinear-server/pages"]
+# The app that the owner uses: it opens the everyday data folder. Only for a release build.
+everyday = ["nonlinear-core/everyday", "pages"]
+# For tries: the app does what it is told on standard input. Never together with `everyday`.
+trial = [
+    "objc2-app-kit/NSGraphics",
+    "objc2-app-kit/NSMenu",
+    "objc2-app-kit/NSMenuItem",
+    "objc2-app-kit/NSTextField",
+    "objc2-foundation/NSAppleEventDescriptor",
+    "objc2-foundation/NSData",
+    "objc2-foundation/NSDate",
+    "objc2-foundation/NSDictionary",
+    "objc2-foundation/NSNotification",
+    "objc2-foundation/NSPathUtilities",
+    "objc2-foundation/objc2-core-services",
+    "objc2-app-kit/NSAppearance",
+    "objc2-app-kit/NSBitmapImageRep",
+    "objc2-app-kit/NSDockTile",
+    "objc2-app-kit/NSEvent",
+    "objc2-app-kit/NSImage",
+    "objc2-app-kit/NSImageRep",
+    "objc2-app-kit/NSPanel",
+    "objc2-app-kit/NSRunningApplication",
+    "objc2-app-kit/libc",
+    "objc2-app-kit/NSStatusBarButton",
+    "objc2-app-kit/NSView",
+    "objc2-web-kit/WKSnapshotConfiguration",
+    "objc2-web-kit/objc2-app-kit",
+]
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+nonlinear-core = { path = "../core" }
+nonlinear-server = { path = "../server" }
+nonlinear-wire = { path = "../wire" }
+plist = { workspace = true }
+rfd = { workspace = true }
+rustix = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tauri = { workspace = true }
+tauri-plugin-autostart = { workspace = true }
+tauri-plugin-opener = { workspace = true }
+tauri-plugin-single-instance = { workspace = true }
+tauri-plugin-window-state = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { workspace = true, features = ["v4"] }
+block2 = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = [
+    "NSAlert",
+    "NSApplication",
+    "NSButton",
+    "NSControl",
+    "NSResponder",
+    "NSWindow",
+] }
+objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "block2"] }
+objc2-foundation = { workspace = true, features = [
+    "NSArray",
+    "NSEnumerator",
+    "NSError",
+    "NSNotification",
+    "NSOperation",
+    "NSString",
+    "NSURL",
+] }
+objc2-web-kit = { workspace = true, features = [
+    "WKContentRuleList",
+    "WKContentRuleListStore",
+    "WKPreferences",
+    "WKUserContentController",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "block2",
+] }
+
+[dev-dependencies]
+nonlinear-core = { path = "../core", features = ["testing"] }
+
+[[test]]
+# Starts the real app, so it opens windows. Only when somebody asks for it.
+name = "tries"
+required-features = ["trial"]

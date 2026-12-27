@@ -68,8 +68,18 @@ This takes Nonlinear back to the moment that the files are from. What was done
 since then won't be in it any more. If Nonlinear starts, and that is more than
 what you lost, leave everything as it is.
 
-1. Stop Nonlinear: press Control-C in the Terminal window in which
-   nonlinear-server runs. If you can't find it, restart the Mac.
+1. Stop Nonlinear. It can run in two ways, also in both at once, so look for
+   both:
+   - As the app, maybe without a window. Click its icon in the menu bar, which
+     looks like an N, and choose "Quit Nonlinear". If you can't see the icon,
+     Control-click Nonlinear in the Dock, and choose "Quit". If it asks first,
+     choose "Quit". Then wait until the icon is gone, and until a Control-click
+     in the Dock no longer shows "Quit". That can take half a minute.
+   - As nonlinear-server in a Terminal window. Press Control-C there, and wait
+     until it has ended.
+   If you find neither, restart the Mac. Look for both again a few minutes
+   later: if Nonlinear has come back by itself, quit it as above before you go
+   on.
 2. If you need a folder from here, copy all of before-start to another place and
    take it from there. In here, each start can take the oldest one away.
 3. Make a new folder outside the data folder. Move nonlinear.db,

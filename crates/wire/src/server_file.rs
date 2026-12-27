@@ -20,6 +20,9 @@ pub const CHALLENGE_HEADER: &str = "nonlinear-challenge";
 /// The file in a data folder that says where its server listens.
 pub const SERVER_FILE: &str = "server.json";
 
+/// Where the everyday data folder is in a person's home.
+pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
+
 /// The file in a data folder that carries the lock.
 const LOCK: &str = "nonlinear.lock";
 

@@ -1898,6 +1898,37 @@ fn a_request_whose_answer_was_removed_is_not_done_again() {
     assert_eq!(newest_event(&b), at);
 }
 
+/// The app closes its store before it ends. What is still to be done isn't forgotten by that, and
+/// no log is left that would look like lost work.
+#[test]
+fn an_emptying_that_waits_while_the_store_is_closed_is_finished_the_next_time() {
+    for still_reads in [false, true] {
+        let b = Bench::quick();
+        let id = b.issue(WORD);
+        trash(&b, TrashKind::Issue, &id);
+        let reader = reads_on(&b);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+        assert!(!emptied.finished);
+        let reader = still_reads.then_some(reader);
+        let Bench { store, dir, .. } = b;
+        let closed = store.close();
+        // Another program has the log open, so SQLite leaves it, and nobody says it is empty.
+        assert_eq!(closed.is_some(), !still_reads);
+        drop((closed, reader));
+
+        let store = open(dir.path());
+        assert!(store.trashed().unwrap().unfinished, "{still_reads}");
+        assert!(store.finish_emptying().unwrap());
+        assert_eq!(traces(dir.path()), []);
+        // And one that is finished leaves nothing in a log either.
+        assert!(store.close().is_some());
+        let store = open(dir.path());
+        assert!(!store.trashed().unwrap().unfinished);
+        assert!(store.view_issue(&id).is_err());
+    }
+}
+
 /// Whoever finishes the first one must not take the note of the second one for its own: the
 /// words of that one are still in the files.
 #[test]

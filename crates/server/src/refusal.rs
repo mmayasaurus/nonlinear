@@ -74,8 +74,8 @@ impl Refusal {
             detail: json!({ "why": given_back(&why.to_string()) }),
             ..Refusal::invalid(
                 "Nonlinear can't read that call. The server may be older than the command that \
-                 sent it. Stop the server, with Ctrl-C where it runs, and start \
-                 `nonlinear-server` again from the same version as the command.",
+                 sent it. Stop Nonlinear, and start it again from the same version as the \
+                 command.",
             )
         }
     }
