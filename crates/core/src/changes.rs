@@ -95,7 +95,7 @@ enum Others {
     /// Those that somebody works on and that touch the same files.
     SameFiles,
     /// All that somebody works on: nobody can tell any more which of them it touched the
-    /// files of.
+    /// files of. And the clock jumped for all of them alike.
     AtWork,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
     /// somebody works on, where it may stand among the ones with the same files. And its
@@ -182,9 +182,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" => (&[Part::Prefs], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
+        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
+        // The Mac slept, or its clock was set. For whoever works on something the time stood
+        // still meanwhile: what was spent on it isn't what the clock says, and the claim
+        // ends later.
+        "clock.gap" => (&[], Others::AtWork),
         // The questions on it don't show without it either.
         "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
         "attachment.put_back"
@@ -234,6 +238,8 @@ const SINCE: &str = "
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
+            -- It is about no issue, and all that somebody works on go by it.
+            WHEN 'clock.gap' THEN 0
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),

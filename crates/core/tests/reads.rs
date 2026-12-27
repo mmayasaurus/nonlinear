@@ -422,6 +422,35 @@ fn time_spent_is_the_time_of_the_claims_to_work_and_says_whether_it_grows() {
     assert!(matches!(unknown, CoreError::NotFound(_)), "{unknown:?}");
 }
 
+/// While somebody works on an issue, a page goes on by the clock. After a sleep that is
+/// wrong: the time stood still. So the issue is named when the Mac notices that it slept.
+#[test]
+fn after_a_sleep_whoever_counts_the_time_is_told_that_it_stood_still() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (id, idle) = (b.issue("One"), b.issue("Nobody's"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.pass(10 * MINUTE);
+    let spent = Spent {
+        ms: 10 * MINUTE,
+        counting: true,
+    };
+    assert_eq!(b.store.spent(&id).unwrap(), spent);
+    let ends = || b.store.view_issue(&id).unwrap().claim.unwrap().ends_at;
+    let ended = ends();
+    // Five hours with the lid closed, then the first tick.
+    let at = newest_event(&b);
+    b.sleep(5 * 60 * MINUTE);
+    b.pass(MINUTE);
+    let told = b.store.changes_since(at).unwrap();
+    assert_eq!(told.issues, slice::from_ref(&id), "and not {idle}");
+    assert!(!told.too_many);
+    // That is what it asks anew for: the time without the sleep, and a claim that ends later.
+    let after = b.store.spent(&id).unwrap();
+    assert!(after.counting && after.ms < 15 * MINUTE, "{after:?}");
+    assert!(ends() > ended + 5 * 60 * MINUTE, "{}", ends());
+}
+
 // ---- An issue as Markdown ----
 
 /// "Copy as Markdown" gives what `non view` prints, but for the commands and the older
