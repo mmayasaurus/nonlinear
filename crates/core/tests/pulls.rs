@@ -844,6 +844,22 @@ fn an_id_that_goes_before_the_merge_finishes_nothing() {
     }
 }
 
+/// Whoever opened it can change its title until the merge. That stands at the top of the page
+/// where somebody merges it, so they have seen it, or could have.
+#[test]
+fn a_title_that_a_stranger_changes_before_the_merge_counts_if_a_look_saw_it() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, "a-branch", 1);
+    one.from = Some("stranger/something".into());
+    look(&b, slice::from_ref(&one));
+    one.title = format!("Fix a typo {id}");
+    assert_eq!(look(&b, &[now(&one, Open, 2)]), []);
+    assert_eq!(status(&b, &id), "todo");
+    let moved = [followed(&id, 1, "todo", "done")];
+    assert_eq!(look(&b, &[now(&one, Merged, 3)]), moved);
+}
+
 /// If it named the issue while it was open, whoever merged it has seen that.
 #[test]
 fn one_from_a_copy_that_named_the_issue_before_moves_it() {
@@ -1298,6 +1314,59 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
         look(&b, &[now(&one, Open, base + 29)]);
         assert_eq!(status(&b, &id), "review", "{before:?}");
     }
+}
+
+/// GitHub answers from more than one computer. If one that is behind has said last that it is a
+/// draft, nobody can know that it was ready before somebody moved the issue. Only for these two:
+/// for all else GitHub says when.
+#[test]
+fn an_old_answer_in_the_last_look_makes_it_ready_too_late() {
+    for before in [Draft, Closed] {
+        let b = bench();
+        let id = b.issue("One");
+        let one = pull(1, &id, 1);
+        look(&b, &[now(&one, before, 2)]);
+        // It was ready at 10.
+        second_at(&b, 12);
+        set_status(&b, &id, "progress");
+        second_at(&b, 14);
+        look_after(&b, 13, &[now(&one, before, 2)]);
+        second_at(&b, 16);
+        let moved = [followed(&id, 1, "progress", "review")];
+        assert_eq!(look_after(&b, 14, &[now(&one, Open, 10)]), moved);
+        // It is ready for good now, so that happens once.
+        set_status(&b, &id, "progress");
+        assert_eq!(look_after(&b, 16, &[now(&one, Open, 18)]), []);
+    }
+}
+
+/// The time of that move is in the history, and nothing puts it right. Whoever sets the clock
+/// right may have to finish some issues by hand.
+#[test]
+fn a_clock_that_was_ahead_at_a_move_by_hand_holds_up_what_comes_until_then() {
+    let day = 24 * 60 * 60;
+    let b = bench();
+    let (id, other) = (with_lines(&b, "chore", 0, 0), with_lines(&b, "chore", 0, 0));
+    b.clock.advance(day * 1000);
+    set_status(&b, &id, "progress");
+    b.clock.advance(-day * 1000);
+    let all = [pull(1, &id, 60), pull(2, &other, 60)];
+    let moved = [followed(&other, 2, "todo", "review")];
+    assert_eq!(look(&b, &all), moved);
+    let merged = all.map(|one| now(&one, Merged, 120));
+    assert_eq!(look(&b, &merged), [followed(&other, 2, "review", "done")]);
+    // That one doesn't count later either.
+    second_at(&b, 2 * day);
+    assert_eq!(look(&b, &merged), []);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("progress".into(), vec![(1, Merged)])
+    );
+    // The next one does.
+    let three = pull(3, &id, 2 * day + 1);
+    look(&b, slice::from_ref(&three));
+    look(&b, &[now(&three, Merged, 2 * day + 5)]);
+    assert_eq!(status(&b, &id), "done");
 }
 
 /// Claiming an issue moves it as well: somebody has begun with it.
