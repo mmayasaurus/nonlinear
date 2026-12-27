@@ -92,7 +92,7 @@ impl Taken<'_> {
 
     /// The change is saved. Gives back the answers that took none of the words, which take
     /// nothing more from now on.
-    fn is_saved(mut self) -> Vec<i64> {
+    fn finish(mut self) -> Vec<i64> {
         self.saved = true;
         let refused = std::mem::take(&mut self.refused);
         lock(self.of).closed.extend(&refused);
@@ -234,7 +234,7 @@ impl Store {
         }
         let mut taken = Taken::of(&self.chat_words);
         self.without_history(|tx| taken.save(tx.conn, self.now()))?;
-        Ok(taken.is_saved())
+        Ok(taken.finish())
     }
 
     /// Says how an answer ended: whole, stopped, or failed and why. What was still waiting
@@ -262,7 +262,7 @@ impl Store {
             taken.save(tx.conn, tx.now)?;
             end_answer(tx, said, state, why.as_deref(), false)
         })?;
-        taken.is_saved();
+        taken.finish();
         // Whoever wrote it has said how it ended, so nothing more of it comes.
         lock(&self.chat_words).closed.remove(&said);
         Ok(ended)
