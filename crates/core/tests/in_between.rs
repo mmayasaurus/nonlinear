@@ -1686,7 +1686,13 @@ fn a_limit_stays_once_the_call_that_lifted_two_is_taken_back() {
     both(all(), limited());
     let lifted = both(limited(), all());
     let again = change_it(&b, one.clone(), Field::Teams, all(), limited()).unwrap()[0];
-    assert_eq!(undo(&b, lifted).unwrap().events.len(), 1);
+    // Only what was written is spoken of.
+    let undone = undo(&b, lifted).unwrap();
+    assert_eq!(undone.events.len(), 1);
+    assert_eq!(
+        undone.message,
+        "Took back the change to the list of teams of \"agent-b\"."
+    );
 
     let (over, _) = asked(&b, again);
     assert_eq!((over.len(), over[0].field), (1, Some(Field::Teams)));
