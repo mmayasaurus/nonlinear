@@ -258,8 +258,63 @@ When you build a screen:
   filtered away.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. A screen that closes something of its own in such a
-  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
+  word would change the next card. The parts see to that. A screen only calls `restKeys`
+  from `web/src/parts/hanging.ts` itself where it takes something away that none of the
+  hooks below is on.
+- **A press on what has just come up** comes by itself, for everything that takes a
+  press: what came to lie under a pointer that hasn't moved takes no press until the pointer
+  has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
+  does nothing. The keyboard and VoiceOver are never held back. `web/src/parts/press.ts`
+  says how. Four things are left to you:
+  - A button that is meant to be pressed again and again, such as "Show 20 more", gets
+    `again`.
+  - What takes the place of something else is new on the page: a step of several gets
+    `key={step}`, and a line of a list gets its `key` and the same as `data-key`. Where the
+    same buttons stay and mean something else now, call `restPresses()` at that moment.
+  - Show what a pointer brings up, such as the buttons of a row, with `opacity`. Then it is
+    there all the time, and Tab gets to it.
+  - In a test, a press at the same place again is held back like a hand's, also if the
+    test's own scrolling brought something there. Move the pointer first with
+    `page.mouse.move`, or let `page.clock.runFor(1500)` go by. Every press that was held
+    back is printed, so look for "A press was held back". `pointAt`, `press` and `twice` in
+    `web/tests/gallery.ts` press as a hand does.
+- **Keys that an input method takes,** such as the Enter that takes a Japanese word,
+  never reach a part or a screen. There is nothing to do. Only what listens at the window
+  before everything else asks `isComposing(event)` from `web/src/parts/composing.ts`.
+- **Another thing in the same place:** a page that shows one issue, project or agent gives
+  its inside `key={issue.id}` itself. Nothing is ever carried over to another one: not an
+  open field, not a question, not what was typed.
+- **What somebody writes** is a draft until the server has it, with the `from` that it
+  began with. `web/src/parts/drafts.ts` has the types that `useDrafts` and `useSend` of the
+  store give, so hand those on as they are. For a field: `value={textOf(writing, name,
+  shown)}` and `onChange={typing(writing, name, shown)}`. A draft goes only in the `then` of
+  the call that sent it, and only if its text is still the one that was sent:
+  `const settle = useSettle(writing)`, and then `send(op, () => settle(name, text))` with
+  the text as it stood in the field. "Cancel" keeps a draft, and the button that opens it
+  again says "Go on writing". A field takes letters while something is on its way.
+- **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
+  with all drafts of what the page is about. `gone(name)` says where a draft was written
+  if that place isn't on the page any more, such as "in a line that was taken away
+  since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
+  check a draft belonged to.
+- **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
+  `web/src/parts/`, on every page. Both take `writing` and `sending`, and give `then` to
+  what sends: `onAnswer={(answer, then) => send({ ... }, then)}`. Call `then` only after
+  the server's yes. The drafts of a check go by `finishedAt`, so that words about one piece
+  of work never stand at the next.
+- **Where the focus goes when something goes away:** never to `<body>`. For a plain list
+  whose lines go, `<ul ref={useNextLine()}>` with `data-key` on each line: the next line,
+  else the one before, else the list, and never a button in a line. For lists of React
+  Aria and for boards there is `useLines`. For anything else that goes with the focus in
+  it, `useGoesAway(returnTo)` gives the `ref`, and `returnTo` says where, such as the button
+  that opens it again. All three know whether whoever sits here pressed something in it.
+  Then the keys go on at once. If it went by itself, the keys rest. A button that turns
+  into another one loses the focus too: keep one button and change its words.
+- **The head of a screen** is `PageHead`, with its pages as `tabs`. A page of settings is
+  `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
+  says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
+  which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
+  TST-21" and "Same files as 3 issues".
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay, and neither can it far
@@ -288,8 +343,8 @@ When you build a screen:
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
-  refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
-  another name, or that is a part of a longer text.
+  refuses `{title}` and `{issue.title}` anywhere else but in `Title`. It can't see a title
+  that has another name, or that is a part of a longer text.
 - **A part puts what it is given to show into `AnyWords`,** from
   `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
   as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
