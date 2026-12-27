@@ -240,6 +240,49 @@ fn nobody_is_followed_to_another_address() {
     assert!(elsewhere.seen().is_empty());
 }
 
+/// However often the connection breaks, and whatever has to be asked for one after the other.
+#[test]
+fn all_of_it_together_ends_when_nobody_waits_any_more() {
+    let home = home();
+    let mut asked = 0;
+    let fake = Fake::on(home.path(), move |_| {
+        asked += 1;
+        match asked {
+            1 => Answer::HangUp,
+            _ => Answer::Silence,
+        }
+    });
+    let mut client = client(home.path()).until(Instant::now() + LONG);
+    let since = Instant::now();
+    let late = client.call(&place(), view(), 2 * LONG);
+    assert!(
+        matches!(&late, Err(ClientError::Late(took)) if *took <= LONG),
+        "{late:?}"
+    );
+    assert!(since.elapsed() < 3 * LONG);
+    assert_eq!(fake.asked().len(), 2);
+    assert!(client.is_out_of_time());
+}
+
+/// A server that isn't there, and one that goes each time, are waited for no longer either.
+#[test]
+fn nobody_waits_for_a_server_after_the_time_is_up() {
+    let nothing = home();
+    let gone = home();
+    let _fake = Fake::on(gone.path(), |_| Answer::HangUp);
+    let nowhere = Client::new(nothing.path().to_owned());
+    for client in [nowhere, client(gone.path())] {
+        let since = Instant::now();
+        let mut client = client.until(since + SHORT);
+        let error = client.call(&place(), view(), 4 * LONG).unwrap_err();
+        assert!(
+            matches!(error, ClientError::NotRunning | ClientError::Lost { .. }),
+            "{error:?}"
+        );
+        assert!(since.elapsed() < 3 * LONG, "{:?}", since.elapsed());
+    }
+}
+
 #[test]
 fn an_answer_that_never_comes_is_waited_for_once() {
     let home = home();
@@ -249,7 +292,7 @@ fn an_answer_that_never_comes_is_waited_for_once() {
     client.patience = SHORT;
     let since = Instant::now();
     let late = client.call(&place(), view(), LONG);
-    assert!(matches!(late, Err(ClientError::Late)), "{late:?}");
+    assert!(matches!(late, Err(ClientError::Late(SHORT))), "{late:?}");
     assert!(since.elapsed() < LONG);
     assert_eq!(fake.asked().len(), 1);
 }

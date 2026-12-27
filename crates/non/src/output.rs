@@ -2,8 +2,11 @@
 //! characters that move the cursor, change colors or can't be seen, and none of
 //! them gets to a terminal or an agent as it is.
 
+use std::fs::File;
 use std::io::{self, BufWriter, ErrorKind, Write};
+use std::os::fd::AsFd;
 
+use nix::unistd::dup2_stdout;
 use nonlinear_wire::{hidden_in, is_hidden};
 use serde::Serialize;
 use serde_json::ser::{Formatter, Serializer};
@@ -32,6 +35,14 @@ pub(crate) enum Printed {
     /// Whoever was reading has stopped, as `head` does.
     NobodyReads,
     No(io::Error),
+}
+
+/// Standard output for a protocol alone. Whatever else prints from now on, a library or a
+/// mistake, goes to the errors instead.
+pub(crate) fn for_a_protocol() -> io::Result<File> {
+    let own = io::stdout().as_fd().try_clone_to_owned()?;
+    dup2_stdout(io::stderr())?;
+    Ok(File::from(own))
 }
 
 /// The only function that prints.

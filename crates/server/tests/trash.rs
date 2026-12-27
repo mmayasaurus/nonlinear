@@ -8,16 +8,23 @@ use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, SystemTime};
 
+use axum::body::Body;
+use axum::http::Method;
 use common::open::{Open, open};
-use common::{Agent, Server};
+use common::{Agent, Server, request};
+use futures_util::stream;
+use http_body_util::BodyExt;
 use nonlinear_core::testing::{owner_ctx, shown};
-use nonlinear_core::{Home, Limits, Store, Trouble};
+use nonlinear_core::{CoreError, Home, Limits, Spot, Store, Trouble, UNKNOWN_KEY};
 use nonlinear_server::{AskedOfMac, Jobs};
-use nonlinear_wire::{TrashId, TrashKind, name_key};
+use nonlinear_wire::{PLACE_HEADER, Place, TrashId, TrashKind, name_key};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 // ---- The keys of the crew ----
 
@@ -81,6 +88,86 @@ async fn a_name_that_is_taken_back_goes_back_in_the_file_with_the_keys_too() {
     s.call(&s.owner(), undo).await.ok();
     assert_eq!(s.key_of("agent-a"), key);
     assert_eq!(s.keys().len(), 1);
+}
+
+/// What an agent sends. By the time it arrives, its key has been looked at, and it is retired.
+fn sent_too_late(s: &Server, crew: i64, bytes: Vec<u8>) -> Body {
+    let store = Arc::clone(&s.store);
+    Body::from_stream(stream::once(async move {
+        store.trash(&owner_ctx(), TrashKind::Crew, &crew.to_string())?;
+        Ok::<_, CoreError>(bytes)
+    }))
+}
+
+#[tokio::test]
+async fn whoever_is_retired_while_their_request_arrives_is_nobody_that_is_known() {
+    let s = Server::new();
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let id = s.issue("one").await;
+    // There is something that the agent hasn't heard yet.
+    let ask = json!({ "ask": { "issue": id, "question": "Which one?" } });
+    let ask = s.call(&a, ask).await.ok();
+    let answer = json!({ "owner": { "answer": { "ask": ask, "answer": "That one." } } });
+    s.call(&s.owner(), answer).await.ok();
+    let look = json!({ "view": { "id": id } });
+    assert!(s.call(&a, look.clone()).await.notice().is_some());
+
+    let look = json!({ "request_id": Uuid::new_v4(), "place": a.place(), "op": look });
+    let look = sent_too_late(&s, 1, serde_json::to_vec(&look).unwrap());
+    let call = request(Method::POST, "/v1/call", Some(&a.key));
+    let refused = s.send(call.body(look).unwrap()).await;
+    assert_eq!(refused.notice(), None);
+    assert_eq!(refused.refused(401), UNKNOWN_KEY);
+    let file = request(Method::PUT, "/v1/blobs", Some(&b.key));
+    let file = file.body(sent_too_late(&s, 2, b"hello".into())).unwrap();
+    assert_eq!(s.send(file).await.refused(401), UNKNOWN_KEY);
+    assert_eq!(s.one::<i64>("SELECT count(*) FROM sent_files"), 0);
+}
+
+/// Whether the disk that every folder called `asleep` is on was asked for something, and
+/// whether it answers.
+static ASKED: AtomicBool = AtomicBool::new(false);
+static ANSWERS: AtomicBool = AtomicBool::new(false);
+
+fn look_up_on_a_slow_disk(place: &Place) -> Result<Spot, CoreError> {
+    if place.folder.ends_with("asleep") {
+        ASKED.store(true, Ordering::SeqCst);
+        while !ANSWERS.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+    Spot::look_up(place)
+}
+
+#[tokio::test]
+async fn whoever_is_retired_while_their_folder_is_looked_up_gets_no_file() {
+    let s = Server::with(|settings| settings.look_up = look_up_on_a_slow_disk);
+    let a = s.agent("agent-a").await;
+    let file = request(Method::PUT, "/v1/blobs", Some(&a.key));
+    let sent = s.send(file.body(Body::from("hello")).unwrap()).await.ok();
+    let path = format!("/v1/blobs/{}", sent["sha"].as_str().unwrap());
+    let fetch = |place: Value| {
+        let file = request(Method::GET, &path, Some(&a.key));
+        let file = file.header(PLACE_HEADER, place.to_string());
+        file.body(Body::empty()).unwrap()
+    };
+    assert_eq!(s.raw(fetch(a.place())).await.status(), 200);
+
+    let fetch = fetch(a.at(&s.folder("asleep")).place());
+    let retire = async {
+        // Its key has been looked at by then.
+        while !ASKED.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        let trashed = s.store.trash(&owner_ctx(), TrashKind::Crew, "1");
+        ANSWERS.store(true, Ordering::SeqCst);
+        trashed.unwrap();
+    };
+    let (refused, ()) = tokio::join!(s.raw(fetch), retire);
+    assert_eq!(refused.status(), 401);
+    let why = refused.into_body().collect().await.unwrap().to_bytes();
+    let why: Value = serde_json::from_slice(&why).unwrap();
+    assert_eq!(why["message"], UNKNOWN_KEY);
 }
 
 /// As long as the file still has the key of somebody who is retired, nobody comes back.

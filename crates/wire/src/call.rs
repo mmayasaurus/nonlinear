@@ -316,7 +316,8 @@ pub enum OwnerOp {
     /// question: `detail` has a list of `ChangedSince` in `changed`, and in `shown` a short mark
     /// of that list. Whoever has seen the list and wants it all the same sends that mark back
     /// in `anyway`. Then it is written over, unless the list is another one by then: it is
-    /// refused again, with the new list and its mark.
+    /// refused again, with the new list and its mark. A mark counts for the call that it was
+    /// asked about, by any of its events, and for no other.
     Undo {
         event: i64,
         #[serde(
