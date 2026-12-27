@@ -31,6 +31,10 @@ const TEXT: usize = 500;
 /// How long each half of a repository's name can be. GitHub allows 39 and 100.
 const HALF: usize = 100;
 
+/// What the history says of one that came to name an issue when it was merged already. It is
+/// shown there, and never counts for the issue: `pull_moves.rs` asks for a merge in the history.
+const LATE: &str = "merged before";
+
 /// What GitHub said about a linked repository in one look.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoSeen {
@@ -593,8 +597,10 @@ impl Pull<'_> {
             };
             tx.event(kind, issue, before, after)
         };
+        let is_late = self.is_late();
         for issue in &self.ties.new {
-            say("pull.new", Some(*issue), self.how_it_is())?;
+            let what = if is_late { LATE } else { self.how_it_is() };
+            say("pull.new", Some(*issue), what)?;
         }
         for issue in &self.ties.gone {
             say("pull.change", Some(*issue), "untied")?;
@@ -617,7 +623,8 @@ impl Pull<'_> {
         let is = count(&self.now);
         // One that was looked at before counts as it was stored then.
         let was = self.was.as_ref().map(|was| count(&was.now));
-        let new = new.iter().map(|issue| (*issue, None, Some(is)));
+        let new = new.iter().filter(|_| !is_late);
+        let new = new.map(|issue| (*issue, None, Some(is)));
         let gone = gone.iter().map(|issue| (*issue, was, None));
         let state_changed = self
             .was
@@ -650,6 +657,18 @@ impl Pull<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
+    /// it hasn't said yes to that. If it is from a copy, that holds as well for what was never
+    /// seen before the merge.
+    fn is_late(&self) -> bool {
+        let is_merged = |state: PullState| state == PullState::Merged;
+        let was_merged = self
+            .was
+            .as_ref()
+            .is_some_and(|was| is_merged(was.now.state));
+        is_merged(self.now.state) && (was_merged || self.now.from_outside)
     }
 
     /// For the first time that it is told, which can be long after it was opened.
@@ -692,6 +711,7 @@ pub(crate) fn about_a_pull(conn: &Connection, side: &Value) -> Result<Option<Str
         Some("a draft again") => "is a draft again",
         Some("merged") => "was merged",
         Some("merged elsewhere") => "was merged, but not into the main branch",
+        Some(LATE) => "names this issue now, and was merged already",
         Some("closed") => "was closed without being merged",
         Some("other words") => "has another title or comes from another branch",
         Some("untied") => "doesn't name this issue any more",

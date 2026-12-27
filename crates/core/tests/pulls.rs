@@ -445,6 +445,95 @@ fn one_from_a_copy_moves_nothing_until_it_is_merged() {
     assert_eq!(status(&b, &id), "review");
 }
 
+/// Whoever opened a pull request can change its title and text for as long as they like. Whoever
+/// merged it has said yes to what stood there then.
+#[test]
+fn what_is_written_into_a_merged_one_moves_nothing() {
+    let b = bench();
+    let ids = [1, 2, 3, 4].map(|_| with_lines(&b, "chore", 0, 0));
+    let named = |one: &SeenPull, id: &str, at: Ms| SeenPull {
+        title: format!("Fix a typo {id}"),
+        ..now(one, Merged, at)
+    };
+    let from_a_copy = |number: u32| SeenPull {
+        from: Some("stranger/something".into()),
+        ..pull(number, "a-branch", 1)
+    };
+    let is_only_shown = |id: &str, number: u32| {
+        assert_eq!(status(&b, id), "todo", "{number}");
+        assert_eq!(shown(&b, id), [(number, Merged)]);
+    };
+    // One from a copy that named nothing when it was merged.
+    let one = from_a_copy(1);
+    look(&b, &[one.clone()]);
+    look(&b, &[now(&one, Merged, 2)]);
+    let since = newest_event(&b);
+    assert_eq!(look(&b, &[named(&one, &ids[0], 3)]), []);
+    is_only_shown(&ids[0], 1);
+    let line = "Pull request 1 of somebody/something names this issue now, and was merged already";
+    assert_eq!(
+        history(&b, Some(&ids[0]), since),
+        [["system", "pull.new", line]]
+    );
+    // In the text, and between the merge and the next look.
+    let two = from_a_copy(2);
+    look(&b, &[two.clone()]);
+    let mut text = now(&two, Merged, 3);
+    text.body = format!("Fixes {}", ids[1]);
+    assert_eq!(look(&b, &[text]), []);
+    is_only_shown(&ids[1], 2);
+    // Nobody has ever seen it open.
+    assert_eq!(look(&b, &[named(&from_a_copy(3), &ids[2], 3)]), []);
+    is_only_shown(&ids[2], 3);
+    // One of the repository itself, and one that went into another branch.
+    let four = pull(4, "a-branch", 1);
+    let mut five = pull(5, "a-branch", 1);
+    five.base = "develop".into();
+    look(&b, &[now(&four, Merged, 2), now(&five, Merged, 2)]);
+    let both = [named(&four, &ids[3], 3), named(&five, &ids[3], 3)];
+    assert_eq!(look(&b, &both), []);
+    assert_eq!(status(&b, &ids[3]), "todo");
+    assert_eq!(shown(&b, &ids[3]), [(4, Merged), (5, Merged)]);
+}
+
+/// It doesn't lie in wait either, until something else happens to the issue.
+#[test]
+fn what_is_written_into_a_merged_one_never_counts() {
+    let b = bench();
+    let mut number = 0;
+    for first in [Draft, Open] {
+        let id = with_lines(&b, "chore", 0, 0);
+        number += 2;
+        let mut one = pull(number, "a-branch", 1);
+        one.from = Some("stranger/something".into());
+        let own = pull(number + 1, &id, 1);
+        look(&b, &[now(&one, Merged, 2), now(&own, first, 2)]);
+        one.title = format!("Fix a typo {id}");
+        assert_eq!(look(&b, &[now(&one, Merged, 3)]), []);
+        look(&b, &[now(&own, Closed, 4)]);
+        assert_eq!(status(&b, &id), "todo", "{first:?}");
+        // Its words change once more, and it is looked at again.
+        one.title = format!("Fix another typo {id}");
+        look(&b, &[now(&one, Merged, 5)]);
+        look(&b, &[now(&own, Draft, 6)]);
+        look(&b, &[now(&own, Closed, 7)]);
+        assert_eq!(status(&b, &id), "todo", "{first:?}");
+    }
+}
+
+/// If it named the issue while it was open, whoever merged it has seen that.
+#[test]
+fn one_from_a_copy_that_named_the_issue_before_moves_it() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let mut one = pull(1, &id, 1);
+    one.from = Some("stranger/something".into());
+    look(&b, &[one.clone()]);
+    one.title = "Other words".into();
+    let moved = [followed(&id, 1, "todo", "done")];
+    assert_eq!(look(&b, &[now(&one, Merged, 2)]), moved);
+}
+
 #[test]
 fn what_waits_for_a_check_stays_there() {
     let b = bench();

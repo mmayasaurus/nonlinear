@@ -96,13 +96,19 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
 }
 
 /// How each pull request that finishes an issue counts, in the repositories that somebody
-/// still looks at.
+/// still looks at. One that was merged only counts if it named the issue by then, and that is
+/// what the history has.
 fn those_that_count(conn: &Connection, issue: i64) -> Result<Vec<Counts>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, from_outside
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
-             AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)",
+             AND EXISTS(SELECT 1 FROM repo_teams WHERE repo_teams.repo_id = pull_requests.repo_id)
+             AND (pull_requests.state <> 'merged' OR EXISTS(
+                 SELECT 1 FROM events WHERE events.issue_id = ?1
+                     AND events.kind IN ('pull.new', 'pull.change')
+                     AND after ->> 'pull' = pull_id
+                     AND after ->> 'what' IN ('merged', 'merged elsewhere')))",
     )?;
     let mut rows = statement.query([issue])?;
     let mut all = Vec::new();
