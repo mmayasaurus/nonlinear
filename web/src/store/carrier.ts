@@ -14,14 +14,28 @@ export interface Carrier {
       sign of life. It ends when the server ends it, and breaks as `call` does. */
   changes: (at: number, heard: (said: Reply | null) => void, until: AbortSignal) => Promise<void>
   file: {
-    fetch: (sha: string, until?: AbortSignal) => Promise<Blob>
+    /** Fetches a file. With `first` only so many bytes of it, and then the connection ends: of
+        a text of 50 MB the first one is enough to show. */
+    fetch: (sha: string, how?: Fetching) => Promise<Fetched>
     /** Sends a file. What comes back names it for `attach`. */
     send: (file: Blob, how?: Sending) => Promise<Saved>
   }
 }
 
+export interface Fetching extends Sending {
+  first?: number
+}
+
+export interface Fetched {
+  blob: Blob
+  /** Whether that is all of the file. */
+  isWhole: boolean
+  /** How big the file is, in bytes. */
+  size: number
+}
+
 export interface Sending {
-  /** How much of it has gone, from 0 to 1. */
+  /** How much of it is there, from 0 to 1. */
   onProgress?: (part: number) => void
   until?: AbortSignal
 }
@@ -124,10 +138,31 @@ export function toTheServer(key: string, here = ''): Carrier {
     },
 
     file: {
-      async fetch(sha, until) {
-        const more = until ? { signal: until } : {}
-        const response = await fine(await send(`/v1/blobs/${encodeURIComponent(sha)}`, more))
-        return whole(() => response.blob())
+      async fetch(sha, { until, onProgress, first = Infinity } = {}) {
+        const enough = new AbortController()
+        const stop = () => {
+          enough.abort()
+        }
+        if (stopped(until)) stop()
+        until?.addEventListener('abort', stop)
+        const response = await fine(await send(`/v1/blobs/${encodeURIComponent(sha)}`, { signal: enough.signal }))
+        const size = Number(response.headers.get('Content-Length'))
+        const wanted = Math.min(first, size)
+        const reader = response.body?.getReader()
+        const pieces: Uint8Array<ArrayBuffer>[] = []
+        let here = 0
+        while (reader && here < wanted) {
+          const { done, value } = await whole(() => reader.read())
+          if (done) break
+          pieces.push(value.subarray(0, wanted - here))
+          here = Math.min(here + value.length, wanted)
+          onProgress?.(here / wanted)
+        }
+        until?.removeEventListener('abort', stop)
+        // This ends the connection, or the rest would still come and be thrown away. WebKit has
+        // read far ahead by then: on the same Mac that can be 100 MB.
+        if (wanted < size) stop()
+        return { blob: new Blob(pieces), isWhole: here === size, size }
       },
       // Only this one says how far a file is.
       send: (file, { onProgress, until } = {}) =>

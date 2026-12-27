@@ -208,7 +208,7 @@ export class Listed implements Carrier {
     })
 
   file: Carrier['file'] = {
-    fetch: () => Promise.resolve(new Blob(['a file'])),
+    fetch: () => Promise.resolve({ blob: new Blob(['a file']), isWhole: true, size: 6 }),
     send: (file) => Promise.resolve({ sha: '0'.repeat(64), size: file.size }),
   }
 
