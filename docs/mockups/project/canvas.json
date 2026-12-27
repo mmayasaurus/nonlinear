@@ -2646,6 +2646,204 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "PullStates.dc.html": {
+   "x": 0,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Every state of a pull request",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullBoard.dc.html": {
+   "x": 1520,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Pull requests on the board",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullList.dc.html": {
+   "x": 3040,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Pull requests in rows",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullBoardDark.dc.html": {
+   "x": 4560,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Pull requests on the board, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "PullIssue.dc.html": {
+   "x": 0,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "A pull request on the page of its issue",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullThreads.dc.html": {
+   "x": 1520,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Comments that wait for an answer",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullSame.dc.html": {
+   "x": 3040,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Two agents change the same files",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullIssueDark.dc.html": {
+   "x": 4560,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "A pull request on the page of its issue, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "PullIssueSmall.dc.html": {
+   "x": 6080,
+   "y": 64890,
+   "w": 960,
+   "h": 640,
+   "title": "A pull request on the page of its issue, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartIssue.dc.html": {
+   "x": 0,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Starting an issue: what is made",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StartDone.dc.html": {
+   "x": 1520,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Starting an issue: afterwards",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Worktrees.dc.html": {
+   "x": 0,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Finished worktrees",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorktreesAsk.dc.html": {
+   "x": 1520,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Finished worktrees: the yes",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorktreesDone.dc.html": {
+   "x": 3040,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Finished worktrees: what came of it",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WorktreesSmall.dc.html": {
+   "x": 4560,
+   "y": 67150,
+   "w": 960,
+   "h": 640,
+   "title": "Finished worktrees, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GitHubAway.dc.html": {
+   "x": 0,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "GitHub can\u2019t be reached",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GitHubLimit.dc.html": {
+   "x": 1520,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "GitHub: the limit is used up",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GitHubEnded.dc.html": {
+   "x": 3040,
+   "y": 68280,
+   "w": 1440,
+   "h": 900,
+   "title": "GitHub: the sign-in has ended",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PullMerge.dc.html": {
+   "x": 0,
+   "y": 69410,
+   "w": 1440,
+   "h": 900,
+   "title": "Merging: what is said before",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "MergeWho.dc.html": {
+   "x": 1520,
+   "y": 69410,
+   "w": 1440,
+   "h": 900,
+   "title": "Merging: who may",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2915,7 +3113,27 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "PullStates.dc.html",
+  "PullBoard.dc.html",
+  "PullList.dc.html",
+  "PullBoardDark.dc.html",
+  "PullIssue.dc.html",
+  "PullThreads.dc.html",
+  "PullSame.dc.html",
+  "PullIssueDark.dc.html",
+  "PullIssueSmall.dc.html",
+  "StartIssue.dc.html",
+  "StartDone.dc.html",
+  "Worktrees.dc.html",
+  "WorktreesAsk.dc.html",
+  "WorktreesDone.dc.html",
+  "WorktreesSmall.dc.html",
+  "GitHubAway.dc.html",
+  "GitHubLimit.dc.html",
+  "GitHubEnded.dc.html",
+  "PullMerge.dc.html",
+  "MergeWho.dc.html"
  ],
  "notes": {},
  "designSystems": []
