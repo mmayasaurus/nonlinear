@@ -349,6 +349,39 @@ fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
     );
 }
 
+/// Whether something can have been changed goes by which of the two got no answer.
+#[test]
+fn without_an_answer_it_says_whether_something_can_have_changed() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let real = server.file();
+    let port = real.port;
+    for (lost, says) in [
+        (
+            "view",
+            "This only looks, so nothing was changed. Try again in a moment.\n",
+        ),
+        ("edit_issue", "Look before you repeat it: non view TST-1\n"),
+    ] {
+        let between = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut file = real.clone();
+        file.port = between.local_addr().unwrap().port();
+        listen(between, Arc::default(), move |seen| {
+            if seen.json()["op"][lost].is_null() {
+                handed_on(port, seen)
+            } else {
+                Answer::HangUp
+            }
+        });
+        write_server_file(&server.home, &file);
+        let said = a.fails(1, &["edit", &id, "--priority", "1"]);
+        assert!(said.ends_with(says), "{lost}: {said}");
+    }
+}
+
 /// Asks the server at a port the same, and gives back what it says.
 fn handed_on(port: u16, seen: &Seen) -> Answer {
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -532,6 +565,22 @@ fn a_description_comes_from_a_file_or_standard_input_as_it_is() {
         ]);
         assert_eq!(there(), text);
     }
+    // So the one that stands for the input can be somewhere else.
+    let (number, file) = (seen(&a, &id), "a text.md");
+    let words = [
+        "edit",
+        &id,
+        "--title",
+        "-",
+        "--description-file",
+        file,
+        "--seen",
+        &number,
+    ];
+    let said = a.non_with(&words, Some(b"From the input\n"));
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert_eq!(a.ok(&["view", &id])["title"], "From the input");
+    assert_eq!(there(), "-");
     for option in ["--desc", "--description-file"] {
         let (text, number) = (format!("From {option}"), seen(&a, &id));
         let words = ["edit", &id, option, "-", "--seen", &number];
@@ -539,6 +588,21 @@ fn a_description_comes_from_a_file_or_standard_input_as_it_is() {
         assert_eq!(said.code, Some(0), "{said:?}");
         assert_eq!(there(), text);
     }
+}
+
+/// A new group allows one label at most.
+#[test]
+fn a_label_takes_the_place_of_the_other_one_in_its_group() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let labels = json!(["ui", "Size › Big"]);
+    let id = team.issue_with(json!({ "title": "One", "labels": labels }));
+    a.does(&["claim", &id]);
+    a.does(&["edit", &id, "--label", "Size › Small"]);
+    assert_eq!(
+        a.ok(&["view", &id])["labels"],
+        json!(["Size › Small", "ui"])
+    );
 }
 
 #[test]

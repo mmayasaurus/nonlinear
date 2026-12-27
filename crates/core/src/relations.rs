@@ -159,7 +159,6 @@ pub(crate) fn set_blockers(
             issue.name, both.from.name
         )));
     }
-    // First, because one of these may be all that would close a circle.
     for tie in &off {
         remove_relation(tx, tie)?;
     }
