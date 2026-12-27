@@ -8,42 +8,101 @@ use crate::{CoreError, Field, Ms};
 /// From one moment to another.
 pub(crate) type Time = (Ms, Ms);
 
-/// How long all of these take together, without what is in `gaps`. What is in several of them
-/// counts once.
-pub(crate) fn length(times: Vec<Time>, gaps: &[Time]) -> Ms {
-    let mut long = 0;
-    for (from, to) in put_together(times) {
-        let inside = gaps
-            .iter()
-            .map(|(begins, ends)| (ends.min(&to) - begins.max(&from)).max(0));
-        long += to - from - inside.sum::<Ms>();
+/// How long all of these take together. What is in several of them counts once.
+pub(crate) fn length(mut times: Vec<Time>) -> Ms {
+    times.sort_unstable();
+    let (mut long, mut end) = (0, Ms::MIN);
+    for (from, to) in times {
+        let from = from.max(end);
+        if from < to {
+            long += to - from;
+            end = to;
+        }
     }
     long
 }
 
-/// The same time without anything twice, in order.
-pub(crate) fn put_together(mut times: Vec<Time>) -> Vec<Time> {
-    times.retain(|(from, to)| from < to);
-    times.sort_unstable();
-    let mut together: Vec<Time> = Vec::new();
-    for (from, to) in times {
-        match together.last_mut() {
-            Some((_, end)) if from <= *end => *end = to.max(*end),
-            _ => together.push((from, to)),
-        }
-    }
-    together
+// ---- At work ----
+
+/// One jump of the clock: the Mac slept, Nonlinear didn't run, or somebody set the clock.
+struct Jump {
+    event: i64,
+    from: Ms,
+    to: Ms,
 }
 
-/// When the Mac slept, or Nonlinear didn't run. Each is one jump of the clock. Where the clock
-/// was set back, no time is missing.
-pub(crate) fn gaps(conn: &Connection) -> Result<Vec<Time>, CoreError> {
-    let mut statement = conn
-        .prepare("SELECT after ->> 'from', after ->> 'to' FROM events WHERE kind = 'clock.gap'")?;
-    let gaps = statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    Ok(put_together(gaps))
+/// Every jump that there was, in order.
+pub(crate) struct Jumps(Vec<Jump>);
+
+/// A time without a jump in it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stretch {
+    /// By the clock.
+    pub time: Time,
+    /// How far the clock had jumped by then, all in all.
+    pub jumped: Ms,
+}
+
+impl Stretch {
+    /// The same time without any jump before it. So nothing lies in between what was one after
+    /// the other, and what the clock showed twice is there twice.
+    pub(crate) fn awake(self) -> Time {
+        let (from, to) = self.time;
+        (from - self.jumped, to - self.jumped)
+    }
+}
+
+/// A claim: from when to when it was, and the newest events from before it and from its end.
+pub(crate) struct Held {
+    pub time: Time,
+    pub after_event: i64,
+    pub ended_event: Option<i64>,
+}
+
+impl Jumps {
+    /// Those that came after an event.
+    pub(crate) fn since(conn: &Connection, event: i64) -> Result<Jumps, CoreError> {
+        let mut statement = conn.prepare(
+            "SELECT id, after ->> 'from', after ->> 'to' FROM events
+             WHERE kind = 'clock.gap' AND id > ?1 ORDER BY id",
+        )?;
+        let jumps = statement
+            .query_map([event], |r| {
+                Ok(Jump {
+                    event: r.get(0)?,
+                    from: r.get(1)?,
+                    to: r.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Jumps(jumps))
+    }
+
+    /// The time in which somebody had something, without the jumps. Which ones were in it goes
+    /// by their place in the history and not by the clock, which was wrong before one of them.
+    /// Up to two minutes either way are no jump (`Limits::gap`), so it can be off by that much.
+    pub(crate) fn between(&self, held: &Held) -> Vec<Stretch> {
+        let first = (self.0).partition_point(|jump| jump.event <= held.after_event);
+        let last = held.ended_event.unwrap_or(i64::MAX);
+        let last = self.0.partition_point(|jump| jump.event <= last);
+        let far = |jumps: &[Jump]| jumps.iter().map(|jump| jump.to - jump.from).sum::<Ms>();
+        let mut jumped = far(&self.0[..first]);
+        let (mut from, to) = held.time;
+        let mut stretches = Vec::new();
+        for jump in self.0.get(first..last).unwrap_or_default() {
+            stretches.push(Stretch {
+                time: (from, jump.from),
+                jumped,
+            });
+            jumped += jump.to - jump.from;
+            from = jump.to;
+        }
+        stretches.push(Stretch {
+            time: (from, to),
+            jumped,
+        });
+        stretches
+    }
 }
 
 // ---- Questions ----

@@ -456,6 +456,25 @@ impl ByOwner for nonlinear_core::Store {
 }
 
 #[test]
+fn one_that_was_claimed_only_after_it_was_done_took_no_time() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    status(&b, &id, "done");
+    b.pass(HOUR);
+    let opened = status(&b, &id, "todo");
+    b.pass(MINUTE);
+    claim(&b, &a, &id);
+    b.pass(MINUTE);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // It was a mistake to open it: it has been done since then.
+    undo(&b, opened).unwrap();
+    let all = stats(&b);
+    just(&all.finished, &[&id]);
+    assert_eq!(all.took, None);
+}
+
+#[test]
 fn nobody_gets_what_the_owner_finished_after_they_had_let_go() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
@@ -503,6 +522,66 @@ fn time_at_work_leaves_out_sleep_and_counts_two_issues_at_once_only_once() {
     // Only what is in the span.
     let some = stats_from(&b, b.clock.now() - 7 * MINUTE);
     assert_eq!(of(&some, "agent-a").at_work, 7 * MINUTE);
+}
+
+#[test]
+fn a_clock_that_was_wrong_for_a_while_takes_no_time_from_anybody() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let set = |ms: Ms| {
+        b.clock.advance(ms);
+        b.store.tick().unwrap();
+    };
+    let id = b.issue("one");
+    let same = |minutes: Ms| {
+        let at_work = of(&stats(&b), "agent-a").at_work;
+        assert_eq!(at_work, minutes * MINUTE);
+        assert_eq!(b.store.time_spent(&id).unwrap(), at_work);
+    };
+    claim(&b, &a, &id);
+    b.pass(10 * MINUTE);
+    // A day ahead, for a minute.
+    set(DAY);
+    b.pass(MINUTE);
+    set(-DAY);
+    b.pass(19 * MINUTE);
+    same(30);
+    // Back by twenty minutes, so the same ones are on the clock twice.
+    set(-20 * MINUTE);
+    b.pass(20 * MINUTE);
+    same(50);
+    // With another issue in the same time it is still the same time.
+    let other = b.issue("other");
+    claim(&b, &a, &other);
+    b.pass(5 * MINUTE);
+    assert_eq!(of(&stats(&b), "agent-a").at_work, 55 * MINUTE);
+}
+
+#[test]
+fn time_at_work_is_cut_where_a_span_ends() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    claim(&b, &a, &id);
+    b.pass(10 * MINUTE);
+    let from = b.clock.now();
+    b.pass(10 * MINUTE);
+    b.sleep(HOUR);
+    b.store.tick().unwrap();
+    b.pass(10 * MINUTE);
+    let to = b.clock.now();
+    b.pass(15 * MINUTE);
+    let between = |from, to| {
+        let some = b.store.work_stats_in(&zone(NEW_YORK), from, to, None);
+        of(&some.unwrap(), "agent-a").at_work
+    };
+    assert_eq!(between(from, to), 20 * MINUTE);
+    assert_eq!(between(0, from), 10 * MINUTE);
+    assert_eq!(between(to, b.clock.now()), 15 * MINUTE);
+    // One that begins or ends in the middle of the sleep.
+    let asleep = from + 40 * MINUTE;
+    assert_eq!(between(from, asleep), 10 * MINUTE);
+    assert_eq!(between(asleep, to), 10 * MINUTE);
 }
 
 #[test]
@@ -665,6 +744,52 @@ fn an_answer_that_the_owner_never_gave_isnt_one() {
     b.store.answer(&owner_ctx(), ask, "No").unwrap();
     let half = stats(&b).waited.unwrap().half;
     assert!((half - 20 * MINUTE).abs() < 1000, "{half}");
+}
+
+#[test]
+fn of_two_questions_on_an_issue_each_has_its_own_time() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    let ask = |text: &str| {
+        let mut question = question(&id);
+        question.question = text.into();
+        b.store.ask(&a.ctx(), question).unwrap()
+    };
+    let (first, second) = (ask("This?"), ask("Or that?"));
+    b.pass(10 * MINUTE);
+    b.store.answer(&owner_ctx(), second, "That.").unwrap();
+    b.pass(20 * MINUTE);
+    let reported = (b.store).report_answer(&a.ctx(), &first.to_string(), Some("Yes"));
+    reported.unwrap();
+    // The owner never said yes to the first one, so it waits again.
+    b.store.reject_report(&owner_ctx(), first).unwrap();
+    b.pass(5 * MINUTE);
+    assert_eq!(stats(&b).waited.unwrap().of.count, 1);
+    b.store.answer(&owner_ctx(), first, "No.").unwrap();
+    let waited = stats(&b).waited.unwrap();
+    let times: Vec<Ms> = waited.longest.iter().map(|one| one.took).collect();
+    // Each of these calls takes a moment by itself.
+    let near = |time: Ms, minutes: Ms| (time - minutes * MINUTE).abs() < 1000;
+    assert!(
+        times.len() == 2 && near(times[0], 10) && near(times[1], 5),
+        "{times:?}"
+    );
+}
+
+#[test]
+fn a_question_answered_while_the_clock_was_behind_waited_for_nothing() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("one");
+    b.pass(2 * HOUR);
+    let ask = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    b.clock.advance(-HOUR);
+    b.store.tick().unwrap();
+    b.store.answer(&owner_ctx(), ask, "Yes").unwrap();
+    b.clock.advance(HOUR);
+    b.store.tick().unwrap();
+    assert_eq!(stats(&b).waited.unwrap().half, 0);
 }
 
 #[test]

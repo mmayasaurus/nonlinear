@@ -18,6 +18,7 @@ use crate::claims::{
 use crate::edit_events::Said;
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
+use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
@@ -271,31 +272,26 @@ impl Store {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             let now = awake_until(conn, self.now(), self.limits())?;
-            // Only what was recorded while a claim was live, from its place in the
-            // history to where it ended.
-            let mut jumps = conn.prepare(
-                "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
-                 WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
-            )?;
             let mut statement = conn.prepare(
                 "SELECT started_at, ended_at, after_event, ended_event FROM claims
                  WHERE issue_id = ?1 AND kind = 'work'",
             )?;
+            let claims: Vec<stats_times::Held> = statement
+                .query_map([issue.id], |r| {
+                    Ok(stats_times::Held {
+                        time: (r.get(0)?, r.get::<_, Option<Ms>>(1)?.unwrap_or(now)),
+                        after_event: r.get(2)?,
+                        ended_event: r.get(3)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            let first = claims.iter().map(|claim| claim.after_event).min();
+            let jumps = Jumps::since(conn, first.unwrap_or(i64::MAX))?;
             let mut spent = 0;
-            let claims = statement.query_map([issue.id], |r| {
-                Ok((
-                    r.get::<_, Ms>(0)?,
-                    r.get::<_, Option<Ms>>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, Option<i64>>(3)?,
-                ))
-            })?;
-            for claim in claims {
-                let (start, end, after, until) = claim?;
-                let end = end.unwrap_or(now);
-                let jumped: Ms =
-                    jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
-                spent += (end - start - jumped).max(0);
+            for claim in &claims {
+                let stretches = jumps.between(claim).into_iter();
+                let long: Ms = stretches.map(|one| one.time.1 - one.time.0).sum();
+                spent += long.max(0);
             }
             Ok(spent)
         })

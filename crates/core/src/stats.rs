@@ -17,7 +17,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 use crate::claims::{NEEDS_CHECK, awake_until};
 use crate::days::{beginning_of, day_of, each_day, last_days};
-use crate::stats_times::{Time, answered, gaps, length, once_stuck, stuck_times, verdicts};
+use crate::stats_times::{
+    Held, Jumps, Stretch, Time, answered, length, once_stuck, stuck_times, verdicts,
+};
 use crate::teams::{finishes, team_id};
 use crate::{
     Actor, Agent, AgentStats, Behind, Checks, CoreError, HowLong, Ms, ProjectStats, Store,
@@ -119,9 +121,19 @@ impl<'a> Span<'a> {
         (self.from..self.until).contains(&at)
     }
 
-    /// So much of a time as is in it.
-    fn part_of(&self, (from, to): Time) -> Time {
-        (from.max(self.from), to.min(self.until.min(self.now)))
+    /// So much of a time as is in it. If it goes on until now, then to the end: a clock that
+    /// ran ahead can have shown a later one.
+    fn part_of(&self, stretch: Stretch) -> Stretch {
+        let (from, to) = stretch.time;
+        let to = if self.until > self.now {
+            to
+        } else {
+            to.min(self.until)
+        };
+        Stretch {
+            time: (from.max(self.from), to),
+            ..stretch
+        }
     }
 
     pub(crate) fn days(&self) -> impl Iterator<Item = Date> + use<> {
@@ -187,8 +199,9 @@ struct Claim {
     from: Ms,
     to: Option<Ms>,
     finished: bool,
-    /// The newest event from before it.
+    /// The newest events from before it and from its end.
     after_event: i64,
+    ended_event: Option<i64>,
 }
 
 /// Places in the list of issues. That is by team and number, so whatever is made of a set of
@@ -237,7 +250,7 @@ impl All {
             .collect();
         let mut statement = conn.prepare(
             "SELECT issue_id, crew_id, kind = 'check', started_at, ended_at,
-                 coalesce(end_reason = 'finished', 0), after_event
+                 coalesce(end_reason = 'finished', 0), after_event, ended_event
              FROM claims ORDER BY id",
         )?;
         let mut rows = statement.query([])?;
@@ -254,6 +267,7 @@ impl All {
                 to: r.get(4)?,
                 finished: r.get(5)?,
                 after_event: r.get(6)?,
+                ended_event: r.get(7)?,
             });
         }
         Ok(All {
@@ -368,10 +382,8 @@ impl All {
         awake: Ms,
         finished: &Places,
     ) -> Result<Work, CoreError> {
-        let mut work = Work {
-            gaps: gaps(conn)?,
-            ..Work::default()
-        };
+        let mut work = Work::default();
+        let jumps = Jumps::since(conn, 0)?;
         // Whose work it was in the end. If they had let go of it, nobody's.
         let worked = self.worked_on();
         for issue in finished {
@@ -381,9 +393,17 @@ impl All {
             }
         }
         for claim in &self.claims {
-            let time = span.part_of((claim.from, claim.to.unwrap_or(awake)));
-            if time.0 < time.1 {
-                work.of(claim.crew).times.push((claim.issue, time));
+            let held = Held {
+                time: (claim.from, claim.to.unwrap_or(awake)),
+                after_event: claim.after_event,
+                ended_event: claim.ended_event,
+            };
+            for stretch in jumps.between(&held) {
+                let stretch = span.part_of(stretch);
+                if stretch.time.0 < stretch.time.1 {
+                    let its = (claim.issue, stretch.awake());
+                    work.of(claim.crew).times.push(its);
+                }
             }
         }
         for verdict in verdicts(conn)? {
@@ -422,7 +442,7 @@ impl All {
                 finished: self.behind(&did.finished),
                 checked: self.behind(&did.checked),
                 sent_back: self.behind(&did.sent_back),
-                at_work: length(times, &work.gaps),
+                at_work: length(times),
             });
         }
         Ok(agents)
@@ -444,7 +464,7 @@ impl All {
                 }
             }
             for (project, times) in times {
-                *at_work.entry(project).or_default() += length(times, &work.gaps);
+                *at_work.entry(project).or_default() += length(times);
             }
         }
         let today = span.today();
@@ -586,7 +606,6 @@ impl Issue {
 #[derive(Default)]
 struct Work {
     by_crew: HashMap<i64, Did>,
-    gaps: Vec<Time>,
 }
 
 #[derive(Default)]
@@ -594,7 +613,7 @@ struct Did {
     finished: Places,
     checked: Places,
     sent_back: Places,
-    /// When it had which issue.
+    /// When it had which issue, without the jumps of the clock.
     times: Vec<(usize, Time)>,
 }
 
