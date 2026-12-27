@@ -68,11 +68,30 @@ pub(crate) fn help() -> String {
             text.push_str(&format!("    {name}\n"));
         }
     }
+    text.push_str("An agent on an account with a folder of its own doesn't get these either:\n");
+    for (whose, name) in goes_before() {
+        text.push_str(&format!("  For {whose}:\n    {name}\n"));
+    }
     text.push_str(
         "A key in the program's own settings isn't touched.\n\n\
          Example:\n  non run -- claude -p \"Take the next issue\"",
     );
     text
+}
+
+/// Everything that a program would take before the sign-in in an account's folder, by whose
+/// program it is.
+fn goes_before() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let named = |program| match program {
+        AiProgram::Claude => "Claude Code",
+        AiProgram::Codex => "Codex",
+        AiProgram::Antigravity => "Antigravity",
+    };
+    let all = AiProgram::ALL.into_iter();
+    all.flat_map(move |program| {
+        let names = before_the_folder(program).iter();
+        names.map(move |name| (named(program), *name))
+    })
 }
 
 /// What was typed.
@@ -141,6 +160,17 @@ impl Run<'_> {
             .command
             .split_first()
             .ok_or_else(|| Failed::new("Say which program to start."))?;
+        let goes_before = |name: &&String| goes_before().any(|(_, one)| one == *name);
+        if let Some(name) = self.keep_env.iter().find(goes_before) {
+            return Err(Failed::new(format!(
+                "This variable can't be kept or taken out by hand, so nothing was started. Its \
+                 program would take it before the sign-in of an account with a folder of its own. \
+                 So an agent on such an account never gets it, and every other agent does:\n{}\n\
+                 Leave out --keep-env for it.",
+                quoted("", name)
+            ))
+            .into());
+        }
         if let Some(name) = self
             .keep_env
             .iter()

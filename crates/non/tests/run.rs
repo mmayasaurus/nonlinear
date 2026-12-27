@@ -269,6 +269,25 @@ fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
     assert!(!why.contains("worth-money"), "{why}");
 }
 
+/// Some agents get these and some don't, so neither "taken out" nor "not taken out" is true.
+#[test]
+fn what_goes_before_an_account_cant_be_kept_and_that_is_said() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let help = a.non(&["run", "--help"]).out;
+    for name in [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+        "CODEX_ACCESS_TOKEN",
+    ] {
+        let why = a.fails(1, &["run", "--keep-env", name, "--", "env"]);
+        assert!(why.contains(&format!("\n> {name}\n")), "{why}");
+        assert!(why.contains("an account with a folder of its own"), "{why}");
+        assert!(!why.contains("isn't one of those"), "{why}");
+        assert!(help.contains(name), "{help}");
+    }
+}
+
 #[test]
 fn the_program_knows_who_it_is_and_which_run() {
     let team = Team::new();
