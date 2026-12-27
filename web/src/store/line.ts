@@ -4,7 +4,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changesOf, eachChange, isTyped, prefOf, prefThing, thingsOf } from './ops.ts'
+import { asFrom, bothTexts, changesOf, eachChange, isDraftKey, isTyped, prefOf, prefThing, thingsOf } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -82,19 +82,19 @@ export interface Around {
   pause: (tries: number) => number
 }
 
+/** A draft keeps its text in the field, whatever becomes of it. */
+const isDraft = ({ op }: Waiting) => isDraftKey(prefOf(op)?.key ?? '')
+
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
 export class Line {
   readonly #around: Around
-  /** Calls that keep a text in its field, whatever becomes of them. */
-  readonly #isDraft: (key: string) => boolean
   #all: Waiting[] = []
   #count = 0
 
-  constructor(around: Around, isDraft: (key: string) => boolean) {
+  constructor(around: Around) {
     this.#around = around
-    this.#isDraft = isDraft
   }
 
   /** Puts a change in line. It comes back once the server has it. */
@@ -302,8 +302,8 @@ export class Line {
 
   /** What shows on top of what the server said, the last one last. */
   onTop(): Op[] {
-    const isOnTop = ({ state, untilLoad, op }: Waiting) =>
-      (state !== 'refused' && state !== 'changed') || untilLoad > 0 || this.#isDraft(prefOf(op)?.key ?? '')
+    const isOnTop = (one: Waiting) =>
+      (one.state !== 'refused' && one.state !== 'changed') || one.untilLoad > 0 || isDraft(one)
     return this.#all.filter(isOnTop).map(({ op }) => op)
   }
 
@@ -327,7 +327,7 @@ export class Line {
 
   /** Everything that isn't saved. A draft that is just being saved is nothing to speak of. */
   unsaved(): Unsaved[] {
-    const isQuiet = (one: Waiting) => this.#isDraft(prefOf(one.op)?.key ?? '') && this.#stateOf(one).state === 'saving'
+    const isQuiet = (one: Waiting) => isDraft(one) && this.#stateOf(one).state === 'saving'
     return this.#all.filter((one) => one.state !== 'said' && !isQuiet(one)).map((one) => this.#asUnsaved(one))
   }
 

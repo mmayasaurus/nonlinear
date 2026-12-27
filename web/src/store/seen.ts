@@ -1,4 +1,5 @@
 import type { Basics } from '../wire/Basics.ts'
+import type { DraftView } from '../wire/DraftView.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
@@ -20,6 +21,7 @@ export interface Seen {
   /** Made when somebody asks for them, by team. */
   lists: Map<string, readonly IssueRow[]>
   basics: SharedBasics | undefined
+  /** The drafts too, each by its whole name. */
   prefs: ReadonlyMap<string, JsonValue>
   unsaved: readonly Unsaved[]
 }
@@ -29,13 +31,14 @@ export const nothingSeen: Seen = { of: undefined, rows: new Map(), lists: new Ma
 export interface There {
   rows: ReadonlyMap<string, IssueRow>
   basics: Basics | undefined
+  drafts: readonly DraftView[]
   onTop: readonly Op[]
   /** Drafts that are being typed right now. */
   typing: Iterable<readonly [string, JsonValue]>
   unsaved: readonly Unsaved[]
 }
 
-export function see({ rows: said, basics, onTop, typing, unsaved }: There, before: Seen): Seen {
+export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: There, before: Seen): Seen {
   const now = Date.now()
   const rows = new Map(said)
   if (basics) {
@@ -54,6 +57,7 @@ export function see({ rows: said, basics, onTop, typing, unsaved }: There, befor
     else isSame = false
   }
   const prefs = new Map<string, JsonValue>(Object.entries(basics?.prefs ?? {}))
+  for (const { key, value } of drafts) prefs.set(key, value)
   for (const op of onTop) {
     const pref = prefOf(op)
     if (pref) prefs.set(pref.key, pref.value)

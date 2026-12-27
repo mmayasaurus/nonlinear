@@ -289,6 +289,11 @@ if that takes an hour because the server is away. If the server says no, it brea
   write('comment', { from: '', text })
   ```
   Put a draft away in the `then` of the call that sent it, never before.
+- `useAllDrafts`: every draft there is, for a list of them, the one that was saved last first.
+  `about` and `name` are what it was written under. `at` is `null` while the server doesn't have it.
+  ```tsx
+  const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
+  ```
 - `useUnsaved`: every change that the server doesn't have, of one thing or of all. Each has a
   `state`, `says` in one sentence, and `again()` and `drop()`. If somebody else changed the field
   meanwhile it is `changed`, and `both` has the two values for `BothValues`. Then

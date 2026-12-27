@@ -31,8 +31,11 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
-    /// Keeps what the owner chose.
+    /// Keeps what the owner chose, or with `null` nothing any more. What is kept under a name
+    /// that begins with `draft.` is a draft, and `Drafts` has it. `Basics` has all the others.
     SetPref { key: String, value: Value },
+    /// Answers a list of `DraftView`, the one that was saved last at the top.
+    Drafts,
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder { why: String },

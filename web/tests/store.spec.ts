@@ -90,8 +90,8 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await expect(page.getByRole('list', { name: 'Not saved' }).getByRole('listitem')).toHaveCount(0)
   const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
   expect(history.filter(({ what }) => what === 'issue.title').map(({ after }) => after)).toEqual(['Typed while it was gone'])
-  const { prefs } = await nonlinear.call({ window: 'basics' })
-  expect(prefs).toEqual({ 'draft.TST-1.comment': { from: '', text: 'Half a sentence' } })
+  const drafts = await nonlinear.call({ window: 'drafts' })
+  expect(drafts).toMatchObject([{ key: 'draft.TST-1.comment', value: { from: '', text: 'Half a sentence' } }])
 })
 
 test('a file goes there and says how far it is, and only the beginning of it comes back', async ({ openWindow }) => {

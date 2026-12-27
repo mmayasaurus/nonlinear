@@ -1,6 +1,7 @@
 import type { Basics } from '../wire/Basics.ts'
 import type { Call } from '../wire/Call.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
@@ -11,6 +12,7 @@ import type { Rows } from '../wire/Rows.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
+import { isDraftKey } from './ops.ts'
 
 // For tests only: a carrier that answers by a list, and does what goes wrong on purpose. It
 // is no server. What the real one does is tried with the real one, in web/tests/.
@@ -59,6 +61,7 @@ export class Listed implements Carrier {
   at = 1
   rows: Map<string, IssueRow>
   basics: Basics
+  drafts = new Map<string, DraftView>()
   /** Each call that came, also those that got no answer. */
   readonly sent: Call[] = []
   /** Names of calls that wait in `held` until the test answers them, such as `edit`. */
@@ -114,6 +117,7 @@ export class Listed implements Carrier {
       this.#first.clear()
       this.when += 100_000
       this.basics = { ...this.basics, prefs: {} }
+      this.drafts.clear()
     }
     this.isGone = false
   }
@@ -249,13 +253,19 @@ export class Listed implements Carrier {
     if (own) return this.#remember(call, own(op))
     if (typeof op === 'object' && 'edit' in op) return this.#remember(call, this.#edit(op.edit))
     if (typeof op === 'object' && 'window' in op && op.window === 'basics') return { ...this.basics, at: this.at }
+    if (typeof op === 'object' && 'window' in op && op.window === 'drafts') return [...this.drafts.values()]
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
       if ('rows' in op.window) return this.#rowsOf(op.window.rows)
       if ('history' in op.window) return this.#history(op.window.history.before)
       if ('set_pref' in op.window) {
         const { key, value } = op.window.set_pref
-        this.basics = { ...this.basics, prefs: { ...this.basics.prefs, [key]: value } }
-        this.#event({ issues: [], parts: ['prefs'] })
+        if (!isDraftKey(key)) {
+          const others = Object.entries(this.basics.prefs).filter(([other]) => other !== key)
+          const prefs = Object.fromEntries(value === null ? others : [...others, [key, value]])
+          this.basics = { ...this.basics, prefs }
+        } else if (value === null) this.drafts.delete(key)
+        else this.drafts.set(key, { key, value, at: this.when + this.at })
+        this.#event({ issues: [], parts: [isDraftKey(key) ? 'drafts' : 'prefs'] })
         return this.#remember(call, null)
       }
     }

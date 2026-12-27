@@ -163,6 +163,7 @@ fn what_the_window_asks_reads_no_long_table_through() {
     };
     rows(&b, finished);
     basics(&b);
+    b.store.drafts().unwrap();
     // More than a comment: these also lead to other issues.
     b.store
         .rename_crew(&owner_ctx(), agents[0].id, "agent-z")
@@ -852,20 +853,20 @@ fn chosen(b: &Bench) -> Vec<(String, String)> {
 fn what_the_owner_chose_is_kept_and_said_once() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
-    let set = |value| b.store.set_pref(&owner_ctx(), "draft.1", value).unwrap();
+    let set = |value| b.store.set_pref(&owner_ctx(), "a plan", value).unwrap();
     let kept = || basics(&b).prefs;
     assert!(kept().is_empty());
     set(json!({ "title": "A secret plan", "done": 1 }));
-    assert_eq!(kept()["draft.1"]["title"], "A secret plan");
+    assert_eq!(kept()["a plan"]["title"], "A secret plan");
     // The same again, in another order, is no change.
     let events = newest_event(&b);
     set(json!({ "done": 1, "title": "A secret plan" }));
     assert_eq!(newest_event(&b), events);
     set(json!("Something else"));
-    assert_eq!(kept()["draft.1"], "Something else");
+    assert_eq!(kept()["a plan"], "Something else");
     assert_eq!(kept().len(), 1);
     // The history would never forget what somebody only began to write.
-    let event = || ("null".to_owned(), json!({ "pref": "draft.1" }).to_string());
+    let event = || ("null".to_owned(), json!({ "pref": "a plan" }).to_string());
     assert_eq!(chosen(&b), [event(), event()]);
 
     for ctx in [
@@ -875,13 +876,80 @@ fn what_the_owner_chose_is_kept_and_said_once() {
             ..owner_ctx()
         },
     ] {
-        let refused = b.store.set_pref(&ctx, "draft.1", json!(null));
+        let refused = b.store.set_pref(&ctx, "a plan", json!(null));
         assert!(
             matches!(refused, Err(CoreError::Forbidden(_))),
             "{refused:?}"
         );
     }
-    assert_eq!(kept()["draft.1"], "Something else");
+    assert_eq!(kept()["a plan"], "Something else");
+
+    // Nothing is no choice any more, and saying so twice is no change.
+    set(json!(null));
+    assert!(kept().is_empty());
+    let events = newest_event(&b);
+    set(json!(null));
+    assert_eq!(newest_event(&b), events);
+}
+
+/// Each pause while somebody types saves a draft, and a draft can be as long as a whole
+/// description. So they don't go along with what every window loads again and again.
+#[test]
+fn drafts_have_a_list_of_their_own() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    let text = |text: &str| json!({ "from": "", "text": text });
+    set("view.TST", json!("board"));
+    // What only looks like one.
+    for key in ["draft", "drafts", "draft-1", "Draft.x", "a draft.x"] {
+        set(key, json!(1));
+    }
+    set("draft.TST-2.comment", text("The first one"));
+    b.clock.advance(1_000);
+    set("draft.new.7", text("A new issue"));
+    b.clock.advance(1_000);
+    set("draft.TST-2.comment", text("The first one, longer"));
+    let drafts = b.store.drafts().unwrap();
+    let now = b.store.now();
+    let said: Vec<_> = drafts
+        .iter()
+        .map(|one| {
+            (
+                one.key.as_str(),
+                one.value["text"].as_str().unwrap(),
+                now - one.at,
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("draft.TST-2.comment", "The first one, longer", 0),
+            ("draft.new.7", "A new issue", 1_000),
+        ]
+    );
+    let prefs = basics(&b).prefs;
+    let kept: Vec<_> = prefs.keys().map(String::as_str).collect();
+    assert_eq!(
+        kept,
+        [
+            "Draft.x",
+            "a draft.x",
+            "draft",
+            "draft-1",
+            "drafts",
+            "view.TST"
+        ]
+    );
+
+    // One that is put away leaves nothing behind.
+    set("draft.TST-2.comment", json!(null));
+    assert_eq!(b.store.drafts().unwrap().len(), 1);
+    let count = "SELECT count(*) FROM prefs WHERE key GLOB 'draft.*'";
+    let rows = b
+        .store
+        .read(|c| Ok(c.query_row(count, [], |r| r.get::<_, i64>(0))?));
+    assert_eq!(rows.unwrap(), 1);
 }
 
 #[test]

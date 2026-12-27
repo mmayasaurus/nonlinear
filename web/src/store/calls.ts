@@ -6,6 +6,7 @@ import type { Basics } from '../wire/Basics.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { DraftView } from '../wire/DraftView.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { IssueView } from '../wire/IssueView.ts'
@@ -83,6 +84,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   history: HistoryLine[]
   changes_since: Changes
   set_pref: null
+  drafts: DraftView[]
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -166,6 +168,7 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   history: 'looks',
   changes_since: 'looks',
   set_pref: 'changes',
+  drafts: 'looks',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',

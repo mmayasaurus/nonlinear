@@ -18,6 +18,10 @@ export function prefOf(op: Op) {
     : undefined
 }
 
+/** What the name of a draft begins with. The server keeps those apart from the choices. */
+export const DRAFT = 'draft.'
+export const isDraftKey = (key: string) => key.startsWith(DRAFT)
+
 export const prefThing = (key: string) => `pref ${key}`
 
 /** What it changes. Of two that change the same thing, one goes after the other. */
@@ -31,9 +35,11 @@ export function issuesOf(op: Op): string[] {
   return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
 }
 
-/** Whether it changes anything else that has a field. */
-export function changesMore(op: Op): boolean {
-  return prefOf(op) !== undefined || changesOf(op).some(({ what }) => !('issue' in what))
+/** What else of the window looks different once this is done. */
+export function moreOf(op: Op): 'basics' | 'drafts' | undefined {
+  const pref = prefOf(op)
+  if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
+  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
 }
 
 /** Each field that it changes, with what it expects to find there. A card that is dragged is a

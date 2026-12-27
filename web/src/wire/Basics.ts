@@ -17,7 +17,11 @@ teams: Array<TeamView>, projects: Array<ProjectView>, labels: Array<LabelView>,
 /**
  * By name.
  */
-crew: Array<CrewView>, prefs: { [key in string]: JsonValue }, copy: CopyKind, 
+crew: Array<CrewView>, 
+/**
+ * Without the drafts: see `WindowOp::Drafts`.
+ */
+prefs: { [key in string]: JsonValue }, copy: CopyKind, 
 /**
  * The last event that is in here.
  */

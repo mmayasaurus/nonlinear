@@ -128,11 +128,13 @@ pub enum Part {
     Asks,
     Inbox,
     Backups,
+    /// Without the drafts, which change with each pause while somebody types.
     Prefs,
+    Drafts,
 }
 
 impl Part {
-    pub const ALL: [Part; 9] = [
+    pub const ALL: [Part; 10] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -142,6 +144,7 @@ impl Part {
         Part::Inbox,
         Part::Backups,
         Part::Prefs,
+        Part::Drafts,
     ];
 }
 
@@ -172,10 +175,22 @@ pub struct Basics {
     pub labels: Vec<LabelView>,
     /// By name.
     pub crew: Vec<CrewView>,
+    /// Without the drafts: see `WindowOp::Drafts`.
     pub prefs: BTreeMap<String, Value>,
     pub copy: CopyKind,
     /// The last event that is in here.
     pub at: i64,
+}
+
+/// Something that the owner has begun to write in the window, and that isn't sent yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DraftView {
+    /// The name that it is kept under, which begins with `draft.`.
+    pub key: String,
+    pub value: Value,
+    /// When it was saved last.
+    pub at: Ms,
 }
 
 /// What kind of copy of Nonlinear's data this is.

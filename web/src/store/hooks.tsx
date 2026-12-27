@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { AnswerTo } from './calls.ts'
-import type { Answered, Draft, Drafts, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
+import type { Answered, Draft, DraftLine, Drafts, GoesBy, SharedBasics, Standing, Store, Unsaved } from './store.ts'
 
 // How a component gets at the store. AGENTS.md has an example of each.
 
@@ -93,6 +93,11 @@ export function useDrafts(about: string): Drafts & { write: (name: string, draft
     [store, about],
   )
   return useMemo(() => ({ ...drafts, write }), [drafts, write])
+}
+
+/** Every draft there is, for a list of them. The one that was saved last comes first. */
+export function useAllDrafts(): readonly DraftLine[] {
+  return useSeen((store) => store.allDrafts())
 }
 
 /** Everything that isn't saved, or only what is about one thing. */

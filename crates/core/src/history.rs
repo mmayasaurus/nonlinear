@@ -175,7 +175,7 @@ fn words(
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),
         "backup.second_folder" => text("folder"),
-        "pref.set" => text("pref"),
+        "draft.set" | "pref.set" => text("pref"),
         // The rest has only numbers in it.
         _ => None,
     };

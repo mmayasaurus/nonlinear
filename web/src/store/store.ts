@@ -1,6 +1,7 @@
 import { onClock } from '../parts/clock.ts'
 import type { Basics } from '../wire/Basics.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -14,7 +15,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { changesMore, issuesOf } from './ops.ts'
+import { DRAFT, isDraftKey, issuesOf, moreOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
@@ -61,6 +62,13 @@ export interface Draft {
   text: string
 }
 export type DraftState = { state: 'saved' | 'saving' } | { state: 'only_here' | 'refused'; says: string }
+/** One of all drafts, for a list of them. */
+export interface DraftLine extends Draft {
+  about: string
+  name: string
+  /** When the server got it last. `null`: it doesn't have it yet. */
+  at: number | null
+}
 export interface Drafts {
   drafts: Readonly<Record<string, Draft>>
   states: Readonly<Record<string, DraftState>>
@@ -116,8 +124,6 @@ const REFRESH = 60_000
 /** How many answers are kept that no screen shows any more. */
 const KEPT = 30
 
-const DRAFT = 'draft.'
-const isDraftKey = (key: string) => key.startsWith(DRAFT)
 const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 export class Store {
@@ -140,13 +146,14 @@ export class Store {
   /** What the server said. */
   #rows = new Map<string, IssueRow>()
   #basics: Basics | undefined
+  #draftsSaid: readonly DraftView[] = []
   readonly #asked = new Map<string, Asked>()
   #asks = 0
   /** Drafts that are being typed right now. */
   readonly #typing = new Map<string, { value: JsonValue; timer: ReturnType<typeof setTimeout> }>()
 
   /** What has to be asked for anew. */
-  #old = { all: false, basics: false, issues: new Set<string>() }
+  #old = { all: false, basics: false, drafts: false, issues: new Set<string>() }
   #loads = 0
   #loading: Promise<boolean> | undefined
   #refreshed = Date.now()
@@ -156,6 +163,8 @@ export class Store {
   /** Drafts by what they are about: of now, and of the time before that. */
   #drafts = new Map<string, Drafts>()
   #draftsBefore = new Map<string, Drafts>()
+  #draftLines: readonly DraftLine[] | undefined
+  #linesBefore: readonly DraftLine[] = []
 
   #closed = false
   #stream: AbortController | undefined
@@ -184,7 +193,6 @@ export class Store {
         },
         pause: this.#pauseAfter,
       },
-      isDraftKey,
     )
   }
 
@@ -304,10 +312,13 @@ export class Store {
       this.#look({ window: 'basics' }),
       this.#look({ window: { rows: { current: { team: null } } } }),
     ])
+    // Afterwards, because it doesn't say of which moment it is: it is never older than the others.
+    const drafts = await this.#look({ window: 'drafts' })
     // The server was started again in between.
-    if (basics.life !== rows.life) throw new Lost(words.away)
+    if (basics.life !== rows.life || basics.life !== drafts.life) throw new Lost(words.away)
     const [b, r] = [basics.ok as Basics, rows.ok as RowsPage]
     this.#basics = b
+    this.#draftsSaid = drafts.ok as unknown as DraftView[]
     this.#take(r, undefined)
     this.#at = Math.min(b.at, r.at)
     await this.#mark()
@@ -362,6 +373,7 @@ export class Store {
   #isOld({ issues = [], parts = [] }: { issues?: readonly string[]; parts?: readonly Part[] }) {
     for (const id of issues) this.#old.issues.add(id)
     this.#old.basics ||= parts.some((part) => basicParts.has(part))
+    this.#old.drafts ||= parts.includes('drafts')
     for (const asked of this.#asked.values()) {
       // What nobody looks at is forgotten with the next change: nobody says what it goes by.
       asked.isOld ||= asked.watchers.size === 0 || goesBy(asked, issues, parts)
@@ -435,33 +447,36 @@ export class Store {
 
   #hasOld(): boolean {
     for (const [key, { isOld, watchers }] of this.#asked) if (isOld && watchers.size === 0) this.#asked.delete(key)
-    const { all, basics, issues } = this.#old
-    return all || basics || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
+    const { all, basics, drafts, issues } = this.#old
+    return all || basics || drafts || issues.size > 0 || [...this.#asked.values()].some(({ isOld }) => isOld)
   }
 
   async #loadOnce(): Promise<boolean> {
-    const { all, basics, issues } = this.#old
+    const { all, basics, drafts, issues } = this.#old
     const asked = [...this.#asked.values()].filter(({ isOld }) => isOld)
-    this.#old = { all: false, basics: false, issues: new Set() }
+    this.#old = { all: false, basics: false, drafts: false, issues: new Set() }
     for (const one of asked) one.isOld = false
     const number = ++this.#loads
     const every = all || issues.size > AT_ONCE
     const names = [...issues]
     try {
-      const [page, named] = await Promise.all([
+      const [page, named, written] = await Promise.all([
         every || names.length > 0
           ? this.#look({ window: { rows: every ? { current: { team: null } } : { these: names } } })
           : undefined,
         basics || all ? this.#look({ window: 'basics' }) : undefined,
+        drafts || all ? this.#look({ window: 'drafts' }) : undefined,
         this.#mark(),
         ...asked.map((one) => this.#ask(one)),
       ])
       if (page) this.#take(page.ok as RowsPage, every ? undefined : names)
       if (named) this.#basics = named.ok as Basics
+      if (written) this.#draftsSaid = written.ok as unknown as DraftView[]
     } catch (why) {
       // Nothing of it is forgotten.
       this.#old.all ||= all
       this.#old.basics ||= basics
+      this.#old.drafts ||= drafts
       for (const id of issues) this.#old.issues.add(id)
       for (const one of asked) one.isOld = true
       if (why instanceof Refused) this.#trouble = why.message
@@ -579,14 +594,15 @@ export class Store {
   // ---- What the line of changes needs ----
 
   readonly #askFor = (op: Op): number => {
-    const issues = issuesOf(op)
+    const [issues, more] = [issuesOf(op), moreOf(op)]
+    if (issues.length === 0 && more === undefined) return 0
     this.#isOld({ issues })
-    if (changesMore(op)) {
+    if (more === 'drafts') this.#old.drafts = true
+    if (more === 'basics') {
       this.#old.basics = true
       // Which issue a comment is on isn't known here.
       for (const asked of this.#asked.values()) asked.isOld ||= isView(asked.op)
     }
-    if (issues.length === 0 && !changesMore(op)) return 0
     this.#reloadSoon()
     return this.#loads + 1
   }
@@ -644,6 +660,22 @@ export class Store {
     const seen = before && same(before, now) ? before : now
     this.#drafts.set(about, seen)
     return seen
+  }
+
+  /** Every draft there is, the one that was saved last first. */
+  readonly allDrafts = (): readonly DraftLine[] => {
+    if (this.#draftLines) return this.#draftLines
+    const times = new Map(this.#draftsSaid.map(({ key, at }) => [key, at]))
+    const lines: DraftLine[] = []
+    for (const [key, value] of this.#seen.prefs) {
+      if (!isDraftKey(key) || !isDraft(value)) continue
+      const end = key.lastIndexOf('.')
+      lines.push({ ...value, about: key.slice(DRAFT.length, end), name: key.slice(end + 1), at: times.get(key) ?? null })
+    }
+    lines.sort((one, other) => (other.at ?? Infinity) - (one.at ?? Infinity) || 0)
+    this.#draftLines = same(this.#linesBefore, lines) ? this.#linesBefore : lines
+    this.#linesBefore = this.#draftLines
+    return this.#draftLines
   }
 
   #draftsOf(start: string): Drafts {
@@ -737,6 +769,7 @@ export class Store {
     const there = {
       rows: this.#rows,
       basics: this.#basics,
+      drafts: this.#draftsSaid,
       onTop: this.#line.onTop(),
       typing: [...this.#typing].map(([key, { value }]) => [key, value] as const),
       unsaved: this.#line.unsaved(),
@@ -744,6 +777,7 @@ export class Store {
     this.#seen = see(there, this.#seen)
     this.#draftsBefore = new Map([...this.#draftsBefore, ...this.#drafts].slice(-KEPT * 10))
     this.#drafts = new Map()
+    this.#draftLines = undefined
     for (const asked of this.#asked.values()) this.#makeSeen(asked, there)
     for (const tell of [...this.#listeners]) tell()
   }

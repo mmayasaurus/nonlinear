@@ -166,6 +166,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" => (&[Part::Prefs], Others::None),
+        "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
         "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => (&[], Others::None),
         _ => return None,

@@ -21,8 +21,8 @@ pub use call::{
 pub use edit::{Change, Edit, Field, Moved, NewLabel, NewProject, What};
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
-    Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
-    Rows, RowsPage, StatusView, TeamView,
+    Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
+    ProjectView, Rows, RowsPage, StatusView, TeamView,
 };
 pub use server_file::{
     CHALLENGE_HEADER, EVERYDAY_FOLDER, FolderId, Health, NoServer, SERVER_FILE, ServerFile, hex,

@@ -127,7 +127,7 @@ test('both values are there when the field has moved on, and either can win', as
     if (which === 'theirs') {
       await until('the draft', () => store.drafts('TST-1').states['title']?.state === 'saved')
       expect(store.drafts('TST-1').drafts).toEqual({ title: { from: 'Theirs', text: 'Mine' } })
-      expect(server.basics.prefs['draft.TST-1.title']).toEqual({ from: 'Theirs', text: 'Mine' })
+      expect(server.drafts.get('draft.TST-1.title')?.value).toEqual({ from: 'Theirs', text: 'Mine' })
     }
   }
 })
@@ -249,7 +249,7 @@ test('what was typed while the server was away is saved as soon as it is back', 
   server.comeBack('two')
   await saved
   await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
-  expect(server.basics.prefs['draft.TST-1.comment']).toEqual({ from: '', text: 'Half a sentence' })
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'Half a sentence' })
   expect(server.rows.get('TST-1')?.title).toBe('Mine')
 })
 
@@ -270,7 +270,7 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     expect(await saved).toEqual(new Lost(words.otherData))
     expect(store.rows()).toHaveLength(1)
     expect(server.rows.get('TST-1')?.title).toBe(other)
-    expect(server.basics.prefs).not.toHaveProperty('draft.TST-1.comment')
+    expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
     expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Half a sentence')
     expect(store.drafts('TST-1').states['comment']).toEqual({ state: 'only_here', says: words.otherData })
     // Whoever looks at it can still save it, for what is there now.
@@ -282,7 +282,7 @@ test('a server with other data: all is loaded anew, and nothing typed goes there
     store.write('TST-1', 'comment', { from: '', text: 'A whole sentence.' })
     await until('the draft', () => store.drafts('TST-1').states['comment']?.state === 'saved')
     store.write('TST-1', 'comment', null)
-    await until('no draft', () => server.basics.prefs['draft.TST-1.comment'] === null)
+    await until('no draft', () => !server.drafts.has('draft.TST-1.comment'))
     await until('all to be here', () => store.unsaved().length === 0)
     server.change('TST-1', { title: 'The issue TST-1' })
     await until('the old title', () => store.row('TST-1')?.title === 'The issue TST-1')
@@ -462,10 +462,10 @@ test('whoever wants to close the window hears of each letter that isn’t saved'
   // The window goes out of sight, or is closed: then it is saved without a pause.
   store.saveDrafts()
   await until('the draft', () => !store.hasUnsaved())
-  expect(server.basics.prefs['draft.TST-1.comment']).toEqual({ from: '', text: 'x' })
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'x' })
   store.write('TST-1', 'comment', { from: '', text: 'xy' })
   store.close()
-  expect(server.basics.prefs['draft.TST-1.comment']).toEqual({ from: '', text: 'xy' })
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'xy' })
 })
 
 test('a server whose stream ends at once isn’t asked without a pause', async () => {
@@ -707,4 +707,38 @@ test('when the server says why it can’t go on, the window has its words', asyn
     const now = store.standing()
     return now.is === 'away' && now.says === '40 windows are open already.'
   })
+})
+
+test('a draft that is saved makes nobody load anything but the drafts', async () => {
+  const server = one()
+  const [store, other] = [await open(server), await open(server)]
+  const count = (name: string) => server.names().filter((one) => one === name).length
+  const [basics, rows] = [count('basics'), count('rows')]
+  store.write('TST-1', 'comment', { from: '', text: 'x' })
+  await until('the other window to have it', () => other.drafts('TST-1').states['comment']?.state === 'saved')
+  await until('all to be here', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  expect([count('basics'), count('rows')]).toEqual([basics, rows])
+  expect(other.drafts('TST-1').drafts).toEqual({ comment: { from: '', text: 'x' } })
+  store.write('TST-1', 'comment', null)
+  await until('it to be gone everywhere', () => other.allDrafts().length === 0 && server.drafts.size === 0)
+})
+
+test('all drafts in one list, the last one first, and with those that aren’t saved', async () => {
+  const server = one()
+  const store = await open(server)
+  for (const [about, name] of [['TST-1', 'comment'], ['new', '0b1c'], ['TST-2', 'description']] as const) {
+    store.write(about, name, { from: '', text: about })
+    await until('it to be saved', () => store.drafts(about).states[name]?.state === 'saved')
+  }
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'title', { from: 'Old', text: 'New' })
+  const lines = store.allDrafts()
+  expect(lines.map(({ about, name, at }) => [about, name, at !== null])).toEqual([
+    ['TST-1', 'title', false],
+    ['TST-2', 'description', true],
+    ['new', '0b1c', true],
+    ['TST-1', 'comment', true],
+  ])
+  expect(store.allDrafts()).toBe(lines)
 })

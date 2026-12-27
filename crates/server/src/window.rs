@@ -83,6 +83,7 @@ pub(crate) async fn answer(
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
+        WindowOp::Drafts => at_the_store(app, |app| value(app.store.drafts())).await,
 
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;

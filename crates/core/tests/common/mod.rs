@@ -112,6 +112,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Labels => format!("{:?}", basics.labels),
             Part::Crew => format!("{:?}", basics.crew),
             Part::Prefs => format!("{:?}", basics.prefs),
+            Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => format!("{:?}", b.store.open_asks().unwrap()),
             // With the names that stand for its numbers.
             Part::Brain => rows(

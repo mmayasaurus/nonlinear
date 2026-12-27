@@ -16,9 +16,10 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, Edit, Field, HistoryLine, Hit, IssueView, ListFilter, Me, Moved, NewAsk,
-    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome,
-    OwnerOp, Part, ProofFile, Role, Rows, RowsPage, Saved, Sign, SignInTo, What, WindowOp,
+    CommentView, CopyKind, DraftView, Edit, Field, HistoryLine, Hit, IssueView, ListFilter, Me,
+    Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
+    Op, Outcome, OwnerOp, Part, ProofFile, Role, Rows, RowsPage, Saved, Sign, SignInTo, What,
+    WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -67,7 +68,8 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
-            | WindowOp::SetPref { .. } => what_the_window_shows,
+            | WindowOp::SetPref { .. }
+            | WindowOp::Drafts => what_the_window_shows,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1131,6 +1133,23 @@ async fn what_the_window_shows() {
     let since = WindowOp::ChangesSince { at: basics.at };
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
+
+    let write = WindowOp::SetPref {
+        key: "draft.TST-1.comment".into(),
+        value: json!({ "from": "", "text": "Hm" }),
+    };
+    let _: Value = ask(&s, &window, Op::Window(write)).await;
+    let drafts: Vec<DraftView> = ask(&s, &window, Op::Window(WindowOp::Drafts)).await;
+    let [draft] = drafts.as_slice() else {
+        panic!("one draft: {drafts:?}")
+    };
+    assert_eq!(draft.key, "draft.TST-1.comment");
+    assert_eq!(draft.value, json!({ "from": "", "text": "Hm" }));
+    let since = WindowOp::ChangesSince { at: after.at };
+    let changes: Changes = ask(&s, &window, Op::Window(since)).await;
+    assert_eq!(changes.parts, [Part::Drafts]);
+    let again: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+    assert_eq!(again.prefs, after.prefs);
     assert_eq!(changes.issues, [""; 0]);
 }
 
