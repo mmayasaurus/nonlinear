@@ -586,6 +586,9 @@ fn values(b: &Bench) -> Values {
             }
         }
     }
+    // What the agents call the owner is in no table of its own.
+    let called = ["owner", "1", "name"].map(Into::into);
+    found.insert(called, json!(b.store.owner_name().unwrap()));
     found
 }
 

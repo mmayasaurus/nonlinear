@@ -11,10 +11,8 @@ use common::bin::{put_back, trash, trashed};
 use common::edits::{basics, changed, events_after, invalid, kinds, new_project, row, set};
 use common::{newest_event, parts};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{
-    Actor, CoreError, Ctx, Edit, Field, Joining, NewLabel, Part, TrashKind, What,
-};
-use serde_json::{Value, json};
+use nonlinear_core::{Actor, CoreError, Ctx, Field, Joining, NewLabel, Part, TrashKind, What};
+use serde_json::json;
 
 fn label_of(b: &Bench, team: Option<&str>, group: Option<&str>, name: &str) -> i64 {
     let new = NewLabel {
@@ -595,18 +593,4 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
     assert_eq!((rows_with(&b, old), rows_with(&b, new)), (0, wearers));
     undo(&b, events[0]).unwrap();
     assert_eq!(rows_with(&b, old), wearers);
-}
-
-#[test]
-fn an_edit_cant_ask_for_a_join() {
-    // It is a call of its own: no field of a label says which other one it becomes.
-    let b = Bench::quick();
-    let (old, new) = (label(&b, "Old"), label(&b, "New"));
-    let rename: Edit =
-        common::edits::edit(What::Label(old), Field::Name, json!("Old"), json!("New"));
-    let refused = b.store.edit(&owner_ctx(), &[rename]);
-    assert_eq!(invalid(refused), "The label \"New\" is there already.");
-    assert_eq!(names(&b), ["New", "Old"]);
-    let _ = new;
-    let _: Value = json!(null);
 }

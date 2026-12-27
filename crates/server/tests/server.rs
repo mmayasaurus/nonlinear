@@ -648,6 +648,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
+            // There is one label only.
+            OwnerOp::JoinLabels { .. } => 404,
             // Nobody has it, and it is done already.
             OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
             _ => 200,
@@ -2641,9 +2643,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
     assert_eq!(one.key_of("agent-m"), key);
     // And what is the window's own.
     for op in window_ops("word") {
+        // There are no two labels to join, and the window hears that as the owner would.
+        let expected = match op {
+            WindowOp::BeforeJoin { .. } => 404,
+            _ => 200,
+        };
         let op = json!({ "window": op });
         let answer = one.call(&window, op.clone()).await;
-        assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        assert_eq!(answer.status, expected, "{op}: {}", answer.body);
         two.call(&owner, op).await.refused(403);
     }
 }
@@ -2792,11 +2799,16 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             op,
             WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
         );
+        // Looking at what a join would do is looking, also where there are no labels.
+        let expected = match op {
+            WindowOp::BeforeJoin { .. } => 404,
+            _ => 200,
+        };
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {
             assert!(answer.refused(403).starts_with(only), "{op:?}");
         } else {
-            assert_eq!(answer.status, 200, "{op:?}: {}", answer.body);
+            assert_eq!(answer.status, expected, "{op:?}: {}", answer.body);
         }
     }
     // Neither does it change by itself, however long it is open.
