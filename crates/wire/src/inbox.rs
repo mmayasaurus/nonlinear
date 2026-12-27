@@ -119,7 +119,8 @@ pub struct InboxLine {
     pub outside: bool,
     /// The number of the pull request.
     pub pull: Option<u32>,
-    /// How often it happened within ten minutes. Those are one line.
+    /// How often it happened within ten minutes. Those are one line, as long as that line
+    /// is unread and what it says still waits. After that it is a new line.
     pub count: u32,
     pub read_at: Option<Ms>,
     /// Since when it doesn't wait any more. Only for what waits for the owner.

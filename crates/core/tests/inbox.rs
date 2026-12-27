@@ -212,9 +212,11 @@ fn the_owners_own_changes_write_no_line() {
     let all = lines(&b, EVERYTHING);
     assert_eq!(
         short(&all),
-        [(InboxKind::NeedsYourCheck, "TST-3", "agent-a", "Ready now.")]
+        [
+            (InboxKind::NeedsYourCheck, "TST-3", "agent-a", "Ready."),
+            (InboxKind::NeedsYourCheck, "TST-3", "agent-a", "Ready now.")
+        ]
     );
-    assert_eq!(all[0].count, 2);
 }
 
 // ---- What waits ----
@@ -443,9 +445,10 @@ fn five_of_the_same_kind_within_ten_minutes_are_one_line_with_a_count() {
     assert_eq!(counts, [5, 1]);
 }
 
-/// The owner has read it, and then it happens again.
+/// The owner has read it, and then it happens again. That is a new line, however soon:
+/// the one that was read stays read, and keeps its place.
 #[test]
-fn a_line_that_was_read_is_new_again_when_it_happens_again() {
+fn what_happens_again_after_its_line_was_read_is_a_new_line() {
     let b = Bench::new();
     let a = b.agent("agent-a", "one");
     let id = b.issue("One");
@@ -459,8 +462,54 @@ fn a_line_that_was_read_is_new_again_when_it_happens_again() {
     b.clock.advance(MINUTE);
     stuck(&b, &a, &id, "Second.");
     let all = lines(&b, HAPPENED);
-    assert_eq!((all.len(), all[0].count, all[0].read_at), (1, 2, None));
+    let counts: Vec<(u32, bool)> = all
+        .iter()
+        .map(|line| (line.count, line.read_at.is_some()))
+        .collect();
+    assert_eq!(counts, [(1, true), (1, false)]);
     assert_eq!(numbers(&b).1, 1);
+    // What comes within ten minutes of the new one goes into that.
+    b.clock.advance(MINUTE);
+    stuck(&b, &a, &id, "Third.");
+    let all = lines(&b, HAPPENED);
+    assert_eq!(
+        short(&all),
+        [
+            (InboxKind::Stuck, "TST-1", "agent-a", "First."),
+            (InboxKind::Stuck, "TST-1", "agent-a", "Third.")
+        ]
+    );
+    assert_eq!((all[1].count, numbers(&b).1), (2, 1));
+}
+
+/// Quick rounds are usual with agents: done, sent back, done again. A wait that is over
+/// takes nothing new in, so the second wait has a line of its own and makes its notice.
+#[test]
+fn work_that_comes_back_for_a_second_check_is_a_new_line_with_a_notice_of_its_own() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Ready.");
+    let first = b.store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(first.len(), 1);
+    b.clock.advance(MINUTE);
+    b.store.check(&owner_ctx(), &id, false, "Not yet.").unwrap();
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
+    b.clock.advance(MINUTE);
+    finishes(&b, &a, &id, "Ready now.");
+
+    let second = b.store.worth_a_notice(first[0].line, 10).unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].kind, InboxKind::NeedsYourCheck);
+    let all = lines(&b, EVERYTHING);
+    let over: Vec<(u32, bool)> = all
+        .iter()
+        .map(|line| (line.count, line.done_at.is_some()))
+        .collect();
+    assert_eq!(over, [(1, true), (1, false)]);
+    assert_eq!(second[0].line, all[1].id);
+    assert_eq!(numbers(&b), (1, 0));
 }
 
 // ---- Read ----

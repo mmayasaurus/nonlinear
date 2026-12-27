@@ -37,7 +37,8 @@ outside: boolean,
  */
 pull: number | null, 
 /**
- * How often it happened within ten minutes. Those are one line.
+ * How often it happened within ten minutes. Those are one line, as long as that line
+ * is unread and what it says still waits. After that it is a new line.
  */
 count: number, read_at: number | null, 
 /**
