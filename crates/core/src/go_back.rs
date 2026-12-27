@@ -873,6 +873,40 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
     Ok(())
 }
 
+/// For a start that is refused. If Nonlinear went back to a backup and no start has told the
+/// owner yet, the words say that too, and where everything from before is: whoever reads
+/// only that the database can't be used, right after going back, thinks the worst. Once a
+/// start has told the owner, the note is gone and this adds nothing.
+pub(crate) fn said_at_a_refused_start(error: CoreError, data: &Path) -> CoreError {
+    let Some(note) = note_in(data) else {
+        return error;
+    };
+    let above = data.parent().unwrap_or(data);
+    // It may not have its name yet.
+    let waiting = above.join(format!("{BUILD}{}", note.ending));
+    let name = match is_real_folder(&waiting) && own_note(&waiting).is_none() {
+        true => format!("{BUILD}{}", note.ending),
+        false => note.aside.clone(),
+    };
+    let more = format!(
+        " Nonlinear went back to a backup just before this. Everything as it was before that \
+         is in the folder \"{name}\", beside the data folder, and nothing in it was changed."
+    );
+    // Before the path that the words end with, if they do.
+    let add = |message: String| match message.split_once("\n> ") {
+        Some((words, path)) => format!("{words}{more}\n> {path}"),
+        None => format!("{message}{more}"),
+    };
+    match error {
+        CoreError::Internal(message) => CoreError::Internal(add(message)),
+        CoreError::CantUse { why, message } => CoreError::CantUse {
+            why,
+            message: add(message),
+        },
+        other => other,
+    }
+}
+
 /// How long a folder that was cut off in its first moment is left alone.
 const FIRST_MOMENT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 

@@ -152,8 +152,9 @@ impl Store {
             let key_reader = open_reader(&home)?;
             Ok((writer, readers, key_reader))
         };
-        let (writer, readers, key_reader) =
-            files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
+        let (writer, readers, key_reader) = files::opened_after_clearing(&home.dir, open)
+            .map_err(|e| name_folder(e, &home.dir))
+            .map_err(|e| crate::go_back::said_at_a_refused_start(e, &home.dir))?;
         home.database_is_open()?;
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();

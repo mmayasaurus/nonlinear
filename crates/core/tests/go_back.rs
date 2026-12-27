@@ -1750,6 +1750,50 @@ fn after_the_data_folder_was_moved_nothing_is_begun() {
     assert!(!p.store.is_going_back());
 }
 
+/// A start that is refused right after Nonlinear went back, because the disk is full or the
+/// database can't be read, says that it went back and where everything from before is.
+/// Without that the owner would only read that the database can't be used, and think the
+/// worst.
+#[test]
+fn a_start_that_is_refused_after_going_back_says_that_it_went_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut p = place();
+    let snapshot = worked(&p.store, p.top.path());
+    let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+    p.close();
+    let went = go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    let name = went.kept_as.file_name().unwrap().to_str().unwrap();
+    let db = p.data.join("nonlinear.db");
+    let (data, clock) = (p.data.clone(), p.clock.clone());
+    let open = || {
+        let home = Home::open(&data).unwrap();
+        Store::open(home, clock.clone()).map(drop)
+    };
+
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o000)).unwrap();
+    let refused = open().unwrap_err().to_string();
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(
+        refused.contains(&format!(
+            "Nonlinear went back to a backup just before this. Everything as it was before \
+             that is in the folder \"{name}\", beside the data folder, and nothing in it was \
+             changed."
+        )),
+        "{refused}"
+    );
+    // The trouble itself is still said, and first.
+    assert!(!refused.starts_with("Nonlinear went back"), "{refused}");
+
+    // Once it starts, the owner gets the notice, and no later refusal says it again.
+    p.again();
+    assert!(p.store.after_going_back().unwrap().is_some());
+    p.close();
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o000)).unwrap();
+    let refused = open().unwrap_err().to_string();
+    fs::set_permissions(&db, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(!refused.contains("went back to a backup"), "{refused}");
+}
+
 /// What the other process does in the start after going back: it opens the data folder and
 /// tells the owner. On its own, as a test, it does nothing.
 #[test]
