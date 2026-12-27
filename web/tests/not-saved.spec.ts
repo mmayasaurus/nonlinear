@@ -35,12 +35,19 @@ test('something short that is refused is said once, with the server’s own sent
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)
   const { priority } = await issue(nonlinear)
+  // From here on the test says what time it is.
+  await page.clock.install()
   await edit(page, change('priority', priority, 9))
   const said = page.locator('.toast')
   await expect(said).toContainText('The priority of TST-3 isn’t saved.')
   await expect(said.locator('.toast-note')).not.toHaveText('')
   await expect(bar(page)).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
+  // Whoever looked elsewhere for a while still finds it: nothing else in the window says it.
+  await page.clock.fastForward('05:00')
+  await expect(said).toContainText('The priority of TST-3 isn’t saved.')
+  await said.getByRole('button', { name: 'Close' }).click()
+  await expect(said).toHaveCount(0)
 })
 
 test('a text that is refused stays, until it is saved or let go', async ({ nonlinear, openWindow }) => {
@@ -286,4 +293,45 @@ test('what a form has sent while Nonlinear is away is in the bar, and saved late
   await expect(form).toHaveCount(0)
   await expect(bar(page)).toHaveCount(0)
   expect((await nonlinear.call({ window: 'basics' })).teams).toHaveLength(2)
+})
+
+test('two lists of lines: both are shown, each line by itself', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  // Only the owner changes what counts as done: here, in another window.
+  const lines = (await issue(nonlinear)).done_means.map(({ id, text }) => ({ id, text }))
+  await nonlinear.call({ edit: change('done_means', lines, [{ text: 'The other window’s line' }]) })
+  await edit(page, change('done_means', lines, [{ text: 'My first line' }, { text: 'My second line' }]))
+  const both = page.getByRole('alertdialog', { name: 'You changed the list of what done means in another window' })
+  await expect(both.getByRole('region', { name: 'There now' })).toContainText('The other window’s line')
+  await expect(both.getByRole('region', { name: 'Yours' })).toContainText('My first line')
+  await expect(both.getByRole('region', { name: 'Yours' })).toContainText('My second line')
+  // Theirs stays, and my lines are a draft.
+  await both.getByRole('button', { name: 'Keep what’s there' }).click()
+  await expect
+    .poll(async () => (await nonlinear.call({ window: 'drafts' })).map(({ key, value }) => ({ key, value })))
+    .toEqual([{ key: 'draft.TST-3.done_means', value: { from: '', text: 'My first line\nMy second line' } }])
+  expect((await issue(nonlinear)).done_means.map(({ text }) => text)).toEqual(['The other window’s line'])
+})
+
+test('letting words go is one press, and can be taken back for a while', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  const long = 'Much too long. '.repeat(100)
+  await edit(page, change('title', title, long))
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(list(page)).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  const said = page.locator('.toast')
+  await expect(said).toContainText('The title of TST-3 was let go.')
+  await said.getByRole('button', { name: 'Undo' }).click()
+  // It is back as it was, with its words.
+  await expect(bar(page)).toContainText('1 change isn’t saved')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page)).toContainText(long.trim())
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { store: Store }).store.hasUnsaved())).toBe(false)
 })

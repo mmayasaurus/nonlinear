@@ -32,8 +32,9 @@ export interface Unsaved {
   both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
-  /** Lets it go. Not one that has been sent and may be done: wait for its answer. */
-  drop: () => void
+  /** Lets it go. Not one that has been sent and may be done: wait for its answer. Gives back
+      what takes that back, for an "Undo". */
+  drop: () => () => void
   /** Ends `changed`. A text that loses becomes a draft. `both` is for two texts only: what is
       there now, and mine below it, to be tidied up by hand. */
   answer: (which: Winner) => void
@@ -351,13 +352,21 @@ export class Line {
     })
   }
 
-  #drop(one: Waiting) {
+  #drop(one: Waiting): () => void {
     // One that may have been done can't be taken back by forgetting it.
-    if (one.state === 'said' || one.state === 'sending' || (isOnItsWay(one) && one.unsure)) return
+    const isHere = this.#all.includes(one)
+    if (!isHere || one.state === 'said' || one.state === 'sending' || (isOnItsWay(one) && one.unsure)) return () => undefined
     this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#around.draw()
     this.send()
+    return () => {
+      if (this.#all.includes(one)) return
+      // Where it was in the line.
+      this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
+      this.#around.draw()
+      this.send()
+    }
   }
 
   #answer(one: Waiting, which: Winner) {
@@ -430,6 +439,12 @@ export class Line {
     return this.#all.some((one) => isOnItsWay(one) && which(one.op))
   }
 
+  /** Somebody has written something newer into the same field. What was refused of it before
+      goes, and whoever waited for it has heard of the no already. */
+  passedBy(which: (op: Op) => boolean) {
+    this.#all = this.#all.filter((one) => !((one.state === 'refused' || one.state === 'changed') && which(one.op)))
+  }
+
   /** Somebody wanted to close the window, and what is on its way took too long. From now on it
       is spoken of. */
   sayNow() {
@@ -482,9 +497,7 @@ export class Line {
           () => undefined,
         )
       },
-      drop: () => {
-        this.#drop(one)
-      },
+      drop: () => this.#drop(one),
       answer: (which) => {
         this.#answer(one, which)
       },

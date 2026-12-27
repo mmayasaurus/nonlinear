@@ -1296,3 +1296,24 @@ test('after a fault of the server nobody knows whether it was done: trying again
   held(server).answer(5)
   await until('it to be saved', () => store.unsaved().length === 0)
 })
+
+test('a field that was refused isn’t sent again as it is, and a newer text takes the place of the refused one', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  store.write('TST-1', 'title', 'Too long', 'As it was')
+  store.saveField({ issue: 'TST-1' }, 'title')?.catch(() => undefined)
+  held(server).refuse(400, 'A title can’t be that.')
+  await until('the no', () => store.unsaved().some(({ state }) => state === 'refused'))
+  // The field loses the focus, and nothing has changed in it.
+  expect(store.saveField({ issue: 'TST-1' }, 'title')).toBeUndefined()
+  expect(store.unsaved()).toHaveLength(1)
+  expect(server.held).toHaveLength(0)
+  // Somebody mends the text. The one that was refused is of no use any more.
+  store.write('TST-1', 'title', 'Shorter', 'As it was')
+  store.saveField({ issue: 'TST-1' }, 'title')?.catch(() => undefined)
+  expect(store.unsaved().map(({ op }) => JSON.stringify(op))).toEqual([expect.stringContaining('"from":"As it was","to":"Shorter"')])
+  held(server).answer()
+  await until('it to be saved', () => store.unsaved().length === 0 && store.drafts('TST-1').drafts['title'] === undefined)
+  expect(server.rows.get('TST-1')?.title).toBe('Shorter')
+})

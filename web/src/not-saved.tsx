@@ -48,7 +48,8 @@ export function NotSaved() {
         if (asked.has(one.key)) continue
         asked.add(one.key)
         const about = store.basics()
-        if (about) toast({ text: `${nameOfChange(one.op, about)} isn’t saved.`, note: one.says, wrong: true })
+        // It stays until somebody has read it: nothing else in the window says it.
+        if (about) toast({ text: `${nameOfChange(one.op, about)} isn’t saved.`, note: one.says, wrong: true, stays: true })
         one.drop()
       }
       // Somebody has changed the same just before. That is asked at once, if nothing else is
@@ -101,7 +102,13 @@ export function NotSaved() {
           what: nameOfChange(one.op, basics),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
-          ...(one.needsYou && { onDrop: one.drop }),
+          ...(one.needsYou && {
+            // One press, and a while to take it back.
+            onDrop: () => {
+              const undo = one.drop()
+              toast({ text: `${nameOfChange(one.op, basics)} was let go.`, action: { name: 'Undo', icon: 'undo', onPress: undo } })
+            },
+          }),
           ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
           ...(isClashing(one) && {
             onBoth: () => {
@@ -188,6 +195,33 @@ function BothOf({
       />
     )
   }
+  // Two lists of lines that somebody wrote, each line by itself.
+  const [linesNow, myLines] = [linesOf(now), linesOf(mine)]
+  if (linesNow !== undefined && myLines !== undefined) {
+    return (
+      <BothValues
+        {...usual}
+        texts={[
+          {
+            title: 'There now',
+            face: faceOf(last, basics.crew),
+            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : 'Saved',
+            text: linesNow,
+            press: 'Keep what’s there',
+            onPress: decide('theirs'),
+          },
+          {
+            title: 'Yours',
+            face: <Portrait name="You" owner size={32} silent />,
+            note: 'Not saved yet',
+            text: myLines,
+            press: 'Use mine',
+            onPress: decide('mine'),
+          },
+        ]}
+      />
+    )
+  }
   const [there, picked] = [nameOfValue(field, now, basics, today), nameOfValue(field, mine, basics, today)]
   return (
     <BothValues
@@ -210,6 +244,15 @@ function BothOf({
       ]}
     />
   )
+}
+
+/** A list of lines as a text, one below the other. Nothing if it is no such list. */
+function linesOf(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return undefined
+  const lines = value.map((one: unknown) =>
+    typeof one === 'string' ? one : typeof one === 'object' && one !== null && 'text' in one && typeof one.text === 'string' ? one.text : undefined,
+  )
+  return lines.every((line) => line !== undefined) ? lines.join('\n') : undefined
 }
 
 function titleOf(name: string, last: HistoryLine | undefined): string {

@@ -784,8 +784,9 @@ export class Store {
   }
 
   /** Sends what somebody wrote into a field as an edit that expects what the field showed at
-      the first letter. Nothing if nothing was written, or if this text is on its way already.
-      The draft goes when the server has the text. */
+      the first letter. Nothing if nothing was written, or if this text is in the line already,
+      on its way or refused. An older text of the field that was refused goes: the field says
+      something newer. The draft goes when the server has the text. */
   readonly saveField = (what: What, field: Field): Promise<number[]> | undefined => {
     const key = `${DRAFT}${draftAbout(what)}.${field}`
     const draft = this.#draftNow(key)
@@ -794,9 +795,14 @@ export class Store {
       this.#putAway(key)
       return undefined
     }
-    const isThis = (op: Op) =>
-      changesOf(op).some((one) => same(one.what, what) && one.change.field === field && one.change.to === draft.text)
-    if (this.#line.hasOnItsWay(isThis)) return undefined
+    const isOfIt = (op: Op) => {
+      const [one, ...more] = changesOf(op)
+      return one !== undefined && more.length === 0 && same(one.what, what) && one.change.field === field
+    }
+    const isThis = (op: Op) => isOfIt(op) && changesOf(op)[0]?.change.to === draft.text
+    // Enter and then leaving the field, or leaving it again after a no: once is enough.
+    if (this.#line.unsaved().some(({ op }) => isThis(op))) return undefined
+    this.#line.passedBy(isOfIt)
     return this.edit([{ what, changes: [{ field, from: draft.from, to: draft.text }] }])
   }
 
