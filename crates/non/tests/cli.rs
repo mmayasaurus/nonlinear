@@ -251,8 +251,11 @@ fn json_is_valid_for_every_command() {
     let id = json(&a, &["create", "A new thing", "--done-means", "It works"]);
     assert_eq!(id, "TST-1");
     json(&a, &["claim", "TST-1"]);
+    let events = json(&a, &["edit", "TST-1", "--priority", "2"]);
+    assert_eq!(events.as_array().unwrap().len(), 1);
     json(&a, &["mine"]);
     json(&a, &["areas"]);
+    assert_eq!(json(&a, &["projects"]), json!([]));
     json(&a, &["list"]);
     json(&a, &["comment", "TST-1", "Going on."]);
     let attached = json(&a, &["attach", "TST-1", file]);
@@ -292,7 +295,7 @@ fn json_is_valid_for_every_command() {
     json(&b, &["claim", "TST-2"]);
     json(&b, &["unclaim", "TST-2"]);
     json(&b, &["sign-off"]);
-    assert_eq!(done.len(), 27, "{done:?}");
+    assert_eq!(done.len(), 29, "{done:?}");
 
     // Refusals, wrong command lines and help are documents too.
     let error = |code: i32, stand_down: Value, words: &[&str]| {
