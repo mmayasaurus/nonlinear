@@ -7,6 +7,8 @@ use crate::rows::rows_in_order;
 use crate::search::one_line;
 use crate::sizes::{LINE, SHORTER, at_most};
 use crate::teams::team_id;
+use nonlinear_wire::Show;
+
 use crate::{CoreError, IssueRow, Spent, Store};
 
 impl Store {
@@ -30,6 +32,13 @@ impl Store {
             let issues = duplicates::alike(conn, now, team, &one_line(title), parent)?;
             rows_in_order(conn, &issues, quiet_before(conn, now, self.limits())?)
         })
+    }
+
+    /// An issue as Markdown: the text that `non view` prints for the owner, with the times
+    /// in this Mac's time zone. Both are written by the same function.
+    pub fn as_text(&self, id: &str) -> Result<String, CoreError> {
+        let issue = self.view_issue(id)?;
+        Ok(Show::for_the_owner_at(self.now()).view(&issue))
     }
 
     /// How long agents have worked on an issue, and whether somebody does now.

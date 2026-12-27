@@ -7,10 +7,12 @@
 
 use std::cmp::Reverse;
 
+use jiff::tz::TimeZone;
+
 use crate::time::Times;
 use crate::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, name_key, quoted, quoted_from,
 };
 
 /// How many comments and answers `view` shows.
@@ -57,6 +59,14 @@ impl Show {
         Show {
             times: Times::here(),
             me: me.map(name_key),
+        }
+    }
+
+    /// For the owner, who reads at this time in this Mac's time zone.
+    pub fn for_the_owner_at(now: Ms) -> Show {
+        Show {
+            times: Times::new(now, TimeZone::system()),
+            me: None,
         }
     }
 

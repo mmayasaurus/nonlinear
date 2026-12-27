@@ -10,8 +10,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{Server, Team};
+use jiff::tz::TimeZone;
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{Changes, CopyKind, Reply};
+use serde_json::{Value, json};
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -131,4 +133,65 @@ fn ten_windows_dont_slow_an_agent_down() {
     });
     println!("a claim without and with ten windows took {all:?}");
     assert!(little, "{all:?}");
+}
+
+/// Asks as the window does, and gives back what came of it.
+fn window_asks(server: &Server, key: &str, op: Value) -> Value {
+    let call = json!({
+        "request_id": uuid::Uuid::new_v4(),
+        "place": { "program": "test", "folder": server.home },
+        "op": { "window": op },
+    });
+    let at = format!("http://127.0.0.1:{}/v1/call", server.file().port);
+    let mut answer = ureq::post(at)
+        .header("Authorization", format!("Bearer {key}"))
+        .send(call.to_string())
+        .unwrap();
+    let text = answer.body_mut().read_to_string().unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
+}
+
+/// "Copy as Markdown" in the window is what `non view` prints for the owner, to the letter.
+#[test]
+fn the_window_copies_an_issue_as_non_view_prints_it() {
+    let (server, key) = with_a_window();
+    let team = Team::on(Arc::clone(&server));
+    let agent = team.agent("agent-a");
+    let id = team.issue_with(json!({
+        "title": "A title", "description": "Some words.\n\nAnd more.", "kind": "bug",
+        "done_means": ["It works.", "It is quick."], "touches": ["src/a.rs"],
+    }));
+    agent.does(&["claim", &id]);
+    agent.does(&["comment", &id, "A comment."]);
+    agent.does(&["prove", &id, "--line", "1", "It ran."]);
+    agent.does(&[
+        "ask",
+        &id,
+        "Which one?",
+        "--choice",
+        "This",
+        "--choice",
+        "That",
+    ]);
+    // The server writes its times in the zone of this Mac, so `non` has to be there too.
+    let zone = TimeZone::system();
+    let zone = zone.iana_name().expect("this Mac's time zone has a name");
+    let owner = team.nobody().with("TZ", zone);
+    // Twice, in case midnight is between the two: then a time gets its day.
+    let same = (0..2).any(|_| {
+        let printed = owner.does(&["view", &id]);
+        let copied = window_asks(
+            &server,
+            &key,
+            json!({ "as_text": { "id": team.real(&id) } }),
+        );
+        let copied = team.plain(copied.as_str().unwrap());
+        assert!(copied.contains("\n## Open questions\n"), "{copied}");
+        assert!(copied.contains("\n> A comment."), "{copied}");
+        if printed != format!("{copied}\n") {
+            println!("non view:\n{printed}\nthe window:\n{copied}");
+        }
+        printed == format!("{copied}\n")
+    });
+    assert!(same);
 }

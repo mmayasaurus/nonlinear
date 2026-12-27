@@ -53,6 +53,14 @@ pub enum WindowOp {
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },
+    /// Answers an issue as Markdown: the text that `non view` prints for the owner, with the
+    /// times in this Mac's time zone.
+    ///
+    /// Ask for it when somebody wants to copy it, and don't keep it. Whatever the issue
+    /// itself says names the issue in `Changes` when it changes. But the text also has what
+    /// other things are called today: a status, a label, somebody of the crew, and the
+    /// issues that it is tied to. Those change without this issue being named.
+    AsText { id: String },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.

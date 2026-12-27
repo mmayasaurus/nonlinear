@@ -63,6 +63,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             parent: Some("TST-1".into()),
         },
         WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
     ]
 }
 
@@ -93,5 +94,6 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::BeforeTrash(_) => 16,
         WindowOp::Alike { .. } => 17,
         WindowOp::TimeSpent { .. } => 18,
+        WindowOp::AsText { .. } => 19,
     }
 }

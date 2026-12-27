@@ -75,7 +75,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
-            WindowOp::Alike { .. } | WindowOp::TimeSpent { .. } => what_the_screens_read,
+            WindowOp::Alike { .. } | WindowOp::TimeSpent { .. } | WindowOp::AsText { .. } => {
+                what_the_screens_read
+            }
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1534,4 +1536,11 @@ async fn what_the_screens_read() {
         counting: true,
     };
     assert_eq!(spent().await, now);
+
+    // The whole issue as a text to copy.
+    let id = ids[0].clone();
+    let text: String = ask(&s, &window, Op::Window(WindowOp::AsText { id })).await;
+    let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
+    assert!(text.starts_with(&expected), "{text}");
+    assert!(text.contains("\n> Fix the login page\n"), "{text}");
 }

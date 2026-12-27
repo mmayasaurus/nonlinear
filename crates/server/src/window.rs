@@ -95,6 +95,9 @@ pub(crate) async fn answer(
         WindowOp::TimeSpent { id } => {
             at_the_store(app, move |app| value(app.store.spent(&id))).await
         }
+        WindowOp::AsText { id } => {
+            at_the_store(app, move |app| value(app.store.as_text(&id))).await
+        }
         WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
         WindowOp::BeforeTrash(one) => {
             at_the_store(app, move |app| {
