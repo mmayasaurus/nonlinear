@@ -1,11 +1,12 @@
 """Group C of stage 1b, several accounts: renaming and removing one, who runs on which, how much of each is used,
 what happens when a Claude account is nearly used up, and tokens by account."""
 from kit import *
+import re
 import needs_you
 import usage
 from accounts import AgentAdd, because, footer, line, says, settings, title
 from daily import DOWN, dark, page
-from needs_you import NOW, crewlist
+from needs_you import NOW, TICKS, crewlist, realtick
 from screens import MUT
 from setup import box, choice
 
@@ -43,7 +44,7 @@ def room(p, account, late=False):
 def accountmenu(p, label, place, late=False, at=None, wide=452):
     """The accounts to choose from, with their room. They stand in the order of the page AI accounts, and none is recommended. `at`: where the pointer is."""
     one = lambda a: f'<button role="option" aria-selected="false" style="display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding: 6px 10px 7px; border: 0; border-radius: 7px; text-align: left; background: {"var(--sel); --ko: var(--sel)" if a == at else "none"}"><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 600">{a}</span><span style="display: block; font-size: 13px; {MUT}">{room(p, a, late)}</span></span>{gauge(used(a, late)) if FULLEST[a] else ""}</button>'
-    return f'<div role="listbox" aria-label="{label}" style="{POP}; position: absolute; z-index: 4; width: {wide}px; {place}">{"".join(one(a) for a in FULLEST)}<p style="display: flex; gap: 6px; margin: 5px 4px 0; padding: 8px 6px 4px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></p></div>'
+    return f'<div style="{POP}; position: absolute; z-index: 4; width: {wide}px; {place}"><div role="listbox" aria-label="{label}">{"".join(one(a) for a in FULLEST)}</div><p style="display: flex; gap: 6px; margin: 5px 4px 0; padding: 8px 6px 4px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">Asked 2 minutes ago. <button style="{LINK}">Ask again</button></p></div>'
 def fromto(p):
     """From the account that is nearly used up to the one that has room."""
     def one(word, a):
@@ -55,7 +56,7 @@ DOES = {"Merino": "Working on NON-14", "Jacob": "Waiting for your answer on NON-
 assert ("Working on NON-14", "Waiting on you") == tuple(now for n, _, now, *_ in NOW if n in DOES), "What Merino and Jacob do has changed. Look at NOW in needs_you.py."
 def movers(p, ticked):
     """Who moves, and what they are doing."""
-    one = lambda n, first: f'<li style="display: flex; align-items: center; gap: 12px; padding: 9px 14px{"" if first else "; border-top: 1px solid var(--line)"}">{tick(p, True, 18) if ticked else ""}{p.av(n, 34)}<span style="line-height: 1.4"><span style="font-size: 15px; font-weight: 700">{n}</span><br><span style="{MUT}">{DOES[n]}</span></span></li>'
+    one = lambda n, first: f'<li style="display: flex; align-items: center; gap: 12px; padding: 9px 14px{"" if first else "; border-top: 1px solid var(--line)"}">{realtick(p, True, f"Move {n}", 18) if ticked else ""}{p.av(n, 34)}<span style="line-height: 1.4"><span style="font-size: 15px; font-weight: 700">{n}</span><br><span style="{MUT}">{DOES[n]}</span></span></li>'
     return f'<ul aria-label="Who moves" style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{"".join(one(n, i == 0) for i, n in enumerate(on(ONE)))}</ul>'
 FIRST = "<strong>They finish what they are doing first,</strong> and change when they start the next time."
 AGAIN = "<strong>There they begin a new conversation,</strong> with their own note on how far they got."
@@ -67,17 +68,17 @@ def accountrows(p, late=False, menu=""):
     """`late`: Claude, account 1 is nearly used up. `menu`: what is open at Claude, account 2."""
     face = lambda a: "".join(p.av(n, 26) for n in on(a))
     ok = says("Signed in with a plan")
-    def more(over=""):
+    def more(account, over=""):
         look = "background: var(--sel); --ko: var(--sel)" if over else "background: none"
-        return f'<span style="position: relative"><button aria-label="More" aria-expanded="{"true" if over else "false"}" style="width: 32px; height: 32px; margin-top: -1px; display: grid; place-items: center; border: 0; border-radius: 7px; {look}; {MUT}">{p.ic("more", 18)}</button>{over}</span>'
-    one = line(p.st("done"), ONE, ok, right=more(), faces=face(ONE), first=True)
+        return f'<span style="position: relative"><button aria-label="More about {account}" aria-haspopup="menu" aria-expanded="{"true" if over else "false"}" style="width: 32px; height: 32px; margin-top: -1px; display: grid; place-items: center; border: 0; border-radius: 7px; {look}; {MUT}">{p.ic("more", 18)}</button>{over}</span>'
+    one = line(p.st("done"), ONE, ok, right=more(ONE), faces=face(ONE), first=True)
     if late:
         offer = f'<p style="margin: 1px 0 0">{COULD}</p><p style="margin: 5px 0 0; display: flex; gap: 18px">{OFFER}</p>'
-        one = line(p.ic("away", 20, "margin: 0 -1px; color: var(--stuck)"), ONE, says(f"Nearly used up: {LATE}% of this week. Full again {FULLEST[ONE][2]}", "--stuck"), offer, more(), face(ONE), first=True)
-    return [one, line(p.st("done"), TWO, ok, right=more(menu), faces=face(TWO)), line(p.st("done"), CODEX, ok, right=more(), faces=face(CODEX)),
-            line(p.ic("key", 20, "margin: 0 -1px; " + MUT), KEY, says("Runs on a paid key"), because("Each request costs money. No agent runs on it."), more()),
-            line(p.st("done"), GEMINI, ok, right=more(), faces=face(GEMINI)),
-            line(p.ic("key", 20, "margin: 0 -1px; " + MUT), GLM, says("Uses the key of your GLM plan"), because("You put it in yourself, so Nonlinear can’t check it."), more(), face(GLM))]
+        one = line(p.ic("away", 20, "margin: 0 -1px; color: var(--stuck)"), ONE, says(f"Nearly used up: {LATE}% of this week. Full again {FULLEST[ONE][2]}", "--stuck"), offer, more(ONE), face(ONE), first=True)
+    return [one, line(p.st("done"), TWO, ok, right=more(TWO, menu), faces=face(TWO)), line(p.st("done"), CODEX, ok, right=more(CODEX), faces=face(CODEX)),
+            line(p.ic("key", 20, "margin: 0 -1px; " + MUT), KEY, says("Runs on a paid key"), because("Each request costs money. No agent runs on it."), more(KEY)),
+            line(p.st("done"), GEMINI, ok, right=more(GEMINI), faces=face(GEMINI)),
+            line(p.ic("key", 20, "margin: 0 -1px; " + MUT), GLM, says("Uses the key of your GLM plan"), because("You put it in yourself, so Nonlinear can’t check it."), more(GLM), face(GLM))]
 def accounts(p, small=False, late=False, menu="", below="", up=0, side=None):
     foot = f'<span style="display: flex; gap: 6px">Asked a moment ago. <button style="{LINK}">Ask again</button></span>'
     inner = settings("Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.", accountrows(p, late, menu), foot, small, below, up)
@@ -101,20 +102,22 @@ def AccountRename():
 GOES = {"Distaff": ONE, "Shetland": ONE, "Romney": GEMINI}
 assert list(GOES) == on(TWO), "Whoever runs on Claude, account 2 needs another account here. Look at NOW in needs_you.py."
 def AccountRemove(small=False):
-    """In the small window somebody is still at work on it, so it can't go yet."""
+    """In the small window two are still at work on it, so it can't go yet."""
     p = Page()
-    def pick(label, a=None):
+    def pick(who, a=None):
+        label = f"{who} goes to {a}, {used(a)}% used. Change" if a else who
         said = f'<span style="flex: 1; text-align: left; font-weight: 500">{a}</span><span style="font-size: 13px; {MUT}">{used(a)}% used</span>' if a else f'<span style="flex: 1; text-align: left; {MUT}">Choose for all three</span>'
-        return f'<button aria-label="{label}" aria-haspopup="listbox" style="display: flex; align-items: center; gap: 9px; flex: none; width: 294px; box-sizing: border-box; height: 36px; padding: 0 11px 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); white-space: nowrap">{said}{DOWN(p, 14)}</button>'
-    busy = "Shetland" if small else ""
-    does = lambda n: '<span style="font-weight: 600; color: var(--prog)">At work on NON-12</span>' if n == busy else f'<span style="{MUT}">Not at work now</span>'
-    rows = f'<li style="display: flex; align-items: center; gap: 12px; padding: {7 if small else 9}px 12px {7 if small else 9}px 15px; background: var(--well)"><span style="flex: 1; font-weight: 600">All at once</span>{pick("An account for all three")}</li>'
-    rows += "".join(f'<li style="display: flex; align-items: center; gap: 12px; padding: {6 if small else 9}px 12px {6 if small else 9}px 15px; border-top: 1px solid var(--line)">{p.av(n, 34)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 700">{n}</span><br>{does(n)}</span>{pick(f"An account for {n}", a)}</li>' for n, a in GOES.items())
+        return f'<button aria-label="{label}" aria-haspopup="listbox" style="display: flex; align-items: center; gap: 9px; flex: none; width: 278px; box-sizing: border-box; height: 36px; padding: 0 11px 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); white-space: nowrap">{said}{DOWN(p, 14)}</button>'
+    busy = {n: now for n, _, now, *_ in NOW if n in GOES and now != "Not on shift"} if small else {}
+    assert not small or list(busy) == ["Distaff", "Shetland"], "The sentence beside the gray button names who is still at work. Look at NOW in needs_you.py."
+    does = lambda n: f'<span style="font-weight: 600; color: var(--prog); white-space: nowrap">{busy[n]}</span>' if n in busy else f'<span style="{MUT}">Not at work now</span>'
+    rows = f'<li style="display: flex; align-items: center; gap: 12px; padding: {7 if small else 9}px 12px {7 if small else 9}px 15px; background: var(--well)"><span style="flex: 1; font-weight: 600">All at once</span>{pick("Choose an account for all three")}</li>'
+    rows += "".join(f'<li style="display: flex; align-items: center; gap: 12px; padding: {6 if small else 9}px 12px {6 if small else 9}px 15px; border-top: 1px solid var(--line)">{p.av(n, 34)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 700">{n}</span><br>{does(n)}</span>{pick(n, a)}</li>' for n, a in GOES.items())
     list_ = f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{rows}</ul>'
-    kept = f'<div style="display: flex; gap: 12px">{p.ic("folder", 20, "margin-top: 1px; " + MUT)}{say("<strong>Its folder goes to the Mac’s Trash.</strong> It holds the sign-in and this account’s old conversations, and Nonlinear deletes nothing.")}</div><div style="display: flex; gap: 12px">{p.ic("stats", 20, "margin-top: 1px; " + MUT)}{say("What it has used stays in your numbers.")}</div>'
+    kept = f'<div style="display: flex; gap: 12px">{p.ic("folder", 20, "margin-top: 1px; " + MUT)}{say("<strong>It is signed out, and its folder goes to the Mac’s Trash.</strong> This account’s old conversations are in it. Nonlinear deletes nothing.")}</div><div style="display: flex; gap: 12px">{p.ic("stats", 20, "margin-top: 1px; " + MUT)}{say("What it has used stays in your numbers.")}</div>'
     body = f'<div style="padding: {14 if small else 17}px 20px {15 if small else 20}px; display: flex; flex-direction: column; gap: {11 if small else 16}px">{list_}<div style="display: flex; flex-direction: column; gap: 9px">{kept}</div></div>'
     go = f'<button {"disabled" if small else ""} style="{PRIM}{"; background: var(--sel); color: var(--mut)" if small else ""}">Remove it and move 3 agents</button>'
-    foot = footer(f'<span style="font-size: 14px; color: var(--ink)"><strong>Shetland is still at work on it.</strong> You can remove it when they have finished.</span>' if small else "", "Cancel", go)
+    foot = footer(f'<span style="display: block; font-size: 14px; color: var(--ink); text-wrap: balance"><strong>Distaff and Shetland are still at work on it.</strong> You can remove it when they have finished.</span>' if small else "", "Cancel", go)
     d = dialog(f"Remove “{TWO}”?", 620, title(f"Remove “{TWO}”?", "Three agents run on it. Choose where each of them goes.") + body + foot)
     side = sidebar(p, "crew", small)
     if not small:  # nobody is at work on this account
@@ -128,16 +131,17 @@ def AgentAccount():
     """Nothing is chosen beforehand."""
     return AgentAdd(choosing=lambda p: accountmenu(p, "Runs on", "right: 0; top: 46px"))
 GO = ("Merino", "Jacob", "Weld")
+assert [n for n in GO if n in on(CODEX)] == ["Weld"], "The bar says who changes the program. Look at NOW in needs_you.py."
 def CrewMove(small=False):
     p = Page()
-    menu = accountmenu(p, "Move to another account", f'{"left: 46px" if small else "left: 0"}; bottom: calc(100% + 52px)', late=True, at=TWO)
+    menu = accountmenu(p, "Move to another account", f'{"left: 46px" if small else "left: 0"}; bottom: calc(100% + 73px)', late=True, at=TWO)
     move = f'<span style="position: relative"><button aria-haspopup="listbox" aria-expanded="true" style="--ko: var(--sel); display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border: 0; border-radius: 7px; background: var(--sel); font-weight: 600; white-space: nowrap">{p.ic("person", 16)}Move to another account{DOWN(p, 13)}</button>{menu}</span>'
     rule = '<span style="width: 1px; height: 22px; margin: 0 6px 0 4px; background: var(--line)"></span>'
-    note = '<p style="margin: 0; padding: 9px 15px 8px; border-bottom: 1px solid var(--line)"><strong>Whoever is at work finishes first.</strong> They change when they start the next time.</p>'
+    note = '<div style="padding: 9px 15px 8px; border-bottom: 1px solid var(--line); line-height: 1.5"><p style="margin: 0"><strong>Whoever is at work finishes first.</strong> They change when they start the next time.</p><p style="margin: 0">Weld goes from Codex to Claude, so they get another model.</p></div>'
     bar = f'<div style="position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center"><div role="toolbar" aria-label="{len(GO)} agents selected" style="--ko: var(--card); border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 12px 34px rgba(10, 14, 20, .22)">{note}<div style="display: flex; align-items: center; gap: 1px; padding: 6px"><span style="padding: 0 10px 0 9px; font-weight: 700; white-space: nowrap">{len(GO)} selected</span>{rule}{move}<button aria-label="Select none" style="margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 15)}{"" if small else kbd("Esc")}</button></div></div></div>'
     head = crewhead("crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>')
     over = f'<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">{crewlist(p, small, "", GO)}{bar}</div>'
-    return page("Several agents move to another account", p, sidebar(p, "crew", small) + main(head + over), small)
+    return page("Several agents move to another account", p, sidebar(p, "crew", small) + main(head + over), small, extra_css=TICKS)
 
 # ------------------------------------------------ When a Claude account is nearly used up: the setting
 def setting(p, itself, small=False):
@@ -146,16 +150,16 @@ def setting(p, itself, small=False):
     lead = lambda ic: p.ic(ic, 22, "color: var(--acc)")
     first = choice(p, lead("waiting"), "Suggest who could move, and wait for my yes", "You find the suggestion at that account, here and under Usage and stats.", not itself)
     then = choice(p, lead("start"), "Move them by itself", "Only to an account that has room. Your Inbox tells you each time, and you can undo it." + risk, itself)
-    one = lambda a: f'<label style="display: flex; align-items: center; gap: 11px; min-height: {30 if small else 34}px; font-size: 15px; font-weight: 500">{tick(p, True, 18)}{a}</label>'
+    one = lambda a: f'<label style="display: flex; align-items: center; gap: 11px; min-height: {30 if small else 34}px; font-size: 15px; font-weight: 500">{realtick(p, True, size=18)}{a}</label>'
     where = f'<fieldset style="margin: {10 if small else 14}px 0 0; padding: 0 0 0 18px; border: 0; border-left: 2px solid var(--line)"><legend style="float: left; width: 100%; margin-bottom: 3px; padding: 0; font-size: 15px; font-weight: 700">Agents may be moved here</legend><div style="clear: both">{one(ONE)}{one(TWO)}</div><p style="margin: 3px 0 0; {MUT}">An account without a tick is left alone.</p></fieldset>' if itself else ""
     return f'<section aria-label="When a Claude account is nearly used up" style="margin-top: {22 if small else 28}px"><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">When a Claude account is nearly used up</h2><p style="margin: 3px 0 {10 if small else 13}px"><span style="{MUT}">That is when {NEARLY}% of one of its limits is used.</span> Codex and Gemini agents are only ever moved by you.</p><div role="group" style="display: flex; flex-direction: column; gap: 8px">{first}{then}</div>{where}</section>'
 def AccountsSuggest():
     """As it is at first. The suggestion that it speaks of stands at Claude, account 1."""
     p = Page()
     return page("When a Claude account is nearly used up: Nonlinear suggests", p, accounts(p, late=True, below=setting(p, False), up=70) + thumb(140, 700))
-def AccountsAuto(small=False):
+def AccountsAuto(small=False, mode="Light"):
     p = Page()
-    return page("When a Claude account is nearly used up: agents move by themselves", p, accounts(p, small, below=setting(p, True, small), up=410 if small else 153) + (thumb(330, 280) if small else thumb(200, 660)), small)
+    return page("When a Claude account is nearly used up: agents move by themselves", p, accounts(p, small, below=setting(p, True, small), up=410 if small else 153) + (thumb(330, 280) if small else thumb(200, 660)), small, extra_css=TICKS, mode=mode)
 
 # ------------------------------------------------ Usage and stats
 def plans(p, small=False, late=False):
@@ -176,20 +180,20 @@ def plans(p, small=False, late=False):
     return swap(html, old, l("This week, all models", LATE, tues, warn=True) + l("This week, Opus", 74, tues) + l("5 hours", 58, "today at 4:10 PM") + offer)
 def UsageFull():
     p = Page()
-    html = usage.screen(p, "plans", plans(p, late=True) + usage.spent(p, False, accounts=""), False, "Usage and stats: a Claude account is nearly used up")
+    html = usage.screen(p, "plans", plans(p, late=True) + bothways(p), False, "Usage and stats: a Claude account is nearly used up", **ways("agent"))
     return swap(html, "</main>", "</main>" + thumb(72, 740))
 def AccountMove():
     """Behind "Look at it…"."""
     p = Page()
-    under = sidebar(p, "usage") + main(usage.usagehead("plans") + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 16px 24px 0; display: flex; flex-direction: column; gap: 22px">{plans(p, late=True)}{usage.spent(p, False, accounts="")}</div>')
+    under = sidebar(p, "usage") + main(usage.usagehead("plans") + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 16px 24px 0; display: flex; flex-direction: column; gap: 22px">{plans(p, late=True)}{bothways(p)}</div>')
     body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 16px">{fromto(p)}{movers(p, True)}<div style="display: flex; flex-direction: column; gap: 9px">{say(FIRST)}{say(AGAIN)}</div></div>'
     d = dialog(f"Move them to {TWO}?", 560, title(f"Move them to {TWO}?") + body + footer("You can undo it afterwards.", "Cancel", f'<button style="{PRIM}">Move 2 agents</button>'))
-    return page("Moving agents to another account", p, under + veil(d, 130))
+    return page("Moving agents to another account", p, under + veil(d, 130), extra_css=TICKS, **ways("agent"))
 def AccountMoved():
     """What a move by itself leaves behind."""
     def moved(p):
         what = f"Two agents moved to {TWO}"
-        row = needs_you.news(p, "moved", what, 0, "2:48 PM", on=True, said=f"{ONE} is nearly used up")
+        row = needs_you.news(p, "moved", what, 0, "2:48 PM", on=True, said=f"{ONE} is nearly used up", to="AccountMoved.dc.html")
         faces = "".join(p.av(n, 52) for n in on(ONE))
         text = f'{say(FIRST)}{say(AGAIN)}'
         undo = f'<div style="display: flex; align-items: center; gap: 14px"><button style="{SEC}">{p.ic("undo", 16)}Undo</button><span style="{MUT}">Both go back to {ONE}.</span></div>'
@@ -213,11 +217,26 @@ def byaccount():
     quiet = lambda t: f'<span style="display: block; text-align: right; {MUT}">{t}</span>'
     counted.insert(3, (name(KEY), quiet("Nothing in these 30 days")))
     return usage.table([("Account", "auto", 0), ("Read", "72px", 1), ("Written", "78px", 1), ("Read again", "96px", 1), ("Sessions", "80px", 1)], counted + [(name(GEMINI), quiet("Not counted")), (name(GLM), quiet("Not counted"))], 30)
+def bothways(p):
+    """Tokens by agent and by account. Both tables are there, and the two buttons change between them. The page needs `ways`."""
+    agents, accounts_ = usage.byagent(p), byaccount()
+    one = lambda k, t: f'<sc-if value="{{{{is.{k}}}}}" hint-placeholder-val="{{{{true}}}}">{t}</sc-if>'
+    html = swap(usage.spent(p, False, accounts=accounts_), agents, one("agent", agents) + one("account", accounts_))
+    for k in ("agent", "account"):
+        look = f"height: 26px; padding: 0 11px; border: 0; border-radius: 6px; font-size: 13px; background: {{{{bg.{k}}}}}; box-shadow: {{{{ring.{k}}}}}; font-weight: {{{{weight.{k}}}}}; color: {{{{fg.{k}}}}}"
+        html, n = re.subn(f'<button aria-pressed="(?:true|false)" style="[^"]*">By {k}</button>', lambda _: f'<button aria-pressed="{{{{is.{k}}}}}" onClick="{{{{go.{k}}}}}" style="{look}">By {k}</button>', html)
+        assert n == 1, f"The button “By {k}” has to be there once. Look at spent in usage.py and at seg in daily.py."
+    return swap(html, "Niddy’s plan is shown above", "{{whose}}’s plan is shown above")
+def ways(first):
+    """What the page needs for `bothways`. `first`: the table that is there at first."""
+    return dict(js_state=f"state = {{ by: '{first}' }};", js_vals=""",
+...((by) => { const m = (y, n) => Object.fromEntries(['agent', 'account'].map((k) => [k, k === by ? y : n])); return { is: m(true, false), bg: m('var(--card)', 'none'), ring: m('0 0 0 1px var(--line)', 'none'), weight: m(600, 400), fg: m('var(--ink)', 'var(--mut)'), whose: by === 'agent' ? 'Niddy' : 'Gemini' }; })(this.state.by),
+go: { agent: () => this.setState({ by: 'agent' }), account: () => this.setState({ by: 'account' }) }""")
 def UsageAccounts():
     """Scrolled down, so that all of it is there."""
     p = Page()
     up = f'<div style="flex: none; margin-top: -60px">{plans(p)}</div>'
-    html = usage.screen(p, "plans", up + usage.spent(p, False, "By account", accounts=byaccount()), False, "Usage and stats: tokens by account")
+    html = usage.screen(p, "plans", up + bothways(p), False, "Usage and stats: tokens by account", **ways("account"))
     return swap(html, "</main>", "</main>" + thumb(120, 740))
 
 # name: (title on the canvas, how it is drawn, small)
@@ -226,7 +245,7 @@ C = [
   ("AccountRemoveSmall", "Removing an account while somebody is at work on it, smallest window", lambda: AccountRemove(True), True)],
  [("AgentAccount", "Adding an agent: which account, and how much of each is used", AgentAccount, False), ("CrewMove", "Several agents move to another account", CrewMove, False), ("CrewMoveSmall", "Several agents move to another account, smallest window", lambda: CrewMove(True), True)],
  [("AccountsSuggest", "A Claude account is nearly used up: Nonlinear suggests, as it is at first", AccountsSuggest, False), ("AccountsAuto", "A Claude account is nearly used up: agents move by themselves", AccountsAuto, False),
-  ("AccountsAutoDark", "Agents move by themselves, dark", dark("AccountsAuto", "Agents move by themselves, dark"), False), ("AccountsAutoSmall", "Agents move by themselves, smallest window", lambda: AccountsAuto(True), True)],
+  ("AccountsAutoDark", "Agents move by themselves, dark", lambda: AccountsAuto(mode="Dark"), False), ("AccountsAutoSmall", "Agents move by themselves, smallest window", lambda: AccountsAuto(True), True)],
  [("UsageFull", "Usage and stats: who could move from an account that is nearly used up", UsageFull, False), ("AccountMove", "The question before they move", AccountMove, False), ("AccountMoved", "Inbox: two agents moved by themselves", AccountMoved, False), ("UsageAccounts", "Usage and stats: tokens by account", UsageAccounts, False),
   ("UsageFullDark", "Usage and stats: who could move, dark", dark("UsageFull", "Usage and stats: who could move, dark"), False)],
 ]

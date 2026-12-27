@@ -120,8 +120,8 @@ def spent(p, small, by="By agent", tip=None, trouble=False, accounts=None):
     both = f'<div style="display: flex; {"flex-direction: column; gap: 9px" if small else "gap: 36px"}; margin-top: 10px"><div style="flex: {"none" if small else "1 1 0"}; min-width: 0">{chart}</div><div style="flex: {"none" if small else "0 0 590px"}; min-width: 0"><div style="display: flex; justify-content: flex-end; margin-bottom: 6px">{seg(p, by, *ways)}</div>{tab}<p style="margin: 4px 0 0; font-size: 13px; line-height: 18px; {MUT}">Not counted: only the files of Claude and Codex are read. {"Gemini" if by == "By account" else "Niddy"}’s plan is shown above.</p></div></div>'
     foot = f'<p style="margin: 8px 0 0; font-size: 13px; line-height: 1.45; {MUT}">Read again is text kept from a moment before. The days leave it out. At the prices for paid keys this would have been $198. {"Only Codex is paid for that way now. The rest is in your plans." if trouble else "You didn’t pay that: it is in your plans."}</p>'
     return f'<section aria-label="Tokens">{head("Tokens", "" if small else "Pieces of words that your agents on Claude and Codex read and wrote: 16.6 million in 30 days", span(p))}{both}{foot}</section>'
-def screen(p, tab, body, small, title):
-    return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small)
+def screen(p, tab, body, small, title, **more):
+    return page(title, p, sidebar(p, "usage", small) + main(usagehead(tab) + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 24px 0" if small else "16px 24px 0"}; display: flex; flex-direction: column; gap: {18 if small else 22}px">{body}</div>'), small, **more)
 def Usage(small=False, trouble=False, by="By agent", tip=None, down=False):
     """`down`: the small window, scrolled down to the tokens."""
     p = Page()
