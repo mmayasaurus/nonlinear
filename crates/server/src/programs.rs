@@ -192,19 +192,19 @@ pub fn look(places: &Places, account: &Account) -> Program {
             let said = ask(start(&["--version"]), places.patience).ok()?;
             version_in(&said.out)
         });
-        let signed_in = if account.own_key {
-            unknown(format!(
-                "It works with the key of your {} plan. You put that in yourself, so Nonlinear \
-                 can't check it.",
-                family_of(account)
-            ))
-        } else if gone {
+        let signed_in = if gone {
             // The program would make a new one, without the sign-in.
             unknown(
                 "The folder of this account isn't there any more. Put it back, or add the account \
                  again under another name."
                     .into(),
             )
+        } else if account.own_key {
+            unknown(format!(
+                "It works with the key of your {} plan. You put that in yourself, so Nonlinear \
+                 can't check it.",
+                family_of(account)
+            ))
         } else {
             match ask(start(words), places.patience) {
                 Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
@@ -279,10 +279,10 @@ pub(crate) fn starts(
 
 /// What a program said, and how it ended.
 #[derive(Debug, Default)]
-struct Said {
-    code: Option<i32>,
-    out: String,
-    err: String,
+pub(crate) struct Said {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
 }
 
 /// Nothing if it isn't an answer that is known.
@@ -389,7 +389,7 @@ fn version_in(text: &str) -> Option<String> {
 // ---- Asking ----
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NoAnswer {
+pub(crate) enum NoAnswer {
     NotStarted,
     /// It takes too long.
     Silent,
@@ -410,8 +410,9 @@ impl Drop for Asked {
     }
 }
 
-/// Starts a program, and gives back what it says until it ends.
-fn ask(mut command: Command, patience: Duration) -> Result<Said, NoAnswer> {
+/// Starts a program, and gives back what it says until it ends. Whoever asks takes out of it
+/// what they need, and passes nothing on as it is.
+pub(crate) fn ask(mut command: Command, patience: Duration) -> Result<Said, NoAnswer> {
     let until = Instant::now() + patience;
     command
         .stdin(Stdio::null())

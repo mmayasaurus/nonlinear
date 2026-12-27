@@ -152,26 +152,35 @@ fn what_nobody_can_tell_is_said_in_words_and_is_never_a_plan() {
 
 #[test]
 fn one_that_hangs_is_given_up_on_and_ended_with_all_it_has_started() {
-    let s = server(|places| places.patience = Duration::from_millis(700));
-    let pids = s.dir.path().join("pids");
-    let hangs = format!("sleep 600 & echo $$ $! > '{}'; wait", pids.display());
-    program(&s, "claude", &hangs);
-    let since = Instant::now();
-    let said = signed_in(&s, "Claude");
-    assert!(
-        matches!(&said, SignedIn::Unknown(why) if why.contains("didn't answer")),
-        "{said:?}"
-    );
-    assert!(since.elapsed() < Duration::from_secs(20));
-    // On a busy Mac it can have been ended before it had written them.
-    let pids = fs::read_to_string(pids).unwrap_or_default();
-    for pid in pids.split_whitespace() {
-        let pid: i32 = pid.parse().unwrap();
-        let pid = rustix::process::Pid::from_raw(pid).unwrap();
-        until("it is gone", || {
-            rustix::process::test_kill_process(pid).is_err()
-        });
+    // On a busy Mac it can be given up on before it has said which processes there are. Then
+    // it gets more time.
+    for patience in [1, 4, 16, 60] {
+        let s = server(|places| places.patience = Duration::from_secs(patience));
+        let noted = s.dir.path().join("pids");
+        let hangs = format!("sleep 600 & echo $$ $! > '{}'; wait", noted.display());
+        program(&s, "claude", &hangs);
+        let said = signed_in(&s, "Claude");
+        let gave_up = matches!(&said, SignedIn::Unknown(why) if why.contains("didn't answer"));
+        assert!(gave_up, "{said:?}");
+        let pids = fs::read_to_string(noted).unwrap_or_default();
+        let pids: Vec<i32> = pids
+            .split(' ')
+            .filter_map(|pid| pid.trim().parse().ok())
+            .collect();
+        if pids.len() < 2 {
+            continue;
+        }
+        for pid in pids {
+            let pid = rustix::process::Pid::from_raw(pid).unwrap();
+            // A sandbox refuses to say anything about a process, and that isn't "gone".
+            let gone = Err(rustix::io::Errno::SRCH);
+            until("it is gone", || {
+                rustix::process::test_kill_process(pid) == gone
+            });
+        }
+        return;
     }
+    panic!("it never ran");
 }
 
 /// The program ends at once and leaves something behind that holds its output open.
@@ -332,6 +341,16 @@ fn the_own_sign_in_opens_for_the_folder_of_the_account() {
     let glm = accounts(&s).accounts.pop().unwrap();
     assert_eq!((glm.family.as_str(), glm.own_key), ("GLM", true));
     assert!(glm.guide.unwrap().starts_with("https://"));
+    // Nobody signs in anywhere if the folder is gone, or the program would make a new one.
+    fs::rename(folder, folder.with_extension("away")).unwrap();
+    sign_in("claude", json!(id)).refused(400);
+    program(&s, "claude", PLAN);
+    let gone = signed_in(&s, "$(id)");
+    assert!(
+        matches!(&gone, SignedIn::Unknown(why) if why.contains("isn't there")),
+        "{gone:?}"
+    );
+    assert!(!folder.exists());
 }
 
 #[test]

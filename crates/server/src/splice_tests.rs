@@ -11,12 +11,16 @@ fn groups() -> Vec<(&'static str, Value)> {
 }
 
 /// Settings as people have them, and as nobody would write them.
-const FILES: [&str; 17] = [
+const FILES: [&str; 20] = [
     "{}",
     "{ }\n",
     "{\n}\n",
     r#"{"model":"x"}"#,
     "{\n  \"model\": \"x\",\n  \"env\": { \"KEY\": \"a, \\\" } ] b\" }\n}\n",
+    // Signs in a text that look like the end of it, or like hooks.
+    r#"{"a":"x\", \"hooks\": {}, \"b","hooks":{"Stop":[]}}"#,
+    r#"{"path":"c:\\","hooks":{}}"#,
+    r#"{"\"hooks":[1],"hooks":{"Stop":[{"hooks":[{"command":"say \"hi]\""}]}]}}"#,
     "{\"hooks\":{}}",
     "{\n  \"hooks\": {},\n  \"z\": 1.50,\n  \"a\": [1, 2]\n}",
     "{\n  \"hooks\": {\n  }\n}\n",

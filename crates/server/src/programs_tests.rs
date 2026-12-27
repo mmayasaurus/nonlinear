@@ -1,9 +1,9 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use nonlinear_wire::{AiProgram, SignedIn};
+use nonlinear_wire::{AiProgram, SignedIn, paid};
 
-use super::{Places, Said, understood, version_in};
+use super::{Places, Said, starts, understood, version_in};
 
 fn said(code: i32, out: &str, err: &str) -> Said {
     Said {
@@ -115,6 +115,35 @@ fn only_what_says_so_is_a_plan() {
     // Something else has ended it.
     for program in AiProgram::ALL {
         assert_eq!(understood(program, &Said::default()), None);
+    }
+}
+
+/// Whoever has such a key in their shell would hear that the agents pay, who don't have it.
+/// What this changes is looked at, and not what a program sees: most who run the tests have
+/// no key that could be missing there.
+#[test]
+fn a_program_is_started_without_paid_keys_and_with_one_folder_at_most() {
+    let folder = Path::new("/accounts/one");
+    for (program, given, sets) in [
+        (AiProgram::Claude, None, None),
+        (AiProgram::Claude, Some(folder), Some("CLAUDE_CONFIG_DIR")),
+        (AiProgram::Codex, Some(folder), Some("CODEX_HOME")),
+        (AiProgram::Antigravity, Some(folder), None),
+    ] {
+        let command = starts(Path::new("/x"), &["a", "b"], program, given);
+        let (set, taken): (Vec<_>, Vec<_>) = command.get_envs().partition(|(_, to)| to.is_some());
+        let set: Vec<_> = set
+            .into_iter()
+            .map(|(name, to)| (name.to_str(), to))
+            .collect();
+        let expected = sets.map(|name| (Some(name), Some(folder.as_os_str())));
+        assert_eq!(set, Vec::from_iter(expected), "{program:?}");
+        let mut taken: Vec<&str> = taken.iter().filter_map(|(name, _)| name.to_str()).collect();
+        let mut keys: Vec<&str> = paid().collect();
+        taken.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(taken, keys);
+        assert_eq!(command.get_current_dir(), Some(Path::new("/")));
     }
 }
 
