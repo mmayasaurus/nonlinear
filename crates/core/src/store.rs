@@ -18,12 +18,15 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::backup::Running;
+use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
+use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
 use crate::{
-    Actor, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims, crew, files,
+    Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
+    crew, files,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -709,12 +712,25 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
 fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
-    let mut conn = Connection::open(home.database()?)?;
+    let database = home.database()?;
+    let mut how = OpenFlags::default();
+    if let Err(why) = home.may_begin() {
+        if home.size(DATABASE)?.is_none() {
+            return Err(why);
+        }
+        // It may go away right now, and SQLite would make a new one.
+        how.remove(OpenFlags::SQLITE_OPEN_CREATE);
+    }
+    let mut conn = Connection::open_with_flags(database, how)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
     // Look before writing anything: a newer database is left exactly as it is.
     let version = known_version(&conn, home, migrations.len())?;
+    if version == 0 {
+        // Nonlinear gives it a number together with its first table.
+        home.may_begin()?;
+    }
     before_start::goes_by_its_own_log(&conn, home)?;
 
     // This comes first, so the copy below is written safely.
@@ -727,7 +743,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
     if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CoreError::Internal(about_path(
+        return Err(CantUse::UnsafeDisk.because(about_path(
             "The disk with the folder below can't keep the database safe. Choose a folder on this \
              computer.",
             &home.dir,
@@ -755,7 +771,7 @@ pub(crate) fn known_version(
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let version = usize::try_from(version).unwrap_or(0);
     if version > newest {
-        return Err(CoreError::Invalid(about_path(
+        return Err(CantUse::Newer.because(about_path(
             "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
             &home.dir,
@@ -790,23 +806,21 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
     Ok(conn)
 }
 
-/// How the name of a copy from before an upgrade begins and ends. The version is in between.
-const ASIDE: [&str; 2] = ["before-upgrade-", ".db"];
-
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
 /// never written over.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
-    let [begins, ends] = ASIDE;
-    let mut copy = home.dir.join(format!("{begins}{version}{ends}"));
+    let mut copy = home.dir.join(format!("{BEFORE_UPGRADE}-{version}.db"));
     let mut number = 1;
     while copy.try_exists().map_err(failed)? {
         number += 1;
-        copy = home.dir.join(format!("{begins}{version}-{number}{ends}"));
+        copy = home
+            .dir
+            .join(format!("{BEFORE_UPGRADE}-{version}-{number}.db"));
     }
     // Written under another name first, so a half-made copy is never taken for a
     // whole one. One left by an earlier failure is only ever half a copy.
-    let partial = home.dir.join("before-upgrade.partial");
+    let partial = home.dir.join(format!("{BEFORE_UPGRADE}.partial"));
     if partial.try_exists().map_err(failed)? {
         fs::remove_file(&partial).map_err(failed)?;
     }
@@ -814,14 +828,14 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     rename_in(&home.dir, &partial, &copy).map_err(failed)
 }
 
-/// How many such copies there are in a data folder.
+/// How many such copies there are in a data folder. One that the owner made of a copy counts
+/// too: it has the same in it.
 pub(crate) fn how_many_aside(dir: &Path) -> usize {
-    let [begins, ends] = ASIDE;
     let is_one = |entry: &fs::DirEntry| {
         let name = entry.file_name();
         let name = name.to_str().is_some_and(|name| {
-            name.strip_prefix(begins)
-                .is_some_and(|rest| rest.ends_with(ends))
+            name.strip_prefix(BEFORE_UPGRADE)
+                .is_some_and(|rest| rest.starts_with('-') && rest.ends_with(".db"))
         });
         name && entry.file_type().is_ok_and(|kind| kind.is_file())
     };

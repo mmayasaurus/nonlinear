@@ -107,12 +107,15 @@ jobs:
             a_page_has_no_entrance_to_the_app \
             a_page_opens_no_window_by_itself \
             a_window_goes_to_no_other_address_whoever_wants_it \
+            beginning_anew_takes_a_second_yes \
+            data_that_has_gone_since_the_last_start_is_never_begun_anew \
             no_frame_gets_the_key \
             the_first_window_waits_for_the_list_and_not_for_ever \
             the_list_alone_keeps_a_page_from_calling_over_a_web_socket \
             the_list_alone_keeps_a_page_from_connecting_ahead \
             the_page_about_a_problem_can_call_nothing_either \
             the_page_gets_the_key_once_for_each_load_and_it_works \
+            the_page_gets_the_region_as_it_gets_the_key \
             trying_again_while_the_data_is_away_begins_nothing_new \
             without_the_list_a_window_comes_all_the_same
 

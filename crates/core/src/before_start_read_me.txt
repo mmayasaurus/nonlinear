@@ -91,13 +91,28 @@ what you lost, leave everything as it is.
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
-Don't empty the trash until you know that you stay with it. The files that are
-attached to issues are there only once, whichever database is in the data
-folder. One that you remove for good now can be missing later, if you go back to
-what you moved out.
+If you took nonlinear.db from a backup, and an attached file is missing after
+that, look into the folder "backups": the folder "files" in there has the
+attached files. If you took it from a second backup folder, the folder "files"
+is beside the backups there too, in the folder whose name begins with
+nonlinear-backup-. Stop Nonlinear. Move the folder "files" out of the data
+folder, if it is there, and keep it: what was attached after that backup may be
+only in there. Copy the one from "backups", or from the second folder, into its
+place, and start Nonlinear again.
+
+If you took nonlinear.db from a folder in here, do that only if the folder
+"files" is gone from the data folder, or empty. If it isn't, leave it where it
+is: it may have newer files that no backup has. What is missing then may still
+be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+
+Don't empty the trash in Nonlinear until you know that you stay with what you
+see there now. The attached files are all in the one folder "files", whichever
+nonlinear.db is beside it. One that you remove for good now can be missing
+later, if you go back to what you moved out.
 
 To try another folder, begin again at 1. Keep what you moved out, each time. To
-undo this, do the same steps with the files that you moved out first.
+undo this, do the same steps with the files that you moved out first. If you
+moved out the folder "files" too, change it back in the same way.
 
-Leave everything else in the data folder where it is. If an agent is turned away
-after that, its new key is in keys.json there.
+Apart from that, leave everything else in the data folder where it is. If an
+agent is turned away after that, its new key is in keys.json there.

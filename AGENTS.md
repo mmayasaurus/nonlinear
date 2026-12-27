@@ -120,12 +120,16 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about three
-minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
+`crates/app`, run this too, outside a command sandbox. It opens windows for about five
+minutes when other work is going on, and it touches nothing of the owner's:
 
 ```sh
-cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 ```
+
+The tries have a build folder of their own. A build without `trial` takes no orders, so its
+window would stand on the screen until somebody closes it. Each try looks at what is there before
+it starts it, and refuses anything else.
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -136,6 +140,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the
   everyday folder of whoever `HOME` says. So start it only with `HOME` set to a folder for
   tests.
+- The app never begins with an empty database by itself where there was another. `src/start.rs`
+  decides that before anything is opened, and `src/note.rs` keeps the note that there was one.
+  The design of the safe start says how. If a data folder gets something new that Nonlinear only
+  makes once it has a database, add it to the list in `crates/core/src/remains.rs`.
+  `crates/server/tests/left.rs` starts a real one and fails until that is done.
+- What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
+  refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
+  no command. Once the app can put a backup back, change `by_hand` there too.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.
@@ -152,6 +164,13 @@ their names: if you add or rename one of them, do the same in the job `page` in
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 
 ## The page
+
+The app gives the page two things: the window's key as `window.givenKey`, and the Mac's region as
+`window.givenRegion`, such as `US`, `AT` or `419`. Each can be read once after a page has loaded,
+and is gone then. So the page's own first script reads both before anything else runs, and keeps
+them. No frame gets them, and no other page. `givenRegion` isn't there if the Mac names no region,
+and in a browser neither is. Then take `en-US`, and otherwise `en-` with the region behind it. Two
+letters or three digits are all that ever comes.
 
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another

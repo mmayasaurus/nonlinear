@@ -22,7 +22,7 @@ use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
 use crate::store::{BUSY_TIMEOUT, fold_in_by_itself, known_version, rename_in, sync_folder};
 use crate::to_tell::{Kept, ToTell, left_to_tell, note, together};
-use crate::{CoreError, Found, Home, LastLog, Ms};
+use crate::{CantUse, CoreError, Found, Home, Lacking, LastLog, Ms};
 
 /// How long the beginning of SQLite's index is, and where in it the two numbers are
 /// that are used here (sqlite.org: walformat.html, 2.1). That page also says 128 for the
@@ -613,8 +613,12 @@ fn entries_in_the_log(conn: &Connection) -> rusqlite::Result<i64> {
 }
 
 fn log_is_missing(home: &Home, is_there: bool) -> CoreError {
-    let what = if is_there { "empty" } else { "gone" };
-    CoreError::Invalid(about_path(
+    let (what, lacking) = if is_there {
+        ("empty", Lacking::Empty)
+    } else {
+        ("gone", Lacking::Missing)
+    };
+    CantUse::NoLog(lacking).because(about_path(
         &format!(
             "The file nonlinear.db-wal in the folder below is {what}, and some of the newest work \
              was only in there. Starting now would lose that, so Nonlinear doesn't start, and \
@@ -628,7 +632,7 @@ fn log_is_missing(home: &Home, is_there: bool) -> CoreError {
 }
 
 fn somebody_has_it_open(home: &Home) -> CoreError {
-    CoreError::Invalid(about_path(
+    CantUse::OpenElsewhere.because(about_path(
         "Another program still has the database in the folder below open, but its log \
          nonlinear.db-wal is gone. What is saved now could be lost, so Nonlinear doesn't \
          start. Close that program, then start Nonlinear again.",
