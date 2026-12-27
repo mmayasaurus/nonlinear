@@ -6,6 +6,7 @@ use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -36,7 +37,7 @@ impl Store {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
         let note = |sha: &str, written| self.note_sent(ctx, sha, written);
-        save(self.dir(), from, MAX_FILE, note)
+        save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
 
     /// Puts a saved file on an issue under a name. A name the issue already
@@ -317,14 +318,24 @@ pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(
 /// Copies into a new file beside the others, and gives it its final name only
 /// once all of it is safely on the disk. Right before that `note` gets its hash and when it
 /// was written.
+///
+/// With `naming`, only one is between the two at a time. Whoever sends the same file at the
+/// same moment could note theirs in between otherwise, and then the note would be about a
+/// file that isn't there. Nobody waits for the copying of somebody else.
+///
+/// `naming` comes first, then the store's writer, which `note` takes and lets go of again. So
+/// whoever has the writer, as in `while_nobody_writes`, must not save a file.
 fn save(
     dir: &Path,
     from: impl Read,
     limit: u64,
+    naming: &Mutex<()>,
     note: impl FnOnce(&str, i64) -> Result<(), CoreError>,
 ) -> Result<(String, u64), CoreError> {
     let (copy, sha, size) = unfinished(dir, from, limit)?;
     let found = copy.as_file().metadata();
+    // A crash in an earlier one left nothing in here to be wrong.
+    let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
     note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))?;
     finish(dir, copy, &sha)?;
     Ok((sha, size))

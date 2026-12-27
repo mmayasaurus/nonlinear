@@ -3,6 +3,7 @@
 
 pub mod events;
 pub mod fake;
+pub mod mcp;
 
 use std::fs;
 use std::io::Write;

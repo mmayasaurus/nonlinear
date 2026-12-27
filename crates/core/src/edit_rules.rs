@@ -275,6 +275,18 @@ pub(crate) fn changed_by(event: &str) -> Option<(Kind, Field)> {
     Some((rule.kind, rule.field))
 }
 
+/// Whether a field is read to allow something to an agent or to refuse it: where it may work,
+/// and whether agents check each other's work. Whoever takes back an older change to one of
+/// these is asked first if the owner has changed it again since. See `edit::ruled_since`.
+///
+/// A field that begins to decide what an agent may do belongs here.
+pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
+    matches!(
+        (kind, field),
+        (Kind::Crew, Field::Teams) | (Kind::Team, Field::AgentsCheck)
+    )
+}
+
 /// The rule for a field of a kind of thing. Nothing if it has no such field.
 pub(crate) fn rule_for(kind: Kind, field: Field) -> Option<&'static Rule> {
     RULES

@@ -261,8 +261,10 @@ fn work_on(
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
-        // Again, because it may have waited.
+        // Again, because it may have waited. So may the agent have been retired since its key
+        // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
             caller,
