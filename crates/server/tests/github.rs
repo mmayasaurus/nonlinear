@@ -450,16 +450,33 @@ fn not_signed_in_is_one_notice_and_goes_by_itself() {
     }
 }
 
+/// Waits until nobody asks any more, though `meanwhile` happens again and again.
+fn until_nobody_asks(gh: &Gh, meanwhile: impl Fn()) {
+    let quiet = Cell::new(0);
+    until("the questions to end", || {
+        meanwhile();
+        let before = gh.calls().len();
+        thread::sleep(Duration::from_millis(400));
+        let same = gh.calls().len() == before;
+        quiet.set(if same { quiet.get() + 1 } else { 0 });
+        quiet.get() == 3
+    });
+}
+
 /// While a page is open it is looked for often, and not for ever.
 #[test]
 fn a_page_that_is_open_has_it_looked_for_more_often() {
-    let gh = Gh::new();
-    gh.prints("other", 4, "");
-    let s = open_with(&gh, |asking| {
-        asking.every = Duration::from_secs(3600);
-        asking.soon_for = Duration::from_secs(3);
-        asking.open_for = Duration::from_secs(1);
-    });
+    let with = |soon_for: Duration| {
+        let gh = Gh::new();
+        gh.prints("other", 4, "");
+        let s = open_with(&gh, |asking| {
+            asking.every = Duration::from_secs(3600);
+            asking.soon_for = soon_for;
+            asking.open_for = Duration::from_secs(2);
+        });
+        (gh, s)
+    };
+    let (gh, s) = with(Duration::from_secs(3600));
     // Nothing is linked, and no page is open: nobody wants to know.
     thread::sleep(A_WHILE);
     assert_eq!(gh.calls().len(), 0);
@@ -469,20 +486,12 @@ fn a_page_that_is_open_has_it_looked_for_more_often() {
         gh.calls().len() > 5
     });
     // The page is closed.
-    thread::sleep(Duration::from_millis(1500));
-    let before = gh.calls().len();
-    thread::sleep(A_WHILE);
-    assert_eq!(gh.calls().len(), before);
+    until_nobody_asks(&gh, || ());
+
     // Or it stays open for longer than anybody takes to sign in.
-    let quiet = Cell::new(0);
-    until("it to give up", || {
-        now(&s);
-        let before = gh.calls().len();
-        thread::sleep(Duration::from_millis(300));
-        let same = gh.calls().len() == before;
-        quiet.set(if same { quiet.get() + 1 } else { 0 });
-        quiet.get() == 3
-    });
+    let (gh, s) = with(Duration::from_millis(1));
+    assert_eq!(now(&s)["gh"], "not_signed_in");
+    until_nobody_asks(&gh, || drop(now(&s)));
 }
 
 #[test]
