@@ -5,6 +5,7 @@
 mod common;
 
 use std::fs::{self, Permissions};
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -170,31 +171,70 @@ fn one_that_hangs_is_given_up_on_and_ended_with_all_it_has_started() {
         if pids.len() < 2 {
             continue;
         }
-        for pid in pids {
-            let pid = rustix::process::Pid::from_raw(pid).unwrap();
-            // A sandbox refuses to say anything about a process, and that isn't "gone".
-            let gone = Err(rustix::io::Errno::SRCH);
-            until("it is gone", || {
-                rustix::process::test_kill_process(pid) == gone
-            });
-        }
+        pids.into_iter().for_each(is_gone);
         return;
     }
     panic!("it never ran");
 }
 
-/// The program ends at once and leaves something behind that holds its output open.
+fn is_gone(pid: i32) {
+    let pid = rustix::process::Pid::from_raw(pid).unwrap();
+    // A sandbox refuses to say anything about a process, and that isn't "gone".
+    let gone = Err(rustix::io::Errno::SRCH);
+    until("it is gone", || {
+        rustix::process::test_kill_process(pid) == gone
+    });
+}
+
+/// The program ends at once and leaves something behind that holds its output open. That goes
+/// too, or there would be one more of them each time.
 #[test]
-fn something_that_goes_on_holds_no_answer_up() {
+fn something_that_goes_on_holds_no_answer_up_and_doesnt_stay() {
     let s = server(|_| ());
-    program(
-        &s,
-        "claude",
-        &format!("{PLAN}; exec 3>&1; (exec sleep 60) &"),
+    let noted = s.dir.path().join("pid");
+    let leaves = format!(
+        "{PLAN}; exec 3>&1; sleep 600 & echo $! > '{}'",
+        noted.display()
     );
+    program(&s, "claude", &leaves);
     let since = Instant::now();
     assert_eq!(signed_in(&s, "Claude"), SignedIn::Plan);
     assert!(since.elapsed() < Duration::from_secs(60));
+    is_gone(fs::read_to_string(noted).unwrap().trim().parse().unwrap());
+}
+
+/// Nobody else would end it: it isn't in the group of the server's own processes.
+#[test]
+fn a_program_that_hangs_ends_with_the_server() {
+    let mut s = server(|places| places.patience = Duration::from_secs(3600));
+    let noted = s.dir.path().join("pids");
+    let whole = noted.with_extension("whole");
+    let hangs = format!(
+        "sleep 600 & echo $$ $! > '{0}' && mv '{0}' '{1}'; wait",
+        noted.display(),
+        whole.display()
+    );
+    program(&s, "claude", &hangs);
+    // Whoever asks doesn't hear anything any more, or that the server stops.
+    let mut asks = s.connect();
+    let body = s.call_as_json(&json!({ "window": "accounts" }));
+    let (key, here) = (format!("Bearer {}", s.key), s.here());
+    let head = s.head(
+        "POST /v1/call",
+        &[
+            ("Authorization", &key),
+            ("Origin", &here),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Content-Length", &body.len().to_string()),
+        ],
+    );
+    asks.write_all(&[head.as_bytes(), &body].concat()).unwrap();
+    until("it runs", || whole.exists());
+    s.stop();
+    let pids = fs::read_to_string(whole).unwrap();
+    for pid in pids.split_whitespace() {
+        is_gone(pid.parse().unwrap());
+    }
 }
 
 #[test]

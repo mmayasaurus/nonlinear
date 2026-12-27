@@ -4,6 +4,7 @@
 use std::fs::{self, DirBuilder};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -22,12 +23,33 @@ pub(crate) const NOT_HERE: &str = "This copy of Nonlinear doesn't look at the AI
 /// What the programs said last, and when they were asked. Several windows ask at once, and
 /// then it is enough that each program is started once.
 #[derive(Default)]
-pub(crate) struct Asked(Mutex<Option<(Instant, Accounts)>>);
+pub(crate) struct Asked {
+    /// Held for as long as they are asked.
+    last: Mutex<Option<(Instant, Accounts)>>,
+    /// The server ends, and no program may outlive it.
+    stop: AtomicBool,
+}
+
+impl Asked {
+    /// Has every program that was started end, and starts no more.
+    pub(crate) fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits until the last one has.
+    pub(crate) fn wait(&self) {
+        drop(self.last.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+}
 
 /// How each account is signed in. `since` is when the window asked: an answer that was
 /// asked for after that is as good as a new one.
 pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
-    let mut last = app.asked.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut last = app
+        .asked
+        .last
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
     if let Some((asked, accounts)) = &*last
         && *asked >= since
     {
@@ -36,7 +58,7 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
     let (asked, asked_at) = (Instant::now(), app.store.now());
     let accounts = app.store.accounts()?;
     let programs = match &app.settings.places {
-        Some(places) => look_at_all(places, &accounts),
+        Some(places) => look_at_all(places, &accounts, &app.asked.stop),
         None => accounts.iter().map(|_| not_asked()).collect(),
     };
     let answer = Accounts {

@@ -1,9 +1,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use nonlinear_wire::{AiProgram, SignedIn, paid};
 
-use super::{Places, Said, starts, understood, version_in};
+use super::{NoAnswer, Places, Said, ask, starts, understood, version_in};
 
 fn said(code: i32, out: &str, err: &str) -> Said {
     Said {
@@ -158,6 +161,30 @@ fn a_program_is_started_without_paid_keys_and_with_one_folder_at_most() {
         assert_eq!(taken, keys);
         assert_eq!(command.get_current_dir(), Some(Path::new("/")));
     }
+}
+
+/// One that asks something would wait for an answer that nobody gives.
+#[test]
+fn a_program_gets_nothing_on_its_input() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let typed = dir.path().join("typed");
+    std::fs::write(&typed, "yes\n").unwrap();
+    let mut command = Command::new("/bin/cat");
+    command.stdin(std::fs::File::open(typed).unwrap());
+    let said = ask(command, Duration::from_secs(60), &AtomicBool::new(false)).unwrap();
+    assert_eq!((said.code, said.out.as_str()), (Some(0), ""));
+}
+
+/// What was started when it was over already would never end.
+#[test]
+fn nothing_is_started_once_it_is_over() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mut command = Command::new("/usr/bin/touch");
+    command.arg(dir.path().join("started"));
+    let over = AtomicBool::new(true);
+    let said = ask(command, Duration::from_secs(60), &over);
+    assert_eq!(said.unwrap_err(), NoAnswer::Silent);
+    assert!(!dir.path().join("started").exists());
 }
 
 #[test]

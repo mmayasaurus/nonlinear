@@ -7,19 +7,21 @@
 use std::collections::HashSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
+use std::os::fd::AsFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
 use nonlinear_wire::{AiProgram, SignedIn, before_the_folder, paid};
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
 
 /// How long a program may take for one answer.
@@ -30,7 +32,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// and that goes on can hold them open for ever.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 /// How much of an answer is read. A real one has a few hundred bytes.
-const MOST: u64 = 64 * 1024;
+const MOST: usize = 64 * 1024;
 /// How long a version can be.
 const VERSION: usize = 40;
 
@@ -186,8 +188,8 @@ pub(crate) fn guide_of(account: &Account) -> Option<&'static str> {
 }
 
 /// Asks the program of an account whether it is there and how it is signed in. This takes
-/// as long as the program does, and at most `places.patience`.
-pub fn look(places: &Places, account: &Account) -> Program {
+/// as long as the program does, and at most `places.patience`, or until `stop` says so.
+pub fn look(places: &Places, account: &Account, stop: &AtomicBool) -> Program {
     let name = name_of(account.program);
     let (command, words) = command_of(account.program);
     let unknown = |why: String| SignedIn::Unknown(why);
@@ -204,7 +206,7 @@ pub fn look(places: &Places, account: &Account) -> Program {
     let start = |words: &[&str]| starts(&path, words, account.program, folder.as_deref());
     let (version, signed_in) = thread::scope(|scope| {
         let version = scope.spawn(|| {
-            let said = ask(start(&["--version"]), places.patience).ok()?;
+            let said = ask(start(&["--version"]), places.patience, stop).ok()?;
             version_in(&said.out)
         });
         let signed_in = if gone {
@@ -221,7 +223,7 @@ pub fn look(places: &Places, account: &Account) -> Program {
                 family_of(account)
             ))
         } else {
-            match ask(start(words), places.patience) {
+            match ask(start(words), places.patience, stop) {
                 Ok(said) => understood(account.program, &said).unwrap_or_else(|| {
                     unknown(format!(
                         "{name} answered in a way that Nonlinear doesn't know yet, so it can't \
@@ -249,11 +251,11 @@ pub fn look(places: &Places, account: &Account) -> Program {
 }
 
 /// The same for several accounts, all at once.
-pub fn look_at_all(places: &Places, accounts: &[Account]) -> Vec<Program> {
+pub fn look_at_all(places: &Places, accounts: &[Account], stop: &AtomicBool) -> Vec<Program> {
     thread::scope(|scope| {
         let asked: Vec<_> = accounts
             .iter()
-            .map(|account| (account, scope.spawn(|| look(places, account))))
+            .map(|account| (account, scope.spawn(|| look(places, account, stop))))
             .collect();
         let answers = asked.into_iter().map(|(account, asked)| {
             asked.join().unwrap_or_else(|_| Program {
@@ -413,87 +415,124 @@ pub(crate) enum NoAnswer {
     Silent,
 }
 
-/// A program that was asked something. If nobody waits for it any more, it ends, together
-/// with whatever it has started.
-struct Asked(Child);
+/// A program that was asked something. When nobody waits for it any more, it ends, together
+/// with whatever it has started. Something that means to go on has a group of its own.
+struct Asked {
+    program: Child,
+    /// From then on its number can be another one's.
+    is_over: bool,
+}
+
+impl Asked {
+    /// Whether it has ended. The system still keeps its number then, so that nobody else can
+    /// have it before the rest of its group is gone too.
+    fn has_ended(&self) -> bool {
+        let look = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT | WaitIdOptions::NOHANG;
+        !matches!(
+            waitid(WaitId::Pid(Pid::from_child(&self.program)), look),
+            Ok(None)
+        )
+    }
+
+    fn end(&mut self) -> Option<i32> {
+        if !self.is_over {
+            let _ = kill_process_group(Pid::from_child(&self.program), Signal::KILL);
+        }
+        self.is_over = true;
+        self.program.wait().ok()?.code()
+    }
+}
 
 impl Drop for Asked {
     fn drop(&mut self) {
-        // Once it has ended by itself, its number can be another one's.
-        if matches!(self.0.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        let _ = kill_process_group(Pid::from_child(&self.0), Signal::KILL);
-        let _ = self.0.wait();
+        self.end();
     }
 }
 
 /// Starts a program, and gives back what it says until it ends. Whoever asks takes out of it
-/// what they need, and passes nothing on as it is.
-pub(crate) fn ask(mut command: Command, patience: Duration) -> Result<Said, NoAnswer> {
+/// what they need, and passes nothing on as it is. Once `stop` says so, it is given up on: the
+/// server ends, and nobody would be there to end the program.
+pub(crate) fn ask(
+    mut command: Command,
+    patience: Duration,
+    stop: &AtomicBool,
+) -> Result<Said, NoAnswer> {
+    let over = |until: Instant| Instant::now() >= until || stop.load(Ordering::SeqCst);
     let until = Instant::now() + patience;
+    if over(until) {
+        return Err(NoAnswer::Silent);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // So that all of it can be ended at once.
         .process_group(0);
-    let mut asked = Asked(command.spawn().map_err(|_| NoAnswer::NotStarted)?);
-    let (out, err) = (hear(asked.0.stdout.take()), hear(asked.0.stderr.take()));
-    let ended = loop {
-        match asked.0.try_wait() {
-            Ok(Some(ended)) => break ended,
-            Ok(None) if Instant::now() < until => thread::sleep(PAUSE),
-            _ => return Err(NoAnswer::Silent),
-        }
+    let mut asked = Asked {
+        program: command.spawn().map_err(|_| NoAnswer::NotStarted)?,
+        is_over: false,
     };
+    let mut out = Heard::from(asked.program.stdout.take());
+    let mut err = Heard::from(asked.program.stderr.take());
+    while !asked.has_ended() {
+        out.hear();
+        err.hear();
+        if over(until) {
+            return Err(NoAnswer::Silent);
+        }
+        thread::sleep(PAUSE);
+    }
     let until = Instant::now() + LAST_WORDS;
+    while (out.hear() | err.hear()) && !over(until) {
+        thread::sleep(PAUSE);
+    }
     Ok(Said {
-        code: ended.code(),
-        out: out.all(until),
-        err: err.all(until),
+        code: asked.end(),
+        out: out.text(),
+        err: err.text(),
     })
 }
 
 /// What comes out of a program, while it comes.
-struct Heard {
-    text: Arc<Mutex<Vec<u8>>>,
-    reads: Option<thread::JoinHandle<()>>,
+struct Heard<R> {
+    /// Nothing once that is over.
+    from: Option<R>,
+    text: Vec<u8>,
 }
 
-fn hear(from: Option<impl Read + Send + 'static>) -> Heard {
-    let text = Arc::<Mutex<Vec<u8>>>::default();
-    let into = Arc::clone(&text);
-    let read = move || {
-        let Some(from) = from else {
-            return;
+impl<R: Read + AsFd> Heard<R> {
+    fn from(from: Option<R>) -> Self {
+        // Reading never waits: something that goes on could keep it waiting for ever. Where
+        // that can't be had, nothing is heard, and that is no answer that anybody knows.
+        let never_waits = |from: &R| {
+            let flags = fcntl_getfl(from)?;
+            fcntl_setfl(from, flags | OFlags::NONBLOCK)
         };
-        let (mut from, mut piece) = (from.take(MOST), [0; 4096]);
-        while let Ok(count @ 1..) = from.read(&mut piece) {
-            let mut all = into.lock().unwrap_or_else(PoisonError::into_inner);
-            all.extend_from_slice(&piece[..count]);
+        Heard {
+            from: from.filter(|from| never_waits(from).is_ok()),
+            text: Vec::new(),
         }
-    };
-    // Without a thread nothing is heard, and that is no answer that anybody knows.
-    let reads = thread::Builder::new().name("answer".into()).spawn(read);
-    Heard {
-        text,
-        reads: reads.ok(),
     }
-}
 
-impl Heard {
-    fn all(self, until: Instant) -> String {
-        let over = || {
-            self.reads
-                .as_ref()
-                .is_none_or(thread::JoinHandle::is_finished)
-        };
-        while !over() && Instant::now() < until {
-            thread::sleep(PAUSE);
+    /// Takes what there is, and says whether more can come.
+    fn hear(&mut self) -> bool {
+        let mut piece = [0; 4096];
+        while let Some(from) = &mut self.from {
+            match from.read(&mut piece) {
+                Ok(count @ 1..) if self.text.len() < MOST => {
+                    self.text.extend_from_slice(&piece[..count]);
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                // It is over, or far longer than any answer.
+                _ => self.from = None,
+            }
         }
-        let text = self.text.lock().unwrap_or_else(PoisonError::into_inner);
-        String::from_utf8_lossy(&text).into_owned()
+        false
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.text).into_owned()
     }
 }
 

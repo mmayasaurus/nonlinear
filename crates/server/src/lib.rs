@@ -166,6 +166,7 @@ pub async fn serve_until(
     log.line("stopping");
     // The streams never end by themselves, and neither does a dialog that is still open.
     live.end();
+    app.asked.stop();
     app.copies.give_way();
     working.abort();
     watching.abort();
@@ -189,6 +190,10 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
+    // A program that was asked something ends within a moment.
+    let asked = Arc::clone(&app);
+    let asking = task::spawn_blocking(move || asked.asked.wait());
+    let _ = timeout(CLEARING, asking).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
     let until = Instant::now() + CLEARING;
