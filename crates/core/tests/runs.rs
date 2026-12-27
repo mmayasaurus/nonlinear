@@ -4,10 +4,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Change, CoreError, Ctx, Edit, Field, Ms, NewCrew, NewHandoff, QUIET, QUIET_UNSEEN,
+    Actor, Change, CoreError, Ctx, Edit, Field, Ms, NewCrew, NewHandoff, Part, QUIET, QUIET_UNSEEN,
     Report, Reported, Sign, SignOn, Spot, StandDownCode, Start, What,
 };
 use nonlinear_wire::Place;
@@ -1051,6 +1053,180 @@ fn a_plain_run_whose_start_went_unheard_is_known_to_have_hooks_later() {
     assert!(run.known(Report::Working));
     assert!(row::<bool>(&b, "hooked", &session));
     assert_eq!(limit(&b), QUIET);
+}
+
+/// The number of the newest line of the history.
+fn newest(b: &Bench) -> i64 {
+    count(b, "SELECT coalesce(max(id), 0) FROM events")
+}
+
+/// The lines of the history after this one, the oldest first: by whom, of which kind, and
+/// what each says is there since.
+fn said_since(b: &Bench, event: i64) -> Vec<(String, String, String)> {
+    let mut lines = b.store.history(None, None, 100).unwrap();
+    lines.retain(|line| line.event > event);
+    lines.reverse();
+    let line = |line: nonlinear_core::HistoryLine| {
+        let after = line.after.unwrap_or_default();
+        (line.by, line.what, after)
+    };
+    lines.into_iter().map(line).collect()
+}
+
+/// A command can make a run known before any of its hooks is heard: it began the session
+/// by naming its run, or the agent signed on by hand. The first hook then changes what
+/// is known about the session. Its hooks can be heard, which gives it the shorter limit,
+/// and it isn't there by itself any more, so it is on shift until they say that it has
+/// ended. That is in the history once, as what the agent's program said, and whoever
+/// listens hears of it once. Every hook after it is only a sign of life.
+#[test]
+fn the_first_hook_of_a_run_that_a_command_made_known_is_in_the_history_once() {
+    for (began_by_itself, stops_first) in [(true, false), (false, false), (true, true)] {
+        let case = format!("by itself: {began_by_itself}, a stop first: {stops_first}");
+        let b = Bench::quick();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let run = Run::plain(&b, crew, &here, "run-1");
+        let by_a_command = SignOn {
+            program: "program".into(),
+            folder: here.clone(),
+            worktree: None,
+            external_id: run.name.clone(),
+            hooked: false,
+            wrapped: false,
+            take_over: false,
+        };
+        let session = match began_by_itself {
+            true => b.store.start_session_at(crew, by_a_command, &run.spot()),
+            false => run.signs_on(false, false),
+        };
+        let session = session.unwrap();
+        let marks = |b: &Bench| -> (bool, bool) {
+            (row(b, "hooked", &session), row(b, "by_itself", &session))
+        };
+        assert_eq!(marks(&b), (false, began_by_itself), "{case}");
+        // A stop asks for a handoff if something is claimed, which is saved in another way.
+        let id = b.issue("One");
+        if stops_first {
+            run.claims(&id);
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let list = Arc::clone(&told);
+        b.store
+            .when_changed(Box::new(move |at| list.lock().unwrap().push(at)));
+        let take = || std::mem::take(&mut *told.lock().unwrap());
+        let before = newest(&b);
+        let first = match stops_first {
+            true => Report::Stopping,
+            false => Report::Working,
+        };
+        assert!(run.known(first), "{case}");
+        assert_eq!(marks(&b), (true, false), "{case}");
+        let place = format!(
+            "{} in {}",
+            row::<String>(&b, "program", &session),
+            row::<String>(&b, "folder", &session)
+        );
+        let goes_on = ("agent-a".to_owned(), "session.continue".to_owned(), place);
+        let asked = (
+            "agent-a".into(),
+            "claim.ask_handoff".into(),
+            "agent-a".into(),
+        );
+        match stops_first {
+            true => assert_eq!(said_since(&b, before), [goes_on, asked], "{case}"),
+            false => assert_eq!(said_since(&b, before), [goes_on], "{case}"),
+        }
+        assert_eq!(take(), [newest(&b)], "{case}");
+        let changes = b.store.changes_since(before).unwrap();
+        assert_eq!(changes.parts, [Part::Crew], "{case}");
+        // What comes after it changes nothing that is known.
+        let after = newest(&b);
+        for report in [Report::Working, Report::Stopping, Report::Working] {
+            b.pass(MINUTE);
+            assert!(run.known(report), "{case}");
+        }
+        assert_eq!((newest(&b), take()), (after, Vec::new()), "{case}");
+    }
+}
+
+/// A program can do several things at once, and then several of its hooks come at the
+/// same time. One of them is the first. The others are signs of life, and none of them
+/// fails because the first one was quicker.
+#[test]
+fn of_several_hooks_at_once_one_is_the_first() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let run = Run::plain(&b, crew, &here, "run-1");
+    run.signs_on(false, false).unwrap();
+    let before = newest(&b);
+    let together = Barrier::new(8);
+    let known: Vec<bool> = thread::scope(|scope| {
+        let hooks: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    together.wait();
+                    run.says(Report::Working).map(|said| said.known)
+                })
+            })
+            .collect();
+        let said = hooks.into_iter().map(|hook| hook.join().unwrap());
+        said.collect::<Result<_, _>>().unwrap()
+    });
+    assert_eq!(known, [true; 8]);
+    let kinds: Vec<_> = said_since(&b, before)
+        .into_iter()
+        .map(|(_, kind, _)| kind)
+        .collect();
+    assert_eq!(kinds, ["session.continue"]);
+}
+
+/// Where a first hook shows more than that, the history has a line for it already: which
+/// run a session is that a command without a name began, or which program is at work in
+/// what `non run` started. So it gets no second one for what it shows about hooks.
+#[test]
+fn a_first_hook_that_shows_which_run_it_is_has_one_line_in_the_history() {
+    for inside_a_wrapper in [false, true] {
+        let case = format!("inside a wrapper: {inside_a_wrapper}");
+        let b = Bench::quick();
+        let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+        let wrapper = Run::plain(&b, crew, &here, "wrapper-1");
+        let (session, run) = if inside_a_wrapper {
+            (wrapper.wraps().unwrap(), wrapper.program("run-1"))
+        } else {
+            let run = Run::plain(&b, crew, &here, "run-1");
+            let nameless = Run {
+                name: None,
+                ..run.clone()
+            };
+            let on = SignOn {
+                program: "program".into(),
+                folder: here.clone(),
+                worktree: None,
+                external_id: None,
+                hooked: false,
+                wrapped: false,
+                take_over: false,
+            };
+            let session = b.store.start_session_at(crew, on, &nameless.spot());
+            (session.unwrap(), run)
+        };
+        assert!(!row::<bool>(&b, "hooked", &session), "{case}");
+        let kinds = |b: &Bench, since: i64| -> Vec<String> {
+            let said = said_since(b, since);
+            said.into_iter().map(|(_, kind, _)| kind).collect()
+        };
+        let before = newest(&b);
+        assert!(run.known(Report::Working), "{case}");
+        assert!(
+            row::<bool>(&b, "hooked AND NOT by_itself", &session),
+            "{case}"
+        );
+        assert_eq!(kinds(&b, before), ["session.run"], "{case}");
+        let after = newest(&b);
+        b.pass(MINUTE);
+        assert!(run.known(Report::Working), "{case}");
+        assert_eq!(newest(&b), after, "{case}");
+    }
 }
 
 #[test]

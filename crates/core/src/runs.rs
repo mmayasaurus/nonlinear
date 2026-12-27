@@ -43,8 +43,8 @@ impl Store {
         };
         match report {
             Report::Started(start) => self.started(&ctx, crew, program, at, start),
-            Report::Working => self.is_there(crew, at, Sign::Hook),
-            Report::Running => self.is_there(crew, at, Sign::Running),
+            Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
+            Report::Running => self.is_there(&ctx, crew, at, Sign::Running),
             Report::Stopping => self.stopping(&ctx, crew, at),
             Report::Cleared => self.cleared(&ctx, crew, at),
             Report::Ended => self.ended(&ctx, crew, at),
@@ -129,8 +129,30 @@ impl Store {
         })
     }
 
-    /// Only a sign of life, of the program itself or of the companion of `non run`.
-    fn is_there(&self, crew: i64, at: &Spot, sign: Sign) -> Result<Reported, CoreError> {
+    /// Only a sign of life, of the program itself or of the companion of `non run`. But
+    /// the first hook of a run that a command made known shows more than that: its hooks
+    /// can be heard. That is saved as what the agent's program said, with its line in the
+    /// history.
+    fn is_there(&self, ctx: &Ctx, crew: i64, at: &Spot, sign: Sign) -> Result<Reported, CoreError> {
+        let is_news = |conn: &Connection| match known_run(conn, crew, at)? {
+            Some(session) => shows_hooks(conn, &session.id),
+            None => Ok(false),
+        };
+        if sign == Sign::Hook && self.read(is_news)? {
+            let run = (&at.run, &at.program_run);
+            // Looked up again in there. If another hook of the run was quicker, this one
+            // is only a sign of life, which is saved below.
+            let first = self.write(ctx, "run_heard", &run, |tx| match is_news(tx.conn)? {
+                true => Ok(Some(heard(tx, crew, at)?.is_some())),
+                false => Ok(None),
+            })?;
+            if let Some(known) = first {
+                return Ok(Reported {
+                    known,
+                    issues: Vec::new(),
+                });
+            }
+        }
         let known = self.without_history(|tx| {
             if sign == Sign::Hook {
                 return Ok(heard(tx, crew, at)?.is_some());
@@ -165,7 +187,7 @@ impl Store {
         let any = self.read(|conn| Ok(!to_ask(conn, self.now())?.is_empty()))?;
         // If the answer got lost on its way, the same request comes again.
         if !any && !self.has_answered(ctx)? {
-            return self.is_there(crew, at, Sign::Hook);
+            return self.is_there(ctx, crew, at, Sign::Hook);
         }
         self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
@@ -378,9 +400,37 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
         Shows::GoesOn | Shows::TakesOn => take_run(tx, &session, at.run.as_deref())?,
         Shows::TakesBack => take_back(tx, &session, at)?,
     }
-    tie(tx, &session.id, at)?;
+    // Whatever else it shows has its line in the history by now. Of a run that was known
+    // this is all, and only the first time.
+    if tie(tx, &session.id, at)? && shows == Shows::Known {
+        goes_on_with_hooks(tx, &session.id)?;
+    }
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
+}
+
+/// Whether a hook of the program in this session shows something that isn't known yet:
+/// that its hooks can be heard, or that it isn't there by itself.
+fn shows_hooks(conn: &Connection, session: &str) -> Result<bool, CoreError> {
+    let untied = "SELECT NOT hooked OR by_itself FROM sessions WHERE id = ?1";
+    Ok(conn.query_row(untied, [session], |r| r.get(0))?)
+}
+
+/// Says in the history that a session goes on with a program whose hooks are heard. That
+/// changes its limit and how long it is on shift, so it is no mere sign of life.
+fn goes_on_with_hooks(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
+        "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    tx.event(
+        "session.continue",
+        None,
+        Value::Null,
+        json!({ "session": session, "program": program, "folder": folder,
+            "worktree": worktree, "hooked": true }),
+    )
 }
 
 /// Gives a session back to the run that had it, whatever the one that took its place has
@@ -401,15 +451,17 @@ fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
 /// it is on shift until they say that it has ended, and not only for what it has now. It
 /// has a name of its own only in a session that `non run` named. If it is the run that
 /// waited for this place, it has it now: it can come back with a start as well as with a
-/// hook.
-fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<(), CoreError> {
+/// hook. Says whether this was the first that showed any of the two, which is a change
+/// that the history has to tell of. The times that it notes are not.
+fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<bool, CoreError> {
+    let is_news = shows_hooks(tx.conn, session)?;
     tx.conn.execute(
         "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
              run_before = iif(run_before IS ?4, NULL, run_before)
          WHERE id = ?3",
         params![at.program_run, tx.now, session, at.own_run()],
     )?;
-    Ok(())
+    Ok(is_news)
 }
 
 /// The claims of a session to work on something for which nobody was asked to leave a
