@@ -253,7 +253,8 @@ pub fn has_issue(store: &Weak<Store>, id: &str) -> Option<bool> {
         drop(store);
         let _ = say.send(match found {
             Ok(_) => Some(true),
-            Err(CoreError::NotFound(_)) => Some(false),
+            // Or it was never the ID of one.
+            Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => Some(false),
             Err(_) => None,
         });
     });
