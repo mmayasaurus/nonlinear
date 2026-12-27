@@ -571,6 +571,13 @@ fn nothing_of_a_paused_project_is_offered_and_a_claim_says_so() {
          project, so it wasn't offered to you:\n> For later\nGo on only if you were told to \
          take this issue.\n"
     );
+    // Whoever has the issue already was offered it, or was told to take it. That one
+    // learns of the pause, and what to do with work that is half done.
+    assert_eq!(
+        a.does(&["claim", &id]),
+        "TST-1 is already yours. To read it: non brief TST-1\nTake care: the owner has paused \
+         its project since:\n> For later\nAsk whether to go on.\n"
+    );
     // An issue of a project that goes on says nothing of the kind.
     let other = team.issue("Two");
     assert_eq!(
