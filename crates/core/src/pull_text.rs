@@ -25,9 +25,12 @@ pub(crate) fn in_sight(body: &str) -> String {
                 continue;
             }
             Within::Comment => {
-                // What stands behind the end on this line belongs to it.
-                if line.contains(COMMENT_ENDS) {
-                    within = Within::Text;
+                match end_of_comment(line) {
+                    End::Here(behind) if has_tag(behind) => return shown,
+                    // What else stands behind the end on this line isn't for certain.
+                    End::Here(_) => within = Within::Text,
+                    End::Later => {}
+                    End::Unsure => return shown,
                 }
                 continue;
             }
@@ -43,9 +46,11 @@ pub(crate) fn in_sight(body: &str) -> String {
             continue;
         }
         if let Some(rest) = line.strip_prefix(COMMENT) {
-            within = match rest.contains(COMMENT_ENDS) {
-                true => Within::Text,
-                false => Within::Comment,
+            within = match end_of_comment(rest) {
+                End::Here(behind) if has_tag(behind) => return shown,
+                End::Here(_) => Within::Text,
+                End::Later => Within::Comment,
+                End::Unsure => return shown,
             };
             continue;
         }
@@ -54,15 +59,13 @@ pub(crate) fn in_sight(body: &str) -> String {
             continue;
         }
         let is_code = is_indented(line);
-        // Both can go on for some lines without another sign.
+        // All of it can go on for some lines without another sign, and so can half a piece of code.
         let is_of_another = words.starts_with(['>', '[']);
         if matches!(within, Within::Lost) || is_code || is_of_another {
             if has_tag(line) {
                 return shown;
             }
-            if is_of_another {
-                within = Within::Lost;
-            }
+            within = Within::Lost;
             continue;
         }
         let (all_of_it, ends) = plain(words, &mut shown);
@@ -78,7 +81,25 @@ pub(crate) fn in_sight(body: &str) -> String {
 }
 
 const COMMENT: &str = "<!--";
-const COMMENT_ENDS: &str = "-->";
+
+/// Where a comment ends.
+enum End<'a> {
+    /// On this line, and this stands behind it.
+    Here(&'a str),
+    Later,
+    /// Browsers know other ends as well, and then not all of it is a comment.
+    Unsure,
+}
+
+/// `text` is what stands on a line after the beginning of a comment.
+fn end_of_comment(text: &str) -> End<'_> {
+    let is_odd = text.starts_with('>') || text.starts_with("->") || text.contains("--!>");
+    match text.split_once("-->") {
+        _ if is_odd => End::Unsure,
+        Some((_, behind)) => End::Here(behind),
+        None => End::Later,
+    }
+}
 
 /// Where a line is.
 enum Within {
@@ -105,10 +126,10 @@ fn plain(line: &str, into: &mut String) -> (bool, bool) {
         into.push_str(before);
         let behind = match from.as_bytes()[0] {
             b'`' => behind_code(from),
-            b'<' if from.starts_with(COMMENT) => {
-                let end = from.find(COMMENT_ENDS);
-                end.map(|end| &from[end + COMMENT_ENDS.len()..])
-            }
+            b'<' if from.starts_with(COMMENT) => match end_of_comment(&from[COMMENT.len()..]) {
+                End::Here(behind) => Some(behind),
+                End::Later | End::Unsure => None,
+            },
             // A sign for "less than".
             b'<' if !has_tag(from) => {
                 into.push('<');
