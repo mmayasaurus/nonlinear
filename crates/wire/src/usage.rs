@@ -127,7 +127,7 @@ pub struct IssueTokens {
     pub sessions: i64,
 }
 
-/// What isn't listed one by one.
+/// The issues that aren't listed one by one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct OtherTokens {
@@ -137,7 +137,7 @@ pub struct OtherTokens {
     pub sessions: i64,
 }
 
-/// What was read and written from one moment to another. By day, by program and by model it
+/// What was read and written on some days. By day, by program and by model it
 /// comes to the same sum, and so it does by agent together with `no_agent`, and by issue
 /// together with `other_issues` and `no_issue`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +159,8 @@ pub struct Tokens {
     pub issues: Vec<IssueTokens>,
     /// All others, and those in the trash.
     pub other_issues: Option<OtherTokens>,
-    pub no_issue: Option<OtherTokens>,
+    /// What was read and written while nobody had claimed anything in that session.
+    pub no_issue: Option<Counts>,
     /// Old files are still being read, so the numbers grow.
     pub is_reading: bool,
 }

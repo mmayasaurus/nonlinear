@@ -401,6 +401,8 @@ fn changes_name_each_part_once() {
     assert_eq!(backups, part(&[Part::Backups]));
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
+    let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
+    assert_eq!(counting, part(&[Part::Prefs]));
     // A sleep is an event, and changes nothing that is shown.
     let slept = parts(&|| {
         b.sleep(DAY);
@@ -1026,6 +1028,11 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.set_pref(&owner(), "theme", json!("dark")).unwrap(),
         &[("owner", "pref.set", "", "theme")],
+    );
+    let (off, on) = ("Tokens aren't counted", "Tokens are counted");
+    says(
+        &|| b.store.count_tokens(&owner(), true).unwrap(),
+        &[("owner", "tokens.count", off, on)],
     );
     let choose = |folder| b.store.set_second_backup_folder(&owner(), folder);
     let chosen = each(&|| choose(Some(elsewhere.path())).unwrap());

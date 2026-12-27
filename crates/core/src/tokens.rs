@@ -1,0 +1,463 @@
+//! What the AI programs read and wrote, counted from their own session files. The server reads
+//! those; here is what is kept of them, which is numbers only.
+//!
+//! The same answer of a model stands in the files several times: once for each part of it, and
+//! again in every session that was copied from another one. So each answer goes by the name that
+//! the program gave it, of which only a hash is kept, and counts once. If it grew since it was
+//! seen the last time, what came to it is added. How far a file was read is saved together with
+//! what was counted in it, so nothing counts twice if that is cut off in the middle.
+//!
+//! These names would pile up. Once every file in a folder has been read, all answers from more
+//! than a week before are settled: none of them can turn up for the first time any more, so
+//! their names go, and whatever is that old and isn't known counts as a copy.
+
+use std::collections::HashMap;
+
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::json;
+
+use crate::days::day_of;
+use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Tx};
+
+/// The setting that says whether tokens are counted. Off until the owner turns it on.
+const COUNTING: &str = "count_tokens";
+
+const DAY: Ms = 24 * 60 * 60_000;
+/// How old an answer is that can't turn up for the first time any more.
+const SETTLES: Ms = 7 * DAY;
+/// For how long the programs keep their files at least, if nobody has changed that. Claude Code
+/// takes them away after 30 days (code.claude.com/docs/en/claude-directory).
+const KEPT: Ms = 28 * DAY;
+
+/// The most tokens that one answer can have of each kind. More is no answer of today's models.
+pub const MOST_IN_ONE: i64 = 1_000_000_000;
+/// How long the name of a run and of a model can be.
+const RUN: usize = 100;
+const MODEL: usize = 100;
+
+/// One answer of a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// Made from the name that the program gave it. The same one is the same answer.
+    pub id: i64,
+    /// The program's own name of the run that it belongs to.
+    pub run: String,
+    pub at: Ms,
+    /// As the program writes it, if it can be shown.
+    pub model: Option<String>,
+    pub used: Used,
+}
+
+/// How many tokens. None of them stands in two of these.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Used {
+    /// What was new, apart from what is in `cache_write`.
+    pub input: i64,
+    pub output: i64,
+    /// Text kept from a moment before.
+    pub cache_read: i64,
+    /// What was new and is kept for the next time.
+    pub cache_write: i64,
+}
+
+/// How far a file was read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mark {
+    /// In bytes, behind the end of a line.
+    pub read_to: i64,
+    /// When the file was changed the last time, as it was then.
+    pub changed_at: i64,
+    /// What the lines after that go by. Whoever reads the files writes it, and only names of
+    /// runs and models, and numbers, may be in it.
+    pub state: String,
+    /// So many lines had a form that isn't known.
+    pub not_understood: u32,
+    /// It, or the rest of it, couldn't be read.
+    pub not_read: bool,
+}
+
+/// What was read in one file, all of it or a part.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FilePart {
+    /// What stands for the file: a hash of its place in the folder.
+    pub file: String,
+    /// How far that goes.
+    pub mark: Mark,
+    pub answers: Vec<Answer>,
+}
+
+impl Used {
+    fn all(self) -> [i64; 4] {
+        [self.input, self.output, self.cache_read, self.cache_write]
+    }
+
+    /// The larger one of each. Later lines of an answer have as much or more.
+    fn most(self, other: Used) -> Used {
+        Used {
+            input: self.input.max(other.input),
+            output: self.output.max(other.output),
+            cache_read: self.cache_read.max(other.cache_read),
+            cache_write: self.cache_write.max(other.cache_write),
+        }
+    }
+
+    fn without(self, other: Used) -> Used {
+        Used {
+            input: self.input - other.input,
+            output: self.output - other.output,
+            cache_read: self.cache_read - other.cache_read,
+            cache_write: self.cache_write - other.cache_write,
+        }
+    }
+}
+
+impl Store {
+    /// Turns counting on or off. Owner only. What was counted stays.
+    pub fn count_tokens(&self, ctx: &Ctx, on: bool) -> Result<(), CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can say whether tokens are counted.".into(),
+            ));
+        }
+        self.write(ctx, "count_tokens", &on, |tx| {
+            let was = is_counting(tx.conn)?;
+            if was == on {
+                return Ok(());
+            }
+            tx.conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![COUNTING, on.to_string()],
+            )?;
+            tx.event(
+                "tokens.count",
+                None,
+                json!({ "on": was }),
+                json!({ "on": on }),
+            )
+        })
+    }
+
+    /// Whether the owner has turned it on.
+    pub fn counts_tokens(&self) -> Result<bool, CoreError> {
+        self.read(is_counting)
+    }
+
+    /// How far each file in a folder was read. `folder` stands for it: a hash of its path.
+    pub fn token_marks(&self, folder: &str) -> Result<HashMap<String, Mark>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT file, read_to, changed_at, state, token_files.not_understood, not_read
+                 FROM token_files JOIN token_folders ON token_folders.id = folder_id
+                 WHERE key = ?1",
+            )?;
+            let files = statement
+                .query_map([folder], |r| {
+                    let mark = Mark {
+                        read_to: r.get(1)?,
+                        changed_at: r.get(2)?,
+                        state: r.get(3)?,
+                        not_understood: r.get(4)?,
+                        not_read: r.get(5)?,
+                    };
+                    Ok((r.get(0)?, mark))
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(files)
+        })
+    }
+
+    /// Counts what stands in these parts of files, and notes how far each goes: all of it or
+    /// nothing.
+    /// Refused if the owner doesn't want it counted, also if they have only just said so.
+    /// `zone` says which day each answer is on.
+    pub fn save_tokens(
+        &self,
+        program: AiProgram,
+        folder: &str,
+        parts: &[FilePart],
+        zone: &TimeZone,
+    ) -> Result<(), CoreError> {
+        for answer in parts.iter().flat_map(|part| &part.answers) {
+            fits(answer)?;
+        }
+        // Readings, so they have no event.
+        self.without_history(|tx| {
+            wanted(tx.conn)?;
+            let (folder, settled) = folder_of(tx, program, folder)?;
+            for answer in parts.iter().flat_map(|part| &part.answers) {
+                if let Some(day) = day_of(answer.at, zone) {
+                    add(tx.conn, program, folder, settled, answer, day)?;
+                }
+            }
+            let mut save = tx.conn.prepare(
+                "INSERT INTO token_files(folder_id, file, read_to, changed_at, state,
+                     not_understood, not_read)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT DO UPDATE SET read_to = excluded.read_to,
+                     changed_at = excluded.changed_at, state = excluded.state,
+                     not_understood = excluded.not_understood, not_read = excluded.not_read",
+            )?;
+            for FilePart { file, mark, .. } in parts {
+                save.execute(params![
+                    folder,
+                    file,
+                    mark.read_to,
+                    mark.changed_at,
+                    mark.state,
+                    mark.not_understood,
+                    mark.not_read
+                ])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Notes that everything in a folder has been read that was there at `began`. `files` are
+    /// all that are there: what is known of others goes, and what was counted in them stays.
+    ///
+    /// `settles`: every file that can be read at all was. If not, nothing settles, because the
+    /// missing one may have old answers in it that nobody has seen.
+    pub fn tokens_are_read(
+        &self,
+        program: AiProgram,
+        folder: &str,
+        files: &[String],
+        began: Ms,
+        settles: bool,
+        zone: &TimeZone,
+    ) -> Result<(), CoreError> {
+        let files = serde_json::to_string(files)?;
+        self.without_history(|tx| {
+            wanted(tx.conn)?;
+            let (folder, settled) = folder_of(tx, program, folder)?;
+            // What wasn't understood stays missing in the sums.
+            tx.conn.execute(
+                "UPDATE token_folders SET not_understood = not_understood + (
+                     SELECT coalesce(sum(not_understood), 0) FROM token_files
+                     WHERE folder_id = ?1 AND file NOT IN (SELECT value FROM json_each(?2)))
+                 WHERE id = ?1",
+                params![folder, files],
+            )?;
+            tx.conn.execute(
+                "DELETE FROM token_files
+                 WHERE folder_id = ?1 AND file NOT IN (SELECT value FROM json_each(?2))",
+                params![folder, files],
+            )?;
+            let (before, sure_from): (Option<Ms>, Option<String>) = tx.conn.query_row(
+                "SELECT read_at, sure_from FROM token_folders WHERE id = ?1",
+                [folder],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            // After a long time without a look, files may have come and gone.
+            let missed = before.is_none_or(|before| began - before > KEPT);
+            let sure_from = match missed {
+                true => day_of(began - KEPT, zone).map(|day| day.to_string()),
+                false => sure_from,
+            };
+            let settled = match settles {
+                // Never back: the names of those before are gone.
+                true => settled.max(Some(began - SETTLES)),
+                false => settled,
+            };
+            tx.conn.execute(
+                "UPDATE token_folders SET read_at = ?1, sure_from = ?2, settled = ?3 WHERE id = ?4",
+                params![began, sure_from, settled, folder],
+            )?;
+            tx.conn.execute(
+                "DELETE FROM token_answers WHERE folder_id = ?1 AND at < ?2",
+                params![folder, settled],
+            )?;
+            Ok(())
+        })
+    }
+}
+
+pub(crate) fn is_counting(conn: &Connection) -> Result<bool, CoreError> {
+    let sql = "SELECT value FROM settings WHERE key = ?1";
+    let value: Option<String> = conn.query_row(sql, [COUNTING], |r| r.get(0)).optional()?;
+    Ok(value.as_deref() == Some("true"))
+}
+
+fn wanted(conn: &Connection) -> Result<(), CoreError> {
+    if is_counting(conn)? {
+        return Ok(());
+    }
+    Err(CoreError::Forbidden(
+        "Counting tokens is off, so nothing was counted. The owner can turn it on.".into(),
+    ))
+}
+
+/// Refuses what is no answer. It doesn't say what it got, which came from a file with a
+/// conversation in it.
+fn fits(answer: &Answer) -> Result<(), CoreError> {
+    let used = answer.used.all();
+    let counts = used.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
+    let model = answer.model.as_deref().is_none_or(is_a_models_name);
+    if counts && model && is_a_runs_name(&answer.run) {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(
+        "What was read in a session file isn't the count of an answer, so nothing was kept.".into(),
+    ))
+}
+
+/// Whether this can be the name that a program gives a run. No sentence can.
+pub fn is_a_runs_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    !name.is_empty() && name.len() <= RUN && name.bytes().all(plain)
+}
+
+/// Whether this can be the name of a model that may be kept and shown. A path isn't, because
+/// it has the names of folders in it, nor an address, nor what has an account's number in it.
+pub fn is_a_models_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.:/@+[]".contains(&b);
+    // `model@20251101` is one. In an address there is a name behind it.
+    let version = |behind: &str| behind.bytes().all(|b| b.is_ascii_digit());
+    let long_number = |part: &str| part.len() >= 12 && part.bytes().all(|b| b.is_ascii_digit());
+    name.len() <= MODEL
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name.bytes().all(plain)
+        && name
+            .split_once('@')
+            .is_none_or(|(_, behind)| version(behind))
+        && !name.starts_with("arn:")
+        && !name.contains(":/")
+        && !name
+            .split([':', '/'])
+            .any(|part| long_number(part) || part == "Users")
+}
+
+/// The number of a folder, which gets one if it has none yet, and up to when everything in it
+/// is settled. That is never less than a week ago, or a clock that once ran ahead would keep
+/// everything out from then on.
+fn folder_of(tx: &Tx, program: AiProgram, key: &str) -> Result<(i64, Option<Ms>), CoreError> {
+    tx.conn.execute(
+        "INSERT INTO token_folders(program, key) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
+        [program.word(), key],
+    )?;
+    let sql = "SELECT id, settled FROM token_folders WHERE key = ?1";
+    let known = |r: &Row| Ok((r.get(0)?, r.get::<_, Option<Ms>>(1)?));
+    let (folder, settled) = tx.conn.query_row(sql, [key], known)?;
+    Ok((folder, settled.map(|at| at.min(tx.now - SETTLES))))
+}
+
+/// Counts an answer, or what came to it since it was counted.
+fn add(
+    conn: &Connection,
+    program: AiProgram,
+    folder: i64,
+    settled: Option<Ms>,
+    answer: &Answer,
+    day: Date,
+) -> Result<(), CoreError> {
+    let known = conn
+        .prepare_cached(
+            "SELECT counted_in, input, output, cache_read, cache_write FROM token_answers
+             WHERE id = ?1",
+        )?
+        .query_row([answer.id], |r| {
+            let used = Used {
+                input: r.get(1)?,
+                output: r.get(2)?,
+                cache_read: r.get(3)?,
+                cache_write: r.get(4)?,
+            };
+            Ok((r.get::<_, i64>(0)?, used))
+        })
+        .optional()?;
+    let (counted_in, had) = match known {
+        Some(known) => known,
+        None if settled.is_some_and(|settled| answer.at < settled) => return Ok(()),
+        None => (row_for(conn, program, answer, day)?, Used::default()),
+    };
+    let used = had.most(answer.used);
+    if known.is_some() && used == had {
+        return Ok(());
+    }
+    let [input, output, cache_read, cache_write] = used.all();
+    conn.prepare_cached(
+        "INSERT INTO token_answers(id, folder_id, at, counted_in, input, output, cache_read,
+             cache_write)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(id) DO UPDATE SET input = excluded.input, output = excluded.output,
+             cache_read = excluded.cache_read, cache_write = excluded.cache_write",
+    )?
+    .execute(params![
+        answer.id,
+        folder,
+        answer.at,
+        counted_in,
+        input,
+        output,
+        cache_read,
+        cache_write
+    ])?;
+    let [input, output, cache_read, cache_write] = used.without(had).all();
+    conn.prepare_cached(
+        "UPDATE token_days SET input = input + ?1, output = output + ?2,
+             cache_read = cache_read + ?3, cache_write = cache_write + ?4
+         WHERE id = ?5",
+    )?
+    .execute(params![input, output, cache_read, cache_write, counted_in])?;
+    Ok(())
+}
+
+/// The row that an answer counts in: that of its run, its day, its model, and whoever had
+/// which issue at that moment.
+fn row_for(
+    conn: &Connection,
+    program: AiProgram,
+    answer: &Answer,
+    day: Date,
+) -> Result<i64, CoreError> {
+    let (crew, issue) = whose(conn, &answer.run, answer.at)?;
+    let row = params![
+        program.word(),
+        answer.run,
+        day.to_string(),
+        answer.model.as_deref().unwrap_or_default(),
+        crew,
+        issue
+    ];
+    conn.prepare_cached(
+        "INSERT INTO token_days(program, run, day, model, crew_id, issue_id, input, output,
+             cache_read, cache_write)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
+    )?
+    .execute(row)?;
+    let sql = "SELECT id FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3
+                   AND model = ?4 AND crew_id = ?5 AND issue_id = ?6";
+    Ok(conn.prepare_cached(sql)?.query_row(row, |r| r.get(0))?)
+}
+
+/// Whose run this was at a moment, and which issue they had, or 0 for each that nobody knows.
+/// With several issues at once it is the one that they took last.
+fn whose(conn: &Connection, run: &str, at: Ms) -> Result<(i64, i64), CoreError> {
+    let claimed = conn
+        .prepare_cached(
+            "SELECT claims.crew_id, issue_id FROM session_runs
+             JOIN claims ON claims.session_id = session_runs.session_id
+             WHERE run = ?1 AND started_at <= ?2 AND (ended_at IS NULL OR ended_at > ?2)
+             ORDER BY claims.id DESC LIMIT 1",
+        )?
+        .query_row(params![run, at], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    if let Some(claimed) = claimed {
+        return Ok(claimed);
+    }
+    // The session that had begun by then, or else the first one: whoever signs on has read
+    // something before that.
+    let crew = conn
+        .prepare_cached(
+            "SELECT crew_id FROM session_runs JOIN sessions ON sessions.id = session_id
+             WHERE run = ?1
+             ORDER BY started_at > ?2, abs(started_at - ?2) LIMIT 1",
+        )?
+        .query_row(params![run, at], |r| r.get(0))
+        .optional()?;
+    Ok((crew.unwrap_or(0), 0))
+}

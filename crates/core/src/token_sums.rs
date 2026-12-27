@@ -1,0 +1,292 @@
+//! What was read and written, put together by day, agent, program, model and issue.
+//!
+//! Each of these comes to the same sum. What nobody can be told to have read and written, and
+//! what was on no issue, stands by itself and is never left out.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::days::beginning_of;
+use crate::stats::{Span, everybody};
+use crate::tokens::is_counting;
+use crate::{
+    Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms, OtherTokens,
+    ProgramTokens, Store, TokenDay, Tokens,
+};
+
+/// The programs whose session files are read.
+const COUNTED: [AiProgram; 2] = [AiProgram::Claude, AiProgram::Codex];
+/// How many issues are listed one by one.
+const LISTED: usize = 7;
+
+impl Store {
+    /// What was read and written on the days from one moment up to another, by this Mac's time
+    /// zone. Each of the days counts as a whole. From 0 means from the first day that there is.
+    pub fn tokens(&self, from: Ms, to: Ms) -> Result<Tokens, CoreError> {
+        self.tokens_in(&TimeZone::system(), from, to)
+    }
+
+    /// The same by the days of another time zone. An answer stays on the day that it was put on
+    /// when it was counted.
+    pub fn tokens_in(&self, zone: &TimeZone, from: Ms, to: Ms) -> Result<Tokens, CoreError> {
+        let now = self.now();
+        self.read(|conn| {
+            let beginning = first_day(conn, None)?.and_then(|day| beginning_of(day, zone));
+            let span = Span::new(zone, (from, to), now, || beginning)?;
+            let days: Vec<String> = span.days().map(|day| day.to_string()).collect();
+            let rows = rows(conn, &days)?;
+            let (issues, other_issues) = by_issue(conn, &rows)?;
+            Ok(Tokens {
+                is_counting: is_counting(conn)?,
+                days: by_day(conn, &span, days, &rows)?,
+                agents: by_agent(conn, &span, &rows)?,
+                no_agent: some(rows.iter().filter(|row| row.crew == 0)),
+                programs: by_program(conn, &rows)?,
+                models: by_model(rows.iter()),
+                issues,
+                other_issues,
+                no_issue: some(rows.iter().filter(|row| row.issue == 0)),
+                is_reading: is_reading(conn)?,
+            })
+        })
+    }
+}
+
+/// What a run read and wrote on a day, with one model, for one issue.
+struct Row {
+    program: String,
+    run: String,
+    day: String,
+    model: String,
+    crew: i64,
+    issue: i64,
+    read: i64,
+    written: i64,
+    read_again: i64,
+}
+
+impl Row {
+    fn tokens(&self) -> i64 {
+        self.read + self.written
+    }
+}
+
+/// The rows of these days. Who it was can have become known only after it was counted: whoever
+/// signs on by hand has read something before that.
+fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT program, run, day, model,
+             iif(crew_id <> 0, crew_id, coalesce((
+                 SELECT sessions.crew_id FROM session_runs
+                 JOIN sessions ON sessions.id = session_id
+                 WHERE session_runs.run = token_days.run ORDER BY started_at LIMIT 1), 0)),
+             issue_id, input + cache_write, output, cache_read
+         FROM token_days WHERE day BETWEEN ?1 AND ?2",
+    )?;
+    let rows = statement
+        .query_map(params![days.first(), days.last()], |r| {
+            Ok(Row {
+                program: r.get(0)?,
+                run: r.get(1)?,
+                day: r.get(2)?,
+                model: r.get(3)?,
+                crew: r.get(4)?,
+                issue: r.get(5)?,
+                read: r.get(6)?,
+                written: r.get(7)?,
+                read_again: r.get(8)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+fn sum<'a>(rows: impl Iterator<Item = &'a Row>) -> Counts {
+    let mut counts = Counts::default();
+    let mut runs = BTreeSet::new();
+    for row in rows {
+        counts.read += row.read;
+        counts.written += row.written;
+        counts.read_again += row.read_again;
+        runs.insert((&row.program, &row.run));
+    }
+    counts.sessions = i64::try_from(runs.len()).unwrap_or(i64::MAX);
+    counts
+}
+
+/// The sum, if there is anything to add up.
+fn some<'a>(rows: impl Iterator<Item = &'a Row>) -> Option<Counts> {
+    let mut rows = rows.peekable();
+    rows.peek()?;
+    Some(sum(rows))
+}
+
+/// The first day that anything is known of, of one program or of all.
+fn first_day(conn: &Connection, program: Option<AiProgram>) -> Result<Option<Date>, CoreError> {
+    let sql = "SELECT min(day) FROM token_days WHERE ?1 IS NULL OR program = ?1";
+    let program = program.map(AiProgram::word);
+    let day: Option<String> = conn.query_row(sql, [program], |r| r.get(0))?;
+    Ok(day.and_then(|day| day.parse().ok()))
+}
+
+/// A day without a number had nothing only if every folder was looked through since then, and
+/// files from that day couldn't have been taken away before.
+fn by_day(
+    conn: &Connection,
+    span: &Span,
+    days: Vec<String>,
+    rows: &[Row],
+) -> Result<Vec<TokenDay>, CoreError> {
+    let mut sums: HashMap<&str, i64> = HashMap::new();
+    for row in rows {
+        *sums.entry(&row.day).or_default() += row.tokens();
+    }
+    let sure = "SELECT max(sure_from), min(read_at) FROM token_folders
+                HAVING count(*) > 0 AND count(sure_from) = count(*)";
+    let sure: Option<(String, Ms)> = conn
+        .query_row(sure, [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let today = span.day_of(span.now).map(|day| day.to_string());
+    let known = |day: &String| {
+        let Some((from, read_at)) = &sure else {
+            return false;
+        };
+        let read_on = span.day_of(*read_at).map(|day| day.to_string());
+        // On the day of the last look something can have come after it.
+        let before = read_on.as_ref().is_some_and(|read_on| day < read_on);
+        day >= from && (before || (read_on == today && Some(day) == today.as_ref()))
+    };
+    let of = |day: String| TokenDay {
+        tokens: sums
+            .get(&*day)
+            .copied()
+            .or_else(|| known(&day).then_some(0)),
+        day,
+    };
+    Ok(days.into_iter().map(of).collect())
+}
+
+fn by_agent(conn: &Connection, span: &Span, rows: &[Row]) -> Result<Vec<AgentTokens>, CoreError> {
+    let mut on_shift = conn.prepare(
+        "SELECT EXISTS(SELECT 1 FROM sessions
+         WHERE crew_id = ?1 AND started_at <= ?2 AND coalesce(ended_at, last_heard) >= ?3)",
+    )?;
+    let mut agents = Vec::new();
+    for (agent, is_retired) in everybody(conn)? {
+        let its = || rows.iter().filter(|row| row.crew == agent.id);
+        let counts = match some(its()) {
+            None if is_retired => continue,
+            None => {
+                let worked = params![agent.id, span.to, span.from];
+                let worked: bool = on_shift.query_row(worked, |r| r.get(0))?;
+                (!worked).then(Counts::default)
+            }
+            some => some,
+        };
+        agents.push(AgentTokens {
+            model: by_model(its()).into_iter().next().and_then(|one| one.name),
+            agent,
+            counts,
+        });
+    }
+    Ok(agents)
+}
+
+fn by_program(conn: &Connection, rows: &[Row]) -> Result<Vec<ProgramTokens>, CoreError> {
+    let one = |program: AiProgram| {
+        let sql = "SELECT
+                 (SELECT coalesce(sum(not_understood), 0) FROM token_folders WHERE program = ?1)
+                     + coalesce(sum(token_files.not_understood), 0),
+                 coalesce(sum(not_read), 0)
+             FROM token_files JOIN token_folders ON token_folders.id = folder_id
+             WHERE program = ?1";
+        let missing = |r: &rusqlite::Row| Ok((r.get(0)?, r.get(1)?));
+        let (not_understood, not_read) = conn.query_row(sql, [program.word()], missing)?;
+        Ok(ProgramTokens {
+            program,
+            counts: sum(rows.iter().filter(|row| row.program == program.word())),
+            since: first_day(conn, Some(program))?.map(|day| day.to_string()),
+            not_understood,
+            not_read,
+        })
+    };
+    COUNTED.into_iter().map(one).collect()
+}
+
+/// The one that read and wrote the most comes first.
+fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
+    let mut models: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
+    for row in rows {
+        models.entry(&row.model).or_default().push(row);
+    }
+    let one = |(name, rows): (&str, Vec<&Row>)| ModelTokens {
+        name: (!name.is_empty()).then(|| name.to_owned()),
+        counts: sum(rows.into_iter()),
+    };
+    let mut models: Vec<ModelTokens> = models.into_iter().map(one).collect();
+    models.sort_by_key(|one| Reverse(one.counts.read + one.counts.written));
+    models
+}
+
+/// The issues with the most, and all others together.
+fn by_issue(
+    conn: &Connection,
+    rows: &[Row],
+) -> Result<(Vec<IssueTokens>, Option<OtherTokens>), CoreError> {
+    let mut issues: BTreeMap<i64, Vec<&Row>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.issue != 0) {
+        issues.entry(row.issue).or_default().push(row);
+    }
+    let much = |rows: &[&Row]| rows.iter().map(|row| row.tokens()).sum::<i64>();
+    let mut issues: Vec<(i64, Vec<&Row>)> = issues.into_iter().collect();
+    issues.sort_by_key(|(_, rows)| Reverse(much(rows)));
+    let everybody: Vec<Agent> = everybody(conn)?
+        .into_iter()
+        .map(|(agent, _)| agent)
+        .collect();
+    let mut statement = conn.prepare(
+        "SELECT prefix || '-' || number, title, kind FROM issues
+         JOIN teams ON teams.id = issues.team_id JOIN statuses ON statuses.id = status_id
+         WHERE issues.id = ?1 AND issues.trashed_at IS NULL AND teams.trashed_at IS NULL",
+    )?;
+    let (mut listed, mut others) = (Vec::new(), Vec::new());
+    for (issue, rows) in issues {
+        let shown: Option<(String, String, String)> = match listed.len() < LISTED {
+            true => statement
+                .query_row([issue], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()?,
+            false => None,
+        };
+        let Some((id, title, status_kind)) = shown else {
+            others.push(rows);
+            continue;
+        };
+        let had_it = |agent: &&Agent| rows.iter().any(|row| row.crew == agent.id);
+        listed.push(IssueTokens {
+            id,
+            title,
+            status_kind,
+            agents: everybody.iter().filter(had_it).cloned().collect(),
+            tokens: much(&rows),
+            sessions: sum(rows.iter().copied()).sessions,
+        });
+    }
+    let many = i64::try_from(others.len()).unwrap_or(i64::MAX);
+    let all = some(others.iter().flatten().copied());
+    let others = all.map(|all| OtherTokens {
+        issues: many,
+        tokens: all.read + all.written,
+        sessions: all.sessions,
+    });
+    Ok((listed, others))
+}
+
+/// Whether some folder hasn't been read through yet, not even once.
+fn is_reading(conn: &Connection) -> Result<bool, CoreError> {
+    let sql = "SELECT count(read_at) < max(count(*), 1) FROM token_folders";
+    Ok(is_counting(conn)? && conn.query_row(sql, [], |r| r.get::<_, bool>(0))?)
+}

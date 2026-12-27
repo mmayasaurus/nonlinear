@@ -1,0 +1,673 @@
+//! What was read and written: counted once, put with whoever it belongs to, and kept as
+//! numbers only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::asked::lines_after;
+use common::bin::trash;
+use common::{DAY, MINUTE, newest_event};
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+use nonlinear_core::testing::{Agent, Bench, owner_ctx};
+use nonlinear_core::{
+    Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, SignOn, Tokens,
+    TrashKind, Used, is_a_models_name, is_a_runs_name,
+};
+
+const HOUR: Ms = 60 * MINUTE;
+const CLAUDE: AiProgram = AiProgram::Claude;
+const FOLDER: &str = "folder-1";
+
+fn zone() -> TimeZone {
+    TimeZone::get("America/New_York").unwrap()
+}
+
+fn wall(at: &str) -> Ms {
+    let at: DateTime = at.parse().unwrap();
+    at.to_zoned_datetime(zone())
+        .unwrap()
+        .timestamp()
+        .as_millisecond()
+}
+
+fn go_to(b: &Bench, at: &str) {
+    b.clock.advance(wall(at) - b.clock.now());
+    b.store.tick().unwrap();
+}
+
+/// A bench that counts, on a winter morning in New York.
+fn counting() -> Bench {
+    let b = Bench::quick();
+    go_to(&b, "2024-01-15T09:00");
+    b.store.count_tokens(&owner_ctx(), true).unwrap();
+    b
+}
+
+/// An answer with 10 tokens read and 1 written.
+fn answer(id: i64, run: &str, at: Ms) -> Answer {
+    Answer {
+        id,
+        run: run.into(),
+        at,
+        model: Some("model-a".into()),
+        used: used(10, 1),
+    }
+}
+
+fn used(input: i64, output: i64) -> Used {
+    Used {
+        input,
+        output,
+        ..Used::default()
+    }
+}
+
+/// Saves what stands in one file.
+fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<(), CoreError> {
+    let part = FilePart {
+        file: file.into(),
+        mark: mark.clone(),
+        answers: answers.to_vec(),
+    };
+    b.store.save_tokens(CLAUDE, FOLDER, &[part], &zone())
+}
+
+fn save(b: &Bench, file: &str, answers: &[Answer]) {
+    keep(b, file, &Mark::default(), answers).unwrap();
+}
+
+/// Everything there is has been read, now.
+fn read_all(b: &Bench, files: &[&str]) {
+    looked(b, files, true);
+}
+
+fn looked(b: &Bench, files: &[&str], settles: bool) {
+    let files: Vec<String> = files.iter().map(|file| (*file).into()).collect();
+    let now = b.clock.now();
+    let noted = b
+        .store
+        .tokens_are_read(CLAUDE, FOLDER, &files, now, settles, &zone());
+    noted.unwrap();
+}
+
+fn tokens_from(b: &Bench, from: Ms) -> Tokens {
+    b.store.tokens_in(&zone(), from, b.clock.now()).unwrap()
+}
+
+fn tokens(b: &Bench) -> Tokens {
+    tokens_from(b, 0)
+}
+
+fn days(tokens: &Tokens) -> Vec<(&str, Option<i64>)> {
+    let days = tokens.days.iter();
+    days.map(|one| (&*one.day, one.tokens)).collect()
+}
+
+/// All that was read and written.
+fn all(b: &Bench) -> i64 {
+    tokens(b).days.iter().filter_map(|day| day.tokens).sum()
+}
+
+fn counts(read: i64, written: i64, read_again: i64, sessions: i64) -> Counts {
+    Counts {
+        read,
+        written,
+        read_again,
+        sessions,
+    }
+}
+
+/// An agent in a run of this name.
+fn agent_in(b: &Bench, name: &str, run: &str) -> Agent {
+    let agent = b.agent(name, "one");
+    b.store.sign_off(&agent.ctx()).unwrap();
+    sign_on(b, &agent, run)
+}
+
+fn sign_on(b: &Bench, agent: &Agent, run: &str) -> Agent {
+    let on = SignOn {
+        program: "claude".into(),
+        folder: b.dir.path().join(format!("crew-{}", agent.id)),
+        worktree: None,
+        external_id: Some(run.into()),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let ctx = Ctx {
+        actor: Actor::Crew(agent.id),
+        session: None,
+        request_id: None,
+    };
+    let session = b.store.sign_on(&ctx, on).unwrap();
+    Agent {
+        session,
+        ..agent.clone()
+    }
+}
+
+fn claim(b: &Bench, agent: &Agent, id: &str) {
+    b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+}
+
+// ---- Turned on or not ----
+
+#[test]
+fn nothing_is_counted_until_the_owner_turns_it_on() {
+    let b = Bench::quick();
+    assert!(!b.store.counts_tokens().unwrap());
+    let now = b.clock.now();
+    let save = || {
+        let answers = [answer(1, "run", now)];
+        keep(&b, "f", &Mark::default(), &answers)
+    };
+    assert!(matches!(save(), Err(CoreError::Forbidden(_))));
+    let read = b
+        .store
+        .tokens_are_read(CLAUDE, FOLDER, &[], now, true, &zone());
+    assert!(matches!(read, Err(CoreError::Forbidden(_))));
+    assert_eq!(b.store.token_marks(FOLDER).unwrap().len(), 0);
+    let off = tokens(&b);
+    assert!(!off.is_counting && !off.is_reading);
+    assert_eq!(off.days.len(), 1);
+
+    // An agent can't.
+    let agent = b.agent("agent-a", "one");
+    let refused = b.store.count_tokens(&agent.ctx(), true);
+    assert!(matches!(refused, Err(CoreError::Forbidden(_))));
+
+    let at = newest_event(&b);
+    b.store.count_tokens(&owner_ctx(), true).unwrap();
+    b.store.count_tokens(&owner_ctx(), true).unwrap();
+    save().unwrap();
+    let on = tokens(&b);
+    assert!(on.is_counting && on.is_reading);
+    assert_eq!(all(&b), 11);
+    // Off again, and what was counted stays.
+    b.store.count_tokens(&owner_ctx(), false).unwrap();
+    assert!(matches!(save(), Err(CoreError::Forbidden(_))));
+    assert_eq!(all(&b), 11);
+    let lines = lines_after(&b, at);
+    let said: Vec<_> = lines
+        .iter()
+        .map(|line| (&*line.what, line.after.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("tokens.count", Some("Tokens are counted")),
+            ("tokens.count", Some("Tokens aren't counted"))
+        ],
+        "a reading has no line of its own"
+    );
+}
+
+// ---- Once ----
+
+#[test]
+fn an_answer_counts_once_however_often_it_stands_there() {
+    let b = counting();
+    let now = b.clock.now();
+    let one = answer(1, "run", now);
+    save(&b, "f", &[one.clone(), one.clone()]);
+    save(&b, "f", std::slice::from_ref(&one));
+    // In a session that was copied from the first one it has another run and time.
+    save(
+        &b,
+        "copy",
+        &[
+            answer(1, "other-run", now + HOUR),
+            answer(2, "other-run", now),
+        ],
+    );
+    assert_eq!(all(&b), 22);
+    assert_eq!(tokens(&b).programs[0].counts, counts(20, 2, 0, 2));
+}
+
+#[test]
+fn an_answer_that_grew_counts_with_what_it_has_in_the_end() {
+    let b = counting();
+    let at = wall("2024-01-14T23:59");
+    let mut one = answer(1, "run", at);
+    save(&b, "f", &[one.clone()]);
+    // More was written meanwhile, and it is another day by now.
+    one.at += HOUR;
+    one.used = used(10, 500);
+    save(&b, "f", &[one.clone()]);
+    one.used = used(10, 30);
+    save(&b, "f", &[one]);
+    assert_eq!(days(&tokens(&b))[0], ("2024-01-14", Some(510)));
+    assert_eq!(all(&b), 510);
+}
+
+#[test]
+fn old_names_go_and_still_nothing_counts_twice() {
+    let b = counting();
+    let now = b.clock.now();
+    let (old, new) = (
+        answer(1, "run", now - 8 * DAY),
+        answer(2, "run", now - 6 * DAY),
+    );
+    save(&b, "f", &[old.clone(), new.clone()]);
+    let names = || -> i64 {
+        let sql = "SELECT count(*) FROM token_answers";
+        b.store
+            .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+            .unwrap()
+    };
+    assert_eq!(names(), 2);
+    read_all(&b, &["f"]);
+    assert_eq!(names(), 1);
+    // The whole file once more, as after moving to another Mac, and a copy of it.
+    save(&b, "f", &[old.clone(), new.clone()]);
+    save(&b, "copy", &[old, new, answer(3, "copy", now)]);
+    assert_eq!(all(&b), 33);
+}
+
+#[test]
+fn as_long_as_a_file_cant_be_read_nothing_is_settled() {
+    let b = counting();
+    let now = b.clock.now();
+    let mark = Mark {
+        not_read: true,
+        ..Mark::default()
+    };
+    keep(&b, "locked", &mark, &[]).unwrap();
+    looked(&b, &["locked"], false);
+    assert_eq!(tokens(&b).programs[0].not_read, 1);
+    // It can be read after all.
+    save(&b, "locked", &[answer(1, "run", now - 20 * DAY)]);
+    assert_eq!(all(&b), 11);
+    assert_eq!(tokens(&b).programs[0].not_read, 0);
+}
+
+#[test]
+fn a_clock_that_once_ran_ahead_keeps_nothing_out() {
+    let b = counting();
+    b.clock.advance(400 * DAY);
+    read_all(&b, &[]);
+    b.clock.advance(-400 * DAY);
+    save(&b, "f", &[answer(1, "run", b.clock.now())]);
+    assert_eq!(all(&b), 11);
+}
+
+// ---- Days ----
+
+#[test]
+fn an_answer_is_on_the_day_of_the_clock_on_the_wall() {
+    let b = Bench::quick();
+    go_to(&b, "2024-03-12T09:00");
+    b.store.count_tokens(&owner_ctx(), true).unwrap();
+    let at = |id, at| answer(id, "run", wall(at));
+    save(
+        &b,
+        "f",
+        &[
+            at(1, "2024-03-09T23:59:59"),
+            at(2, "2024-03-10T00:00"),
+            // The clock went from 2 to 3 on that day.
+            at(3, "2024-03-10T03:30"),
+            at(4, "2024-03-10T23:59:59"),
+            at(5, "2024-03-11T00:00"),
+        ],
+    );
+    read_all(&b, &["f"]);
+    let from = b.store.last_days_in(&zone(), 4);
+    assert_eq!(
+        days(&tokens_from(&b, from)),
+        [
+            ("2024-03-09", Some(11)),
+            ("2024-03-10", Some(33)),
+            ("2024-03-11", Some(11)),
+            ("2024-03-12", Some(0))
+        ]
+    );
+    // A day counts as a whole.
+    let half = tokens_from(&b, wall("2024-03-10T12:00"));
+    assert_eq!(days(&half)[0], ("2024-03-10", Some(33)));
+    assert_eq!(half.programs[0].counts.read, 40);
+    assert_eq!(half.programs[0].since.as_deref(), Some("2024-03-09"));
+}
+
+#[test]
+fn a_day_that_nobody_knows_isnt_nothing() {
+    let b = counting();
+    let now = b.clock.now();
+    save(
+        &b,
+        "f",
+        &[answer(1, "run", now - 40 * DAY), answer(2, "run", now)],
+    );
+    let of = |tokens: &Tokens, back: usize| tokens.days[tokens.days.len() - 1 - back].tokens;
+    // Not everything has been read yet.
+    let first = tokens(&b);
+    assert_eq!(
+        (of(&first, 0), of(&first, 1), of(&first, 40)),
+        (Some(11), None, Some(11))
+    );
+    assert!(first.is_reading);
+
+    read_all(&b, &["f"]);
+    let read = tokens(&b);
+    assert!(!read.is_reading);
+    // Before that the program may have taken files away.
+    assert_eq!(
+        (of(&read, 1), of(&read, 28), of(&read, 29)),
+        (Some(0), Some(0), None)
+    );
+
+    // Two days on without a look: the day of the last one may have had more.
+    b.clock.advance(2 * DAY);
+    let later = tokens(&b);
+    assert_eq!(
+        (of(&later, 0), of(&later, 1), of(&later, 2)),
+        (None, None, Some(11))
+    );
+    read_all(&b, &["f"]);
+    let looked = tokens(&b);
+    assert_eq!((of(&looked, 0), of(&looked, 1)), (Some(0), Some(0)));
+
+    // Long without a look, and files may have come and gone.
+    b.clock.advance(60 * DAY);
+    read_all(&b, &["f"]);
+    let long = tokens(&b);
+    assert_eq!(
+        (of(&long, 28), of(&long, 29), of(&long, 62)),
+        (Some(0), None, Some(11))
+    );
+}
+
+// ---- Whose, and for which issue ----
+
+#[test]
+fn an_answer_goes_to_the_agent_and_the_issue_of_its_run_at_that_moment() {
+    let b = counting();
+    let one = agent_in(&b, "agent-a", "run-a");
+    let two = agent_in(&b, "agent-b", "run-b");
+    let (first, second) = (b.issue("first"), b.issue("second"));
+    let mut at = Vec::new();
+    let mut moment = || {
+        b.pass(MINUTE);
+        at.push(b.clock.now());
+        b.pass(MINUTE);
+    };
+    moment(); // 0: nothing claimed yet
+    claim(&b, &one, &first);
+    moment(); // 1: the first
+    b.store.unclaim(&one.ctx(), &first, None).unwrap();
+    moment(); // 2: nothing
+    claim(&b, &one, &second);
+    claim(&b, &two, &first);
+    moment(); // 3: the second, and the other agent has the first
+    // The run ends, and with it its name. That is when most of it is counted.
+    b.store.sign_off(&one.ctx()).unwrap();
+
+    let mut answers: Vec<Answer> = at
+        .iter()
+        .zip(1..)
+        .map(|(at, id)| answer(id, "run-a", *at))
+        .collect();
+    answers.push(answer(5, "run-b", at[3]));
+    answers.push(answer(6, "nobodys", at[3]));
+    save(&b, "f", &answers);
+
+    let all = tokens(&b);
+    let agents: Vec<_> = all
+        .agents
+        .iter()
+        .map(|one| (&*one.agent.name, one.counts))
+        .collect();
+    assert_eq!(
+        agents,
+        [
+            ("agent-a", Some(counts(40, 4, 0, 1))),
+            ("agent-b", Some(counts(10, 1, 0, 1)))
+        ]
+    );
+    assert_eq!(all.no_agent, Some(counts(10, 1, 0, 1)));
+    let issues: Vec<_> = all
+        .issues
+        .iter()
+        .map(|one| {
+            let names: Vec<&str> = one.agents.iter().map(|agent| &*agent.name).collect();
+            (&*one.id, one.tokens, one.sessions, names)
+        })
+        .collect();
+    assert_eq!(
+        issues,
+        [
+            (&*first, 22, 2, vec!["agent-a", "agent-b"]),
+            (&*second, 11, 1, vec!["agent-a"])
+        ]
+    );
+    assert_eq!(all.no_issue, Some(counts(30, 3, 0, 2)));
+    adds_up(&all);
+}
+
+/// By day, by program, by model, by agent and by issue it has to come to the same.
+fn adds_up(all: &Tokens) {
+    let much = |counts: &Counts| counts.read + counts.written;
+    let sum: i64 = all.days.iter().filter_map(|day| day.tokens).sum();
+    let programs: i64 = all.programs.iter().map(|one| much(&one.counts)).sum();
+    let models: i64 = all.models.iter().map(|one| much(&one.counts)).sum();
+    let agents = all.agents.iter().filter_map(|one| one.counts.as_ref());
+    let agents: i64 = agents.chain(&all.no_agent).map(much).sum();
+    let issues: i64 = all.issues.iter().map(|one| one.tokens).sum();
+    let others = all.other_issues.map_or(0, |one| one.tokens);
+    let issues = issues + others + all.no_issue.as_ref().map_or(0, much);
+    assert_eq!([programs, models, agents, issues], [sum; 4]);
+}
+
+#[test]
+fn a_name_that_a_session_has_forgotten_still_leads_to_it() {
+    let b = counting();
+    let one = agent_in(&b, "agent-a", "run-1");
+    // The next run in the same place, once the first one has ended.
+    b.store.sign_off(&one.ctx()).unwrap();
+    b.pass(MINUTE);
+    let again = sign_on(&b, &one, "run-2");
+    b.store.sign_off(&again.ctx()).unwrap();
+    let now = b.clock.now();
+    save(&b, "f", &[answer(1, "run-1", now), answer(2, "run-2", now)]);
+    assert_eq!(tokens(&b).agents[0].counts, Some(counts(20, 2, 0, 2)));
+}
+
+#[test]
+fn who_it_was_can_become_known_later() {
+    let b = counting();
+    save(&b, "f", &[answer(1, "run-a", b.clock.now())]);
+    assert_eq!(tokens(&b).no_agent, Some(counts(10, 1, 0, 1)));
+    b.pass(MINUTE);
+    agent_in(&b, "agent-a", "run-a");
+    let all = tokens(&b);
+    assert_eq!(
+        (all.agents[0].counts, all.no_agent),
+        (Some(counts(10, 1, 0, 1)), None)
+    );
+    adds_up(&all);
+}
+
+#[test]
+fn an_agent_whose_run_nobody_knows_isnt_said_to_have_read_nothing() {
+    let b = counting();
+    let without = b.agent("agent-a", "one");
+    b.pass(2 * DAY);
+    b.store.sign_off(&without.ctx()).unwrap();
+    let agents = |from| tokens_from(&b, from).agents;
+    assert_eq!(agents(b.clock.now() - DAY)[0].counts, None);
+    b.clock.advance(5 * DAY);
+    assert_eq!(
+        agents(b.clock.now() - DAY)[0].counts,
+        Some(Counts::default())
+    );
+}
+
+#[test]
+fn agents_stand_in_the_crews_order_and_issues_by_how_much() {
+    let b = counting();
+    let now = b.clock.now();
+    let mut answers = Vec::new();
+    for (place, name) in ["agent-c", "agent-b", "agent-a"].iter().enumerate() {
+        let run = format!("run-{name}");
+        let agent = agent_in(&b, name, &run);
+        for part in 0..3 {
+            let id = b.issue("one");
+            claim(&b, &agent, &id);
+            let much = i64::try_from(place * 3 + part).unwrap() + 1;
+            let mut one = answer(much, &run, b.clock.now());
+            one.used = used(much * 100, 0);
+            answers.push(one);
+            b.pass(MINUTE);
+            b.store.unclaim(&agent.ctx(), &id, None).unwrap();
+        }
+    }
+    save(&b, "f", &answers);
+    let all = tokens_from(&b, now);
+    let names: Vec<&str> = all.agents.iter().map(|one| &*one.agent.name).collect();
+    assert_eq!(names, ["agent-a", "agent-b", "agent-c"]);
+    let much: Vec<i64> = all.issues.iter().map(|one| one.tokens).collect();
+    assert_eq!(much, [900, 800, 700, 600, 500, 400, 300]);
+    let others = all.other_issues.unwrap();
+    assert_eq!((others.issues, others.tokens, others.sessions), (2, 300, 1));
+    adds_up(&all);
+
+    // One in the trash has no name here, and what it took doesn't go away.
+    trash(&b, TrashKind::Issue, &all.issues[0].id);
+    let after = tokens_from(&b, now);
+    assert!(after.issues.iter().all(|one| one.id != all.issues[0].id));
+    let others = after.other_issues.unwrap();
+    assert_eq!((others.issues, others.tokens), (2, 1000));
+    adds_up(&after);
+}
+
+// ---- What is kept ----
+
+#[test]
+fn every_kind_of_token_stands_where_it_belongs() {
+    let b = counting();
+    let mut one = answer(1, "run", b.clock.now());
+    one.used = Used {
+        input: 1,
+        output: 20,
+        cache_read: 300,
+        cache_write: 4000,
+    };
+    let mut other = answer(2, "run", b.clock.now());
+    (other.model, other.used) = (None, used(5, 5));
+    save(&b, "f", &[one, other]);
+    let all = tokens(&b);
+    let models: Vec<_> = all
+        .models
+        .iter()
+        .map(|one| (one.name.as_deref(), one.counts))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            (Some("model-a"), counts(4001, 20, 300, 1)),
+            (None, counts(5, 5, 0, 1))
+        ]
+    );
+    assert_eq!(all.days.last().unwrap().tokens, Some(4031));
+    assert_eq!(all.programs[1].program, AiProgram::Codex);
+    assert_eq!(all.programs[1].counts, Counts::default());
+}
+
+#[test]
+fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
+    let b = counting();
+    let mark = |not_understood| Mark {
+        read_to: 5_000_000_000,
+        changed_at: 7,
+        state: "state".into(),
+        not_understood,
+        not_read: false,
+    };
+    let save = |file: &str, mark: &Mark| {
+        let answers = [answer(1, "run", b.clock.now())];
+        let saved = keep(&b, file, mark, &answers);
+        saved.unwrap();
+    };
+    save("one", &mark(2));
+    save("one", &mark(3));
+    save("two", &mark(1));
+    assert_eq!(b.store.token_marks(FOLDER).unwrap()["one"], mark(3));
+    assert_eq!(b.store.token_marks("other").unwrap().len(), 0);
+    assert_eq!(tokens(&b).programs[0].not_understood, 4);
+    read_all(&b, &["two"]);
+    let marks = b.store.token_marks(FOLDER).unwrap();
+    assert_eq!(marks.keys().collect::<Vec<_>>(), ["two"]);
+    // What wasn't understood in it is still missing in the sum.
+    assert_eq!(tokens(&b).programs[0].not_understood, 4);
+    assert_eq!(all(&b), 11);
+}
+
+#[test]
+fn what_is_no_count_is_refused_as_a_whole_and_not_repeated() {
+    let b = counting();
+    let now = b.clock.now();
+    let good = answer(1, "run", now);
+    let with = |change: fn(&mut Answer)| {
+        let mut one = answer(2, "run", now);
+        change(&mut one);
+        one
+    };
+    for odd in [
+        with(|one| one.run = "Please look at this".into()),
+        with(|one| one.run = String::new()),
+        with(|one| one.model = Some("/Users/somebody/model".into())),
+        with(|one| one.used.input = -1),
+        with(|one| one.used.cache_read = 1_000_000_001),
+    ] {
+        let answers = [good.clone(), odd.clone()];
+        let mark = Mark::default();
+        let saved = keep(&b, "f", &mark, &answers);
+        let Err(CoreError::Invalid(why)) = saved else {
+            panic!("{odd:?}: {saved:?}")
+        };
+        assert!(
+            !why.contains("look at") && !why.contains("somebody"),
+            "{why}"
+        );
+    }
+    assert_eq!(all(&b), 0);
+    assert_eq!(b.store.token_marks(FOLDER).unwrap().len(), 0);
+}
+
+#[test]
+fn only_what_can_be_a_name_is_one() {
+    for name in ["0b6f3c1e-52a7-4a53-9d53-7d1f2b0c8e11", "agent_01", "a"] {
+        assert!(is_a_runs_name(name), "{name}");
+    }
+    for no in ["", "two words", "a.b", "a/b", "é", &"a".repeat(101)] {
+        assert!(!is_a_runs_name(no), "{no}");
+    }
+    for name in [
+        "claude-opus-4-5-20251101",
+        "gpt-5.5",
+        "claude-opus-4-5@20251101",
+        "us.anthropic.claude-opus-4-5-20251101-v1:0",
+        "vendor/model:free",
+        "claude-opus-5-6[1m]",
+    ] {
+        assert!(is_a_models_name(name), "{name}");
+    }
+    for no in [
+        "",
+        "two words",
+        "<synthetic>",
+        "/models/one.gguf",
+        "~/one",
+        "./one",
+        "file:///one",
+        "Users/somebody/one",
+        "disk/Users/somebody/one",
+        "somebody@example.com",
+        "arn:aws:bedrock:us-east-1:123456789012:inference-profile/one",
+        "aws:123456789012:one",
+        &"a".repeat(101),
+    ] {
+        assert!(!is_a_models_name(no), "{no}");
+    }
+}
