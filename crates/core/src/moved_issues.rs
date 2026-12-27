@@ -19,7 +19,9 @@ use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
 use crate::undo::{Event, value_words};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, MovedToTeam, Store, Tx, What};
+use crate::{
+    Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, MovedToTeam, Ms, Store, Tx, What,
+};
 
 impl Store {
     /// Moves issues to the team with this prefix, all of them or none, and says what each
@@ -102,13 +104,14 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;
 
-    let (kind, left_project): (String, Option<String>) = tx.conn.query_row(
-        "SELECT statuses.kind, projects.name
-         FROM issues JOIN statuses ON statuses.id = status_id
-         LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
-        [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
+    let (kind, left_project, finished_at): (String, Option<String>, Option<Ms>) =
+        tx.conn.query_row(
+            "SELECT statuses.kind, projects.name, finished_at
+             FROM issues JOIN statuses ON statuses.id = status_id
+             LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
     let there = first_status(tx.conn, team, &kind)?;
     let labels = take_labels(tx, issue, team)?;
     let place = Place {
@@ -116,6 +119,8 @@ fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> 
         number,
         id: &id,
         status: there.id,
+        // It is of the same kind, so nothing was finished by this or opened again.
+        finished_at,
         order: top_of(tx.conn, there.id)?,
         project: None,
     };
@@ -136,6 +141,7 @@ struct Place<'a> {
     number: i64,
     id: &'a str,
     status: i64,
+    finished_at: Option<Ms>,
     order: f64,
     project: Option<i64>,
 }
@@ -143,17 +149,24 @@ struct Place<'a> {
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
 /// that it had and those that it has.
 fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
-    let (status, order, project): (i64, f64, Option<i64>) = tx.conn.query_row(
-        "SELECT status_id, board_order, project_id FROM issues WHERE id = ?1",
-        [issue.id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
+    let (status, order, project, finished_at): (i64, f64, Option<i64>, Option<Ms>) =
+        tx.conn.query_row(
+            "SELECT status_id, board_order, project_id, finished_at FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
     let was_below = above(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = ?5 WHERE id = ?6",
+             project_id = ?5, finished_at = ?6 WHERE id = ?7",
         params![
-            to.team, to.number, to.status, to.order, to.project, issue.id
+            to.team,
+            to.number,
+            to.status,
+            to.order,
+            to.project,
+            to.finished_at,
+            issue.id
         ],
     )?;
     tx.conn.execute(
@@ -166,11 +179,13 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         "issue.team",
         Some(issue.id),
         json!({
-            "issue": issue.name, "team": issue.team, "status": status, "order": order,
+            "issue": issue.name, "team": issue.team, "status": status,
+            "finished_at": finished_at, "order": order,
             "above": was_below, "project": project, "labels": had,
         }),
         json!({
-            "issue": to.id, "team": to.team, "status": to.status, "order": to.order,
+            "issue": to.id, "team": to.team, "status": to.status,
+            "finished_at": to.finished_at, "order": to.order,
             "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
         }),
     )
@@ -218,15 +233,24 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         end_in_another_team(tx, &issue, team, &id)?;
     }
     end_by_a_move(tx, issue.id, &status)?;
-    if finishes(&status_kind(conn, issue.id)?) && !finishes(&status.kind) {
+    let kind = status_kind(conn, issue.id)?;
+    if finishes(&kind) && !finishes(&status.kind) {
         owned_by_somebody_here(tx, issue.id)?;
     }
+    // Whoever finished it once more in the other team did that at another time, and nobody is
+    // asked about it. So that stays, unless the owner is asked about its status.
+    let is_asked = over.iter().any(|one| one.field == Some(Field::Status));
+    let finished_again = !is_asked && kind == status.kind;
+    let finished_at = finishes(&status.kind)
+        .then(|| when_finished(tx, issue.id, then, finished_again))
+        .transpose()?;
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
         team,
         number,
         id: &id,
         status: status.id,
+        finished_at,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
     };
@@ -239,11 +263,6 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         set_stuck(tx, issue.id, None)?;
     }
     put_there(tx, &issue, &place, [&labels.before, &labels.after])?;
-    // It may have been finished there, or taken up again.
-    conn.execute(
-        "UPDATE issues SET finished_at = iif(?1, coalesce(finished_at, ?2), NULL) WHERE id = ?3",
-        params![finishes(&status.kind), tx.now, issue.id],
-    )?;
     Ok(Moving {
         event: event.id,
         moved: MovedIssue {
@@ -255,6 +274,17 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         },
         over,
     })
+}
+
+/// When an issue was finished that goes back to a finished status: the time that it had `then`,
+/// or the one that it has by now if that `stays`. The history of an older move doesn't have the
+/// time. Then it is the one that it has by now, or this moment if it is open.
+fn when_finished(tx: &Tx, issue: i64, then: &Value, stays: bool) -> Result<Ms, CoreError> {
+    let sql = "SELECT finished_at FROM issues WHERE id = ?1";
+    let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
+    let then = then["finished_at"].as_i64();
+    let at = if stays { now.or(then) } else { then.or(now) };
+    Ok(at.unwrap_or(tx.now))
 }
 
 /// Whether somebody has an issue who had it when this event happened.

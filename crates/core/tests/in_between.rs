@@ -12,7 +12,7 @@ use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
     events_after, invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
 };
-use common::{create, new_issue, newest_event, row_number};
+use common::{create, new_issue, newest_event, row_number, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, Tx,
@@ -2308,7 +2308,7 @@ fn why_an_issue_was_stuck_comes_back_when_the_way_back_of_a_move_is_taken_back()
     }
 }
 
-/// When it was finished, and that a finished issue isn't stuck, isn't in the event of a move.
+/// It was finished when it was before, and a finished issue isn't stuck.
 #[test]
 fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
     let b = two_teams();
@@ -2318,29 +2318,222 @@ fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
     let id = b.issue("Open");
     let event = moved(&b, &id);
     drag(&b, "OTH-1", there("done"), None).unwrap();
-    assert!(finished("OTH-1").is_some());
+    let then = finished("OTH-1");
+    assert_eq!(then, Some(b.store.now()));
+    b.clock.advance(1000);
     let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), None);
     b.clock.advance(1000);
     b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
-    assert_eq!(finished("OTH-1"), Some(b.store.now()));
+    assert_eq!(finished("OTH-1"), then);
 
     // And the other way round, where it is stuck by then.
     let id = b.issue("Finished");
     dragged(&b, &id, "done");
+    let then = finished(&id);
+    b.clock.advance(1000);
     let event = moved(&b, &id);
     drag(&b, "OTH-2", there("progress"), None).unwrap();
     b.store.stuck(&owner_ctx(), "OTH-2", Some("Hm.")).unwrap();
     assert_eq!(finished("OTH-2"), None);
     b.clock.advance(1000);
     let undone = undo_anyway(&b, event).unwrap();
-    assert_eq!(finished(&id), Some(b.store.now()));
+    assert_eq!((finished(&id), then.is_some()), (then, true));
     assert_eq!(b.store.view_issue(&id).unwrap().stuck, None);
     assert!(
         undone.message.contains("OTH-2 was stuck since then"),
         "{}",
         undone.message
     );
+}
+
+/// Whoever finishes it once more in the other team does that at another time, and nobody is asked
+/// about that. If the owner is asked about its status, the time goes with that.
+#[test]
+fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked() {
+    let b = two_teams();
+    b.store.add_team(&owner_ctx(), "THI", "Third").unwrap();
+    let finished = |id: &str| row(&b, id).finished_at;
+    let to = |id: &str, kind: &str| {
+        b.clock.advance(1000);
+        b.store.set_status(&owner_ctx(), id, kind).unwrap();
+        finished(id)
+    };
+    let finished_and_moved = || {
+        let id = b.issue("An issue");
+        let first = to(&id, "done");
+        b.clock.advance(1000);
+        let moved = b
+            .store
+            .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+        let moved = moved.unwrap();
+        let there = moved.issues[0].to.clone();
+        assert_eq!(finished(&there), first);
+        (id, there, moved.events[0], first)
+    };
+
+    // Opened there and finished again.
+    let (id, there, event, first) = finished_and_moved();
+    to(&there, "todo");
+    let second = to(&there, "done");
+    assert!(second > first);
+    let undone = undo(&b, event).unwrap();
+    assert_eq!((undone.over, finished(&id)), (vec![], second));
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(finished(&there), second);
+
+    // The same, and then it went on to a third team.
+    let (id, there, event, _) = finished_and_moved();
+    to(&there, "todo");
+    let second = to(&there, "done");
+    let on = [there.clone()];
+    b.store.move_to_team(&owner_ctx(), &on, "THI").unwrap();
+    undo_anyway(&b, event).unwrap();
+    assert_eq!(finished(&id), second);
+
+    // Canceled there. That is another end, and it goes back to the first one.
+    let (id, there, event, first) = finished_and_moved();
+    let canceled = to(&there, "canceled");
+    b.clock.advance(1000);
+    let undone = undo_anyway(&b, event).unwrap();
+    assert_eq!(finished(&id), first);
+    b.clock.advance(1000);
+    undo(&b, undone.events[0]).unwrap();
+    assert_eq!(finished(&there), canceled);
+
+    // Open when it moved and finished there. That goes back, and it is finished once more before
+    // that is taken back.
+    let id = b.issue("An issue");
+    let event = moved(&b, &id);
+    let there = row(&b, &id).id;
+    let first = to(&there, "done");
+    let undone = undo_anyway(&b, event).unwrap();
+    assert_eq!(finished(&id), None);
+    let second = to(&id, "done");
+    assert_eq!(second, Some(b.store.now()));
+    let (over, _) = asked(&b, undone.events[0]);
+    assert_eq!((over[0].field, over[0].at), (Some(Field::Status), second));
+    undo_anyway(&b, undone.events[0]).unwrap();
+    assert_eq!(finished(&there), first);
+}
+
+/// A move from before the history kept when an issue was finished goes back as it did then: with
+/// the time that is there, or else the one of this moment. What takes that back has the time.
+#[test]
+fn an_older_move_goes_back_without_the_time() {
+    for by_now in ["done", "canceled", "todo"] {
+        let b = two_teams();
+        let id = b.issue("An issue");
+        b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+        b.clock.advance(1000);
+        let event = moved(&b, &id);
+        // Nothing of the history can be changed as long as this one is there.
+        let forget = "DROP TRIGGER events_no_update;
+                      UPDATE events SET before = json_remove(before, '$.finished_at'),
+                          after = json_remove(after, '$.finished_at') WHERE kind = 'issue.team'";
+        seed(&b, "seed", forget);
+        let kept = |event: i64| {
+            let of = &events_after(&b, event - 1)[0];
+            [&of.before, &of.after].map(|side| side.get("finished_at").cloned())
+        };
+        assert_eq!(kept(event), [None, None]);
+        b.clock.advance(1000);
+        let finished = |id: &str| row(&b, id).finished_at;
+        b.store.set_status(&owner_ctx(), "OTH-1", by_now).unwrap();
+        let there = finished("OTH-1");
+        assert_eq!(there.is_none(), by_now == "todo");
+        b.clock.advance(1000);
+        let undone = match by_now {
+            "done" => undo(&b, event).unwrap(),
+            _ => undo_anyway(&b, event).unwrap(),
+        };
+        let back = there.or(Some(b.store.now()));
+        assert_eq!(finished(&id), back);
+        let sides = [there, back].map(|at| Some(json!(at)));
+        assert_eq!(kept(undone.events[0]), sides);
+        b.clock.advance(1000);
+        let again = undo(&b, undone.events[0]).unwrap();
+        assert_eq!(finished("OTH-1"), there);
+        b.clock.advance(1000);
+        undo(&b, again.events[0]).unwrap();
+        assert_eq!(finished(&id), back);
+    }
+}
+
+/// Whatever a change of status or team takes along is as it was: once that is taken back, and
+/// once that is taken back too. Before the move an issue is of the first kind, and somebody gives
+/// it the second kind afterwards.
+#[test]
+fn all_that_a_status_or_a_team_takes_along_comes_back() {
+    const KINDS: [&str; 5] = ["todo", "progress", "needs_check", "done", "canceled"];
+    let b = two_teams();
+    let project = b.store.add_project(&owner_ctx(), new_project("A project"));
+    let project = project.unwrap();
+    let label = label_for(&b, Some("TST"), "Only here");
+    let a = b.agent("agent-a", "one");
+    let put = |id: &str, kind: &str| {
+        b.clock.advance(1000);
+        let team = row(&b, id).team;
+        drag(&b, id, status(&b, &team, kind), None).unwrap();
+    };
+    let mut tried = 0;
+    for by_team in [true, false] {
+        for (first, then) in KINDS
+            .iter()
+            .flat_map(|first| KINDS.map(|then| (*first, then)))
+        {
+            if !by_team && first == then {
+                // Somebody has done by hand what this would do.
+                continue;
+            }
+            let id = b.issue("An issue");
+            for (field, to) in [
+                (Field::Project, json!(project)),
+                (Field::Labels, add(json!([label]))),
+                (Field::Owners, add(json!(["owner", "agent-a"]))),
+            ] {
+                set(&b, &id, field, json!(null), to).unwrap();
+            }
+            put(&id, first);
+            if !["done", "canceled"].contains(&first) {
+                b.store.stuck(&a.ctx(), &id, Some("Hm.")).unwrap();
+            }
+            b.clock.advance(1000);
+            let was = all_there_is(&b);
+            let event = if by_team {
+                moved(&b, &id)
+            } else {
+                dragged(&b, &id, "review")
+            };
+            put(&id, then);
+            let theirs = all_there_is(&b);
+            b.clock.advance(1000);
+            let undone = undo(&b, event).or_else(|_| undo_anyway(&b, event));
+            let undone = undone.unwrap_or_else(|why| panic!("{first}, {then}: {why}"));
+            let its = |all: &Value| {
+                let number = row_number(&b, &id);
+                let issues = all["issues"].as_array().unwrap().iter();
+                let mut its = issues.filter(|one| one["id"] == number).cloned();
+                its.next().unwrap()
+            };
+            let (mut before, mut now) = (its(&was), its(&all_there_is(&b)));
+            for it in [&mut before, &mut now] {
+                // Whoever finished it since took that away, and the change didn't.
+                for column in ["stuck_reason", "stuck_at", "stuck_by"] {
+                    if ["done", "canceled"].contains(&then) {
+                        it[column].take();
+                    }
+                }
+            }
+            assert_eq!(before, now, "{first}, {then}, by team: {by_team}");
+            b.clock.advance(1000);
+            undo(&b, undone.events[0]).unwrap();
+            let left = difference(&theirs, &all_there_is(&b));
+            assert_eq!(left, [""; 0], "{first}, {then}, by team: {by_team}");
+            tried += 1;
+        }
+    }
+    assert_eq!(tried, 45);
 }
 
 /// An agent can still work on something in a team that it isn't in any more. A move there and
