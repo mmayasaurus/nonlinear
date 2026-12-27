@@ -321,6 +321,53 @@ fn what_tools_have_written_beside_a_session_isnt_one() {
     symlink(w.home.path(), w.claude(&format!("{RUN}/subagents/circle"))).unwrap();
     assert_eq!(w.look().files, 2);
     assert_eq!(w.of(AiProgram::Claude).read, 2);
+    // Two of the links. Behind the third is no folder of a session, only a file beside one.
+    assert_eq!(w.tokens().programs[0].not_read, 2);
+}
+
+#[test]
+fn a_link_that_isnt_followed_is_said_if_something_is_behind_it() {
+    let w = World::new();
+    let line = |id| [w.answer(RUN, id, [1, 0, 0, 0])];
+    let not_read = || w.tokens().programs[0].not_read;
+    write(&w.claude("one.jsonl"), &line("msg_1"));
+    // Behind these is nothing, no session, or what is read anyway.
+    symlink(w.home.path().join("nowhere"), w.claude("nothing")).unwrap();
+    symlink(w.home.path().join("nowhere"), w.claude("nothing.jsonl")).unwrap();
+    symlink(w.claude("one.jsonl"), w.claude("two.jsonl")).unwrap();
+    symlink(w.claude(""), w.claude("").with_file_name("other-project")).unwrap();
+    let notes = w.home.path().join("notes.txt");
+    fs::write(&notes, SECRET).unwrap();
+    symlink(&notes, w.claude("notes.txt")).unwrap();
+    symlink(w.home.path(), w.claude("tool-results")).unwrap();
+    w.look();
+    assert_eq!((w.of(AiProgram::Claude).read, not_read()), (1, 0));
+
+    let elsewhere = w.home.path().join("elsewhere");
+    write(&elsewhere.join("one.jsonl"), &line("msg_2"));
+    let linked = w.claude("").with_file_name("linked-project");
+    symlink(&elsewhere, &linked).unwrap();
+    w.look();
+    w.look();
+    assert_eq!((w.of(AiProgram::Claude).read, not_read()), (1, 1));
+    // Old work still settles.
+    let settled = "SELECT count(settled) FROM token_folders WHERE program = 'claude'";
+    let settled =
+        w.b.store
+            .read(|c| Ok(c.query_row(settled, [], |r| r.get::<_, i64>(0))?));
+    assert_eq!(settled.unwrap(), 1);
+    // The whole folder can be a link, for whoever keeps it on another disk.
+    let w = World::new();
+    let elsewhere = w.home.path().join("elsewhere");
+    write(
+        &elsewhere.join("p/one.jsonl"),
+        &[w.answer(RUN, "msg_1", [1, 0, 0, 0])],
+    );
+    fs::create_dir_all(w.home.path().join(".claude")).unwrap();
+    symlink(&elsewhere, w.home.path().join(".claude/projects")).unwrap();
+    w.look();
+    assert_eq!(w.of(AiProgram::Claude).read, 1);
+    assert_eq!(w.tokens().programs[0].not_read, 0);
 }
 
 #[test]
@@ -584,6 +631,69 @@ fn a_line_in_another_form_is_never_a_number() {
     // A second look doesn't make it more.
     w.look();
     assert_eq!(w.not_understood(0), i64::try_from(odd.len()).unwrap() + 1);
+}
+
+#[test]
+fn a_time_that_no_answer_can_have_isnt_understood() {
+    let w = World::new();
+    let now = w.b.clock.now();
+    let at = |id: &str, at: Ms| {
+        let mut line = w.answer(RUN, id, [1, 0, 0, 0]);
+        line["timestamp"] = json!(time(at));
+        line
+    };
+    let begin = 1_577_836_800_000;
+    write(
+        &w.claude("one.jsonl"),
+        &[
+            at("msg_1", begin - 1),
+            at("msg_2", begin),
+            at("msg_3", now + DAY),
+            at("msg_4", now + DAY + 1),
+            at("msg_5", 0),
+        ],
+    );
+    w.look();
+    assert_eq!(w.not_understood(0), 3);
+    let sum = "SELECT sum(input) FROM token_days";
+    let sum =
+        w.b.store
+            .read(|c| Ok(c.query_row(sum, [], |r| r.get::<_, i64>(0))?));
+    assert_eq!(sum.unwrap(), 2);
+}
+
+#[test]
+fn of_a_models_name_only_what_the_maker_calls_it_is_kept() {
+    let w = World::new();
+    let names = [
+        ("claude-opus-5-6", "claude-opus-5-6"),
+        ("anthropic/claude-opus-5-6", "anthropic/claude-opus-5-6"),
+        ("accounts/somebody/models/one", "one"),
+        ("home/somebody/models/two.gguf", "two.gguf"),
+        ("/Users/somebody/three.gguf", "three.gguf"),
+        ("four/", ""),
+        ("one/two/", ""),
+        ("somebody@example.com/a/five", "five"),
+    ];
+    for (nr, (name, _)) in names.iter().enumerate() {
+        let mut line = w.answer(RUN, &format!("msg_{nr}"), [1, 0, 0, 0]);
+        line["message"]["model"] = json!(name);
+        write(&w.claude("one.jsonl"), &[line]);
+    }
+    let lines = [meta(T1), turn(None), w.count([1, 0, 0], [1, 0, 0])];
+    let mut lines = lines.to_vec();
+    lines[1]["payload"]["model"] = json!("home/somebody/six");
+    lines.push(record(&w, T1, "resp_1", [2, 0, 0], [1, 0, 0]));
+    lines[3]["payload"]["model"] = json!("home/somebody/seven");
+    write(&w.codex("one.jsonl"), &lines);
+    w.look();
+    let mut wanted: Vec<&str> = names.iter().map(|(_, kept)| *kept).collect();
+    wanted.extend(["six", "seven"]);
+    wanted.sort_unstable();
+    wanted.dedup();
+    let models = by_model(&w);
+    let kept: Vec<&str> = models.iter().map(|(name, _)| &**name).collect();
+    assert_eq!(kept, wanted);
 }
 
 // ---- Codex ----

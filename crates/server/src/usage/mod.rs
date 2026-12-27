@@ -8,7 +8,7 @@ pub use tokens::{Counted, Source, count_tokens};
 
 use sha2::{Digest, Sha256};
 
-use nonlinear_core::Answer;
+use nonlinear_core::{Answer, is_a_models_name};
 
 /// What a line of a session file says. Mostly nothing that is counted.
 #[derive(Default)]
@@ -58,6 +58,17 @@ fn number_of(bytes: &[u8]) -> i64 {
     let mut first = [0; 8];
     first.copy_from_slice(&hash[..8]);
     i64::from_be_bytes(first)
+}
+
+/// The name of a model as it is kept. With more than one `/` in it, it says where somebody has
+/// the model, so only what stands after the last one is its name.
+fn model(name: Option<String>) -> Option<String> {
+    let name = name?;
+    let name = match name.matches('/').count() {
+        0 | 1 => &*name,
+        _ => name.rsplit('/').next()?,
+    };
+    is_a_models_name(name).then(|| name.to_owned())
 }
 
 /// Whether one of these words stands in a line, as the name of a field or as a value. In a text

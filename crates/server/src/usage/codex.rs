@@ -20,11 +20,11 @@
 //! the total. If not, the line is said to be odd.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_models_name, is_a_runs_name};
+use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_runs_name};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Lines, Said, names, number};
+use super::{Lines, Said, model, names, number};
 
 /// How many earlier sums a new one is held against. Two sessions can write into one file in
 /// turn, each with its own.
@@ -226,7 +226,7 @@ impl Codex {
     fn next_turn(&mut self, line: Line<Turn>) -> Said {
         self.is_past(line.ordinal, None);
         let turn = line.payload;
-        self.model = turn.model.filter(|model| is_a_models_name(model));
+        self.model = model(turn.model);
         if let (true, None, Some(thread)) = (self.is_copied, self.own_from, &self.thread) {
             match turn.turn_id.filter(|id| is_made_from_the_time(id)) {
                 Some(id) if is_made_from_the_time(thread) => {
@@ -256,8 +256,7 @@ impl Codex {
         }
         let all = answer.thread_token_usage.and_then(|all| all.sum());
         push(&mut self.named, (used, all));
-        let model = answer.model.filter(|model| is_a_models_name(model));
-        let model = model.or_else(|| self.model.clone());
+        let model = model(answer.model).or_else(|| self.model.clone());
         said(&["codex", &answer.response_id], run, at, model, used)
     }
 

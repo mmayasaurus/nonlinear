@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
-use nonlinear_core::{AiProgram, CoreError, FilePart, Mark, Store};
+use nonlinear_core::{AiProgram, Answer, CoreError, FilePart, Mark, Ms, Store};
 use sha2::{Digest, Sha256};
 
 use super::claude::Claude;
@@ -35,6 +35,11 @@ const AT_ONCE: usize = 1 << 20;
 
 /// So much of a file before the place where it was read to shows that it is still the same.
 const TAIL: u64 = 1024;
+
+/// No answer is older than this: 2020 by UTC. An older one, or one from further ahead than a
+/// day, comes from a clock that was wrong.
+const FIRST: Ms = 1_577_836_800_000;
+const AHEAD: Ms = 24 * 60 * 60_000;
 
 /// How deep folders are looked into. The programs' own go down four.
 const DEEP: usize = 8;
@@ -132,6 +137,8 @@ struct Look<'a> {
     counted: &'a mut Counted,
     /// Stands for the folder.
     folder: String,
+    /// When it began.
+    now: Ms,
     known: HashMap<String, Mark>,
     /// What is read and not saved yet, and how many answers and bytes that were.
     parts: Vec<FilePart>,
@@ -163,6 +170,7 @@ impl<'a> Look<'a> {
             stop,
             counted,
             folder,
+            now: store.now(),
             parts: Vec::new(),
             answers: 0,
             bytes: 0,
@@ -172,7 +180,6 @@ impl<'a> Look<'a> {
 
     /// Whether it got to the end.
     fn at_all(&mut self) -> Result<bool, CoreError> {
-        let began = self.store.now();
         let mut there = There::default();
         let folders = self.source.folders();
         // If there is none at all, it may be on a disk that isn't connected.
@@ -199,6 +206,10 @@ impl<'a> Look<'a> {
             self.settles = false;
             self.cant_read(&key, &mut keys);
         }
+        // Nobody waits for these: they are links for good.
+        for key in there.linked {
+            self.cant_read(&key, &mut keys);
+        }
         for key in there.packed {
             // Its answers were counted when it wasn't packed yet, if it is known by that name.
             if self.known.contains_key(&key.unpacked) {
@@ -214,7 +225,7 @@ impl<'a> Look<'a> {
             self.source.program,
             &self.folder,
             &keys,
-            began,
+            self.now,
             self.settles,
             self.zone,
         )?;
@@ -287,6 +298,9 @@ impl<'a> Look<'a> {
             match next {
                 Ok(Next::Line(long)) => {
                     let Said { answers, is_odd } = lines.read(&line);
+                    let can_be = |one: &Answer| (FIRST..=self.now + AHEAD).contains(&one.at);
+                    let is_odd = is_odd || !answers.iter().all(can_be);
+                    let answers: Vec<Answer> = answers.into_iter().filter(can_be).collect();
                     self.answers += answers.len();
                     part.answers.extend(answers);
                     if is_odd {
@@ -448,12 +462,15 @@ struct There {
     files: Vec<Found>,
     /// Files and folders that couldn't be looked at.
     closed: Vec<String>,
+    /// Links to sessions that are somewhere else.
+    linked: Vec<String>,
     packed: Vec<Packed>,
 }
 
 impl There {
-    /// Looks for session files in a folder and those below. Links aren't followed: they can go
-    /// in a circle, or anywhere. A folder that isn't there has nothing in it.
+    /// Looks for session files in a folder and those below. If that folder itself is a link, it
+    /// is followed: somebody keeps all of it on another disk. Links in it aren't, because they
+    /// can go in a circle, or anywhere. A folder that isn't there has nothing in it.
     fn look_into(&mut self, source: &Source, folder: &Path, deep: usize) {
         let key = |path: &Path| hash("file", path.strip_prefix(&source.home).unwrap_or(path));
         let entries = match fs::read_dir(folder) {
@@ -474,7 +491,11 @@ impl There {
                 self.closed.push(key(&path));
                 continue;
             };
-            if kind.is_dir() {
+            if kind.is_symlink() {
+                if leads_to_sessions(source, deep, name, &path) {
+                    self.linked.push(key(&path));
+                }
+            } else if kind.is_dir() {
                 if deep < DEEP && may_have_sessions(source.program, deep, name, &path) {
                     self.look_into(source, &path, deep + 1);
                 }
@@ -518,6 +539,24 @@ fn may_have_sessions(program: AiProgram, deep: usize, name: &str, path: &Path) -
         (AiProgram::Claude, 2) => name == "subagents",
         _ => true,
     }
+}
+
+/// Whether there can be sessions behind a link that aren't read without it.
+fn leads_to_sessions(source: &Source, deep: usize, name: &str, link: &Path) -> bool {
+    let Ok(about) = fs::metadata(link) else {
+        // Nothing is there.
+        return false;
+    };
+    let may_have = match about.is_dir() {
+        true => deep < DEEP && may_have_sessions(source.program, deep, name, link),
+        false => about.is_file() && is_a_session(name),
+    };
+    let read = source
+        .folders()
+        .into_iter()
+        .filter_map(|folder| folder.canonicalize().ok());
+    let is_read = |to: PathBuf| read.into_iter().any(|folder| to.starts_with(folder));
+    may_have && !link.canonicalize().is_ok_and(is_read)
 }
 
 /// Stands for a path in the database, so that no name in it gets there.

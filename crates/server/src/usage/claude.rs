@@ -25,7 +25,7 @@
 //! - Some versions write a small number for `input_tokens` before the real one is known.
 
 use jiff::Timestamp;
-use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_models_name, is_a_runs_name};
+use nonlinear_core::{Answer, MOST_IN_ONE, Used, is_a_runs_name};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -200,7 +200,7 @@ impl Line {
             id: number(names),
             run: run.to_owned(),
             at: at.as_millisecond(),
-            model: model.filter(|model| is_a_models_name(model)),
+            model: super::model(model),
             used,
         };
         let mut said = Said::nothing();

@@ -319,6 +319,7 @@ pub fn is_a_runs_name(name: &str) -> bool {
 
 /// Whether this can be the name of a model that may be kept and shown. A path isn't, because
 /// it has the names of folders in it, nor an address, nor what has an account's number in it.
+/// One word may stand before the name, such as that of the maker.
 pub fn is_a_models_name(name: &str) -> bool {
     let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.:/@+[]".contains(&b);
     // `model@20251101` is one. In an address there is a name behind it.
@@ -331,6 +332,8 @@ pub fn is_a_models_name(name: &str) -> bool {
             .split_once('@')
             .is_none_or(|(_, behind)| version(behind))
         && !name.contains(":/")
+        && !name.ends_with('/')
+        && name.matches('/').count() <= 1
         && !name
             .split([':', '/'])
             .any(|part| long_number(part) || part == "Users")
