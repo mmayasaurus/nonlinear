@@ -114,6 +114,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
+        Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),

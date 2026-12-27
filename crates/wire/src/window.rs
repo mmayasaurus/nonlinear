@@ -36,6 +36,9 @@ pub enum WindowOp {
     SetPref { key: String, value: Value },
     /// Answers a list of `DraftView`, the one that was saved last at the top.
     Drafts,
+    /// The same of the drafts with these names, as `Changes` gives them. One that isn't in
+    /// the answer is no more. 1,000 at most.
+    DraftsNamed { keys: Vec<String> },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder { why: String },

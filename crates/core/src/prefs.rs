@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::sizes::{ATTACH, PREF, PREF_KEY, WHOLE, at_most};
+use crate::sizes::{ATTACH, PREF, PREF_KEY, WHOLE, at_most, at_once};
 use crate::{Actor, CoreError, Ctx, DraftView, Store};
 
 /// What the name of a draft begins with.
@@ -67,6 +67,30 @@ impl Store {
                  ORDER BY updated_at DESC, key"
             ))?;
             let mut rows = statement.query([])?;
+            let mut drafts = Vec::new();
+            while let Some(row) = rows.next()? {
+                drafts.push(DraftView {
+                    key: row.get(0)?,
+                    value: serde_json::from_str(&row.get::<_, String>(1)?)?,
+                    at: row.get(2)?,
+                });
+            }
+            Ok(drafts)
+        })
+    }
+
+    /// The drafts with these names, as many of them as there are. What isn't a draft doesn't
+    /// come from here, whatever it is called.
+    pub fn drafts_named(&self, keys: &[String]) -> Result<Vec<DraftView>, CoreError> {
+        at_once(keys.len(), "drafts")?;
+        let keys = serde_json::to_string(keys)?;
+        self.read(|conn| {
+            let mut statement = conn.prepare(&format!(
+                "SELECT key, value, updated_at FROM prefs
+                 WHERE {DRAFTS} AND key IN (SELECT value FROM json_each(?1))
+                 ORDER BY updated_at DESC, key"
+            ))?;
+            let mut rows = statement.query([&keys])?;
             let mut drafts = Vec::new();
             while let Some(row) = rows.next()? {
                 drafts.push(DraftView {

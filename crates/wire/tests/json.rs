@@ -24,6 +24,7 @@ fn a_call_reads_as_it_is_written() {
         json!({ "heard": { "sign": "file_change" } }),
         json!({ "owner": "back_up_now" }),
         json!({ "window": "drafts" }),
+        json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [

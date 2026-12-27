@@ -84,6 +84,9 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
         WindowOp::Drafts => at_the_store(app, |app| value(app.store.drafts())).await,
+        WindowOp::DraftsNamed { keys } => {
+            at_the_store(app, move |app| value(app.store.drafts_named(&keys))).await
+        }
 
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;

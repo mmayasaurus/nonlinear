@@ -72,8 +72,8 @@ export class Listed implements Carrier {
   isGone = false
   /** The key is no good any more. */
   isOver = false
-  /** The issues or parts of each event, by its number. */
-  #events: { issues: string[]; parts: Part[] }[] = [{ issues: [], parts: [] }]
+  /** The issues or parts of each event, by its number, and the draft if it changed one. */
+  #events: { issues: string[]; parts: Part[]; draft?: string }[] = [{ issues: [], parts: [] }]
   #first = new Map<string, JsonValue>()
   #streams = new Set<Stream>()
 
@@ -216,7 +216,7 @@ export class Listed implements Carrier {
     send: (file) => Promise.resolve({ sha: '0'.repeat(64), size: file.size }),
   }
 
-  #event(event: { issues: string[]; parts: Part[] }) {
+  #event(event: { issues: string[]; parts: Part[]; draft?: string }) {
     this.#events.push(event)
     this.at += 1
     for (const stream of this.#streams) this.#tell(stream)
@@ -229,12 +229,13 @@ export class Listed implements Carrier {
   }
 
   #since(at: number): Changes {
-    if (at > this.at) return { at: this.at, issues: [], parts: [], too_many: true }
+    if (at > this.at) return { at: this.at, issues: [], parts: [], drafts: [], too_many: true }
     const news = this.#events.slice(at)
     return {
       at: this.at,
       issues: [...new Set(news.flatMap(({ issues }) => issues))],
       parts: [...new Set(news.flatMap(({ parts }) => parts))],
+      drafts: [...new Set(news.flatMap(({ draft }) => draft ?? []))],
       too_many: false,
     }
   }
@@ -257,6 +258,10 @@ export class Listed implements Carrier {
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
       if ('rows' in op.window) return this.#rowsOf(op.window.rows)
       if ('history' in op.window) return this.#history(op.window.history.before)
+      if ('drafts_named' in op.window) {
+        const { keys } = op.window.drafts_named
+        return [...this.drafts.values()].filter(({ key }) => keys.includes(key))
+      }
       if ('set_pref' in op.window) {
         const { key, value } = op.window.set_pref
         if (!isDraftKey(key)) {
@@ -265,7 +270,7 @@ export class Listed implements Carrier {
           this.basics = { ...this.basics, prefs }
         } else if (value === null) this.drafts.delete(key)
         else this.drafts.set(key, { key, value, at: this.when + this.at })
-        this.#event({ issues: [], parts: [isDraftKey(key) ? 'drafts' : 'prefs'] })
+        this.#event({ issues: [], parts: [isDraftKey(key) ? 'drafts' : 'prefs'], ...(isDraftKey(key) && { draft: key }) })
         return this.#remember(call, null)
       }
     }

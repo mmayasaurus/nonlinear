@@ -24,6 +24,8 @@ interface Event {
   kind: string
   issue: string | null
   part: Part | null
+  /** The name of the draft that it changed. */
+  draft?: string
 }
 
 interface Comment {
@@ -253,19 +255,20 @@ export class World {
 
   // ---- The server ----
 
-  #event(kind: string, issue: string | null, part: Part | null): number {
-    this.data.events.push({ when: clock.now(), kind, issue, part })
+  #event(kind: string, issue: string | null, part: Part | null, draft?: string): number {
+    this.data.events.push({ when: clock.now(), kind, issue, part, ...(draft !== undefined && { draft }) })
     return this.at
   }
 
   #since(at: number): Changes {
     const all: Part[] = ['teams', 'projects', 'labels', 'crew', 'brain', 'asks', 'inbox', 'backups', 'prefs', 'drafts']
-    if (at > this.at) return { at: this.at, issues: [], parts: all, too_many: true }
+    if (at > this.at) return { at: this.at, issues: [], parts: all, drafts: [], too_many: true }
     const news = this.data.events.slice(at)
     return {
       at: this.at,
       issues: [...new Set(news.flatMap(({ issue }) => issue ?? []))],
       parts: [...new Set(news.flatMap(({ part }) => part ?? []))],
+      drafts: [...new Set(news.flatMap(({ draft }) => draft ?? []))],
       too_many: false,
     }
   }
@@ -337,7 +340,7 @@ export class World {
       else if (value === null) this.data.prefs = Object.fromEntries(Object.entries(this.data.prefs).filter(([other]) => other !== key))
       else this.data.prefs = { ...this.data.prefs, [key]: value }
       if (typeof value === 'object' && value !== null && 'text' in value) this.#has(value['text'] ?? null)
-      this.#event(isDraft ? 'draft.set' : 'pref.set', null, isDraft ? 'drafts' : 'prefs')
+      this.#event(isDraft ? 'draft.set' : 'pref.set', null, isDraft ? 'drafts' : 'prefs', isDraft ? key : undefined)
       return null
     }
     return null
@@ -401,6 +404,11 @@ export class World {
       const names = 'these' in asked.rows ? asked.rows.these : [...this.data.rows.keys()]
       const rows = names.flatMap((id) => this.data.rows.get(id) ?? [])
       return { rows, gone: names.filter((id) => !this.data.rows.has(id)), at: this.at }
+    }
+    if ('drafts_named' in asked) {
+      const { keys } = asked.drafts_named
+      const found = [...this.data.drafts.values()].filter(({ key }) => keys.includes(key))
+      return found.sort((one, other) => other.at - one.at)
     }
     if ('history' in asked) {
       const { issue, before, limit } = asked.history

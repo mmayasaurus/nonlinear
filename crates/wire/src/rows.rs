@@ -159,6 +159,11 @@ pub struct Changes {
     /// that it had before.
     pub issues: Vec<String>,
     pub parts: Vec<Part>,
+    /// The names of the drafts that changed, each once, also of one that was put away. A
+    /// window asks for these with `WindowOp::DraftsNamed`. If `parts` names the drafts and
+    /// this is empty, nobody can tell which, and all of them have to be asked for.
+    #[serde(default)]
+    pub drafts: Vec<String>,
     /// More issues changed than are worth naming, or nobody can tell what did. `issues`
     /// is empty then, and all rows have to be asked for anew. `parts` still says which
     /// parts: all of them, if nobody can tell.

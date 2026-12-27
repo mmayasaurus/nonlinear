@@ -207,6 +207,7 @@ fn signs_of_life_are_no_change() {
             at,
             issues: Vec::new(),
             parts: Vec::new(),
+            drafts: Vec::new(),
             too_many: false
         }
     );
@@ -1614,4 +1615,49 @@ proptest! {
             }
         }
     }
+}
+
+/// A draft can be as long as a description, and somebody may have many. So a window is told
+/// which ones changed, and asks for those.
+#[test]
+fn the_drafts_that_changed_are_named() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value).unwrap();
+    let text = |text: &str| json!({ "from": "", "text": text });
+    set("draft.TST-1.comment", text("One"));
+    let at = newest_event(&b);
+    assert_eq!(since(&b, at).drafts, [""; 0]);
+    set("draft.TST-2.description", text("Two"));
+    set("draft.TST-1.comment", text("One, longer"));
+    set("draft.TST-2.description", json!(null));
+    set("list.height", json!("wide"));
+    let changes = since(&b, at);
+    // Each once, by name. One that was put away is named too: whoever has it takes it off.
+    assert_eq!(
+        changes.drafts,
+        ["draft.TST-1.comment", "draft.TST-2.description"]
+    );
+    assert_eq!(changes.parts, [Part::Prefs, Part::Drafts]);
+    // And only those come back that were asked for and are there.
+    let named = |keys: &[&str]| -> Vec<(String, serde_json::Value)> {
+        let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+        let found = b.store.drafts_named(&keys).unwrap();
+        found.into_iter().map(|one| (one.key, one.value)).collect()
+    };
+    assert_eq!(
+        named(
+            &changes
+                .drafts
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+        ),
+        [("draft.TST-1.comment".to_owned(), text("One, longer"))]
+    );
+    // What isn't a draft doesn't come by this door.
+    assert_eq!(named(&["list.height", "draft.TST-9.comment"]), []);
+    // When nobody can tell what changed, no draft is named, and all have to be asked for.
+    let everything = since(&b, at + 1_000);
+    assert!(everything.too_many && everything.drafts.is_empty());
+    assert!(everything.parts.contains(&Part::Drafts));
 }

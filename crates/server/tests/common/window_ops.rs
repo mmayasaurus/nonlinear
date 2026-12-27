@@ -50,6 +50,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             to: SignInTo::GitHub,
         },
         WindowOp::Drafts,
+        WindowOp::DraftsNamed {
+            keys: vec!["draft.TST-1.comment".into()],
+        },
     ]
 }
 
@@ -77,5 +80,6 @@ pub fn window_place(op: &WindowOp) -> usize {
             to: SignInTo::GitHub,
         } => 14,
         WindowOp::Drafts => 15,
+        WindowOp::DraftsNamed { .. } => 16,
     }
 }

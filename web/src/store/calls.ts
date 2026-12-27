@@ -88,6 +88,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   changes_since: Changes
   set_pref: null
   drafts: DraftView[]
+  drafts_named: DraftView[]
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -173,6 +174,7 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   changes_since: 'looks',
   set_pref: 'changes',
   drafts: 'looks',
+  drafts_named: 'looks',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',

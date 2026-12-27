@@ -174,8 +174,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     })
 }
 
-/// Each kind of event since one, with its issue and the numbers that `Others` go by. Last
-/// the ID that an issue had until it went to another team.
+/// Each kind of event since one, with its issue and the numbers that `Others` go by. Then
+/// the ID that an issue had until it went to another team, and last the name of a draft.
 const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
@@ -187,7 +187,8 @@ const SINCE: &str = "
             ELSE issue_id
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
-        iif(kind = 'issue.team', before ->> 'issue', NULL)
+        iif(kind = 'issue.team', before ->> 'issue', NULL),
+        iif(kind = 'draft.set', after ->> 'pref', NULL)
     FROM events WHERE id > ?1";
 
 impl Store {
@@ -203,6 +204,7 @@ impl Store {
                 at: newest,
                 issues: Vec::new(),
                 parts: Part::ALL.to_vec(),
+                drafts: Vec::new(),
                 too_many: true,
             };
             // A number from other data, such as what was there before a backup was
@@ -213,6 +215,7 @@ impl Store {
             let mut parts = BTreeSet::new();
             let mut issues = BTreeSet::new();
             let mut old_ids = BTreeSet::new();
+            let mut drafts = BTreeSet::new();
             let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
             let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
@@ -228,6 +231,11 @@ impl Store {
                 by.extend(row.get::<_, Option<i64>>(3)?);
                 // Whoever has it under that one has to take it off.
                 old_ids.extend(row.get::<_, Option<String>>(4)?);
+                drafts.extend(row.get::<_, Option<String>>(5)?);
+            }
+            // More than are worth naming: `parts` says that they changed, and that is all.
+            if drafts.len() > NAMED {
+                drafts.clear();
             }
             // Before anything more is looked up for them.
             if issues.len() <= NAMED {
@@ -247,6 +255,7 @@ impl Store {
                 at: newest,
                 issues,
                 parts: parts.into_iter().collect(),
+                drafts: drafts.into_iter().collect(),
                 too_many,
             })
         })
