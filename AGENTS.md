@@ -31,14 +31,21 @@ Read these before you change anything. The project owner is "the owner".
   an `events` row. Three exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
-  sent, how far the emptying of the trash has come, and that the name of a folder
-  goes with that once its agent has left. They are saved in such a transaction
-  too. Nobody decides them, so there is nothing to undo.
+  sent, how far the emptying of the trash has come, that the name of a folder
+  goes with that once its agent has left, and what it knows of a repository on
+  GitHub that nobody is shown, such as the newest commit of a pull request. They
+  are saved in such a transaction too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
   folder, `~/Library/Application Support/Nonlinear/`. It needs
   `NONLINEAR_HOME` set to another folder.
+- **The real `gh` has the owner's sign-in.** No test and no agent's build starts it.
+  A server asks GitHub only if `Settings::github` says where the program is, and
+  usually it says nowhere. Tests give the path of a script, as
+  `crates/server/tests/github.rs` does. With `nonlinear-server --window-for-tests`
+  that is `NONLINEAR_GH`. What may be asked at all is in `is_known` in
+  `crates/server/src/gh.rs`: three addresses, only for looking.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
 - Checks never run on the owner's Mac as a GitHub runner. Agents may build and

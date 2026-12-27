@@ -683,6 +683,14 @@ fn unchanged_is_exit_1_and_no_trouble() {
     let github = now(&s);
     assert_eq!(github["gh"], "fine");
     assert_eq!(github["repos"][0]["looked_at"], s.store.now());
+    // Not even for a moment.
+    let log = s.lines.all().join("\n");
+    assert!(!log.contains("GitHub doesn't answer"), "{log}");
+    assert_eq!(
+        gh.asked("rate_limit"),
+        1,
+        "nobody had to ask whether it is back"
+    );
     // The first question has none, and one for another address never gets it.
     for call in gh.calls() {
         let tagged = call.words.iter().any(|word| word == "-H");

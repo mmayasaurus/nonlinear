@@ -508,6 +508,12 @@ fn a_tie_of_another_kind_moves_nothing() {
             assert_eq!(look(&b, &[now(&one, state, at)]), [], "{kind} {state:?}");
         }
         assert_eq!(status(&b, &id), "todo", "{kind}");
+        // Nor back, if somebody put the issue there by hand.
+        set_status(&b, &id, "review");
+        look(&b, &[now(&one, Open, 6)]);
+        assert_eq!(look(&b, &[now(&one, Closed, 7)]), [], "{kind}");
+        look(&b, &[now(&one, Merged, 8)]);
+        assert_eq!(status(&b, &id), "review", "{kind}");
         // It is shown, unless somebody said that it isn't about the issue.
         let there = if kind == "not" {
             vec![]
@@ -517,8 +523,8 @@ fn a_tie_of_another_kind_moves_nothing() {
         assert_eq!(shown(&b, &id), there);
         // Nor does it hold up one that finishes the issue.
         seed(&b, "seed", "UPDATE pull_requests SET state = 'open'");
-        look(&b, &[pull(2, &id, 5)]);
-        look(&b, &[now(&pull(2, &id, 5), Merged, 6)]);
+        look(&b, &[pull(2, &id, 9)]);
+        look(&b, &[now(&pull(2, &id, 9), Merged, 10)]);
         assert_eq!(status(&b, &id), "needs_check", "{kind}");
         assert_eq!(
             count(
@@ -633,6 +639,10 @@ fn what_was_closed_before_it_was_linked_doesnt_count() {
     let long_ago = now(&one, Merged, -100);
     look(&b, &[long_ago.clone(), now(&pull(2, &id, 0), Closed, -100)]);
     assert_eq!(shown(&b, &id), []);
+    // Nor does it fill the history, or a repository with thousands of them would.
+    let told = "SELECT count(*) FROM events WHERE kind LIKE 'pull.%'";
+    assert_eq!(count(&b, told), 0);
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_requests"), 0);
     // Somebody writes a comment on it much later.
     let commented = SeenPull {
         updated_at: LINKED + 5000,
@@ -666,7 +676,13 @@ fn an_empty_repository_is_known_from_then_on() {
     assert_eq!(status(&b, &id), "needs_check");
     assert_eq!(count(&b, "SELECT count(*) FROM repos"), 1);
     let known = to_ask(REPO, Some(LINKED + 30_000));
-    assert_eq!(b.store.repos_to_ask().unwrap(), [known]);
+    assert_eq!(b.store.repos_to_ask().unwrap(), slice::from_ref(&known));
+    // So it is for another team, if nothing there is about it.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    assert!(b.store.repos_to_ask().unwrap()[0].whole);
+    b.store.saw_pulls(&later, &[]).unwrap();
+    assert!(!b.store.repos_to_ask().unwrap()[0].whole);
 }
 
 #[test]
