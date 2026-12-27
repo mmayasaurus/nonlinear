@@ -571,6 +571,13 @@ fn an_answer_says_who_gave_it() {
     let reported = json!({ "answer": "Blue", "answered_at": NOW, "reported_by": "agent-b" });
     assert_eq!(answered(reported), expected);
 
+    // The question is another agent's. The mark stands once, above all that belongs to it.
+    let theirs =
+        answered(json!({ "crew": "agent-b", "choices": ["Red"], "reason": "It is warm." }));
+    let expected = format!("\"agent-b\", 5:30 PM:\n{BY_B}\n> Which?\n> - Red\n");
+    assert!(theirs.contains(&expected), "{theirs}");
+    assert_eq!(theirs.matches(BY_B).count(), 1, "{theirs}");
+
     let again = answered(json!({ "reopened_at": NOW }));
     let expected =
         "\nIt is open again: the owner says that the answer it had isn't what they said.";
