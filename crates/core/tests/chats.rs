@@ -1527,6 +1527,52 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
     }
 }
 
+/// A notice is kept where questions are, and others than the owner may read those. The name of
+/// a file that went along in a chat is the owner's own, so such a notice says which chat.
+#[test]
+fn a_notice_about_a_lost_file_of_a_chat_names_the_chat_and_not_the_file() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let name = format!("{WORD}.png");
+    let (_, sha) = with_file(&b, chat, &name, b"a picture");
+    fs::remove_file(b.store.blob_path(&sha).unwrap()).unwrap();
+
+    let snapshot = b.store.back_up().unwrap();
+    let about_files = |b: &Bench| -> Vec<String> {
+        let asks = b.store.open_asks().unwrap().into_iter();
+        let said = asks.map(|ask| ask.question);
+        said.filter(|said| said.contains("couldn't be copied"))
+            .collect()
+    };
+    let asks = b.store.open_asks().unwrap();
+    let said = about_files(&b).pop().expect("no notice");
+    assert!(said.contains("\n> a file of chat number 1\n"), "{said}");
+    assert!(!format!("{asks:?}").to_lowercase().contains(WORD), "{said}");
+    let history = format!("{:?}", b.store.history(None, None, 100).unwrap());
+    assert!(!history.to_lowercase().contains(WORD), "{history}");
+    // Whoever restores that backup is told the same.
+    let new = TempDir::new().unwrap();
+    let restored = restore_into(&snapshot.dir, &new.path().join("restored")).unwrap();
+    assert_eq!(restored.missing, ["a file of chat number 1"]);
+    // Once the chat is gone for good, nothing is said about it any more.
+    trash(&b, TrashKind::Chat, chat);
+    b.store
+        .empty_trash(
+            &owner_ctx(),
+            &nonlinear_core::testing::shown(
+                &b.store,
+                &[nonlinear_core::TrashId {
+                    kind: TrashKind::Chat,
+                    id: chat.to_string(),
+                }],
+            ),
+        )
+        .unwrap();
+    b.pass(DAY);
+    b.store.back_up().unwrap();
+    assert_eq!(about_files(&b), [""; 0]);
+}
+
 /// The index that says who put what in the trash names every kind that can stand there, as
 /// the list of the trash asks for them.
 #[test]
