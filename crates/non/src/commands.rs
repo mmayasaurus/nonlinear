@@ -5,8 +5,8 @@ use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Notice, Op, Place, ProofFile, Reply, Saved, quoted,
+    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
+    NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProofFile, Reply, Saved, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -790,7 +790,15 @@ impl Ready {
             with_option(&mut all, "--name", name);
             all + " --anyway"
         };
-        let file = from_where::look(path, &self.place, &home()?, anyway, all_the_same)?;
+        // Where the shift is, and not where this was typed: whoever goes to another folder for
+        // one command still works in the first.
+        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let (folder, worktree) = match me.session {
+            Some(shift) => (shift.folder, shift.worktree),
+            None => (self.place.folder.clone(), self.place.worktree.clone()),
+        };
+        let works = worktree.unwrap_or(folder);
+        let file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
         let own = || path.file_name().map(|name| name.to_string_lossy());
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),

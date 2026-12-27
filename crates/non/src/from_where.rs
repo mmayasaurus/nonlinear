@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use nonlinear_wire::{EVERYDAY_FOLDER, Place, quoted};
+use nonlinear_wire::{EVERYDAY_FOLDER, quoted};
 
 use crate::client::must_be_a_file;
 
@@ -22,10 +22,11 @@ pub(crate) struct Attachable {
     pub from: Option<String>,
 }
 
-/// `all_the_same` is the command that attaches one from outside, for whoever has to say so.
+/// `here` is the folder where the agent works. `all_the_same` is the command that attaches one
+/// from outside, for whoever has to say so.
 pub(crate) fn look(
     given: &Path,
-    place: &Place,
+    here: &Path,
     home: &Path,
     anyway: bool,
     all_the_same: impl FnOnce() -> String,
@@ -43,7 +44,6 @@ pub(crate) fn look(
                 .into(),
         );
     }
-    let here = place.worktree.as_ref().unwrap_or(&place.folder);
     if is_below(&path, here) {
         return Ok(Attachable { path, from: None });
     }

@@ -121,6 +121,35 @@ fn a_file_from_elsewhere_needs_a_word_and_is_written_down() {
     assert!(message.ends_with("a.png --anyway"), "{message}");
 }
 
+/// Agents go to another folder for one command all day. They still work where their shift is.
+#[test]
+fn going_to_another_folder_makes_it_no_place_of_the_work() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    fs::create_dir(a.folder.join(".git")).unwrap();
+    let below = file(a.folder.join("shots/a.png"), "a picture");
+    let elsewhere = team.server.folder(&team.real("a folder of TST"));
+    let key = file(elsewhere.join("id_x"), "a secret of elsewhere");
+    let non = env!("CARGO_BIN_EXE_non");
+    let in_a_run = |script: &str| {
+        let script = format!("alias non='{non}'\n{script}");
+        a.non(&["run", "--", "/bin/sh", "-c", &script])
+    };
+    let goes = format!("cd '{}' && non attach {id}", text(&elsewhere));
+    let said = in_a_run(&format!("non claim {id}\n{goes} id_x --name notes.txt"));
+    assert_eq!(said.code, Some(1), "{said:?}");
+    let where_it_works = format!("You work here:\n> {}\n", team.plain(text(&a.folder)));
+    assert!(said.err.contains(&where_it_works), "{said:?}");
+    assert!(added(&team, &id).is_empty());
+    // With the word it goes, and its path is kept. What is of the work goes from there too.
+    let mine = format!("{goes} '{}'", text(&below));
+    let said = in_a_run(&format!("{goes} id_x --anyway && {mine}"));
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let from = format!("id_x (from {})", text(&key));
+    assert_eq!(added(&team, &id), ["a.png", &from]);
+}
+
 #[test]
 fn nothing_from_the_data_folder_is_ever_attached() {
     let team = Team::new();
