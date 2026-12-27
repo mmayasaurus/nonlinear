@@ -287,11 +287,10 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
         !lines.iter().any(|line| line.contains("failed")),
         "{lines:?}"
     );
+    // The first backup, which began in that round, is somebody who reads too.
+    jobs.last_backup().unwrap().recv().unwrap().unwrap();
     drop(reader);
     jobs.round();
-    if let Some(backup) = jobs.last_backup() {
-        backup.recv().unwrap().unwrap();
-    }
     assert!(!trash().unfinished);
     let backups = s.store.dir().join("backups");
     let mut left = traces(s.store.dir());
