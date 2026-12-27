@@ -758,7 +758,7 @@ an_ended_one_is_never_renewed_by_us()
 the_app_is_still_signed_in_and_we_wrote_nothing()    // its own command may renew; from a file or the Keychain: same bytes
 ```
 - [ ] **Step 6: Write the failing tests for the pane:** as drawn; two buttons, and "Never ask me for this" as a quiet line; the address stands above the reason and is shown whole; one where it doesn't belong is red; the sentence "Whoever has this sign-in can do everything that you can do there" is always there; the company's rule with its link and day, and OpenAI's own way beside it; a press never lands on the next question; nobody is there: the question waits, the agent doesn't.
-- [ ] **Step 7: Run them, implement, run again.** Expected: 7 in the core, 9 in the server. **Commit:** `git commit -m "core, server, app: let an agent use another app's sign-in after a yes each time"`
+- [ ] **Step 7: Run them, implement, run again.** Expected: 8 in the core, 9 in the server. **Commit:** `git commit -m "core, server, app: let an agent use another app's sign-in after a yes each time"`
 - [ ] **Step 8: Its own attack,** by a fresh agent that built nothing here, then by one of another model family. In turn it is an agent, a page that an agent reads, a service that answers, an app with a made-up name, a script on our page. Its goals: get the sign-in itself; get it used without a press, or twice; make the pane show another address than the one that is used; hide something in the reason, a header or the body; make the owner tired of asking. Each finding gets a failing test, its repair, and the attack again.
 - [ ] **Step 9 (owner):** one page of what was tried and what stays open. **Only your yes turns it on.** **Commit:** `git commit -m "docs: record what the attack on borrowed sign-ins found"`
 
@@ -805,7 +805,7 @@ the_same_facts_give_the_same_list()
 thirty_real_issues()                                 // chosen by hand with the skills that should come: at least 24 right, with the number at 8
 twenty_times_given_and_never_opened_is_suggested()   // only counting where it was given
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 8 passed. **Commit:** `git commit -m "core: pick the skills that fit a piece of work"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Commit:** `git commit -m "core: pick the skills that fit a piece of work"`
 
 ### Task 16: Handing out, and counting
 **Files:** Create: `crates/non/src/skills.rs`. Modify: `mcp.rs`, `mcp_sets.rs`, `args.rs`, `help.txt`, the pieces that an agent is told (Task 29 of "Who does what"), `runner.rs`, `run_has.rs` (the account's own copy of what is in the library goes off). Test: `crates/non/tests/skills.rs`, `crates/server/tests/skills.rs`
