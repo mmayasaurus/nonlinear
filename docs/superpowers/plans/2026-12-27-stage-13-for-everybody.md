@@ -50,10 +50,10 @@ You can mix them. You can go through an example page by page, and also through w
 **It works when:**
 
 1. Every setting that can be saved is in the table. A setting that somebody adds without it can't be saved, and a test says so.
-2. No page of settings begins with more than five things in sight. What costs money or gives a right away is in sight while it is on. Every first setting says why it is like that, and the owner can change every one of them.
+2. No page of settings begins with more than five things in sight. What costs money or gives a right away is always in sight, besides those five. Every first setting says why it is like that, and the owner can change every one of them.
 3. A Mac that has never seen Nonlinear opens the downloaded app with one question and no warning. It also does so without the internet.
 4. An update from the version before keeps every issue, every setting, the command `non` and what the Mac had allowed. Stopped at any moment, there is one whole app, the old one or the new one.
-5. "Set it up for me" adds no key, turns on nothing that costs money, changes no limit of it, makes no choice that a company has a rule about, and gives no right away, without a press of the owner's for that one thing, whatever the text says and whatever the model answers.
+5. "Set it up for me" adds no key, turns on nothing that costs money, changes no limit of it, makes no choice that puts an account at risk with its company, and gives no right away, without a press of the owner's for that one thing, whatever the text says and whatever the model answers.
 6. The setup can be done from start to end with the keyboard alone, with VoiceOver, without the internet and without any account.
 7. Somebody who has never seen it gets from the download to their first issue while nobody helps them.
 
@@ -69,8 +69,8 @@ This is for whoever builds a page: how it is when somebody opens it for the firs
 - **A list of what the owner made counts as one:** accounts, statuses, labels, repositories, ways of working. A list is never folded. What can be set for each of its entries has a page or a window of its own, and the same rule holds there.
 - **Buttons that do something** ("Back up now", "Put this team in the trash…") aren't settings and aren't counted.
 - **Fewer than two folded settings make no line.** Then they stand in sight. A line that hides one switch is more to read than the switch.
-- **Money and rights are in sight while they are on.** At first they are off, and can wait behind the line. As soon as somebody turns one on, it moves up by itself, also if there are six in sight then. So nobody overlooks what is on, and nobody has to read about what isn't. A plan can still put one in sight from the start, as the one for who does what does it with accounts.
-- **What a company says is always in sight** beside its choice, never folded and never behind the "i". For that there is one part for all companies, `company-says.tsx` of the plan for more AI programs.
+- **What costs money or gives a right away is always in sight,** also while it is off, and besides the five. So nobody overlooks what is on, and nobody has to look for where to turn it off.
+- **A company's rule shows only where an account is at risk,** by the company's own words or because they aren't clear. It comes when somebody picks the choice that brings the risk: one sentence right under it, such as "Kimi can suspend an account for this", with "Read it at Kimi". Nobody who stays with the first choice ever sees it. Afterwards it is behind the "i" at that choice, on the account's page. Everything else that a company says isn't shown as a rule anywhere. *(The owner, 2026-12-27: "otherwise there's no reason to show every rule for everything all the time".)* For that there is one part for all companies, `company-says.tsx` of the plan for more AI programs.
 - **"Wrong right now" is for the page to say,** not for the table. An example is the command `non`: its place is folded while it works. When it doesn't, the line comes up by itself and says what to do.
 - **What only changes how one screen shows things** (grouping, sorting, columns) stays in that screen's own menu, as Apple advises. It isn't a setting here.
 
@@ -99,7 +99,7 @@ So three approved pages change. The owner sees them before they are built (Task 
 
 - **Where a sentence stands beside or under a setting already, there is no "i".** The sentence stays where it is.
 - The text comes when the mouse rests on it, when the keyboard is at it, and on a press, because a phone has no mouse. `Esc` or leaving closes it. VoiceOver reads it as the description of the setting.
-- One to three plain sentences, at most 240 characters: what it does, what it is good for, and why it is like that at first. A price, a company's rule and what can go wrong never stand in there only. Those are always in sight beside the choice.
+- One to three plain sentences, at most 240 characters: what it does, what it is good for, and why it is like that at first. A price and what can go wrong never stand in there only: those are in sight beside the choice. A company's rule goes in there once its choice was made, and was in sight when it was.
 - It may also stand elsewhere in the app, beside a word or a number that somebody new could wonder about. Those texts are in one file too.
 
 It is drawn on the branch for "who does what" (`PreferencesInfo`), and the owner liked it. It belongs to this plan and not to that one: the text of the "i" is a column of the table, and the same test holds both.
@@ -142,7 +142,7 @@ Read on 2026-12-27. The addresses are at the end.
 | Who gets a report, and what is in it | You copy it for this project's page. Fixed fields only | Another address · also titles, error texts, the last lines of the log, each with a tick | "Everybody can read what stands on that page." |
 | What stays when you take Nonlinear off | Issues, files, backups, account folders | Each with a tick, into the Mac's trash | "It is gone when you empty the Mac’s trash." |
 
-**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that a company has a rule about; and giving one of these rights away. Money and a company's rule are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
+**Four things always take one press of the owner's each,** whatever else was given away: adding a key or a sign-in; turning on something that costs money, or changing a limit of it; a choice that puts an account at risk with its company; and giving one of these rights away. Money and an account are the owner's own risk, so nobody else takes it. And an agent that has one right could otherwise give itself all the others.
 
 **What stays without a choice, and why:**
 
@@ -159,7 +159,7 @@ Read on 2026-12-27. The addresses are at the end.
 | Way | Who could do what | What stops it | What stays possible |
 |---|---|---|---|
 | **The text "How do you like to work?"** | Somebody pastes a text from the internet with orders in it | The model has no tools (12a). Its answer is a list of names and values and nothing else. Code holds each one against the table. At first nothing is set before "Use these" | A strange proposal. It stands on the page, before the press or after it, and one press takes it back |
-| **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, money, choices about a company's rule and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
+| **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, money, choices that put an account at risk, and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
 | **An example from somebody else** | The file carries instructions that reach all agents | What it has in words (rules, instructions) is shown in full, each with its own tick, and nothing is ticked at first. A command is shown whole and confirmed in the pane that the app draws. A key can't be in it | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
 | **An example that is broken or huge** | Holds up the window | One form with a version number. Above 500 KB it says how big it is before it reads it, and reading can be stopped. What isn't known is named, and nothing is read by halves | Nothing known |
 | **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, and a release that can't be changed afterwards. GitHub's note of the commit covers only the unsigned build, and the owner's Mac checks it before it signs | A program on the owner's Mac that swaps the app while it is signed. Whoever has the owner's GitHub account *and* the certificate |
@@ -196,7 +196,7 @@ Read on 2026-12-27. The addresses are at the end.
 - **Send anything about you to us.** There is no "us": no server, no counting of users, no reports by themselves.
 - **Go into the App Store.** This way needs no review by Apple, only its automatic check for harmful software.
 - **Hold you to a rule of ours.** See "Say it, and let people choose".
-- **Know a password.** Each account is signed in by its company's own program, as in 1b, and what the company says about it stands beside it.
+- **Know a password.** Each account is signed in by its company's own program, as in 1b, and an agent signs in for the owner only where that account's own setting allows it (the plans for tools and for API keys have it).
 - **Share anything between two people.** That has a plan of its own. A setup can be handed over as a file.
 - **Bring work over.** The setup links to it: Linear (1c), GitHub issues and tables (9e), and saving everything as files (9e).
 
@@ -219,7 +219,7 @@ Those of 1b, and:
 - **A row's `id` never changes,** because saved examples use it. When a setting goes, its row stays as "gone", with what took its place.
 - **A first setting never changes silently.** Whoever never touched a setting would get another one without a word. A new version that changes one says so in "What is new", and a test compares with the table of the last release.
 - **No limit of ours without a setting.** A row's form has no highest number but a fact, and says which. Where a first setting is careful, the row says why and what can happen, both on the page, and the owner can take every other choice with one press and no second question.
-- **A company's rule is shown and never enforced.** The words come from `SAYS` in `crates/wire/src/company_says.rs`. No page here has a sentence of its own about one.
+- **A company's rule is never enforced,** and shown only where an account is at risk. The words come from `SAYS` in `crates/wire/src/company_says.rs`. No page here has a sentence of its own about one.
 - **Who may set it is checked in the core,** not on a page. The setup, an example, a model and an agent all go through the same function.
 - **At first nothing is set before a press.** One press takes a whole setup back, however it was set. `⌘Z` takes back a single setting.
 - **No name in what a release leaves behind.** Certificate names, team numbers, addresses and account names are in no script, log, note, issue or pull request. Tests use the marker word `SIGNER-MARK`.
@@ -295,7 +295,7 @@ pub struct SettingRow {
   pub chapter: Chapter, pub page: SettingsPage,
   pub shown: Shown,                 // InSight | Folded
   pub depth: Depth,                 // Basics | Useful | Everything: from how much on the setup shows it
-  pub form: Form,                   // YesNo | OneOf(&[Choice]) | ForEach { of, choices } | Number { least, most: Most } | Text { most: Most } | Day | Folder | List
+  pub form: Form,                   // YesNo | OneOf(&[Choice]) | ForEach { of, choices } | Number { least, most: Most } | Text { most: Most } | Day | Time { ready: &[Ms], never: &'static str } | Folder | List
   pub first: First,                 // Value(..) | AsTheMac | None
   pub why_first: WhyFirst,          // why it is like that at first. No row without one
   pub who: Who,                     // SetupToo | Owner(Why)
@@ -306,9 +306,9 @@ pub struct SettingRow {
 pub enum About { Beside(&'static str), Behind(&'static str) }          // a sentence on the page, or behind the "i". Never both, never neither
 pub enum WhyFirst { Suits(&'static str),                               // "Most people work in the evening, too"
   Careful { why: &'static str, can_happen: &'static str },             // can_happen always stands beside the choice
-  CompanysRule(SaysId) }                                               // its entry in SAYS stands beside it
+  AccountAtRisk(SaysId) }                                              // the other choice has a risk by its entry in SAYS. It shows when that one is picked
 pub enum Most { NoneOfOurs, Fact { most: u64, why: &'static str } }    // "The Mac lets a program open 256 files"
-pub enum Why { KeyOrSignIn, CostsMoney, CompanysRule, GivesRights,     // one press of the owner's each, always. CostsMoney: also a limit of it. GivesRights: also merging and ways in
+pub enum Why { KeyOrSignIn, CostsMoney, AccountAtRisk, GivesRights,     // one press of the owner's each, always. CostsMoney: also a limit of it. GivesRights: also merging and ways in
   AtLogin, Personal }                                                  // the owner can let the setup or an agent set these, too. Personal: names, folders, reading other programs' files
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.": each with one sentence why it isn't a setting
@@ -316,15 +316,16 @@ pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "op
 pub enum Of { All, Team(String), Project(i64), Crew(i64), Account(i64) }                     // whose setting it is, named as `What` in edit.rs names things
 pub enum OfKind { All, Team, Project, Crew, Account }
 pub struct At { pub id: String, pub of: Of }                          // one setting of one thing. `id` alone is only a kind of setting
-pub struct SetChange { pub at: At, pub from: Value, pub to: Value }   // `from`: what the asker saw there, as in `Change`
-pub struct Now { pub at: At, pub value: Value, pub set_at: Option<Of> }       // what counts for `at`. `set_at`: where it was set, None: it is as at first
+pub enum Own { Nothing, Is(Value) }                                    // what stands at this one thing itself. `Nothing`: the wider one counts, or the first
+pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
+pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
 
 Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Setup, Agent(i64)}. All or none. Who may what is one function, `may_set(by, row, given)`
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
 Store::settings(&self, of: &[Of]) -> Result<Vec<Now>, CoreError>;     // what isn't as at first, for these things. A list and no map: one `id` can stand in it for each team
 ```
 ```ts
-useSetting(id: SettingId, of: OfFor<typeof id>): { value, first, setAt, isChanged, set }      // both from the table: a wrong id, or a team's setting without its team, doesn't compile
+useSetting(id: SettingId, of: OfFor<typeof id>): { value, own, first, setAt, isChanged, set, useWider }      // both from the table: a wrong id, or a team's setting without its team, doesn't compile
 <Settings page="general" of="all" />   <Settings page="team" of={{ team: "TST" }} />           // draws the rows of a page in their order. A page can hand it a part of its own for a row
 <MoreOptions page="team" of={{ team: "TST" }}>…</MoreOptions>     <About id="notices.stuck" />
 ```
@@ -336,6 +337,7 @@ useSetting(id: SettingId, of: OfFor<typeof id>): { value, first, setAt, isChange
 - *Kept as a field* (`Kept::Fields`): `Of` becomes the `What` of an `Edit`, and `edit` does the rest, with its `from`.
 - *Kept as a pref:* the key is the `id` for all, and `id@project:12` for one thing. No `id` has an `@` in it.
 - *One that can stand in several places* counts from the nearest: the agent's, else the project's, else the one for all. The page says where it comes from: "As in all projects". "Use the one for all again" takes the nearer one away.
+- *Set here, or only seen here,* are two things, also if both show the same value. So a change keeps what stood at the thing itself before and after (`Own`), and not what counted there. "Use the one for all again" is a change to `Nothing`. Taking back a change that began at `Nothing` ends at `Nothing`: the project follows the one for all again, whatever that is by then. A value that is the same as the wider one is still set here, if somebody set it. A field that always has a value, such as a team's letters, is never `Nothing`, and a change to it is refused there.
 - *A target that isn't there, or that the row doesn't know,* is refused. One in the trash is refused in the words that `things.rs` has for it ("TST is in the trash"). Its settings stay as they are and come back with it. Emptying the trash takes them along.
 - *Search:* `⌘K` shows a setting once. If it is one of a team, a project or an agent, it opens at the one that is in front, else it asks which one.
 
@@ -352,18 +354,21 @@ every_row_can_be_saved_read_and_put_back_to_its_first()     // goes through SETT
 a_value_outside_its_limits_is_refused_in_words()
 a_setting_that_is_as_at_first_isnt_named_as_changed()       // also after it was changed and changed back
 every_first_setting_says_why()                     // no row without a WhyFirst, and the words aren't the name again
-the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or against a company's rule is set with one call, without a second question, and what can happen was on the page
+the_owner_can_take_every_choice()                  // goes through all rows: whatever is careful or puts an account at risk is set with one call, without a second question, and what can happen was on the page
 no_highest_number_is_ours()                        // each Most::Fact names what it is a fact about
+every_length_of_time_has_a_never()                 // in words that fit: "Never by itself", "For good", "No end". Saved as no time, never as 0 or as a very big number; and any time of one's own goes, too
 until_the_setup_is_there_only_the_owner_sets()     // SetBy::Setup sets SetupToo rows only, SetBy::Agent nothing. Task 9 brings the rows that give this away
-every_row_that_costs_money_has_its_class()         // and each with WhyFirst::CompanysRule is Owner(CompanysRule): moving accounts, several as one, a company's own text
+every_row_that_costs_money_has_its_class()         // and each with WhyFirst::AccountAtRisk is Owner(AccountAtRisk): moving accounts, several as one, a company's own text
 what_the_mac_keeps_is_set_last()                   // the database first, in one step. If the Mac says no to the rest, that is said
-what_costs_or_gives_rights_is_in_sight_once_it_is_on()     // and folded again once it is as at first
-no_page_begins_with_more_than_five_and_none_folds_only_one()       // with every row as at first. With "everything in sight" nothing is folded
+what_costs_or_gives_rights_is_always_in_sight()    // goes through all rows: CostsMoney and GivesRights are never Folded, on or off
+no_page_begins_with_more_than_five_and_none_folds_only_one()       // with every row as at first, and without those that cost money or give rights. With "everything in sight" nothing is folded
 one_setting_can_be_taken_back()                    // today undo refuses settings (undo_rules.rs). The event keeps before and after now, for rows only and never for a draft
 every_row_has_a_sentence_of_240_characters_at_most()        // and none of the words that never stand on a page
 two_teams_have_different_values_for_the_same_setting()     // read, written, listed and changed back, each without touching the other. Also two projects, two agents, two accounts
 a_setting_needs_the_right_kind_of_target()         // a team's for a project, for all, for a number that isn't there: each refused in words
 the_nearest_one_counts_and_says_where_it_was_set() // all, a project, an agent; taken away again from the inside out
+taking_back_a_first_change_lets_the_wider_one_count_again()      // yes for all; no for a project; taken back; then no for all: the project says no, too. Also for an agent, and for a field
+use_the_one_for_all_again_can_be_taken_back()      // the project has its own value again, also when it is the same as the one for all
 a_target_in_the_trash_is_refused_and_keeps_its_settings()  // team, project, retired agent: nothing changes, and all is as before once it is back; gone when the trash was emptied
 whoever_changes_a_setting_says_what_they_saw()     // two windows at once: the second hears what stands there now
 an_id_is_never_used_again()                        // SETTINGS and GONE have none in common
@@ -371,7 +376,7 @@ nothing_personal_goes_into_a_file_unticked()       // Personal and everything th
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 23 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 26 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
@@ -379,7 +384,8 @@ nothing_personal_goes_into_a_file_unticked()       // Personal and everything th
 "what was changed in there is counted, and the line says it"          // for this team only: another team's page says its own number
 "the pages of two teams show their own values, also beside each other in two windows, and going from one to the other never shows the wrong one"
 "Command K opens a team's setting at the team in front, and asks which one if none is"
-"what can happen stands beside a careful choice, and a company's rule beside its own, without a press"
+"what can happen stands beside a careful choice, without a press"
+"a company's rule comes only when the choice that puts an account at risk is picked: one sentence, no second question, and behind the \"i\" when the page is opened again"
 "everything in sight, for all pages, with one switch, and back again"
 "what is wrong right now comes out by itself"                          // the command non: gone, and there again
 "Command K finds every row by its name and by its other words"        // goes through SETTINGS: the page opens, the fold opens, the focus is on it
@@ -490,7 +496,7 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 |---|---|---|---|
 | `version.look` | Never. Careful: GitHub sees the internet address | Each day · every so many hours | `Owner(Personal)`: the setup asks. In sight |
 | `version.put_in` | I press. Careful: agents may be at work | When I quit · when nobody is at work | `SetupToo`. Folded |
-| `version.from` | This project's page, with its key | An address and a key of somebody's choice | `Owner(GivesRights)`. Folded, in sight once it is changed |
+| `version.from` | This project's page, with its key | An address and a key of somebody's choice | `Owner(GivesRights)`. In sight |
 | `version.backup_first` | Yes. Careful: it is the only way back | No | `SetupToo`. Folded |
 
 - [ ] **Step 0: Look at the release that gets pinned, before anything else.** This plan read `tauri-plugin-updater` at the newest state of its branch. Pick the release, and read these two in *its* source, as cargo keeps it: that the version is signed along and checked (`requireSignedVersion`), and that the app is put in by one step where the disk can, else by two renames with a way back. Write into this plan which release it is and what was found. **If one of them isn't in it, no test is written yet:** take a newer release that has it. If there is none, Nonlinear does it itself (compares the version in the signed file with its own before anything is put in; puts the app in by one rename and keeps the old one until the new one has started), and that comes to the owner first. The tests `an_older_version_is_never_put_in` and `a_stop_at_any_moment_leaves_one_whole_app` run against the pinned release and never against a stand-in.
@@ -562,7 +568,7 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 
 ### Task 9: Core: what the setup knows, and one press for all of it
 
-**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`, `crates/non/src/`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, before and after;
+**Files:** Create: `crates/wire/src/setup.rs`, `crates/core/src/setup.rs`, `NNNN_setup.sql`. Modify: `set.rs`, `undo_rules.rs`, `crates/wire/src/call.rs`, `crates/non/src/`. Test: `crates/core/tests/setup.rs`. **Interfaces, produces:** table `setup_uses(id INTEGER PRIMARY KEY AUTOINCREMENT, at, from_what CHECK(from_what IN ('for_me','example','file')), changes)`, where `changes` is a list of `SetChange`: each with its `id`, whose it is, and what stood there itself before and after (`Own`);
 
 ```rust
 pub enum Begin { ForMe, Example { name: String }, WalkMe, Skip }     pub enum HowMuch { Basics, Useful, Everything }
@@ -585,6 +591,7 @@ everything_is_set_in_one_step_or_nothing()              // the 14th of 20 is ref
 what_wasnt_given_is_sorted_out_and_refused_twice()      // `sort` puts it aside, and `use_these` refuses it all the same. The switch beside such a line is the owner's own press and sets that one
 a_line_that_changed_meanwhile_is_asked_about()          // each line knows what stood there when the page was drawn
 taking_it_back_leaves_what_somebody_changed_since()     // and names it
+what_followed_the_one_for_all_follows_it_again()        // a setup gave a project its own value where it had none; taken back, and then the one for all is changed: the project goes along
 a_setup_sets_two_teams_and_is_taken_back()              // TST and another one had different values before: each gets its own back, and a third team never changed
 each_becomes_one_line_for_each_that_is_there()          // with two teams two lines, each can be left out; none of a team in the trash; with no team none
 a_target_that_went_to_the_trash_meanwhile_is_named()    // before "Use these": nothing is set, and it says which. Before taking back: the rest is taken back, and this one is named
@@ -597,7 +604,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 ```
 
 - [ ] **Step 2: What the owner can give away.** Four rows, each `Owner(GivesRights)`: `setup.asks_first`, `setup.may_set`, `setup.file_words`, and `agents.may_set` for all, a project or one agent (nothing · offer it as a button · set it and tell me). With them `Op::Set` and `non set ID VALUE [--team, --project]`. An agent that may not hears who can, and exits 1. What an agent set has one line in the Inbox with "Undo". Tests: at first only `SetupToo` rows for the setup and nothing for an agent; with everything given away also `AtLogin` and `Personal`; the four things that take the owner's press are refused to both all the same, each tried alone, and so is every row that gives something away; each row at each choice; the nearest counts for an agent, and the history says who it was; an agent with a right for one project tries another; an agent tries to change `agents.may_set`; with "set it at once" the page shows afterwards the same as it would before, with "Take all of it back" on top.
-- [ ] **Step 3: Run, implement, run.** Expected: 13 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
+- [ ] **Step 3: Run, implement, run.** Expected: 14 passed, and those of Step 2. **Commit:** `git commit -m "core: keep the place in the setup, and use a whole one with one press"`
 
 ### Task 10: Examples, and a setup as a file
 
@@ -659,7 +666,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 "Preferences has Go through the setup again, and shows what is set and not what is first"
 "after an update it offers only what is new, once, and quietly"
 "the practice project is offered, made and put away from here"
-"an account that is added has what its company says beside it, from the one part for that"
+"an account that is added shows no company's rule, until a choice is picked that puts it at risk"
 "the Mac asks about notices only after a press, and a no is no dead end"
 "at the end: what was set, three things to do now, and where to find it"    // the page can be saved as a text
 "Save my setup as an example shows what goes along and what stays here, and asks for each own text"    // from the end and from Preferences
@@ -746,7 +753,7 @@ This plan changes none of them itself.
 | | "What this plan leaves for later" | Opening on other Macs "needs a paid Apple account and so another way": the owner has a membership, so this is the way | With the yes |
 | 2, the phone | Task 11 (Phones, quiet hours) | Rows of the table; which are in sight. The signed app should be there before the first key goes into the Keychain (Task 8) | Question 2; its own tasks |
 | 4 and all later stages | Each page of settings | Rows, and what is in sight, in the plan before it is drawn | When each is read against the code |
-| Who does what, ways of working | Easy first; a way as a file | "Never folded" becomes "in sight from the start" for what it names. What gives rights and stands folded there comes into sight once it is on. The file of a way is taken into the file of a setup | Task 10 |
+| Who does what, ways of working | Easy first; a way as a file | "Never folded" becomes "in sight from the start" for what it names. What gives rights stands in sight there, on or off. The file of a way is taken into the file of a setup | Task 10 |
 | More AI programs | `company_says.rs`, `company-says.tsx` | Used here and not made here. If that plan comes after Task 1, this task makes the type `SaysId` and that plan fills it | Task 1 |
 | 9e | Tasks 6, 10 | "Save everything as files…" is also offered where one leaves. Its services come into "What goes where" | Task 6 |
 | 9f | Task 2, the log | A setting in the log is called by its name in the table, with whose it is. A setup that was used is one line with its settings | Whoever comes second |
