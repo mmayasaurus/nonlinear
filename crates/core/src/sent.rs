@@ -26,7 +26,7 @@ impl Store {
     pub(crate) fn note_sent(&self, ctx: &Ctx, sha: &str, written: i64) -> Result<(), CoreError> {
         // Nothing that anybody would look for in the history.
         self.without_history(|tx| {
-            still_here(tx.conn, ctx)?;
+            still_here(tx.conn, ctx.actor)?;
             tx.conn.execute(
                 "INSERT INTO sent_files(sha, at, written) VALUES(?1, ?2, ?3)
                  ON CONFLICT(sha) DO UPDATE SET at = excluded.at, written = excluded.written",

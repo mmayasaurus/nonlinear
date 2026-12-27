@@ -303,7 +303,7 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(), Trouble> {
                 return Err(Trouble::Stop(why.into()));
             }
             Some(Err(error)) => error,
-            None => ClientError::Late,
+            None => ClientError::Late(LONGEST),
         };
         let refused = match &error {
             ClientError::Refused(body) => body,
