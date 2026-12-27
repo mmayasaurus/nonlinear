@@ -19,7 +19,8 @@ use common::edited::{
 use common::edits::basics;
 use common::kinds::all_kinds;
 use common::{
-    DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
+    DAY, Step, World, create, led_by, link, new_issue, newest_event, parts, question, row_id,
+    see_a_pull, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -494,13 +495,25 @@ fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
 /// The list of those who are retired says how much each of them finished.
 #[test]
 fn what_a_retired_one_finished_is_told_anew() {
+    let says_so = |b: &Bench, a: &Agent, id: &str| {
+        b.store.done(&a.ctx(), id, "It works.").unwrap();
+    };
+    let is_merged = |b: &Bench, _: &Agent, id: &str| {
+        link(b, "TST", &["a/b"]);
+        see_a_pull(b, "a/b", 1, id, PullState::Merged);
+    };
+    told_what_a_retired_one_finished(says_so);
+    told_what_a_retired_one_finished(is_merged);
+}
+
+fn told_what_a_retired_one_finished(finishes: impl Fn(&Bench, &Agent, &str)) {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let mut new = new_issue("Theirs");
     new.kind = Some("docs".into());
     let id = create(&b, new);
     claim(&b, &a, &id);
-    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    finishes(&b, &a, &id);
     let other = b.issue("Nobody's");
     trash(&b, TrashKind::Crew, a.id);
     let finished = || basics(&b).retired[0].finished;
