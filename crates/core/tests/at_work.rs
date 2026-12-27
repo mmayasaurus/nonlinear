@@ -254,6 +254,63 @@ fn each_issue_is_said_once_also_if_the_agent_owns_it() {
     assert_eq!((later.owns.len(), later.lately.len(), later.all), (3, 0, 3));
 }
 
+/// Nobody has to claim an issue to finish it, and then no claim says who did.
+#[test]
+fn what_was_finished_without_a_claim_is_done_too() {
+    let b = Bench::quick();
+    let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let [never, claimed, back, again] =
+        ["never", "claimed", "back", "again"].map(|title| b.issue(title));
+    claim(&b, &one, &claimed);
+    for id in [&never, &claimed, &back, &again] {
+        b.store.done(&one.ctx(), id, "It works.").unwrap();
+        b.pass(MINUTE);
+    }
+    let when = |id: &str| {
+        let lately = work(&b, &one).lately.into_iter();
+        lately
+            .filter(|one| one.row.id == id)
+            .map(|one| one.at)
+            .next()
+    };
+    let its_word = when(&never);
+    for (id, pass) in [(&never, true), (&back, false), (&again, false)] {
+        claim(&b, &two, id);
+        b.store.check(&two.ctx(), id, pass, "I looked.").unwrap();
+        b.pass(MINUTE);
+    }
+    // Of the one that was sent back and that it then let go, that is the last thing.
+    claim(&b, &one, &again);
+    b.store.unclaim(&one.ctx(), &again, None).unwrap();
+    let expected = [
+        (again.as_str(), Became::LetGo),
+        (&claimed, Became::Done),
+        (&never, Became::Done),
+    ];
+    for work in [
+        work(&b, &one),
+        b.store.crew_at_work().unwrap().remove(0).work,
+    ] {
+        assert_eq!((lately(&work), work.all), (expected.to_vec(), 3));
+    }
+    // The time is that of its own word, and not of the check.
+    assert_eq!(when(&never), its_word);
+    let of_two = work(&b, &two);
+    assert_eq!((of_two.lately.len(), of_two.all), (3, 3));
+    // What the owner finishes is nobody's.
+    let owners = b.issue("the owner's");
+    b.store.done(&owner_ctx(), &owners, "").unwrap();
+    assert_eq!(work(&b, &one).all, 3);
+    assert_eq!(work(&b, &two).all, 3);
+    // And after a day it is over.
+    b.sleep(DAY - 8 * MINUTE);
+    assert!(when(&never).is_some());
+    b.sleep(2 * MINUTE);
+    assert_eq!(when(&never), None);
+    b.sleep(10 * MINUTE);
+    assert_eq!(work(&b, &one), AgentWork::default());
+}
+
 /// The owner's verdict ends the check that an agent has, in the same words as its own.
 #[test]
 fn the_owners_verdict_isnt_the_agents() {
