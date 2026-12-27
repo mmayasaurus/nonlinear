@@ -1245,3 +1245,41 @@ fn the_owners_answer_closes_a_notice_and_decides_nothing() {
     assert_eq!(empty.to_string(), "An answer can't be empty.");
     assert_eq!(b.store.open_asks().unwrap().len(), 1);
 }
+
+/// Whoever checked a line before and looks at it again has to take the name away and put it
+/// back, in two steps. The same name again says nothing new, and one step can't do both.
+#[test]
+fn checking_a_line_again_takes_two_steps_today() {
+    let b = Bench::quick();
+    let id = owner_learns(&b, "rule", "Be kind.", None);
+    let by = |from: Option<&str>, to: Option<&str>| Change {
+        field: Field::CheckedBy,
+        from: json!(from),
+        to: json!(to),
+    };
+    let checks = |changes: Vec<Change>| {
+        let edit = Edit {
+            what: What::Fact(id),
+            changes,
+        };
+        b.store.edit(&owner_ctx(), &[edit])
+    };
+    let first = b.store.now();
+    checks(vec![by(None, Some("owner"))]).unwrap();
+    b.pass(DAY);
+    checks(vec![by(Some("owner"), Some("owner"))]).unwrap();
+    assert_eq!(fact(&b, id).checked_at, Some(first));
+    let at_once = checks(vec![by(Some("owner"), None), by(None, Some("owner"))]);
+    assert_eq!(
+        at_once.unwrap_err().to_string(),
+        format!(
+            "This asks twice for fact number {id} to have another name of who checked it. Say \
+             once what it should be."
+        )
+    );
+    checks(vec![by(Some("owner"), None)]).unwrap();
+    checks(vec![by(None, Some("owner"))]).unwrap();
+    let line = fact(&b, id);
+    let again = (Some("owner"), Some(first + DAY));
+    assert_eq!((line.checked_by.as_deref(), line.checked_at), again);
+}

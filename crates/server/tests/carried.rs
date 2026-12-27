@@ -1586,4 +1586,35 @@ async fn what_the_screens_read() {
     assert_eq!(brain(Some(project), None, 1).await, lines[..1]);
     assert_eq!(brain(Some(project), Some(facts[1]), 10).await, lines[1..]);
     assert_eq!(brain(None, None, 10).await, lines);
+
+    // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
+    let id = || ids[0].clone();
+    let only_the_windows = [
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: "Fix the login page".into(),
+            parent: None,
+        },
+        WindowOp::TimeSpent { id: id() },
+        WindowOp::AsText { id: id() },
+        WindowOp::History {
+            issue: None,
+            before: None,
+            limit: 10,
+            by: HistoryBy::Agents,
+        },
+    ];
+    for op in only_the_windows {
+        let op = serde_json::to_value(Op::Window(op)).unwrap();
+        for who in [&agent, &s.reader()] {
+            let why = s.call(who, op.clone()).await.refused(403);
+            let only = "Only Nonlinear's own window can do that.";
+            assert!(why.starts_with(only), "{op}: {why}");
+        }
+    }
 }
