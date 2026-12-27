@@ -410,6 +410,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
     let link = request.extensions().get::<ConnectInfo<Link>>();
     let link = link.map(|ConnectInfo(link)| link.clone());
     let answering = link.as_ref().map(Link::answering);
+    let working = link.as_ref().map(Link::working);
     let at_work = Arc::clone(&app.at_work).read_owned().await;
     let work = task::spawn(async move {
         let response = respond(&app, request, link.as_ref()).await;
@@ -420,6 +421,7 @@ async fn door(State(app): State<Arc<App>>, request: Request) -> Response {
         Ok(response) => response,
         Err(_) => refused(Refusal::crashed(), None, None),
     };
+    drop(working);
     // It is being answered until the last piece of a file is on its way.
     response.map(|body| {
         Body::new(body.map_err(move |error| {
