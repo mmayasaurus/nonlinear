@@ -1846,7 +1846,12 @@ fn taken_away() -> [(&'static str, TakesAway); 3] {
         }),
         ("moved to another team", |b, crew, id| {
             edit(b, What::Crew(crew), Field::Teams, json!([]), json!(["TST"]));
-            let moved = b.store.move_to_team(&owner_ctx(), &[id.into()], "OTH");
+            let moved = b.store.move_to_team(
+                &owner_ctx(),
+                &[id.into()],
+                "OTH",
+                &b.shown_all(&[id.into()]),
+            );
             moved.unwrap();
         }),
     ]
@@ -2026,7 +2031,10 @@ fn an_issue_that_goes_to_another_team_changes_nothing_about_its_run() {
             "{case}"
         );
         let before = all_of(&b, &session);
-        let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+        let moved = b
+            .store
+            .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+            .unwrap();
         assert_eq!(moved.issues.len(), 1, "{case}");
         assert_eq!(all_of(&b, &session), before, "{case}");
         assert_eq!(held(&b), 1, "{case}");
@@ -2057,7 +2065,9 @@ fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
     assert!(run.known(Report::Cleared));
     let before = all_of(&b, &session);
     assert!(row::<bool>(&b, "cleared_in IS NOT NULL", &session));
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .unwrap();
     assert_eq!(all_of(&b, &session), before);
     b.clock.advance(200);
     let next = run.named("run-2");
@@ -2073,7 +2083,9 @@ fn an_issue_that_goes_to_another_team_leaves_the_marks_of_its_session() {
     commands.claims(&id);
     let before = all_of(&b, &new);
     assert!(row::<bool>(&b, "took_over", &new));
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .unwrap();
     assert_eq!(all_of(&b, &new), before);
     let again = program.named("run-2");
     assert_eq!(ids(&again.says(Report::Stopping).unwrap()), ["OTH-1"]);

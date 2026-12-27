@@ -757,7 +757,10 @@ fn something_in_the_trash_gets_no_label_of_another_team_on_the_way_back() {
     let (old, new) = (label(&b, "Old"), label(&b, "New"));
     let id = issue(&b, "Old", &[old]);
     let events = join(&b, old, new).unwrap();
-    let moved = b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &[id], "OTH", &Default::default())
+        .unwrap();
     let there = moved.issues[0].to.clone();
     let outside = invalid(undo(&b, events[0]));
     trash(&b, TrashKind::Issue, &there);
@@ -834,7 +837,9 @@ fn a_way_back_that_one_issue_holds_up_names_it() {
     let ids = ["One", "Two", "Three"].map(|title| issue(&b, title, &[old]));
     let events = join(&b, old, new).unwrap();
     let away = [ids[1].clone()];
-    b.store.move_to_team(&owner_ctx(), &away, "OTH").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &away, "OTH", &b.shown_all(&away))
+        .unwrap();
     let names_it = format!(
         "OTH-1 can't have its labels as they were. The labels name number {old}, and this team \
          has no such label."

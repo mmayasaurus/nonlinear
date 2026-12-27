@@ -404,7 +404,9 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
     let before = b.store.before_trash(TrashKind::Issue, "tst-1").unwrap();
     assert_eq!((&*before.id, before.held), ("TST-1", both[..1].to_vec()));
 
-    b.store.end_claim(&owner_ctx(), &ids[0], None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &ids[0], None, b.shown(&ids[0]).as_ref())
+        .unwrap();
     b.store.unclaim(&c.ctx(), &ids[1], None).unwrap();
     let events = b.store.trash_all(&owner_ctx(), &to_trash(&all)).unwrap();
     assert_eq!((events.len(), trashed(&b).len()), (3, 3));

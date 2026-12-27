@@ -1,11 +1,15 @@
 //! Moving issues to another team. Each gets a number of the new team, and the ID it had
 //! goes on meaning it: nothing else ever gets that number.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{above, place_before, top_of};
-use crate::claims::{end_by_a_move, end_in_another_team, status_kind, team_prefix};
+use crate::claims::{
+    end_by_a_move, end_in_another_team, ends_in_another_team, status_kind, team_prefix, was_shown,
+};
 use crate::edit::now;
 use crate::edit_events::name_of;
 use crate::issues::{Found, find_issue, issue_name, touch};
@@ -18,18 +22,26 @@ use crate::teams::{finishes, first_status, status_numbered, team_id};
 use crate::things::Thing;
 use crate::undo::{Event, value_words};
 use crate::undo_rules::events_of_step;
-use crate::{Actor, ChangedSince, CoreError, Ctx, Field, MovedIssue, MovedToTeam, Store, Tx, What};
+use crate::{
+    Actor, ChangedSince, CoreError, Ctx, Field, Had, MovedIssue, MovedToTeam, Store, Tx, What,
+};
 
 impl Store {
     /// Moves issues to the team with this prefix, all of them or none, and says what each
     /// is called there and what stayed behind. One that is there already stays as it is
     /// and isn't in the answer. That also has the numbers of the events that can be taken
     /// back. Owner only.
+    ///
+    /// The claim on an issue ends if its agent may not work in that team. `had` says who had
+    /// each of the issues when they were shown to the owner, by the IDs in `ids`. If an issue
+    /// whose claim would end has somebody else by now, or the same agent with a later claim,
+    /// nothing is moved, and the refusal says who has it, as for a move by hand.
     pub fn move_to_team(
         &self,
         ctx: &Ctx,
         ids: &[String],
         team: &str,
+        had: &BTreeMap<String, Had>,
     ) -> Result<MovedToTeam, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
@@ -40,7 +52,7 @@ impl Store {
             ));
         }
         changed_at_once(ids.len())?;
-        self.write(ctx, "move_to_team", &(ids, team), |tx| {
+        self.write(ctx, "move_to_team", &(ids, team, had), |tx| {
             let since = newest_event(tx.conn)?;
             let team = team_id(tx.conn, team)?;
             let mut moved = Vec::new();
@@ -48,7 +60,7 @@ impl Store {
                 // One that is named twice is there by the second time.
                 let issue = find_issue(tx.conn, id)?;
                 if issue.team != team {
-                    moved.push(move_one(tx, &issue, team)?);
+                    moved.push(move_one(tx, &issue, team, had.get(id))?);
                 }
             }
             Ok(MovedToTeam {
@@ -96,7 +108,11 @@ fn number_in(tx: &Tx, issue: &Found, team: i64) -> Result<(i64, String), CoreErr
     Ok((number, format!("{prefix}-{number}")))
 }
 
-fn move_one(tx: &Tx, issue: &Found, team: i64) -> Result<MovedIssue, CoreError> {
+fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<MovedIssue, CoreError> {
+    // Before anything is written: the owner ends no claim that they weren't shown.
+    if let Some(claim) = ends_in_another_team(tx.conn, issue.id, team)? {
+        was_shown(tx.conn, &claim, had)?;
+    }
     let (number, id) = number_in(tx, issue, team)?;
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;

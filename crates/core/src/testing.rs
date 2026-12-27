@@ -2,6 +2,7 @@
 //! controls.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,8 +14,8 @@ use uuid::Uuid;
 
 use crate::edit::{Purpose, edit_in};
 use crate::{
-    Actor, Clock, CoreError, Ctx, Edit, Home, Ms, NewCrew, NewIssue, ShownInTrash, SignOn, Spot,
-    Store, TrashId, Tx,
+    Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,
+    SignOn, Spot, Store, TrashId, Tx,
 };
 
 /// A clock that moves only when told to.
@@ -127,6 +128,23 @@ impl Bench {
         self.store
             .create_issue(&owner_ctx(), new, true)
             .expect("an issue")
+    }
+
+    /// Who has an issue, as its card shows it: what the owner sends along with a change that
+    /// ends the claim.
+    pub fn shown(&self, id: &str) -> Option<Had> {
+        let page = self.store.rows(Rows::These(vec![id.into()])).ok()?;
+        let claim = page.rows.first()?.claim.clone()?;
+        Some(Had {
+            crew: claim.crew,
+            since: claim.since,
+        })
+    }
+
+    /// The same for several issues, by their IDs. Those that nobody has are left out.
+    pub fn shown_all(&self, ids: &[String]) -> BTreeMap<String, Had> {
+        let shown = |id: &String| Some((id.clone(), self.shown(id)?));
+        ids.iter().filter_map(shown).collect()
     }
 
     /// Time passes in 30-second steps, with the housekeeping running.

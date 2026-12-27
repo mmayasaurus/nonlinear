@@ -1248,7 +1248,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     // Asleep, a clock set back, and then a claim that runs out.
     b.sleep(GAP + 1);
     b.store.tick().unwrap();

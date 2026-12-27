@@ -1908,11 +1908,15 @@ fn a_session_that_started_by_itself_ends_with_its_last_claim() {
             b.store.done(&me_again(me), id, "It works.").unwrap();
         }),
         ("the owner", |b, _, id| {
-            b.store.end_claim(&owner_ctx(), id, None).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, None, b.shown(id).as_ref())
+                .unwrap();
         }),
         ("moved", |b, _, id| {
             let other = b.agent("agent-b", "two");
-            b.store.end_claim(&owner_ctx(), id, Some(other.id)).unwrap();
+            b.store
+                .end_claim(&owner_ctx(), id, Some(other.id), b.shown(id).as_ref())
+                .unwrap();
         }),
         ("nothing heard", |b, _, _| b.pass(QUIET_UNSEEN + MINUTE)),
     ];

@@ -453,7 +453,11 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
     says(
         &|| {
             let ids = [id.clone()];
-            drop(b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap());
+            drop(
+                b.store
+                    .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+                    .unwrap(),
+            );
         },
         &[("owner", "issue.team", &id, "OTH-1")],
     );

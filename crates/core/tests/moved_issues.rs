@@ -25,7 +25,9 @@ fn two_teams() -> Bench {
 
 fn move_to(b: &Bench, ids: &[&str], team: &str) -> Result<Vec<MovedIssue>, CoreError> {
     let ids: Vec<String> = ids.iter().map(|id| (*id).into()).collect();
-    let moved = b.store.move_to_team(&owner_ctx(), &ids, team)?;
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &ids, team, &b.shown_all(&ids))?;
     Ok(moved.issues)
 }
 
@@ -584,7 +586,10 @@ fn all_of_them_move_or_none() {
     );
     let all = ids.to_vec();
     let refused = |ids: &[String], team: &str| {
-        nothing_changes(&b, &owner_ctx(), |ctx| b.store.move_to_team(ctx, ids, team)).to_string()
+        nothing_changes(&b, &owner_ctx(), |ctx| {
+            b.store.move_to_team(ctx, ids, team, &b.shown_all(ids))
+        })
+        .to_string()
     };
     assert_eq!(refused(&all, "OTH"), "TST-3 is in the trash.");
     assert_eq!(
@@ -595,11 +600,14 @@ fn all_of_them_move_or_none() {
     with_a_slip.push("TST-99".into());
     assert_eq!(refused(&with_a_slip, "OTH"), "There is no issue TST-99.");
     let error = nothing_changes(&b, &a.ctx(), |ctx| {
-        b.store.move_to_team(ctx, &all[..2], "OTH")
+        b.store
+            .move_to_team(ctx, &all[..2], "OTH", &b.shown_all(&all[..2]))
     });
     assert!(matches!(error, CoreError::Forbidden(_)), "{error:?}");
     let many = vec!["TST-1".to_owned(); 1001];
-    let many = b.store.move_to_team(&owner_ctx(), &many, "OTH");
+    let many = b
+        .store
+        .move_to_team(&owner_ctx(), &many, "OTH", &b.shown_all(&many));
     assert!(invalid(many).starts_with("At most 1,000 things can be changed at once."));
 
     // One that is there already stays as it is, and one that is named twice moves once.

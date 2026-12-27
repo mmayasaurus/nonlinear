@@ -613,12 +613,16 @@ impl Asked<'_> {
                 after,
                 had,
             } => value(store.place(ctx, &id, from, status, after.as_deref(), had.as_ref())),
-            OwnerOp::MoveToTeam { ids, team } => value(store.move_to_team(ctx, &ids, &team)),
+            OwnerOp::MoveToTeam { ids, team, had } => {
+                value(store.move_to_team(ctx, &ids, &team, &had))
+            }
             OwnerOp::AddCrew(new) => value(keys.add_crew(store, ctx, new)),
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
-            OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
+            OwnerOp::EndClaim { id, move_to, had } => {
+                value(store.end_claim(ctx, &id, move_to, had.as_ref()))
+            }
             OwnerOp::MarkDone { id, text, had } => {
                 value(store.mark_done(ctx, &id, &text, had.as_ref()))
             }

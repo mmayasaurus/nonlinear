@@ -409,8 +409,9 @@ impl World {
                 let _ = store.unclaim(&ctx, &self.issue(*at), Some("No time."));
             }
             Step::EndClaim(at, to) => {
-                let to = to.map(|to| self.agents[to].id);
-                let _ = store.end_claim(&owner, &self.issue(*at), to);
+                // The owner sees who has it.
+                let (to, id) = (to.map(|to| self.agents[to].id), self.issue(*at));
+                let _ = store.end_claim(&owner, &id, to, self.b.shown(&id).as_ref());
             }
             Step::Done(who, at) => {
                 let _ = store.done(&self.who(*who), &self.issue(*at), "Did it.");
@@ -468,8 +469,10 @@ impl World {
             }
             Step::MoveToTeam(at, team) => {
                 let team = if *team { "TST" } else { "OTH" };
+                // The owner sees who has it.
+                let ids = [self.issue(*at)];
                 for moved in store
-                    .move_to_team(&owner, &[self.issue(*at)], team)
+                    .move_to_team(&owner, &ids, team, &self.b.shown_all(&ids))
                     .into_iter()
                     .flat_map(|moved| moved.issues)
                 {

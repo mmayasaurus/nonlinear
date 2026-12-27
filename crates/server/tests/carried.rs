@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -603,12 +604,25 @@ async fn taking_and_letting_go() {
     // The owner gives it to somebody else, and takes it back.
     let b = s.agent("agent-b").await;
     let _: String = ask(&s, &b, sign_on()).await;
-    for (move_to, expected) in [(Some(2), Some("agent-b")), (None, None)] {
-        let end = OwnerOp::EndClaim {
+    for (move_to, before, expected) in [
+        (Some(2), "agent-a", Some("agent-b")),
+        (None, "agent-b", None),
+    ] {
+        let end = |had: Option<Had>| OwnerOp::EndClaim {
             id: third.clone(),
             move_to,
+            had,
         };
-        let () = owner(&s, end).await;
+        // Whoever doesn't say who had it ends no claim, and hears who has it.
+        let unseen = serde_json::to_value(Op::Owner(end(None))).unwrap();
+        let answer = s.call(&s.owner(), unseen).await;
+        assert_eq!(answer.status, 409, "{}", answer.body);
+        let has = answer.body["detail"]["now"]["had"].clone();
+        let has: Had = serde_json::from_value(has).unwrap();
+        assert_eq!(has.crew, before);
+        let still = view(&s, &third).await.claim.map(|claim| claim.crew);
+        assert_eq!(still.as_deref(), Some(before));
+        let () = owner(&s, end(Some(has))).await;
         let has = view(&s, &third).await.claim.map(|claim| claim.crew);
         assert_eq!(has.as_deref(), expected);
     }
@@ -1251,11 +1265,34 @@ async fn issues_for_another_team() {
     let s = Server::new();
     let ids = vec![s.issue("One").await, s.issue("Two").await];
     add_team(&s).await;
-    let to = OwnerOp::MoveToTeam {
+    // Somebody who works in the first team only has one of them. That claim ends by the
+    // move, so the owner has to have seen it.
+    let limit = Edit {
+        what: What::Crew(1),
+        changes: vec![Change {
+            field: Field::Teams,
+            from: json!([]),
+            to: json!(["TST"]),
+        }],
+    };
+    let a = s.agent("agent-a").await;
+    let _: Vec<i64> = ask(&s, &s.owner(), Op::Edit(vec![limit])).await;
+    let _: ClaimReply = ask(&s, &a, claim(&ids[1])).await;
+    let to = |had: BTreeMap<String, Had>| OwnerOp::MoveToTeam {
         ids: ids.clone(),
         team: "OTH".into(),
+        had,
     };
-    let moved: MovedToTeam = owner(&s, to).await;
+    let unseen = serde_json::to_value(Op::Owner(to(BTreeMap::new()))).unwrap();
+    let answer = s.call(&s.owner(), unseen).await;
+    assert_eq!(answer.status, 409, "{}", answer.body);
+    assert_eq!(answer.body["detail"]["what"], json!(ids[1]));
+    let has = answer.body["detail"]["now"]["had"].clone();
+    let has: Had = serde_json::from_value(has).unwrap();
+    assert_eq!(has.crew, "agent-a");
+    assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
+    let moved: MovedToTeam = owner(&s, to(BTreeMap::from([(ids[1].clone(), has)]))).await;
+    assert!(view(&s, &ids[1]).await.claim.is_none());
     let went = moved
         .issues
         .iter()

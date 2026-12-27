@@ -66,7 +66,15 @@ fn a_call_reads_as_it_is_written() {
             "owners": ["owner", "agent-a"], "due_on": "2027-01-31",
             "files": [{ "name": "plan.md", "sha": "ab" }],
         } } }),
-        json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
+        json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH", "had": {} } } }),
+        json!({ "owner": { "move_to_team": {
+            "ids": ["TST-1", "TST-2"], "team": "OTH",
+            "had": { "TST-2": { "crew": "agent-a", "since": 1234 } },
+        } } }),
+        json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": null, "had": null } } }),
+        json!({ "owner": { "end_claim": {
+            "id": "TST-1", "move_to": 3, "had": { "crew": "agent-a", "since": 1234 },
+        } } }),
         json!({ "owner": { "undo": { "event": 5 } } }),
         json!({ "owner": { "undo": { "event": 5, "anyway": "0a1b2c3d4e5f6071" } } }),
     ] {
@@ -94,13 +102,22 @@ fn what_can_be_left_out_means_no() {
     for moved in [
         json!({ "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } }),
         json!({ "mark_done": { "id": "TST-1", "text": "" } }),
+        json!({ "end_claim": { "id": "TST-1", "move_to": null } }),
     ] {
         let read = from_value(moved).unwrap();
-        let (OwnerOp::Place { had, .. } | OwnerOp::MarkDone { had, .. }) = read else {
+        let (OwnerOp::Place { had, .. }
+        | OwnerOp::MarkDone { had, .. }
+        | OwnerOp::EndClaim { had, .. }) = read
+        else {
             panic!("{read:?}");
         };
         assert_eq!(had, None);
     }
+    let to_team = json!({ "move_to_team": { "ids": ["TST-1"], "team": "OTH" } });
+    let OwnerOp::MoveToTeam { had, .. } = from_value(to_team).unwrap() else {
+        panic!("not a move");
+    };
+    assert!(had.is_empty());
     // And whoever has seen nothing of a join can only ask for one that loses nothing.
     let join = from_value(json!({ "join_labels": { "from": 1, "into": 2 } })).unwrap();
     assert!(matches!(join, OwnerOp::JoinLabels { seen: None, .. }));

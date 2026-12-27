@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::edits::{change, changed, events_after, kinds, row, status};
+use common::edits::{agent_in, change, changed, events_after, kinds, row, status};
 use common::newest_event;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{CoreError, Edit, Field, Had, Outcome, What};
@@ -324,4 +324,108 @@ fn the_same_request_once_more_gets_its_first_answer() {
     let again = b.store.place(&ctx, &id, from, done, None, None).unwrap();
     assert_eq!(again, first);
     assert_eq!(holder(&b, &id).as_deref(), Some("agent-a"));
+}
+
+// ---- The other two calls of the owner that end a claim ----
+
+/// Ending a claim by hand, or giving the issue to somebody else, ends the claim that the
+/// owner was shown and no other.
+#[test]
+fn only_the_claim_that_was_shown_is_ended_or_given_away() {
+    // Whether somebody else has it by now, or the same agent again.
+    for (give, same_agent) in [(false, false), (false, true), (true, false), (true, true)] {
+        let b = Bench::quick();
+        let [a, z, c] = ["agent-a", "agent-z", "agent-c"].map(|name| b.agent(name, "one"));
+        let id = b.issue("One");
+        claim(&b, &a, &id);
+        let seen = shown(&b, &id);
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        b.clock.advance(1000);
+        let has_now = if same_agent { &a } else { &z };
+        claim(&b, has_now, &id);
+        let now = shown(&b, &id);
+        assert_ne!(now, seen);
+        let to = give.then_some(c.id);
+        let at = newest_event(&b);
+        for had in [seen.as_ref(), None] {
+            let refused = b.store.end_claim(&owner_ctx(), &id, to, had);
+            assert_eq!(
+                refused.as_ref().unwrap_err().to_string(),
+                format!(
+                    "{} has TST-1 by now, and this would end that claim. So nothing was saved. \
+                     Look at who has it now, then decide.",
+                    now.as_ref().unwrap().crew
+                )
+            );
+            assert_eq!(has_it(&b, &id, refused), json!(now), "{give} {same_agent}");
+            assert_eq!((shown(&b, &id), newest_event(&b)), (now.clone(), at));
+        }
+        // With who has it now, as the refusal said, it is done.
+        b.store
+            .end_claim(&owner_ctx(), &id, to, now.as_ref())
+            .unwrap();
+        assert_eq!(holder(&b, &id).as_deref(), give.then_some("agent-c"));
+    }
+}
+
+/// Where no claim ends, nobody has to say who had the issue.
+#[test]
+fn giving_an_issue_that_nobody_has_ends_nothing() {
+    let b = Bench::quick();
+    let [a, c] = ["agent-a", "agent-c"].map(|name| b.agent(name, "one"));
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    let seen = shown(&b, &id);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    // The card still showed agent-a, and that claim is over by itself.
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(c.id), seen.as_ref())
+        .unwrap();
+    assert_eq!(holder(&b, &id).as_deref(), Some("agent-c"));
+    // Giving it to whoever has it changes nothing either.
+    let at = newest_event(&b);
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(c.id), None)
+        .unwrap();
+    assert_eq!(newest_event(&b), at);
+}
+
+/// A move to another team ends the claim of whoever may not work there. Of several issues at
+/// once, one that somebody took since holds all of them.
+#[test]
+fn a_move_to_another_team_ends_only_claims_that_were_shown() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let here = |name: &str| agent_in(&b, name, &["TST"]);
+    let (a, z) = (here("agent-a"), here("agent-z"));
+    let everywhere = agent_in(&b, "agent-e", &["TST", "OTH"]);
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    claim(&b, &a, &ids[0]);
+    claim(&b, &everywhere, &ids[2]);
+    // This is what the window shows: agent-a has the first, nobody the second.
+    let seen = b.shown_all(&ids[..2]);
+    assert_eq!(seen.len(), 1);
+    claim(&b, &z, &ids[1]);
+    let at = newest_event(&b);
+    let refused = b.store.move_to_team(&owner_ctx(), &ids, "OTH", &seen);
+    assert_eq!(has_it(&b, &ids[1], refused), json!(shown(&b, &ids[1])));
+    assert_eq!(newest_event(&b), at);
+    assert_eq!(row(&b, &ids[0]).team, "TST");
+    // With both, all three go. Whoever may work there too keeps the issue, and nobody had to
+    // say so.
+    let seen = b.shown_all(&ids[..2]);
+    let moved = b.store.move_to_team(&owner_ctx(), &ids, "OTH", &seen);
+    assert_eq!(moved.unwrap().issues.len(), 3);
+    let holders = ["OTH-1", "OTH-2", "OTH-3"].map(|id| holder(&b, id));
+    assert_eq!(holders, [None, None, Some("agent-e".into())]);
+    // Without a word about who had it, a move ends no claim either.
+    let only_there = agent_in(&b, "agent-o", &["OTH"]);
+    let last = b.issue("Four");
+    let there = b.store.move_to_team(&owner_ctx(), &[last], "OTH", &seen);
+    assert_eq!(there.unwrap().issues[0].to, "OTH-4");
+    claim(&b, &only_there, "OTH-4");
+    let back = ["OTH-4".to_owned()];
+    let nobody = Default::default();
+    let refused = b.store.move_to_team(&owner_ctx(), &back, "TST", &nobody);
+    assert_eq!(has_it(&b, "OTH-4", refused), json!(shown(&b, "OTH-4")));
 }

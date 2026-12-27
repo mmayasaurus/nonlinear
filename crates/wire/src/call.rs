@@ -4,6 +4,7 @@
 //! `Authorization: Bearer …`. What is in a call is refused if the server doesn't
 //! know it. What is in a reply is not, so that a newer server can say more.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::de::Error;
@@ -286,9 +287,15 @@ pub enum OwnerOp {
     },
     /// Moves issues to the team with this prefix. Each gets a new number there, and its
     /// old ID still finds it. Answers `MovedToTeam`.
+    ///
+    /// The claim on an issue ends if its agent may not work in that team. `had` says who had
+    /// each issue when it was shown, by its ID as in `ids`, and leaves out those that nobody
+    /// had. It is as in `Place`: if a claim would end that wasn't shown, nothing is moved.
     MoveToTeam {
         ids: Vec<String>,
         team: String,
+        #[serde(default)]
+        had: BTreeMap<String, Had>,
     },
     /// Answers the crew member's number. Its key is only ever in the file.
     AddCrew(NewCrew),
@@ -305,11 +312,14 @@ pub enum OwnerOp {
         ask: i64,
     },
     /// Moves the claim on an issue to the crew member `move_to`, or ends it if
-    /// that is `null`.
+    /// that is `null`. `had` is as in `Place`: who had the issue when it was shown. If that
+    /// isn't who has it now, nothing happens.
     EndClaim {
         id: String,
         #[serde(deserialize_with = "Option::deserialize")]
         move_to: Option<i64>,
+        #[serde(default)]
+        had: Option<Had>,
     },
     /// Answers an `Outcome`. `had` is as in `Place`: this ends the claim of whoever has
     /// the issue.
@@ -336,7 +346,7 @@ pub enum OwnerOp {
         anyway: Option<String>,
     },
     /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
-    /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
+    /// issue ends, if its `held_by` says which claim it is. Refused if somebody else works on
     /// something there, and `detail` has a list of `HeldIssue` in `held`. Answers the numbers
     /// of the events that can be taken back.
     Trash(Vec<ToTrash>),

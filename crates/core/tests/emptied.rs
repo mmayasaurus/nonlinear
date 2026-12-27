@@ -542,7 +542,12 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
     let second = branch(&id);
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     b.store
-        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
         .unwrap();
     let third = branch("OTH-1");
     assert_eq!(third, "oth-1-mend-the-zyrkonflux");

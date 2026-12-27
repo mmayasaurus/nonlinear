@@ -655,7 +655,11 @@ fn what_an_agent_acted_on_cant_be_undone() {
         "The end of a claim can't be taken back, {on}. Give the issue to somebody instead."
     );
     refused(
-        &|| b.store.end_claim(&owner_ctx(), &other, None).unwrap(),
+        &|| {
+            b.store
+                .end_claim(&owner_ctx(), &other, None, b.shown(&other).as_ref())
+                .unwrap()
+        },
         &ends,
     );
     refused(
@@ -764,7 +768,12 @@ fn a_move_to_another_team_goes_back_with_all_that_it_left_there() {
     let before = all(&b);
     let moved = event_of(&b, || {
         b.store
-            .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+            .move_to_team(
+                &owner_ctx(),
+                std::slice::from_ref(&id),
+                "OTH",
+                &b.shown_all(std::slice::from_ref(&id)),
+            )
             .unwrap()
     });
     let undone = undo(&b, moved).unwrap();
@@ -829,7 +838,11 @@ fn a_move_that_went_on_is_asked_about() {
     let id = b.issue("An issue");
     let go = |to: &str| {
         let ids = [id.clone()];
-        event_of(&b, || b.store.move_to_team(&owner_ctx(), &ids, to).unwrap())
+        event_of(&b, || {
+            b.store
+                .move_to_team(&owner_ctx(), &ids, to, &b.shown_all(&ids))
+                .unwrap()
+        })
     };
     let first = go("OTH");
     go("MOR");

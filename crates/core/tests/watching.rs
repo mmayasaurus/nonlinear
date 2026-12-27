@@ -296,7 +296,12 @@ fn work_that_an_edit_ended_is_not_watched() {
             let only = change(crew, Field::Teams, json!([]), json!(["TST"]));
             b.store.edit(&owner_ctx(), &[only]).unwrap();
             b.store
-                .move_to_team(&owner_ctx(), &[id.into()], "OTH")
+                .move_to_team(
+                    &owner_ctx(),
+                    &[id.into()],
+                    "OTH",
+                    &b.shown_all(&[id.into()]),
+                )
                 .unwrap();
         },
     ];
@@ -340,7 +345,9 @@ fn an_issue_that_goes_to_another_team_is_still_watched() {
     };
     let before = times();
     b.pass(MINUTE);
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), &[id.clone()], "OTH", &b.shown_all(&[id]))
+        .unwrap();
     assert_eq!(times(), before);
     assert_eq!(to_watch(&b), [tree.as_path()]);
     b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
@@ -561,7 +568,9 @@ fn an_agent_that_shows_itself_in_another_way_keeps_its_limit() {
         // was heard from the agent for a while.
         b.pass(20 * MINUTE);
         let id = b.issue("Another");
-        let given = b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+        let given = b
+            .store
+            .end_claim(&owner_ctx(), &id, Some(a.crew), b.shown(&id).as_ref());
         given.unwrap();
         b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
         b.store.note_watched(&[]).unwrap();
@@ -775,9 +784,14 @@ fn an_agent_whose_run_has_ended_isnt_on_shift() {
     let a = with_hooks(&b, "agent-a", &folder(&b, "a"));
     claim(&b, &a);
     let id = b.issue("Another");
-    let give = || b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+    let give = || {
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(a.crew), b.shown(&id).as_ref())
+    };
     give().unwrap();
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     let tree = folder(&b, "a");
     assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
     let Err(CoreError::Invalid(why)) = give() else {

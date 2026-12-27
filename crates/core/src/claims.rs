@@ -280,9 +280,19 @@ impl Store {
         })
     }
 
-    /// Ends whatever claim there is on an issue, or gives the issue to the
-    /// crew member `move_to`. Owner only.
-    pub fn end_claim(&self, ctx: &Ctx, id: &str, move_to: Option<i64>) -> Result<(), CoreError> {
+    /// Ends the claim on an issue, or gives the issue to the crew member `move_to`. Owner
+    /// only.
+    ///
+    /// `had` is who had the issue when it was shown to the owner. If somebody else has it by
+    /// now, or the same agent with a later claim, nothing happens, and the refusal says who
+    /// has it, as for a move by hand.
+    pub fn end_claim(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        move_to: Option<i64>,
+        had: Option<&Had>,
+    ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can end or move a claim. To let go of an issue you have, \
@@ -290,7 +300,7 @@ impl Store {
                     .into(),
             ));
         }
-        self.write(ctx, "end_claim", &(id, move_to), |tx| {
+        self.write(ctx, "end_claim", &(id, move_to, had), |tx| {
             let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
@@ -300,10 +310,14 @@ impl Store {
                         issue.name
                     ))
                 })?;
+                was_shown(tx.conn, &claim, had)?;
                 return end(tx, &claim, Ending::Owner, None);
             };
             if claim.as_ref().is_some_and(|claim| claim.crew == crew) {
                 return Ok(());
+            }
+            if let Some(claim) = &claim {
+                was_shown(tx.conn, claim, had)?;
             }
             can_be_worked_on(tx.conn, &issue)?;
             let session = ready_to_take(tx, crew, &issue)?;
@@ -1315,19 +1329,46 @@ pub(crate) fn as_it_was_shown(
     let Some((claim, _)) = ended_by_a_move(conn, issue, to)? else {
         return Ok(());
     };
+    was_shown(conn, &claim, had)
+}
+
+/// Refuses to end a claim that whoever asks for it wasn't shown: `had` is who had the issue
+/// then. The rule is the same wherever the owner ends a claim by hand. The refusal says the
+/// status of the issue and who has it.
+pub(crate) fn was_shown(
+    conn: &Connection,
+    claim: &Held,
+    had: Option<&Had>,
+) -> Result<(), CoreError> {
     let shown =
         |had: &Had| name_key(&had.crew) == name_key(&claim.name) && had.since == claim.since;
     if had.is_some_and(shown) {
         return Ok(());
     }
+    let sql = "SELECT status_id FROM issues WHERE id = ?1";
+    let status: i64 = conn.query_row(sql, [claim.issue], |r| r.get(0))?;
+    let had = Had {
+        crew: claim.name.clone(),
+        since: claim.since,
+    };
     Err(CoreError::Changed {
-        what: issue_name(conn, issue)?,
+        what: issue_name(conn, claim.issue)?,
         field: Field::Status,
-        now: json!({
-            "status": status,
-            "had": Had { crew: claim.name, since: claim.since },
-        }),
+        now: json!({ "status": status, "had": had }),
     })
+}
+
+/// The claim on an issue that would end if it went to another team: its agent may not work
+/// there.
+pub(crate) fn ends_in_another_team(
+    conn: &Connection,
+    issue: i64,
+    team: i64,
+) -> Result<Option<Held>, CoreError> {
+    let Some(claim) = holder(conn, issue)? else {
+        return Ok(None);
+    };
+    Ok((!may_work_in(conn, claim.crew, team)?).then_some(claim))
 }
 
 /// Ends the claim on an issue that is about to go to another team, unless its agent may
@@ -1338,12 +1379,9 @@ pub(crate) fn end_in_another_team(
     team: i64,
     id: &str,
 ) -> Result<(), CoreError> {
-    let Some(claim) = holder(tx.conn, issue.id)? else {
+    let Some(claim) = ends_in_another_team(tx.conn, issue.id, team)? else {
         return Ok(());
     };
-    if may_work_in(tx.conn, claim.crew, team)? {
-        return Ok(());
-    }
     let team = team_prefix(tx.conn, team)?;
     let note = format!("The owner moved it to the team {team}, where it is {id} now.");
     end_with(tx, &claim, Ending::AnotherTeam, None, Some(&note))

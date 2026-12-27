@@ -191,6 +191,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::EndClaim {
             id: id(),
             move_to: None,
+            had: None,
         },
         OwnerOp::MarkDone {
             id: id(),
@@ -232,6 +233,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::MoveToTeam {
             ids: vec![id()],
             team: "TST".into(),
+            had: BTreeMap::new(),
         },
         OwnerOp::Undo {
             event: 1_000_000,

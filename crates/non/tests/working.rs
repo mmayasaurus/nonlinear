@@ -386,7 +386,11 @@ fn a_refusal_says_which_command_helps() {
     a.does(&["claim", &id]);
     b.does(&["sign-on"]);
     let crew = b.ok(&["whoami"])["crew"].clone();
-    team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
+    // And had seen who has it.
+    let shown = team.owner(json!({ "view": { "id": id } }));
+    let had = json!({ "crew": "agent-a", "since": shown["claim"]["since"] });
+    let end = json!({ "id": id, "move_to": crew, "had": had });
+    team.owner(json!({ "owner": { "end_claim": end } }));
     let why = a.fails(2, &["done", &id, "It works"]);
     assert!(why.contains("non next"), "{why}");
     a.does(&["sign-off"]);
