@@ -215,7 +215,7 @@ impl Ready {
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        input::fill(command, dash_is_text, json)?;
+        input::fill(command, &home, dash_is_text, json)?;
         let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
         if let Some(only_reads) = only_reads
             && !json

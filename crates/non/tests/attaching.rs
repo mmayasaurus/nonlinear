@@ -187,6 +187,44 @@ fn without_a_shift_the_history_says_where_a_file_was() {
     assert_eq!(added(&team, &id), [from]);
 }
 
+/// Whichever command reads it, and by whichever name.
+#[test]
+fn no_text_is_ever_read_from_the_data_folder() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let keys = team.server.home.join("keys.json");
+    symlink(&keys, a.folder.join("notes.md")).unwrap();
+    for path in [text(&keys), "notes.md"] {
+        for words in [
+            &["edit", &id, "--seen", "1", "--description-file", path][..],
+            &["create", "Two", "--description-file", path],
+        ] {
+            let why = a.fails(1, words);
+            assert!(why.starts_with("That file is in Nonlinear's own"), "{why}");
+        }
+        // The shell opens it, and the text comes from there all the same.
+        for words in [
+            &["comment", &id, "-"][..],
+            &["edit", &id, "--seen", "1", "--description-file", "-"],
+        ] {
+            let mut command = a.command(words);
+            command.stdin(fs::File::open(a.folder.join(path)).unwrap());
+            let said = common::run(command, None);
+            assert_eq!(said.code, Some(1), "{said:?}");
+            assert!(said.err.starts_with("That file is in Nonlinear's own"));
+        }
+    }
+    // Any other file, and what a program says.
+    let mine = file(a.folder.join("mine.md"), "from a file");
+    let mut command = a.command(&["comment", &id, "-"]);
+    command.stdin(fs::File::open(&mine).unwrap());
+    assert_eq!(common::run(command, None).code, Some(0));
+    let said = a.non_with(&["comment", &id, "-"], Some(b"from a program"));
+    assert_eq!(said.code, Some(0), "{said:?}");
+}
+
 #[test]
 fn nothing_from_the_data_folder_is_ever_attached() {
     let team = Team::new();
