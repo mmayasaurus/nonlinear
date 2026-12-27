@@ -937,7 +937,6 @@ fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
         took
     });
     let took: Vec<Duration> = took.collect();
-    println!("a page of the shared brain: {took:?}");
     assert!(took.iter().min().unwrap() < &limit, "{took:?}");
     // And all of them come, page by page.
     let (mut before, mut all) = (None, 0);
@@ -1209,7 +1208,6 @@ fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comment
         took
     });
     let took: Vec<Duration> = took.collect();
-    println!("a search with 50 hits of 6,050: {took:?}");
     assert!(took.iter().min().unwrap() < &limit, "{took:?}");
 }
 
