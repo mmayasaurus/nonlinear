@@ -430,11 +430,13 @@ pub(crate) fn first_line(choice: &str) -> &str {
 }
 
 /// A choice as it is kept: its first line, and below it the explanation if there is one,
-/// both without what is empty around them.
+/// both without what is empty around them, and with ordinary line breaks whatever it came
+/// with. So the same choice from somewhere that writes them otherwise is the same choice.
 fn clean_choice(given: &str) -> Option<String> {
     let given = optional(Some(given))?;
+    let given = given.replace("\r\n", "\n").replace(breaks_line, "\n");
     // Nothing is empty before it, so it begins where the choice does.
-    let first = first_line(given);
+    let first = first_line(&given);
     let explained = given.get(first.len()..)?.trim();
     Some(if explained.is_empty() {
         first.to_owned()

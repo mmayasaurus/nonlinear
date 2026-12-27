@@ -640,6 +640,29 @@ fn a_choice_can_have_an_explanation_below_its_first_line() {
     assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("A day"));
 }
 
+/// Whatever kind of line break a choice came with, it is kept with ordinary ones. So the
+/// same choice given back from somewhere that writes them otherwise is still that choice.
+#[test]
+fn a_choice_is_kept_with_ordinary_line_breaks() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str]| {
+        let mut new = new_ask("TST-1", "Which one?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        b.store.ask(&a.ctx(), new).unwrap()
+    };
+    let id = with(&["Bell\r\nloud\r\nvery", "Drum\u{2028}soft\rdeep"]);
+    assert_eq!(
+        shown(&b, "TST-1", id).choices,
+        ["Bell\nloud\nvery", "Drum\nsoft\ndeep"]
+    );
+    // The agent passes on what it read, and the owner answers from a window.
+    reports(&b, &a, &id.to_string(), Some("Bell\nloud\nvery"));
+    assert_eq!(shown(&b, "TST-1", id).answer.as_deref(), Some("Bell"));
+    let second = with(&["Bell\nloud\nvery", "Drum"]);
+    owner_says(&b, second, "Bell\r\nloud\r\nvery");
+    assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("Bell"));
+}
+
 /// An explanation can have a list in it. In the decision that is saved, its lines stand
 /// further in than the choices, so that none of them passes for one more choice.
 #[test]
