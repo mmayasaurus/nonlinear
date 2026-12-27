@@ -428,6 +428,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Create {
                 issue,
                 anyway: true,
+                blocked_by: Vec::new(),
             },
             false,
         ),
@@ -497,6 +498,16 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Run(Report::Working), false),
         (Op::RunsOn, true),
+        (
+            Op::EditIssue {
+                id: "TST-2".into(),
+                changes: Vec::new(),
+                blocked_by: vec![id()],
+                not_blocked_by: Vec::new(),
+            },
+            false,
+        ),
+        (Op::Projects, true),
     ]
 }
 
@@ -538,6 +549,8 @@ fn agent_place(op: &Op) -> usize {
         Op::Unrelate { .. } => 31,
         Op::Run(_) => 32,
         Op::RunsOn => 33,
+        Op::EditIssue { .. } => 34,
+        Op::Projects => 35,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }

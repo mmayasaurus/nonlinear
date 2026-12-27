@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 25] = [
+const TOOLS: [&str; 27] = [
     "areas",
     "ask",
     "ask_answered",
@@ -46,11 +46,13 @@ const TOOLS: [&str; 25] = [
     "comments",
     "create",
     "done",
+    "edit",
     "handoff",
     "learn",
     "list",
     "mine",
     "next",
+    "projects",
     "prove",
     "resolve",
     "search",
@@ -89,8 +91,8 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let expected = [
-        "whoami", "next", "list", "areas", "mine", "view", "comments", "search", "brief",
-        "ask_list", "Hook",
+        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "search",
+        "brief", "ask_list", "Hook",
     ];
     assert_eq!(looks, expected);
 }
@@ -110,7 +112,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
         read.to_string().chars().count()
     });
     let size: usize = read.sum();
-    assert!(size <= 8_500, "{size}");
+    assert!(size <= 10_500, "{size}");
 }
 
 #[test]
@@ -193,6 +195,69 @@ fn in_a_terminal_it_says_what_it_is_for() {
         return;
     }
     assert!(said.out.contains("non hooks show"), "{said:?}");
+}
+
+#[test]
+fn an_agent_changes_its_issue_as_with_the_command() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let project = json!({ "team": "TST", "name": "The project" });
+    let project = team.owner(json!({ "owner": { "add_project": project } }));
+    let (id, other) = (team.issue("The crash"), team.issue("Another"));
+    b.does(&["claim", &other]);
+    let mut mcp = Mcp::start(&a);
+    let folder = here(&a);
+    mcp.does("claim", json!({ "ids": [id], "folder": folder }));
+    let listed = mcp.does("projects", json!({}));
+    assert!(
+        listed.starts_with(&format!("Project {project} of TST, ")),
+        "{listed}"
+    );
+    let seen = a.ok(&["view", &id])["seen"].clone();
+    let shown = mcp.does("view", json!({ "id": id }));
+    assert!(shown.contains(&format!("description: {seen}\n")), "{shown}");
+    // A dash is a text here, because nobody reads any input.
+    let said = mcp.does(
+        "edit",
+        json!({
+            "id": id, "folder": folder, "priority": 2, "estimate": 2.5, "label": ["ui"],
+            "project": project, "blocked_by": [other], "desc": "-", "seen": seen,
+        }),
+    );
+    assert!(said.starts_with("TST-1 is changed."), "{said}");
+    let there = a.ok(&["view", &id]);
+    for (field, is) in [
+        ("priority", json!(2)),
+        ("estimate", json!(2.5)),
+        ("labels", json!(["ui"])),
+        ("project", project),
+        ("blocked_by", json!([other])),
+        ("description", json!("-")),
+    ] {
+        assert_eq!(there[field], is, "{field}");
+    }
+    for (value, says) in [
+        (
+            json!({ "desc": "x", "seen": seen }),
+            "TST-1 has another title or description",
+        ),
+        (
+            json!({ "status": "Done" }),
+            "Only the owner sets a status by hand. ",
+        ),
+        (
+            json!({ "description_file": "x" }),
+            "`edit` takes no `description_file`.",
+        ),
+        (json!({ "id": other, "priority": 1 }), "STAND DOWN"),
+    ] {
+        let mut whole = json!({ "id": id, "folder": folder });
+        for (name, value) in value.as_object().unwrap() {
+            whole[name] = value.clone();
+        }
+        let said = mcp.fails("edit", whole);
+        assert!(said.starts_with(says), "{value}: {said}");
+    }
 }
 
 #[test]

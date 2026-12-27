@@ -7,6 +7,7 @@ mod crew;
 mod edit;
 mod hooks;
 mod paid;
+mod path;
 mod quote;
 mod rows;
 mod server_file;
@@ -24,8 +25,8 @@ pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
 };
 pub use call::{
-    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved,
-    SettingsOf, names_its_run,
+    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Op, OwnerOp, PLACE_HEADER, Place,
+    Reply, Saved, SettingsOf, names_its_run,
 };
 pub use crew::{
     AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
@@ -34,6 +35,7 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{PAID, before_the_folder, paid};
+pub use path::plain;
 pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
@@ -53,7 +55,7 @@ pub use undone::{ChangedSince, HadIt, Undone};
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
+    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};

@@ -30,10 +30,15 @@ const NONE: [(&str, &str); 6] = [
     ("mcp", "It is what offers these tools"),
 ];
 
-/// What a command takes and its tool doesn't. Taking over lets go of everything that another
-/// run has, and that may be the one that asks. So it is only typed, where the command knows
-/// who types it.
-const NOT_GIVEN: [(&str, &str); 1] = [("sign-on", "take_over")];
+/// What a command takes and its tool doesn't.
+const NOT_GIVEN: [(&str, &str); 3] = [
+    // It lets go of everything that another run has, and that may be the one that asks. So it
+    // is only typed, where the command knows who types it.
+    ("sign-on", "take_over"),
+    // These would be opened with the rights of this program. The text itself can be given.
+    ("create", "description_file"),
+    ("edit", "description_file"),
+];
 
 /// A command as a tool.
 pub(crate) struct Tool {
@@ -50,6 +55,9 @@ struct Input {
     says: String,
     kind: Kind,
     needed: bool,
+    /// The help says nothing of it, so neither does the tool. It is taken all the same, and
+    /// then the server says who can do that.
+    hidden: bool,
     usual: Option<Value>,
     /// Its name on a command line. Nothing if it is told by where it stands.
     option: Option<String>,
@@ -59,6 +67,8 @@ struct Input {
 enum Kind {
     Text,
     Number,
+    /// One that can have a point.
+    Size,
     Flag,
     List,
 }
@@ -68,6 +78,7 @@ impl Kind {
         match self {
             Kind::Text => json!({ "type": "string" }),
             Kind::Number => json!({ "type": "integer" }),
+            Kind::Size => json!({ "type": "number" }),
             Kind::Flag => json!({ "type": "boolean" }),
             Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
         }
@@ -77,6 +88,7 @@ impl Kind {
         match self {
             Kind::Text => "a text",
             Kind::Number => "a whole number",
+            Kind::Size => "a number",
             Kind::Flag => "true or false",
             Kind::List => "a list of texts",
         }
@@ -160,10 +172,15 @@ impl Tool {
         }
     }
 
+    /// What an agent reads of.
+    fn shown(&self) -> impl Iterator<Item = &Input> {
+        self.inputs.iter().filter(|input| !input.hidden)
+    }
+
     /// What it takes, as a JSON Schema.
     pub(crate) fn takes(&self) -> Map<String, Value> {
         let mut inputs = Map::new();
-        for input in &self.inputs {
+        for input in self.shown() {
             let mut schema = input.kind.schema();
             schema["description"] = json!(input.says);
             if let Some(usual) = &input.usual {
@@ -191,7 +208,7 @@ impl Tool {
         for input in self.inputs.iter().filter(|input| input.needed) {
             let value = match input.kind {
                 Kind::Text => json!("1"),
-                Kind::Number => json!(1),
+                Kind::Number | Kind::Size => json!(1),
                 Kind::Flag => json!(true),
                 Kind::List => json!(["1"]),
             };
@@ -237,7 +254,7 @@ impl Tool {
             }
         }
         if let Some(other) = given.keys().next() {
-            let own = self.inputs.iter().map(|input| input.name.as_str());
+            let own = self.shown().map(|input| input.name.as_str());
             let own: Vec<String> = own
                 .chain([FOLDER])
                 .map(|name| format!("`{name}`"))
@@ -307,6 +324,7 @@ impl Input {
             // The words of a text come one by one from a shell, and in one piece here.
             ArgAction::Append if option.is_some() || ids => Kind::List,
             _ if numbers.iter().any(|number| value == *number) => Kind::Number,
+            _ if value == TypeId::of::<f64>() => Kind::Size,
             _ => Kind::Text,
         };
         let usual = arg
@@ -326,6 +344,7 @@ impl Input {
                 .into(),
             kind,
             needed: arg.is_required_set(),
+            hidden: arg.is_hide_set(),
             usual: usual
                 .filter(|_| kind == Kind::Number)
                 .and_then(|usual| usual.parse::<u64>().ok())
@@ -343,6 +362,7 @@ impl Input {
             (Kind::Number, Value::Number(number)) if !number.is_f64() => {
                 Some(vec![number.to_string()])
             }
+            (Kind::Size, Value::Number(number)) => Some(vec![number.to_string()]),
             (Kind::Text, value) => text(value).map(|text| vec![text]),
             (Kind::List, Value::Array(values)) => values.iter().map(text).collect(),
             _ => None,
