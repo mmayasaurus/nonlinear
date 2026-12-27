@@ -4,18 +4,47 @@
 
 **Goal:** The owner decides how Nonlinear looks and how it shows the work: own colors that stay readable, a font for each part, three icon sets, four more ways to see the same issues, views and fields of their own, and a way in from any app on the Mac.
 
-**Architecture:** Nothing here is a second truth. A look is a set of values for the color and font names that 1b already uses. A view is a filter plus a layout over the same rows: every layout gets its rows from 1b's `arrange` and changes them through 1b's `edit`, which takes many issues at once, each with its own values. The core learns a few new things (start dates, snooze, own fields, saved views with favorites and reactions, looks with their fonts), and every rule about them lives there. The Mac parts stay behind 1b's `Desk`, so the page still can't reach the Mac.
+**Architecture:** Nothing here is a second truth. A look is a set of values for the color and font names that 1b already uses: 17 colors, 7 fonts, one icon set. A view is a filter plus a layout over the same rows: every layout gets its rows from 1b's `arrange` and changes them through 1b's `edit`, which takes many issues at once, each with its own values. The core learns a few new things (start dates, snooze, own fields, saved views with favorites and reactions, looks with their fonts), and every rule about them lives there. The Mac parts stay behind 1b's `Desk`, so the page still can't reach the Mac.
 
 **Tech Stack:** as in 1b, and: colorjs.io 0.7, @xyflow/react 13.1 (React Flow), @dagrejs/dagre 3.1, emojibase-data 18, global-hotkey 0.11, skrifa 0.50.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.9, 1.10, 2.1, 2.5, 2.11 and 2.13 (stage 4). It builds on `2026-12-26-stage-1b-the-window.md`, mainly its Tasks 3, 4, 5, 7, 8, 9 and 12, and on lane E in `README.md` beside this file. The look: `docs/mockups/more.py` (Appearance) and `kit.py`. Features: the rows marked 4 in `docs/linear-parity.md`.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.9, 1.10, 2.1, 2.5, 2.11 and 2.13 (stage 4). It builds on `2026-12-26-stage-1b-the-window.md`, mainly its Tasks 3, 4, 5, 7, 8, 9 and 12, and on lane E in `README.md` beside this file. The look: `docs/mockups/yours.py` (being drawn since 2026-12-26; it takes the place of the Appearance page in `more.py`) and `kit.py`. Features: the rows marked 4 in `docs/linear-parity.md`.
 
 **In plain words, for the owner:** you get the Appearance page you were shown. You can change any color, and Nonlinear tells you if something gets hard to read and can fix it for you. Each part of the app can have its own font, also one you add yourself. You can see your issues on a calendar, in a table, on a timeline, and on a map that shows what waits for what. You can keep views you like, add fields of your own, and put an issue away until a date. From any app on your Mac, one key combination opens a small window where you write down a new issue or find an old one.
 
+## Held against the code on 2026-12-26
+Read: `web/src/{theme,icons,parts}` and `web/tests/look.spec.ts` as they are on the branch of 1b's Task 8a, the pages of Preferences, the list and board, the core with undo and trash, and the app. None of that was merged when this was written, so look again before starting.
+
+| What | How it is now | What this stage has to open up |
+|---|---|---|
+| **A theme** | Two blocks in `theme/themes.css`, `[data-theme='<id>-light']` and `-dark`, each with all 17 colors and `color-scheme`; one line in `themes` in `palettes.ts`. `<html data-theme>` wears it. Nothing counts on there being eight blocks | A new built-in theme needs only that. An own theme has no block: its colors go onto `<html>` as style properties (Task 8b) |
+| **Contrast** | `contrast` and `mixed` in `theme/contrast.ts`. The rules stand inside of `themes.test.ts`: 42 pairs at 4.5 to 1, 24 at 3 to 1, and 4 for mixed colors (bars in charts, grips) | The rules come out of the test into `theme/rules.ts`, so that the test, the page and "Fix it for me" go by one list (Task 7a). The 38 pairs of this plan's first version are out of date |
+| **A font** | The seven jobs are there as `--font-app`, `-head`, `-side`, `-list`, `-docs`, `-button`, `-code` in `theme/fonts.css`. Only the font of the whole app can be chosen (`fonts` in `fonts.ts`, `data-font`). A file is only fetched once a letter is drawn with it | Choosing for each job. **No screen uses `--font-list` yet**, so "Issue lists and cards" would change nothing. Atkinson Hyperlegible Mono ships and can't be chosen anywhere (Task 8b) |
+| **An icon** | One path for each of 56 icons in `icons/icons.ts`, drawn by `Icon`. The three layers of the drawing (`body`, `det`, `line` in `kit.py`) were joined into one | Stamp and Yarn need the layers apart (Task 8a). `--ko` is set by all parts with a ground of their own |
+| **The look** | `Look { theme, mode, font }`, `worn` and `useLook` in `theme/look.ts`. It comes from the preferences and is given back whole by `PreferencesLook`, where the row height is beside it | It grows by icons, fonts and own colors. `look.ts` is changed, not created |
+| **Keeping it** | `WindowOp::SetPref`, free JSON up to 200 KB; the history says only which one. The core refuses to take back a setting | A look is checked by the core before it is kept (Task 6). "Undo" on the page gives the look from before again |
+| **`Filter` and `View`** | In TypeScript only, `screens/issues/view.ts`, kept as the preference `view.<place>`. `arrange(rows, view, today, known)` | They aren't in `crates/wire`. Task 5 writes them there, in exactly this form |
+| **Files that must stay** | Two functions: `files_in_use` in `files.rs` for the backups, `needed` in `sent.rs` for the clearing | Fonts have to be in both (Task 6) |
+| **From the app to the page** | `go` in `crates/app/src/app.rs` sends the event `nonlinear:go` with an address, by `eval`. It works, and the app's tries go over it | One row less for the trial (Task 2). "Use the built-in look" goes the same way |
+
+**The licenses, looked at on 2026-12-26, at the makers' own places.** All can stay, and what we do with them is allowed.
+
+| What | License | What we do, and whether it may be |
+|---|---|---|
+| Atkinson Hyperlegible Next and Mono, Inter, Lexend, Literata, Nunito, Shantell Sans, JetBrains Mono | SIL Open Font License 1.1, each in its maker's repository today (`OFL.txt`, for Inter `LICENSE.txt`). Seven of the eight texts are letter by letter ours; JetBrains' differs only in the address where the license can be read | Put them into the app and hand them to the page: allowed, also in software (its FAQ 1.3 and 1.4, `openfontlicense.org/ofl-faq`), if the copyright, the notice and the text of the license come along (FAQ 1.20). They do: beside each file, and on the app's page "Licenses". Not allowed: selling a font by itself |
+| Lexend | The same, with the reserved name "RevReading Lexend" | A changed file may not have that name. We ship the maker's file unchanged. So no cutting it smaller and no other format for it, or for any other |
+| "Your Mac's own font" | Apple's, on the Mac already | Nothing of it is shipped: the page only says `system-ui` |
+| Fonts that the owner adds | Whatever each one says | They stay in the data folder and in the backups, and go to the owner's own phone. Beside the button: "Only add fonts you may use." |
+| Pencil, Stamp, Yarn | Ours, drawn in `kit.py`, under this repository's MIT license | Nothing comes from anybody else's icon set |
+| colorjs.io 0.7.1, @xyflow/react 13.1.0, @dagrejs/dagre 3.1.5, emojibase-data 18.0.0 | MIT (npm registry, and each repository's `LICENSE`). All four are the newest | Allowed. React Flow asks for its small credit to stay visible, so it stays. The names in emojibase-data come from Unicode's CLDR (`emojibase.dev/docs/datasets`), so Unicode's license (`Unicode-3.0`, in `ships` already) comes along, in the way of `web/unicode/` |
+| global-hotkey 0.11.0, skrifa 0.50.0 | MIT or Apache-2.0 (crates.io). The newest | Allowed |
+
 ## The short design
 ### What you get, and how it works
-1. **Looks.** A *look* is everything on the Appearance page together: theme, light or dark, row height, icons, seven fonts, own colors. Own colors are kept for each theme and for light and dark apart. Trying another theme and coming back brings them back. (In the drawing, choosing a theme throws them away. We don't do that.) A look can be saved under a name.
-2. **The readability check.** It uses the international rule for text, a contrast of at least 4.5 to 1, not rounded (WCAG 2.2, 1.4.3, `w3.org/TR/WCAG22`). It looks at all 38 pairs in `check_contrast()` in `kit.py`; the drawing looks at 14. "Fix it for me" changes only the text and marks that can't be read, keeps their hue, and moves them as little as possible. Only if that isn't enough does it move the backgrounds, and then it says so.
+1. **Looks.** A *look* is everything on the Appearance page together: theme, light or dark, row height, icons, seven fonts, own colors. Own colors are kept for each theme and for light and dark apart. Trying another theme and coming back brings them back. (In the first drawing, choosing a theme throws them away. We don't do that.)
+   **Two things can be saved under a name,** as in the drawings: *a theme of one's own* (only colors, with a light and a dark side; it stands with a star among the themes) and *a look* (everything together).
+   **Every theme has a dark side, also one's own.** Whoever colors one side and saves it gets the other side worked out from it, and can change it.
+2. **The readability check.** It uses the international rules: text has a contrast of at least 4.5 to 1, marks and edges that say something at least 3 to 1, neither rounded (WCAG 2.2, 1.4.3 and 1.4.11, `w3.org/TR/WCAG22`). It goes by the same list of rules as the test for the built-in themes, `theme/rules.ts`. The first drawing looks at 14 pairs only. "Fix it for me" changes only the text and marks that can't be read, keeps their hue, and moves them as little as possible. Only if that isn't enough does it move the backgrounds, and then it says so. "Keep them" is there too.
 3. **Four more layouts** beside list and board: calendar, table, timeline, map. Filter, grouping and sorting stay as they are when you switch.
 4. **Own fields.** Text, number, date, yes or no, one choice, several choices, link. They show on the issue, in filters, in the table, in briefs and in `non`.
 5. **Snooze.** An issue is out of sight until a date, or until something happens on it. Its status stays what it was.
@@ -33,8 +62,9 @@
 ### Open choices
 | Choice | Ways, and what each costs | Pick |
 |---|---|---|
-| Which color rule | **WCAG 2.2:** a standard, and easy to test; criticized, above all for dark themes (`colorjs.io/docs/contrast`). **APCA:** newer; not part of WCAG 2.2, and its own package has a licence that isn't on our list | WCAG, as in 1b |
-| Choosing a color | The browser's own color field: nothing to build, but it would need a trial in the Mac's web view. **React Aria's ColorPicker:** an area, a slider and a field for `#rrggbb`, made of parts we already use | React Aria |
+| Which color rule | **WCAG 2.2:** a standard, and easy to test; criticized, above all for dark themes (`colorjs.io/docs/contrast`). **APCA:** newer; not part of WCAG 2.2, and its own package has a licence that isn't on our list | WCAG, as `theme/contrast.ts` does it already |
+| Choosing a color | The browser's own color field: nothing to build, but it would need a trial in the Mac's web view. **React Aria's ColorPicker:** an area, a slider and a field for `#rrggbb`. It is in the version that we have (react-aria-components 1.23.0: `ColorPicker`, `ColorArea`, `ColorSlider`, `ColorField`, `parseColor`), so no package comes in for it | React Aria |
+| Working with lightness | React Aria's colors know RGB, HSL and HSB only. In those, two colors of the "same" lightness look differently light, so a mended color would change more than it has to. **colorjs.io:** has OKLCH. Only `colorjs.io/fn` is imported, so that little of it ends up in the page | colorjs.io |
 | Font files | Any kind: needs a way to unpack each. **TTF and OTF:** what font sites hand out, and we can read weight and name | TTF and OTF, up to 20 MB |
 | Timeline shows | Projects only, as Linear's does (`linear.app/docs/timeline`): simple. **Projects with their issues inside:** more to draw, but agents' work happens in issues | Both, issues folded in |
 | Length of the longest chain (the "critical path") | Estimates: come in 9a. Planned days: wrong while most issues have no dates. **Steps:** always true | Steps, with a switch to planned days |
@@ -63,41 +93,47 @@
 - The small window never reads what is marked in another app. That would need the Mac's strongest permission.
 
 ## What only the owner can decide
-1. **The drawings** of table, calendar, timeline, map and the smaller pieces (Task 1). Each is built only after your yes.
-2. **May agents fill in your own fields?** Recommended: yes, with a switch on each field, but never over a value you set yourself. *If you say nothing: that.*
-3. **Should a snoozed issue come back early when something happens on it?** Recommended: yes, with a line in the inbox that says why. *If you say nothing: yes.*
-4. **The key combination.** Recommended: `⇧⌥⌘N`. It isn't in Apple's list of Mac shortcuts (`support.apple.com/102650`). *If you say nothing: it stays off.*
-5. **Titles in the menu bar's list?** Somebody looking over your shoulder could read them once the menu is open. Recommended: yes, with a switch to show only the number. *If you say nothing: titles.*
+Each has a recommendation, and what happens if nothing is said.
+
+1. **The drawings,** in five groups: Appearance (colors, fonts, icons); calendar and table; timeline and map; saved views and tabs; the menu bar and the small window. Each is built only after your yes.
+2. **How many themes?** There are four. Two more are drawn: Marigold (warm paper, plum and brass) and Sea Glass (green water and coral). Recommended: take both, and say a word or two for two more, such as "autumn forest" or "night sky", so that there are eight. Later ones are cheap: a theme is one small list of colors for each side. *If you say nothing: the two that are drawn.*
+3. **Should a theme that you make get its dark side by itself?** Recommended: yes. You color one side, Nonlinear works out the other one in the same colors, and you can change it. *If you say nothing: yes.*
+4. **May a color stay hard to read if you want it so?** Recommended: yes. Nonlinear warns you and offers to mend it, and never forbids it. The warning itself can always be read, and the Mac's menu has "Use the built-in look". *If you say nothing: yes.*
+5. **May agents fill in your own fields?** Recommended: yes, with a switch on each field, but never over a value you set yourself. *If you say nothing: that.*
+6. **Should a snoozed issue come back early when something happens on it?** Recommended: yes, with a line in the inbox that says why. *If you say nothing: yes.*
+7. **The key combination.** Recommended: `⇧⌥⌘N`. It isn't in Apple's list of Mac shortcuts (`support.apple.com/102650`). *If you say nothing: it stays off.*
+8. **Titles in the menu bar's list?** Somebody looking over your shoulder could read them once the menu is open. Recommended: yes, with a switch to show only the number. *If you say nothing: titles.*
 
 Nothing in this stage opens a new way to the internet, costs anything or starts an agent, so nothing needs a separate yes before it goes live. Once your phone is in, your look and your fonts reach it through stage 2's door, sealed like everything else.
 
 ## Global Constraints
 Those of 1b, and:
 
-- **A look can't lock the owner out.** The Appearance page's own warning and buttons use the built-in theme's colors, and the Mac's menu has "Use the built-in look".
+- **A look can't lock the owner out.** The Appearance page's own warning and buttons stand in an element with `data-theme` of a built-in theme, so they have its colors and the usual font (both hang on that attribute). It sets `color` and `font-family` again, because what `body` worked out is handed down otherwise. It opens no menus and no tooltips: those hang on the page and wear the owner's look. And the Mac's menu has "Use the built-in look".
 - **Font files never enter the repository,** and are kept, backed up and put in the trash like every file. Beside "Add a font file" it says: "Only add fonts you may use."
+- **Our own code sets styles only through the style object,** never as text: the page's policy refuses `style="…"` in HTML and every `<style>` but one (`POLICY` in `crates/server/src/pages.rs`).
 - **Tables change only by new numbered files.** The number is given when the pull request is merged (rule 3 in `README.md`). Below they are called `NNNN_….sql`.
 - **A reaction is never an answer, a proof or a permission.** Agents see it as what it is.
 - **What goes from the app to the page** is one of a fixed list of words, or an address made of IDs. Never text.
 - **Nothing asks for Accessibility, Input Monitoring or "System & App Protection Override"** (its name since macOS 27.3, Apple's release notes). If something seems to need it, stop and ask the owner.
-- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5`, emojibase-data `18.0.0` (all MIT), global-hotkey `0.11.0`, skrifa `0.50.0` (both MIT or Apache-2.0). `@internationalized/date` (Apache-2.0) comes with React Aria.
+- New pinned versions: colorjs.io `0.7.1`, @xyflow/react `13.1.0`, @dagrejs/dagre `3.1.5`, emojibase-data `18.0.0` (all MIT), global-hotkey `0.11.0`, skrifa `0.50.0` (both MIT or Apache-2.0). `@internationalized/date` (Apache-2.0, 3.12.4) is there already.
 
 ## Review Focus
-1. **Colors where nothing can be read,** such as a white page beside a black sidebar, or a middle gray. "Fix it for me" ends, and ends readable. Pinned in Task 7.
-2. **A font file that is broken, huge or not a font,** and one that is in use when it is put in the trash. The app stays readable. Pinned in Tasks 6 and 8.
+1. **Colors where nothing can be read,** such as a white page beside a black sidebar, or a middle gray. "Fix it for me" ends, and ends readable. Pinned in Task 7b.
+2. **A font file that is broken, huge or not a font,** and one that is in use when it is put in the trash. The app stays readable. Pinned in Tasks 6 and 8b.
 3. **Many things changed at once,** some of which moved on meanwhile: 12 issues dragged to another week while an agent finishes one. All or none, and it is named. Pinned in Tasks 3 and 11.
 4. **An agent that takes a snoozed issue, or fills in a field the owner has set.** It is told plainly, exit 2, and isn't held up. Pinned in Tasks 3 and 4.
 5. **The key combination while the Mac shows something in full screen,** the disk is gone, or another app has the keys. What was typed is never lost. Pinned in Tasks 2 and 16.
 
 ## File Structure
 ```
-crates/wire/src/      view.rs (Filter, View, SavedView)  fields.rs  looks.rs
+crates/wire/src/      view.rs (Filter, View, SavedView: new, from screens/issues/view.ts)  fields.rs  looks.rs
 crates/core/src/      snooze.rs own_fields.rs views_saved.rs view_filter.rs favorites.rs reactions.rs looks.rs fonts.rs
 crates/core/src/migrations/  NNNN_plans.sql NNNN_looks.sql NNNN_own_fields.sql NNNN_views.sql
-crates/server/src/    fonts.rs tabs.rs
+crates/server/src/    tabs.rs   (pages.rs: the look comes with the page)
 crates/app/src/       hotkey.rs quick.rs waiting_menu.rs        crates/non/src/  own_fields.rs
-web/src/theme/        pairs.ts derive.ts fix.ts look.ts
-web/src/icons/        ink.ts (one drawing, three inks)
+web/src/theme/        rules.ts derive.ts fix.ts own-fonts.ts    changed: look.ts fonts.ts palettes.ts themes.css
+web/src/icons/        ink.tsx (one drawing, three inks)         changed: icons.ts icon.tsx
 web/src/screens/      appearance/ table/ calendar/ timeline/ map/ views/ fields/ tabs/ quick/
 web/src/screens/issues/cases.json   one list of filter cases, read by Rust and by TypeScript
 docs/notes/stage-4-trial.md, docs/notes/stage-4-results.md
@@ -108,35 +144,50 @@ docs/notes/stage-4-trial.md, docs/notes/stage-4-results.md
 1 drawings ───────────────┐ (each screen waits for its own drawing only)
 2 trial ──────────────────┤
 3 plans ─ 6 looks ─ 4 own fields ─ 5 views, favorites, reactions      one after another: all change the tables
-7 colors ─ 8 Appearance (after 6)
+7a rules, themes ─ 7b own colors ─┐
+8a icon sets ─────────────────────┴ 8b wearing a look (after 6) ─ 8c the Appearance page
           9 screens for 4 and 5 ·  10 table (after 4)  ·  11 calendar  ·  12 timeline  ·  13 map (after 3)
 14 tabs ─ 15 menu bar ─ 16 small window                                all change the app's menu
                                                                       ──▶ 17 prove it
 ```
 
-**Who builds what:** one *core builder* (3, 6, 4, 5), one *look builder* (7, 8), one or two *view builders* (9 to 13), one *Mac builder* (2, 14 to 16). Together with the other stages never more than four at once.
+**Who builds what:** one *core builder* (3, 6, 4, 5), one *look builder* (7a to 8c), one or two *view builders* (9 to 13), one *Mac builder* (2, 14 to 16). Together with the other stages never more than four at once.
 
-**What doesn't wait for 1b's end:** Task 1 at any time; Task 7 after 1b's Task 8; the pure functions of 11, 12 and 13 after 1b's Task 9. The core tasks wait for 1b's Task 20, because from then on tables change by numbered files.
+**What doesn't wait for 1b's screens,** because it touches nothing that they need:
+
+| Piece | What it touches | What it waits for |
+|---|---|---|
+| 1, drawings | `docs/mockups/` | nothing |
+| 2, the trial | the scratch folder, one note | a quiet Mac; for the parts in the app, 1b's Task 7 on main |
+| 7a, rules and themes | `web/src/theme/` | 1b's Task 8a on main; for the two new themes, the owner's yes |
+| 7b, own colors that can be read | new files in `web/src/theme/`, one package | 7a |
+| 8a, icon sets | `web/src/icons/`. `<Icon name="…">` stays as it is, so no screen changes | 1b's Task 8a on main |
+| 6, only the reading of a font file | one new file, `crates/core/src/fonts.rs`, one package | nothing |
+| 11, 12, 13, only their pure functions | new files | 1b's Task 9 on main (`arrange` and its `Group`) |
+| 15, only `lines` | one new file in `crates/app` | 1b's Tasks 7 and 12 on main |
+
+The core tasks wait for 1b's Task 20, because from then on tables change by numbered files. 8b and 8c wait for 1b's Tasks 8b, 8c and 17: they change what those build.
 
 **Beside stages 2 and 3 and the canvas.** Checked against the first versions of their three plans on 2026-12-26; check again before starting.
 
 | Shared place | Who else touches it | How |
 |---|---|---|
 | `migrations/`, `core/src/{rows,store}.rs`, `wire/src/{rows,call}.rs`, the generated `web/src/wire/` | 2, 3, canvas | One open pull request with a table change at a time, over all stages. The generated files are made again, never merged by hand |
-| `screens/issues/` with `arrange.ts` | 3 (its marks on cards, and four filters such as "Ready to merge") | Task 5 adds own fields to the filters in `wire`, so it goes in before stage 3's screens or after them. Otherwise this stage changes only the switch between layouts. The phone has screens of its own |
+| `screens/issues/` with `view.ts` and `arrange.ts` | 3 (its marks on cards, and four filters such as "Ready to merge") | Task 5 adds own fields to the filters in `wire`, so it goes in before stage 3's screens or after them. Otherwise this stage changes only the switch between layouts. The phone has screens of its own |
 | `screens/{shell,issue,inbox,preferences}/`, `parts/`, `keys.ts`, `core/src/inbox.rs` | 2 (following, quiet hours, its Tasks 4 and 11), canvas (its entry in the sidebar) | Tasks 3, 9 and 14 go in before or after stage 2's Tasks 4 and 11, never beside them |
 | `core/src/{claims,next,files}.rs`, `non/src/{args,commands,mcp}.rs`, `help.txt` | 3 (pausing, `start`, `pr`, the old command), canvas (its commands, the list of files in use) | Task 3 and stage 3's pausing one after the other. New commands in files of their own, one line each in the list |
 | `app/src/{menu,windows}.rs`, `server/src/desk.rs`; `wire/src/phone.rs`, `core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/` | canvas; 2 | Additions only. Task 6's Step 3 waits until 2 has merged them |
-| `theme/`, `icons/`, `appearance/` | nobody | Free at any time |
+| `theme/`, `icons/` | 1b's screens read them, and since 2026-12-26 they belong to nobody | Small pull requests of their own, and no name that a screen uses changes |
+| `screens/preferences/look.tsx` | 1b's Task 17 | Task 8c after it |
 | `docs/mockups/*.py`, `package-lock.json`, `Cargo.lock`, `linear-parity.md` | all | Small, own pull request, first come |
 
 ### Task 1: Correct this plan, and draw what isn't drawn yet
 **Files:** Modify: this plan, `docs/mockups/*.py`, `docs/mockups/project/`
-- [ ] **Step 1: Read this plan against the code as it is by then, and correct it.** Also against the plans of stages 2, 3 and 8. Names that 1b chose win over names here.
-- [ ] **Step 2: Bring the Appearance drawing up to date:** "Needs a check" instead of "Needs proof", all 38 pairs, saved looks as tiles, own colors that survive a change of theme, a font of one's own, "Use the built-in look".
-- [ ] **Step 3: Draw with the pieces in `kit.py`,** Fleece light and dark, at 1440 × 900 and 960 × 640: table with a cell being edited and columns being chosen; calendar as month and week, with the list of issues without a date and "12 more"; timeline at three zooms, with a project open and one folded, an issue without a start and one that is late; map with the longest chain, a piece that was too big, and an issue from another team; saved view and favorites with a folder in the sidebar; own fields in a team's settings and on an issue; snooze; reactions; tabs with two pinned; the menu bar's menu; the small window empty, finding and done; choosing the key combination; each empty state.
+- [x] **Step 1: Read this plan against the code, and correct it.** Done on 2026-12-26 for the look ("Held against the code"), and for the names that the other tasks use. Again, briefly, once 1b is merged: `usePref`, the shell and the inbox weren't there yet. Names that 1b chose win over names here.
+- [ ] **Step 2: The Appearance page.** Being drawn (`docs/mockups/yours.py`): `LookColors`, `LookFaint`, `LookFixed`, `LookFonts`, `LookIcons`, `LookMarigold`, `LookSeaGlass`. Still missing when this was written: the list of saved looks when it is open, a theme of one's own being renamed or put in the trash, the two fonts for code, "Your Mac's own font" in the list of fonts, a font file that can't be used, the dark side being changed while the window is light, and all of it at 960 × 640.
+- [ ] **Step 3: Draw the rest with the pieces in `kit.py`.** There already: `PlanCalendar`, `PlanTable`, `FieldNew`, `PlanTimeline`, `PlanMap`, `SavedView`, `ViewNew`, `Tabs`, `MenuBarWaiting`, `QuickAdd`. Not yet: the week in the calendar, own fields on an issue and in a team's settings, snooze, reactions, a piece of the map that is too big, choosing the key combination, the empty states. All of it in Fleece, light and dark, at 1440 × 900 and 960 × 640: table with a cell being edited and columns being chosen; calendar as month and week, with the list of issues without a date and "12 more"; timeline at three zooms, with a project open and one folded, an issue without a start and one that is late; map with the longest chain, a piece that was too big, and an issue from another team; saved view and favorites with a folder in the sidebar; own fields in a team's settings and on an issue; snooze; reactions; tabs with two pinned; the menu bar's menu; the small window empty, finding and done; choosing the key combination; each empty state.
 - [ ] **Step 4:** `check_contrast()` and a look at both sizes, as in 1b.
-- [ ] **Step 5 (owner):** Say yes or no to each, in four groups: looks; table and calendar; timeline and map; the rest. Decide the five points above.
+- [ ] **Step 5 (owner):** Say yes or no to each, in the five groups above. Decide the other seven points.
 - [ ] **Step 6: Commit.** `git commit -m "docs: draw the views and pages of stage 4"`
 
 ### Task 2: Try what no documentation says
@@ -155,13 +206,16 @@ docs/notes/stage-4-trial.md, docs/notes/stage-4-results.md
 | 43 lists that can be dragged between (a month and the side list) by mouse and keyboard | A date field on `D` for the keyboard |
 | dagre in a worker under `worker-src 'self'`: 100, 500 and 1,000 issues, each way of `ranker`; the same with d3-dag's "fast". React Flow with 500 boxes under `style-src 'self'`: does it look right, move smoothly and complain about nothing? | The quicker one; if both are too slow, pieces of 200. For React Flow: our own SVG with d3-zoom (ISC) |
 | Does a menu bar menu that is open survive being replaced (`TrayIcon::set_menu`)? | Replace it only while it is closed |
-| `⌘W`, `⌘T`, `⇧⌘T`, `⌃Tab`: menu or page? Does `WebviewWindow::eval` reach a page under `script-src 'self'`? | All in the Mac's menu; the page hears of it through 1b's live stream |
+| `⌘W`, `⌘T`, `⇧⌘T`, `⌃Tab`: menu or page? (That the app reaches the page is known: `go` in `app.rs` sends `nonlinear:go` that way.) `⌘W` is "Close window" in the Mac's menu now | All in the Mac's menu |
+| Colors set with `style.setProperty` on `<html>`, 17 at once, 30 times a second, with 40 rows and a board in sight: smooth? | Only the preview changes while a slider moves, the page when it is let go |
 
 - [ ] **Step 2: Commit.** `git commit -m "docs: record what the trial for stage 4 showed"`
 
+**For every task that adds a call** (3 to 6 and 14). A new `Op`, `OwnerOp` or `WindowOp` also needs: its line in `CALLS` in `core/src/undo_rules.rs` (it can be taken back, or the sentence that says why not), its place in `server/src/call.rs`, its kind and its answer in the window's `store/calls.ts`, its case in `server/tests/common/window_ops.rs` and `carried.rs`, and the types made again (`cargo test -p nonlinear-wire --features types`). Tests hold most of these lists.
+
 ### Task 3: Core: start dates, snooze, and rows that know what they wait for
 **Files:** Create: `crates/core/src/snooze.rs`, `NNNN_plans.sql`. Modify: `crates/core/src/{rows,edit,claims,next,inbox,views,brief_parts}.rs`, `crates/wire/src/{rows,call}.rs`. Test: `crates/core/tests/plans.rs`
-**Interfaces — Produces:** `issues` gets `starts_on TEXT` and `snoozed_until INTEGER`. `IssueRow` gets `starts_on: Option<String>`, `began_at: Option<Ms>` (the first claim to work on it), `snoozed_until: Option<Ms>`, `blocked_by: Vec<String>` (every blocker that isn't in the trash, finished ones too). `Field::StartsOn` now also fits issues. `OwnerOp::Snooze { ids: Vec<String>, until: Option<Ms>, end_claim: bool }`. `InboxKind::Woke`.
+**Interfaces — Produces:** `issues` gets `starts_on TEXT` and `snoozed_until INTEGER`. `IssueRow` gets `starts_on: Option<String>`, `began_at: Option<Ms>` (the first claim to work on it), `snoozed_until: Option<Ms>`, `blocked_by: Vec<String>` (every blocker that isn't in the trash, finished ones too). `Field::StartsOn` is there for projects, and now also fits issues (`edit_forms.rs`, `edit_rules.rs`, `edit_issue.rs`). `OwnerOp::Snooze { ids: Vec<String>, until: Option<Ms>, end_claim: bool }`. `InboxKind::Woke`.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 nothing_is_due_before_it_starts()                      // issues and projects; also when only one of the two changes
@@ -175,7 +229,7 @@ it_wakes_at_its_time_and_after_a_sleep_of_the_mac()    // by the test clock, at 
 it_wakes_early_with_the_reason()                       // a comment by somebody else, an answer, a file, a pull request that opens or merges
 five_thousand_rows_still_come_in_under_150_ms()        // with 3,000 links
 ```
-- [ ] **Step 2: Implement.** Waking is a change of its own with an event, made by `tick`, so every window hears of it. "Tomorrow morning" is 8:00 in the Mac's time zone, worked out by the window; the core only gets a time.
+- [ ] **Step 2: Implement.** Waking is a change of its own with an event, made in `housekeeping` in `store.rs`: that runs before every change and at each `tick`, every 30 seconds. So every window hears of it, and nobody ever changes an issue that should be awake and isn't. "Tomorrow morning" is 8:00 in the Mac's time zone, worked out by the window; the core only gets a time.
 - [ ] **Step 3: Run the tests.** Expected: 12 passed, and all earlier ones. **Commit.** `git commit -m "core: add start dates and snooze, and say what an issue waits for"`
 
 ### Task 4: Core and `non`: fields of the owner's own
@@ -186,7 +240,8 @@ five_thousand_rows_still_come_in_under_150_ms()        // with 3,000 links
 pub enum FieldKind { Text, Number, Date, YesNo, OneOf, SomeOf, Link }
 pub struct OwnField { pub id: i64, pub team: Option<String>, pub name: String, pub kind: FieldKind, pub choices: Vec<OwnChoice>,
   pub agents_may_set: bool, pub position: i64 }              // team None: every team. OwnChoice { id, name, color, position }
-Field::Own(i64)                                              // in `edit`; SomeOf takes {"add": [...], "remove": [...]}, as labels do
+Field::Own   // in `edit`. `Field` is a flat list of names, made by the macro `fields!`, so the number is in the value: {"7": "Large", "9": null}.
+             // Only the fields that are named change, so two who change different ones don't undo each other. SomeOf: {"7": {"add": [...], "remove": [...]}}, as labels do
 What::OwnField(i64);  OwnerOp::AddOwnField(NewOwnField);  TrashKind::OwnField;  Part::Fields;  Basics.fields: Vec<OwnField>
 Op::Fields { team: Option<String> };  Op::SetField { id: String, field: String, value: Option<String> }   // by name, as typed; None empties it
 IssueRow.fields: BTreeMap<String, Value>                     // the field's number -> its value; empty ones are left out
@@ -211,57 +266,113 @@ rows_with_five_fields_each_come_in_under_150_ms()
 
 ### Task 5: Core and `non`: saved views, favorites, reactions
 **Files:** Create: `crates/core/src/{views_saved,view_filter,favorites,reactions}.rs`, `NNNN_views.sql`, `web/src/screens/issues/cases.json`. Modify: `crates/wire/src/view.rs`, `trash.rs`, `views.rs`, `crates/non/src/{args,show}.rs`, `web/src/screens/issues/arrange.ts`. Test: `crates/core/tests/{saved_views,favorites,reactions}.rs`
-**Interfaces — Produces:** `Filter` and `View` are in `wire` since 1b's Task 9. `View` gets `layout: "list" | "board" | "table" | "calendar" | "timeline" | "map"`, `columns: [{ id, width }]`, `zoom`, `measure: "steps" | "days"`, `snoozed: "hide" | "show" | "only"`; filters, `groupBy` (one choice, yes or no) and `sortBy` take own fields. `SavedView { id, name, icon, color, team, project, view, position }`. `fits(row: &IssueRow, filter: &Filter, today: Date) -> bool`. `ListFilter.view: Option<String>`. `FavoriteKind { Issue, Project, View, Label, Crew }`, folders one level deep. `OwnerOp::{SaveView, Favorite, FavoriteFolder, React, TakeBackReaction}`; `reactions(id, issue_id, comment_id, author, emoji, at, taken_back_at)`. `Part::Views`; `Basics` gets `views` and `favorites`.
+**Interfaces — Produces:** `Filter`, `Condition { by, is, any }` and `View` in `wire`, new, in exactly the form of `web/src/screens/issues/view.ts`: views are kept as preferences (`view.<place>`) by then, and stand in addresses. `view.ts` takes its types from `web/src/wire/` afterwards. `View` gets `layout: "list" | "board" | "table" | "calendar" | "timeline" | "map"`, `columns: [{ id, width }]`, `zoom`, `measure: "steps" | "days"`, `snoozed: "hide" | "show" | "only"`; filters, `groupBy` (one choice, yes or no) and `sortBy` take own fields. `SavedView { id, name, icon, color, team, project, view, position }`. `fits(row: &IssueRow, filter: &Filter, today: Date) -> bool`: what `holds` and `valuesOf` do in `arrange.ts`, with the flag `overdue` of `flags.ts`, which the server doesn't send. `ListFilter.view: Option<String>`. `FavoriteKind { Issue, Project, View, Label, Crew }`, folders one level deep. `OwnerOp::{SaveView, Favorite, FavoriteFolder, React, TakeBackReaction}`; `reactions(id, issue_id, comment_id, author, emoji, at, taken_back_at)`. `Part::Views`; `Basics` gets `views` and `favorites`.
 - [ ] **Step 1: Write the failing tests:** `rust_and_typescript_agree_on_every_case` (60 cases or more: rows, filter, today, and the IDs that fit; read by cargo test and by vitest); `a_view_that_says_today_moves_with_the_day`; `an_agent_lists_a_saved_view_by_name` (`non list --view "Ready to check"`; only teams it may work in; an unknown name lists the names); `a_view_whose_label_is_in_the_trash_says_so`, and shows what the rest finds; `a_view_from_a_newer_version_is_shown_and_never_saved_over`; `a_favorite_of_something_in_the_trash_hides_and_comes_back`; `a_folder_that_is_taken_away_leaves_its_favorites`; `one_reaction_of_a_kind_for_each_person`, and again takes it back; `a_reaction_answers_nothing` (a thumbs-up on a question or a check: still open; view and comments say who reacted); `only_an_emoji_is_a_reaction` (at most 40 bytes, no letters, digits, spaces or controls; joined ones such as a family pass).
 - [ ] **Step 2: Implement, run, commit.** Expected: 10 passed. Only the owner reacts in this stage; agents see it. `git commit -m "core, non: add saved views, favorites and reactions"`
 
 ### Task 6: Core and server: looks and font files
-**Files:** Create: `crates/core/src/{looks,fonts}.rs`, `crates/wire/src/looks.rs`, `crates/server/src/fonts.rs`, `NNNN_looks.sql`. Modify: `crates/core/src/{files,backup_files,trash,prefs}.rs`, and for Step 3 `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/looks.rs`, `crates/server/tests/fonts.rs`
+**Files:** Create: `crates/core/src/{looks,fonts}.rs`, `crates/wire/src/looks.rs`, `NNNN_looks.sql`. Modify: `crates/core/src/{files,sent,trash,trash_list,prefs,undo_rules}.rs`, `crates/server/src/pages.rs`, and for Step 4 `crates/wire/src/phone.rs`, `crates/core/src/{phone_copy,phone_mail}.rs`, `web/src/phone/`. Test: `crates/core/tests/look.rs` (there is a `looks.rs` already, about something else), `crates/server/tests/pages.rs`
 
 **Interfaces — Produces:**
 ```rust
-pub struct Look { pub v: u32, pub theme: String, pub mode: Mode, pub rows: RowHeight, pub icons: IconSet,
-  pub fonts: BTreeMap<Job, FontRef>, pub own: BTreeMap<String, Own> }     // own: theme -> { light, dark }, each name -> "#rrggbb"
+pub struct Look { pub v: u32, pub theme: ThemeRef, pub mode: Mode, pub rows: RowHeight, pub icons: IconSet,
+  pub fonts: BTreeMap<Job, FontRef>, pub own: BTreeMap<String, Sides> }   // own: a built-in theme -> what was changed in it
+pub enum ThemeRef { Built(String), Own(i64) }
+pub struct Sides { pub light: Colors, pub dark: Colors }                  // Colors = BTreeMap<ColorName, String>, each "#rrggbb"
+pub enum ColorName { … }                                                  // all 17 of palettes.ts. The page offers nine; the others are only there if "Fix it for me" had to move them
+pub struct OwnTheme { pub id: i64, pub name: String, pub base: String, pub sides: Sides }   // base: a built-in theme
+pub struct SavedLook { pub id: i64, pub name: String, pub look: Look }
 pub enum Job { App, Head, Side, List, Docs, Button, Code }                // the seven of 1b; one that is missing follows App, Code its own
-pub enum FontRef { Built(String), Mac, Own(i64) }                         // OwnFont { id, name, files: Vec<FontFile> }
+pub enum FontRef { Built(String), Own(i64) }                              // "mac" is one of the built-in names
+pub struct OwnFont { pub id: i64, pub name: String, pub files: Vec<FontFile> }
 pub struct FontFile { pub sha: String, pub weight: (u16, u16), pub italic: bool }   // a variable font has a range
-OwnerOp::{SetLook(Look), SaveLook { name, look }, AddFont { sha, file_name }};  TrashKind::{Look, Font};  Part::Looks;  GET /v1/fonts/{sha}, with the key
+OwnerOp::{SetLook(Look), SaveLook { name, look }, SaveTheme { id: Option<i64>, name, base, sides }, AddFont { sha, file_name }, Rename…}
+TrashKind::{Look, Theme, Font};  Part::Looks;  Basics gets looks, themes and fonts
 ```
-- [ ] **Step 1: Write the failing tests:** 1b's single preferences (theme, light or dark, the app's font, row height) become a `Look` with nothing lost; a color that isn't `#rrggbb`, an unknown name or an unknown job is refused; name, weight and slant are read from the file with skrifa, and files of one family become one font; a WOFF file, a collection (`.ttc`), a text file and a font of 21 MB are refused in plain words, before anything is kept; **a font's file is in every backup and survives the clearing of files that were never attached** (1b's `files_in_use` answers for both; fonts are added there); a font that a look uses can go in the trash, and the look says so; an agent can neither add a font nor change a look; a backup put back brings look and fonts along.
-- [ ] **Step 2: Implement, run.** A change of the look is one event for each pause of half a second, not for each step of a slider.
-- [ ] **Step 3: The phone's part of this stage,** once stage 2 is in (its plan leaves it to this one): the look is in `Whole` and `Step`; a font file up to 6 MB is fetched with `Want`, as a picture is, and kept there; for a bigger one the phone takes a built-in font and says so; `PhoneOp::Snooze`, and what is snoozed is out of sight there too. Tests: `the_look_comes_along_and_a_font_over_6_mb_doesnt`, `an_issue_is_snoozed_from_the_phone`, `a_snooze_whose_time_is_over_when_the_mac_gets_it_changes_nothing`.
-- [ ] **Step 4: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
+The look that is on stays a preference: `SetLook` checks it and keeps it under the one name `look`, so every window hears of it as of any other (`Part::Prefs`). From then on `SetPref` refuses that name. What was saved under a name are rows, because a preference that is written over is gone.
+- [ ] **Step 1: The reading of a font file, by itself** (it waits for nothing): `read_font(bytes: &[u8]) -> Result<ReadFont { family, weight, italic }, CoreError>` with skrifa, pure. Tests: the three TTF files in `web/fonts/` (Lexend, Nunito, JetBrains Mono) give their names and ranges; the five WOFF2 files there, a collection (`.ttc`), a text file and an empty one are refused in plain words; one cut off in the middle and 1,000 with random bytes changed are refused or read, and nothing panics.
+- [ ] **Step 2: Write the failing tests:** 1b's single preferences (theme, light or dark, the app's font, row height) become a `Look` with nothing lost; a color that isn't `#rrggbb`, an unknown color or job is refused, a theme or icon set that is unknown (from a newer version) is kept and shown as the usual one; files of one family become one font; a font of 21 MB is refused before it is kept; **a font's file is in every backup and survives the clearing** (`files_in_use` and `sent::needed` both name it, also while the font is in the trash); a font or a theme that a look uses can go in the trash, and the look says so and shows the usual one; when the trash is emptied, the file goes only if no attachment has the same; an agent can neither add a font nor change a look; a backup put back brings look, themes and fonts along; the page comes with the right colors at once.
+- [ ] **Step 3: Implement, run.** A font is sent as every file is (`PUT /v1/blobs`, then `AddFont` with its hash) and fetched with `GET /v1/blobs/{sha}` and the key, so the door gets no new address. The server writes `data-theme`, `data-font` and `data-icons` into the page (1b's Task 8b does the first two) and hands out `/assets/look.css`, made from the look: a block for own colors, so that no wrong ones flash up. It is a file, because the page's policy refuses styles inside of the page. In it stand only names from our own list and values that are `#` and six hexadecimal digits. The history has one event for each pause of half a second, not for each step of a slider, and it says what changed.
+- [ ] **Step 4: The phone's part of this stage,** once stage 2 is in (its plan leaves it to this one): the look is in `Whole` and `Step`; a font file up to 6 MB is fetched with `Want`, as a picture is, and kept there; for a bigger one the phone takes a built-in font and says so; `PhoneOp::Snooze`, and what is snoozed is out of sight there too. Tests: `the_look_comes_along_and_a_font_over_6_mb_doesnt`, `an_issue_is_snoozed_from_the_phone`, `a_snooze_whose_time_is_over_when_the_mac_gets_it_changes_nothing`.
+- [ ] **Step 5: Commit.** `git commit -m "core, server: keep looks and the owner's fonts"`
 
-### Task 7: Web: colors that can be read
-**Files:** Create: `web/src/theme/{pairs,derive,fix}.ts`. Test: `web/src/theme/fix.test.ts`
-**Interfaces — Produces:** `PAIRS: [text, surface][]`, the 38 of `check_contrast()`, used by 1b's test too; `derive(theme, own): Colors` (all 17 names and `--ko`, by the rules of `vals()` in the drawing); `unread(colors): { pair, contrast }[]`; `fix(theme, own): { own: Own, moved: Name[], surfaces: boolean }`. Pure functions.
+### Task 7a: Web: one list of rules, and more themes
+**Files:** Create: `web/src/theme/rules.ts`. Modify: `web/src/theme/{themes.test,palettes,themes}.{ts,css}`, and for each new theme `docs/mockups/kit.py`.
+**Interfaces — Produces:**
+```ts
+type Rule = { what: string, needs: 4.5 | 3, text: Color, on: Color, share?: number, over?: Color }   // share: only this much of `text` over the color `over`
+const rules: readonly Rule[]
+const under: (colors: Colors) => { rule: Rule, has: number }[]      // never rounded
+```
+What `themes.test.ts` asks for today, moved and not changed: 42 rules at 4.5, 24 at 3, and the four with mixed colors. The strength of the grip is read from `icons.css` in the test, so the test holds that `rules.ts` has the same number.
+- [ ] **Step 1:** The test goes by `rules.ts`, and says exactly what it said before: change one color in each of the eight blocks by hand, and the same names come out as before the move.
+- [ ] **Step 2: Rules for what this stage draws:** words on a bar that is 16% of a mark's color over the page (calendar), and the bar's own color on the page (timeline, 12%, with a mark or an edge that has 3 to 1). They are drawn in `yours.py`.
+- [ ] **Step 3: Marigold and Sea Glass,** after the owner's yes: two blocks each in `themes.css`, one line in `palettes.ts`, from `MORE` in `docs/mockups/yours.py` (its color `merg` is `--check` here). The tests for all themes and the pages of Preferences take them up by themselves. Then the two that the owner names.
+- [ ] **Step 4: Commit.** `git commit -m "web: one list of what has to be readable, and two more themes"`
 
-How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway script: 3,000 random sets, and all 256 grays as page, light and dark, came out with all 38 pairs readable. The page moved in a third of the random sets, by 0.13 in lightness at most, and fixing twice changed nothing. (A simpler rule, which moved only lightness and never the page, failed for 23 of 400 sets.)
-1. List the pairs under 4.5, measured on the rounded `#rrggbb`.
-2. For each *text* color in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its pairs pass. Lower its strength (chroma) only as far as the screen's colors need.
-3. If a text color finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Mix every other surface, also the derived ones, a tenth of the way toward `--panel` (and all the way when rounding would stop it), and go back to 2. From the sixth round on, `--panel` itself also moves by 0.01 in lightness, away from a luminance of 0.18.
-4. `--onacc` follows the accent: a changed accent gets `#000000` or `#ffffff`, whichever reads better. The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text.
+### Task 7b: Web: own colors that can be read
+**Files:** Create: `web/src/theme/{derive,fix}.ts`. Modify: `web/package.json` (colorjs.io `0.7.1`). Test: `web/src/theme/{derive,fix}.test.ts`
+**Interfaces — Produces:** `derive(base: Colors, own: Own): Colors` (all 17); `otherSide(base: Colors, own: Own): Own` (a dark side from a light one, or the other way round); `fix(base: Colors, own: Own): { own: Own, moved: Color[], surfaces: boolean }`. Pure functions. `base` is the block of a built-in theme for that side. It is read from `themes.css` once, so that no color stands in two places.
+
+**The colors that nobody chooses are worked out** by the rules of `vals()` in `more.py`, but only those that hang on a changed one, so that a small change of the accent doesn't move the cards:
+
+| Worked out | From | How |
+|---|---|---|
+| `card` | `panel` | toward white, 60% on a light page, 6% on a dark one |
+| `well`, `line` | `panel`, `ink` | 3.5% and 15% of the text over the page |
+| `sel` | `side`, `ink` | 10% of the text over the sidebar |
+| `mut` | `ink`, `panel` | 26% of the page over the text |
+| `soft` | `panel`, `acc` | 13% of the accent over the page |
+| `onacc` | `acc` | `#000000` or `#ffffff`, whichever reads better. The drawing's `#14181c` leaves an accent such as `#7a7a7a` with no readable text |
+| `ask` | `acc` | the same |
+
+`fix` may also have to move one that is worked out (`mut`, `card`, `well`). Then it stands in `own` beside the nine and wins over the table. As soon as somebody changes a color that it hangs on, it goes away again, or old cards would stay behind on a new page.
+
+Light or dark goes by the page's own lightness, not by the name of the side: `color-scheme` follows it, or a white page on the "dark" side gets dark scroll bars.
+
+**How `fix` works,** because it isn't obvious:
+1. List the rules that aren't kept, measured on the rounded `#rrggbb`.
+2. For each *text* or *mark* in the list, and no other: keep its hue, and take the lightness nearest to the present one, up or down in steps of 0.005 in OKLCH, at which all its rules are kept. Lower its strength (chroma) only as far as the screen's colors need.
+3. If one finds none, the surfaces lie too far apart, or the page is too near the middle between black and white. Mix every other surface, also the derived ones, a tenth of the way toward `--panel` (and all the way when rounding would stop it), and go back to 2. From the sixth round on, `--panel` itself also moves by 0.01 in lightness, away from a luminance of 0.18.
+
+*What is known about it:* a throwaway script tried it on 2026-12-26 with 3,000 random sets and all 256 grays as page, light and dark, and every set came out readable. (A simpler rule, which moved only lightness and never the page, failed for 23 of 400 sets.) **But that was with the 38 pairs of then.** The list has grown since, and one rule is stricter than it looks: a gray bar in a chart is 70% of `mut` over the page, and a `mut` that just reaches 4.5 on white gives a bar of about 2.6, where 3 is needed. So the first step is to try it again with the list of 7a. An answer exists for every page: once all surfaces are the page's color, black or white reaches 4.5 on any gray.
 - [ ] **Step 1: Write the failing tests:**
 ```ts
-"the eight built-in palettes pass, and fix changes nothing in them"
-"any colors at all come out readable"                      // 2,000 random sets for the 9 colors: unread(...) is empty; one fix takes under 50 ms
+"the built-in palettes keep every rule, and fix changes nothing in them"
+"any colors at all come out readable"                      // 2,000 random sets for the 9 colors: under(...) is empty; one fix takes under 50 ms
 "a readable color that was chosen by hand stays exactly as it was"
 "a fixed color keeps its hue"                              // within 3 degrees, if enough color is left to have one
 "a white page beside a black sidebar"  "every gray as page"  "text in the color of the page"   // `surfaces` says whether a background moved
 "4.499 is not enough"                                      // never rounded
 "fixing twice is fixing once"
 "light and dark never touch each other"
-"every text on every surface in the app is one of PAIRS"   // axe's contrast rule on 1b's screens, with four random fixed looks
+"a changed accent moves only what hangs on it"
+"the other side has the same colors, and is readable"      // 500 random light sides: each hue within 3 degrees, under(...) empty
 ```
-- [ ] **Step 2: Implement, run, commit.** `git commit -m "web: check that colors can be read, and mend them"`
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "web: check that own colors can be read, and mend them"`
 
-### Task 8: Web: the Appearance page, fonts and icon sets
-**Files:** Create: `web/src/screens/appearance/`, `web/src/theme/look.ts`, `web/src/icons/ink.ts`. Modify: `web/src/theme/fonts.ts`, `web/src/icons/`, 1b's Preferences (it links here). Test: `web/tests/appearance.spec.ts`
-- [ ] **Step 1: Write the failing tests:** each of the 9 colors is changed by mouse, by keyboard and by typing `#rrggbb`, and shows at once in this window and within a second in another; the note says which color is hard to read and on what; "Fix it for me" shows what it changed, and one undo takes it back; another theme and back keeps the own colors; "Back to the theme" is one step that can be undone; changing the dark side while the Mac is light shows a dark preview; a look is saved, chosen, renamed and put in the trash; each of the seven jobs gets its font, and nothing else changes; "One font everywhere"; a font is added by choosing and by dropping, in several weights; a font file that breaks while loading leaves the text in the app's font, with a word; with the worst look of Task 7 the note and its buttons can still be read; "Use the built-in look" in the Mac's menu works while the page is unreadable; the widest own font passes 1b's measuring of cut-off text on this page, or the page says which part will cut off.
-- [ ] **Step 2: Icons.** `ink(name, "pencil" | "stamp" | "yarn")` draws the same paths in the three ways of `symbol()` in `kit.py`. `--ko` is the color of what lies behind, set by each surface. Every icon in all three sets at 16, 18 and 24 pixels, light and dark, in one picture that a person looks at.
-- [ ] **Step 3: Implement** as drawn, own fonts from bytes as in Task 2. **Commit.** `git commit -m "web: add the Appearance page"`
+### Task 8a: Web: three icon sets
+**Files:** Create: `web/src/icons/ink.tsx`. Modify: `web/src/icons/{icons.ts,icon.tsx,marks.test.tsx}`, `web/src/gallery/`. Test: `web/src/icons/ink.test.tsx`
+**Interfaces — Produces:** `type IconSet = 'pencil' | 'stamp' | 'yarn'`; `<IconsProvider set={…}>` (without one it is Pencil), so that three sidebars with three sets can stand beside each other, as `LookIcons` shows. `<Icon name size color label>` and `IconName` stay as they are.
+- [ ] **Step 1: Take the layers apart again.** Each entry in `icons.ts` becomes `{ body?, det?, line? }`, from the dictionary `I` in `kit.py`. `play` isn't there: it is one closed shape, filled in every set. New ones from `yours.py`: `star`, `pin`, `timeline`, `map`, `number`, `several`.
+- [ ] **Step 2: Write the failing tests:** Pencil draws letter for letter what it drew before, for all 56; every icon draws something in every set; Stamp fills the body, cuts its marks out in `--ko` and has thicker lines; Yarn has the wide faint line and the dashed one over it, and nothing filled; `heavy` ones have their own widths in each set (the numbers are in `symbol()` in `kit.py`); an unknown set is Pencil; VoiceOver hears the same in all three; the statuses, priorities and portraits are the same in every set.
+- [ ] **Step 3: Implement.** In the gallery all icons in all three sets at 16, 18 and 24 pixels, on every ground that a part has (`--panel`, `--side`, `--sel`, `--soft`, `--acc`), light and dark, in one picture that a person looks at. **Commit.** `git commit -m "web: add the icon sets Stamp and Yarn"`
 
-**For Tasks 9 to 16.** The rule of 1b's Tasks 9 to 18b holds: a drawing with a yes; its Playwright file and the helper checks passing, once with a random own look; used by hand in the real app, by mouse and by keyboard alone, with a picture; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
+### Task 8b: Web: wearing a look
+**Files:** Create: `web/src/theme/own-fonts.ts`. Modify: `web/src/theme/{look,fonts}.ts`, `web/src/App.tsx`, `web/src/screens/issues/issues.css`, the sidebar's style sheet, `web/tests/gallery.ts`, `web/src/gallery/gallery.tsx`. Test: `web/src/theme/look.test.ts`, `web/tests/look.spec.ts`
+**Interfaces — Consumes:** `Look` of Task 6. **Produces:** `worn(look, mac: { isDark, moreContrast }, known: { themes, fonts }): { theme, side, colors: Partial<Colors>, scheme, fonts: Record<Job, string>, icons }`, pure; `useLook(look)` puts it on `<html>`; `<Wearing look side>` puts another one on a part of the page (previews); `codeFonts` beside `fonts`; `stackOf(font)`.
+- [ ] **Step 1: Write the failing tests:** each of the seven jobs gets its font and nothing else changes, *measured on real screens* (`--font-list` in the list and on the board, `--font-side` in the sidebar); own colors and back; an own theme that is gone, or a font, gives the usual one; a font from bytes, in several weights, is called `own-12` inside and never by its own name (one that calls itself "Inter" doesn't push ours out); a file that breaks while loading leaves the text in the app's font; "Increase contrast" still makes the lines as strong as quiet text (own colors on `<html>` win over the rule in `themes.css`, so `line` is left out then); a part of the page with another look has its text color and its font too, not only its ground.
+- [ ] **Step 2: Every check of 1b with own looks.** `openGallery` takes a whole look. `look.spec.ts` goes over the gallery with four more: random colors after `fix`, the ugliest set of 7b after `fix`, Stamp, and Yarn with a different font for each job. That is axe for contrast, the ring at each stop of Tab, and words that are cut off.
+- [ ] **Step 3: Implement, commit.** `git commit -m "web: wear own colors, a font for each part, and an icon set"`
+
+### Task 8c: Web: the Appearance page
+**Files:** Create: `web/src/screens/appearance/`. Modify: `web/src/screens/preferences/look.tsx` (its page becomes this one), `crates/app/src/{menu,app}.rs`. Test: `web/tests/appearance.spec.ts`
+Three pages under "Appearance", as drawn: Theme and colors; Fonts; Icons and rows. At the right of the head, the saved looks and "Save as a look…".
+- [ ] **Step 1: Write the failing tests:** each of the 9 colors is changed by mouse, by keyboard and by typing `#rrggbb`, and shows at once in this window and within a second in another; the note says which color is hard to read and on what; "Keep them" keeps them, and the note stays small; "Fix it for me" shows what it changed, and one "Undo" gives back what was there; another theme and back keeps the own colors; "Back to the theme" is one step that can be undone; "From these colors" makes a theme with a star, and its other side is there and readable; changing the dark side while the Mac is light shows a dark preview; a look and an own theme are saved, chosen, renamed and put in the trash; each of the seven jobs gets its font; "One font everywhere"; a font is added by choosing and by dropping, in several weights; with the worst look of Task 7b the note and its buttons can still be read; "Use the built-in look" in the Mac's menu works while the page is unreadable; the widest own font passes 1b's measuring of cut-off text on this page, or the page says which part will cut off.
+- [ ] **Step 2: Implement** as drawn. The page wears a change at once and sends it when the hand has rested for half a second (`onChangeEnd` of the slider, or a pause in typing). While the server doesn't answer, everything here is off, as everywhere. "Use the built-in look" is an entry in the Mac's menu that goes to an address of this page (`nonlinear:go`). It keeps the look from before, and "Undo" brings it back.
+- [ ] **Step 3: Commit.** `git commit -m "web: add the Appearance page"`
+
+**For Tasks 9 to 16.** The rule of 1b's Tasks 9 to 18b holds: a drawing with a yes; its Playwright file and the helper checks passing, once with a random own look (Task 8b, Step 2); used by hand in the real app, by mouse and by keyboard alone, with a picture; its row in `docs/linear-parity.md` set to done; a commit named `web: add <the screen>`.
 
 ### Task 9: Saved views, favorites, own fields, snooze and reactions in the window
 **Files:** Create: `web/src/screens/{views,fields}/`, `web/src/parts/{snooze,reactions}.tsx`. Modify: `screens/{issue,issues,shell}/`. Test: `web/tests/{views,fields,snooze}.spec.ts`
@@ -274,16 +385,16 @@ How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway 
 - [ ] **Step 2: Implement** with React Aria's `Table`, `TableLayout` and the pickers of the issue page. What a cell may do comes from one list, `columns.ts`, so that stage 3 adds "Checks" with one entry.
 
 ### Task 11: Calendar
-**Files:** Create: `web/src/screens/calendar/`. Test: `days.test.ts`, `web/tests/calendar.spec.ts`
-**Interfaces — Produces:** `byDay(groups: Group[], from: CalendarDate, days: number): { day, issues, more }[]`, pure; an issue stands on the day it is due.
+**Files:** Create: `web/src/screens/calendar/`. Test: `by-day.test.ts`, `web/tests/calendar.spec.ts`
+**Interfaces — Consumes:** `Group` of `arrange.ts`, the calculating with days in `parts/days.ts`, the region that the app says once (`I18nProvider`). **Produces:** `byDay(groups: Group[], from: string, days: number): { day, issues, more }[]`, pure; an issue stands on the day it is due.
 - [ ] **Step 1: Write the failing tests:** months with 4, 5 and 6 weeks; weeks begin as the Mac's region says, or as chosen; the change to summer time loses no day; with 5,000 issues another month shows within 100 ms; dragging to a day sets the due date, and to the side list takes it away; an issue without a date is dragged in from the side list, which can be searched; 12 chosen issues move together by the same number of days; a day before the issue's start asks whether to move the start too; `D` does the same without dragging; late ones stand at the top of the side list; "12 more" opens the whole day; projects' dates show as a thin line; an issue that an agent finishes while it is dragged is named, and nothing moves.
-- [ ] **Step 2: Implement** with `GridList` for each day and `@internationalized/date`. Month and week.
+- [ ] **Step 2: Implement** with `GridList` for each day, the dragging of 1b's board and `@internationalized/date`. Month and week. The words on a project's bar keep the rule of Task 7a, Step 2.
 
 ### Task 12: Timeline
 **Files:** Create: `web/src/screens/timeline/`. Test: `bars.test.ts`, `web/tests/timeline.spec.ts`
 **Interfaces — Produces:** `bars(groups: Group[], projects: ProjectView[], today): Bar[]`, pure. An issue's bar begins at `starts_on`, else on the day of `began_at` (drawn soft, "began"), and ends at `due_on`, or when it was finished. Without a begin there is only a mark on the due date. Without either it is counted under its project: "9 without dates".
 - [ ] **Step 1: Write the failing tests:** each of the six cases of begin and end; week, month and quarter with 32, 10 and 4 pixels a day, and the day in the middle stays there on a change; 5,000 issues open within a second and scroll with no frame over 32 ms; dragging a bar moves both dates in one change, dragging an end moves one; `⌥←` and `⌥→` move by a day, with `⇧` the end; VoiceOver hears "14 to 18 January"; an end can't pass the begin; a project's bar moves only the project, and says how many of its issues now lie outside; projects fold and stay folded; today has a line; late has a word, not only a color.
-- [ ] **Step 2: Implement** in the same virtual list as the list view, with React Aria's `useMove` for the bars. What waits for what is on the map, not here.
+- [ ] **Step 2: Implement** in the same virtual list as the list view, with React Aria's `useMove` for the bars. A bar's color is one of the names in `palettes.ts`, never a number, and keeps the rule of Task 7a, Step 2. What waits for what is on the map, not here.
 
 ### Task 13: Map of what waits for what
 **Files:** Create: `web/src/screens/map/`, `web/src/screens/map/places.worker.ts`. Test: `chain.test.ts`, `pieces.test.ts`, `web/tests/map.spec.ts`
@@ -295,11 +406,11 @@ How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway 
 **Files:** Create: `web/src/screens/tabs/`, `crates/server/src/tabs.rs`. Modify: `web/src/screens/shell/`, `keys.ts`, `crates/app/src/menu.rs`. Test: `web/tests/tabs.spec.ts`
 **Interfaces — Produces:** `Tab { id, entries: string[], at: number, pinned: boolean }`, one router with a memory history for each (`tanstack.com/router`, History Types). `WindowOp::{KeepTabs, Tabs, CloseWindow}`. They are kept in `tabs.json` in the data folder, not in the database: opening a page isn't history. A broken file means one tab with the board.
 - [ ] **Step 1: Write the failing tests:** `⌘T`, `⌘W`, `⇧⌘T`, `⌃Tab`, `⌘1` to `⌘9`, and `⌘`-click; back and forward stay inside a tab; `⇧⌘T` brings back the last 20, each with its way back; the last tab closes the window, not the app; a pinned tab stays at the left, isn't closed by `⌘W`, and opens other pages in a new tab; tabs can be moved, also by keyboard; they are there again after quitting and after a crash; a tab whose issue is in the trash says so; two windows keep their own; a copy that can only be looked at writes no `tabs.json`; 30 tabs need no more memory than one plus 20 MB, because only the one in front is built.
-- [ ] **Step 2: Implement.** The menu tells the page with one of the fixed words, by the way that Task 2 found. Linear's changelog of 2026-06-18 describes pins and separate histories. We found no page about reopening a closed tab; ours works as in browsers.
+- [ ] **Step 2: Implement.** "Close window" with `⌘W` in `menu.rs` is the Mac's own entry now and becomes one of ours. The menu tells the page with one of the fixed words, in the way of `nonlinear:go` in `app.rs`. Linear's changelog of 2026-06-18 describes pins and separate histories. We found no page about reopening a closed tab; ours works as in browsers.
 
 ### Task 15: The menu bar's list
 **Files:** Create: `crates/app/src/waiting_menu.rs`. Modify: `crates/app/src/menu.rs`. Test: in `waiting_menu.rs`
-**Interfaces — Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
+**Interfaces — Consumes:** `Bar` and `Entry` in `menu.rs`: the menu has a line "Waiting on you" with a number already. **Produces:** `lines(waiting: &[AskView], inbox: &[InboxLine], titles: bool) -> Vec<Line>`, pure; `Line { text: String, address: String }`.
 - [ ] **Step 1: Write the failing tests:** up to 10 that wait, the oldest first, then up to 5 unread from the inbox, then "And 4 more…"; a title is cut after 60 characters, never inside an emoji; `&` in a title is shown (Tauri's menus swallow a single one, `docs.rs/tauri`, `MenuItem`); without titles there are only numbers and kinds; an address holds only IDs; nothing waits: "Nothing is waiting for you."; 100 changes in a second make one new menu; a practice copy never shows in it.
 - [ ] **Step 2: Implement.** A click opens the window at that place; answers are given there. The page about it says where the Mac lets people hide the icon: System Settings, Menu Bar, "Allow in the Menu Bar".
 - [ ] **Step 3: Commit.** `git commit -m "app: list what is waiting in the menu bar"`
@@ -309,7 +420,7 @@ How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway 
 **Interfaces — Produces:** `Desk` gets `fn quick(&self, show: bool)` and `fn hotkey(&self, keys: Option<&str>) -> Result<Hotkey, String>`; `enum Hotkey { Off, Waiting, Works }`: it is `Works` only after it was pressed once.
 - [ ] **Step 1: Write the failing tests for the keys:** a combination needs `⌘` or `⌃`; `⌃⌥` together is refused, because VoiceOver uses it (Apple's VoiceOver guide); keys for sound and playing are refused, because global-hotkey listens for those in the way that the Mac asks permission for; keys that are taken are said to be, with "Choose others"; "Now press it once" changes to "It works", or after 15 seconds to "It didn't arrive. Another app may be using it."; off means given back; test and practice copies never sign up.
 - [ ] **Step 2: Write the failing browser tests:** typing finds issues and shows likely duplicates; `Enter` with nothing chosen creates, in the last team and project; an arrow and `Enter` open the found one in the main window; `⌘Enter` creates and opens; `Esc` closes and keeps the words as a draft; "TST-41 is added" shows for a moment, then it closes; if the disk is gone or saving fails, the words stay and it says why; pressing the combination again closes it.
-- [ ] **Step 3: Implement** as the trial showed. The page is the same web app at `/quick`, with the window's key as in 1b.
+- [ ] **Step 3: Implement** as the trial showed. The page is the same web app at `/quick`, with the window's key as in 1b. The window is made by `build` in `windows.rs` like every other (`tests/rules.rs` holds that), and `StandIn` in `desk.rs` gets the two new calls.
 - [ ] **Step 4 (owner):** Choose the combination, and use it from three apps, one of them in full screen.
 - [ ] **Step 5: Commit.** `git commit -m "app, web: add an issue from any app"`
 
@@ -323,7 +434,7 @@ How `fix` works, because it isn't obvious. Tried on 2026-12-26 with a throwaway 
 - [ ] **Step 6:** Back up, put back into a scratch folder, compare: looks, fonts, views, fields. **Commit.** `git commit -m "docs: record what stage 4 proved"`
 
 ## Settled with 1b on 2026-12-26
-These are in 1b's plan now: `edit` takes a list, each issue with its own `from`; `arrange` is given today's date; `Filter` and `View` are in `crates/wire`; `--ko` is one of the color names; one function, `files_in_use`, answers for the sweep and the backups.
+Built as agreed: `edit` takes a list, each issue with its own `from`; `arrange` is given today's date; `--ko` is one of the color names; the seven fonts have names of their own. Different from what was agreed: `Filter` and `View` are in TypeScript only (Task 5), and two functions, not one, say which files have to stay (Task 6).
 
 ## What this plan leaves for later
 Notices about a saved view, snoozing a line in the inbox, saved views and the new layouts on the phone: when somebody misses them. Checks as a column (3). Agents that react (5). Boxes placed by hand (8, the canvas). Estimates, milestones, dependencies between projects and Linear's project graph (9a). Emoji of one's own, WOFF files and a text size for each part: when somebody misses them too.
