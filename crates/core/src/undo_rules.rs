@@ -169,6 +169,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trouble", Err(OWN)),
 ];
 
+const CLOSED: &str = "This only closed a notice, so there is nothing to take back.";
 const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
 const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
@@ -243,7 +244,10 @@ impl Verdict {
         // They were all made in one change, so they stand one after the other.
         let mut statement = conn.prepare(
             "SELECT id, kind, op, step IS ?1, before = ?2,
-                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id
+                 iif(json_valid(before), before -> 'with' IS NOT NULL, 0), issue_id,
+                 iif(kind = 'ask.answer' AND json_valid(after),
+                     ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
+                            0), 0)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
@@ -266,6 +270,8 @@ impl Verdict {
             } else {
                 match call {
                     None => Some(UNKNOWN),
+                    // Nobody asked it, so nobody went on from the answer.
+                    Some((_, Err(_))) if row.get(7)? => Some(CLOSED),
                     Some((_, Err(why))) => Some(*why),
                     Some(_) if way == Way::Never => Some(UNKNOWN),
                     Some(_) => None,

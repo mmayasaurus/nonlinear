@@ -1360,6 +1360,44 @@ fn the_owners_answer_closes_a_notice_and_decides_nothing() {
     assert_eq!(b.store.open_asks().unwrap().len(), 1);
 }
 
+/// The history says of a closed notice what is true of it: it was only closed. Nobody went on
+/// from there, so no agent is named. An answer to an agent's question says what it said.
+#[test]
+fn a_closed_notice_says_that_it_was_only_closed() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    b.store.system_notice("The backup folder is full.").unwrap();
+    let notice = b.store.open_asks().unwrap()[0].id;
+    let at = newest_event(&b);
+    b.store.answer(&owner_ctx(), notice, "Closed.").unwrap();
+    let lines = lines_after(&b, at);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let closed = "This only closed a notice, so there is nothing to take back.";
+    assert_eq!(
+        (lines[0].why_not.as_deref(), lines[0].can_undo),
+        (Some(closed), false)
+    );
+    // Whoever tries it anyway reads the same.
+    let refused = undo(&b, lines[0].event).unwrap_err();
+    assert_eq!(refused.to_string(), closed);
+
+    // An agent does go on from the answer to its question, with or without the decision
+    // that comes of it.
+    let id = b.issue("An issue");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let ask = b.store.ask(&a.ctx(), common::question(&id)).unwrap();
+    let at = newest_event(&b);
+    b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
+    let lines = lines_after(&b, at);
+    assert!(lines.len() > 1, "{lines:?}");
+    let went_on = "An answer can't be taken back, because an agent went on from there. Leave a \
+                   comment if something else is right.";
+    for line in &lines {
+        assert_eq!(line.why_not.as_deref(), Some(went_on), "{line:?}");
+        assert_eq!(undo(&b, line.event).unwrap_err().to_string(), went_on);
+    }
+}
+
 /// Whoever checked a line before and looks at it again says so with the same name. That
 /// moves the day in one step, and the history has a line of it that can be taken back.
 #[test]
