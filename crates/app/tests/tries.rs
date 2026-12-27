@@ -2257,6 +2257,27 @@ fn the_keys_of_an_old_one_keep_a_new_one_from_beginning() {
     }
 }
 
+/// On the first day of all, nobody has put a database there for the app to find. It has to keep the
+/// note of the one that it has made.
+#[test]
+fn the_first_day_of_all_leaves_the_note_too() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    app.page();
+    assert!(app.shut_down());
+    assert!(app.ended().success());
+    fs::rename(mac.data(), mac.dir.path().join("away")).unwrap();
+    let app = mac.start();
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    let shown = app.text(&problem);
+    assert!(
+        shown.contains("Your issues aren’t where they were"),
+        "{shown}"
+    );
+    assert!(!mac.data().exists());
+}
+
 /// Somebody may really want to begin anew. That is a small button at the end, and then the Mac
 /// asks. Only a click on the second button there is a yes.
 #[test]
