@@ -526,6 +526,18 @@ test.describe('words whose place has gone', () => {
     await expect(messages(page)).toHaveText([/^It couldn’t be copied\s*Mark the words with the pointer, and press ⌘C\./])
   })
 
+  test('of many only the first five show, and a button shows the others', async ({ page }) => {
+    await open(page, { lost: '42' })
+    await expect(lines(page)).toHaveCount(5)
+    const more = button(page, 'Show 37 more')
+    await more.focus()
+    await page.keyboard.press('Enter')
+    await expect(lines(page)).toHaveCount(42)
+    // The button has gone, and the focus is on the first one that came.
+    await expect(lines(page).nth(5)).toBeFocused()
+    await expect(wereWriting(page).getByRole('button', { name: /^Show/ })).toHaveCount(0)
+  })
+
   test('by keyboard the focus goes to the next one, never to its button, and at last to the page', async ({ page }) => {
     await open(page, { lost: '1' })
     await lines(page).first().getByRole('button', { name: 'Throw mine away' }).focus()

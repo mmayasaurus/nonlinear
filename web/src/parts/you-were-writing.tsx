@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import type { Draft, Drafting } from './drafts.ts'
+import { useGoesAway, type ReturnTo } from './hanging.ts'
 import { useNextLine } from './lines.ts'
 import { Words } from './long-words.tsx'
 import { runsOf } from './markdown.tsx'
@@ -16,6 +17,9 @@ interface YouWereWritingProps extends Pick<Drafting, 'drafts' | 'write' | 'throw
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
 }
+
+/** So many show at first. Each can be 240 pixels high, and the page is for other things too. */
+const FIRST = 5
 
 /** What was thrown away since the message about it came up, and what takes that message away. */
 interface Thrown {
@@ -54,7 +58,10 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
     const where = gone(name, draft)
     return where && draft.text.trim() !== '' ? [{ name, draft, where }] : []
   })
+  const [isAll, setAll] = useState(false)
+  const here = useRef<HTMLElement>(null)
   if (lost.length === 0) return null
+  const shown = isAll ? lost : lost.slice(0, FIRST)
   const copy = (text: string) => {
     onCopy(text).then(
       () => toast({ text: 'Copied', icon: 'check' }),
@@ -91,11 +98,11 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
     })
   }
   return (
-    <section className="were-writing" aria-label="You were writing">
+    <section ref={here} className="were-writing" aria-label="You were writing">
       <h2>You were writing</h2>
       <ul ref={list}>
-        {lost.map(({ name, draft, where }) => (
-          <li key={name} data-key={name} aria-label={`You were writing ${where}`}>
+        {shown.map(({ name, draft, where }) => (
+          <li key={name} data-key={name} tabIndex={-1} aria-label={`You were writing ${where}`}>
             <p className="were-writing-where">
               <AnyWords>{where}</AnyWords>
             </p>
@@ -131,6 +138,27 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
           </li>
         ))}
       </ul>
+      {shown.length < lost.length && (
+        <More
+          count={lost.length - shown.length}
+          onPress={() => {
+            setAll(true)
+          }}
+          // The button goes, and the first one that came has the focus.
+          returnTo={() => here.current?.querySelector<HTMLElement>(`li:nth-child(${String(FIRST + 1)})`)}
+        />
+      )}
     </section>
+  )
+}
+
+function More({ count, onPress, returnTo }: { count: number; onPress: () => void; returnTo: ReturnTo }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="were-writing-acts">
+      <Button size="small" look="quiet" onPress={onPress}>
+        {`Show ${String(count)} more`}
+      </Button>
+    </div>
   )
 }
