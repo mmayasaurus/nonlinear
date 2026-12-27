@@ -6,17 +6,18 @@
 //! And it runs only with a home of its own, so that no try changes anything of the owner's.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::env;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use block2::RcBlock;
 use nonlinear_core::Store;
+use nonlinear_wire::MacShows;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Imp, Sel};
 use objc2::{AnyThread, MainThreadMarker, Message, msg_send, sel};
@@ -25,18 +26,21 @@ use objc2_app_kit::{
     NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSButton, NSDeviceRGBColorSpace,
     NSEvent, NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSModalResponseCancel,
     NSRunningApplication, NSStatusBarButton, NSTextField, NSView, NSWindow,
+    NSWindowDidResignKeyNotification,
 };
 use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventSendOptions, NSDictionary, NSError, NSHomeDirectory,
-    NSPoint, NSString,
+    NSNotificationCenter, NSPoint, NSString,
 };
 use objc2_web_kit::WKWebView;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::mac;
+use crate::notices::{Center, Notices, Standing};
 use crate::outside::Outside;
 use crate::quit::{Answer, Question};
+use crate::words::Card;
 
 /// How long a window is waited for.
 const LONG: Duration = Duration::from_secs(100);
@@ -105,12 +109,51 @@ pub fn wait_for_the_disk() {
     }
 }
 
+/// How long ago somebody was at the keys, in seconds. A real Mac may have been alone all night.
+static LAST_INPUT: AtomicU64 = AtomicU64::new(0);
+
+pub fn last_input() -> Duration {
+    Duration::from_secs(LAST_INPUT.load(Ordering::Relaxed))
+}
+
+/// While this is so, the Mac answers nothing about notices.
+static MAC_HANGS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn wait_for_the_mac() {
+    let (hangs, told) = &MAC_HANGS;
+    let hangs = hangs.lock().unwrap_or_else(PoisonError::into_inner);
+    if *hangs {
+        say(&json!({ "asked": { "a_mac_that_hangs": null } }));
+        drop(told.wait_while(hangs, |hangs| *hangs));
+    }
+}
+
+/// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
+pub fn sooner(long: Duration) -> Duration {
+    let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
+    long / named
+        .and_then(|times| times.parse().ok())
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// A click on a notice that comes while the next one is on its way.
+static NEXT_CLICK: Mutex<Option<String>> = Mutex::new(None);
+
+/// Its address, once.
+pub fn next_click() -> Option<String> {
+    let mut next = NEXT_CLICK.lock().unwrap_or_else(PoisonError::into_inner);
+    next.take()
+}
+
 // ---- What the app would do outside of itself ----
 
 /// Writes down what would have been done, and answers what was prepared.
 #[derive(Default)]
 pub struct Told {
     answers: Mutex<Value>,
+    /// Those that would stand in Notification Center.
+    notices: Mutex<Vec<Standing>>,
 }
 
 impl Told {
@@ -122,6 +165,10 @@ impl Told {
         say(&json!({ "asked": asked }));
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         answers[&name].clone()
+    }
+
+    fn notices(&self) -> MutexGuard<'_, Vec<Standing>> {
+        self.notices.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Also says whether the Mac would ask before it runs something of that file.
@@ -147,6 +194,10 @@ impl Outside for Told {
         self.answer(json!({ "show_inside": folder }));
         Ok(())
     }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.answer(json!({ "open_notice_settings": crate::bundle::notice_settings() }));
+        Ok(())
+    }
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {
         self.answer(json!({ "run_in_terminal": program }));
         Ok(())
@@ -170,6 +221,43 @@ impl Outside for Told {
     }
 }
 
+/// A Mac that shows nothing on anybody's screen. What it says about notices is prepared as
+/// `mac_shows`, and what the owner answers when they are asked as `owner_says`.
+impl Center for Told {
+    fn says(&self) -> Result<MacShows, String> {
+        wait_for_the_mac();
+        let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let says = serde_json::from_value(answers["mac_shows"].clone());
+        Ok(says.unwrap_or(MacShows::Unable))
+    }
+    fn ask(&self) -> Result<(), String> {
+        self.answer(json!({ "ask_for_notices": null }));
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        answers["mac_shows"] = answers["owner_says"].clone();
+        Ok(())
+    }
+    fn show(&self, card: &Card) -> Result<(), String> {
+        self.answer(json!({ "notice": {
+            "name": card.name, "lines": card.lines, "title": card.title, "above": card.above, "text": card.text,
+            "address": card.address,
+        } }));
+        let mut there = self.notices();
+        there.retain(|one| one.name != card.name);
+        there.push(Standing {
+            name: card.name.clone(),
+            lines: card.lines.clone(),
+        });
+        drop(there);
+        Ok(())
+    }
+    fn there(&self) -> Result<Vec<Standing>, String> {
+        Ok(self.notices().clone())
+    }
+    fn take_away(&self, names: &[String]) {
+        self.notices().retain(|one| !names.contains(&one.name));
+    }
+}
+
 // ---- Orders ----
 
 /// Listens to standard input until it ends. Then the app goes on without a driver. `store` gives
@@ -177,6 +265,8 @@ impl Outside for Told {
 pub fn listen(
     app: &AppHandle,
     told: Arc<Told>,
+    notices: Arc<Notices>,
+    clicked: impl Fn(Option<String>) + Send + 'static,
     waiting: impl Fn(u32, Option<u64>) + Send + 'static,
     store: impl Fn() -> Option<Arc<Store>> + Send + 'static,
 ) {
@@ -197,6 +287,30 @@ pub fn listen(
             } else if let Some(many) = order["waiting"].as_u64() {
                 let many = many.try_into().unwrap_or(u32::MAX);
                 waiting(many, order["of_start"].as_u64());
+                json!(true)
+            } else if let Some(notice) = order.get("tell") {
+                // As the server does it.
+                let notice = serde_json::from_value(notice.clone()).map_err(|e| e.to_string());
+                let notices = Arc::clone(&notices);
+                let tell = move || notice.and_then(|notice| notices.tell(&notice));
+                if order["dont_wait"] == json!(true) {
+                    thread::spawn(tell);
+                    json!(true)
+                } else {
+                    json!(tell())
+                }
+            } else if let Some(hangs) = order["mac_hangs"].as_bool() {
+                *MAC_HANGS.0.lock().unwrap_or_else(PoisonError::into_inner) = hangs;
+                MAC_HANGS.1.notify_all();
+                json!(true)
+            } else if let Some(lines) = order.get("over") {
+                notices
+                    .over(&serde_json::from_value::<Vec<i64>>(lines.clone()).unwrap_or_default());
+                json!(notices.there())
+            } else if let Some(address) = order.get("click_notice") {
+                *NEXT_CLICK.lock().unwrap_or_else(PoisonError::into_inner) =
+                    order["then"].as_str().map(str::to_owned);
+                clicked(address.as_str().map(str::to_owned));
                 json!(true)
             } else if let Some(hold) = order["hold_the_store"].as_bool() {
                 // As a job does that waits for the disk while the server ends.
@@ -247,6 +361,7 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 (asked, answer) => json!({ "error": format!("{asked:?} {answer:?}") }),
             }
         }),
+        "minimize" => with(window, &|window| json!(window.minimize().is_ok())),
         "navigate" => with(window, &|window| match word("url").parse() {
             Ok(url) => json!(window.navigate(url).is_ok()),
             Err(_) => json!({ "error": "not an address" }),
@@ -350,17 +465,32 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
         // Return, in the question that is open.
         "return" => on_main(|app| {
             let Some(window) = app.modalWindow() else {
-                return json!(false);
+                return json!("there is no question");
             };
+            if !pretend_in_front(app, &window) {
+                return json!("the question doesn't get the keys");
+            }
             let event = key_event(
                 "Enter",
                 NSEventModifierFlags::empty(),
                 window.windowNumber(),
             );
-            json!(
-                pretend_in_front(app, &window)
-                    && event.is_some_and(|event| window.performKeyEquivalent(&event))
-            )
+            let Some(event) = event else {
+                return json!("there is no such key");
+            };
+            if window.performKeyEquivalent(&event) {
+                json!(true)
+            } else {
+                json!("no button of the question has that key")
+            }
+        }),
+        // As the Mac does it when another program comes to the front.
+        "the_front_goes" => on_main(|app| {
+            let window = app.modalWindow().or_else(|| app.keyWindow());
+            if let Some(window) = &window {
+                window.resignKeyWindow();
+            }
+            json!(window.is_some())
         }),
         "press" => {
             let name = word("button");
@@ -421,6 +551,10 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 "has_a_question": app.modalWindow().is_some(),
             })
         }),
+        "nobody_was_here_for" => {
+            LAST_INPUT.store(order["seconds"].as_u64().unwrap_or(0), Ordering::Relaxed);
+            json!(true)
+        }
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)
@@ -540,6 +674,8 @@ fn key_event(name: &str, flags: NSEventModifierFlags, window: isize) -> Option<R
 thread_local! {
     /// The window that says it is in front.
     static IN_FRONT: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+    /// The Mac has told a window since then that it isn't in front any more.
+    static WAS_TOLD: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
 /// As long as it is on the screen. A question that was answered isn't.
@@ -564,6 +700,19 @@ extern "C-unwind" fn the_one_in_front(_: *mut AnyObject, _: Sel) -> *mut AnyObje
     in_front()
 }
 
+/// Notes from now on when the Mac says to a window that it isn't in front.
+fn hear_what_windows_are_told() {
+    let center = NSNotificationCenter::defaultCenter();
+    let note = RcBlock::new(|_| WAS_TOLD.set(Some(true)));
+    // SAFETY: AppKit says this on the main thread, and without a queue the block runs right there.
+    // Nobody stops listening as long as the app runs.
+    let listener = unsafe {
+        let name = Some(NSWindowDidResignKeyNotification);
+        center.addObserverForName_object_queue_usingBlock(name, None, None, &note)
+    };
+    std::mem::forget(listener);
+}
+
 /// A window that isn't in front gets no keys. Whether the app comes to the front is up to the
 /// Mac: it doesn't while a dialog of the Mac's own is open, for one. And it would take the keys
 /// from whoever works there. So the app only says that it is in front, with this window.
@@ -573,7 +722,13 @@ fn pretend_in_front(app: &NSApplication, window: &NSWindow) -> bool {
     type Asks = extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool;
     type Gives = extern "C-unwind" fn(*mut AnyObject, Sel) -> *mut AnyObject;
     let object: &AnyObject = window.as_ref();
-    if in_front() == std::ptr::from_ref(object).cast_mut() {
+    // Another program may have come to the front meanwhile. A window that hears that lets go of its
+    // keys, and a question gives Return to its first button only when it hears the contrary.
+    if WAS_TOLD.get().is_none() {
+        hear_what_windows_are_told();
+    }
+    let was_told = WAS_TOLD.replace(Some(false)) == Some(true);
+    if !was_told && in_front() == std::ptr::from_ref(object).cast_mut() {
         return true;
     }
     IN_FRONT.set(Some(window.retain()));

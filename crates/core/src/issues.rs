@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Hidden, hidden_in, name_key};
+use nonlinear_wire::{Hidden, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -14,8 +14,8 @@ use crate::duplicates::refuse_copy;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
-use crate::overlaps::plain;
 use crate::projects::in_this_team;
+use crate::relations::set_blockers;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
@@ -24,6 +24,7 @@ use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 const TITLE_LIMIT: usize = 500;
 
 /// An issue that was looked up by its ID.
+#[derive(Clone)]
 pub(crate) struct Found {
     pub id: i64,
     pub team: i64,
@@ -40,10 +41,23 @@ impl Store {
         new: NewIssue,
         anyway: bool,
     ) -> Result<String, CoreError> {
+        self.file_issue(ctx, new, anyway, &[])
+    }
+
+    /// The same for one that waits for others from the start, in one step.
+    pub fn file_issue(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+        blocked_by: &[String],
+    ) -> Result<String, CoreError> {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
-        self.write(ctx, "create_issue", &(&new, anyway), |tx| {
-            insert_issue(tx, &new, given?, anyway)
+        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
+            let issue = insert_issue(tx, &new, given?, anyway)?;
+            set_blockers(tx, &issue, blocked_by, &[])?;
+            Ok(issue.name)
         })
     }
 
@@ -316,7 +330,7 @@ pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> 
     Ok(area.map(name_key).filter(|area| !area.is_empty()))
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<String, CoreError> {
+fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<Found, CoreError> {
     let Given {
         title,
         kind,
@@ -420,7 +434,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
     for label in labels {
         team_labels.put(tx, &issue, label)?;
     }
-    Ok(issue.name)
+    Ok(issue)
 }
 
 /// Adds a comment of a kind, by whoever asks, and gives back its id. The text

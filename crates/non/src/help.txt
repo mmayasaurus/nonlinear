@@ -2,7 +2,6 @@ Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
 
 Usage: non [--agent NAME] [--json] COMMAND
-
 What to do first:
   1. non sign-on           Start your shift in the folder you'll work in.
   2. non next              See what you could do now, the best first.
@@ -34,6 +33,7 @@ Find work:
   next         What you could claim now: answers and checks first, then new work
   list         The open issues
   areas        The areas that open issues are in
+  projects     The projects of your teams, each with its number
   mine         What you have claimed or own
   search       Look through issues, comments, names of files, decisions and facts
 Read an issue:
@@ -45,6 +45,7 @@ Work on it:
   claim        Take one or more issues, or the check of finished work
   unclaim      Let go of one
   comment      Say something on it
+  edit         Change its fields, such as priority, labels, due date or description
   attach       Put a file on it
   prove        Show that it works, or that one line of "Done means" is met
   handoff      Write down what was tried, what works and what comes next
@@ -56,5 +57,4 @@ Ask and tell:
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know
-
 Options and an example for each: non COMMAND --help

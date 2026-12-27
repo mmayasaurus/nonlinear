@@ -138,6 +138,7 @@ fn a_whole_issue_reads_like_this() {
     let expected = r#"TST-1: In progress. High priority. "agent-b" has it, since Dec 24, 5:30 PM, last heard from 5:25 PM. It is blocked until this is finished: TST-2, TST-3. It waits for the owner's answer to a question. It is stuck.
 > A title
 Filed by the owner, Dec 24, 5:30 PM. Last changed 5:30 PM.
+The number of its title and description: 1151132069
 Why it is stuck, as "agent-b" said, 5:30 PM:
 > No key
 Type:
@@ -260,7 +261,8 @@ fn a_file_in_the_trash_is_said_to_be_there() {
 #[test]
 fn an_issue_with_nothing_in_it_says_so() {
     let expected = "TST-1: To do. Nobody has it.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \
-                    Last changed 5:30 PM.\nA git branch for it could be called:\n\
+                    Last changed 5:30 PM.\n\
+                    The number of its title and description: 3550847268\nA git branch for it could be called:\n\
                     > tst-1-a-title\n\n## Done means\nNo lines are written. Another agent has to \
                     check the work before it is done.\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);

@@ -1044,9 +1044,167 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "TeamGeneral.dc.html": {
+  "AccountMenu.dc.html": {
    "x": 0,
    "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "An account\u2019s menu",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountRename.dc.html": {
+   "x": 1520,
+   "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "Renaming an account",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountRemove.dc.html": {
+   "x": 3040,
+   "y": 24190,
+   "w": 1440,
+   "h": 900,
+   "title": "Removing an account, and where its agents go",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountRemoveSmall.dc.html": {
+   "x": 4560,
+   "y": 24190,
+   "w": 960,
+   "h": 640,
+   "title": "Removing an account while somebody is at work on it, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AgentAccount.dc.html": {
+   "x": 0,
+   "y": 25320,
+   "w": 1440,
+   "h": 900,
+   "title": "Adding an agent: which account, and how much of each is used",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewMove.dc.html": {
+   "x": 1520,
+   "y": 25320,
+   "w": 1440,
+   "h": 900,
+   "title": "Several agents move to another account",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CrewMoveSmall.dc.html": {
+   "x": 3040,
+   "y": 25320,
+   "w": 960,
+   "h": 640,
+   "title": "Several agents move to another account, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsSuggest.dc.html": {
+   "x": 0,
+   "y": 26450,
+   "w": 1440,
+   "h": 900,
+   "title": "A Claude account is nearly used up: Nonlinear suggests, as it is at first",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsAuto.dc.html": {
+   "x": 1520,
+   "y": 26450,
+   "w": 1440,
+   "h": 900,
+   "title": "A Claude account is nearly used up: agents move by themselves",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountsAutoDark.dc.html": {
+   "x": 3040,
+   "y": 26450,
+   "w": 1440,
+   "h": 900,
+   "title": "Agents move by themselves, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "AccountsAutoSmall.dc.html": {
+   "x": 4560,
+   "y": 26450,
+   "w": 960,
+   "h": 640,
+   "title": "Agents move by themselves, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageFull.dc.html": {
+   "x": 0,
+   "y": 27580,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: who could move from an account that is nearly used up",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountMove.dc.html": {
+   "x": 1520,
+   "y": 27580,
+   "w": 1440,
+   "h": 900,
+   "title": "The question before they move",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "AccountMoved.dc.html": {
+   "x": 3040,
+   "y": 27580,
+   "w": 1440,
+   "h": 900,
+   "title": "Inbox: two agents moved by themselves",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageAccounts.dc.html": {
+   "x": 4560,
+   "y": 27580,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: tokens by account",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "UsageFullDark.dc.html": {
+   "x": 6080,
+   "y": 27580,
+   "w": 1440,
+   "h": 900,
+   "title": "Usage and stats: who could move, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "TeamGeneral.dc.html": {
+   "x": 0,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "A team\u2019s name",
@@ -1056,7 +1214,7 @@
   },
   "TeamStatuses.dc.html": {
    "x": 1520,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "A team\u2019s statuses",
@@ -1066,7 +1224,7 @@
   },
   "StatusAdd.dc.html": {
    "x": 3040,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "Adding a status",
@@ -1076,7 +1234,7 @@
   },
   "TeamLabels.dc.html": {
    "x": 4560,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "A team\u2019s labels",
@@ -1086,7 +1244,7 @@
   },
   "LabelJoin.dc.html": {
    "x": 6080,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "Joining two labels",
@@ -1096,7 +1254,7 @@
   },
   "TeamProof.dc.html": {
    "x": 7600,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "How much proof a team wants",
@@ -1106,7 +1264,7 @@
   },
   "TeamLabelsDark.dc.html": {
    "x": 9120,
-   "y": 24190,
+   "y": 28710,
    "w": 1440,
    "h": 900,
    "title": "A team\u2019s labels, dark",
@@ -1115,7 +1273,7 @@
   },
   "TeamStatusesSmall.dc.html": {
    "x": 10640,
-   "y": 24190,
+   "y": 28710,
    "w": 960,
    "h": 640,
    "title": "A team\u2019s statuses, smallest window",
@@ -1125,7 +1283,7 @@
   },
   "TeamProofSmall.dc.html": {
    "x": 11680,
-   "y": 24190,
+   "y": 28710,
    "w": 960,
    "h": 640,
    "title": "How much proof, smallest window",
@@ -1135,7 +1293,7 @@
   },
   "ProjectMenu.dc.html": {
    "x": 0,
-   "y": 25320,
+   "y": 29840,
    "w": 1440,
    "h": 900,
    "title": "The menu at a project\u2019s name",
@@ -1145,7 +1303,7 @@
   },
   "ProjectSettings.dc.html": {
    "x": 1520,
-   "y": 25320,
+   "y": 29840,
    "w": 1440,
    "h": 900,
    "title": "A project\u2019s settings",
@@ -1155,7 +1313,7 @@
   },
   "ProjectTrash.dc.html": {
    "x": 3040,
-   "y": 25320,
+   "y": 29840,
    "w": 1440,
    "h": 900,
    "title": "Putting a project in the trash",
@@ -1165,7 +1323,7 @@
   },
   "ProjectSettingsDark.dc.html": {
    "x": 4560,
-   "y": 25320,
+   "y": 29840,
    "w": 1440,
    "h": 900,
    "title": "A project\u2019s settings, dark",
@@ -1174,7 +1332,7 @@
   },
   "ProjectSettingsSmall.dc.html": {
    "x": 6080,
-   "y": 25320,
+   "y": 29840,
    "w": 960,
    "h": 640,
    "title": "A project\u2019s settings, smallest window",
@@ -1184,7 +1342,7 @@
   },
   "TeamGitHub.dc.html": {
    "x": 0,
-   "y": 26450,
+   "y": 30970,
    "w": 1440,
    "h": 900,
    "title": "GitHub: the repositories of a team",
@@ -1194,7 +1352,7 @@
   },
   "GitHubAdd.dc.html": {
    "x": 1520,
-   "y": 26450,
+   "y": 30970,
    "w": 1440,
    "h": 900,
    "title": "GitHub: choosing repositories",
@@ -1204,7 +1362,7 @@
   },
   "GitHubSignIn.dc.html": {
    "x": 3040,
-   "y": 26450,
+   "y": 30970,
    "w": 1440,
    "h": 900,
    "title": "GitHub: not signed in",
@@ -1214,7 +1372,7 @@
   },
   "GitHubMissing.dc.html": {
    "x": 4560,
-   "y": 26450,
+   "y": 30970,
    "w": 960,
    "h": 640,
    "title": "GitHub: its program is missing, smallest window",
@@ -1224,7 +1382,7 @@
   },
   "Usage.dc.html": {
    "x": 0,
-   "y": 27810,
+   "y": 32330,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: AI plans, one nearly used up",
@@ -1234,7 +1392,7 @@
   },
   "UsageIssues.dc.html": {
    "x": 1520,
-   "y": 27810,
+   "y": 32330,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: tokens by issue, pointing at a day",
@@ -1244,7 +1402,7 @@
   },
   "UsageTrouble.dc.html": {
    "x": 3040,
-   "y": 27810,
+   "y": 32330,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: an account that didn\u2019t answer, and a paid key",
@@ -1254,7 +1412,7 @@
   },
   "UsageEmpty.dc.html": {
    "x": 4560,
-   "y": 27810,
+   "y": 32330,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: nothing is counted yet",
@@ -1264,7 +1422,7 @@
   },
   "UsageDark.dc.html": {
    "x": 6080,
-   "y": 27810,
+   "y": 32330,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: AI plans, dark",
@@ -1273,7 +1431,7 @@
   },
   "UsageSmall.dc.html": {
    "x": 7600,
-   "y": 27810,
+   "y": 32330,
    "w": 960,
    "h": 640,
    "title": "Usage and stats: AI plans, smallest window",
@@ -1283,7 +1441,7 @@
   },
   "UsageSmallDown.dc.html": {
    "x": 8640,
-   "y": 27810,
+   "y": 32330,
    "w": 960,
    "h": 640,
    "title": "Usage and stats: tokens, smallest window",
@@ -1293,7 +1451,7 @@
   },
   "UsageWork.dc.html": {
    "x": 0,
-   "y": 28940,
+   "y": 33460,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: work",
@@ -1303,7 +1461,7 @@
   },
   "UsageWorkDark.dc.html": {
    "x": 1520,
-   "y": 28940,
+   "y": 33460,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: work, dark",
@@ -1312,7 +1470,7 @@
   },
   "UsageWorkSmall.dc.html": {
    "x": 3040,
-   "y": 28940,
+   "y": 33460,
    "w": 960,
    "h": 640,
    "title": "Usage and stats: work, smallest window",
@@ -1322,7 +1480,7 @@
   },
   "Preferences.dc.html": {
    "x": 0,
-   "y": 30300,
+   "y": 34820,
    "w": 1440,
    "h": 900,
    "title": "Preferences",
@@ -1332,7 +1490,7 @@
   },
   "PreferencesLook.dc.html": {
    "x": 1520,
-   "y": 30300,
+   "y": 34820,
    "w": 1440,
    "h": 900,
    "title": "Preferences: how it looks",
@@ -1342,7 +1500,7 @@
   },
   "PreferencesLookDark.dc.html": {
    "x": 3040,
-   "y": 30300,
+   "y": 34820,
    "w": 1440,
    "h": 900,
    "title": "Preferences: how it looks, dark",
@@ -1351,7 +1509,7 @@
   },
   "PreferencesSmall.dc.html": {
    "x": 4560,
-   "y": 30300,
+   "y": 34820,
    "w": 960,
    "h": 640,
    "title": "Preferences, smallest window",
@@ -1361,7 +1519,7 @@
   },
   "TellMe.dc.html": {
    "x": 0,
-   "y": 31430,
+   "y": 35950,
    "w": 1440,
    "h": 900,
    "title": "Before the Mac asks whether Nonlinear may tell you something",
@@ -1371,7 +1529,7 @@
   },
   "TellMeOff.dc.html": {
    "x": 1520,
-   "y": 31430,
+   "y": 35950,
    "w": 1440,
    "h": 900,
    "title": "The Mac took it for a no",
@@ -1381,7 +1539,7 @@
   },
   "PreferencesUnasked.dc.html": {
    "x": 3040,
-   "y": 31430,
+   "y": 35950,
    "w": 1440,
    "h": 900,
    "title": "Preferences, after \u201cNot now\u201d: the Mac hasn\u2019t asked yet",
@@ -1391,7 +1549,7 @@
   },
   "PreferencesOff.dc.html": {
    "x": 4560,
-   "y": 31430,
+   "y": 35950,
    "w": 1440,
    "h": 900,
    "title": "Preferences, while notices are turned off in the Mac\u2019s settings",
@@ -1401,7 +1559,7 @@
   },
   "TellMeDark.dc.html": {
    "x": 6080,
-   "y": 31430,
+   "y": 35950,
    "w": 1440,
    "h": 900,
    "title": "Before the Mac asks, dark",
@@ -1410,7 +1568,7 @@
   },
   "TellMeSmall.dc.html": {
    "x": 7600,
-   "y": 31430,
+   "y": 35950,
    "w": 960,
    "h": 640,
    "title": "Before the Mac asks, smallest window",
@@ -1420,7 +1578,7 @@
   },
   "Backups.dc.html": {
    "x": 0,
-   "y": 32560,
+   "y": 37080,
    "w": 1440,
    "h": 900,
    "title": "Backups",
@@ -1430,7 +1588,7 @@
   },
   "BackupsTrouble.dc.html": {
    "x": 1520,
-   "y": 32560,
+   "y": 37080,
    "w": 1440,
    "h": 900,
    "title": "Backups: the last one didn\u2019t work",
@@ -1440,7 +1598,7 @@
   },
   "LookInside.dc.html": {
    "x": 3040,
-   "y": 32560,
+   "y": 37080,
    "w": 1440,
    "h": 900,
    "title": "Looking inside a backup",
@@ -1450,7 +1608,7 @@
   },
   "GoBack.dc.html": {
    "x": 4560,
-   "y": 32560,
+   "y": 37080,
    "w": 1440,
    "h": 900,
    "title": "Going back to a backup",
@@ -1460,7 +1618,7 @@
   },
   "LookInsideDark.dc.html": {
    "x": 6080,
-   "y": 32560,
+   "y": 37080,
    "w": 1440,
    "h": 900,
    "title": "Looking inside a backup, dark",
@@ -1469,7 +1627,7 @@
   },
   "BackupsSmall.dc.html": {
    "x": 7600,
-   "y": 32560,
+   "y": 37080,
    "w": 960,
    "h": 640,
    "title": "Backups, smallest window",
@@ -1479,7 +1637,7 @@
   },
   "LookInsideSmall.dc.html": {
    "x": 8640,
-   "y": 32560,
+   "y": 37080,
    "w": 960,
    "h": 640,
    "title": "Looking inside a backup, smallest window",
@@ -1489,7 +1647,7 @@
   },
   "BarTest.dc.html": {
    "x": 0,
-   "y": 33690,
+   "y": 38210,
    "w": 1440,
    "h": 900,
    "title": "The bar of a test copy",
@@ -1499,7 +1657,7 @@
   },
   "BarPractice.dc.html": {
    "x": 1520,
-   "y": 33690,
+   "y": 38210,
    "w": 1440,
    "h": 900,
    "title": "The bar of the practice copy",
@@ -1509,7 +1667,7 @@
   },
   "BoardEmpty.dc.html": {
    "x": 0,
-   "y": 34820,
+   "y": 39340,
    "w": 1440,
    "h": 900,
    "title": "An empty board, on the first day",
@@ -1519,7 +1677,7 @@
   },
   "InboxEmpty.dc.html": {
    "x": 1520,
-   "y": 34820,
+   "y": 39340,
    "w": 1440,
    "h": 900,
    "title": "An empty Inbox",
@@ -1529,7 +1687,7 @@
   },
   "WaitingEmpty.dc.html": {
    "x": 3040,
-   "y": 34820,
+   "y": 39340,
    "w": 1440,
    "h": 900,
    "title": "Nothing waits for you",
@@ -1539,7 +1697,7 @@
   },
   "SearchEmpty.dc.html": {
    "x": 4560,
-   "y": 34820,
+   "y": 39340,
    "w": 1440,
    "h": 900,
    "title": "Search finds nothing",
@@ -1549,7 +1707,7 @@
   },
   "BoardEmptyDark.dc.html": {
    "x": 6080,
-   "y": 34820,
+   "y": 39340,
    "w": 1440,
    "h": 900,
    "title": "An empty board, dark",
@@ -1558,7 +1716,7 @@
   },
   "BoardEmptySmall.dc.html": {
    "x": 7600,
-   "y": 34820,
+   "y": 39340,
    "w": 960,
    "h": 640,
    "title": "An empty board, smallest window",
@@ -1568,7 +1726,7 @@
   },
   "SearchEmptySmall.dc.html": {
    "x": 8640,
-   "y": 34820,
+   "y": 39340,
    "w": 960,
    "h": 640,
    "title": "Search finds nothing, smallest window",
@@ -1578,7 +1736,7 @@
   },
   "Stopped.dc.html": {
    "x": 0,
-   "y": 35950,
+   "y": 40470,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear stopped, and what to do",
@@ -1588,7 +1746,7 @@
   },
   "StoppedDark.dc.html": {
    "x": 1520,
-   "y": 35950,
+   "y": 40470,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear stopped, dark",
@@ -1597,7 +1755,7 @@
   },
   "StoppedMissing.dc.html": {
    "x": 3040,
-   "y": 35950,
+   "y": 40470,
    "w": 960,
    "h": 640,
    "title": "Nonlinear can\u2019t start: its database is missing, smallest window",
@@ -1607,7 +1765,7 @@
   },
   "MenuBar.dc.html": {
    "x": 0,
-   "y": 37080,
+   "y": 41600,
    "w": 960,
    "h": 640,
    "title": "The menu in the Mac\u2019s menu bar",
@@ -1617,7 +1775,7 @@
   },
   "Quit.dc.html": {
    "x": 1040,
-   "y": 37080,
+   "y": 41600,
    "w": 960,
    "h": 640,
    "title": "Quitting while agents work",
@@ -1627,7 +1785,7 @@
   },
   "IssuePage.dc.html": {
    "x": 0,
-   "y": 38440,
+   "y": 42960,
    "w": 1440,
    "h": 900,
    "title": "One issue, as stage 1b has it",
@@ -1637,7 +1795,7 @@
   },
   "IssuePageDown.dc.html": {
    "x": 1520,
-   "y": 38440,
+   "y": 42960,
    "w": 1440,
    "h": 900,
    "title": "One issue, scrolled down to what happened",
@@ -1647,7 +1805,7 @@
   },
   "IssuePageDark.dc.html": {
    "x": 3040,
-   "y": 38440,
+   "y": 42960,
    "w": 1440,
    "h": 900,
    "title": "One issue, dark",
@@ -1656,7 +1814,7 @@
   },
   "IssuePageSmall.dc.html": {
    "x": 4560,
-   "y": 38440,
+   "y": 42960,
    "w": 960,
    "h": 640,
    "title": "One issue, smallest window",
@@ -1666,7 +1824,7 @@
   },
   "IssuePageSmallDown.dc.html": {
    "x": 5600,
-   "y": 38440,
+   "y": 42960,
    "w": 960,
    "h": 640,
    "title": "One issue, smallest window, scrolled down",
@@ -1676,7 +1834,7 @@
   },
   "IssueWrite.dc.html": {
    "x": 0,
-   "y": 39570,
+   "y": 44090,
    "w": 1440,
    "h": 900,
    "title": "Changing the text where it stands",
@@ -1686,7 +1844,7 @@
   },
   "IssueLine.dc.html": {
    "x": 1520,
-   "y": 39570,
+   "y": 44090,
    "w": 1440,
    "h": 900,
    "title": "A line that was shown to work gets other words",
@@ -1696,7 +1854,7 @@
   },
   "IssuePick.dc.html": {
    "x": 3040,
-   "y": 39570,
+   "y": 44090,
    "w": 1440,
    "h": 900,
    "title": "Choosing labels",
@@ -1706,7 +1864,7 @@
   },
   "IssueMenu.dc.html": {
    "x": 4560,
-   "y": 39570,
+   "y": 44090,
    "w": 1440,
    "h": 900,
    "title": "The menu of an issue",
@@ -1716,7 +1874,7 @@
   },
   "IssueFree.dc.html": {
    "x": 0,
-   "y": 40700,
+   "y": 45220,
    "w": 1440,
    "h": 900,
    "title": "An issue that nobody has",
@@ -1726,7 +1884,7 @@
   },
   "IssueGive.dc.html": {
    "x": 1520,
-   "y": 40700,
+   "y": 45220,
    "w": 1440,
    "h": 900,
    "title": "Giving it to somebody",
@@ -1736,7 +1894,7 @@
   },
   "IssueFreeDark.dc.html": {
    "x": 3040,
-   "y": 40700,
+   "y": 45220,
    "w": 1440,
    "h": 900,
    "title": "An issue that nobody has, dark",
@@ -1745,7 +1903,7 @@
   },
   "IssueEnd.dc.html": {
    "x": 4560,
-   "y": 40700,
+   "y": 45220,
    "w": 960,
    "h": 640,
    "title": "Ending a claim, smallest window",
@@ -1755,7 +1913,7 @@
   },
   "IssueStuck.dc.html": {
    "x": 0,
-   "y": 41830,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "One issue, stuck, with an open question",
@@ -1765,7 +1923,7 @@
   },
   "IssueCheck.dc.html": {
    "x": 1520,
-   "y": 41830,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "One issue that needs your check",
@@ -1775,7 +1933,7 @@
   },
   "IssueStuckDark.dc.html": {
    "x": 3040,
-   "y": 41830,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "One issue, stuck, dark",
@@ -1784,7 +1942,7 @@
   },
   "IssueCheckDark.dc.html": {
    "x": 4560,
-   "y": 41830,
+   "y": 46350,
    "w": 1440,
    "h": 900,
    "title": "One issue that needs your check, dark",
@@ -1793,7 +1951,7 @@
   },
   "IssueStuckSmall.dc.html": {
    "x": 6080,
-   "y": 41830,
+   "y": 46350,
    "w": 960,
    "h": 640,
    "title": "One issue, stuck, smallest window",
@@ -1803,7 +1961,7 @@
   },
   "IssueCheckSmall.dc.html": {
    "x": 7120,
-   "y": 41830,
+   "y": 46350,
    "w": 960,
    "h": 640,
    "title": "One issue that needs your check, smallest window",
@@ -1813,7 +1971,7 @@
   },
   "IssueTick.dc.html": {
    "x": 0,
-   "y": 42960,
+   "y": 47480,
    "w": 1440,
    "h": 900,
    "title": "Ticking a line yourself",
@@ -1823,7 +1981,7 @@
   },
   "IssueTie.dc.html": {
    "x": 1520,
-   "y": 42960,
+   "y": 47480,
    "w": 1440,
    "h": 900,
    "title": "Tying it to another issue: how",
@@ -1833,7 +1991,7 @@
   },
   "IssueTieFind.dc.html": {
    "x": 3040,
-   "y": 42960,
+   "y": 47480,
    "w": 1440,
    "h": 900,
    "title": "Tying it to another issue: which one",
@@ -1843,7 +2001,7 @@
   },
   "IssueUntie.dc.html": {
    "x": 4560,
-   "y": 42960,
+   "y": 47480,
    "w": 960,
    "h": 640,
    "title": "A tie is taken away, smallest window",
@@ -1853,7 +2011,7 @@
   },
   "IssueUntieParent.dc.html": {
    "x": 5600,
-   "y": 42960,
+   "y": 47480,
    "w": 960,
    "h": 640,
    "title": "What it belongs to is taken away, smallest window",
@@ -1863,7 +2021,7 @@
   },
   "DayPick.dc.html": {
    "x": 0,
-   "y": 44090,
+   "y": 48610,
    "w": 1440,
    "h": 900,
    "title": "A day to pick",
@@ -1873,7 +2031,7 @@
   },
   "DayTyped.dc.html": {
    "x": 1520,
-   "y": 44090,
+   "y": 48610,
    "w": 1440,
    "h": 900,
    "title": "A day that is typed",
@@ -1883,7 +2041,7 @@
   },
   "DayOdd.dc.html": {
    "x": 3040,
-   "y": 44090,
+   "y": 48610,
    "w": 1440,
    "h": 900,
    "title": "Typed, but no day",
@@ -1893,7 +2051,7 @@
   },
   "DayRange.dc.html": {
    "x": 4560,
-   "y": 44090,
+   "y": 48610,
    "w": 1440,
    "h": 900,
    "title": "From, to of a project",
@@ -1903,7 +2061,7 @@
   },
   "DayPickDark.dc.html": {
    "x": 6080,
-   "y": 44090,
+   "y": 48610,
    "w": 1440,
    "h": 900,
    "title": "A day to pick, dark",
@@ -1912,7 +2070,7 @@
   },
   "DayPickSmall.dc.html": {
    "x": 7600,
-   "y": 44090,
+   "y": 48610,
    "w": 960,
    "h": 640,
    "title": "A day to pick, smallest window, just opened",
@@ -1922,7 +2080,7 @@
   },
   "DayRangeSmall.dc.html": {
    "x": 8640,
-   "y": 44090,
+   "y": 48610,
    "w": 960,
    "h": 640,
    "title": "From, to of a project, smallest window, with its end",
@@ -1932,7 +2090,7 @@
   },
   "WaitingAsk.dc.html": {
    "x": 0,
-   "y": 45220,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: a question",
@@ -1942,7 +2100,7 @@
   },
   "WaitingCheck.dc.html": {
    "x": 1520,
-   "y": 45220,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: a check with its proof",
@@ -1952,7 +2110,7 @@
   },
   "WaitingBack.dc.html": {
    "x": 3040,
-   "y": 45220,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: sending it back",
@@ -1962,7 +2120,7 @@
   },
   "WaitingCheckDark.dc.html": {
    "x": 4560,
-   "y": 45220,
+   "y": 49740,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: a check, dark",
@@ -1971,7 +2129,7 @@
   },
   "WaitingCheckSmall.dc.html": {
    "x": 6080,
-   "y": 45220,
+   "y": 49740,
    "w": 960,
    "h": 640,
    "title": "Waiting on you: a check, smallest window",
@@ -1981,7 +2139,7 @@
   },
   "WaitingSaid.dc.html": {
    "x": 0,
-   "y": 46350,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: an answer that was passed on",
@@ -1991,7 +2149,7 @@
   },
   "WaitingNotice.dc.html": {
    "x": 1520,
-   "y": 46350,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: a notice of Nonlinear itself",
@@ -2001,7 +2159,7 @@
   },
   "WaitingNoticeDark.dc.html": {
    "x": 3040,
-   "y": 46350,
+   "y": 50870,
    "w": 1440,
    "h": 900,
    "title": "Waiting on you: a notice, dark",
@@ -2010,7 +2168,7 @@
   },
   "WaitingSaidSmall.dc.html": {
    "x": 4560,
-   "y": 46350,
+   "y": 50870,
    "w": 960,
    "h": 640,
    "title": "Waiting on you: an answer that was passed on, smallest window",
@@ -2020,7 +2178,7 @@
   },
   "WaitingNoticeSmall.dc.html": {
    "x": 5600,
-   "y": 46350,
+   "y": 50870,
    "w": 960,
    "h": 640,
    "title": "Waiting on you: a notice, smallest window",
@@ -2030,7 +2188,7 @@
   },
   "FilePicture.dc.html": {
    "x": 0,
-   "y": 47480,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "A picture, with its versions",
@@ -2040,7 +2198,7 @@
   },
   "FilePdf.dc.html": {
    "x": 1520,
-   "y": 47480,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "A PDF",
@@ -2050,7 +2208,7 @@
   },
   "FileText.dc.html": {
    "x": 3040,
-   "y": 47480,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "Text, and an older version",
@@ -2060,7 +2218,7 @@
   },
   "FilePictureDark.dc.html": {
    "x": 4560,
-   "y": 47480,
+   "y": 52000,
    "w": 1440,
    "h": 900,
    "title": "A picture, dark",
@@ -2069,7 +2227,7 @@
   },
   "FilePictureSmall.dc.html": {
    "x": 6080,
-   "y": 47480,
+   "y": 52000,
    "w": 960,
    "h": 640,
    "title": "A picture, smallest window",
@@ -2079,7 +2237,7 @@
   },
   "FileHtml.dc.html": {
    "x": 0,
-   "y": 48610,
+   "y": 53130,
    "w": 1440,
    "h": 900,
    "title": "A web page is shown as text, and an SVG too",
@@ -2089,7 +2247,7 @@
   },
   "FileOther.dc.html": {
    "x": 1520,
-   "y": 48610,
+   "y": 53130,
    "w": 1440,
    "h": 900,
    "title": "A file that can\u2019t be shown",
@@ -2099,7 +2257,7 @@
   },
   "FileLong.dc.html": {
    "x": 3040,
-   "y": 48610,
+   "y": 53130,
    "w": 960,
    "h": 640,
    "title": "A very long text, smallest window",
@@ -2109,7 +2267,7 @@
   },
   "FileFilm.dc.html": {
    "x": 0,
-   "y": 49740,
+   "y": 54260,
    "w": 1440,
    "h": 900,
    "title": "A film",
@@ -2119,7 +2277,7 @@
   },
   "FilmBig.dc.html": {
    "x": 1520,
-   "y": 49740,
+   "y": 54260,
    "w": 1440,
    "h": 900,
    "title": "A film that is too big to play here",
@@ -2129,7 +2287,7 @@
   },
   "FileFilmDark.dc.html": {
    "x": 3040,
-   "y": 49740,
+   "y": 54260,
    "w": 1440,
    "h": 900,
    "title": "A film, dark",
@@ -2138,7 +2296,7 @@
   },
   "FilmOdd.dc.html": {
    "x": 4560,
-   "y": 49740,
+   "y": 54260,
    "w": 960,
    "h": 640,
    "title": "A film that can\u2019t be played here, smallest window",
@@ -2148,7 +2306,7 @@
   },
   "FileSound.dc.html": {
    "x": 5600,
-   "y": 49740,
+   "y": 54260,
    "w": 960,
    "h": 640,
    "title": "Sound, smallest window",
@@ -2158,7 +2316,7 @@
   },
   "FilesDrop.dc.html": {
    "x": 0,
-   "y": 50870,
+   "y": 55390,
    "w": 1440,
    "h": 900,
    "title": "Dropping files on an issue",
@@ -2168,7 +2326,7 @@
   },
   "FilesSending.dc.html": {
    "x": 1520,
-   "y": 50870,
+   "y": 55390,
    "w": 1440,
    "h": 900,
    "title": "Files on their way, and one that is too big",
@@ -2178,7 +2336,7 @@
   },
   "FileTrashed.dc.html": {
    "x": 3040,
-   "y": 50870,
+   "y": 55390,
    "w": 1440,
    "h": 900,
    "title": "A proof that is in the trash",
@@ -2188,7 +2346,7 @@
   },
   "FilesSendingDark.dc.html": {
    "x": 4560,
-   "y": 50870,
+   "y": 55390,
    "w": 1440,
    "h": 900,
    "title": "Files on their way, dark",
@@ -2197,7 +2355,7 @@
   },
   "FilesSendingSmall.dc.html": {
    "x": 6080,
-   "y": 50870,
+   "y": 55390,
    "w": 960,
    "h": 640,
    "title": "Files on their way, smallest window",
@@ -2207,7 +2365,7 @@
   },
   "NoAnswer.dc.html": {
    "x": 0,
-   "y": 52000,
+   "y": 56520,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear doesn\u2019t answer for a moment",
@@ -2217,7 +2375,7 @@
   },
   "NoAnswerIssue.dc.html": {
    "x": 1520,
-   "y": 52000,
+   "y": 56520,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear doesn\u2019t answer: what changes something is grey",
@@ -2227,7 +2385,7 @@
   },
   "NoAnswerNew.dc.html": {
    "x": 3040,
-   "y": 52000,
+   "y": 56520,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear doesn\u2019t answer: a new issue can be begun",
@@ -2237,7 +2395,7 @@
   },
   "NoAnswerDark.dc.html": {
    "x": 4560,
-   "y": 52000,
+   "y": 56520,
    "w": 1440,
    "h": 900,
    "title": "Nonlinear doesn\u2019t answer, dark",
@@ -2246,7 +2404,7 @@
   },
   "ViewSearch.dc.html": {
    "x": 0,
-   "y": 53130,
+   "y": 57650,
    "w": 1440,
    "h": 900,
    "title": "Searching inside a view",
@@ -2256,7 +2414,7 @@
   },
   "Drafts.dc.html": {
    "x": 1520,
-   "y": 53130,
+   "y": 57650,
    "w": 1440,
    "h": 900,
    "title": "Drafts, opened from New issue",
@@ -2266,7 +2424,7 @@
   },
   "AllMenu.dc.html": {
    "x": 3040,
-   "y": 53130,
+   "y": 57650,
    "w": 1440,
    "h": 900,
    "title": "All issues, with its menu",
@@ -2276,7 +2434,7 @@
   },
   "ViewSearchSmall.dc.html": {
    "x": 4560,
-   "y": 53130,
+   "y": 57650,
    "w": 960,
    "h": 640,
    "title": "Searching inside a view, smallest window",
@@ -2286,7 +2444,7 @@
   },
   "ProjectNew.dc.html": {
    "x": 0,
-   "y": 54260,
+   "y": 58780,
    "w": 1440,
    "h": 900,
    "title": "Making a project",
@@ -2296,7 +2454,7 @@
   },
   "TeamNew.dc.html": {
    "x": 1520,
-   "y": 54260,
+   "y": 58780,
    "w": 1440,
    "h": 900,
    "title": "Adding a team",
@@ -2306,7 +2464,7 @@
   },
   "ProjectHeld.dc.html": {
    "x": 3040,
-   "y": 54260,
+   "y": 58780,
    "w": 1440,
    "h": 900,
    "title": "A project that somebody works in can\u2019t go to the trash",
@@ -2316,7 +2474,7 @@
   },
   "BrainPage.dc.html": {
    "x": 0,
-   "y": 55390,
+   "y": 59910,
    "w": 1440,
    "h": 900,
    "title": "The shared brain",
@@ -2326,7 +2484,7 @@
   },
   "BrainMenu.dc.html": {
    "x": 1520,
-   "y": 55390,
+   "y": 59910,
    "w": 1440,
    "h": 900,
    "title": "The menu of a decision",
@@ -2336,7 +2494,7 @@
   },
   "BrainPageDark.dc.html": {
    "x": 3040,
-   "y": 55390,
+   "y": 59910,
    "w": 1440,
    "h": 900,
    "title": "The shared brain, dark",
@@ -2345,7 +2503,7 @@
   },
   "BrainPageSmall.dc.html": {
    "x": 4560,
-   "y": 55390,
+   "y": 59910,
    "w": 960,
    "h": 640,
    "title": "The shared brain, smallest window",
@@ -2355,7 +2513,7 @@
   },
   "MoveTeam.dc.html": {
    "x": 0,
-   "y": 56520,
+   "y": 61040,
    "w": 1440,
    "h": 900,
    "title": "Moving an issue to another team",
@@ -2365,7 +2523,7 @@
   },
   "MoveTeamDone.dc.html": {
    "x": 1520,
-   "y": 56520,
+   "y": 61040,
    "w": 1440,
    "h": 900,
    "title": "It was moved, and what stayed behind",
@@ -2375,7 +2533,7 @@
   },
   "SeveralMore.dc.html": {
    "x": 3040,
-   "y": 56520,
+   "y": 61040,
    "w": 960,
    "h": 640,
    "title": "Moving several, smallest window",
@@ -2385,7 +2543,7 @@
   },
   "StartNon.dc.html": {
    "x": 0,
-   "y": 57650,
+   "y": 62170,
    "w": 1440,
    "h": 900,
    "title": "First start, 4, with the link for the command",
@@ -2395,7 +2553,7 @@
   },
   "CrewPaid.dc.html": {
    "x": 1520,
-   "y": 57650,
+   "y": 62170,
    "w": 1440,
    "h": 900,
    "title": "Agents on a paid key, in the crew list",
@@ -2405,7 +2563,7 @@
   },
   "BackupsSame.dc.html": {
    "x": 3040,
-   "y": 57650,
+   "y": 62170,
    "w": 1440,
    "h": 900,
    "title": "Backups: the same disk, and something left over",
@@ -2415,7 +2573,7 @@
   },
   "UsageOdd.dc.html": {
    "x": 0,
-   "y": 58780,
+   "y": 63300,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: an answer that nobody knows yet",
@@ -2425,7 +2583,7 @@
   },
   "UsageTable.dc.html": {
    "x": 1520,
-   "y": 58780,
+   "y": 63300,
    "w": 1440,
    "h": 900,
    "title": "Usage and stats: the numbers as a table",
@@ -2435,7 +2593,7 @@
   },
   "Chats.dc.html": {
    "x": 0,
-   "y": 60140,
+   "y": 64660,
    "w": 1440,
    "h": 900,
    "title": "Chats beside each other",
@@ -2445,7 +2603,7 @@
   },
   "ChatNew.dc.html": {
    "x": 1520,
-   "y": 60140,
+   "y": 64660,
    "w": 1440,
    "h": 900,
    "title": "A new chat: which model",
@@ -2455,7 +2613,7 @@
   },
   "ChatNewWork.dc.html": {
    "x": 3040,
-   "y": 60140,
+   "y": 64660,
    "w": 1440,
    "h": 900,
    "title": "A model of this Mac that is to work",
@@ -2465,7 +2623,7 @@
   },
   "ChatsDark.dc.html": {
    "x": 4560,
-   "y": 60140,
+   "y": 64660,
    "w": 1440,
    "h": 900,
    "title": "Chats, dark",
@@ -2474,7 +2632,7 @@
   },
   "ChatsSmall.dc.html": {
    "x": 6080,
-   "y": 60140,
+   "y": 64660,
    "w": 960,
    "h": 640,
    "title": "Chats, smallest window",
@@ -2484,7 +2642,7 @@
   },
   "ChatMove.dc.html": {
    "x": 0,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "Moving a chat",
@@ -2494,7 +2652,7 @@
   },
   "ChatFloat.dc.html": {
    "x": 1520,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "One floats, one asks",
@@ -2504,7 +2662,7 @@
   },
   "ChatTune.dc.html": {
    "x": 3040,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "Tuning a chat",
@@ -2514,7 +2672,7 @@
   },
   "ChatTunes.dc.html": {
    "x": 4560,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "Tuning, by where the model runs",
@@ -2524,7 +2682,7 @@
   },
   "ChatFine.dc.html": {
    "x": 6080,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "Everything there is to set for a chat on this Mac",
@@ -2534,7 +2692,7 @@
   },
   "ChatModelSet.dc.html": {
    "x": 7600,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "The settings of a model on this Mac",
@@ -2544,7 +2702,7 @@
   },
   "ChatStart.dc.html": {
    "x": 9120,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "A model of this Mac that is starting",
@@ -2554,7 +2712,7 @@
   },
   "ChatModels.dc.html": {
    "x": 10640,
-   "y": 61270,
+   "y": 65790,
    "w": 1440,
    "h": 900,
    "title": "The models of this Mac",
@@ -2564,7 +2722,7 @@
   },
   "ChatFirst.dc.html": {
    "x": 12160,
-   "y": 61270,
+   "y": 65790,
    "w": 960,
    "h": 640,
    "title": "The first chat",
@@ -2574,7 +2732,7 @@
   },
   "ChatBig.dc.html": {
    "x": 13200,
-   "y": 61270,
+   "y": 65790,
    "w": 960,
    "h": 640,
    "title": "Before a big model starts",
@@ -2584,7 +2742,7 @@
   },
   "ChatTroubles.dc.html": {
    "x": 0,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Chats that stopped, and why",
@@ -2594,7 +2752,7 @@
   },
   "ChatTroublesDark.dc.html": {
    "x": 1520,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Chats that stopped, dark",
@@ -2603,7 +2761,7 @@
   },
   "ChatSearch.dc.html": {
    "x": 3040,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Finding a chat",
@@ -2613,7 +2771,7 @@
   },
   "ChatFiles.dc.html": {
    "x": 4560,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Files that go along, and one that can\u2019t",
@@ -2623,7 +2781,7 @@
   },
   "ChatModelAdd.dc.html": {
    "x": 6080,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Adding a model of this Mac",
@@ -2633,7 +2791,7 @@
   },
   "ChatNoSplash.dc.html": {
    "x": 7600,
-   "y": 62400,
+   "y": 66920,
    "w": 1440,
    "h": 900,
    "title": "Nothing there to run a model",
@@ -2643,7 +2801,7 @@
   },
   "ChatWindow.dc.html": {
    "x": 9120,
-   "y": 62400,
+   "y": 66920,
    "w": 620,
    "h": 640,
    "title": "A chat in a window of its own",
@@ -4518,6 +4676,22 @@
   "AgentRetire.dc.html",
   "AgentRetired.dc.html",
   "AgentRetireSmall.dc.html",
+  "AccountMenu.dc.html",
+  "AccountRename.dc.html",
+  "AccountRemove.dc.html",
+  "AccountRemoveSmall.dc.html",
+  "AgentAccount.dc.html",
+  "CrewMove.dc.html",
+  "CrewMoveSmall.dc.html",
+  "AccountsSuggest.dc.html",
+  "AccountsAuto.dc.html",
+  "AccountsAutoDark.dc.html",
+  "AccountsAutoSmall.dc.html",
+  "UsageFull.dc.html",
+  "AccountMove.dc.html",
+  "AccountMoved.dc.html",
+  "UsageAccounts.dc.html",
+  "UsageFullDark.dc.html",
   "TeamGeneral.dc.html",
   "TeamStatuses.dc.html",
   "StatusAdd.dc.html",
