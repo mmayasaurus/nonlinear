@@ -1,5 +1,8 @@
 use serde_json::{Map, Value, json};
 
+use std::any::TypeId;
+use std::path::PathBuf;
+
 use super::{NONE, Tool, all, leaves};
 use crate::args::{Cli, Command};
 use clap::CommandFactory;
@@ -29,6 +32,26 @@ fn every_command_is_a_tool_or_says_why_not() {
     for (name, why) in NONE {
         assert!(commands.contains(&name.to_owned()), "{name} is no command");
         assert!(why.len() > 20 && !why.ends_with('.'), "{name}: {why}");
+    }
+}
+
+/// It would be opened with the rights of `non mcp`, and not with the agent's.
+#[test]
+fn no_tool_takes_a_path() {
+    let mut cli = Cli::command();
+    cli.build();
+    let takes_a_path = |path: &[String]| {
+        let command = path
+            .iter()
+            .fold(&cli, |command, name| command.find_subcommand(name).unwrap());
+        let mut all = command.get_arguments();
+        all.any(|arg| arg.get_value_parser().type_id() == TypeId::of::<PathBuf>())
+    };
+    for command in ["attach", "save"] {
+        assert!(takes_a_path(&[command.to_owned()]), "{command}");
+    }
+    for tool in all() {
+        assert!(!takes_a_path(&tool.path), "{}", tool.name);
     }
 }
 
