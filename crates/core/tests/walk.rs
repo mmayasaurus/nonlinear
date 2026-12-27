@@ -16,8 +16,8 @@ use common::edits::{
 use common::{LABELS, Step, World, create, new_issue, newest_event, parts, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HistoryLine, IssueRow, NewLabel, Part, Rows, ToTrash,
-    TrashId, TrashKind, What,
+    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewLabel, Part, Rows,
+    ToTrash, TrashId, TrashKind, Undone, What,
 };
 use proptest::prelude::*;
 use proptest::sample::{Index, select};
@@ -516,6 +516,46 @@ fn another(before: &Values, now: &Values, retired: bool) -> Vec<String> {
     found
 }
 
+/// Who has which issue now: by the number of the claim, what the issue is called, and by whom.
+fn claims(b: &Bench, live: bool) -> BTreeMap<i64, [String; 2]> {
+    let is = if live { "IS NULL" } else { "IS NOT NULL" };
+    let sql = format!(
+        "SELECT json_array(claims.id, prefix || '-' || number, crew.name) FROM claims
+         JOIN issues ON issues.id = issue_id JOIN teams ON teams.id = team_id
+         JOIN crew ON crew.id = claims.crew_id WHERE ended_at {is}"
+    );
+    let one = |text: String| {
+        let (claim, issue, crew) = serde_json::from_str(&text).unwrap();
+        (claim, [issue, crew])
+    };
+    texts(b, &sql).into_iter().map(one).collect()
+}
+
+/// Whoever has an issue loses it only once the owner has said yes to that, and the answer says
+/// who had it. One in the trash is nowhere that somebody could take it from.
+fn no_claim_ends_without_a_word(
+    b: &Bench,
+    before: &BTreeMap<i64, [String; 2]>,
+    asked: &[ChangedSince],
+    undone: &Undone,
+) {
+    let (live, over) = (claims(b, true), claims(b, false));
+    for (claim, [issue, crew]) in before.iter().filter(|(claim, _)| !live.contains_key(claim)) {
+        let mut entries = asked.iter().filter(|one| one.called == "claim");
+        assert!(
+            entries.any(|one| one.what == *issue && one.by.as_ref() == Some(crew)),
+            "nobody asked about {crew} on {issue}: {asked:?}"
+        );
+        let [now_called, _] = &over[claim];
+        let had = |one: &HadIt| one.issue == *now_called && one.crew == *crew;
+        let ended = format!("The claim of {crew} on {issue} ended.");
+        assert!(
+            undone.had.iter().any(had) || undone.message.contains(&ended),
+            "nobody says that {crew} had {issue}: {undone:?}"
+        );
+    }
+}
+
 fn retires(lines: &[HistoryLine]) -> bool {
     lines.iter().any(|line| line.what == "crew.retire")
 }
@@ -524,7 +564,7 @@ fn retires(lines: &[HistoryLine]) -> bool {
 /// what it did, or why it can't be.
 fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
     let b = &walk.world.b;
-    let was = shown(b);
+    let (was, live) = (shown(b), claims(b, true));
     let undone = match undo(b, event) {
         Ok(undone) => undone,
         Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
@@ -534,6 +574,8 @@ fn goes_back(walk: &Walk, event: i64) -> Result<Vec<i64>, String> {
     all_of_it_is_told(b, &was, &now);
     the_trash_hides_what_is_in_it(walk, &now);
     assert_eq!(undone.over, []);
+    // Another ID doesn't matter.
+    assert!(live.keys().eq(claims(b, true).keys()), "{undone:?}");
     assert!(undone.message.ends_with('.'), "{}", undone.message);
     Ok(undone.events)
 }
@@ -546,6 +588,33 @@ fn has_the_name(why: &str) -> bool {
 }
 
 // ---- With something else in between ----
+
+/// What can stand in the way of a call that is taken back, once others did something. Each of
+/// these says what it is, and so what somebody can do about it. No other refusal is meant.
+fn is_in_the_way(why: &str) -> bool {
+    let ends = [
+        // What the call was about, or what it would be given again.
+        " is in the trash.",
+        " is in the trash already.",
+        " can't come back alone. Put that back first.",
+        " went there with it.",
+        " and all of it comes back.",
+        // Somebody has put it back by hand.
+        " isn't in the trash, so nothing changed.",
+        " isn't retired, so nothing changed.",
+        // Nobody who left the crew gets anything.
+        " isn't in the crew any more.",
+        " can't go back to it. Bring it back first.",
+        " is retired already.",
+        // It is in another team by now.
+        ", and this team has no such label.",
+    ];
+    has_the_name(why)
+        || ends.iter().any(|end| why.ends_with(end))
+        || why.starts_with("The status \"") && why.contains("\" belongs to another team than ")
+        // Somebody works in a project or a team that would go there again.
+        || why.contains(" can't go to the trash now: ")
+}
 
 /// Whether the group of a label allows one label at most. One for every team decides too.
 fn takes_one(values: &Values, label: &str) -> bool {
@@ -574,6 +643,63 @@ fn id_of(values: &Values, issue: &Value) -> String {
     let prefix = of("teams", &of("issues", issue, "team_id"), "prefix");
     let prefix = prefix.as_str().unwrap_or_default();
     format!("{prefix}-{}", of("issues", issue, "number"))
+}
+
+/// What the owner was told would go into the trash along with a project or a team.
+fn goes_along(asked: &[ChangedSince]) -> Vec<String> {
+    let contents = asked.iter().filter(|one| one.called == "contents");
+    let names = contents.flat_map(|one| one.now.as_deref().unwrap_or_default().split(", "));
+    names.map(str::to_owned).collect()
+}
+
+/// What went into the trash with a project or a team, although it wasn't there after the call,
+/// and nobody was asked about it. `mine`, `theirs` and `now` as in `lost`.
+fn went_unseen([mine, theirs, now]: [&Values; 3], asked: &[ChangedSince]) -> Vec<String> {
+    let of = |values: &Values, table: &str, id: &str, column: &str| {
+        let key = [table, id, column].map(Into::into);
+        values.get(&key).cloned().unwrap_or_default()
+    };
+    let is_out = |values: &Values, table: &str, id: &str| {
+        of(values, table, id, "trashed_at") == json!(false)
+    };
+    let asked_about = goes_along(asked);
+    let mut unseen = Vec::new();
+    for [table, id, _] in theirs.keys().filter(|key| key[2] == "trashed_at") {
+        let holders = match table.as_str() {
+            "issues" | "brain" => &[("projects", "project_id"), ("teams", "team_id")][..],
+            "projects" | "labels" => &[("teams", "team_id")],
+            _ => continue,
+        };
+        for (holder, column) in holders {
+            let within = of(theirs, table, id, column);
+            let went = |holder_id: &str| {
+                is_out(theirs, holder, holder_id) && !is_out(now, holder, holder_id)
+            };
+            let was_there = is_out(mine, table, id) && of(mine, table, id, column) == within;
+            if within.is_null()
+                || was_there
+                || !is_out(theirs, table, id)
+                || !went(&within.to_string())
+            {
+                continue;
+            }
+            let text = |column: &str| of(theirs, table, id, column).as_str().map(str::to_owned);
+            let name = text("name").unwrap_or_default();
+            let called = match table.as_str() {
+                "issues" => id_of(theirs, &json!(id.parse::<i64>().unwrap())),
+                "brain" => format!("fact number {id}"),
+                "projects" => format!("the project \"{name}\""),
+                _ => match text("grp") {
+                    Some(group) => format!("the label \"{group} › {name}\""),
+                    None => format!("the label \"{name}\""),
+                },
+            };
+            if !asked_about.contains(&called) {
+                unseen.push(format!("{called}, in {holder} number {within}"));
+            }
+        }
+    }
+    unseen
 }
 
 /// What a call that was taken back left otherwise than it should have. `was` is from before
@@ -618,8 +744,21 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             }
             ["done_means", ..] => over(Field::DoneMeans),
             ["crew_teams", ..] => over(Field::Teams),
-            // One that has left its project by now doesn't go where that goes.
-            ["issues", _, "trashed_at" | "trashed_with"] => !steady("project_id"),
+            // It isn't in the project any more that the call was about, so it doesn't go where
+            // that goes. Or it is in there since, and the owner was asked whether it goes too.
+            ["issues", id, "trashed_at" | "trashed_with"] => {
+                let project = |values: &Values| {
+                    let of = ["issues", id, "project_id"].map(Into::into);
+                    values
+                        .get(&of)
+                        .filter(|project| !project.is_null())
+                        .cloned()
+                };
+                let [mine, theirs] = [all[1], all[2]].map(project);
+                (mine.is_some() && theirs != mine)
+                    || goes_along(asked)
+                        .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
+            }
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
             [_, _, "finished_at"] => turned("status_id"),
@@ -645,7 +784,14 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             let new = key[0] == "labels" && was.is_none();
             (now != was && !new).then_some("only the call did that")
         } else {
-            (asked.is_empty() && now != theirs && theirs != was).then_some("nobody was asked")
+            let about_it = match (key[0].as_str(), key[1].parse::<i64>()) {
+                ("issues", Ok(id)) => {
+                    let issue = id_of(all[2], &json!(id));
+                    asked.iter().any(|one| one.what == issue)
+                }
+                _ => !asked.is_empty(),
+            };
+            (!about_it && now != theirs && theirs != was).then_some("nobody was asked")
         };
         if let Some(what) = what {
             lost.push(format!(
@@ -773,6 +919,7 @@ proptest! {
             }
             let b = &walk.world.b;
             let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
+            let live = claims(b, true);
             let event = which.get(&can).event;
             let mut undone = undo(b, event);
             let mut asked = Vec::new();
@@ -791,16 +938,21 @@ proptest! {
             }
             let undone = match undone {
                 Ok(undone) => undone,
-                // It says why. What is in the trash doesn't change, for example.
-                Err(CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }) => {
+                Err(
+                    why @ (CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }),
+                ) => {
+                    prop_assert!(is_in_the_way(&why.to_string()), "{}: {:?}", why, lines);
                     continue;
                 }
                 Err(other) => panic!("{other:?}"),
             };
+            no_claim_ends_without_a_word(b, &live, &asked, &undone);
             let now = values(b);
             let all = [&was, &mine, &theirs, &now];
             let lost = lost(all, &asked, retires(&lines));
             prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
+            let unseen = went_unseen([&mine, &theirs, &now], &asked);
+            prop_assert_eq!(&unseen, &[""; 0], "{:?} {:?}", lines, undone);
             the_trash_hides_what_is_in_it(&walk, &shown(b));
             // And there again.
             if let Some(event) = undone.events.first() {

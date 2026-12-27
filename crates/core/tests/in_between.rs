@@ -633,6 +633,58 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
 }
 
+/// Whoever changes many issues at once has none of their cards in view. So each of them is
+/// looked at, and not only the first one.
+#[test]
+fn each_issue_of_a_call_is_asked_about() {
+    let b = Bench::quick();
+    let agents = ["agent-a", "agent-c"].map(|name| b.agent(name, name));
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    for id in &ids {
+        dragged(&b, id, "done");
+    }
+    let [done, progress] = ["done", "progress"].map(|kind| json!(status(&b, "TST", kind)));
+    let edits = ids.each_ref().map(|id| {
+        let what = What::Issue(id.clone());
+        edit(what, Field::Status, done.clone(), progress.clone())
+    });
+    let event = b.store.edit(&owner_ctx(), &edits).unwrap()[0];
+    for (agent, id) in agents.iter().zip(&ids) {
+        b.store.claim(&agent.ctx(), id, false, &[]).unwrap();
+        let why = format!("{id} waits.");
+        b.store.stuck(&agent.ctx(), id, Some(&why)).unwrap();
+    }
+    let (changed, _) = asked(&b, event);
+    let also: Vec<_> = changed
+        .iter()
+        .map(|one| one.also.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        also,
+        [
+            "TST-1 is stuck by now, and wouldn't be any more.",
+            "TST-2 is stuck by now, and wouldn't be any more.",
+            "agent-c works on TST-2 by now, and that would end.",
+            "agent-a works on TST-1 by now, and that would end.",
+        ]
+    );
+    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    assert_eq!(undone.over, changed);
+    assert_eq!(
+        undone.message,
+        "Took back the change to the status of TST-3. TST-2 is back in Done. Nobody is working \
+         on it now: agent-c had it before. TST-1 is back in Done. Nobody is working on it now: \
+         agent-a had it before. TST-1 was stuck since then, and isn't any more. It was: TST-1 \
+         waits. TST-2 was stuck since then, and isn't any more. It was: TST-2 waits."
+    );
+    let had: Vec<_> = undone
+        .had
+        .iter()
+        .map(|had| (&*had.issue, &*had.crew))
+        .collect();
+    assert_eq!(had, [("TST-2", "agent-c"), ("TST-1", "agent-a")]);
+}
+
 /// Where it goes on being stuck, there is nothing to ask. And whoever takes back that very
 /// mark means it.
 #[test]
