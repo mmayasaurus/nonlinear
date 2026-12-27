@@ -382,6 +382,24 @@ fn without_an_answer_it_says_whether_something_can_have_changed() {
     }
 }
 
+/// Stands between `non` and the server from now on. `answer` sees each call that changes an
+/// issue, and what it gives back is the answer. If that is nothing, the server is asked.
+fn stand_between(
+    server: &Server,
+    mut answer: impl FnMut(&Value) -> Option<Answer> + Send + 'static,
+) {
+    let mut file = server.file();
+    let real = file.port;
+    let between = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    file.port = between.local_addr().unwrap().port();
+    listen(between, Arc::default(), move |seen| {
+        let edit = seen.json()["op"]["edit_issue"].clone();
+        let instead = if edit.is_null() { None } else { answer(&edit) };
+        instead.unwrap_or_else(|| handed_on(real, seen))
+    });
+    write_server_file(&server.home, &file);
+}
+
 /// Asks the server at a port the same, and gives back what it says.
 fn handed_on(port: u16, seen: &Seen) -> Answer {
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -790,6 +808,27 @@ fn what_it_says_fits_what_was_typed() {
     let said = a.does(&["create", "It waits", "--blocked-by", &id]);
     let then = "TST-2\nIt is filed. To take it once what blocks it is finished: non claim TST-2\n";
     assert_eq!(said, then);
+}
+
+/// The question who may change it is asked by `non` itself, so whoever typed the command hears
+/// nothing of it if no answer comes.
+#[test]
+fn a_number_that_is_missing_is_said_even_if_the_server_goes_away() {
+    let server = Arc::new(Server::start());
+    let team = Team::on(Arc::clone(&server));
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let words = ["edit", &id, "--desc", "Mine"];
+    // What the server does say goes first.
+    stand_between(&server, |_| None);
+    assert!(b.fails(2, &words).starts_with("\"agent-a\" has TST-1"));
+    stand_between(&server, |_| Some(Answer::HangUp));
+    for who in [&a, &b] {
+        let said = who.fails(1, &words);
+        assert!(said.starts_with("Others can change the title"), "{said}");
+        assert!(!said.contains("Nonlinear"), "{said}");
+    }
 }
 
 /// A new group allows one label at most.

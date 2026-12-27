@@ -11,8 +11,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::args::{Clear, Command, Edits, ForTheOwner};
+use crate::client::{ClientError, WAIT};
 use crate::commands::{Ready, found};
 use crate::ending::{Done, Failed};
+use crate::words::failed;
 
 /// The number of a title and a description. The same texts always have the same one, and
 /// others have another: that two of them share one is as likely as 1 in 4 billion.
@@ -46,8 +48,10 @@ impl Ready {
                     blocked_by: Vec::new(),
                     not_blocked_by: Vec::new(),
                 };
-                self.call(command, nothing)?;
-                return Err(refused);
+                // No answer is no reason to say anything else.
+                let asked = self.client.call(&self.place, nothing, WAIT);
+                let no = asked.err().and_then(ClientError::refusal);
+                return Err(no.map_or(refused, |no| failed(no, command)));
             }
         };
         let op = Op::EditIssue {
