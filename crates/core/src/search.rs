@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use heck::ToSnakeCase;
 use nonlinear_wire::{is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::char::is_combining_mark;
@@ -107,6 +108,30 @@ pub(crate) fn add_issue(
 ) -> Result<(), CoreError> {
     add_row(conn, "issue", issue, title, description)?;
     set_lines(conn, issue, lines)
+}
+
+/// Adds the row of a file: its name, as it was first spelled. A name of code is often
+/// several words written as one, such as `LoginPage`. Those words stand beside it, so that
+/// the file is found by each of them too. They are never shown.
+pub(crate) fn add_file(conn: &Connection, file: i64, name: &str) -> Result<(), CoreError> {
+    add_row(conn, FILE, file, "", name)?;
+    conn.execute(
+        "UPDATE search SET lines = ?1 WHERE rowid = ?2",
+        params![written_as_one(name), Of::Files.row(file)],
+    )?;
+    Ok(())
+}
+
+/// The words inside the words of a name, where one of them is several written as one.
+fn written_as_one(name: &str) -> String {
+    let inside = words(name)
+        .into_iter()
+        // A mark on a letter isn't the end of a word, and would pass for one.
+        .filter(|word| !word.chars().any(is_combining_mark))
+        .map(|word| word.to_snake_case())
+        .filter(|parts| parts.contains('_'))
+        .map(|parts| parts.replace('_', " "));
+    inside.collect::<Vec<_>>().join(" ")
 }
 
 /// What "done" means for an issue, as it is found.

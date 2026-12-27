@@ -1064,6 +1064,58 @@ fn a_file_is_found_by_its_name() {
     assert!(one_hit(&b, "ledger").outside);
 }
 
+/// The name of a code file is written in one word. It is found by each part of that word
+/// too, and what the hit shows stays the name.
+#[test]
+fn a_file_is_found_by_the_parts_of_a_name_in_one_word() {
+    let b = Bench::quick();
+    let id = b.issue("Holder");
+    let names = [
+        "LoginPage.tsx",
+        "IMG_1234.PNG",
+        "XMLHttpRequest.log",
+        "re\u{301}sume\u{301}.doc",
+        "tax\u{301}on.txt",
+        "budget.xlsx",
+    ];
+    for name in names {
+        attach(&b, &owner_ctx(), &id, name, name);
+    }
+    let found = |typed: &str| {
+        let hits = search(&b, typed);
+        assert!(hits.iter().all(|hit| hit.kind == "file"), "{hits:?}");
+        hits.into_iter().map(|hit| hit.snippet).collect::<Vec<_>>()
+    };
+    for typed in [
+        "login",
+        "page",
+        "Login page",
+        "page login tsx",
+        "LoginPage",
+        "loginpage.tsx",
+    ] {
+        assert_eq!(found(typed), ["LoginPage.tsx"], "{typed}");
+    }
+    for typed in ["img", "1234", "IMG_1234", "img 1234 png"] {
+        assert_eq!(found(typed), ["IMG_1234.PNG"], "{typed}");
+    }
+    for typed in ["xml", "http", "request", "Http request", "XMLHttpRequest"] {
+        assert_eq!(found(typed), ["XMLHttpRequest.log"], "{typed}");
+    }
+    // A name in one piece is found as before, and a mark on a letter cuts no word in two.
+    assert_eq!(found("budget"), ["budget.xlsx"]);
+    assert_eq!(found("re\u{301}sume\u{301}"), ["r\u{e9}sum\u{e9}.doc"]);
+    assert_eq!(found("r\u{e9}sum\u{e9}"), ["r\u{e9}sum\u{e9}.doc"]);
+    assert_eq!(found("sume"), Vec::<String>::new());
+    assert_eq!(found("tax\u{301}on"), ["tax\u{301}on.txt"]);
+    assert_eq!(found("on"), Vec::<String>::new());
+    // The beginning of a word is still no word.
+    assert_eq!(found("log"), ["XMLHttpRequest.log"]);
+    assert_eq!(found("123"), Vec::<String>::new());
+    // The parts are only for finding it: one row for each file, as before.
+    assert_eq!(rows_of_files(&b), 6);
+}
+
 /// Nothing of the trash is found, and what is removed for good leaves no name behind.
 #[test]
 fn a_file_in_the_trash_is_not_found_and_a_removed_one_leaves_no_row() {

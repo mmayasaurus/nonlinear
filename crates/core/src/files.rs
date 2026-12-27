@@ -675,7 +675,7 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attache
             )?;
             let id = tx.conn.last_insert_rowid();
             // A file is found by its name, which stays as it was first spelled.
-            search::add_row(tx.conn, search::FILE, id, "", name)?;
+            search::add_file(tx.conn, id, name)?;
             (id, name.to_owned(), 1)
         }
     };
