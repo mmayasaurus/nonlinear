@@ -26,6 +26,7 @@ The approved look, and the scripts that draw it.
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
+- `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, its rules, and an issue on its way
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -238,6 +239,19 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 - A room for everyone, one for each project, one for an issue when needed. No free rooms and no votes for now.
 - Nobody new starts on an AI plan that is 90% used.
 - "Stop everything" has both buttons: now, or after the step.
+
+### Stages 6c and 6d: who does what, and ways of working
+
+| What | Drawings |
+|---|---|
+| Who does which kind of work; who does one job; choosing the main agent; the question before it picks for the first time | `Jobs`, `JobWho`, `MainAgent`, `JobsTurnOn`, `JobsSmall` |
+| The main agent hands something on; why this one; a chat that picks its model itself | `HandedOn`, `HandedWhy`, `ChatAutomatic` |
+| Ways of working and the rules; one way, opened; adding a step; adding a rule; a step that can't be done | `Ways`, `Way`, `WayStep`, `RuleNew`, `WayCant`, `WayDark`, `WaySmall` |
+| An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
+
+- "Crew and accounts" gets two more tabs, "Who does what" and "Ways of working". The older drawings of that page don't show them yet.
+- In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
+- NON-38 is only in these drawings: the main agent files it in `HandedOn`, and `IssueSteps` shows it 48 minutes later.
 
 ### Stage 8: the canvas
 

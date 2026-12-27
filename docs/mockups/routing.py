@@ -1,14 +1,16 @@
 """Who does which kind of work, and the ways of working that the owner sets (stages 6c and 6d)."""
 import rooms
 from kit import *
+import chats
 from accounts import QUIET, footer, title
-from accounts_more import AWAY, CODEX, FULLEST, GEMINI, GLM, KEY, LINK, NEARLY, ONE, TWO, WARN, gauge, say, swap, thumb
+from accounts_more import AWAY, CODEX, FULLEST, GEMINI, GLM, KEY, LINK, ONE, TWO, WARN, gauge, say, swap, thumb
 from board import ISS, issue_link
-from chats import SMALL, UL, step
-from daily import DOWN, page, seg, switch
+from chats import SMALL, UL, group, model, picked, purpose
+from daily import CARET, DOWN, page, seg, switch
+from issue import act, activity, add, crumb, day_, has, head, meansline, prop, small_, ul, value, whole
 from needs_you import NOW, TICKS, realtick
 from screens import H2, MUT
-from teams import adding
+from teams import adding, write
 
 # ------------------------------------------------ What all of these drawings say
 LEAD = rooms.LEAD  # a sample name, as everywhere: the owner names the main agent
@@ -45,27 +47,27 @@ JOBS = [("Plan", "Splits a big wish into issues", None, ""), ("Build", "Writes t
         ("Design and screens", "How it looks and feels", "Shetland", "Usually"), ("Questions and chores", "Quick answers, small tidying up", [(TWO, "Haiku 5.5", "Low")], "Usually"),
         ("Say it simply", "Makes a text easy for beginners", None, "")]
 PICKS = {"mine": "I choose", "both": f"My choices first, {LEAD} picks the rest", "all": f"{LEAD} picks everything"}
-def who_(p, who, small=False):
-    if who is None: return f'<span style="{MUT}">{LEAD} picks</span>'
+def who_(p, who, small=False, nobody=f"{LEAD} picks"):
+    if who is None: return f'<span style="{MUT}">{nobody}</span>'
     if isinstance(who, str): return f'<span style="display: flex; align-items: center; gap: 9px">{p.av(who, 22)}<span style="{B}">{who}</span><span style="{MUT}">{RUNS[who]}</span></span>'
     first, *rest = who
     line2 = "".join(f'<br><span style="{SMALL}; {MUT}">then {m}, {a}</span>' for a, m, _ in rest)
     return f'<span style="display: flex; align-items: {"flex-start" if rest else "center"}; gap: 9px"><span style="flex: none; width: 22px; display: flex; justify-content: center{"; padding-top: 1px" if rest else ""}">{p.ic("cloud", 18, MUT)}</span><span style="line-height: 1.4">{runs(first[0], first[1])}{line2}</span></span>'
-def jobrow(p, job, first, small):
+def jobrow(p, job, first, small, on="both"):
     name, what, who, firm = job
     cols = "150px minmax(0, 1fr) 62px 13px" if small else "164px minmax(0, 1fr) 268px 56px 13px"
     does = "" if small else f'<span style="{MUT}">{what}</span>'
-    return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><button aria-haspopup="dialog" style="display: grid; grid-template-columns: {cols}; align-items: center; gap: 12px; width: 100%; min-height: {42 if small else 45}px; box-sizing: border-box; padding: {"5px 14px" if isinstance(who, list) and len(who) > 1 else "0 14px"}; border: 0; background: none; text-align: left; line-height: 1.35"><span style="font-size: 15px; font-weight: 700">{name}</span>{does}{who_(p, who, small)}<span style="{SMALL}; {B if firm == "Always" else MUT}">{firm}</span>{far(p)}</button></li>'
+    return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><button aria-haspopup="dialog" style="display: grid; grid-template-columns: {cols}; align-items: center; gap: 12px; width: 100%; min-height: {42 if small else 45}px; box-sizing: border-box; padding: {"5px 14px" if isinstance(who, list) and len(who) > 1 else "0 14px"}; border: 0; background: none; text-align: left; line-height: 1.35"><span style="font-size: 15px; font-weight: 700">{name}</span>{does}{who_(p, who, small, "Whoever has the work" if on == "mine" else f"{LEAD} picks")}<span style="{SMALL}; {B if firm == "Always" else MUT}">{firm}</span>{far(p)}</button></li>'
 def leadcard(p, small=False):
     model, effort = MODEL[LEAD]
     return f'<section aria-label="Your main agent" style="display: flex; align-items: center; gap: 15px; padding: {11 if small else 14}px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{p.av(LEAD, 46)}<div style="flex: 1; min-width: 0; line-height: 1.45"><span style="{SMALL}; {MUT}">Your main agent. You talk with them, and they hand on the work.</span><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">{LEAD}</h2><span>{model}, {effort.lower()} effort, on {TWO}. <span style="{MUT}">If this account rests, they wait.</span></span></div><button aria-haspopup="dialog" aria-label="Change your main agent" style="{SEC}">Change…</button></section>'
 def picking(p, on, small=False):
     says_ = {"mine": "Only what you have set below counts. Where nothing is set, whoever has the work does it.",
-             "both": f"Where you have set somebody, that counts. For the rest, {LEAD} takes whoever suits, and you can always ask why.",
+             "both": f"Your choices count. For the rest, {LEAD} takes whoever suits, and you can always ask why.",
              "all": f"{LEAD} takes whoever suits. What you have set below stays written down, but isn’t used right now."}[on]
     return f'<section style="margin: {14 if small else 20}px 0 {12 if small else 16}px"><h2 id="picks" style="margin: 0 0 7px; font-size: 15px; font-weight: 700">Who picks?</h2>{radios(p, "Who picks?", PICKS[on], *PICKS.values())}<p style="margin: 7px 0 0; line-height: 1.5">{says_}</p></section>'
 def jobspage(p, small=False, on="both"):
-    rows = [jobrow(p, j, i == 0, small) for i, j in enumerate(JOBS)] + [adding(p, "Add a job")]
+    rows = [jobrow(p, j, i == 0, small, on) for i, j in enumerate(JOBS)] + [adding(p, "Add a job")]
     return crewpage(p, "jobs", column(intro("Here you say who does which kind of work.", small) + leadcard(p, small) + picking(p, on, small) + card(rows, "Kinds of work"), small), small)
 def Jobs(small=False):
     p = Page()
@@ -74,12 +76,12 @@ def Jobs(small=False):
 # ------------------------------------------------ The main agent hands something on
 def handed(p, by, because, *links):
     """One quiet line below an answer: who gave it, and why they were asked."""
-    more = "".join(f'<button style="{LINK if i == 0 else AWAY}">{t}</button>' for i, t in enumerate(links))
+    more = "".join(f'<button{f" aria-label={chr(34)}{t} Answered by {by}{chr(34)}" if t == "Why?" else ""} style="{LINK if i == 0 else AWAY}">{t}</button>' for i, t in enumerate(links))
     return f'<span style="display: flex; align-items: flex-start; gap: 8px; margin-top: 7px; font-size: 14px; line-height: 1.45">{p.ic("cloud", 17, f"margin-top: 2px; {MUT}")}<span style="{MUT}"><span style="{B}; color: var(--ink)">Answered by {by}.</span> {because}<span style="display: flex; gap: 16px; margin-top: 2px">{more}</span></span></span>'
 NEW = "Show how long an issue has waited"  # NON-38, which the main agent has just filed
 def offer(p, why=False):
     """The button that hands on work. Nonlinear writes it, not the agent, and nothing starts before it is pressed."""
-    ask = f'<button aria-expanded="{"true" if why else "false"}" style="{QUIET}{"; background: var(--sel); color: var(--ink)" if why else ""}">Why?</button>'
+    ask = f'<button aria-label="Why? Madder was suggested" aria-expanded="{"true" if why else "false"}" style="{QUIET}{"; background: var(--sel); color: var(--ink)" if why else ""}">Why?</button>'
     return f'<section aria-label="Give NON-38 to somebody" style="margin-top: 11px; padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><div style="display: flex; align-items: center; gap: 13px">{p.av("Madder", 40)}<div style="flex: 1; min-width: 0; line-height: 1.45"><h3 style="margin: 0; font-size: 15px; font-weight: 700">NON-38, {NEW}</h3><span style="font-size: 14px">Madder is free again, and knows these files already. Codex has the most room.</span></div></div><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 13px"><button style="{PRIM}">Give this to Madder, on Codex</button><button style="{SEC}">Somebody else…</button>{ask}</div></section>'
 def workrow(p, n, issue, state="", c="--mut", pr=None):
     """Somebody who works for the main agent: their issue and their pull request, live."""
@@ -116,16 +118,18 @@ def wayrow(p, way, first):
     name, which, steps, more = way
     then = f'<span style="flex: none; display: flex; {MUT}; opacity: .8">{p.ic("chevron", 11)}</span>'
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
-    return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
-def Ways():
-    p = Page()
+    return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
+def waysbody(p):
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
     more = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
     rules = card([f'<li style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px{"" if i == 0 else "; border-top: 1px solid var(--line)"}"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{more(t)}</li>' for i, (t, yes) in enumerate(RULES)] + [adding(p, "Add a rule")], "Rules for everybody")
     honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
     fixed = f'<section style="margin-top: 22px"><h2 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">What no rule can turn off</h2><ul style="{UL}; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 28px; {SMALL}; line-height: 1.6; {MUT}">{"".join(f"<li style=\"display: flex; gap: 9px\"><span aria-hidden=\"true\" style=\"flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 2px; background: var(--mut)\"></span>{t}</li>" for t in FIXED)}</ul></section>'
     body = intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + f'<h2 style="margin: 24px 0 9px; font-size: 15px; font-weight: 700">Rules for everybody</h2>' + rules + honest + fixed
-    return page("Ways of working", p, crewpage(p, "ways", column(body)))
+    return column(body)
+def Ways():
+    p = Page()
+    return page("Ways of working", p, crewpage(p, "ways", waysbody(p)))
 
 # ------------------------------------------------ One way, opened
 # name, what it does here, who (None: the main agent picks)
@@ -143,16 +147,17 @@ def review(p, small=False):
     t = lambda name, on=True: f'<li><label style="display: flex; align-items: center; gap: 10px; min-height: 29px">{realtick(p, on, size=17)}{name}</label></li>'
     own = f'<li style="margin-top: 5px"><div role="textbox" aria-label="In my own words" style="box-sizing: border-box; min-height: 34px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); line-height: 20px">Words that only programmers know</div></li>'
     h = lambda x: f'<h3 style="margin: 0 0 3px; {SMALL}; font-weight: 500; {MUT}">{x}</h3>'
-    left = f'<div style="flex: 1; min-width: 0">{h("In each round")}<ul style="{UL}">{f("Stop early", "When a round finds nothing important")}{f("Somebody new each round", "Nobody who has looked at it before")}{f("Another family of models", "What Claude built, Claude doesn’t review")}</ul></div>'
+    left = f'<div style="flex: 1; min-width: 0">{h("In each round")}<ul style="{UL}">{f("Stop early", "When a round finds nothing important")}{f("Somebody new each round", "They don’t see what the last one thought")}{f("Another family of models", "What Claude built, Claude doesn’t review")}</ul></div>'
     right = f'<div style="flex: 1; min-width: 0">{h("What they look for")}<ul style="{UL}">{t("Security")}{t("Lost data")}{t("What a beginner would trip over")}{own}</ul></div>'
     r = lambda name, inner: f'<div style="display: flex; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line)"><span style="flex: 1; min-width: 0; {B}">{name}</span>{inner}</div>'
     first, then = JOBS[2][2]
     does = f'<button aria-haspopup="dialog" aria-label="Who does it: as set under Who does what. Change" style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; font-weight: 500"><span>{first[1]}, then {then[1]}</span><span style="{MUT}">as in Who does what</span>{DOWN(p, 11)}</button>'
-    return f'<div style="flex: 1; min-width: 0; padding: 12px 16px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><div style="display: flex; align-items: center; gap: 14px; margin-bottom: 9px"><button aria-expanded="true" style="flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; line-height: 1.4"><span style="font-size: 15px; font-weight: 700">Adversarial review</span><br><span style="{MUT}">Tries to prove that the work is wrong</span></button>{stepper("Rounds", ROUNDS)}</div><div style="display: flex; gap: 32px; margin-bottom: 9px">{left}{right}</div>{r("Who does it", does)}{r("What counts", radios(p, "What counts", "Only what is important", "Only what is important", "Everything"))}{r(f"Still something important after round {ROUNDS}?", radios(p, "After the last round", "Ask me", "Ask me", "One more builder", "Go on, and write it down"))}</div>'
-def wayline(p, steps, small=False, open_="Adversarial review", inside=None):
+    return f'<div style="flex: 1; min-width: 0; padding: 12px 16px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><div style="display: flex; align-items: center; gap: 14px; margin-bottom: 9px"><button aria-expanded="true" style="flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; line-height: 1.4"><span style="font-size: 15px; font-weight: 700">Adversarial review</span><br><span style="{MUT}">Tries to prove that the work is wrong</span></button>{stepper("Rounds", ROUNDS)}</div><div style="display: flex; gap: 32px; margin-bottom: 9px">{left}{right}</div>{r("Who does it", does)}{r("What counts", radios(p, "What counts", "Only what is important", "Only what is important", "Everything"))}{r(f"Something left after round {ROUNDS}?" if small else f"Still something important after round {ROUNDS}?", radios(p, "After the last round", "Ask me", "Ask me", "One more builder", "Go on, and write it down"))}</div>'
+def wayline(p, steps, small=False, open_="Adversarial review", inside=None, stop=False):
     """The steps on one line, from top to bottom."""
     line = '<span aria-hidden="true" style="position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--line)"></span>'
     def knot(on, top_="50%"): return f'<span aria-hidden="true" style="position: absolute; left: 2px; top: {top_}; width: 12px; height: 12px; margin-top: -6px; box-sizing: border-box; border: 2px solid var({"--acc" if on else "--mut"}); border-radius: 6px; background: var({"--acc" if on else "--panel"})"></span>'
+    halt = f'<span aria-hidden="true" style="position: absolute; left: -2px; top: 19px; display: flex; border-radius: 10px; background: var(--panel); color: var(--stuck)">{p.ic("blocked", 20)}</span>' if stop else ""
     end = lambda t, top_: f'<li style="position: relative; padding-left: 34px; min-height: 24px; {SMALL}; line-height: 24px; {MUT}"><span aria-hidden="true" style="position: absolute; left: 7px; top: {top_}; bottom: 0; width: 2px; background: var(--line)"></span><span aria-hidden="true" style="position: absolute; left: 3px; top: 11px; width: 10px; height: 2px; background: var(--mut)"></span>{t}</li>'
     out = []
     for name, what, who in steps:
@@ -160,22 +165,221 @@ def wayline(p, steps, small=False, open_="Adversarial review", inside=None):
             out.append(end("After it is merged", "0"))
             line = line.replace("bottom: 0", "bottom: 50%")  # here the line ends
         if name == open_:
-            out.append(f'<li style="position: relative; display: flex; padding: 5px 0 6px 34px">{line}{knot(True, "28px")}{inside or review(p, small)}</li>')
+            out.append(f'<li style="position: relative; display: flex; padding: 5px 0 6px 34px">{line}{halt if stop else knot(True, "28px")}{inside or review(p, small)}</li>')
             continue
         does = "" if who == "" else who_(p, who)
         cols = "168px minmax(0, 1fr) 13px" if small else "184px minmax(0, 1fr) 196px 13px"
         out.append(f'<li style="position: relative; padding-left: 34px">{line}{knot(False)}<button aria-expanded="false" style="display: grid; grid-template-columns: {cols}; align-items: center; gap: 12px; width: 100%; min-height: 34px; padding: 0 16px; border: 0; background: none; text-align: left; line-height: 1.35"><span style="font-size: 15px; {B}">{name}</span><span style="{MUT}">{what}</span>{"" if small else f"<span>{does}</span>"}{far(p)}</button></li>')
     return f'<ol style="{UL}">{end("Before anybody starts", "12px")}{"".join(out)}</ol>'
-def wayhead(p, small=False):
+FOOT = f'<p style="margin: 6px 0 0; {SMALL}; {MUT}">Changes count for work that starts from now on.</p>'
+def wayhead(p, small=False, way=2):
+    which = ["For docs and chores.", "For bugs, and everything else.", "For features, and anything marked “Look closer” or “Be careful”."][way]
     crumb = f'<p style="margin: 0; display: flex; align-items: center; gap: 9px"><a href="Ways.dc.html" style="{B}; color: var(--acc)">Ways of working</a><span style="display: flex; {MUT}">{p.ic("chevron", 12)}</span></p>'
-    return f'<div style="display: flex; align-items: flex-end; gap: 12px; margin-bottom: {8 if small else 10}px"><div style="flex: 1; min-width: 0; line-height: 1.45"><div style="display: flex; align-items: center; gap: 9px">{crumb}<h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">Careful</h2></div><p style="margin: 4px 0 0"><span style="{MUT}">For features, and anything marked “Look closer” or “Be careful”.</span> {WAYS[2][3]} for each issue.</p></div><button style="{SEC}">{p.ic("plus", 16)}Add a step</button></div>'
+    return f'<div style="display: flex; align-items: flex-end; gap: 12px; margin-bottom: {8 if small else 10}px"><div style="flex: 1; min-width: 0; line-height: 1.45"><div style="display: flex; align-items: center; gap: 9px">{crumb}<h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">{WAYS[way][0]}</h2></div><p style="margin: 4px 0 0"><span style="{MUT}{"; display: block" if small else ""}">{which}</span> {WAYS[way][3]} for each issue.</p></div><button style="{SEC}">{p.ic("plus", 16)}Add a step</button></div>'
 def Way(small=False, mode="Light"):
     p = Page()
-    foot = f'<p style="margin: 6px 0 0; {SMALL}; {MUT}">Changes count for work that starts from now on.</p>'
-    return page("A way of working, opened", p, crewpage(p, "ways", column(wayhead(p, small) + wayline(p, CAREFUL, small) + foot, small, wide=860, pad=16), small), small, extra_css=TICKS, mode=mode)
+    return page("A way of working, opened", p, crewpage(p, "ways", column(wayhead(p, small) + wayline(p, CAREFUL, small) + FOOT, small, wide=860, pad=16), small) + (thumb(74, 390) if small else ""), small, extra_css=TICKS, mode=mode)
+
+# ------------------------------------------------ Who does one job
+def radiogroup(label, *cards, side=False):
+    return f'<div role="radiogroup" aria-label="{label}" style="display: {"grid; grid-template-columns: 1fr 1fr" if side else "flex; flex-direction: column"}; gap: 8px">{"".join(cards)}</div>'
+def JobWho():
+    """Behind Adversarial review: two models in order."""
+    p = Page()
+    name, what, who, firm = JOBS[2]
+    b = "display: flex; align-items: center; gap: 8px; height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); --ko: var(--card); font-weight: 500; text-align: left"
+    def one(when, a, m, effort_):
+        return f'<li style="display: flex; align-items: center; gap: 8px"><span style="flex: none; width: 38px; {SMALL}; {B}">{when}</span><button aria-haspopup="listbox" aria-label="{when}: {m} on {a}. Change" style="{b}; flex: 1; min-width: 0">{p.ic("cloud", 17, MUT)}<span style="flex: 1; min-width: 0"><span style="{B}">{m}</span> <span style="{SMALL}; {MUT}">{a}</span></span>{DOWN(p, 12)}</button><button aria-haspopup="listbox" aria-label="Effort: {effort_}. Change" style="{b}">{effort_} effort{DOWN(p, 12)}</button><button aria-label="Take {m} off the list" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; {MUT}">{p.ic("close", 13)}</button></li>'
+    two = f'<ol style="{UL}; margin-top: 10px; display: flex; flex-direction: column; gap: 7px">{one("First", *who[0])}{one("Then", *who[1])}</ol><button style="display: inline-flex; align-items: center; gap: 6px; height: 30px; margin: 5px 0 -3px 38px; padding: 0 8px; border: 0; background: none; {SMALL}; {B}">{p.ic("plus", 14)}One more</button>'
+    kinds = radiogroup("Who does it", purpose(False, f"{LEAD} picks", "Whoever suits, each time anew"), purpose(False, "Somebody of the crew", "One of your agents, with their name and what they have learned"), purpose(True, "An account and a model", "The second one takes over when the first one rests, or built the work itself", two))
+    firmly = radiogroup("How firmly", purpose(True, "Always", "If both rest, it waits."), purpose(False, "Usually", f"{LEAD} may take somebody else, and says why."), side=True)
+    true_ = f'<p style="margin: 0; display: flex; gap: 10px; line-height: 1.5">{p.ic("seal", 19, "flex: none; margin-top: 1px; color: var(--done)")}<span><strong>In any case:</strong> never whoever built it, and another family of models if there is one.</span></p>'
+    body = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px">{kinds}<div><h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">How firmly?</h3>{firmly}</div>{true_}</div>'
+    d = dialog("Who does the adversarial review?", 580, title("Who does the adversarial review?", f'<span style="{MUT}">{what}.</span>') + body + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
+    return page("Who does one job", p, jobspage(p) + veil(d, 86))
+
+# ------------------------------------------------ The main agent
+CANT = [(GEMINI, "Its program can’t be limited to Nonlinear’s own tools."), (GLM, "Nobody can see how much of it is left."), ("The models of this Mac", "They never work alone. Somebody has to look after them.")]
+def roomy(p, a):
+    """How much of an account is used, in words, with the numbers of these drawings."""
+    if ROOM[a] is None: return f'<span style="display: flex; align-items: center; gap: 5px; {WARN}">{p.ic("key", 15)}Runs on a paid key. Each request costs money</span>'
+    what, u, when = ROOM[a]
+    return f"{u}% of {what} used, full again {when}"
+def MainAgent():
+    """Whoever can't be it stays in the list, with the reason."""
+    p = Page()
+    model_, effort_ = MODEL[LEAD]
+    def can(a, first):
+        on = a == TWO
+        return f'<div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{chats.ring(on)}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{roomy(p, a)}</span></span>{gauge(ROOM[a][1]) if ROOM[a] else ""}</div>'
+    cant = lambda a, why: f'<div role="radio" aria-checked="false" aria-disabled="true" style="display: flex; align-items: center; gap: 12px; padding: 7px 14px 8px 13px; border-top: 1px solid var(--line); {MUT}"><span style="opacity: .45; display: flex">{chats.ring(False)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 500">{a}</span><span style="display: block; {SMALL}">Can’t be it yet. {why}</span></span></div>'
+    list_ = f'<div role="radiogroup" aria-label="Account" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(can(a, i == 0) for i, a in enumerate((ONE, TWO, CODEX, KEY)))}{"".join(cant(*c) for c in CANT)}</div>'
+    pick_ = lambda t, v: f'<div style="flex: 1; min-width: 0"><span style="{SMALL}; {B}">{t}</span>{picked(p, v).replace("<button ", f"<button aria-label={chr(34)}{t}: {v}. Change{chr(34)} ", 1)}</div>'
+    body = f'<div style="padding: 15px 20px 20px; display: flex; flex-direction: column; gap: 15px">{list_}<div style="display: flex; gap: 12px">{pick_("Model", model_)}{pick_("Effort", effort_)}{pick_("If this account rests", "They wait")}</div></div>'
+    d = dialog(f"What does {LEAD} run on?", 600, title(f"What does {LEAD} run on?", f"{LEAD} is your main agent. You talk with them, and they hand on the work.") + body + footer("Counts from your next message on.", "Cancel", f'<button style="{PRIM}">Save</button>'))
+    return page("Choosing the main agent", p, jobspage(p) + veil(d, 96))
+
+# ------------------------------------------------ The question before the main agent picks for the first time
+# account, where what you write goes, may get work, private projects too
+MAY = [(ONE, "Goes to Anthropic", True, True), (TWO, "Goes to Anthropic", True, True), (CODEX, "Goes to OpenAI", True, True), (KEY, "Goes to OpenAI. Each request costs money", False, False),
+       (GEMINI, "Goes to Google. Only questions, no work in projects", False, False), (GLM, "Goes to Z.ai", False, False), ("The models of this Mac", "Nothing leaves your Mac", True, True)]
+def JobsTurnOn():
+    p = Page()
+    n = sum(m[2] for m in MAY)
+    cols = "display: grid; grid-template-columns: minmax(0, 1fr) 118px 146px; align-items: center"
+    mid = "display: flex; justify-content: center"
+    def two(a, on, private):
+        second = realtick(p, private, f"{a}: private projects too", 18)
+        if not on: second = f'<span title="First it has to be allowed to get work" style="opacity: .4; display: flex">{second.replace("<input ", "<input disabled ", 1)}</span>'
+        return f'<span style="{mid}">{realtick(p, on, f"{a}: may get work", 18)}</span><span style="{mid}">{second}</span>'
+    rows = "".join(f'<li style="{cols}; padding: 7px 0 8px 15px; border-top: 1px solid var(--line)"><span style="line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{to}</span></span>{two(a, on, private)}</li>' for a, to, on, private in MAY)
+    list_ = f'<div style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden"><div aria-hidden="true" style="{cols}; min-height: 34px; padding-left: 15px; background: var(--well); {SMALL}; {B}"><span></span><span style="text-align: center">May get work</span><span style="text-align: center">Private projects too</span></div><ul style="{UL}">{rows}</ul></div>'
+    share = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Share work between your two Claude accounts</span><span style="display: block; {SMALL}; margin-top: 2px">Anthropic’s rules don’t clearly say whether a program may do this. So there is some risk for your accounts. <span style="{MUT}">While this is off, every agent stays on its own account.</span></span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(False, "Share work between your two Claude accounts")}</span></div>'
+    body = f'<div style="padding: 14px 20px 19px; display: flex; flex-direction: column; gap: 16px">{list_}{share}</div>'
+    d = dialog(f"May {LEAD} pick for the rest?", 640, title(f"May {LEAD} pick for the rest?", "What you write can then go to every company that you tick here.") + body + footer("You can change this at any time.", "Cancel", f'<button style="{PRIM}">Let {LEAD} pick among these {n}</button>'))
+    return page("Before the main agent picks for the first time", p, jobspage(p, on="mine") + veil(d, 94), extra_css=TICKS)
+
+# ------------------------------------------------ Why?
+# How many of their issues passed the first check, of how many. Below 10 it is too early to say.
+PASSED = {"Madder": (10, 12), "Shetland": (14, 17), "Romney": (3, 4)}
+assert all(n[0] <= n[1] for n in PASSED.values()) and RUNS["Romney"] == TWO
+def whyopen(p):
+    used_ = lambda n: f"{ROOM[RUNS[n]][1]}% of {ROOM[RUNS[n]][0]} used"
+    went = lambda n: f"Passed the first check: {PASSED[n][0]} of {PASSED[n][1]}" if PASSED[n][1] >= 10 else "Too few issues to say"
+    h = lambda t: f'<h4 style="margin: 0 0 5px; {SMALL}; font-weight: 700">{t}</h4>'
+    fact = lambda t: f'<li style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="flex: none; width: 4px; height: 4px; border-radius: 2px; background: var(--mut)"></span>{t}</li>'
+    def who(n, *facts): return f'<li style="display: flex; align-items: flex-start; gap: 11px">{p.av(n, 28)}<span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">{n}</span> <span style="{SMALL}; {MUT}">{RUNS[n]}</span><ul style="{UL}; display: flex; flex-wrap: wrap; gap: 0 14px; {SMALL}">{"".join(map(fact, facts))}</ul></span></li>'
+    def no(n, why): return f'<li style="display: flex; align-items: center; gap: 9px; min-height: 25px; {SMALL}"><span style="flex: none; width: 20px; display: flex; justify-content: center">{p.av(n, 20) if n in RUNS else p.ic("key", 16, MUT)}</span><span style="flex: none; width: 118px; font-weight: 500">{n}</span><span style="{MUT}">{why}</span></li>'
+    list_ = lambda gap, *rows: f'<ul style="{UL}; display: flex; flex-direction: column; gap: {gap}px">{"".join(rows)}</ul>'
+    taken = h("Suggested") + list_(8, who("Madder", "Knows these files already", went("Madder"), used_("Madder")))
+    could = h("Could do it too") + list_(9, who("Shetland", went("Shetland"), used_("Shetland"), "NON-12 waits for its review"), who("Romney", went("Romney"), used_("Romney"), "Hasn’t seen these files"))
+    couldnt = h("Can’t do it now") + list_(0, no("Merino", "Is at work on NON-14"), no("Jacob", "Waits for your answer on NON-15"), no("Weld", "Is stuck on NON-21"), no("Niddy", "Gemini can’t be given work in projects yet"), no("Bobbin", "You haven’t ticked GLM"), no(KEY, "This project runs on plans only"))
+    always = f'<div style="display: flex; align-items: center; gap: 11px; padding-top: 12px; border-top: 1px solid var(--line)"><button style="{SEC}; height: 30px">Always for this kind of work</button><span style="{SMALL}; {MUT}">Then Build is Madder’s, under <a href="Jobs.dc.html" style="text-decoration: underline">Who does what</a>.</span></div>'
+    return f'<div style="margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 13px"><div>{taken}</div><div>{could}</div><div>{couldnt}</div>{always}</div>'
+def HandedWhy():
+    """Facts, and no ranking. Whoever can't is there too, with the reason."""
+    def items(p):
+        *_, asked, answer = handing(p, True)
+        return [asked, swap(answer, "</div></section></li>", "</div>" + whyopen(p) + "</section></li>")], beside(p)
+    return rooms.LeadChat(items, "Why this one")
+
+# ------------------------------------------------ A chat that picks its model itself
+EASY = ("cloud", "What a rebase does", "Automatic", f"Haiku 5.5 on {TWO}")
+def ChatAutomatic():
+    p = Page()
+    chats.CHATS["easy"] = EASY  # only here: the approved drawings don't have this chat
+    first = f'<div role="option" aria-selected="true" style="display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px 9px; border-radius: 7px; background: var(--sel); --ko: var(--sel)">{p.ic("start", 17, "flex: none; margin-top: 2px")}<span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; {B}">Automatic</span><span style="display: block; {SMALL}; text-wrap: pretty">Looks at your first question and picks a model that suits it, out of those you allowed.</span></span>{p.ic("check", 17, "flex: none; margin-top: 2px")}</div>'
+    account = f'<button aria-haspopup="menu" style="display: flex; align-items: center; gap: 4px; height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: none; {SMALL}">Account 2{DOWN(p, 10)}</button><span style="padding-left: 4px">{ROOM[TWO][1]}% of the week used</span>'
+    lists = group(p, "Claude", account, model(p, "Fable 5.2"), model(p, "Opus 5.6"), model(p, "Sonnet 5.6"), model(p, "Haiku 5.5", "Answers here now")) + group(p, "Codex", f"<span>{ROOM[CODEX][1]}% used</span>", model(p, "GPT-6.3-Astra"), model(p, "GPT-6.2-Sol")) + group(p, "On this Mac", "<span>Costs nothing</span>", model(p, "Gemma 27B", "Running", kind="mac"), model(p, "Qwen 80B", "Needs most of the memory", kind="mac"))
+    menu = f'<div role="listbox" aria-label="Which model?" style="{POP}; position: absolute; z-index: 4; left: 150px; top: 38px; width: 384px; display: flex; flex-direction: column; gap: 5px">{first}{lists}</div>'
+    line = handed(p, f"Haiku 5.5, on {TWO}", "It’s a short question.", "Why?", "Ask another one")
+    items = [chats.said(p, "you", "What does a rebase do, in one sentence?"), chats.said(p, "it", "It takes your changes off, brings the branch up to date, and puts your changes back on top.", more=line)]
+    auto = chats.chat(p, "easy", items, "Just talks. It can’t open files or run anything.", now=True, hint="Write to the model").replace('<button aria-haspopup="menu" title="Another model"', '<button aria-haspopup="listbox" aria-expanded="true" title="Another model"', 1)
+    auto = swap(auto, '</div><ol style="flex: 1', menu + '</div><ol style="flex: 1')
+    out = page("A chat that picks its model itself", p, sidebar(p, "chats", chats=1) + main(chats.tabs(p, ("easy", "merino"), "easy", keys=("merino", "easy", "wool", "weld")) + chats.panes(auto, chats.merino(p, False))))
+    del chats.CHATS["easy"]
+    return out
+
+# ------------------------------------------------ Adding a step
+USUAL = [("Build", "Tests come first", None), ("Your commands", "Tests, style and 1 script have to end well", ""), ("Adversarial review", "1 round", JOBS[2][2][:1]), ("Open the pull request", "As a draft, at most 400 changed lines", ""), ("Check that it works", "Somebody who had no part in it", "Madder"), ("Merge", "By itself, when it is clean and proven", "")]
+STEPS = [("Plan first", "Somebody writes down how, before anybody builds"), ("Build", "Somebody writes the code and its tests"), ("Your commands", "Tests, style or a script of yours have to end well"), ("Adversarial review", "Somebody tries to prove that the work is wrong"), ("Second opinion", "Another family of models looks at it once"),
+         ("Show me", "You get pictures or a link before the pull request"), ("Open the pull request", "Nonlinear puts it on GitHub"), ("Comments on GitHub", "Each one is answered before it goes on"), ("Check that it works", "Somebody else tries it out"), ("Merge", "By itself, or after your yes"), ("Afterwards", "Notes, follow-ups, and a tidy folder")]
+assert [s for s, _ in STEPS if s in {n for n, *_ in USUAL}] == [n for n, *_ in USUAL] and {n for n, *_ in CAREFUL} < {s for s, _ in STEPS}, "The steps of a way have to be in the list of steps, in the same order."
+def WayStep():
+    """From the way Usual, because Careful has nearly all of them."""
+    p = Page()
+    there, pick_ = {n for n, *_ in USUAL}, "Show me"
+    def one(i, name, does):
+        old, on = name in there, name == pick_
+        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else chats.ring(on)
+        end = f'<span style="flex: none; {SMALL}; {MUT}">There already</span>' if old else ""
+        return f'<div role="radio" aria-checked="{"true" if on else "false"}"{" aria-disabled=\"true\"" if old else ""} tabindex="{0 if on else -1}" style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 13px{"; border-top: 1px solid var(--line)" if i else ""}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: none; width: 158px; font-size: 15px; {MUT + "; font-weight: 500" if old else B}">{name}</span><span style="flex: 1; min-width: 0; {MUT if old else ""}">{does}</span>{end}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Step" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{"".join(one(i, *s) for i, s in enumerate(STEPS))}</div>'
+    d = dialog("Add a step to Usual", 720, title("Add a step to Usual", "Each issue that goes this way then has this step too.") + f'<div style="padding: 14px 20px 19px">{list_}</div>' + footer('<span style="font-size: 14px; color: var(--ink)">It goes before “Open the pull request”.</span>', "Cancel", f'<button style="{PRIM}">Add “{pick_}”</button>'))
+    return page("Adding a step", p, crewpage(p, "ways", column(wayhead(p, way=1) + wayline(p, USUAL, open_=""), wide=860, pad=16)) + veil(d, 100))
+
+# ------------------------------------------------ Adding a rule
+GROUPS = ["Before work", "While working", "Limits", "Before the pull request", "Before merging", "When stuck", "Writing"]
+def RuleNew():
+    p = Page()
+    blank = lambda v, w: f'<span role="textbox" aria-label="{v}" style="display: inline-block; box-sizing: border-box; min-width: {w}px; margin: 0 3px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); text-align: center; {B}">{v}</span>'
+    nav = "".join(f'<button role="tab" aria-selected="{"true" if g == "While working" else "false"}" tabindex="{0 if g == "While working" else -1}" style="display: block; width: 100%; min-height: 34px; padding: 0 11px; border: 0; border-radius: 7px; text-align: left; {"background: var(--sel); " + B if g == "While working" else "background: none; font-weight: 500"}">{g}</button>' for g in GROUPS)
+    there = f'<span style="flex: none; padding-right: 14px; {SMALL}; {MUT}">There already</span>'
+    kind = lambda yes: sure(p, yes).replace("width: 178px", "width: 160px")
+    def rule(i, t, yes, old=False):
+        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else chats.ring(False)
+        return f'<div role="radio" aria-checked="false"{" aria-disabled=\"true\"" if old else ""} tabindex="-1" style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 0 0 13px; border-top: {"1px solid var(--line)" if i else "0"}">{mark}<span style="flex: 1; min-width: 0; {MUT if old else "font-weight: 500"}">{t}</span>{there if old else kind(yes)}</div>'
+    honest = '<strong>Every agent is told.</strong> Nobody can promise that a model always follows it. Whoever reviews gets it as something to check.'
+    own = f'<div style="padding: 12px 14px 14px 13px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)"><div role="radio" aria-checked="true" tabindex="0" style="display: flex; align-items: center; gap: 12px">{chats.ring(True)}<span style="{B}">In my own words</span></div><div style="margin: 9px 0 0 29px"><div role="textbox" aria-label="The rule, in my own words" style="box-sizing: border-box; min-height: 60px; padding: 8px 12px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); font-size: 15px; line-height: 1.45">Say in one sentence what is different now, before you say how you did it.{CARET}</div><p style="margin: 10px 0 0; display: flex; gap: 9px; line-height: 1.5">{p.ic("comment", 18, "flex: none; margin-top: 1px")}<span>{honest}</span></p></div></div>'
+    rules = f'<div role="radiogroup" aria-label="Rule" style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{rule(0, f"At most {blank("400", 52)} changed lines in a pull request", True, True).replace(blank("400", 52), "400")}{rule(1, "Ask me before you add a package", False, True)}{rule(2, f"Never touch {blank("a folder or file", 122).replace(B, MUT)} without me", True)}{rule(3, f"Save the work every {blank("30", 44)} minutes", True)}{own}</div>'
+    whom = f'<div style="display: flex; align-items: center; gap: 12px; margin-top: 15px"><span style="{B}">For whom?</span>{radios(p, "For whom?", "Everybody", "Everybody", "One team…", "One project…")}</div>'
+    body = f'<div style="display: flex; border-top: 1px solid var(--line); margin-top: 15px"><div role="tablist" aria-label="Kinds of rules" aria-orientation="vertical" style="flex: 0 0 204px; box-sizing: border-box; padding: 14px 10px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px">{nav}</div><div role="tabpanel" aria-label="While working" style="flex: 1; min-width: 0; padding: 16px 20px 19px">{rules}{whom}</div></div>'
+    d = dialog("Add a rule", 820, title("Add a rule", "Take one of these and fill in the blank, or write your own.") + body + footer("Counts for work that starts from now on.", "Cancel", f'<button style="{PRIM}">Add this rule</button>'))
+    return page("Adding a rule", p, crewpage(p, "ways", waysbody(p)) + veil(d, 88))
+
+# ------------------------------------------------ An issue on its way
+# NON-38, which was handed to Madder in the chat. Codex built it, so Claude reviews it: the second in the job's order.
+SHORT = ["Plan", "Build", "Commands", "Review", "Second opinion", "Pull request", "Comments", "Check", "Merge", "Afterwards"]
+WHO = {"Plan": LEAD, "Build": "Madder", "Commands": "3 of 3", "Review": "Round 2"}
+assert len(SHORT) == len(CAREFUL) and RUNS["Madder"] == JOBS[2][2][0][0] == CODEX and JOBS[2][2][1][0] == TWO
+def waybar(p, at=3):
+    """The steps in a row: what is done, where it is, what comes."""
+    def one(i, t):
+        now, done = i == at, i < at
+        knot = (f'<span style="width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; background: var(--done); color: var(--card); --ko: var(--done)">{p.ic("check", 13)}</span>' if done else
+                f'<span style="box-sizing: border-box; width: 18px; height: 18px; border-radius: 9px; border: 5px solid var(--acc); background: var(--card)"></span>' if now else
+                f'<span style="box-sizing: border-box; width: 12px; height: 12px; margin: 3px; border-radius: 6px; border: 2px solid var(--mut); background: var(--panel)"></span>')
+        line = "" if i == 0 else f'<span aria-hidden="true" style="position: absolute; left: calc(-50% + 13px); right: calc(50% + 13px); top: 8px; height: 2px; background: var({"--done" if i <= at else "--line"})"></span>'
+        said_ = "Done: " if done else "Now: " if now else ""
+        return f'<li{" aria-current=\"step\"" if now else ""} style="flex: 1 1 0; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; {SMALL}; line-height: 1.3">{line}{knot}<span style="margin-top: 5px; {B if now else "" if done else MUT}"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">{said_}</span>{t}</span><span style="{MUT}">{WHO.get(t, "")}</span></li>'
+    return f'<ol style="{UL}; margin: 16px -14px 0; display: flex">{"".join(one(i, t) for i, t in enumerate(SHORT))}</ol>'
+def rounds(p):
+    r = lambda st, t, more, right: f'<li style="display: flex; align-items: flex-start; gap: 10px; padding: 7px 0 8px; border-top: 1px solid var(--line); line-height: 1.45"><span style="display: flex; padding-top: 1px">{p.st(st, 18)}</span><span style="flex: 1; min-width: 0">{t}{f"<span style=\"display: block\">{more}</span>" if more else ""}</span><span style="flex: none; {SMALL}; line-height: 21px; {MUT}">{right}</span></li>'
+    list_ = r("done", f'<span style="{B}">Round 1 found 2 important things.</span> Both are mended.', "", "Opus 5.6, 9 min") + r("progress", f'<span style="{B}">Round 2 found 1 important thing.</span> Madder is mending it now:', "An issue from today says “0 days”. It should say “Today”.", "Opus 5.6, 6 min") + r("todo", f'<span style="{MUT}">Round 3 looks at it again, from the beginning.</span>', "", "")
+    return f'<div style="margin-top: 21px; padding: 12px 15px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Adversarial review, round 2 of 3</h3><p style="margin: 1px 0 8px; {SMALL}; {MUT}">Tries to prove that the work is wrong. Codex built it, so Claude reviews it.</p><ol style="{UL}">{list_}</ol><p style="margin: 0; padding-top: 8px; border-top: 1px solid var(--line)"><span style="{B}">Next:</span> a second opinion, then the pull request.</p></div>'
+def issue38(p, over=""):
+    about = "The list says what an issue is about, but not how long it has been waiting. Show it in plain words: “Today”, “3 days”, “2 weeks”."
+    top_ = f'<section style="flex: none; display: flex; flex-direction: column; gap: 8px"><h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; text-wrap: balance">{NEW}</h1><p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55">{about}</p></section>'
+    way = f'<section>{head("Its way: Careful", "Step 4 of 10", f"<button style={chr(34)}{QUIET}; height: 28px; margin-right: -9px; {SMALL}{chr(34)}>Change the way for this issue…</button>")}{waybar(p)}{rounds(p)}</section>'
+    means_ = f'<section>{head("Done means", "Somebody else checks this later", add(p, "Add a line"))}{ul([meansline(p, False, "Every line of the list says how long its issue has waited", "Not shown yet"), meansline(p, False, "It can be turned off under Display", "Not shown yet")])}</section>'
+    did = [day_("Today"), small_(p, LEAD, f"{LEAD} filed it, because you asked for it in the chat", "2:51 PM"), small_(p, "Fred", "You gave it to Madder, on Codex", "2:52 PM"), small_(p, "Madder", "Madder built it, and your 3 commands ended well", "3:24 PM")]
+    q = lambda k, v, o="": prop(k, v, o)
+    rows = [q("Status", value(p.st("progress") + "In progress")), q("Priority", value(p.pri("medium") + "Medium")), q("Owner", value(p.av(LEAD, 20) + LEAD)), q("Type", value("Feature")), q("Project", value(wave("--prog", 17) + "Claims and status")), q("Way", value("Careful")), q("Runs on", value("Only the plan", bool(over)), over), q("Checked by", value("Another agent")), q("Time spent", f'<span style="font-weight: 500">48 min</span>')]
+    has_ = has(p, False, p.av("Madder", 44), "Madder has this", "For 48 min,<br>heard from 10 sec ago", "If Madder goes quiet for 30 minutes, the claim ends by itself and its notes stay here.", act("End claim"), act("Give it to…"))
+    pr = f'<p style="margin: 0; display: flex; gap: 8px; {SMALL}; line-height: 1.45; {MUT}">{p.ic("pr", 16, "flex: none; margin-top: 1px")}No pull request yet. Nonlinear opens it after the second opinion.</p>'
+    right = [has_, f'<dl style="margin: 0; display: flex; flex-direction: column">{"".join(rows)}</dl>', pr]
+    return sidebar(p, "board") + main(whole(p, crumb(p, 38), [top_, way, means_, activity(p, did)], right, False))
+def IssueSteps():
+    p = Page()
+    return page("An issue on its way", p, issue38(p))
+def IssueRunsOn():
+    """What it may cost. At first only the plan is used."""
+    p = Page()
+    limit = f'<label style="flex: none; display: flex; align-items: center; gap: 7px; {SMALL}">At most<span role="textbox" aria-label="At most, in dollars" style="box-sizing: border-box; width: 58px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 14px; {B}">$5</span></label>'
+    def one(on, t, d, right="", first=False):
+        return f'<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px 11px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="flex: 1; min-width: 0; display: flex; gap: 10px">{chats.ring(on)}<span style="line-height: 1.4"><span style="{B}">{t}</span><span style="display: block; {SMALL}; {"" if on else MUT}">{d}</span></span></div>{right}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Runs on" style="border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{one(True, "Only the plan", "When it is used up, the work rests.", first=True)}{one(False, "The plan first, then the API key", "The work goes on when the plan is used up.", limit)}{one(False, "Only the API key", "The plan isn’t touched.", limit)}</div>'
+    note = f'<p style="margin: 11px 2px 2px; line-height: 1.5; text-wrap: pretty">With the second and the third, <strong>each request on the key costs money</strong>. Nonlinear stops at your limit and asks you.</p>'
+    more = f'<p style="margin: 7px 2px 3px; {SMALL}; line-height: 1.45; {MUT}">The key is {KEY}. Projects have the same three.</p>'
+    over = f'<div role="dialog" aria-label="What this issue runs on" style="{POP}; position: absolute; z-index: 4; right: calc(100% + 12px); top: -14px; width: 432px; padding: 15px 16px 13px"><h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">What does this issue run on?</h3>{list_}{note}{more}</div>'
+    return page("What an issue runs on", p, issue38(p, over))
+
+# ------------------------------------------------ A step that can't be done
+def WayCant():
+    """Only Claude is signed in, so nobody from another family of models can review."""
+    p = Page()
+    steps = [(n, f'<span style="{B}; color: var(--ink)">Can’t be done now either</span>' if n == "Second opinion" else what, None if n == "Check that it works" else who) for n, what, who in CAREFUL]
+    says_ = f'<div style="flex: 1; min-width: 0; padding: 13px 16px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)"><div style="display: flex; align-items: center; gap: 14px"><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 700">Adversarial review</span><br><span style="{MUT}">3 rounds. Tries to prove that the work is wrong</span></span><span style="display: flex; align-items: center; gap: 7px; {B}; color: var(--stuck)">{p.ic("blocked", 18)}Can’t be done now</span></div><div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line)">{say("<strong>Another family of models is asked for, but only Claude is signed in.</strong> Until you choose, work that comes to this step waits here. What comes before goes on as always.")}<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 13px"><button style="{SEC}">Sign in with another one…</button><button style="{SEC}">Take the same family for now</button><span style="margin-left: 4px; {SMALL}; {MUT}">Then Claude reviews what Claude built.</span></div></div></div>'
+    side_ = sidebar(p, "crew")
+    i = side_.index("On shift now")  # nobody runs on Codex here
+    side_ = side_[:i] + swap(swap(side_[i:], p.av("Weld", 20), p.av("Romney", 20)), ">Weld<", ">Romney<")
+    body = column(wayhead(p) + wayline(p, steps, inside=says_, stop=True) + FOOT, wide=860, pad=16)
+    return page("A step that can’t be done", p, side_ + main(crewhead("ways", all_=True) + body))
 
 # name: (title on the canvas, how it is drawn, small)
 R = [
- [("Jobs", "Who does what", Jobs, False), ("HandedOn", "The main agent hands something on", HandedOn, False)],
- [("Ways", "Ways of working", Ways, False), ("Way", "A way of working, opened", Way, False)],
+ [("Jobs", "Who does what", Jobs, False), ("JobWho", "Who does one job", JobWho, False), ("MainAgent", "Choosing the main agent", MainAgent, False), ("JobsTurnOn", "Before the main agent picks for the first time", JobsTurnOn, False), ("JobsSmall", "Who does what, small window", lambda: Jobs(True), True)],
+ [("HandedOn", "The main agent hands something on", HandedOn, False), ("HandedWhy", "Why this one", HandedWhy, False), ("ChatAutomatic", "A chat that picks its model itself", ChatAutomatic, False)],
+ [("Ways", "Ways of working", Ways, False), ("Way", "A way of working, opened", Way, False), ("WayStep", "Adding a step", WayStep, False), ("RuleNew", "Adding a rule", RuleNew, False), ("WayCant", "A step that can’t be done", WayCant, False), ("WayDark", "A way of working, opened, dark", lambda: Way(mode="Dark"), False), ("WaySmall", "A way of working, small window", lambda: Way(True), True)],
+ [("IssueSteps", "An issue on its way", IssueSteps, False), ("IssueRunsOn", "What an issue runs on", IssueRunsOn, False)],
 ]
