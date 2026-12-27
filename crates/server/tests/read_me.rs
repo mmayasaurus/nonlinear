@@ -846,6 +846,96 @@ fn attached_files_that_are_gone_are_beside_the_backups() {
     );
 }
 
+/// Nothing is left but the second backup folder, as when the Mac is gone.
+#[test]
+fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
+    says("go to IN A NEW FOLDER at the end.");
+    let old = Place::new();
+    let second = old.top.join("second");
+    fs::create_dir(&second).unwrap();
+    let mut server = Running::start(&old.top);
+    server.is_quiet();
+    let id = server.add_issue();
+    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+    assert_eq!(server.ask(choose).0, 200);
+    server.say(&id, "the last before the backup", 10);
+    server.stops();
+    attaches_a_file(&old, &id);
+    // Without one, the next start makes a backup right away.
+    old.takes_away("backups");
+    let mut server = Running::start(&old.top);
+    server.is_quiet();
+    server.say(&id, "after the backup", 10);
+    server.stops();
+
+    says("in the folder whose name begins with nonlinear-backup-. Each one is a folder that is");
+    let backups = fs::read_dir(&second)
+        .unwrap()
+        .map(|one| one.unwrap().path());
+    let mut backups = backups.filter(|path| {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.starts_with("nonlinear-backup-")
+    });
+    let (backups, None) = (backups.next().unwrap(), backups.next()) else {
+        panic!("there is more than one");
+    };
+    let before = content(&backups);
+    says("The newest is the last one when they are sorted by name.");
+    let folders = fs::read_dir(&backups).unwrap().map(|one| one.unwrap());
+    let names = folders.map(|one| one.file_name().into_string().unwrap());
+    let newest = names.filter(|name| name != "files" && !name.starts_with('.'));
+    let newest = backups.join(newest.max().unwrap());
+
+    let new = Place::new();
+    says("Then make a new, empty folder that is called Nonlinear.");
+    fs::create_dir(&new.data).unwrap();
+    says("Copy nonlinear.db from the newest backup into the new folder. Nothing else from that");
+    fs::copy(newest.join(DATABASE), new.data.join(DATABASE)).unwrap();
+    says("Copy the whole folder \"files\" too, which is beside the backups.");
+    copy_folder(&backups.join("files"), &new.data.join("files"));
+    says("5. Start Nonlinear. Look whether your issues are there, and open an attached file.");
+    let mut server = Running::start(&new.top);
+    server.is_quiet();
+    says("what was done after that isn't in it.");
+    assert_eq!(server.said_on(&id), ["the last before the backup"]);
+    says("6. If Nonlinear says that there is no second backup folder, choose it again.");
+    let asks = server.asks();
+    let says_so = |ask: &String| ask.starts_with("There's no second backup folder yet");
+    assert!(asks.iter().any(says_so), "{asks:?}");
+    server.stops();
+    let home = Home::open(&new.data).unwrap();
+    let store = Store::open(home, Arc::new(SystemClock)).unwrap();
+    let file = store.attached_file(1, None).unwrap();
+    assert_eq!(file.name, "notes.txt");
+    let kept = store.blob_path(&file.sha).unwrap();
+    assert_eq!(fs::read(kept).unwrap(), b"some text");
+    says("Leave the backups where they are.");
+    assert_eq!(content(&backups), before);
+}
+
+/// Whoever has lost the Mac doesn't have that text, but can read this one.
+#[test]
+fn the_page_of_the_project_says_the_same_about_a_new_folder() {
+    let page = include_str!("../../../README.md");
+    let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    let page = page.replace('`', "").to_lowercase();
+    let text = TEXT.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.replace('"', "").to_lowercase();
+    for both in [
+        "~/library/application support",
+        "in the folder whose name begins with nonlinear-backup-",
+        "the newest is the last one when they are sorted by name.",
+        "make a new, empty folder",
+        "copy the whole folder files too, which is beside the backups.",
+        "says that there is no second backup folder, choose it again.",
+        "leave the backups where they are.",
+    ] {
+        assert!(page.contains(both), "the page no longer says: {both}");
+        assert!(text.contains(both), "the text no longer says: {both}");
+    }
+    assert!(page.contains("copy nonlinear.db out of the newest one into the new folder."));
+}
+
 /// There are no copies, so one sentence is all the help there is. It is about two folders with
 /// a `nonlinear.db` in each, and has to say each time which one it means.
 #[test]

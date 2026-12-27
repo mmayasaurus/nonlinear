@@ -37,6 +37,25 @@ cargo test --workspace
 This builds `nonlinear-server` and `non`. Both need `NONLINEAR_HOME`, the folder
 where the server keeps its data. `non --help` says how agents use it.
 
+## How to begin again from a backup
+
+If the Mac or its data folder is gone, everything is in the newest backup. There is
+no button for this yet, so it is done in the Finder.
+
+1. Quit Nonlinear.
+2. In `~/Library/Application Support`, give the folder `Nonlinear` another name and keep it,
+   if there is one. Then make a new, empty folder `Nonlinear`. (A test copy has its data where
+   `NONLINEAR_HOME` says.)
+3. Find the backups. They are in the second backup folder, in the folder whose name begins
+   with `nonlinear-backup-`, or in the folder `backups` of the old data folder. Copy
+   `nonlinear.db` out of the newest one into the new folder. The newest is the last one when
+   they are sorted by name.
+4. Copy the whole folder `files` too, which is beside the backups. It has the attached files.
+5. Start Nonlinear, and look whether everything is there. If it says that there is no second
+   backup folder, choose it again.
+
+Leave the backups where they are.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
