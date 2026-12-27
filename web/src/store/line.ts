@@ -130,10 +130,12 @@ export class Line {
   }
 
   /** Of a choice, and of a draft, only the last one counts. Takes out those before it that
-      nobody has been asked about, and gives back who waits for them. */
+      nobody has been asked about, and gives back who waits for them. One that is held back
+      goes too, also if it may have been done: else somebody could save the older text again,
+      over the newer one. */
   #passed(thing: string) {
     const isPassed = (one: Waiting) =>
-      one.things.includes(thing) && one.state !== 'said' && one.state !== 'sending' && !one.unsure
+      one.things.includes(thing) && one.state !== 'said' && one.state !== 'sending' && (!one.unsure || one.held !== undefined)
     const gone = this.#all.filter(isPassed)
     this.#all = this.#all.filter((one) => !isPassed(one))
     return gone.flatMap(({ tell }) => tell)
@@ -249,6 +251,10 @@ export class Line {
   /** Nothing of all this is sent by itself from now on. */
   hold(says: string) {
     for (const one of this.#all) this.#hold(one, says)
+    // Of a choice and of a draft only the last one is left to decide about.
+    const isOlder = (one: Waiting, i: number) =>
+      prefOf(one.op) !== undefined && one.held !== undefined && this.#all.slice(i + 1).some(({ things }) => things[0] === one.things[0])
+    this.#all = this.#all.filter((one, i) => !isOlder(one, i))
   }
 
   #hold(one: Waiting, says: string) {

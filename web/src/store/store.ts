@@ -15,7 +15,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { DRAFT, isDraftKey, issuesOf, moreOf } from './ops.ts'
+import { bothTexts, DRAFT, isDraftKey, issuesOf, moreOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
@@ -650,8 +650,17 @@ export class Store {
     return (row as unknown as Partial<Record<Field, JsonValue>> | undefined)?.[field]
   }
 
+  /** A text that lost goes below what somebody has written there since, never in its place. */
   readonly #keepDraft = (about: string, field: Field, draft: Draft) => {
-    this.write(about, field, draft)
+    const there = this.#draftNow(`${DRAFT}${about}.${field}`)
+    if (!there || there.text.trim() === '') this.write(about, field, draft)
+    else if (!there.text.includes(draft.text)) this.write(about, field, { from: there.from, text: bothTexts(there.text, draft.text, field) })
+  }
+
+  /** A draft as it is at this moment, with the last letter. */
+  #draftNow(key: string): Draft | undefined {
+    const typing = this.#typing.get(key)
+    return asDraft(typing ? typing.value : this.#seen.prefs.get(key))
   }
 
   // ---- Choices and drafts ----
@@ -706,9 +715,10 @@ export class Store {
     const times = new Map(this.#draftsSaid.map(({ key, at }) => [key, at]))
     const lines: DraftLine[] = []
     for (const [key, value] of this.#seen.prefs) {
-      if (!isDraftKey(key) || !isDraft(value)) continue
+      const draft = isDraftKey(key) ? asDraft(value) : undefined
+      if (!draft) continue
       const end = key.lastIndexOf('.')
-      lines.push({ ...value, about: key.slice(DRAFT.length, end), name: key.slice(end + 1), at: times.get(key) ?? null })
+      lines.push({ ...draft, about: key.slice(DRAFT.length, end), name: key.slice(end + 1), at: times.get(key) ?? null })
     }
     lines.sort((one, other) => (other.at ?? Infinity) - (one.at ?? Infinity) || 0)
     this.#draftLines = same(this.#linesBefore, lines) ? this.#linesBefore : lines
@@ -720,9 +730,10 @@ export class Store {
     const drafts: Record<string, Draft> = {}
     const states: Record<string, DraftState> = {}
     for (const [key, value] of this.#seen.prefs) {
-      if (!key.startsWith(start) || !isDraft(value)) continue
+      const draft = key.startsWith(start) ? asDraft(value) : undefined
+      if (!draft) continue
       const name = key.slice(start.length)
-      drafts[name] = value
+      drafts[name] = draft
       states[name] = this.#draftState(key)
     }
     return { drafts, states }
@@ -853,6 +864,9 @@ function goesBy({ watchers }: Asked, issues: readonly string[], parts: readonly 
   )
 }
 
-function isDraft(value: JsonValue | undefined): value is { from: string; text: string } {
-  return typeof value === 'object' && value !== null && 'text' in value && typeof value['text'] === 'string'
+/** A draft as it is kept. One that was kept without what stood there before began from nothing. */
+function asDraft(value: JsonValue | undefined): Draft | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const { from, text } = value
+  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
 }

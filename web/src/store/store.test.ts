@@ -4,6 +4,7 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { Lost, Refused } from './carrier.ts'
 import { Listed, row, type Held } from './listed.ts'
+import { same } from './shown.ts'
 import { Store, type Patience } from './store.ts'
 import { words } from './words.ts'
 
@@ -936,4 +937,58 @@ test('when the window goes, nothing is sent to a server that may have other data
     store.close()
     expect(server.names().slice(before)).toEqual([])
   }
+})
+
+test('a text that lost is added below what was typed since, and never put in its place', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2', { title: 'As it was' })])
+  const store = await open(server)
+  server.byHand.add('edit')
+  // Somebody saves a title, and goes on writing in the same field.
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine, first')).catch(() => undefined)
+  store.write('TST-1', 'title', { from: 'As it was', text: 'What I wrote after that' })
+  await until('the draft to be saved', () => store.drafts('TST-1').states['title']?.state === 'saved')
+  // Somebody else was first.
+  server.change('TST-1', { title: 'Theirs' })
+  held(server).answer()
+  await until('both values', () => store.unsaved().some(({ state }) => state === 'changed'))
+  store.unsaved()[0]?.answer('theirs')
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'As it was', text: 'What I wrote after that Mine, first' })
+  await until('both to be saved as the draft', () =>
+    same(server.drafts.get('draft.TST-1.title')?.value, { from: 'As it was', text: 'What I wrote after that Mine, first' }),
+  )
+
+  // A longer text goes below, with a line between. And what is there already isn't there twice.
+  for (const [after, kept] of [
+    ['And more', 'And more\n\nMine, first'],
+    ['Mine, first\nwith a second line', 'Mine, first\nwith a second line'],
+  ] as const) {
+    store.edit(edit('TST-2', 'description', '', 'Mine, first')).catch(() => undefined)
+    store.write('TST-2', 'description', { from: '', text: after })
+    held(server).refuse(409, 'Another one by now.', { what: 'TST-2', field: 'description', now: 'Theirs' })
+    await until('both values', () => store.unsaved().some(({ state }) => state === 'changed'))
+    store.unsaved().find(({ state }) => state === 'changed')?.answer('theirs')
+    expect(store.drafts('TST-2').drafts['description']).toEqual({ from: '', text: kept })
+  }
+})
+
+test('a newer text of a draft takes out an older one that is held back, so nobody can save the older one over it', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_pref')
+  store.write('TST-1', 'comment', { from: '', text: 'The older text' })
+  await until('it to be on its way', () => server.held.length === 1)
+  // Nobody knows whether the server got it.
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  store.write('TST-1', 'comment', { from: '', text: 'The newer text' })
+  store.saveDrafts()
+  server.byHand.clear()
+  server.comeBack('two', { rows: [row('TST-1')], at: 40 })
+  await until('the other data', () => store.standing().is === 'here')
+  const left = store.unsaved()
+  expect(left.map(({ op }) => JSON.stringify(op))).toEqual([expect.stringContaining('The newer text')])
+  for (const one of left) one.again()
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'The newer text' })
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('The newer text')
 })
