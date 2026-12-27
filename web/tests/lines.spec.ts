@@ -144,7 +144,12 @@ test('a line that an agent takes away and puts back before the focus is back tak
   await agent(page, 'LIN-2', null)
   await expect(line(page, 'LIN-2')).toHaveCount(0)
   await agent(page, 'LIN-2', 'open')
-  await isFocused(page, 'LIN-2')
+  // It is at the end of the list now, far down, so the way there takes some pictures: more
+  // than a moment when the Mac is busy. Nothing rests here, so it may take that long.
+  await expect(async () => {
+    await page.clock.runFor(16)
+    expect(await focused(page)).toBe('LIN-2')
+  }).toPass({ intervals: [5] })
   // It is the same line that somebody worked on, so nothing is meant for another one.
   await page.keyboard.press('n')
   await until(page, () => expect(page.getByRole('dialog', { name: 'Note on LIN-2' })).toBeVisible({ timeout: 100 }))
