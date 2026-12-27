@@ -143,18 +143,31 @@ pub(crate) fn came_in_since(
 ) -> Result<Option<(ChangedSince, String)>, CoreError> {
     let new = "WITH since AS (SELECT * FROM events
                    WHERE id > (SELECT max(value) FROM json_each(:step)))";
+    // The first thing that happened to something says whether it was there: one that went into
+    // the trash was, and one that came back from there, or that is new, wasn't.
+    let new_ones = |which: &str, name: &str, added: &str| {
+        format!(
+            "SELECT it FROM
+                 (SELECT {which} AS it, kind, min(id) FROM since
+                  WHERE kind IN ('{added}', '{name}.trash', '{name}.put_back') GROUP BY 1)
+             WHERE kind != '{name}.trash'"
+        )
+    };
     let issues = match one.kind {
         // Those that came back with it are in the step.
-        TrashKind::Project => {
-            "SELECT id FROM issues WHERE project_id = :it AND trashed_at IS NULL AND id NOT IN
+        TrashKind::Project => "SELECT id FROM issues
+             WHERE project_id = :it AND trashed_at IS NULL AND id NOT IN
                  (SELECT issue_id FROM events
                   WHERE id IN (SELECT value FROM json_each(:step)) AND issue_id IS NOT NULL)"
-        }
-        TrashKind::Team => {
-            "SELECT id FROM issues WHERE team_id = :it AND trashed_at IS NULL AND id IN
-                 (SELECT issue_id FROM since
-                  WHERE kind IN ('issue.create', 'issue.team', 'issue.put_back'))"
-        }
+            .into(),
+        TrashKind::Team => format!(
+            "SELECT id FROM issues WHERE team_id = :it AND trashed_at IS NULL AND (id IN ({})
+                 OR id IN (SELECT issue_id FROM
+                     (SELECT issue_id, before ->> 'team' AS team, min(id) FROM since
+                      WHERE kind = 'issue.team' GROUP BY 1)
+                     WHERE team != :it))",
+            new_ones("issue_id", "issue", "issue.create")
+        ),
         _ => return Ok(None),
     };
     let of_the_team = one.kind == TrashKind::Team;
@@ -163,29 +176,42 @@ pub(crate) fn came_in_since(
         (TrashKind::Issue, issues),
         (
             TrashKind::Project,
-            "SELECT id FROM projects WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN
-                 (SELECT after ->> 'project' FROM since
-                  WHERE kind IN ('project.add', 'project.put_back'))",
+            format!(
+                "SELECT id FROM projects
+                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
+                new_ones("after ->> 'project'", "project", "project.add")
+            ),
         ),
         (
             TrashKind::Label,
-            "SELECT id FROM labels WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN
-                 (SELECT after ->> 'label' FROM since
-                  WHERE kind IN ('label.create', 'label.put_back'))",
+            format!(
+                "SELECT id FROM labels
+                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
+                new_ones("after ->> 'label'", "label", "label.create")
+            ),
         ),
         (
             TrashKind::Fact,
-            "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = project_id
-             WHERE iif(:is_team, :it IN (brain.team_id, projects.team_id), project_id = :it)
-                 AND brain.trashed_at IS NULL AND brain.id IN
-                 (SELECT after ->> 'brain' FROM since
-                  WHERE kind IN ('brain.add', 'brain.put_back'))",
+            format!(
+                "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = project_id
+                 WHERE iif(:is_team, :it IN (brain.team_id, projects.team_id), project_id = :it)
+                     AND brain.trashed_at IS NULL AND brain.id IN ({})",
+                new_ones(
+                    // One that went into the trash has its number only before.
+                    "coalesce(after ->> 'brain', before ->> 'brain')",
+                    "brain",
+                    "brain.add"
+                )
+            ),
         ),
     ] {
         let mut statement = conn.prepare(&format!("{new} {sql} ORDER BY 1"))?;
         let step = json!(step).to_string();
-        let values: [(&str, &dyn ToSql); 3] =
-            [(":step", &step), (":it", &one.id), (":is_team", &of_the_team)];
+        let values: [(&str, &dyn ToSql); 3] = [
+            (":step", &step),
+            (":it", &one.id),
+            (":is_team", &of_the_team),
+        ];
         // Not each of them asks for whether it is a team.
         for (name, value) in values {
             if let Some(at) = statement.parameter_index(name)? {

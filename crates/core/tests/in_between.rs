@@ -940,6 +940,11 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     };
     let (was_there, went) = (file("Was there", &owner_ctx()), file("Goes", &owner_ctx()));
     let (moves, by_itself) = (b.issue("Moves in"), file("By itself", &owner_ctx()));
+    let learn = |words: &str| {
+        let project = Some(project);
+        b.store.learn(&a.ctx(), "learned", words, None, project)
+    };
+    let old_fact = learn("The old one").unwrap();
     trash(&b, TrashKind::Issue, &by_itself);
     let goes_and_comes_back = || {
         let it = these(&[(TrashKind::Project, &project)]);
@@ -959,10 +964,11 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     let filed = file("Filed since", &a.ctx());
     set(&b, &moves, Field::Project, none, json!(project)).unwrap();
     put_back(&b, TrashKind::Issue, &by_itself);
-    let fact = b
-        .store
-        .learn(&a.ctx(), "learned", "The fact", None, Some(project))
-        .unwrap();
+    let fact = learn("The fact").unwrap();
+    // These were there when it came back, and went away only for a while.
+    let away = these(&[(TrashKind::Issue, &was_there), (TrashKind::Fact, &old_fact)]);
+    b.store.trash_all(&owner_ctx(), &to_trash(&away)).unwrap();
+    b.store.put_all_back(&owner_ctx(), &away).unwrap();
     let before = all_there_is(&b);
     let (over, words) = asked(&b, back);
     let which = format!("{moves}, {by_itself}, {filed}, fact number {fact}");
@@ -1023,8 +1029,14 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
         b.store.add_project(&owner(), new).unwrap()
     };
     let was_there = theirs("Was there");
-    let (_, by_itself) = (file("Was there"), file("By itself"));
+    let (stays, by_itself) = (file("Was there"), file("By itself"));
     trash(&b, TrashKind::Issue, &by_itself);
+    let old_label = label_for(&b, Some("OTH"), "Old");
+    let learn = |words: &str| {
+        let project = Some(was_there);
+        b.store.learn(&owner(), "rule", words, None, project)
+    };
+    let old_fact = learn("The old one").unwrap();
     trash(&b, TrashKind::Team, "OTH");
     put_back(&b, TrashKind::Team, "OTH");
     let back = newest_event(&b);
@@ -1041,11 +1053,23 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     put_back(&b, TrashKind::Issue, &by_itself);
     let project = theirs("New");
     let label = label_for(&b, Some("OTH"), "New");
-    let fact = b
+    let fact = learn("The fact").unwrap();
+    // These were all there when the team came back, and went away only for a while.
+    let away = these(&[
+        (TrashKind::Issue, &stays),
+        (TrashKind::Project, &was_there),
+        (TrashKind::Label, &old_label),
+        (TrashKind::Fact, &old_fact),
+    ]);
+    b.store.trash_all(&owner(), &to_trash(&away)).unwrap();
+    b.store.put_all_back(&owner(), &away).unwrap();
+    let left = b
         .store
-        .learn(&owner(), "rule", "The fact", None, Some(was_there))
-        .unwrap();
-    // These only changed.
+        .move_to_team(&owner(), slice::from_ref(&stays), "TST");
+    left.unwrap();
+    b.store.undo(&owner(), newest_event(&b), false).unwrap();
+    assert!(b.store.view_issue(&stays).is_ok());
+    // This only changed.
     let edit = |what, field, from: &str, to: &str| {
         change_it(&b, what, field, json!(from), json!(to)).unwrap();
     };
