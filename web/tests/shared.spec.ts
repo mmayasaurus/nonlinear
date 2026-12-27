@@ -630,14 +630,13 @@ test.describe('words whose place has gone', () => {
   test('a message that somebody is at stays, and makes room as soon as they leave it', async ({ page }) => {
     await open(page)
     await button(page, 'A change with an Undo').click()
-    await messages(page).first().hover()
+    // At it with the keyboard: the pointer would lose it as soon as the next message moves it.
+    await button(page, 'Undo it').focus()
     await page.clock.runFor(6000)
-    // By the keyboard, so that the pointer stays where it is.
-    await button(page, 'A change with an Undo').focus()
-    for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
+    for (let i = 0; i < 3; i++) await agent(page, 'changes')
     // Four: the oldest is old enough to go, but somebody is at it, and the others are young.
     await expect(messages(page)).toHaveText([/^Change 1 is done/, /^Change 2 is done/, /^Change 3 is done/, /^Change 4 is done/])
-    await page.mouse.move(5, 5)
+    await page.keyboard.press('Shift+Tab')
     await expect(messages(page)).toHaveText([/^Change 2 is done/, /^Change 3 is done/, /^Change 4 is done/])
   })
 

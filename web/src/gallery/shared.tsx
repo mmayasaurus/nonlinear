@@ -184,7 +184,8 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
 
     The tests say what an agent does with events: `gallery-ask-over`, `gallery-ask-next`
     (another question takes its place), `gallery-ask-again` (the same one is open again),
-    `gallery-written` (something is written under the name of a draft), `gallery-check-over`, `gallery-check-anew`, `gallery-check-other` (the check is about
+    `gallery-written` (something is written under the name of a draft), `gallery-changes` (an
+    agent changes something, and a message with an Undo says so), `gallery-check-over`, `gallery-check-anew`, `gallery-check-other` (the check is about
     another issue), `gallery-file-goes` with the name of a file, `gallery-file-named` (a
     line goes, and a field for its new name comes in the same moment), and `gallery-box-goes`. */
 export function Shared() {
@@ -220,7 +221,13 @@ export function Shared() {
   const [checked, setChecked] = useState('TST-14')
   const isPlain = given.has('plain')
   const [isAllOff, setAllOff] = useState(false)
-  const [changed, setChanged] = useState(0)
+  const changed = useRef(0)
+  /** A change that has its Undo in a message. The undo of such a one is also in the history
+      of its issue. */
+  const change = () => {
+    changed.current += 1
+    toast({ text: `Change ${String(changed.current)} is done`, action: { name: 'Undo it', icon: 'undo', onPress: () => undefined } })
+  }
   const [inWindow, setInWindow] = useState<readonly string[] | null>(null)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
@@ -249,6 +256,7 @@ export function Shared() {
     on('gallery-ask-over', () => {
       setAsked(false)
     })
+    on('gallery-changes', change)
     on('gallery-all-off', () => {
       setAllOff(true)
     })
@@ -403,11 +411,7 @@ export function Shared() {
         <Row name="Other messages with an Undo">
           <Button
             again
-            onPress={() => {
-              setChanged(changed + 1)
-              // The undo of such a change is also in the history of its issue.
-              toast({ text: `Change ${String(changed + 1)} is done`, action: { name: 'Undo it', icon: 'undo', onPress: () => undefined } })
-            }}
+            onPress={change}
           >
             A change with an Undo
           </Button>
