@@ -87,8 +87,10 @@
     font-weight: 700;
   }
 
-  /* Where the keyboard is. In every theme, on every ground. */
-  :focus-visible {
+  /* Where the keyboard is. In every theme, on every ground. And for a moment what was pressed,
+     if the press was held back: see parts/press.ts. */
+  :focus-visible,
+  [data-press-held] {
     outline: 2px solid var(--acc);
     outline-offset: 2px;
   }

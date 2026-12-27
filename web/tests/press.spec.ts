@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { heldIn, middle, openStill, pointAt, press, twice } from './gallery.ts'
+import { heldIn, middle, openGallery, openStill, pointAt, press, twice } from './gallery.ts'
 
 // A press on what has just come up under a pointer that hasn't moved, and the second half of
 // a double press. The clock of the page only goes on when a test says so, so the times here
@@ -174,23 +174,28 @@ test('a press beside a question that has just come up by itself doesn’t close 
 })
 
 for (const [opens, what] of [['Open a window', 'dialog'], ['Open a menu', 'menu'], ['Open a note', 'dialog']] as const) {
+  // With the clock of the Mac: a menu that a press beside it closes only goes while that runs.
   test(`a double press on "${opens}" doesn’t close it again`, async ({ page }) => {
-    await openStill(page, { only: 'press' })
+    await openGallery(page, { only: 'press' })
     for (const gap of [30, 80, 250, 450]) {
       await pointAt(page, button(page, opens))
-      await twice(page, gap)
-      await page.clock.runFor(100)
+      await press(page)
+      await page.waitForTimeout(gap)
+      await press(page, 2)
+      await page.waitForTimeout(300)
       await expect(page.getByRole(what), `${String(gap)} ms apart`).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(page.getByRole(what)).toBeHidden()
       // The button has come up under the pointer again, so the hand aims anew.
       await page.mouse.move(5, 5)
     }
-    if (what === 'dialog' && opens === 'Open a window') return
-    // A press of its own beside a menu or a note closes it, as ever.
+    // A press of its own beside it closes it, as ever. The ground around a window has come up
+    // under the pointer, so that one has to be seen first: a second and a half after WebKit
+    // has said that it lies there, which can be a fifth of a second later.
     await pointAt(page, button(page, opens))
-    await twice(page, 700)
-    await page.clock.runFor(100)
+    await press(page)
+    await page.waitForTimeout(opens === 'Open a window' ? 1900 : 700)
+    await press(page)
     await expect(page.getByRole(what)).toBeHidden()
   })
 }
@@ -413,6 +418,48 @@ test('a press that is held back by the mouse doesn’t hold back the keys', asyn
   await expect(pressed(page)).toHaveCount(2)
 })
 
+test('a press that is held back shows on what was pressed, for a moment, without words and without the focus', async ({ page }) => {
+  await openStill(page, { only: 'press' })
+  const field = page.getByRole('textbox', { name: 'Words', exact: true })
+  const once = button(page, 'Only once')
+  await pointAt(page, once)
+  await press(page)
+  await expect(once).not.toHaveAttribute('data-press-held')
+  await field.focus()
+  await press(page, 2)
+  await expect(once).toHaveAttribute('data-press-held')
+  // The ring that the focus has.
+  const rings = await once.evaluate((one) => {
+    const like = document.createElement('i')
+    like.style.cssText = 'outline: 2px solid var(--acc); outline-offset: 2px'
+    document.body.append(like)
+    const ring = (of: Element) => {
+      const { outlineStyle, outlineWidth, outlineColor, outlineOffset } = getComputedStyle(of)
+      return [outlineStyle, outlineWidth, outlineColor, outlineOffset].join(' ')
+    }
+    const both = [ring(one), ring(like)]
+    like.remove()
+    return both
+  })
+  expect(rings[0]).toBe(rings[1])
+  expect(rings[0]).toMatch(/^solid 2px /)
+  await expect(field).toBeFocused()
+  await expect(pressed(page)).toHaveText(['once'])
+  // Nothing that VoiceOver would say: its presses are never held back.
+  await expect(once).toHaveText('Only once')
+  expect(await once.evaluate((one: HTMLElement) => `${String(one.getAttribute('aria-label'))} ${String(one.getAttribute('aria-describedby'))} ${one.title}`)).toBe('null null ')
+  await page.clock.runFor(350)
+  await expect(once).toHaveAttribute('data-press-held')
+  await page.clock.runFor(60)
+  await expect(once).not.toHaveAttribute('data-press-held')
+  // The ground around a dialog gets none: a ring around the whole window would say nothing.
+  await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-asks')))
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await press(page)
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  expect(await page.locator('[data-press-held]').count()).toBe(0)
+})
+
 test('a press with ⌘ on the place where a line has just gone is held back like any other', async ({ page }) => {
   const said = await openStill(page, { only: 'press' })
   await pointAt(page, button(page, 'Bring back agent-a'))
@@ -458,6 +505,18 @@ test.describe('a number that changes by itself', () => {
     await page.clock.runFor(10_000)
     await press(page)
     await expect.poll(() => hash(page)).toBe('#elsewhere')
+  })
+
+  test('a link that has led somewhere else for ten seconds takes the first press', async ({ page }) => {
+    const said = await openStill(page, { only: 'press' })
+    const link = page.getByRole('link', { name: 'Waiting on you 3' })
+    await pointAt(page, link)
+    await page.evaluate(() => window.dispatchEvent(new Event('gallery-agent-leads')))
+    await expect(link).toHaveAttribute('href', '#elsewhere')
+    await page.clock.runFor(10_000)
+    await press(page)
+    await expect.poll(() => hash(page)).toBe('#elsewhere')
+    expect(heldIn(said)).toEqual([])
   })
 
   test('a button with a number takes each press with `again`, and without it each number is another thing', async ({ page }) => {

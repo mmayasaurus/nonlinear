@@ -35,6 +35,13 @@ const VEIL = '.veil'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 
+/** In milliseconds. For so long, what was pressed shows that the press was held back. */
+const SHOWN = 400
+/** What it shows by: the ring that the focus has, by this attribute, in theme.css and in the
+    style sheets of the parts whose ring is drawn in another place. It is no words, so
+    VoiceOver says nothing, and its presses are never held back anyway. */
+const MARK = 'data-press-held'
+
 /** What `window` hears when a press was held back: `detail` says why, and on what. The tests
     print it, so that nobody looks for long why a press did nothing. */
 export const HELD = 'nonlinear-press-held'
@@ -156,8 +163,29 @@ function onPointer(event: PointerEvent) {
   else see(now)
 }
 
+let shown: { one: Element; timer: number } | undefined
+
+/** A hand that presses and sees nothing happen presses again. So what was pressed says for a
+    moment that it has seen the press. The ground around a dialog doesn't: a ring around the
+    whole window would say nothing. */
+function show(one: Element | null) {
+  if (shown) {
+    window.clearTimeout(shown.timer)
+    shown.one.removeAttribute(MARK)
+    shown = undefined
+  }
+  if (!one || one.matches(VEIL)) return
+  one.setAttribute(MARK, '')
+  const timer = window.setTimeout(() => {
+    one.removeAttribute(MARK)
+    shown = undefined
+  }, SHOWN)
+  shown = { one, timer }
+}
+
 function hold(event: Event, why: HeldPress['why'], on: Under) {
   isHeld = true
+  show(on.one)
   // Without this the keys would go to what was pressed, and words would be marked.
   event.preventDefault()
   event.stopImmediatePropagation()

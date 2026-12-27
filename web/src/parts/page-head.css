@@ -38,7 +38,8 @@
       color: var(--ink);
       font-weight: 600;
     }
-    &[data-focus-visible] {
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: 1px;
     }
