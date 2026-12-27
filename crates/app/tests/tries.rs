@@ -3169,6 +3169,55 @@ fn the_page_offers_notices_and_hears_when_the_mac_allows_them() {
     hears(&app, &page, &json!(["notices", "allowed"]));
 }
 
+/// A page that doesn't know of notices, or that isn't there yet, isn't an owner who said "Not now".
+#[test]
+fn notices_are_offered_until_a_page_takes_it_and_then_never_again() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    let note = || {
+        let find = Command::new("/usr/bin/find")
+            .arg(mac.dir.path().join("home"))
+            .args(["-name", "offered-notices.txt"])
+            .output()
+            .unwrap();
+        !find.stdout.is_empty()
+    };
+    for takes in [false, true] {
+        let app = at_login(&mac);
+        let page = unseen_page(&app);
+        app.js(
+            &page,
+            &format!(
+                "window.went = [];
+                 window.addEventListener('nonlinear:offer-notices', (event) => {{
+                   window.went.push('offered'); if ({takes}) event.preventDefault() }}); 1"
+            ),
+        );
+        mac_says(&app, "unasked", "off");
+        app.send(json!({ "tell": notice(1, "stuck") }));
+        app.menu("Window", "Open Nonlinear");
+        app.window("page-");
+        app.keys(&page, &["a"]);
+        hears(&app, &page, &json!("offered"));
+        if takes {
+            until("the note", || note().then_some(()));
+        } else {
+            thread::sleep(A_MOMENT);
+            assert!(!note());
+        }
+    }
+    let app = at_login(&mac);
+    let page = unseen_page(&app);
+    listen(&app, &page);
+    mac_says(&app, "unasked", "off");
+    app.send(json!({ "tell": notice(1, "stuck") }));
+    app.menu("Window", "Open Nonlinear");
+    app.window("page-");
+    app.keys(&page, &["a"]);
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.js(&page, "window.went"), json!([]));
+}
+
 // ---- Menus, the icon, the keys ----
 
 #[test]

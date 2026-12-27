@@ -151,6 +151,8 @@ fn a_title_is_one_line_that_can_be_read() {
             "a family 👩\u{200d}👩\u{200d}👧",
         ),
         ("a heart ❤\u{fe0f}", "a heart ❤\u{fe0f}"),
+        // Only what hides goes, and not the family with it.
+        ("hid\u{200b}den 👩\u{200d}👧", "hidden 👩\u{200d}👧"),
         // One joiner goes, and then another one stands where none may.
         ("a\u{200d}\u{200b}\u{200d}b", "ab"),
     ] {
