@@ -13,8 +13,10 @@ export function whoIs(author: string): string {
   return author === OWNER ? 'You' : author
 }
 
-export function Face({ author, faceOf, size }: { author: string; faceOf: FaceOf; size: number }) {
-  return <Portrait name={whoIs(author)} face={faceOf(author)} owner={author === OWNER} size={size} silent />
+/** `owner`: what the owner is called. The first letter of that is their face. */
+export function Face({ author, owner, faceOf, size }: { author: string; owner: string; faceOf: FaceOf; size: number }) {
+  const isOwner = author === OWNER
+  return <Portrait name={isOwner ? owner : author} face={faceOf(author)} owner={isOwner} size={size} silent />
 }
 
 /** "9 min ago", "yesterday", "Tuesday", "December 19". */

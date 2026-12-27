@@ -27,6 +27,8 @@ export interface FilePageProps {
   content: FileContent
   /** The lines of "done means" that a version of this file is the proof for. */
   proves: readonly Proves[]
+  /** What the owner is called. */
+  owner: string
   faceOf: FaceOf
   onSave: () => void
   /** The Mac opens a copy. Only offered for what the server opens. */
@@ -139,7 +141,7 @@ function Note({ icon, children, end }: { icon: IconName; children: ReactNode; en
 }
 
 /** Its versions, what it proves, and what happens to a copy. */
-function Beside({ issue, file, version, versionHref, proves, faceOf, onAddVersion, off }: FilePageProps) {
+function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAddVersion, off }: FilePageProps) {
   const { versions, name } = file
   return (
     <aside className="file-beside" aria-label="About this file">
@@ -149,10 +151,10 @@ function Beside({ issue, file, version, versionHref, proves, faceOf, onAddVersio
           {versions.map((one) => (
             <li key={one.version}>
               <Link className="file-version" href={versionHref(one.version)} {...(one.version === version && { 'aria-current': 'true' as const })}>
-                <Face author={one.author} faceOf={faceOf} size={26} />
+                <Face author={one.author} owner={owner} faceOf={faceOf} size={26} />
                 <span>
                   <strong>Version {one.version}</strong>
-                  <small>{whoIs(one.author)}, <Since at={one.at} />, {plainSize(one.size)}</small>
+                  <small>{whoIs(one.author)}, <Since at={one.at} />, <span className="file-size">{plainSize(one.size)}</span></small>
                 </span>
               </Link>
             </li>

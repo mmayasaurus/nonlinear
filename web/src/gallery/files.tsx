@@ -78,6 +78,7 @@ function OneFile({ of, ...more }: { of: FileView; content: FileContent } & Parti
       file={of}
       versionHref={(one) => `#version-${String(one)}`}
       proves={[]}
+      owner="Owner"
       faceOf={(name) => faces[name]}
       onSave={() => { say('Save as…') }}
       onOpen={() => { say('Open') }}
@@ -171,7 +172,7 @@ export const fileStates: Record<string, ReactNode> = {
   FileTrashed: <OnAnIssue files={[csv, picture]} going={[]} trashed />,
   FilePicture: <Made of={picture} make={sketch} />,
   FileText: <OneFile of={csv} version={1} content={{ state: 'text', text: tries, whole: true, lines: 401 }} proves={[proof]} />,
-  FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: 13 }} />,
+  FileHtml: <OneFile of={file('claims-report.html', ['agent-b', 4 * MINUTE, 6 * KB])} content={{ state: 'text', text: page, whole: true, lines: 12 }} />,
   FileLong: <OneFile of={file('import-log.txt', ['agent-e', 4 * MINUTE, 50 * MB])} content={{ state: 'text', text: log, whole: false, lines: null }} />,
   FileSound: <Made of={file('idea-for-the-inbox.wav', ['owner', 24 * HOUR, 0.4 * MB])} make={tone} />,
   FileFilm: <Made of={movie} make={fetched} proves={[{ version: 1, line: 2, text: 'A claim is saved even if the app closes mid-way' }]} />,

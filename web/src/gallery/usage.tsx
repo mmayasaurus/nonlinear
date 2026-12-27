@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -190,7 +190,14 @@ const PAGE = '/gallery.html?only=usage&show='
 export function Screens() {
   const asked = new URLSearchParams(window.location.search)
   useLook({ theme: asked.get('theme') ?? usualLook.theme, mode: asked.get('mode') === 'dark' ? 'dark' : 'light', font: usualLook.font })
-  const state = states[asked.get('show') ?? '']
+  const [isLeft, setLeft] = useState(false)
+  // The tests say when somebody goes to another page.
+  useEffect(() => {
+    const leave = () => { setLeft(true) }
+    window.addEventListener('gallery-leave', leave)
+    return () => { window.removeEventListener('gallery-leave', leave) }
+  }, [])
+  const state = isLeft ? undefined : states[asked.get('show') ?? '']
   if (!state) {
     return (
       <main className="gallery" tabIndex={-1}>

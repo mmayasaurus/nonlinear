@@ -59,7 +59,8 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
   const all = {
     ref: source,
     controls: true,
-    preload: 'metadata',
+    // It is in memory already, and without this WebKit shows no first picture of a film.
+    preload: 'auto',
     'aria-label': name,
     onLoadedMetadata: ({ currentTarget }: { currentTarget: HTMLMediaElement }) => { known(currentTarget) },
     onError: onOdd,

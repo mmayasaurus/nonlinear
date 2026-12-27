@@ -54,7 +54,7 @@
       color: var(--mut);
       font-size: 13px;
 
-      :is([data-state='too_big'], [data-state='refused']) > & {
+      :is([data-state='too_big'], [data-state='refused']) & {
         color: var(--ink);
       }
     }
@@ -482,6 +482,10 @@
     }
   }
 
+  .file-size {
+    white-space: nowrap;
+  }
+
   .file-proves h2 {
     margin-bottom: 6px;
     color: var(--mut);
@@ -520,7 +524,7 @@
 
   /* The smallest window. */
   @container file-page (width < 900px) {
-    .file-project {
+    .file-top .file-project {
       display: none;
     }
     .file-beside {

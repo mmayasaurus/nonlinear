@@ -1,0 +1,223 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
+
+// The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
+// film are real, and WebKit shows and plays them.
+
+async function open(page: Page, show: string, look: Record<string, string> = {}) {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'usage', show, ...look })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const said = (page: Page) => page.locator('.toasts')
+const about = (page: Page) => page.locator('.file-about')
+
+const states = [
+  'Files', 'FilesNone', 'FilesOff', 'FilesSending', 'FileTrashed', 'FilePicture', 'FileText', 'FileHtml', 'FileLong', 'FileSound', 'FileFilm',
+  'FilmOdd', 'FilmBig', 'FileOther', 'FilePdf', 'FileFetching', 'FileRefused',
+]
+for (const [theme, mode, size] of [
+  ['fleece', 'light', { width: 1440, height: 900 }], ['fleece', 'light', { width: 960, height: 640 }], ['black-sheep', 'dark', { width: 1440, height: 900 }],
+] as const) {
+  test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read`, async ({ page }) => {
+    test.setTimeout(240_000) // axe looks at seventeen pages
+    await page.setViewportSize(size)
+    for (const show of states) {
+      const complaints = await open(page, show, { theme, mode })
+      // The controls of a film or a sound are WebKit's own.
+      await expectNoBarriers(page)
+      expect(complaints, show).toEqual([])
+    }
+  })
+}
+
+/** Lets files go over the page, or only holds them there. */
+async function drag(page: Page, names: string[], ...events: string[]) {
+  await page.evaluate(({ names, events }) => {
+    const data = new DataTransfer()
+    for (const name of names) data.items.add(new File(['x'], name))
+    for (const event of events) {
+      const at = document.querySelector('.drop-over') ?? document.querySelector('.gallery-issue')
+      at?.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer: data }))
+    }
+  }, { names, events })
+}
+
+test('files are dropped anywhere on the page, several at once', async ({ page }) => {
+  await open(page, 'Files')
+  const over = page.locator('.drop-over')
+  await drag(page, ['a.png', 'b.png', 'c.png', 'd.png'], 'dragenter')
+  await expect(over).toContainText('Let go, and 4 files go on TST-14')
+  await drag(page, ['a.png'], 'dragleave')
+  await expect(over).toHaveCount(0)
+  await drag(page, ['a.png'], 'dragenter')
+  await expect(over).toContainText('Let go, and 1 file goes on TST-14')
+  await drag(page, ['a.png', 'b.csv'], 'dragover', 'drop')
+  await expect(over).toHaveCount(0)
+  await expect(said(page)).toContainText('Attached a.png, b.csv')
+})
+
+test('a text that is dragged isn’t taken for a file', async ({ page }) => {
+  await open(page, 'Files')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'a card')
+    document.querySelector('.gallery-issue')?.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer: data }))
+  })
+  await expect(page.locator('.drop-over')).toHaveCount(0)
+})
+
+test('pasted pictures get names of their own', async ({ page }) => {
+  await open(page, 'Files')
+  await page.evaluate(() => {
+    const data = new DataTransfer()
+    data.items.add(new File(['x'], 'image.png', { type: 'image/png' }))
+    document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }))
+  })
+  await expect(said(page)).toContainText(/Attached Pasted \d{4}-\d\d-\d\d at \d\d\.\d\d\.\d\d\.png/)
+})
+
+test('files are chosen, several at once', async ({ page }) => {
+  await open(page, 'Files')
+  const chooser = page.waitForEvent('filechooser')
+  await button(page, 'Attach').focus()
+  await page.keyboard.press('Enter')
+  const asks = await chooser
+  expect(asks.isMultiple()).toBe(true)
+  await asks.setFiles([{ name: 'one.txt', mimeType: 'text/plain', buffer: Buffer.from('1') }, { name: 'two.txt', mimeType: 'text/plain', buffer: Buffer.from('2') }])
+  await expect(said(page)).toContainText('Attached one.txt, two.txt')
+})
+
+test('while Nonlinear doesn’t answer nothing can be attached, and it says why', async ({ page }) => {
+  await open(page, 'FilesOff')
+  await drag(page, ['a.png'], 'dragenter')
+  await expect(page.locator('.drop-over')).toContainText('Nothing can go on TST-14 now')
+  await drag(page, ['a.png'], 'drop')
+  await expect(page.locator('.drop-over')).toHaveCount(0)
+  await expect(said(page)).not.toContainText('Attached')
+  await button(page, 'Attach').hover()
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+})
+
+test('files on their way: how far, and a way to stop', async ({ page }) => {
+  await open(page, 'FilesSending')
+  await expect(page.getByRole('status').first()).toHaveText('1 of 3 attached')
+  await expect(page.getByRole('progressbar', { name: 'two-agents.mov' })).toHaveAttribute('aria-valuenow', /^25/)
+  await expect(page.locator('.files-going')).toContainText('620 MB is too big, so it wasn’t sent. A file can have 500 MB at most.')
+  await button(page, 'Stop two-agents.mov').click()
+  await expect(page.locator('.files-going')).not.toContainText('two-agents.mov')
+  await expect(page.locator('.files-going')).toContainText('Comes next, as version 3')
+  await button(page, 'Take away the line about whole-afternoon.mov').click()
+  await expect(page.locator('.files-going')).not.toContainText('whole-afternoon.mov')
+  await button(page, 'Stop all of them').click()
+  await expect(page.locator('.files-going')).toHaveCount(0)
+})
+
+test('a picture fits its place, or has its real size', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, 'FilePicture')
+  const picture = page.getByRole('img', { name: 'who-has-it.png' })
+  await expect(about(page)).toContainText('1120 × 700')
+  const place = await page.locator('.file-view').boundingBox()
+  const fits = await picture.boundingBox()
+  expect(fits?.width).toBeLessThanOrEqual(place?.width ?? 0)
+  expect((fits?.width ?? 0) / (fits?.height ?? 1)).toBeCloseTo(1.6, 1)
+  await page.getByRole('radio', { name: 'Real size' }).click()
+  await expect.poll(async () => (await picture.boundingBox())?.width).toBe(1122)
+  // All of it can be reached.
+  const view = page.locator('.picture')
+  expect(await view.evaluate((box) => box.scrollWidth)).toBeGreaterThanOrEqual(1122)
+})
+
+test('an older version says so, and leads to the newest', async ({ page }) => {
+  await open(page, 'FileText')
+  await expect(page.locator('.file-note')).toContainText('This is version 1. Version 2 is newer.')
+  await expect(page.locator('.file-proves')).toContainText('Version 2 is the proof for')
+  await expect(page.getByRole('link', { name: /Version 1/ })).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('link', { name: 'Show the newest' }).click()
+  await expect(page.locator('.file-note')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Version 2/ })).toHaveAttribute('aria-current', 'true')
+})
+
+test('a text has the number of each line, and only its words are copied', async ({ page }) => {
+  await open(page, 'FileText')
+  await expect(about(page)).toHaveText('401 lines, 9 KB')
+  const lines = page.locator('.text-view [data-line]')
+  await expect(lines).toHaveCount(401)
+  await expect(lines.nth(1)).toHaveText('agent-a,1,TST-14,has it,,5')
+  const copied = await page.locator('.text-view code').evaluate((code) => {
+    getSelection()?.selectAllChildren(code)
+    return getSelection()?.toString().split('\n').slice(0, 2)
+  })
+  expect(copied).toEqual(['agent,try,issue,answer,who_has_it,ms', 'agent-a,1,TST-14,has it,,5'])
+})
+
+test('a web page is shown as text, and nothing in it runs', async ({ page }) => {
+  await open(page, 'FileHtml')
+  await expect(page.locator('.file-note')).toContainText('This is a web page, shown as text. So nothing in it can run.')
+  await expect(page.locator('.text-view')).toContainText("<script>document.title = 'It ran'")
+  await expect(page.locator('.text-view script, .text-view img, .text-view h1')).toHaveCount(0)
+  expect(await page.evaluate(() => 'itRan' in window)).toBe(false)
+  await expect(button(page, 'Open')).toHaveCount(0)
+})
+
+test('a very long text shows its first part and says so', async ({ page }) => {
+  await open(page, 'FileLong')
+  await expect(page.locator('.file-note')).toContainText('This is only the first part. The whole file has 50 MB. To read all of it, open it or save it.')
+})
+
+for (const show of ['FileFilm', 'FileSound']) {
+  test(`${show}: it plays here, never by itself, and gives its memory back`, async ({ page }) => {
+    // Counts what is kept in memory, and what is given back.
+    await page.addInitScript(() => {
+      const [make, end] = [URL.createObjectURL.bind(URL), URL.revokeObjectURL.bind(URL)]
+      const kept = new Set<string>()
+      Object.assign(window, { kept })
+      URL.createObjectURL = (what: Blob) => { const address = make(what); kept.add(address); return address }
+      URL.revokeObjectURL = (address: string) => { kept.delete(address); end(address) }
+    })
+    const kept = () => page.evaluate(() => (window as unknown as { kept: Set<string> }).kept.size)
+    await open(page, show)
+    const plays = page.locator('.play :is(video, audio)')
+    await expect(about(page)).toContainText(show === 'FileFilm' ? '14 seconds, 1280 × 800' : '1 second')
+    const state = await plays.evaluate((one: HTMLMediaElement) => ({ paused: one.paused, at: one.currentTime, controls: one.controls, autoplay: one.autoplay }))
+    expect(state).toEqual({ paused: true, at: 0, controls: true, autoplay: false })
+    expect(await kept()).toBe(1)
+    await plays.evaluate((one: HTMLMediaElement) => { one.muted = true; return one.play() })
+    await expect.poll(() => plays.evaluate((one: HTMLMediaElement) => one.currentTime)).toBeGreaterThan(0)
+    const film = await plays.elementHandle()
+    await page.evaluate(() => { window.dispatchEvent(new Event('gallery-leave')) })
+    await expect(page.locator('.play')).toHaveCount(0)
+    expect(await kept()).toBe(0)
+    expect(await film.evaluate((one) => ({ paused: (one as HTMLMediaElement).paused, src: (one as HTMLMediaElement).getAttribute('src') }))).toEqual({ paused: true, src: null })
+  })
+}
+
+test('what can’t be played here says so, and offers only what works', async ({ page }) => {
+  await open(page, 'FilmOdd')
+  await expect(page.getByRole('heading', { name: 'This film can’t be played here' })).toBeVisible()
+  await expect(button(page, 'Open it')).toBeVisible()
+
+  await open(page, 'FilmOddWebm')
+  await expect(page.getByRole('heading', { name: 'This film can’t be played here' })).toBeVisible()
+  await expect(button(page, 'Open it')).toHaveCount(0)
+  await expect(page.locator('.file-instead').getByRole('button')).toHaveText(['Save as…', 'Show in Finder'])
+
+  await open(page, 'FilmBig')
+  await expect(page.locator('.file-instead')).toContainText('It has 340 MB, and here a film can have 200 MB at most. The Mac’s own player can show it.')
+  await button(page, 'Open it').click()
+  await expect(said(page)).toContainText('Open')
+})
+
+test('a proof that is in the trash says so, and can be put back', async ({ page }) => {
+  await open(page, 'FileTrashed')
+  await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
+  await page.getByRole('button', { name: /^Put back the file/ }).click()
+  await expect(said(page)).toContainText('Put back')
+})

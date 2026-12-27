@@ -1,0 +1,227 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
+
+// "Usage and stats", with the made-up numbers of the gallery. It is always 2:46 PM on
+// December 26 here, or the words for times would be others each day.
+
+/** Opens one screen as big as the window, and gives back what the page complains about. */
+async function open(page: Page, show: string, look: Record<string, string> = {}) {
+  const said: string[] = []
+  page.on('console', (message) => said.push(`${message.type()}: ${message.text()}`))
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 14, 46))
+  const query = new URLSearchParams({ only: 'usage', show, ...look })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.getByRole('heading', { name: 'Usage and stats' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+const plans = (page: Page) => page.getByRole('region', { name: 'How full your plans are' })
+const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+/** The words of a toast. */
+const said = (page: Page) => page.locator('.toasts')
+
+const large = { width: 1440, height: 900 }
+const small = { width: 960, height: 640 }
+
+for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as const) {
+  for (const size of [large, small]) {
+    test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+      test.slow() // axe looks at nine pages
+      await page.setViewportSize(size)
+      for (const show of ['Usage', 'UsageTrouble', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+        const complaints = await open(page, show, { theme, mode })
+        await expectNoBarriers(page)
+        const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
+        expect(wide, `${show} is wider than its place`).toBe(0)
+        expect(complaints, show).toEqual([])
+      }
+    })
+  }
+}
+
+test('what is left stands at the top, and every bar has its number in words', async ({ page }) => {
+  await open(page, 'Usage')
+  await expect(page.locator('.usage-now')).toContainText('Codex runs out today around 5 PM. The others have room.')
+  const bars = page.locator('.limit')
+  await expect(bars).toHaveCount(9)
+  for (const bar of await bars.all()) await expect(bar.locator('.limit-used')).toHaveText(/^\d+% used$/)
+  // The bar is as long as the number says.
+  const share = await bars.first().locator('rect').evaluate((bar) => bar.getBoundingClientRect().width / (bar.closest('svg')?.getBoundingClientRect().width ?? 1))
+  expect(share).toBeCloseTo(0.62, 2)
+  const above = async (one: string, other: string) => ((await page.getByText(one).first().boundingBox())?.y ?? 0) < ((await page.getByText(other).first().boundingBox())?.y ?? 0)
+  expect(await above('Codex runs out', 'Claude, account 1')).toBe(true)
+  await expect(plans(page)).toContainText('agent-e and agent-f have 2 issues on it. No credits are left to go on with.')
+  await button(page, 'Show the issues').click()
+  await expect(said(page)).toContainText('Being worked on with Codex: TST-21, TST-28')
+})
+
+test('an account without an answer says what to do, and never shows a number as if it were from now', async ({ page }) => {
+  await open(page, 'UsageTrouble')
+  await expect(page.locator('.usage-now')).toContainText('Claude, account 2 didn’t answer. Codex costs money right now.')
+  const second = page.locator('.plan').nth(1)
+  await expect(second).toContainText('Didn’t answer at 2:44 PM')
+  await expect(second).toContainText('At 1:50 PM it was: This week 33% used, 5 hours 18% used')
+  await expect(second.locator('.limit')).toHaveCount(0)
+  await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
+  await button(page, 'Ask Claude, account 2 again').click()
+  await expect(said(page)).toContainText('Asked account 2 again')
+  await expect(tokens(page)).toContainText('Only Codex is paid for that way now. The rest is in your plans.')
+
+  await open(page, 'UsageOdd')
+  const first = page.locator('.plan').first()
+  await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
+  await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
+  await expect(first.locator('.limit')).toHaveCount(0)
+})
+
+test('what isn’t known says so: a limit over 100, one that began again, a price', async ({ page }) => {
+  await open(page, 'UsageLong')
+  const [over, again] = [page.locator('.plan').nth(1).locator('.limit').first(), page.locator('.plan').nth(1).locator('.limit').nth(1)]
+  await expect(over).toContainText('A limit that nobody knew before')
+  await expect(over).toContainText('104% used')
+  await expect(over).toContainText('It didn’t say when it is full again')
+  await expect(again).toContainText('Not known')
+  await expect(again.locator('rect')).toHaveCount(0)
+  await expect(tokens(page)).not.toContainText('$')
+  // Three years: a bar for each week, and a week without a count says that.
+  await button(page, 'Show as a table').click()
+  await expect(page.getByRole('table', { name: 'Read and written, each week' }).getByRole('row')).toHaveCount(158)
+  await expect(page.getByRole('row', { name: /Not known/ }).first()).toBeAttached()
+})
+
+test('what it would have cost is small, and says that nothing was paid', async ({ page }) => {
+  await open(page, 'Usage')
+  const foot = tokens(page).locator('> .usage-foot')
+  await expect(foot).toContainText('At the prices for paid keys this would have been $198. You didn’t pay that: it is in your plans.')
+  await expect(foot).toHaveCSS('font-size', '13px')
+})
+
+test('the chart says each day, with the pointer and with the keys', async ({ page }) => {
+  await open(page, 'Usage')
+  const chart = page.getByRole('slider', { name: 'Read and written, each day' })
+  const box = await chart.boundingBox()
+  if (!box) throw new Error('There is no chart.')
+  await page.mouse.move(box.x + (box.width * 13.5) / 30, box.y + 20)
+  const says = page.locator('.day-chart-says')
+  await expect(says).toContainText('781K tokens')
+  await expect(says).toContainText('Thursday, December 10')
+  // At both ends it stays on the page.
+  for (const at of [0.2, 29.8]) {
+    await page.mouse.move(box.x + (box.width * at) / 30, box.y + 20)
+    const words = await says.boundingBox()
+    expect(words?.x).toBeGreaterThan(box.x - 60)
+    expect((words?.x ?? 0) + (words?.width ?? 0)).toBeLessThan(box.x + box.width + 1)
+  }
+  await page.mouse.move(0, 0)
+  await expect(says).toHaveCount(0)
+
+  await button(page, 'Show as a table').focus()
+  await page.keyboard.press('Tab')
+  await expect(chart).toBeFocused()
+  await expect(chart).toHaveAttribute('aria-valuetext', 'Saturday, December 26, today: 662K tokens')
+  await page.keyboard.press('ArrowLeft')
+  await expect(says).toContainText('594K tokens')
+  await page.keyboard.press('Home')
+  await expect(chart).toHaveAttribute('aria-valuetext', /^Friday, November 27: /)
+  await page.keyboard.press('Escape')
+  await expect(says).toHaveCount(0)
+})
+
+test('the bars are as high as the numbers', async ({ page }) => {
+  await open(page, 'Usage')
+  const heights = await page.locator('.day-chart-up').evaluate((up) => {
+    const bottom = up.getBoundingClientRect().bottom
+    return [...up.querySelectorAll('rect')].map((bar) => bottom - bar.getBoundingClientRect().top)
+  })
+  expect(heights).toHaveLength(30)
+  const [first = 0, , third = 0] = heights
+  // 62 and 9 parts, in the numbers that the gallery makes them from.
+  expect(first / third).toBeCloseTo(62 / 9, 1)
+})
+
+test('the table has the same numbers as the chart', async ({ page }) => {
+  await open(page, 'Usage')
+  const chart = page.getByRole('slider')
+  await chart.focus()
+  const spoken: string[] = []
+  await page.keyboard.press('End')
+  for (let i = 0; i < 30; i++) {
+    spoken.push((await chart.getAttribute('aria-valuetext')) ?? '')
+    await page.keyboard.press('ArrowLeft')
+  }
+  await button(page, 'Show as a table').click()
+  const rows = page.getByRole('table', { name: 'Read and written, each day' }).locator('tbody tr')
+  await expect(rows).toHaveCount(30)
+  const written = await rows.evaluateAll((all) => all.map((row) => `${row.children[0]?.textContent ?? ''}: ${row.children[1]?.textContent ?? ''} tokens`))
+  expect(written).toEqual(spoken)
+  await expect(button(page, 'Show as a chart')).toBeFocused()
+})
+
+test('tokens by agent, program, model and issue; agents stand in the crew’s order', async ({ page }) => {
+  await open(page, 'Usage')
+  const table = tokens(page).getByRole('table')
+  await expect(table.getByRole('rowheader')).toHaveText('abcdefghi'.split('').map((letter) => `agent-${letter}`))
+  await expect(page.getByRole('row', { name: /agent-g/ })).toContainText('Not counted')
+  await page.getByRole('radio', { name: 'By program' }).click()
+  await expect(page.getByRole('row', { name: /Gemini/ })).toContainText('Not counted')
+  await page.getByRole('radio', { name: 'By model' }).click()
+  await expect(table.getByRole('rowheader')).toHaveText(['Opus', 'Sonnet', 'GPT'])
+  await page.getByRole('radio', { name: 'By issue' }).click()
+  await expect(page.getByRole('link', { name: /TST-14/ })).toHaveAttribute('href', '#TST-14')
+  await expect(page.getByRole('row', { name: /37 other issues/ })).toContainText('6.0M')
+})
+
+test('counting is off until the owner turns it on, and the page says what is read', async ({ page }) => {
+  await open(page, 'UsageEmpty')
+  await expect(tokens(page)).toContainText('Nothing is counted yet')
+  await expect(tokens(page).getByRole('term')).toHaveText(['Claude', 'Codex'])
+  await expect(tokens(page)).toContainText('~/.claude/projects')
+  await expect(tokens(page).getByRole('table')).toHaveCount(0)
+  await button(page, 'Turn on counting tokens').click()
+  await expect(tokens(page).getByRole('table')).toBeVisible()
+})
+
+test('each number of "Work" opens the issues behind it', async ({ page }) => {
+  await open(page, 'UsageWork')
+  const press = async (name: string, says: RegExp) => {
+    await button(page, name).click()
+    await expect(said(page)).toContainText(says)
+  }
+  await press('41 finished, show the issues', /Finished: TST-\d+/)
+  await press('8 finished by agent-b, show the issues', /Finished by agent-b: TST-\d+/)
+  await press('2 overdue in Project A, show the issues', /Overdue in Project A: TST-\d+/)
+  await press('4 were sent back, show the issues', /Were sent back: TST-\d+/)
+  // What is 0 opens nothing.
+  await expect(page.getByRole('button', { name: /^0 / })).toHaveCount(0)
+  // A bar, too: above the line what was finished, below it what is new.
+  const box = await page.getByRole('slider').boundingBox()
+  if (!box) throw new Error('There is no chart.')
+  await page.mouse.click(box.x + box.width - 5, box.y + 100)
+  await expect(said(page)).toContainText('Finished, Saturday, December 26, today: ')
+  await page.mouse.click(box.x + box.width - 5, box.y + 175)
+  await expect(said(page)).toContainText('New, Saturday, December 26, today: ')
+})
+
+test('every number can be pressed easily, and reached with Tab', async ({ page }) => {
+  await open(page, 'UsageWork')
+  for (const number of await page.locator('.count').all()) {
+    const box = await number.boundingBox()
+    expect(Math.round(box?.width ?? 0), await number.innerText()).toBeGreaterThanOrEqual(23)
+    expect(Math.round(box?.height ?? 0)).toBeGreaterThanOrEqual(24)
+  }
+  await button(page, '3 finished by agent-a, show the issues').focus()
+  await page.keyboard.press('Tab')
+  await expect(button(page, '4 checked by agent-a, show the issues')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(said(page)).toContainText('Checked by agent-a')
+})
+
+test('nothing done yet says so in words, not with empty charts', async ({ page }) => {
+  await open(page, 'UsageWorkNothing')
+  await expect(page.locator('.usage-now')).toContainText('Nothing waits for you.')
+  await expect(page.locator('.work')).toContainText('No issue was made or finished in this time')
+  await expect(page.getByRole('slider')).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /agent-a/ })).toContainText('Not known')
+})
