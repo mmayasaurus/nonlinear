@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use nonlinear_server::{Desk, MacNotice};
+use nonlinear_server::Desk;
 use nonlinear_wire::{AiProgram, SignInTo};
 use tempfile::TempDir;
 
@@ -241,10 +241,4 @@ fn what_belongs_to_the_app_goes_to_the_app() {
         ]
     );
     assert_eq!(last, ["folder Which one?"]);
-    let notice = MacNotice {
-        title: "a".into(),
-        text: "b".into(),
-        address: None,
-    };
-    assert!(b.mac.tell(&notice).unwrap_err().contains("yet"));
 }

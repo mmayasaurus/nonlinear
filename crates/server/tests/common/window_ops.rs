@@ -49,6 +49,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::MacShows,
+        WindowOp::AskForNotices,
+        WindowOp::OpenNoticeSettings,
     ]
 }
 
@@ -75,5 +78,8 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         } => 14,
+        WindowOp::MacShows => 15,
+        WindowOp::AskForNotices => 16,
+        WindowOp::OpenNoticeSettings => 17,
     }
 }

@@ -123,6 +123,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::MacShows) => ("mac shows", Shows),
+        Op::Window(WindowOp::AskForNotices) => ("ask for notices", Sets),
+        Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
     }
 }
 

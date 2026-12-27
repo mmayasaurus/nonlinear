@@ -54,6 +54,30 @@ pub enum WindowOp {
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
+    /// Whether the Mac shows notices of Nonlinear. Answers `MacShows`, and asks nobody. The
+    /// app says it by itself whenever it changes, with the event `nonlinear:notices`.
+    MacShows,
+    /// Has the Mac ask the owner whether it may show them. Answers `MacShows` once the owner
+    /// has answered, and at once if the Mac wouldn't ask any more. It asks only once ever.
+    AskForNotices,
+    /// Opens the Mac's own settings, at the page of Nonlinear.
+    OpenNoticeSettings,
+}
+
+/// What the Mac says about notices of Nonlinear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MacShows {
+    /// They are shown.
+    Allowed,
+    /// The Mac hasn't asked the owner yet.
+    Unasked,
+    /// The owner said no, or turned them off later. The Mac doesn't ask again.
+    Off,
+    /// This copy of Nonlinear can't have any, whatever the owner says. Only a build that
+    /// isn't a whole, signed app says so.
+    Unable,
 }
 
 /// Which sign-in the Mac opens.

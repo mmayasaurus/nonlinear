@@ -37,7 +37,7 @@ pub use views::{
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
     NoticeMove, Outcome, Overlap, Reported, Role, Shift, Snapshot, VersionView,
 };
-pub use window::{AiProgram, SignInTo, WindowOp};
+pub use window::{AiProgram, MacShows, SignInTo, WindowOp};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 
 /// UTC milliseconds.

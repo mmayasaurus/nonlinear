@@ -8,8 +8,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_server::{Desk, MacNotice};
-use nonlinear_wire::{AiProgram, SignInTo};
+use nonlinear_server::{Desk, MacNotice, Told};
+use nonlinear_wire::{AiProgram, MacShows, SignInTo};
 use tempfile::TempDir;
 
 use crate::outside::Outside;
@@ -117,7 +117,25 @@ impl Desk for Mac {
         })
     }
 
-    fn tell(&self, _: &MacNotice) -> Result<(), String> {
+    fn tell(&self, _: &MacNotice) -> Result<Told, String> {
+        Ok(Told::Unable)
+    }
+
+    fn notices_there(&self) -> Vec<i64> {
+        Vec::new()
+    }
+
+    fn notices_over(&self, _: &[i64]) {}
+
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        Ok(MacShows::Unable)
+    }
+
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        Ok(MacShows::Unable)
+    }
+
+    fn open_notice_settings(&self) -> Result<(), String> {
         Err("This version of Nonlinear can't show notices on the Mac yet.".into())
     }
 
