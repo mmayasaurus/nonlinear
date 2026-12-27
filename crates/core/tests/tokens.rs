@@ -262,8 +262,12 @@ fn old_names_go_and_still_nothing_counts_twice() {
     read_all(&b, &["f"]);
     assert_eq!(names(), 1);
     // The whole file once more, as after moving to another Mac, and a copy of it.
-    save(&b, "f", &[old.clone(), new.clone()]);
-    save(&b, "copy", &[old, new, answer(3, "copy", now)]);
+    let again = |file: &str, answers: &[Answer]| {
+        let too_old = keep(&b, file, &Mark::default(), answers);
+        assert_eq!(too_old.unwrap(), 1, "it is said, also of a copy");
+    };
+    again("f", &[old.clone(), new.clone()]);
+    again("copy", &[old, new, answer(3, "copy", now)]);
     assert_eq!(all(&b), 33);
     // Another run, of which nothing was counted on that day: nobody can tell.
     let before = days(&tokens(&b)).len();

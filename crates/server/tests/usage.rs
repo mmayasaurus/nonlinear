@@ -1574,8 +1574,17 @@ fn old_work_that_comes_too_late_is_said_and_its_days_arent_nothing() {
     }
     write(&w.claude("copy.jsonl"), &copy);
     fs::rename(w.claude("one.jsonl"), w.claude("one.jsonl.superseded-1")).unwrap();
-    assert_eq!(w.look().too_old, 0);
+    // They are left out as copies, and that is said: two answers, each once.
+    assert_eq!(w.look().too_old, 2);
     assert_eq!((on(&w, 13), on(&w, 12)), (Some(100), Some(0)));
+
+    // What a helper did in the same session, put back. It looks the same as a copy.
+    write(
+        &w.claude(&format!("{RUN}/subagents/agent-a.jsonl")),
+        &[old(RUN, "msg_7", 13)],
+    );
+    assert_eq!(w.look().too_old, 1);
+    assert_eq!(on(&w, 13), Some(100));
 
     // One that somebody put back. Whether its old answers were counted, nobody can tell.
     write(

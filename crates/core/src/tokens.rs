@@ -176,7 +176,8 @@ impl Store {
     }
 
     /// Counts what stands in these parts of files, and notes how far each goes: all of it or
-    /// nothing. Gives back the answers that came too late to be counted.
+    /// nothing. Gives back the answers that came too late to be counted, also those that are
+    /// taken for copies of counted ones.
     /// Refused if the owner doesn't want it counted, also if they have only just said so.
     /// `zone` says which day each answer is on.
     pub fn save_tokens(
@@ -368,7 +369,7 @@ fn folder_of(tx: &Tx, program: AiProgram, key: &str) -> Result<(i64, Option<Ms>)
 }
 
 /// Counts an answer, or what came to it since it was counted. Gives back whether it is counted
-/// now, as far as anybody can tell.
+/// now for sure.
 fn add(
     conn: &Connection,
     program: AiProgram,
@@ -395,7 +396,8 @@ fn add(
     let (counted_in, had) = match known {
         Some(known) => known,
         None if settled.is_some_and(|settled| answer.at < settled) => {
-            return is_a_copy(conn, program, &answer.run, day);
+            too_late(conn, program, &answer.run, day)?;
+            return Ok(false);
         }
         None => (row_for(conn, program, answer, day)?, Used::default()),
     };
@@ -431,24 +433,20 @@ fn add(
     Ok(true)
 }
 
-/// Whether an answer whose name is gone was counted before. If nothing of its run was on that
-/// day, nobody can tell, and it is noted that the sum of the day isn't known.
-fn is_a_copy(
-    conn: &Connection,
-    program: AiProgram,
-    run: &str,
-    day: Date,
-) -> Result<bool, CoreError> {
+/// An answer that is so old that the names of its time are gone. If something of its run was
+/// counted on that day, it is taken for a copy. If not, nobody can tell, and it is noted that the
+/// sum of the day isn't known.
+fn too_late(conn: &Connection, program: AiProgram, run: &str, day: Date) -> Result<(), CoreError> {
     let day = day.to_string();
     let sql =
         "SELECT EXISTS(SELECT 1 FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3)";
     let mut counted = conn.prepare_cached(sql)?;
     if counted.query_row(params![program.word(), run, day], |r| r.get(0))? {
-        return Ok(true);
+        return Ok(());
     }
     conn.prepare_cached("INSERT INTO token_gaps(day) VALUES(?1) ON CONFLICT DO NOTHING")?
         .execute([day])?;
-    Ok(false)
+    Ok(())
 }
 
 /// The row that an answer counts in: that of its run, its day, its model, and whoever had

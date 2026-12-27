@@ -84,8 +84,9 @@ pub struct Counted {
     pub files: u32,
     /// How many bytes were read.
     pub bytes: u64,
-    /// How many answers were left out, because they came so late that nobody can tell whether
-    /// they were counted before. The sums of their days aren't known since then.
+    /// How many answers were left out, because they came so late that nobody can be sure whether
+    /// they were counted before. Most are copies: something of their run was counted on that day.
+    /// If nothing was, the sum of the day isn't known since then.
     pub too_old: usize,
     /// It got to the end. If not, it was told to stop, and the next look goes on from there.
     pub is_done: bool,
