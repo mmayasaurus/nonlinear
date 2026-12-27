@@ -3791,6 +3791,36 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "InstructionsRevise.dc.html": {
+   "x": 4560,
+   "y": 29840,
+   "w": 1440,
+   "h": 900,
+   "title": "Revising what the company wrote",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "InstructionsChanged.dc.html": {
+   "x": 6080,
+   "y": 29840,
+   "w": 1440,
+   "h": 900,
+   "title": "The company\u2019s text has changed",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PreferencesInfo.dc.html": {
+   "x": 7600,
+   "y": 29840,
+   "w": 1440,
+   "h": 900,
+   "title": "The little i in the settings",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "IssueSteps.dc.html": {
    "x": 0,
    "y": 30970,
@@ -5183,6 +5213,9 @@
   "Instructions.dc.html",
   "InstructionsEdit.dc.html",
   "InstructionsSeen.dc.html",
+  "InstructionsRevise.dc.html",
+  "InstructionsChanged.dc.html",
+  "PreferencesInfo.dc.html",
   "IssueSteps.dc.html",
   "IssueRunsOn.dc.html",
   "CanvasAll.dc.html",

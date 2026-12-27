@@ -343,7 +343,8 @@ def pagehead(title, on, tabs, right=""):
 def crewhead(tab, right="", all_=False, small=False):
     """`all_`: with the three pages that come later: who does what, how, and what agents are told. The older drawings don't have them. `small`: closer together, so that all of them fit the smallest window."""
     later = [("jobs", "Who does what", "Jobs.dc.html"), ("ways", "Ways of working", "Ways.dc.html"), ("instructions", "Instructions", "Instructions.dc.html")] if all_ else []
-    return pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), *later, ("hooks", "Hooks", "Hooks.dc.html")], right).replace("height: 30px; padding: 0 11px", "height: 30px; padding: 0 6px" if small else "height: 30px; padding: 0 11px")
+    html = pagehead("Crew and accounts", tab, [("crew", "Crew", "CrewWork.dc.html"), ("accounts", "AI accounts", "Accounts.dc.html"), *later, ("hooks", "Hooks", "Hooks.dc.html")], right)
+    return html.replace("gap: 18px; min-height", "gap: 12px; min-height").replace("height: 30px; padding: 0 11px", "height: 30px; white-space: nowrap; padding: 0 6px") if small else html
 
 def projhead(p, tab, small=False, menu=""):
     """`menu`: the menu that is open under the project's name."""

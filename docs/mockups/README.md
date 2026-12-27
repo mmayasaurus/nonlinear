@@ -26,7 +26,7 @@ The approved look, and the scripts that draw it.
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. The colors of Marigold and Sea Glass, and six icons, are in this file and not in `kit.py` yet
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
-- `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, and an issue on its way; the page Instructions, and what one agent really gets
+- `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -248,12 +248,15 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 | The main agent hands something on; why this one; a chat that picks its model itself | `HandedOn`, `HandedWhy`, `ChatAutomatic` |
 | Ways of working and the rules; one way, opened; adding a step; a step that can't be done | `Ways`, `Way`, `WayStep`, `WayCant`, `WayDark`, `WaySmall` |
 | Adding a rule; one in the owner's own words, and how agents hear of it; every way to tell them; a rule that was broken | `RuleNew`, `RuleOwn`, `RuleOwnWays`, `RuleStronger` |
-| Instructions for everybody, a company, a kind of work, a project, an agent; writing some; what one agent really gets | `Instructions`, `InstructionsEdit`, `InstructionsSeen` |
+| Instructions for everybody, a company, a kind of work, a project, an agent; writing some; what one agent really gets; revising what the company wrote, and after the company has changed it | `Instructions`, `InstructionsEdit`, `InstructionsSeen`, `InstructionsRevise`, `InstructionsChanged` |
+| The little i, in the settings that are there already | `PreferencesInfo` |
 | An issue on its way; what it runs on | `IssueSteps`, `IssueRunsOn` |
 
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
+- The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, each at most 240 characters. Warnings and money never hide in it.
+- The text in `InstructionsRevise` was written for the drawing. It is not the text of Codex.
 - NON-38 is only in these drawings: the main agent files it in `HandedOn`, and `IssueSteps` shows it 48 minutes later.
 
 ### Stage 8: the canvas
