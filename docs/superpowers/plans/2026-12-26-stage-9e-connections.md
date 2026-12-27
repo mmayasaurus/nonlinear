@@ -62,7 +62,7 @@ Written before the design, because each line shaped it. "The Mac" is the owner's
 
 ## How it works
 
-1. **Reach.** Today every agent can *read* every team: `crew_teams` only limits where it may *work* (`may_work_in` in `claims.rs`), and `view_issue`, `search`, `areas`, `rows`, `attached_file` and `open_asks` don't even know who asks. That is fine for one person with agents on one Mac. It isn't for an outside program. So each request gets a reach, and every read in the core is asked with it. An issue outside of it "isn't there", with the same words as one that never existed. That also holds for the places where a title slips out sideways: the refusal of a likely duplicate, relations, a parent, the project of an issue, mentions, files, questions, counts and "somebody works on the same files". Stage 9f (people) and stage 10 (cloud agents) use the same.
+1. **Reach.** Today every agent can *read* every team: `crew_teams` only limits where it may *work* (`may_work_in` in `claims.rs`), and `view_issue`, `search`, `areas`, `rows`, `attached_file` and `open_asks` don't even know who asks. That is fine for one person with agents on one Mac. It isn't for an outside program. So each request gets a reach, and every read in the core is asked with it. An issue outside of it "isn't there", with the same words as one that never existed. That also holds for the places where a title slips out sideways: the refusal of a likely duplicate, relations, a parent, the project of an issue, mentions, files, questions, counts and "somebody works on the same files". Stage 9f (people) and stage 10 (cloud agents) use the same list of teams. What they may *do* is a list of their own there.
 2. **What an app may do:** look, comment, create, change, attach. Not claim, check, answer, learn or finish. Whoever works is crew, and crew has keys already. What an app writes is outside text to agents, unless the owner says "Trust what this one writes" for it.
 3. **Keys.** `nla_` and 32 random bytes, as `new_key` makes them. The database has the SHA-256 hash. An API key is shown once. The key of an AI app is never shown: it lies in a file only the owner's account can read, beside `keys.json`, and the AI app's settings only hold the line `non mcp --as "<name>"`. So no key ends up in a settings file that people share.
 4. **The API** is one address for each thing, with JSON:
@@ -178,7 +178,7 @@ web/src/screens/connections/        and web/src/screens/import/
         12b's runner ─ 14 tools for agents     15 services, one by one ─ 16 attack and proof
 ```
 
-It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). It doesn't wait for the phone. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
+It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3 Task 3 (asking GitHub). "Undo what it did" is the one that stage 5 plans for agents: whoever comes first builds it for both. Task 11 needs the small window of stage 4. Nothing here waits for the phone. `call.rs`, `migrations/` and `auth.rs` have one owner at a time: 2, 3, 7, 9 in this order.
 
 ---
 
@@ -197,7 +197,7 @@ It waits for: 1b (the window), 1c Tasks 2 to 4 (fetch and translate, `links`), 3
 | Does the window's web view print to PDF with the Mac's own dialog? | Save a page as HTML, which every browser prints |
 
 - [ ] **Step 3: Draw,** light and dark: Connections (empty, with four programs, one program open, a new key shown once); "Connect an AI app" with its one sentence of warning; a webhook with the example of what is sent, and one that stopped; Import (choose, look at what would come, running, done, take back); Export; the small window from the browser with its mark; tool servers of a project.
-- [ ] **Step 4 (owner):** Say yes to the drawings, and answer decisions 1 to 6. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
+- [ ] **Step 4 (owner):** Say yes to the drawings, and answer questions 1 to 6. **Commit:** `git commit -m "docs: draw the connections and record what the trials showed"`
 
 ### Task 2: Core: reach
 **Files:** Create: `crates/core/src/reach.rs`. Modify: `events.rs` (`Ctx`), `views.rs`, `search.rs`, `brief*.rs`, `next.rs`, `files.rs`, `asks.rs`, `duplicates.rs`, `overlaps.rs`, `relations.rs`, `history.rs`, `projects.rs`, `crates/server/src/call.rs`. Test: `crates/core/tests/reach.rs`. **Interfaces, produces:**
@@ -305,7 +305,7 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 **Files:** Create: `crates/app/src/from_browser.rs`, `extensions/{bookmark,browser}/`. Modify: `scripts/build-app.sh` (the name of the link in the app's description), `crates/app/tests/{rules,tries}.rs`. Test: `crates/app/src/from_browser_tests.rs`. **Interfaces, consumes:** the small window "New issue" of stage 4, Task 16. **Produces:** `nonlinear://new?title=&page=&text=`; `fn read(link: &str) -> Result<FromBrowser, NotOurs>`, pure.
 
 - [ ] **Step 1: Write the failing tests:** only `new` with these three words, each once, is read; anything else does nothing at all; 10,000 characters at most, control characters and those that turn the direction of writing are taken out; `page` must be `http` or `https` and is shown whole, with its host in bold; the window opens over what was there, takes no key press meant for the page before (half a second of patience), and never presses anything itself; a second link while it is open changes nothing; ten in a minute ask "Go on taking links from your browser?"; a draft that was begun is never overwritten; on GitHub the button takes the title and the number, and Nonlinear links the pull request or issue as in stage 3; the extension asks for `activeTab` and `scripting` only, reads a page only when it is pressed, and speaks to nobody.
-- [ ] **Step 2: Run, implement, run.** The extension is a folder that one loads by hand, with a page that shows how, for Chrome and Firefox. Firefox only keeps extensions that Mozilla has signed: whether that is free for one that isn't listed is read before anything is sent there, and sending it needs the owner's yes. **Commit:** `git commit -m "app: make an issue from a page in the browser"`
+- [ ] **Step 2: Run, implement, run.** The extension is a folder that one loads by hand, with a page that shows how, for Chrome and Firefox. Firefox only keeps extensions that Mozilla has signed. Mozilla's pages name no fee and don't say that there is none, and it needs an account there. So sending it needs the owner's yes; until then Firefox has the bookmark. **Commit:** `git commit -m "app: make an issue from a page in the browser"`
 
 ### Task 12: The editor, and notes in the code
 **Files:** Create: `extensions/{vscode,nvim}/`, `crates/non/src/{here,todos}.rs`. Modify: `args.rs`, `help.txt`. Test: `crates/non/tests/{here,todos}.rs`, `extensions/vscode/test/`. **Interfaces, produces:** `non here [--json]`: the issue of this branch, worktree or claim, without any identity; `non todos [folder] [--file N,N]`; a link `nonlinear://issue/TST-12`, which only opens that issue.
@@ -316,7 +316,7 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 ### Task 13: Jira, Asana and Shortcut
 **Files:** Create: `crates/import/src/{jira,asana,shortcut}.rs`, `docs/notes/import-<source>.md` for each. Test: beside each, with invented records in the exact form of the service's documentation
 
-One source is one branch, with its own reviewer. **None is begun before decision 2 names it.** CSV covers the others until then.
+One source is one branch, with its own reviewer. **None is begun before question 2 names it.** CSV covers the others until then.
 
 - [ ] **Step 1:** Read the service's own page on its API and its limits, and write down what has no place in Nonlinear.
 - [ ] **Step 2: Write the failing tests:** pages, limits and breaks as in 1c; Jira's own text form to Markdown and what is lost by it, listed; an epic becomes a project; a type becomes a type if the team has it, else a label; blocked and blocking the right way round; people as names; Asana's "done or not" becomes To do or Done; each field that has no place is kept and named in the report.
@@ -335,18 +335,20 @@ One source is one branch, with its own reviewer. **None is begun before decision
 
 | Service | What Linear's does | Ours | Needs |
 |---|---|---|---|
-| GitHub, a company's own | Pull requests, issues | The same as stage 3, with the host given to `gh` | Such a GitHub |
+| GitHub, a company's own | Pull requests; issues only for the kind that GitHub hosts | The same as stage 3, with the host given to `gh` | Such a GitHub |
 | GitLab | Merge requests move issues, a link back | Asked every minute; no link back unless it is switched on | A key that only reads |
 | Origin | Pull requests move issues | The same, if its own API allows asking. Not read yet | An account |
 | Slack | Issues from messages, threads in step, notices, a bot | First: notices, through an incoming webhook. Then: issues from a message, where our side opens the line (Socket Mode) | A free workspace takes 10 apps |
 | Discord | Issue, search, a day's summary | Notices through a webhook; the rest needs a bot with an open line | A server of one's own |
 | Microsoft Teams | A bot; not for private accounts | Notices only | A company account |
 | Sentry | Issue from an error, resolved together | Asked every 5 minutes; "Make an issue"; writing back is a switch | Its cloud, a key |
-| Jira | Two-way sync | Import only (Task 13), and links with state | An account |
-| Figma, Notion | Pictures of a design in Linear; pictures of an issue in Notion | A link with its title. A design inside a page is stage 7 | An account |
+| Jira | Keeps issues and projects in step, one way or both; numbers drift apart | Import only (Task 13), and links with state | An account |
+| Figma | Issues made from inside Figma by a plugin; designs shown in issues | A link with its title. A design inside a page is stage 7. No plugin: it would need a way in | An account |
+| Notion | Shows issues inside Notion, nothing the other way | A link to the page with its title | An account |
 | Google Sheets, Airbyte | Sheets filled each hour; all tables for a data store | The folder of Task 10 | Nothing |
 | Zapier | Triggers and actions | Triggers only, and only on Zapier's paid plans | Costs money |
-| Zendesk, Intercom, Front, Salesforce, Gong | Issue from a customer's message | After 9d has customers, and only with somebody who has an account | Costs money |
+| Zendesk, Intercom, Front, Salesforce | Issue from a customer's message, a note back when it is done | After 9d has customers, and only with somebody who has an account | Costs money |
+| Gong | Makes issues from recorded calls by itself | Not planned: calls of customers go through a company we know nothing of. The owner can drop notes of a talk into the chat (6a) | Costs money |
 
 - [ ] **Step 1:** Read its documentation: signing in, limits, prices. Write one page: what it can read, what it could write, what is sent, what it costs. **(owner)** Say yes to that page.
 - [ ] **Step 2: Write the failing tests** against a stand-in made from its documentation: only addresses from its list; limits kept, also after a sleep; a key that stopped working is said once, in words, and nothing else of Nonlinear suffers; its text is outside text; the same thing twice makes one link; switched off, it is silent from that moment, and its key is gone from the Keychain.
@@ -366,6 +368,6 @@ People with keys of their own, and asking the owner before connecting something 
 
 ## Read for this plan, on 2026-12-26
 
-- **Linear's pages:** API and Webhooks; Security & Access; MCP server; MCP connectors; Third-Party App Approvals; Exporting Data; Import Guide; the importers for GitHub Issues, Jira, Asana, Shortcut and Linear; Slack, Discord, Microsoft Teams, GitLab, Origin, Sentry, Airbyte, Google Sheets, Zapier, Notion, Salesforce; Automations; `linear.app/developers/{webhooks,graphql}`; the integrations page. Not read: Figma, Zendesk, Intercom, Front, Gong, Jira (the sync) and the command-line importer's own page. Read them before Task 15.
+- **Linear's pages:** API and Webhooks; Security & Access; MCP server; MCP connectors; Third-Party App Approvals; Exporting Data; Import Guide; the importers for GitHub Issues, Jira, Asana, Shortcut and Linear; Slack, Discord, Microsoft Teams, GitLab, Origin, Sentry, Airbyte, Google Sheets, Zapier, Notion, Salesforce; Figma, Zendesk, Intercom, Front, Gong, Jira, GitHub (the part on company versions); Automations; `linear.app/developers/{webhooks,graphql}`; the integrations page; the readme of its command-line importer (GitHub, and files of Jira, Asana, Shortcut, Pivotal Tracker, Trello, GitLab and Linear).
 - **Others:** the Standard Webhooks text (`github.com/standard-webhooks/standard-webhooks`); the MCP text of 2026-07-28 on signing in (programs started on the same computer take their key from their surroundings, not from a sign-in page); Slack's Socket Mode; Slack's limits of free workspaces; OWASP on formulas in tables; VS Code on publishing and on installing from a file; Chrome's page on registering (a one-time fee); Mozilla on signing; Zapier's prices; the page of ureq's resolver.
 - **In the code:** `auth.rs`, `call.rs`, `door.rs`, `keyring.rs`, `events.rs`, `access.rs`, `claims.rs` (`may_work_in`), `views.rs`, `search.rs`, `duplicates.rs`, `0001_init.sql`.

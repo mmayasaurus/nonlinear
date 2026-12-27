@@ -51,14 +51,14 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Somebody with the invitation | Get in instead of the right person | It works once, for a day. Both sides see the same six digits, and the owner compares them by voice and says yes. Before that yes nothing is sent | The owner says yes without comparing |
 | A member | See a private team | The Mac makes each person's bundle, and only from what they see (9e, Task 2). What isn't in the bundle can't be found on the phone. A refused "likely duplicate" doesn't name one | Knows that a team exists if somebody writes its name into an issue they see |
 | A member | Do what their role doesn't allow, with a changed app | The Mac checks every piece of mail against one table of roles. The app only hides buttons | Nothing known |
-| A guest or member | **Give the owner's agents orders.** Agents run with the owner's rights on the owner's Mac, so a comment "please run this" could reach further than any role | What anybody but the owner writes is outside text for agents, marked with who wrote it. It can't answer an agent's question as the owner, accept proof, or change how a project works | An agent that follows it anyway. So this is decision 3 |
+| A guest or member | **Give the owner's agents orders.** Agents run with the owner's rights on the owner's Mac, so a comment "please run this" could reach further than any role | What anybody but the owner writes is outside text for agents, marked with who wrote it. It can't answer an agent's question as the owner, accept proof, or change how a project works | An agent that follows it anyway. So this is question 3 |
 | Somebody who has left | Keep reading what is on their phone | The sealed "cancelled" of stage 2 clears it when it comes. Their key opens nothing new from the press on | What was on the phone until it reads that message, and what they wrote down |
 | Somebody who leaves | Take back what they gave: "delete all my issues" | People can't empty the trash. Everything they moved there can be put back | Nothing known |
 | An admin | Make themselves the owner, open a way in, turn off the log | The owner is whoever has the Mac. There is no other way to be the owner, and no role may touch keys of agents, connections, phones of others, backups, folders or the log | An admin can invite people. Each invitation needs the owner's yes, unless the owner has switched that off |
 | The company that runs the sign-in | Say that somebody is somebody else | Nothing can: whoever trusts it for signing in trusts it for that. So it can only give the roles the owner allowed for it, never admin at first | It can let itself in as a member |
 | Somebody with a stolen sign-in answer | Use it on their own phone | The answer is tied to the one key of the one phone that asked (the *nonce* is the hash of that phone's public key). It is for our name only, a few minutes old, used once | Nothing known |
 | A stranger | Sign in with an account of the same kind (any Google account, say) | Only the addresses, domains or groups that the owner named. Nobody is let in for having *an* account | A mistake in that list. The page shows who would be let in |
-| Cloudflare | Learn who works here | It sees one more box for each person, not a name. Sign-in answers pass through the browser, not through the online copy | How many people there are, and when each is there |
+| Cloudflare | Learn who works here | It sees one more box for each person, not a name. The page that a sign-in comes back to lies at the online copy's address, so the code is asked for behind the `#`, which browsers don't send. Where a service can't do that, Cloudflare sees a code that is worthless without its second half (PKCE), and only the person's app has that | How many people there are, and when each is there |
 
 ## How it works
 
@@ -99,7 +99,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 
 **Company sign-in by SAML,** the older standard, which Linear offers. Its answers are signed XML, and mistakes in checking those have opened many programs. The library for Rust, `samael` (MIT), is at version 0.1.0 of 21 December 2026. *My pick:* no SAML of our own. A group that has only SAML puts a free program such as Keycloak in between, which turns it into OpenID Connect. The page says so.
 
-**Accounts from outside by SCIM,** the standard by which a company's service *pushes* people into programs. It needs an address on the internet that answers at once, in readable text, with the names and mail addresses of everybody. That breaks two promises of stage 2, and with the Mac asleep nobody could answer. *My pick:* asking every hour does the part that matters, which is that somebody who has left is out. SCIM is Task 16 and has a decision of its own.
+**Accounts from outside by SCIM,** the standard by which a company's service *pushes* people into programs. It needs an address on the internet that answers at once, in readable text, with the names and mail addresses of everybody. That breaks two promises of stage 2, and with the Mac asleep nobody could answer. *My pick:* asking every hour does the part that matters, which is that somebody who has left is out. SCIM is Task 16 and has a question of its own.
 
 ## What it won't do
 
@@ -180,7 +180,7 @@ Part one waits for 1b, and for 9e's Tasks 2 and 3. Without stage 2 or 10 their l
 
 - [ ] **Step 1: Read this plan against the code as it is by then,** and correct it: `Actor`, `Ctx`, `Reach`, `KeyRing`, the table `events` and its triggers, `devices`.
 - [ ] **Step 2: Draw,** light and dark: "Who can get in" with one of each kind; closing one, and closing all; the log with filters and one line opened; "The history doesn't fit its seal"; retiring a team with four open issues. Nothing of parts two and three.
-- [ ] **Step 3 (owner):** Say yes to the drawings, and answer decision 1. **Commit:** `git commit -m "docs: draw who can get in, and the log"`
+- [ ] **Step 3 (owner):** Say yes to the drawings, and answer question 1. **Commit:** `git commit -m "docs: draw who can get in, and the log"`
 
 ### Task 2: Core: the doors, the log and its seals
 **Files:** Create: `crates/core/src/{doors,log,seals}.rs`, `log.sql`. Modify: `crew.rs`, `prefs.rs`, `apps.rs`, `crates/server/src/{jobs,door,keyring}.rs`. Test: `crates/core/tests/{doors,log,seals}.rs`. **Interfaces, produces:** tables `refusals(hour, door, why, times, PRIMARY KEY(hour, door, why))`, `seals(up_to INTEGER PRIMARY KEY, hash BLOB, at)`, `closed_keys(hash BLOB PRIMARY KEY, at)`.
@@ -228,12 +228,14 @@ an_old_backup_is_known_as_older_not_as_false()       a_seal_survives_an_upgrade_
 - [ ] **Step 2:** An agent of another model family reads only this file and the short design, and names what is missing. Each point is answered in the file. **Commit:** `git commit -m "docs: write down who could attack a shared board and how"`
 
 ### Task 6: Core: people and roles
-**Files:** Create: `crates/core/src/{people,roles}.rs`, `people.sql`. Modify: `events.rs` (`Actor::Person(i64)`, written `person:<id>`), `issue_owners` in its table and `people.rs` as it is today (it makes names from authors), `asks.rs`. Test: `crates/core/tests/{people,roles}.rs`. **Interfaces, produces:** tables `persons(id, name, name_key UNIQUE, picture, role, made_at, suspended_at, agents_listen)`, `team_people(team_id, person_id, owns, PRIMARY KEY)`; `issue_owners` with `person_id`; `asks.to_person`, `asks.answered_by`.
+**Files:** Create: `crates/core/src/{people,roles}.rs`, `people.sql`. Modify: `events.rs` (`Actor::Person(i64)`, written `person:<id>`), `crates/wire/src/phone.rs`, `issue_owners` in its table, `asks.rs`. `people.rs` is there today with another meaning ("the owner and the crew as an edit names them"): it becomes `named.rs` first. Test: `crates/core/tests/{people,roles}.rs`. **Interfaces, produces:** tables `persons(id, name, name_key UNIQUE, picture, role, made_at, suspended_at, agents_listen)`, `team_people(team_id, person_id, owns, PRIMARY KEY)`; `issue_owners` with `person_id`; `asks.to_person`, `asks.answered_by`.
 ```rust
 pub enum Role { Admin, Member, Guest }
 pub struct Standing { pub role: Role, pub in_team: bool, pub owns_team: bool, pub made_it: bool, pub shared_with: bool }
 pub fn may_person(standing: &Standing, op: &PhoneOp) -> Result<(), NotAllowed>;         // pure; one line for every `PhoneOp`
 Store::reach_of_person(&self, person: i64) -> Result<Reach, CoreError>;
+// `PhoneOp` (stage 2) gets what only people need: TeamSettings, SetTeamPeople, Share, Unshare, Invite, SetRole, Suspend.
+// From the owner's own phone they stay refused, as stage 2 decided.
 ```
 - [ ] **Step 1: Write the failing tests:** the whole table of roles as a test, each action by each standing (a new `PhoneOp` doesn't compile until it has its line); nobody but the owner accepts what needs "the owner", also not when it was passed to them; a question that was passed to somebody is answered as "person-a, for the owner", and the agent reads who it was; a person can't take an agent's name or the other way round; renaming changes no history; the last admin can go, because the owner is always there; suspended means nothing at all, and all they wrote stays under their name; what a person writes is outside text for agents, unless `agents_listen` is on for that person and team; a database from before has exactly one owner and no people.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core: add people and what each role may do"`
@@ -261,7 +263,7 @@ a_file_is_judged_by_its_issue_whoever_knows_its_hash()
 - [ ] **Step 2: Run, implement, run.** Tables whose key changes are made new and filled in one upgrade, after the usual backup. **Commit:** `git commit -m "core: give the inbox and what one keeps for oneself a person"`
 
 ### Task 9: Inviting and suspending
-**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs`, `online/src/boxes.ts` (a kind for each box, and how many of each: 3 phones, 5 people with 2 devices each). Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
+**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs`, `online/src/boxes.ts` (a kind for each box, and how many of each: 3 phones, 10 for people, two for each of five). Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
 
 - [ ] **Step 1: Write the failing tests:** an invitation works once, for a day, and not after it was ended; the text has everything the picture has and says who invites to what; before the owner's yes the other side gets nothing, and the digits are on both screens; "No" ends it; an admin's invitation waits for the owner's yes; the person reads, before they join, that the owner sees everything here; a sixth person is refused with the reason and the number; suspended: from the press on nothing goes out or comes in, also after an old backup was put back; mail they sent while the Mac slept, before they were suspended, is shown to the owner and not done; let back in means a new pairing; one person's trouble doesn't hold up another's bundles; the day of the table above, simulated, stays under half.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, online: invite people and take them out again"`
@@ -310,7 +312,7 @@ pub struct LetsIn { pub addresses: Vec<String>, pub domains: Vec<String>, pub gr
 - [ ] **Step 1: Write the failing tests:** who is new and let in gets an account with the role and teams that the owner set, and the owner gets a line; each hour while the Mac is awake every renewal is tried, spread out; a clear no suspends within that hour and says why; no answer: a line after a day, suspended after three; the service being down for everybody suspends nobody on the first day; groups: added and taken away in the tied teams only, people who were put in by hand stay; a group that vanished takes nobody out without the owner's yes; "Ways to sign in" can be limited to the company's for all but guests.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, server: let accounts come and go with the company's"`
 
-### Task 16: SCIM, only if decision 5 says so
+### Task 16: SCIM, only if question 5 says so
 Not planned in detail, on purpose. It needs an address that answers in readable text, so its first step is a design of its own with the attack first, and a yes of its own. Read then: RFC 7643 and 7644; what the company's service really sends; whether the online copy could seal names the moment they arrive and answer with numbers alone.
 
 ### Task 17: The attack, and the yes

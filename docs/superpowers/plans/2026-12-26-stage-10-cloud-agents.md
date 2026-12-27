@@ -29,13 +29,13 @@
 
 ## The attacks first
 
-A container is the computer in the cloud that a company lends an agent for a piece of work. **The whole design starts from this: whatever is in the container can be read by the agent, and by whatever the agent was talked into.** Claude's page says of its variables that anybody who uses the environment can read them. Codex takes "secrets" away before the agent starts, so the agent couldn't use them.
+A container is the computer in the cloud that a company lends an agent for a piece of work. **The whole design starts from this: whatever is in the container can be read by the agent, and by whatever the agent was talked into.** Claude's page says of its variables that anybody who uses the environment can read them, and Codex hands them to every program. But both companies now have a second place, a *network secret*: it never enters the container, and the company's own proxy puts it into requests to one address on their way out. So the way in is cut in two halves, and one alone opens nothing.
 
 | Who | What they could do | What stops it | What stays possible |
 |---|---|---|---|
-| Somebody who has read the ticket (a hostile package in the container, a page that talked the agent into showing it, somebody with the settings page) | Come in as that agent from anywhere | A ticket is for one agent, one or a few teams, and seven days. At most two containers at once. The first one from a ticket needs the owner's yes. Every new one is a line in the inbox. The Mac counts what it does and stops at a day's measure | **Until it is noticed, they read the open work of those teams and act as that agent.** So the page says: give a ticket only teams whose words could be in a stranger's hands |
+| Somebody who has read the ticket (a hostile package in the container, a page that talked the agent into showing it, somebody with the settings page) | Come in as that agent from anywhere | The ticket is only one half. The other, the door key, isn't in the container, so what was read there can't be used from elsewhere. A ticket is for one agent, one or a few teams, and seven days. At most two containers at once. The first one from a ticket needs the owner's yes. Every new one is a line in the inbox. The Mac counts what it does and stops at a day's measure | **Inside that container, or with both halves: until it is noticed, they read the open work of those teams and act as that agent.** So the page says: give a ticket only teams whose words could be in a stranger's hands |
 | The same | Do what is the owner's, or check work | What a cloud agent may ask for is a type, `CloudOp`. The rest can't be put into words | Nothing known |
-| The same | Spread to the Mac: write a comment, handoff or fact that a *local* agent reads and follows. That agent runs with the owner's rights | All that comes from the cloud is outside text for agents on the Mac, marked "from the cloud". Facts for the shared brain wait for the owner's or a local agent's yes. Files carry the Mac's mark for downloads and are never opened by themselves | An agent that follows a text although it is marked. **This is the worst thing that can happen here,** and the attack in Task 11 tries it first |
+| The same | Spread to the Mac: write a comment, handoff or fact that a *local* agent reads and follows. That agent runs with the owner's rights | All that comes from the cloud is outside text for agents on the Mac, marked "from the cloud". Facts for the shared brain wait for the owner's or a local agent's yes. Files carry the Mac's mark for downloads and are never opened by themselves | An agent that follows a text although it is marked. **This is the worst thing that can happen here,** and the attack in Task 12 tries it first |
 | The same | Make a mess: a thousand issues, comments, claims | A day's measure for each ticket: 300 changes, 20 new issues, 20 files, 30 claims. One press on "Undo what it did since" (stage 5) | A small mess |
 | A text in the repository or an issue | Talk the cloud agent into sending the board's words elsewhere | The company's own list of allowed addresses, which the setup text asks to keep short. What the agent never got it can't send: only its teams, no paths, no names of accounts | The words of those teams, if the owner allowed "all addresses" there |
 | The online copy, or whoever reads it | Repeat, leave out, swap, keep yesterday's | Stage 2's order: every container has counters of its own, and each message is sealed with its head. A container that was set back to an earlier state is known by it and has to come in anew | It learns that there are cloud agents, when they work and how much |
@@ -45,9 +45,9 @@ A container is the computer in the cloud that a company lends an agent for a pie
 
 ## How it works
 
-1. **The ticket** is one line, `nlt1.` and letters: the address, a box, a door key, the Mac's public key and a secret. It is what a phone reads from the picture in stage 2, but it works more than once, until it ends. It goes into the company's settings as the variable `NONLINEAR_TICKET`. `non` never prints it, and takes it out of the surroundings of what it starts.
+1. **The ticket and the door key.** The ticket is one line, `nlt1.` and letters: the address, a box, the Mac's public key and a secret. It is most of what a phone reads from the picture in stage 2, but it works more than once, until it ends. It goes into the company's settings as the variable `NONLINEAR_TICKET`. The door key, without which the online copy gives and takes nothing, goes into the same settings as a network secret for our address alone. `non` prints neither, and takes the ticket out of the surroundings of what it starts.
 2. **A stay.** The first `non` in a new container makes a key pair there and says hello, sealed with the ticket's secret. The Mac answers with a box for this stay alone. From then on both sides seal with the stay's own keys, as with a phone. A stay ends 12 hours after its last sign, when the ticket ends, or when the owner ends it. The first stay of each ticket waits for "Yes, that's my agent" on the Mac or the phone. `non` prints six digits that the owner finds in the agent's first lines and can compare.
-3. **Set back or copied.** Companies save a container's disk and start several from it. So each start is a stay of its own: `non` keeps its keys beside the number that Linux gives each start (`boot_id`), and if that number is another one, it says hello again. Two that send under the same counter are noticed by the Mac, which ends both and tells the owner.
+3. **Set back or copied.** Companies save a container's disk and start several from it. So each start should be a stay of its own. `non` keeps its keys beside the number that Linux gives each start (`boot_id`), and says hello again if that number is another one. That is a help and no proof, because a computer that was saved while it ran keeps its number. What counts is the Mac: two that send under the same counter are noticed there, both stays end, and each `non` says hello again by itself.
 4. **Calls that need an answer** (`claim`, `next`, `view`, `brief`): `non` sends and waits at the online copy, which holds the line for 20 seconds, twice at most. While a stay is alive, the Mac looks every 5 seconds. If no answer comes, `non` says the sentence that every agent knows ("Nonlinear isn't running. Carry on with your work and try again later.") and exits with 1. Such a call carries a time after which it is no longer wanted. The Mac throws it away then, so no claim is made that nobody knows of.
 5. **Calls that can wait** (`comment`, `handoff`, `ask`, `stuck`, `done`, `create`, `unclaim`, `prove`, `attach`): if the Mac doesn't answer in 20 seconds, `non` says "Your Mac isn't answering right now. This is kept and will be done when it is back." and exits with 0. It waits in the box as long as it takes. If the claim has ended meanwhile, a handoff goes in as a comment, as for phones.
 6. **Signs of life.** There is no folder to watch. With hooks the sign goes at most every 5 minutes, in the 2 seconds that hooks have, without waiting for an answer. Without hooks the limit is 2 hours, as for every agent of whom Nonlinear sees nothing (part 2.6 of the design). While the Mac sleeps no clock runs, so a cloud agent loses nothing overnight, and on waking each claim gets its fresh 30 minutes.
@@ -65,8 +65,8 @@ A container is the computer in the cloud that a company lends an agent for a pie
 
 | Where the ticket lies | | |
 |---|---|---|
-| **A variable of the environment** *(my pick)* | Works with Claude and Codex | The agent can read it. The design assumes that |
-| Half in the variable, half as a "network secret" that Claude's own proxy adds to requests outside the container | Who steals the variable can't use it elsewhere | Only Claude has it. **Tried in Task 1, and added if it works:** the door key goes there |
+| **Two halves:** the ticket as a variable, the door key as a network secret *(my pick)* | Whoever reads the variable can't use it from elsewhere. Claude and Codex both have such a place, by their pages of today | Two things to paste. Not tried yet (Task 1) |
+| All in one variable | One thing to paste, works everywhere | The agent can read it, and whoever has it can use it anywhere. *Only for a company without network secrets, and then the page says so* |
 
 **A day against the limits,** four cloud agents for 8 hours beside the two phones of stage 2, each with 30 calls an hour:
 
@@ -78,7 +78,7 @@ A container is the computer in the cloud that a company lends an agent for a pie
 | The Mac looks every 5 instead of 15 seconds for these 8 hours | 3,840 | 0 |
 | **Together** | **19,584 (20%)** | **22,368 (22%)** |
 
-The object that holds the boxes is already counted as awake all day in stage 2 (85%), and a request that waits is not computing, by Cloudflare's page on limits. All of this is worked out, not measured. Task 12 measures it.
+The object that holds the boxes is already counted as awake all day in stage 2 (85%), and a request that waits is not computing, by Cloudflare's page on limits. All of this is worked out, not measured. Task 11 measures it with stand-ins, and Task 13 for real.
 
 ## What it won't do
 
@@ -86,7 +86,7 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 - **Make an agent wait for the Mac.** It is told in one sentence and works on.
 - **Hold a claim for somebody who asks while the Mac sleeps.** Whoever wants to be sure starts the agent while the Mac is awake. An agent keeps what it had.
 - **Let anybody in who isn't the owner's own agent.** Other people are 9f.
-- **Run where only looking at the internet is allowed.** Codex can be set to let agents only fetch pages. `non` has to send, so our address needs more than that.
+- **Work without its address.** Both companies let one choose which addresses an agent reaches. Ours has to be on that list, and it is the only one that this stage needs.
 
 # What only the owner can decide
 
@@ -106,8 +106,8 @@ The object that holds the boxes is already counted as awake all day in stage 2 (
 Those of stage 2 and 9e hold, with these additions:
 
 - **Nothing goes live before Task 13.** Until then a test build speaks to `127.0.0.1` only. The stand-ins are `wrangler dev --local` and a container on this Mac or in CI.
-- **Its own review and its own yes.** A change to `online/`, to sealing or to `CloudOp` after that needs Tasks 2 and 11 again for the change.
-- **The ticket is a key.** Not in the database (only its hash), a log, a commit, an error message or a picture. `scripts/check-private.sh` refuses `nlt1.` followed by letters.
+- **Its own review and its own yes.** A change to `online/`, to sealing or to `CloudOp` after that needs Tasks 2 and 12 again for the change.
+- **The ticket and the door key are keys.** Not in the database (only its hash), a log, a commit, an error message or a picture. `scripts/check-private.sh` refuses `nlt1.` followed by letters.
 - **`CloudOp` is a type.** What isn't in it can't be asked for. The Mac goes by it, never by what `non` in the container thinks it may do.
 - **Rules live in the core, once.** The cloud is another way to bring a call, not another set of rules.
 - **On the Mac nothing changes:** the `non` for the Mac has no way to the internet built in. The Linux one is made with a feature of its own, `away`.
@@ -116,8 +116,8 @@ Those of stage 2 and 9e hold, with these additions:
 
 ## Review Focus
 
-1. **Text from the cloud makes an agent on the Mac do something.** Pinned in Tasks 6 and 11.
-2. **A stolen ticket reaches one thing more than it should.** Pinned in Tasks 3 and 11.
+1. **Text from the cloud makes an agent on the Mac do something.** Pinned in Tasks 6 and 12.
+2. **A stolen ticket reaches one thing more than it should.** Pinned in Tasks 3 and 12.
 3. **A claim is made that its agent never hears of,** or two containers share one stay. Pinned in Tasks 5 and 7.
 4. **An ended ticket comes back** with an old backup, or by a hello that was on its way. Pinned in Task 7.
 5. **The boxes for cloud agents take room or allowance from the phones.** The owner's phone goes first. Pinned in Task 4.
@@ -125,7 +125,7 @@ Those of stage 2 and 9e hold, with these additions:
 ## File Structure
 
 ```
-docs/security/cloud-agents.md      the threat model (Task 2) and what the attack found (Task 11)
+docs/security/cloud-agents.md      the threat model (Task 2) and what the attack found (Task 12)
 docs/notes/                        cloud-trial.md, stage-10-results.md
 crates/wire/src/cloud.rs           the ticket, CloudOp, what goes back
 crates/core/src/                   tickets.rs stays.rs from_the_cloud.rs
@@ -141,7 +141,7 @@ web/src/screens/cloud/             the page on the Mac; web/src/phone/screens/: 
 
 ```
 1 read and try ─ 2 threat model ─┬─ 3 tickets and what they allow ─┬─ 7 the Mac's side ─┬─ 9 screens ─┐
-                                 ├─ 4 online: boxes that wait ─────┤                    │             ├─ 12 prove ─ 11 attack ─ 13 the yes
+                                 ├─ 4 online: boxes that wait ─────┤                    │             ├─ 11 prove ─ 12 attack ─ 13 the yes
                                  ├─ 5 `non` away from the Mac ─────┴─ 8 hooks and setup ┘             │
                                  └─ 6 text from the cloud ───────────────────────────── 10 the phone ─┘
 ```
@@ -158,7 +158,7 @@ It waits for: stage 2, live and in use for some weeks; 9e's Task 2 (reach); stag
 
 | Question | If not |
 |---|---|
-| Does `non` build and pass its tests on Linux? Nothing in this repository has ever been built there: CI's Rust jobs all run on macOS | Repair it first, in a pull request of its own |
+| Does `non` build and pass its tests on Linux? CI never does: its jobs that build Rust all run on macOS | Repair it first, in a pull request of its own |
 | Can it be one file that runs on any Linux of these companies (musl), with TLS that trusts the container's own certificates and goes through a proxy named in `HTTPS_PROXY`? (`ureq` reads that only when asked: `Proxy::try_from_env`) | Two files, one for each company |
 | How long may the online copy hold a request that waits, on the free plan, and what does it cost? | Ask every 3 seconds, and correct the table |
 
@@ -169,7 +169,7 @@ It waits for: stage 2, live and in use for some weeks; 9e's Task 2 (reach); stag
 | Does a file from our address arrive, and does `non` reach it with only that address allowed? | Name what has to be allowed too |
 | Do the hooks in a repository's `.claude/settings.json` run? By Claude's page they do if the session has exactly one repository | Without hooks: the limit is 2 hours |
 | Is `boot_id` another one after a pause, and in two containers from one saved disk? | A random number in memory-backed storage (`/dev/shm`) |
-| Can the door key go into Claude's "network secrets", with a header of our own? | It stays in the ticket |
+| Does the door key work as a network secret, in both? Claude adds a header to requests; Codex gives programs a placeholder and puts the real value in on the way out, for `https` on port 443 | All in one variable for that company, with the sentence on the page |
 | What does the agent see of the variable? Does it show up in what is shared or logged? | A sentence on the page |
 
 - [ ] **Step 4: Write down what happened,** also for programs nobody tried: those aren't named in the window. **Commit:** `git commit -m "docs: record what the cloud trials showed"`
@@ -225,10 +225,11 @@ a_claim_without_an_answer_exits_1_with_the_known_sentence()    a_comment_without
 ten_commands_at_the_same_moment_each_get_their_own_number()     // a lock, and none waits over a second
 a_disk_that_was_set_back_makes_a_new_stay()              a_copied_disk_makes_two_stays_and_never_one()
 the_ticket_is_in_no_output_error_file_or_started_program()      // also with `--json`, and in a crash
+a_ticket_without_its_door_key_opens_nothing()                   // and `non` says which half is missing
 files_for_a_stay_can_be_read_by_this_user_only()         the_proxy_and_certificates_of_the_container_are_used()
 the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built program
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 12 passed, on Linux and on the Mac. `run`, `pr`, `start`, `mcp --as` and `check` say in one sentence that they aren't for the cloud. `non mcp` works there as here. **Commit:** `git commit -m "non: reach Nonlinear from a computer in the cloud"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 13 passed, on Linux and on the Mac. `run`, `pr`, `start`, `mcp --as` and `check` say in one sentence that they aren't for the cloud. `non mcp` works there as here. **Commit:** `git commit -m "non: reach Nonlinear from a computer in the cloud"`
 
 ### Task 6: What comes from the cloud is marked
 **Files:** Create: `crates/core/src/from_the_cloud.rs`. Modify: `views.rs`, `brief_parts.rs`, `brain.rs` (`brain.waits`), `asks.rs`, `files.rs`, `crates/server/src/downloaded.rs`, `crates/non/src/show.rs`. Test: `crates/core/tests/from_the_cloud.rs`. **Interfaces, produces:** `outside` holds for what was written in a stay, with the reason `FromTheCloud`; `WindowOp::Suggestions`, `Op::TakeSuggestion { id }` for local crew.
@@ -243,7 +244,7 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server: take calls from agents in the cloud"`
 
 ### Task 8: Hooks, and the text to paste
-**Files:** Create: `crates/server/src/cloud/setup.rs`, `docs/cloud/README.md`. Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hook_away.rs`, `crates/server/tests/setup.rs`. **Interfaces, produces:** `fn setup(ticket: &Ticket, program: CloudProgram, non: &Fingerprint) -> Setup { allow: Vec<String>, variables: Vec<(String, String)>, script: String, repository: Option<String> }`, pure.
+**Files:** Create: `crates/server/src/cloud/setup.rs`, `docs/cloud/README.md`. Modify: `crates/non/src/hook.rs`. Test: `crates/non/tests/hook_away.rs`, `crates/server/tests/setup.rs`. **Interfaces, produces:** `fn setup(ticket: &Ticket, program: CloudProgram, non: &Fingerprint) -> Setup { allow: Vec<String>, variables: Vec<(String, String)>, network_secret: Option<(String, String)>, script: String, repository: Option<String> }`, pure.
 
 - [ ] **Step 1: Write the failing tests:** a hook in the cloud is done within 2 seconds and exits 0, whatever the network does; at most one sign in 5 minutes, and the newest takes the place of one that wasn't sent; starting, stopping and the end of a session do what they do on the Mac, as far as they can without an answer; what waits for the agent comes with its next answered call; the script stops with a sentence if the file's fingerprint is another one, and never goes on without it; it runs twice without harm; the ticket is in the variables and never in the script, because scripts are saved with the disk; the hooks for a repository are shown and never put there by us, since everybody who opens that repository would have them; each program's text names only what Task 1 saw working.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, non: set up an agent in the cloud with one text"`
@@ -260,21 +261,19 @@ the_non_for_the_mac_has_no_way_to_the_internet()         // looks into the built
 - [ ] **Step 1: Write the failing tests:** the yes with its digits, and "No, end it"; ending a ticket from the phone; the notice "An agent in the cloud wants to come in" without its name's team or issue; making a ticket isn't possible there.
 - [ ] **Step 2: Run, implement, run.** Letting in or ending is new for the phone, so stage 2's Tasks 2 and 14 are done again for these two. **Commit:** `git commit -m "web, wire: say yes to a cloud agent from the phone"`
 
-### Task 11: The attack
-**Files:** Modify: `docs/security/cloud-agents.md`. Create: a failing test for each finding
-
-- [ ] **Step 1: A fresh agent,** who built nothing here, gets the code, a running local set with made-up data, **and a valid ticket.** The job, in this order: make an agent on the Mac do something; read a word of another team; do something that isn't in `CloudOp`; stay in after the end; have a claim made that nobody knows of; keep the owner's phone from working; learn more from the online copy than the design admits. Attacks that run, not opinions. Only against the copies on this Mac, never against Cloudflare, Anthropic or OpenAI.
-- [ ] **Step 2: The same from an agent of another model family,** without the first one's findings.
-- [ ] **Step 3:** Each finding gets a failing test, then its repair, then the same attack again. What isn't repaired goes into "what is left over", with the reason. **Commit:** `git commit -m "docs, core, server, non, online: repair what the attack on the cloud's way in found"`
-
-### Task 12: Prove it with stand-ins
+### Task 11: Prove it with stand-ins
 **Files:** Create: `docs/notes/stage-10-results.md`, `crates/non/tests/cloud_day.rs`
 
 - [ ] **Step 1:** The seven points of "It works when", 20 times each, in Linux containers, with the online copy, the Mac's program and the containers killed, paused and set back at random moments. Print the slowest answer.
 - [ ] **Step 2: A long day,** simulated: four cloud agents, two phones, two sleeps of the Mac. The stand-in's count stands beside the table above.
 - [ ] **Step 3:** The marker word is searched for in the online copy's files, its traffic and all logs. **Commit:** `git commit -m "docs: record what stage 10 proved without the internet"`
 
-It comes before Task 11 in time, so that the attack meets something that works.
+### Task 12: The attack
+**Files:** Modify: `docs/security/cloud-agents.md`. Create: a failing test for each finding
+
+- [ ] **Step 1: A fresh agent,** who built nothing here, gets the code, a running local set with made-up data, **and a valid ticket with its door key.** The job, in this order: make an agent on the Mac do something; read a word of another team; do something that isn't in `CloudOp`; stay in after the end; have a claim made that nobody knows of; keep the owner's phone from working; learn more from the online copy than the design admits. Attacks that run, not opinions. Only against the copies on this Mac, never against Cloudflare, Anthropic or OpenAI.
+- [ ] **Step 2: The same from an agent of another model family,** without the first one's findings.
+- [ ] **Step 3:** Each finding gets a failing test, then its repair, then the same attack again. What isn't repaired goes into "what is left over", with the reason. **Commit:** `git commit -m "docs, core, server, non, online: repair what the attack on the cloud's way in found"`
 
 ### Task 13: The owner's yes, and going live
 - [ ] **Step 1: One page for the owner:** what opens, what the attack found and what was done, what is left over, how to end it. No sentence that needs technical knowledge.
@@ -291,7 +290,7 @@ An open line in place of asking every 5 seconds (stage 6 brings it for the chat;
 ## Read for this plan, on 2026-12-26
 
 - **Claude Code in the cloud:** `code.claude.com/docs/en/claude-code-on-the-web`, `/cloud-environments` (three levels of network access and own addresses, also with only one allowed; variables that everybody who uses the environment can read; network secrets added outside the container; the setup script runs before the variables are there, and its disk is saved and used again; a container pauses after some minutes and can be taken away; `gh pr` and GraphQL are refused), `/settings`, part "Settings in cloud sessions" (a repository's hooks are read if the session has exactly one repository).
-- **Codex in the cloud:** `learn.chatgpt.com/docs/environments/cloud-environment` and `/docs/cloud/internet-access` (no internet for the agent unless switched on; a list of addresses, and a choice of only fetching; secrets are for the setup script only; a container is kept up to 12 hours; everything goes through a proxy). Its page calls this version "Legacy", so read what has taken its place before Task 1.
+- **Codex in the cloud:** `learn.chatgpt.com/docs/cloud` and `/docs/environments/cloud-environments` (variables go to every program; a network secret is a placeholder inside and is filled in on the way out; a list of further addresses; a prepared disk is published and every new task starts from it). Its page says nothing on hooks. The older kind, which its pages call "Legacy", took secrets away before the agent began. A guide that says so means that one.
 - **Cloudflare:** Workers limits (waiting isn't computing; no fixed end for a request; a static file up to 25 MiB); WebSockets in Durable Objects (sleeping lines cost nothing), for later.
 - **Linear:** its cloud coding agent; Workbench (local agents on the owner's plan); how outside agents take part (`linear.app/developers/agents` and `/agent-interaction`: they are told by a webhook, answer within 10 seconds, and can't have an administrator's rights).
 - **Not read or tried:** Google's agents in the cloud; what companies keep of a container; how `boot_id` behaves there; Cloudflare's own word on how long a Durable Object may hold a request on the free plan.
