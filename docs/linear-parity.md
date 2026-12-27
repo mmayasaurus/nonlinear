@@ -173,7 +173,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Feature | Stage |
 |---|---|
 | Workspace and teams | 1a |
-| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing one project, page, file, canvas, room or chat with somebody who has a Nonlinear of their own |
+| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing everything, one project, or one page, file, canvas, room or chat with people who have a Nonlinear of their own |
 | Copying a team's settings, announcements | Not planned yet |
 | Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |

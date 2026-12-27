@@ -24,6 +24,7 @@
 | **Import** | GitHub issues, a table (CSV), then Jira, Asana and Shortcut. Shows what it would do first. Can be taken back whole | Asks that service, with your key |
 | **Export** | Any list as CSV, everything as a folder of files, one issue as PDF, a folder that is kept up to date | No |
 | **Send a copy** | One project, page or chat as one locked file, opened in another Nonlinear as a thing of its own. The one who gets it needs no pairing and no online copy | No. How the file travels is up to you |
+| **"Send…" at a small thing** | One agent, view, template, rule or automation as a small file, for somebody else to look at and take | No |
 | **Browser button** | Makes a filled "New issue" from a page | No |
 | **Editor** | VS Code and Neovim show the issue of the branch you are on | No |
 | **`non todos`** | Lists the notes "TODO" in the code, and files those you choose | No |
@@ -150,16 +151,17 @@ As in 9f: Nonlinear says what can go wrong, and the owner chooses. The first cho
 | This program may | **Only look** / Add and change / Work like one of the crew | "It can then take work away from your agents." | "Other programs", at the key, in sight | 3, 5, 6 |
 | How much a program may do in a minute | **600 requests, 60 changes** / any number / no limit | "A mistake in it can fill your board." | At the key, folded | 4 |
 | An address that is private, or without a lock | **Not used** / Use it anyway | "Only as safe as your network." "Anybody on the way can read along, also the key." | Where it is typed, in sight | 7, 8 |
-| Keep in step with another tracker | **Off** / Take what is new there / Both ways | "Two places then hand out work, so two agents can take the same thing." And the company's rule | Team, "Other trackers", in sight | 13b |
+| Keep in step with another tracker | **Off** / Take what is new there / Both ways | "Two places then hand out work, so two agents can take the same thing." | Team, "Other trackers", in sight | 13b |
+| A small thing that came as a file | **Nothing is ticked** / Tick all | "These are somebody else's words, and your agent will follow them." | When it is opened, in sight | 10d |
 | Reachable from the internet | **No** / Only for what I tick, by an address of my own | "What you tick can be read by whoever has the key, and the door is open to everybody who tries it." | "Who can get in", in sight | 15b |
 | Look through what leaves | **On** / Off, for one copy or always | "A key in the text then goes out with it." | At each copy, in sight | 10b, 10c |
 | How a copy is closed | **With six words**, after question 7 / With my own words / Without a lock | "Short or well-known words can be guessed." "Whoever gets hold of this file can read it." | At each copy, in sight | 10c |
 | A copy that is very big or takes long to open | **Ask first** / Open it anyway | "It can fill your disk or keep your Mac busy." | When it is opened | 10c |
-| Other numbers: pictures in an import (100 MB), notes filed at once (20), the folder that is kept up to date (once an hour), messages to a webhook (5 a second, and stop after three days of failures) | **as named** / any number | "This can get slow." | At each, folded | 7, 9, 10, 12 |
+| Other numbers: pictures in an import (100 MB), notes filed at once (20), the folder that is kept up to date (once an hour), messages to a webhook (5 a second, and stop after three days of failures) | **as named** / any number, and for the days also "Never by itself" | "This can get slow." | At each, folded | 7, 9, 10, 12 |
 
 **People you trust:** whose words count as from outside is asked in one place, the list of stage 3 (Task 8). Imports, services and copies read it: for somebody on it, work goes on as if the owner had let it in.
 
-**What has no setting:** the few addresses at which clouds hand out their own sign-ins are never called. No service that anybody uses is there. And only the owner makes these choices: a key being added and a right being given need one press.
+**What has no setting:** the few addresses at which clouds hand out their own sign-ins are never called. No service that anybody uses is there. And only the owner makes these choices: a key being added, a right being given, money, and a choice that puts an account at risk each need one press of theirs, and no agent can give them.
 
 # The build plan
 
@@ -176,7 +178,8 @@ Those of 1b, 1c and 3, with these additions:
 - **Free.** No service, store or key that costs money. A service's own price is named beside it, with the date it was read.
 - New packages: none in Rust that aren't in 1c, 2 or 3 by then, except `schemars` for the description if Task 1 finds it fit. None that ships in the extensions. A CSV reader (`csv`) for Task 9. Slack's open line (Task 15) would need a WebSocket client, so it is named and weighed there. Licenses are looked up when they are added. For Tasks 10b and 10c: `regex`, which other packages bring already, and `age` 0.13.0 (1 December 2026, MIT or Apache-2.0) after question 7, with `default-features = false`. By its source the way with words needs none of its features; Task 10c tries that first.
 - **What `age` brings along,** looked up on 2026-12-27 with `cargo tree` and `cargo metadata` in an empty project: 146 packages for all systems, 131 of them in the program for a Mac. 57 of those are in our `Cargo.lock` in the same version, 71 are new, and `proc-macro2`, `syn` and `toml` come in one more version. (The Rust there was 1.94.1 and not ours, so a few versions can differ.) All are from crates.io. **Every license is on the list in `deny.toml`:** MIT, Apache-2.0, BSD-3-Clause (`subtle`, `curve25519-dalek`, `x25519-dalek`), Unicode-3.0, and `memchr`, `walkdir`, `same-file` (Unlicense or MIT). `self_cell` is "Apache-2.0 OR GPL-2.0-only", and we take it under Apache-2.0. So no exception is needed. `hpke` 0.15.3 is among them, the version of stage 2. Two things are there that nobody would expect: `age` always brings the parts for other kinds of keys, and a set for translating its messages (`fluent`, `i18n-embed`). `cargo-deny` isn't installed on this Mac, so the licenses were held against `deny.toml`'s list by a small script. `cargo deny check` itself, with its list of known faults, runs before anything is built on it.
-- **Nothing that a person gives out goes past the look-through.** The writer of a copy takes only what `black_out` made. With the look-through switched off that is the text as it is, and the page says so. One exception is in 9f: letters that are typed in a page while others are in it.
+- **Rights and money are always in sight,** on or off. What a company says is shown only where it puts an account at risk, in one sentence, when that choice is picked. A length of time always has an end that means "never", in the code `None`.
+- **Nothing that a person gives out goes past the look-through.** The writer of a copy takes only what `black_out` made. With the look-through switched off that is the text as it is, and the page says so. One exception is in 9g: letters that are typed in a page while others are in it.
 
 ## Review Focus
 
@@ -217,7 +220,9 @@ web/src/screens/connections/        and web/src/screens/import/, web/src/screens
                    ├─ 7 webhooks: core and sending ─ 8 their page ──┤
                    ├─ 9 import: frame, CSV, GitHub ─ 13 Jira, Asana, Shortcut ─ 13b in step
                    ├─ 10 export ────────────────────┬─ 10c send      │
-                   ├─ 10b the look-through, and 9 ──┘   a copy       │
+                   ├─ 10b the look-through, and 9 ──┤   a copy       │
+                   │                                └─ 10d send one  │
+                   │                                   small thing   │
                    └─ 11 browser button                             ▼
         12b's runner ─ 14 tools for agents     15 services, one by one ─ 16 attack and proof
         4 ─ 15b a door to the internet, last, with an attack and a yes of its own
@@ -334,7 +339,7 @@ a_proxy_in_the_environment_isnt_used()                   // HTTPS_PROXY, ALL_PRO
 a_forward_is_a_failure_and_isnt_followed()               the_answer_is_never_kept()     // 1 MB of it, or one that never ends: 10 seconds, then gone
 this_mac_means_this_mac_and_never_nonlinear_itself()
 without_words_no_word_is_sent()                          // marker words in titles, comments, names of agents, projects and labels
-three_days_of_failures_stop_it_and_tell_the_owner()      gone_stops_it_at_once()
+three_days_of_failures_stop_it_and_tell_the_owner()      /* or as many as were set, or never */ gone_stops_it_at_once()
 an_issue_in_the_trash_and_one_put_back_are_both_told()
 no_address_or_secret_is_in_a_log_an_event_or_a_backup()
 ```
@@ -369,7 +374,7 @@ Store::take_back(&self, ctx: &Ctx, import: i64) -> Result<TakenBack, CoreError>;
 ```rust
 pub enum Kind { Key, Password, Address, Folder, OtherWork, Crew, OwnWord }
 pub struct Found { pub from: usize, pub to: usize, pub kind: Kind, pub why: String }                 // `why` never has the found text in it
-pub enum Thing { Issue(i64), Project(i64), Page(i64), File(i64), Canvas(i64), Room(i64), Chat(i64) }  // what can be given out. 9f shares the same
+pub enum Thing { Issue(i64), Project(i64), Page(i64), File(i64), Canvas(i64), Room(i64), Chat(i64), Guide(i64), Report(i64), View(i64), Goal(i64) }  // what can be given out. 9f shares the same. The last four come with 9c, 9b, 4 and 6; each of them says there what goes along
 pub struct Going { pub things: BTreeSet<Thing>, pub to: Option<i64> }                                // what goes along; `to`: a log of 9f. "Other work" is what not everybody who gets this may see
 Store::own_words(&self, going: &Going) -> Result<OwnWords, CoreError>;                               // folders, crew, names and titles, and marks of the sentences of everything else
 pub fn look_through(text: &str, own: &OwnWords) -> Vec<Found>;                                       // pure
@@ -450,6 +455,23 @@ an_open_copy_says_so_on_both_sides_and_passes_every_test_above_but_the_one_on_re
 ```
 - [ ] **Step 4: Run, implement, run.** Expected: 22 passed. **Then an attack of its own,** by a fresh agent, before it is switched on: with files made to do harm, and with chats that hide a made-up secret. Task 16 repeats it with the rest. **Commit:** `git commit -m "core, import, web: send a project, a page or a chat as one locked file"`
 
+### Task 10d: "Send…" at a small thing
+**Files:** Create: `crates/core/src/small_things.rs`. Modify: `setup_file.rs` (stage 13, Task 10; whoever comes first builds it), `crew.rs`, `views_saved.rs`, `templates.rs`, `rules.rs`, `dashboards.rs`, and "Send…" on their pages. Test: `crates/core/tests/small_things.rs`. **Waits for:** Task 10b, and each kind for its own stage.
+
+**One form of file for all of them,** that of a setup: `.nonlinear-setup`, with one thing in it or many. Opening it leads to the same page: what it would do, shown whole, with nothing ticked. No kind gets a form of its own. A kind says two things, `can_stand_in_a_file(kind)` and what must never be in it, and a new one doesn't compile until it has.
+
+| Kind | In the file | Never | When it arrives |
+|---|---|---|---|
+| An agent | Name, picture, instructions, jobs, what it is good at | Account, key, plan, what it may do, its chats and facts | As somebody new, without an account, until the owner picks one |
+| A saved view, a dashboard | Its question and its form | Names of teams, projects and people that the sender didn't tick: they become "pick one" | As one's own |
+| A template, a rule, own fields, statuses, labels | Their text | The same | In the team that is picked. A name that is there already asks |
+| An automation | When, if, what | The same | **Switched off,** whatever the file says |
+| A skill (the plan for tools) | Its folder of text | A program, unless it was ticked and shown | As that plan has it for a skill from a folder |
+| A look (stage 4, Task 6) | Its one line of text | A font of one's own. The page says: "This look uses a font that you don't have. The usual one stands in its place" | As a look to try first |
+
+- [ ] **Step 1: Write the failing tests:** `every_kind_says_whether_it_can_stand_in_a_file`; `there_and_back_is_the_same_thing`, for each kind; `nothing_private_is_in_it` (marker words, and the look-through of Task 10b); `an_agent_arrives_without_account_key_or_rights`; `an_automation_arrives_switched_off`; `nothing_is_ticked_and_all_of_it_is_shown`; `what_it_cant_find_here_asks_and_isnt_made_up`; `one_of_a_kind_that_this_version_doesnt_know_is_named_and_the_rest_works`; `sent_by_a_person_or_opened_from_a_file_is_the_same` (9f's mail can carry it).
+- [ ] **Step 2: Run, implement, run.** Expected: 9 passed. **Commit:** `git commit -m "core, web: send one view, agent or template as a file"`
+
 ### Task 11: The browser button
 **Files:** Create: `crates/app/src/from_browser.rs`, `extensions/{bookmark,browser}/`. Modify: `scripts/build-app.sh` (the name of the link in the app's description), `crates/app/tests/{rules,tries}.rs`. Test: `crates/app/src/from_browser_tests.rs`. **Interfaces, consumes:** the small window "New issue" of stage 4, Task 16. **Produces:** `nonlinear://new?title=&page=&text=`; `fn read(link: &str) -> Result<FromBrowser, NotOurs>`, pure.
 
@@ -474,7 +496,7 @@ One source is one branch, with its own reviewer. **None is begun before question
 ### Task 13b: In step with another tracker
 **Files:** Create: `crates/server/src/services/in_step/<name>.rs`, a page "Other trackers" for each team. Modify: stage 3's `github_issues.rs`, whose part that compares both sides becomes one for any service (`Sync { Off, TakeWhatIsNew, BothWays }`). Test: `crates/core/tests/in_step.rs`, `crates/server/tests/in_step.rs`. **Waits for:** stage 3, Task 8, and Task 13. Linear first, because 1c can read it already; each further service is a branch of its own.
 
-- [ ] **Step 1:** Read the service's page on its API and its rules. What it says about programs that write stands beside the choice as "<Company>'s rule", with the day.
+- [ ] **Step 1:** Read the service's page on its API and its rules. Only if it says that it can suspend or close an account for programs that write, or if that isn't clear, the choice "Both ways" gets one sentence when it is picked, and "Read it at <Company>".
 - [ ] **Step 2: Write the failing tests:** those of stage 3's Task 8 with a stand-in for this service (one side changed, both changed, sent once, nothing comes back as new); "Off" at first and nothing goes out; a claim here shows there as its owner or status, if that is ticked; somebody there takes an issue that an agent has here: both are told, and nobody loses it; the numbers of both are kept; switched off, both sides stay as they are.
 - [ ] **Step 3: Run, implement, run.** **Commit:** `git commit -m "server, web: keep a team in step with another tracker"`
 
@@ -501,6 +523,7 @@ One source is one branch, with its own reviewer. **None is begun before question
 | Jira | Keeps issues and projects in step, one way or both; numbers drift apart | Import only (Task 13), and links with state | An account |
 | Figma | Issues made from inside Figma by a plugin; designs shown in issues | A link with its title. A design inside a page is stage 7. No plugin: it would need a way in | An account |
 | Notion | Shows issues inside Notion, nothing the other way | A link to the page with its title | An account |
+| Every account that is signed in | | "If this account gets signed out, may your agents sign in for you?" is asked at each, as the plan for tools has it: "Ask me each time" first | |
 | Google Sheets, Airbyte | Sheets filled each hour; all tables for a data store | The folder of Task 10 | Nothing |
 | Zapier | Triggers and actions | Triggers only, and only on Zapier's paid plans | Costs money |
 | Zendesk, Intercom, Front, Salesforce | Issue from a customer's message, a note back when it is done | After 9d has customers, and only with somebody who has an account | Costs money |

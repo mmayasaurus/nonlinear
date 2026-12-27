@@ -167,7 +167,7 @@ Task 2 waits for 1b's Tasks 5 and 6 and, because of the tables, for its Task 20;
 
 ### Task 2: Core: canvases, things and changes
 **Files:** Create: `crates/core/src/canvas/{mod,draw,join,shapes,undo,show}.rs`, `NNNN_canvas.sql`, `crates/wire/src/canvas.rs`. Modify: `changes.rs`, `undo.rs`. Test: `crates/core/tests/canvas.rs`  
-**Interfaces — Produces:** tables `canvases(id AUTOINCREMENT, team_id, project_id, issue_id, title, change_no, created_by, created_at, trashed_at)`, `canvas_things(canvas_id, id TEXT, n, name, body, whole, by, change_no, gone_at, PRIMARY KEY(canvas_id, id), UNIQUE(canvas_id, n))`, `canvas_changes(canvas_id, n, at, by, session_id, say, note_id, undoes, touched, PRIMARY KEY(canvas_id, n))`, guarded by triggers as `events` is. `Changes` gets `canvases: Vec<i64>`.
+**Interfaces — Produces:** tables `canvases(id AUTOINCREMENT, team_id, project_id, issue_id, title, change_no, created_by, created_at, trashed_at)`, `canvas_things(canvas_id, id TEXT, n, name, body, whole, by, change_no, gone_at, PRIMARY KEY(canvas_id, id), UNIQUE(canvas_id, n))`, `canvas_changes(canvas_id, n, at, by, session_id, say, note_id, undoes, touched, PRIMARY KEY(canvas_id, n))`, guarded by triggers as `events` is. A canvas with a `project_id` goes along when the project is shared (9f, Task 7b). `Changes` gets `canvases: Vec<i64>`.
 
 ```rust
 pub struct Draw { pub canvas: i64, pub seen: i64, pub say: String, pub note: Option<i64>, pub steps: Vec<Step> }
@@ -206,14 +206,14 @@ one_change_is_one_event()                                // kind `canvas.change`
 
 ### Task 3: Core: screens, and notes that keep their place
 **Files:** Create: `canvas/{screens,spots,find_again}.rs`, `crates/core/src/notes.rs`, `crates/wire/src/notes.rs`, `NNNN_notes.sql`. Modify: `notices.rs`. Test: `crates/core/tests/{screens,notes}.rs`, `canvas/find_again_tests.rs`  
-**Interfaces — Produces:** tables `screens(id AUTOINCREMENT, canvas_id, thing_id, attachment_id, title, width, height, picked_at, brain_id)` and `looks(sha, width, height, picture, map, PRIMARY KEY(sha, width, height))`. For notes of every kind: `notes(id AUTOINCREMENT, team_id, project_id, issue_id, pin_kind, pin_ref, pin, found, picture, body, author, for_crew, state, at, settled_at, became_issue_id, trashed_at)`, `note_replies(id AUTOINCREMENT, note_id, author, body, change_ref, at, trashed_at)`, `note_seen(note_id, reply_id, crew_id, at)`. `pin_kind` is `canvas` here and has no `CHECK`, so stage 11 adds `lines` without a new table. `pin_ref` is what notes are looked up by (here the canvas's number), `pin` is the exact place as JSON, `change_ref` is what an answer changed (here a change number, for code a commit).
+**Interfaces — Produces:** tables `screens(id AUTOINCREMENT, canvas_id, thing_id, attachment_id, title, width, height, picked_at, brain_id)` and `looks(sha, width, height, picture, map, PRIMARY KEY(sha, width, height))`. For notes of every kind: `notes(id AUTOINCREMENT, team_id, project_id, issue_id, pin_kind, pin_ref, pin, found, picture, body, author, for_who, state, at, settled_at, became_issue_id, trashed_at)`, `note_replies(id AUTOINCREMENT, note_id, author, body, change_ref, at, trashed_at)`, `note_seen(note_id, reply_id, who, at)`. `for_who` and `who` are written as an author is, so a note can be for a person, too (9f). `pin_kind` is `canvas` here and has no `CHECK`, so stage 11 adds `lines` without a new table. `pin_ref` is what notes are looked up by (here the canvas's number), `pin` is the exact place as JSON, `change_ref` is what an answer changed (here a change number, for code a commit).
 ```rust
 // notes of every kind
 pub enum PinnedTo { Canvas { canvas: i64, spot: Spot } }             // stage 11 adds `Lines { … }`
 pub enum Found { Sure, Guess, Lost }                                 // how sure it is that the place is still the right one
 pub enum NoteState { Open, Did, Settled }                            // `Did`: an agent says it is done
 pub struct NoteView { pub id: i64, pub pin: PinnedTo, pub found: Found, pub state: NoteState, pub body: String, pub author: String,
-  pub for_crew: Option<i64>, pub replies: Vec<NoteReply>, pub seen_by: Vec<Seen>, pub picture: Option<String>, pub became: Option<String> }
+  pub for_who: Option<String>, pub replies: Vec<NoteReply>, pub seen_by: Vec<Seen>, pub picture: Option<String>, pub became: Option<String> }
 // what a note on a canvas is pinned to
 pub enum Mark { Point { x: f64, y: f64 }, Box(Area), Loop(Vec<(f64, f64)>) }
 pub struct Spot { pub change: i64, pub mark: Mark, pub on: Vec<On> }
@@ -221,7 +221,7 @@ pub struct On { pub thing: u32, pub part: Option<ScreenPart>, pub within: Area }
 pub struct ScreenPart { pub name: Option<String>, pub id: Option<String>, pub role: String, pub text: String, pub path: String, pub at: Area }
 pub fn find_again(part: &ScreenPart, new: &[ScreenPart]) -> (Option<usize>, Found);                  // pure
 impl Store {
-    pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError>;                       // NewNote { pin: PinnedTo, body, for_crew, picture }
+    pub fn add_note(&self, ctx: &Ctx, new: NewNote) -> Result<i64, CoreError>;                       // NewNote { pin: PinnedTo, body, for_who, picture }
     pub fn notes(&self, of: NotesOf) -> Result<Vec<NoteView>, CoreError>;                            // of a pin, an issue, or for a crew member
     pub fn answer_note(&self, ctx: &Ctx, note: i64, text: &str, did: bool, change_ref: Option<&str>) -> Result<i64, CoreError>;
     pub fn settle_note(&self, ctx: &Ctx, note: i64, settled: bool) -> Result<(), CoreError>;         // the owner only

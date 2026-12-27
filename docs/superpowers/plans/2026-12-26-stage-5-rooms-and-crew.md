@@ -220,7 +220,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 pub enum RoomId { Everyone, Project(i64), Issue(String), One(i64), Pair(i64, i64) }   // One: the owner and that crew member. Stage 9f adds `Own(i64)`, a room with a name and a list of people and agents
 pub enum SaidId { Comment(i64), Message(i64) }                       // written c812 and m41
 pub struct Say { pub room: RoomId, pub text: String, pub names: Vec<Name>, pub answers: Option<SaidId>, pub files: Vec<ProofFile> }
-pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then
+pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then. 9f adds `Person(i64)`, for rooms, comments, pages and notes, and in rooms people may name every agent there
 pub struct SaidView { pub id: SaidId, pub by: String, pub at: Ms, pub text: String, pub outside: bool, pub answers: Option<SaidId>,
                       pub names: Vec<NamedView>, pub files: Vec<AttachedFile>, pub became: Vec<Became> }
 pub enum Line { Said(SaidView), Asks(AskView), Handoff(HandoffView) }   // what a room shows, in order of time
@@ -266,7 +266,7 @@ Notice { .., #[serde(default)] rooms: Vec<i64>, #[serde(default)] from_owner: bo
 fn may_tell(now: Ms, told: &[Ms], talk: Talk, plan: PlanLeft) -> bool         // pure
 fn rounds(since_a_change: &[(i64, i64)], a: i64, b: i64) -> usize             // pure: who named whom, in order
 ```
-Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
+Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. `who` can also be `person:3` (9f), and then `crew_id` is empty. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -327,7 +327,7 @@ reading_is_marked_once()                             // the same reply asked for
 **Files:** Create: `crates/core/src/rooms/became.rs`, `migrations/NNNN_became.sql`. Modify: `issues.rs`, `brain.rs`, `trash.rs`, `search.rs`, `undo.rs`. Test: `crates/core/tests/became.rs`
 **Waits for:** 2
 
-**Interfaces (produces):** `NewIssue.from: Option<SaidId>`; `Store::learn` gets `from: Option<SaidId>`; `Store::decide(&Ctx, &Decide { text, from: Option<SaidId>, project, check_again_on, instead_of: Option<i64> })`, for the owner; `instead_of` puts the older decision into the trash; `enum Became { Issue(String), Fact(i64), Decision(i64) }`; `TrashKind::Message`; the search's kind `message`. Table `became(comment_id, message_id, issue_id, brain_id, by, at)`.
+**Interfaces (produces):** `NewIssue.from: Option<SaidId>`; `Store::learn` gets `from: Option<SaidId>`; `Store::decide(&Ctx, &Decide { text, from: Option<SaidId>, project, check_again_on, instead_of: Option<i64> })`, for the owner; `instead_of` puts the older decision into the trash; `enum Became { Issue(String), Fact(i64), Decision(i64) }`; `TrashKind::Message`; the search's kind `message`. Table `became(comment_id, message_id, issue_id, brain_id, by, at)`. `by` is who pressed. What it became keeps the author of the message, also if that is a person or an agent of somebody else (9f), and stays outside text then.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
