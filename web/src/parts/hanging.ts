@@ -108,12 +108,15 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     let its = what()
     const line = lineOf(its)
     const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
-    let before = place()
-    // It may be out of sight already when this opens. Only if it goes there, that counts.
+    const first = place()
+    let before = first
+    // It may be out of sight already when this opens. Only if it goes there, that counts. It
+    // can also go before anything has looked, and then it isn't where it was.
     let wasSeen = false
     const seeing = new IntersectionObserver((seen) => {
-      if (seen.at(-1)?.isIntersecting) wasSeen = true
-      else if (wasSeen && !(mayStay() && isBrought())) close()
+      const its = seen.at(-1)
+      if (its?.isIntersecting) wasSeen = true
+      else if ((wasSeen || hasMoved(first, its?.boundingClientRect)) && !(mayStay() && isBrought())) close()
     })
     if (its) seeing.observe(its)
     // Once for each picture, and only while it is open. Nothing tells when something has
@@ -134,7 +137,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
         }
       }
       const now = place()
-      if (now?.x !== before?.x || now?.y !== before?.y) {
+      if (hasMoved(before, now)) {
         // React Aria places everything anew then. Its documentation says so of the window's
         // size only, and has no other way. hanging.spec.ts holds that it works.
         window.dispatchEvent(new Event('resize'))
@@ -174,6 +177,10 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   }, [mustClose])
 
   return { open: { isOpen, onOpenChange: change }, restoreFocus }
+}
+
+function hasMoved(from: DOMRectReadOnly | undefined, to: DOMRectReadOnly | undefined): boolean {
+  return from?.x !== to?.x || from?.y !== to?.y
 }
 
 /** Why the button of a menu or a small window is off, if it is. */

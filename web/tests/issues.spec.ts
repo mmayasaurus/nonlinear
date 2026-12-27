@@ -479,6 +479,7 @@ test('one claim among several: the question says how many it is about, and so do
   expect(await sent(page)).toEqual([])
   await ask.getByRole('button', { name: 'Leave all 3' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(row(page, 'TST-6')).toBeFocused()
   expect(await sent(page)).toEqual([])
 
   await page.keyboard.press('s')
@@ -517,6 +518,7 @@ test('the question says why the claim ends, and only what is true', async ({ pag
     await expect(page.getByRole('dialog'), `${id} to ${to}`).toContainText(why)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(row(page, id)).toBeFocused()
   }
 })
 
@@ -624,6 +626,7 @@ test('of several issues an owner or a label can be on some only, and a press giv
     expect((await sent(page)).at(-1)).toEqual([gives])
     await page.keyboard.press('Escape')
     await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(row(page, 'TST-9')).toBeFocused()
     await expect(bar(page)).toHaveAccessibleName('2 issues selected')
   }
 })
@@ -894,7 +897,8 @@ test('a press doesn’t move the list, also on a row that is cut by its edge', a
   })
   const box = await page.locator('[data-cut]').boundingBox()
   const y = (box?.y ?? 0) + 5
-  // React Aria takes no press while a list scrolls.
+  // React Aria takes no press while a list scrolls, and hears of that a picture later.
+  await pictures(page)
   await expect.poll(() => page.evaluate((at) => document.elementFromPoint(400, at)?.closest('[data-issue]')?.getAttribute('data-issue'), y)).toBe(cut)
   await page.mouse.move(400, y)
   const stays = async () => {
