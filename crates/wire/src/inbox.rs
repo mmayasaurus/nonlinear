@@ -165,8 +165,9 @@ pub struct InboxPage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Waiting {
-    /// The open questions and notices, the answers that agents passed on in the last 7
-    /// days, and what was answered or closed in the last day. The oldest first.
+    /// The open questions and notices, the answers that agents passed on lately, and what
+    /// was answered or closed lately. The oldest first. For how long "lately" is, the core
+    /// has one place (`ANSWERED_STAYS` and `PASSED_ON_STAYS`), and no page works it out.
     pub asks: Vec<AskView>,
     /// The issues that need the owner's check.
     pub checks: Vec<IssueView>,

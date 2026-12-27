@@ -26,10 +26,16 @@ const ANSWERED_IN_CHAT: &str = "Answered in chat";
 /// How much of a question a list of them shows, in characters.
 const START_LIMIT: usize = 80;
 
-/// For how long "Waiting on you" still shows what was answered or closed.
-const LATELY: Ms = 24 * 60 * 60_000;
-/// And an answer that an agent passed on, if the owner says nothing to it.
-const PASSED_ON: Ms = 7 * LATELY;
+// For how long "Waiting on you" still shows what doesn't wait any more. These two are
+// meant to become settings of the owner's, so no other place may hold the numbers: not
+// a query, not a page, and not a sentence that somebody reads.
+
+/// A question that was answered, or a notice that was closed, stays in sight for a day:
+/// long enough to see what became of it, and gone by the next morning.
+const ANSWERED_STAYS: Ms = 24 * 60 * 60_000;
+/// An answer that an agent passed on stays in sight for a week, as long as the owner says
+/// nothing to it: nobody but the owner can say that it isn't what they said.
+const PASSED_ON_STAYS: Ms = 7 * 24 * 60 * 60_000;
 
 /// A question as a change needs it.
 struct Question {
@@ -524,7 +530,8 @@ pub(crate) fn of_issue(conn: &Connection, issue: i64) -> Result<(Vec<AskView>, b
 }
 
 /// What "Waiting on you" shows, oldest first: the questions and notices that are open,
-/// what agents passed on lately, and what was answered or closed in the last day.
+/// what agents passed on lately, and what was answered or closed lately. For how long
+/// each stays is `PASSED_ON_STAYS` and `ANSWERED_STAYS`.
 pub(crate) fn for_the_owner(conn: &Connection, now: Ms) -> Result<Vec<AskView>, CoreError> {
     // The second half is for the index, which knows only what is closed.
     let found = views(
@@ -532,7 +539,7 @@ pub(crate) fn for_the_owner(conn: &Connection, now: Ms) -> Result<Vec<AskView>, 
         "(a.closed_at IS NULL OR (a.closed_at IS NOT NULL
               AND a.closed_at >= iif(a.reported_by IS NULL, ?1, ?2)))
           AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
-        [now - LATELY, now - PASSED_ON],
+        [now - ANSWERED_STAYS, now - PASSED_ON_STAYS],
     )?;
     Ok(found.into_iter().map(|(view, _)| view).collect())
 }
