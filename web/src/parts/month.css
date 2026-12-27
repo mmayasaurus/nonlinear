@@ -1,0 +1,149 @@
+@layer parts {
+  .month {
+    margin-top: 5px;
+
+    &::before {
+      content: '';
+      display: block;
+      margin: 0 3px 3px;
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .month-head {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    padding-left: 10px;
+  }
+  .month-name {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .month-turn {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--mut);
+
+    &[data-hovered] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-disabled] {
+      opacity: 0.42;
+    }
+  }
+  .month-back .mark {
+    rotate: 180deg;
+  }
+
+  .month-days {
+    width: 100%;
+    border-spacing: 0;
+    table-layout: fixed;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+
+    th {
+      padding: 0;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 22px;
+    }
+    td {
+      height: 31px;
+      padding: 0;
+      --ground: transparent;
+      background: var(--ground);
+
+      &:has(> [data-far]) {
+        --ground: var(--well);
+      }
+      &:has(> [data-band='between']) {
+        background: var(--soft);
+      }
+      &:has(> [data-band='from']) {
+        background: linear-gradient(90deg, var(--ground) 50%, var(--soft) 50%);
+      }
+      &:has(> [data-band='to']) {
+        background: linear-gradient(90deg, var(--soft) 50%, var(--ground) 50%);
+      }
+    }
+    tbody tr:first-child td:first-child {
+      border-top-left-radius: 8px;
+    }
+    tbody tr:last-child td:first-child {
+      border-bottom-left-radius: 8px;
+    }
+    tbody tr:last-child td:last-child {
+      border-bottom-right-radius: 8px;
+    }
+  }
+
+  .month-day {
+    position: relative;
+    display: block;
+    width: 34px;
+    height: 27px;
+    margin: 0 auto;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 27px;
+    cursor: default;
+    outline: none;
+
+    &:hover {
+      background: var(--sel);
+    }
+    &[data-far],
+    &[data-over] {
+      color: var(--mut);
+      font-weight: 400;
+    }
+    &[data-now] {
+      color: var(--ink);
+      font-weight: 700;
+
+      &::after {
+        content: '';
+        position: absolute;
+        bottom: 3px;
+        left: 50%;
+        width: 4px;
+        height: 4px;
+        margin-left: -2px;
+        border-radius: 2px;
+        background: currentColor;
+      }
+    }
+    /* What the keys are at, or what is typed. */
+    &[data-looked] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+      font-weight: 700;
+    }
+    &[data-chosen] {
+      background: var(--acc);
+      color: var(--onacc);
+      font-weight: 700;
+
+      &[data-looked] {
+        outline-offset: 2px;
+      }
+    }
+    &[data-off] {
+      background: none;
+      opacity: 0.42;
+    }
+  }
+}

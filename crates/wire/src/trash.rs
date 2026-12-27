@@ -8,6 +8,7 @@ use crate::Ms;
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum TrashKind {
     Issue,
@@ -41,6 +42,7 @@ impl TrashKind {
 /// One thing that is in the trash, or that could go there: an issue by its ID, a team by its
 /// prefix, anything else by its number.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct TrashId {
     pub kind: TrashKind,
@@ -49,6 +51,7 @@ pub struct TrashId {
 
 /// One thing that is to go into the trash.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ToTrash {
     pub kind: TrashKind,
@@ -75,6 +78,7 @@ impl From<TrashId> for ToTrash {
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
 /// and went there again since then, there can be more on it than anybody has seen.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ShownInTrash {
     pub kind: TrashKind,
@@ -85,6 +89,7 @@ pub struct ShownInTrash {
 
 /// How many things of each kind go along with something, or have a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Holds {
     pub open_issues: u32,
     pub finished_issues: u32,
@@ -100,6 +105,7 @@ pub struct Holds {
 
 /// Something in the trash. What only went along with it isn't a row of its own.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct TrashItem {
     pub kind: TrashKind,
     pub id: String,
@@ -123,6 +129,7 @@ pub struct TrashItem {
 
 /// The trash, the newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Trash {
     pub items: Vec<TrashItem>,
     /// Until when some backup that is there now still has what is removed for good today.
@@ -148,6 +155,7 @@ pub struct Trash {
 /// How many files of what was removed for good are still there, by what keeps them. One that
 /// can't be removed, because somebody has locked it, isn't among them: a notice tells of that.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct FilesThatStay {
     /// Somebody has sent the same file again and hasn't attached it yet. If nobody does, it
     /// goes by itself, a day or two later.
@@ -161,6 +169,7 @@ pub struct FilesThatStay {
 
 /// What somebody should know before something goes into the trash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct BeforeTrash {
     pub kind: TrashKind,
     pub id: String,
@@ -186,6 +195,7 @@ pub struct BeforeTrash {
 
 /// A decision that is still there when the issue that it was made on is gone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct DecisionStays {
     /// Its number in the shared brain, as `TrashId::id` takes it.
     pub id: i64,
@@ -195,6 +205,7 @@ pub struct DecisionStays {
 
 /// An issue that somebody works on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HeldIssue {
     pub issue: String,
     pub title: String,
@@ -206,6 +217,7 @@ pub struct HeldIssue {
 
 /// What became of emptying the trash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Emptied {
     /// How many of the things that were chosen are gone.
     pub removed: u32,
@@ -229,6 +241,7 @@ pub struct Emptied {
 
 /// Somebody who isn't in the crew any more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct RetiredView {
     pub id: i64,
     pub name: String,
@@ -241,6 +254,7 @@ pub struct RetiredView {
 
 /// A file that a proof or a comment came with and that isn't there to look at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct GoneFile {
     pub id: i64,
     /// It was removed for good. If not, it is in the trash.

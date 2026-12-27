@@ -1,0 +1,37 @@
+@layer parts {
+  .link {
+    border-radius: 3px;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &[data-hovered] {
+      text-decoration-thickness: 2px;
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .link-text {
+    color: var(--acc);
+  }
+  /* On its own it is as high as anything else that is pressed. In a line of text that
+     changes nothing. */
+  .link:not(.link-text) {
+    padding-block: 3px;
+  }
+
+  /* It leads somewhere instead of doing something, but looks like a button of words. */
+  .link-words {
+    color: var(--acc);
+    font-weight: 600;
+    text-decoration: none;
+
+    &[data-hovered] {
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+    }
+  }
+}

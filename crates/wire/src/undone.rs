@@ -6,6 +6,7 @@ use crate::{Field, Moved, Ms};
 
 /// What was done to take something back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Undone {
     /// The numbers of the events that this made. Whoever takes back one of them takes back
     /// all of them, and so does again what was there before.
@@ -25,6 +26,7 @@ pub struct Undone {
 /// Something that has changed again since the change that is to be taken back. Both values
 /// read as in `HistoryLine`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ChangedSince {
     /// An issue's ID, or what the thing is and its name.
     pub what: String,
@@ -50,6 +52,7 @@ pub struct ChangedSince {
 
 /// An issue whose claim a change had ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HadIt {
     pub issue: String,
     /// The name of the status that it is in now.

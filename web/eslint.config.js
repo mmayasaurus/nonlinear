@@ -2,6 +2,42 @@ import js from '@eslint/js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
+import { colors } from './src/theme/palettes.ts'
+
+// Colors and fonts are named by their job, see src/theme/. stylelint sees to that in style
+// sheets, and this in what a component says itself.
+const isColor = String.raw`/#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i`
+const byJob = String.raw`/^(var\(--|color-mix\(|(none|inherit|transparent|currentColor|${colors.join('|')})$|.*var\(--)/`
+const styled =
+  '/^(color|background|backgroundColor|border|borderColor|boxShadow|fill|font|fontFamily|outline|outlineColor|stroke|textDecorationColor)$/'
+const message = 'Name a color or a font by its job, such as var(--ink). See src/theme/.'
+const noColorOrFont = [
+  { selector: `Literal[value=${isColor}]`, message },
+  { selector: `TemplateElement[value.raw=${isColor}]`, message },
+  { selector: `Property[key.name=${styled}] > Literal:not([value=${byJob}])`, message },
+  { selector: `JSXAttribute[name.name=/^(fill|stroke)$/] > Literal:not([value=${byJob}])`, message },
+]
+
+// WebKit's Tab passes by plain links and buttons, unless a setting of the Mac says
+// otherwise. Those of React Aria are always reached.
+const plain = {
+  selector: 'JSXOpeningElement[name.name=/^(a|button|input|textarea|select)$/]',
+  message: 'Use a part from src/parts/, or one of React Aria. Tab passes by a plain one.',
+}
+
+// WebKit takes seconds for a few hundred titles of odd letters, and anybody can write a title.
+const inWords = String.raw`:not([openingElement.name.name=/^(Words|Found)$/])`
+const bareTitle = {
+  selector: `:matches(JSXElement${inWords}, JSXFragment) > JSXExpressionContainer > :matches(Identifier[name=title], MemberExpression[property.name=title], ChainExpression[expression.property.name=title])`,
+  message: 'Show a title in <Words>, from src/parts/long-words.tsx, or in <Found>.',
+}
+
+// So a part shows nothing that it is given without it, not even a label: a field can have a
+// name that somebody gave it. `MenuItem` puts its own words into it.
+const bareText = {
+  selector: String.raw`JSXElement:not([openingElement.name.name=/^(Words|AnyWords|Found|MenuItem)$/]) > JSXExpressionContainer > Identifier[name=/^(about|actions|answers|below|end|error|foot|head|hint|key|keys|label|lead|name|note|off|pick|right|sub|text)$/]`,
+  message: 'Show it in <AnyWords>, from src/parts/any-words.tsx, and put the place into src/gallery/any-parts.tsx.',
+}
 
 export default defineConfig(
   globalIgnores(['dist/', 'test-results/', 'playwright-report/']),
@@ -23,6 +59,22 @@ export default defineConfig(
     // The page itself: no printing left behind, and React's own rules.
     files: ['src/**'],
     extends: [reactHooks.configs.flat.recommended],
-    rules: { 'no-console': 'error' },
+    rules: { 'no-console': 'error', 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle] },
+  },
+  {
+    files: ['src/parts/**', 'src/icons/**'],
+    // One says only words of ours, and the other sees to its texts by itself.
+    ignores: ['src/parts/day-pick.tsx', 'src/parts/markdown.tsx'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, plain, bareTitle, bareText] },
+  },
+  {
+    files: ['src/gallery/**'],
+    rules: { 'no-restricted-syntax': ['error', ...noColorOrFont, bareTitle] },
+  },
+  {
+    // Where the names get their colors and fonts. And a portrait is a picture, with colors
+    // of its own in every theme.
+    files: ['src/theme/**', 'src/icons/portraits.tsx', 'src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 )

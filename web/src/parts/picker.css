@@ -1,0 +1,107 @@
+@layer parts {
+  .picker {
+    flex: none;
+    max-width: 100%;
+  }
+  .picker-field {
+    width: 100%;
+  }
+  /* Its words stand in line with what is above and below. */
+  .picker-plain {
+    max-width: calc(100% + 9px);
+    margin-left: -9px;
+  }
+
+  .picker-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-family: var(--font-button);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: default;
+
+    &[data-none] {
+      color: var(--mut);
+      font-weight: 500;
+    }
+    &[data-hovered] {
+      filter: brightness(0.97);
+    }
+    &[data-pressed] {
+      filter: brightness(0.92);
+    }
+    &[data-disabled] {
+      color: var(--mut);
+      border-style: dashed;
+    }
+    .picker[data-open] & {
+      border-color: var(--sel);
+      background: var(--sel);
+      --ko: var(--sel);
+      filter: none;
+    }
+
+    .picker-field & {
+      width: 100%;
+      height: 40px;
+      padding: 0 13px;
+      border-radius: 8px;
+      background: var(--card);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 400;
+      --ko: var(--card);
+    }
+    .picker-field.picker-medium & {
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-size: 14px;
+    }
+    .picker-beside & {
+      padding: 0 5px;
+      border-color: transparent;
+      font-size: 14px;
+    }
+    .picker-plain & {
+      padding: 0 8px;
+      border-color: transparent;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .picker-beside &,
+    .picker-plain & {
+      &[data-hovered] {
+        background: var(--sel);
+        --ko: var(--sel);
+        filter: none;
+      }
+    }
+    .picker[data-invalid] & {
+      border-color: var(--stuck);
+    }
+  }
+
+  .picker-words {
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    .picker-field & {
+      flex: 1;
+      text-align: left;
+    }
+  }
+
+  .picker-caret {
+    display: flex;
+    rotate: 90deg;
+    color: var(--mut);
+  }
+}

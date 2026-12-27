@@ -1,0 +1,236 @@
+import { useRef, type ReactElement, type ReactNode } from 'react'
+import { Button } from 'react-aria-components/Button'
+import { Header } from 'react-aria-components/Header'
+import {
+  ListBox,
+  ListBoxItem,
+  ListBoxSection,
+} from 'react-aria-components/ListBox'
+import { Popover } from 'react-aria-components/Popover'
+import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-components/Select'
+import { Icon } from '../icons/icon.tsx'
+import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
+import { Lead } from './button.tsx'
+import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { Words } from './long-words.tsx'
+import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
+import { useOff, type CanBeOff } from './off.tsx'
+import { TickBox } from './tick.tsx'
+import './pop.css'
+import './field.css'
+import './picker.css'
+
+export interface PickerChoice<K extends string | number> {
+  id: K
+  name: string
+  icon?: IconName | ReactElement
+  /** Smaller, below the name. If it can't be chosen now, this says why. */
+  note?: string
+  /** At the right, such as how many issues have it. */
+  right?: ReactNode
+  /** The choices of one group stand together, under this title. */
+  group?: string
+  isDisabled?: boolean
+}
+
+/** Its choices are all here already, so it finds them by itself. What the server has to find,
+    such as an issue, belongs into a `Menu` with `onSearch`. */
+interface Common<K extends string | number>
+  extends CanBeOff, Omit<Searching, 'onSearch' | 'filter'> {
+  /** What is chosen here. */
+  label: string
+  /** The label stands above. Otherwise only VoiceOver says it. */
+  showLabel?: boolean
+  choices: readonly PickerChoice<K>[]
+  /** What it says while nothing is chosen, such as "Label". */
+  none: string
+  /** An icon while nothing is chosen. */
+  icon?: IconName | ReactElement
+  /** `pill` in a row of others, and `field` in a form. Two have no edge: `plain` in a column
+      of names and values, where its words stand in line with those above and below, and
+      `beside` right behind a word, as in "New issue in Nonlinear". */
+  look?: 'pill' | 'field' | 'plain' | 'beside'
+  /** Of a `field`: `large` stands alone, `medium` in a form with others. As for `Field`. */
+  size?: 'large' | 'medium'
+  /** Shows that something opens. A `field` always does. */
+  caret?: boolean
+  hint?: ReactNode
+  error?: ReactNode
+  isDisabled?: boolean
+  /** So that a key can open it too. */
+  isOpen?: boolean
+  onOpenChange?: (isOpen: boolean) => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo | undefined
+  /** What opens, in pixels. A `field`'s is as wide as the field. */
+  width?: number
+}
+
+type PickerProps<K extends string | number> = Common<K> &
+  (
+    /** It never gives back `null`. For "Nobody" put a choice with an `id` of its own first. */
+    | { several?: false; value: K | null; onChange: (value: K) => void }
+    /** What is in the value but not among the choices stays in it, and is counted. */
+    | { several: true; value: readonly K[]; onChange: (value: K[]) => void }
+  )
+
+/** A value that is picked from a list. Something that isn't in the list can't be typed. */
+export function Picker<K extends string | number>(props: PickerProps<K>) {
+  const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
+  const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230 } = props
+  const button = useRef<HTMLButtonElement>(null)
+  const { isOff, whileOff, describedBy, why } = useOff(props.off)
+  // The button itself has to tell. While its list is open, React Aria counts the picker as
+  // focused, and says nothing when the focus comes back.
+  const { onFocus, onBlur, ...whilePointed } = whileOff
+  const open = useHanging({
+    on: () => button.current,
+    isOpen,
+    onOpenChange,
+    isOff,
+  })
+  const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
+  const [first] = choices.filter(({ id }) => ids.includes(id))
+  // In the trash, of another team, or not loaded yet. Nobody here took it off.
+  const unlisted = ids.filter((it) => !choices.some(({ id }) => id === it))
+
+  const words = () => {
+    if (first) return ids.length > 1 ? `${first.name} and ${String(ids.length - 1)} more` : first.name
+    if (ids.length === 0) return none
+    return props.several ? `${String(ids.length)} not in the list` : 'Not in the list'
+  }
+
+  const pick = (keys: readonly unknown[]) => {
+    if (isOff) return
+    const now = choices.map(({ id }) => id).filter((id) => keys.includes(id))
+    if (props.several) props.onChange([...unlisted, ...now])
+    else if (now[0] !== undefined) props.onChange(now[0])
+  }
+  const list = (
+    <ListBox
+      className="pop-lines"
+      renderEmptyState={() => <Nothing>{props.nothing}</Nothing>}
+    >
+      {groups(choices).map(({ title, members }) => {
+        const lines = members.map((choice) => (
+          <Line key={choice.id} choice={choice} several={props.several ?? false} />
+        ))
+        if (title === undefined) return lines
+        return (
+          <ListBoxSection key={title} id={`group ${title}`}>
+            <Header className="pop-title"><Words>{title}</Words></Header>
+            {lines}
+          </ListBoxSection>
+        )
+      })}
+    </ListBox>
+  )
+  return (
+    <>
+      <Select<object, 'single' | 'multiple'>
+        {...whilePointed}
+        className={`field picker picker-${look} picker-${size}`}
+        aria-label={showLabel ? undefined : label}
+        aria-describedby={describedBy}
+        isDisabled={isDisabled}
+        isInvalid={Boolean(error)}
+        {...open}
+        allowsEmptyCollection
+        selectionMode={props.several ? 'multiple' : 'single'}
+        value={props.several ? ids : (ids[0] ?? null)}
+        onChange={(now) => {
+          pick([now].flat())
+        }}
+      >
+        {showLabel && <Label className="field-label"><AnyWords>{label}</AnyWords></Label>}
+        <Button
+          ref={button}
+          isPending={isOff}
+          onFocus={onFocus}
+          onBlur={onBlur}
+          onKeyDown={(event) => {
+            // A letter picks the next choice that begins with it. Then it isn't also a key
+            // of the card or the line that the button stands in.
+            const { key, ctrlKey, metaKey, altKey } = event
+            const isLetter = key.length === 1 && !ctrlKey && !metaKey && !altKey
+            if (!isLetter || isOff || props.several) event.continuePropagation()
+            else if (!event.isPropagationStopped()) event.stopPropagation()
+          }}
+          className="picker-button"
+          data-none={ids.length > 0 ? undefined : true}
+        >
+          <Lead icon={first?.icon ?? icon} size={15} />
+          {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
+          <SelectValue className="picker-words">
+            {() => <AnyWords>{words()}</AnyWords>}
+          </SelectValue>
+          {(props.caret ?? look === 'field') && (
+            <span className="picker-caret">
+              <Icon name="chevron" size={look === 'field' ? 15 : 13} />
+            </span>
+          )}
+        </Button>
+        {hint && !error && (
+          <Text slot="description" className="field-hint">
+            <AnyWords>{hint}</AnyWords>
+          </Text>
+        )}
+        {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
+        <Popover
+          className="pop"
+          placement="bottom start"
+          offset={6}
+          restoreFocus={focusAfter(returnTo)}
+          style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
+        >
+          <Searched
+            search={props.search}
+            searchNote={props.searchNote}
+            foot={props.foot}
+          >
+            {list}
+          </Searched>
+        </Popover>
+      </Select>
+      {/* Not in it: React Aria draws what is in it twice, once to collect the lines. */}
+      {why}
+    </>
+  )
+}
+
+function Line<K extends string | number>({
+  choice: { id, name, icon, note, right, isDisabled },
+  several,
+}: {
+  choice: PickerChoice<K>
+  several: boolean
+}) {
+  return (
+    <ListBoxItem id={id} className="pop-line" textValue={name} isDisabled={isDisabled}>
+      {({ isSelected }) => (
+        <>
+          {several && <TickBox on={isSelected} />}
+          <Lead icon={icon} />
+          <span className="pop-words">
+            <AnyWords>{name}</AnyWords>
+            {note && <span className="pop-note"><AnyWords>{note}</AnyWords></span>}
+          </span>
+          {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}
+          {!several && isSelected && <Chosen />}
+        </>
+      )}
+    </ListBoxItem>
+  )
+}
+
+/** The choices by their groups, in the order in which the groups first come. */
+function groups<K extends string | number>(choices: readonly PickerChoice<K>[]) {
+  const found = new Map<string | undefined, PickerChoice<K>[]>()
+  for (const choice of choices) {
+    const members = found.get(choice.group)
+    if (members) members.push(choice)
+    else found.set(choice.group, [choice])
+  }
+  return [...found].map(([title, members]) => ({ title, members }))
+}

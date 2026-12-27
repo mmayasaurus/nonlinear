@@ -1,0 +1,53 @@
+@layer parts {
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 480px;
+    max-width: 100%;
+
+    h2 {
+      margin-top: 14px;
+      font-size: 22px;
+      line-height: 1.25;
+      text-wrap: balance;
+    }
+  }
+
+  .empty-words {
+    margin-top: 9px;
+    font-size: 15px;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 22px;
+
+    .nothing & {
+      margin-top: 10px;
+    }
+  }
+
+  .empty-note {
+    margin-top: 18px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .nothing {
+    padding: 14px;
+    border-radius: 9px;
+    background: var(--well);
+    line-height: 1.45;
+    --ko: var(--well);
+
+    > div {
+      color: var(--mut);
+    }
+  }
+}

@@ -9,6 +9,8 @@ mod rows;
 mod server_file;
 mod text;
 mod trash;
+#[cfg(all(test, feature = "types"))]
+mod types_tests;
 mod undone;
 mod views;
 mod window;

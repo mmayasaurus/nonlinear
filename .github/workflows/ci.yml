@@ -148,11 +148,22 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run licenses
+      # The types that the window shares with the server. Writing them anew has to change
+      # nothing.
+      - run: rustup toolchain install
+      - run: cargo test --package nonlinear-wire --features types --locked --lib
+      - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
 
   e2e:
-    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac.
+    # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac. One half of them on
+    # each of two. No more than that: only five Macs run for us at once, and three have other jobs.
     runs-on: macos-latest
     timeout-minutes: 45
+    strategy:
+      # What one half finds says nothing about the other.
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -164,11 +175,18 @@ jobs:
         with:
           node-version-file: web/.node-version
           package-manager-cache: false
-      - run: rustup toolchain install
       - run: npm ci
       # The server with the built page inside. The browser's tests still take the page from
-      # Vite, so this is what sees to it that the server hands out the same one.
-      - run: npm run build
-      - run: cargo test --package nonlinear-server --features pages --locked --test pages
+      # Vite, so this is what sees to it that the server hands out the same one. Once is enough.
+      - if: matrix.half == 1
+        run: |
+          rustup toolchain install
+          npm run build
+          cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit
-      - run: npm run e2e
+        id: webkit
+      # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
+      # the other there and take longest, so they are cut by themselves. Or one Mac had them all.
+      - run: npm run e2e -- look.spec --shard=${{ matrix.half }}/2
+      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
+        run: npx playwright test --grep-invert look.spec --shard=${{ matrix.half }}/2

@@ -51,6 +51,8 @@ const KEPT = 'crates/app/licenses/kept.json'
 const NOTICE = /^(notice|copyright)/i
 const LICENSE = /^(licen[sc]e|copying)/i
 const FONT = /\.(woff2?|ttf|otf)$/i
+/** How a file of ours says that something in it was copied by hand, and where its license is. */
+const COPIED = /\bweb\/([\w/-]+)\/LICENSE\.txt\b/g
 
 export function make(lists: Lists): { page: string; problems: string[] } {
   const problems: string[] = []
@@ -134,10 +136,18 @@ export function make(lists: Lists): { page: string; problems: string[] } {
   if (parts.length === 0) problems.push('The list of what the page is made of is empty.')
   const packages = new Set<string>()
   const fonts = new Map<string, string>()
+  const addCopied = (part: string) => {
+    for (const [file, folder = ''] of read(join(lists.web, part)).matchAll(COPIED)) {
+      const text = join(lists.web, folder, 'LICENSE.txt')
+      if (existsSync(text)) add(read(text), `Copied: ${folder}`, `In web/${part}.`)
+      else problems.push(`web/${part} names ${file}, but that is not there.`)
+    }
+  }
   for (const part of parts) {
     const path = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(part)?.[0]
     if (path !== undefined) packages.add(path)
     else if (FONT.test(part)) fonts.set(dirname(part), part)
+    else addCopied(part)
   }
   for (const path of packages) {
     const folder = join(lists.web, path)
