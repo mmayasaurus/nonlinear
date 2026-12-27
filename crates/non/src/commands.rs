@@ -2,11 +2,11 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Op, Place, ProofFile, Reply, Saved, quoted,
+    NewIssue, NextItem, Notice, Op, Place, ProofFile, Reply, Saved, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
-use crate::identity::{self, Source};
+use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
@@ -83,7 +83,18 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     if let Command::Claim { ids, anyway } = &command
         && ids.len() > 1
     {
-        return ready.claim_each(ids, *anyway, ending);
+        let mut ending = ending;
+        // Each as soon as it is known. In JSON it is one document, at the end.
+        let claims = ready.claim_each(ids, *anyway, |to, text| {
+            if !json {
+                ending.print(to, What::Text(text));
+            }
+        });
+        if json {
+            let document = json!({ "ok": claims.results, "notice": claims.notice });
+            ending.print(To::Output, What::Json(&document));
+        }
+        return ending.last_words(claims.code, claims.notice, Some(&ready));
     }
     let done = ready.carry_out(&command);
     ending.end(done, Some(&ready))
@@ -139,6 +150,31 @@ fn is_about_me(command: &Command) -> bool {
     )
 }
 
+/// Who `--agent`, the environment or a file near the place says it is. A command that is
+/// somebody's own needs one.
+pub(crate) fn who(
+    command: &Command,
+    agent: Option<&str>,
+    place: &Place,
+) -> Result<Option<Named>, Failed> {
+    let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
+    if needs_somebody(command) && named.is_none() {
+        return Err(nobody());
+    }
+    Ok(named)
+}
+
+fn needs_somebody(command: &Command) -> bool {
+    changes(command) || is_about_me(command)
+}
+
+/// What came of several claims.
+struct Claims {
+    results: Vec<Value>,
+    code: u8,
+    notice: Option<Notice>,
+}
+
 /// Everything that a command needs to ask for something.
 pub(crate) struct Ready {
     pub client: Client,
@@ -157,45 +193,56 @@ impl Ready {
     ) -> Result<Ready, Failed> {
         let home = home()?;
         let place = place::here()?;
-        let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
-        let needs_somebody = changes(command) || is_about_me(command);
-        if needs_somebody && named.is_none() {
-            return Err(nobody());
-        }
+        let named = who(command, agent, &place)?;
         // Before anything goes out.
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
         input::fill(command, dash_is_text, json)?;
+        let (ready, only_reads) = Ready::signed_in(command, home, place, named)?;
+        if let Some(only_reads) = only_reads
+            && !json
+        {
+            print(To::Errors, What::Text(&only_reads));
+        }
+        Ok(ready)
+    }
 
+    /// Finds the server and the key. If the crew has nobody by a name, a command that only
+    /// looks goes on without one, and there are words about that.
+    pub(crate) fn signed_in(
+        command: &Command,
+        home: PathBuf,
+        place: Place,
+        named: Option<Named>,
+    ) -> Result<(Ready, Option<String>), Failed> {
         let mut client = Client::new(home);
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
             .map_err(|error| failed(error, command))?;
+        let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             let who = unknown(named);
-            if needs_somebody {
+            if needs_somebody(command) {
                 return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
             }
             // It was said in so many words, so it isn't passed over.
             if named.source == Source::Option {
                 return Err(Failed::new(format!("{who}\n{SPELLING}")));
             }
-            if !json {
-                let only_reads = format!("{who}\nSo this only reads. {SPELLING}\n");
-                print(To::Errors, What::Text(&only_reads));
-            }
+            only_reads = Some(format!("{who}\nSo this only reads. {SPELLING}\n"));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
             .map(|named| named.name);
-        Ok(Ready {
+        let ready = Ready {
             client,
             place,
             show: Show::new(name.as_deref()),
             name,
-        })
+        };
+        Ok((ready, only_reads))
     }
 
     // ---- Each command ----
@@ -756,7 +803,12 @@ impl Ready {
     }
 
     /// Claims several issues, one after the other, and says of each what came of it.
-    fn claim_each(&mut self, ids: &[String], anyway: bool, mut ending: Ending) -> u8 {
+    fn claim_each(
+        &mut self,
+        ids: &[String],
+        anyway: bool,
+        mut say: impl FnMut(To, &str),
+    ) -> Claims {
         let command = |id: &String| Command::Claim {
             ids: vec![id.clone()],
             anyway,
@@ -793,9 +845,7 @@ impl Ready {
                         Some(claim) => claimed(&self.show, id, &claim),
                         None => format!("{id} is yours."),
                     };
-                    if !ending.json {
-                        ending.print(To::Output, What::Text(&text));
-                    }
+                    say(To::Output, &text);
                     results.push(json!({ "id": id, "ok": reply.ok }));
                     taken.push(id);
                     notice = reply.notice.or(notice);
@@ -803,9 +853,7 @@ impl Ready {
                 Err(error) => {
                     let mut failed = failed(error, &command);
                     failed.hint = failed.hint.take().or_else(|| hint(&failed, &command));
-                    if !ending.json {
-                        ending.print(To::Errors, What::Text(&failed.text()));
-                    }
+                    say(To::Errors, &failed.text());
                     results.push(json!({ "id": id, "error": failed.json() }));
                     stand_down |= failed.stand_down.is_some();
                     failures = true;
@@ -821,21 +869,19 @@ impl Ready {
             results.push(json!({ "id": id, "error": why.json() }));
             untried.push(id);
         }
-        let answered = unsure.is_empty() && untried.is_empty();
-        if !ending.json && !answered {
-            let text = summed_up(&taken, &unsure, &untried);
-            ending.print(To::Errors, What::Text(&text));
-        }
-        if ending.json {
-            let document = json!({ "ok": results, "notice": notice });
-            ending.print(To::Output, What::Json(&document));
+        if !unsure.is_empty() || !untried.is_empty() {
+            say(To::Errors, &summed_up(&taken, &unsure, &untried));
         }
         let code = match (stand_down, failures) {
             (true, _) => STAND_DOWN,
             (false, true) => FAILED,
             (false, false) => WORKED,
         };
-        ending.last_words(code, notice, Some(self))
+        Claims {
+            results,
+            code,
+            notice,
+        }
     }
 }
 
