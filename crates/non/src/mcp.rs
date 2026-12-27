@@ -62,6 +62,9 @@ in.";
 /// doesn't read whether something may have been done.
 const LONGEST: Duration = Duration::from_secs(50);
 
+/// How long is waited at the end for what was begun.
+const AT_THE_END: Duration = Duration::from_secs(1);
+
 /// What comes before an answer that is the same for everybody, if it isn't known who asks.
 const TO_NOBODY: &str =
     "This tool can't tell who asks, so it shows this as to somebody without a name.";
@@ -112,8 +115,9 @@ fn serve(agent: Option<&str>) -> Result<(), String> {
             Err(_) => Err("What came first on standard input isn't how MCP begins.".into()),
         }
     });
-    // Whatever still waits for something goes with the program.
-    runtime.shutdown_background();
+    // The last thing that was begun can be to say that a notice was read. Whatever takes longer
+    // goes with the program.
+    runtime.shutdown_timeout(AT_THE_END);
     done
 }
 

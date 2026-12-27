@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -714,6 +715,39 @@ fn a_tool_gives_up_by_itself_and_says_what_isnt_known() {
     assert!(said.contains("These weren't tried: TST-2."), "{said}");
     // Not a second time, and not for the second one.
     assert_eq!(fake.asked().len(), 1);
+}
+
+/// The agent has read the answer, and its program ends. Otherwise the next one that starts
+/// would tell the same again.
+#[test]
+fn what_was_read_last_is_still_marked_as_read() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    // The word that it was read has to be on its way, and heard to its end. That is given a
+    // second. On a busy Mac that can be too little, so it is tried again then.
+    let heard = (0..5).any(|_| {
+        let heard = Arc::new(AtomicBool::new(false));
+        let hears = Arc::clone(&heard);
+        let (home, _fake) = with_fake(&a, move |seen| {
+            if seen.json()["op"]["told"].is_object() {
+                thread::sleep(Duration::from_millis(200));
+                hears.store(true, Ordering::SeqCst);
+                return Says::ok(json!(null));
+            }
+            let notice = json!({ "line": "Answered: TST-1.", "asks": [] });
+            Says::Json(200, json!({ "ok": [], "notice": notice }))
+        });
+        let mut command = a.command(&["mcp"]);
+        command.env("NONLINEAR_HOME", home);
+        let mut mcp = Mcp::of(&team, command);
+        mcp.begin("2025-11-25");
+        let said = mcp.does("mine", json!({}));
+        assert!(said.ends_with("Answered: TST-1."), "{said}");
+        let (_, status, errors) = mcp.end();
+        assert!(status.success(), "{status}: {errors}");
+        heard.load(Ordering::SeqCst)
+    });
+    assert!(heard, "it ends before that was heard");
 }
 
 #[test]
