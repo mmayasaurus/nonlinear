@@ -260,9 +260,14 @@ test('a change that is refused has to be said, and a screen that keeps it to its
   const { title, priority, description } = await nonlinear.call({ view: { id: 'TST-2' } })
   // Something short: a message says it.
   await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: priority, to: 1 }] }]))
-  // Words that no screen shows: they are in the list behind the bar.
+  // Words that no screen shows: they are in the list behind the bar. Afterwards the list is
+  // closed and nothing of it is left, so the next one can come at once.
   await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Another title' }] }]))
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Not saved' })).toHaveCount(0)
+  await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+  await expect(page.locator('.toast[data-stays]')).toHaveCount(0)
+  await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Yet another title' }] }]))
+  expect(await page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
   // What a screen shows by itself, beside its field. The letters before that are only a draft.
   const field = page.getByRole('textbox', { name: 'The title of TST-1', exact: true })
   await expectRefusalIsSaid(page, async () => {
