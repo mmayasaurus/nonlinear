@@ -2646,6 +2646,76 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "LookColors.dc.html": {
+   "x": 0,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Appearance: a theme, and your own colors",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookFaint.dc.html": {
+   "x": 1520,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Appearance: three colors can\u2019t be read well",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookFixed.dc.html": {
+   "x": 3040,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "Appearance: after \u201cFix it for me\u201d",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookFonts.dc.html": {
+   "x": 0,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Appearance: a font for each part, and one of your own",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookIcons.dc.html": {
+   "x": 1520,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Appearance: three icon sets on the real sidebar",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookMarigold.dc.html": {
+   "x": 0,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "A theme that is quite different: Marigold, light and dark",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LookSeaGlass.dc.html": {
+   "x": 1520,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Another one: Sea Glass, light and dark",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2915,7 +2985,14 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "LookColors.dc.html",
+  "LookFaint.dc.html",
+  "LookFixed.dc.html",
+  "LookFonts.dc.html",
+  "LookIcons.dc.html",
+  "LookMarigold.dc.html",
+  "LookSeaGlass.dc.html"
  ],
  "notes": {},
  "designSystems": []
