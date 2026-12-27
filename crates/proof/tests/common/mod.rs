@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
 pub mod between;
+pub mod kept;
 #[path = "../../../server/tests/common/running.rs"]
 pub mod running;
 
@@ -21,6 +22,7 @@ use tempfile::TempDir;
 use running::{DATABASE, Place, Running, copy_folder};
 
 pub const NON: &str = env!("CARGO_BIN_EXE_proof-non");
+pub const SERVER: &str = env!("CARGO_BIN_EXE_proof-server");
 
 /// Somebody who types `non` in a folder of their own.
 #[derive(Clone)]

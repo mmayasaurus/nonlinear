@@ -87,6 +87,10 @@ impl Between {
         sends_everybody_to(place, self.port);
     }
 
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// The server is gone.
     pub fn stands_alone(&self) {
         *self.server.lock().unwrap() = None;
@@ -112,6 +116,7 @@ fn hands_on(client: TcpStream, server: &Mutex<Option<u16>>, watch: &dyn Watch) -
         let length = length(&head)?;
         // Whoever sends a file asks first whether to.
         let asks_first = field(&head, "expect").is_some();
+        let is_the_last = field(&head, "connection").as_deref() == Some("close");
         let body = match asks_first {
             true => Vec::new(),
             false => exactly(&mut client, length)?,
@@ -145,6 +150,9 @@ fn hands_on(client: TcpStream, server: &Mutex<Option<u16>>, watch: &dyn Watch) -
             return Ok(());
         }
         client.get_mut().write_all(&[head, body].concat())?;
+        if is_the_last {
+            return Ok(());
+        }
     }
 }
 

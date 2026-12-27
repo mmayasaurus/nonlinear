@@ -1,0 +1,353 @@
+//! What each kind of change leaves in the database, and what has to fit together in there.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use nonlinear_wire::hex;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::Look;
+
+/// What agents and the owner do.
+///
+/// Trash and put back belong in here too, once they can be asked for: a line in `leaves`, and
+/// whoever does it in `crash.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Create,
+    Claim,
+    Comment,
+    Handoff,
+    Attach,
+    Prove,
+    Stuck,
+    Unclaim,
+    Done,
+    Pass,
+    SendBack,
+    Ask,
+    /// These two are the owner's.
+    Answer,
+    Describe,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 14] = [
+        Kind::Create,
+        Kind::Claim,
+        Kind::Comment,
+        Kind::Handoff,
+        Kind::Attach,
+        Kind::Prove,
+        Kind::Stuck,
+        Kind::Unclaim,
+        Kind::Done,
+        Kind::Pass,
+        Kind::SendBack,
+        Kind::Ask,
+        Kind::Answer,
+        Kind::Describe,
+    ];
+
+    /// The records with the words of a change of this kind, each with its own number. Then the
+    /// event that such a change has, where in it that number stands, and what else is in the
+    /// history of the same request. What the next change writes over is only in the history,
+    /// so there the event is the record.
+    fn leaves(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [&'static str],
+    ) {
+        match self {
+            Kind::Create => (
+                "SELECT title, 'TST-' || number FROM issues",
+                "issue.create",
+                "/after/issue",
+                &[],
+            ),
+            // It has no words. Whoever claims is told its number.
+            Kind::Claim => (
+                "SELECT CAST(id AS TEXT), CAST(id AS TEXT) FROM claims",
+                "claim.start",
+                "/after/claim",
+                &[],
+            ),
+            // Work that was sent back has its words in a comment too.
+            Kind::Comment => (
+                "SELECT body, CAST(id AS TEXT) FROM comments WHERE kind = 'comment' AND id NOT IN
+                 (SELECT after ->> 'comment' FROM events WHERE kind = 'check.fail')",
+                "comment.add",
+                "/after/comment",
+                &[],
+            ),
+            Kind::Handoff => (
+                "SELECT tried, CAST(id AS TEXT) FROM handoffs WHERE tried <> '' AND NOT automatic",
+                "handoff.add",
+                "/after/handoff",
+                &[],
+            ),
+            Kind::Attach => (
+                "SELECT name, CAST(id AS TEXT) FROM attachments",
+                "attachment.add",
+                "/after/attachment",
+                &[],
+            ),
+            Kind::Prove => (
+                "SELECT body, CAST(id AS TEXT) FROM comments
+                 WHERE kind = 'proof' AND attachment_id IS NOT NULL",
+                "proof.add",
+                "/after/comment",
+                &["comment.add"],
+            ),
+            Kind::Stuck => (
+                "SELECT after ->> 'reason', CAST(id AS TEXT) FROM events
+                 WHERE kind = 'issue.stuck' AND after ->> 'reason' IS NOT NULL",
+                "issue.stuck",
+                "/number",
+                &[],
+            ),
+            Kind::Unclaim => (
+                "SELECT reason, CAST(claim_id AS TEXT) FROM handoffs WHERE reason IS NOT NULL",
+                "claim.end",
+                "/before/claim",
+                &["issue.status"],
+            ),
+            Kind::Done => (
+                "SELECT body, CAST(id AS TEXT) FROM comments WHERE kind = 'resolution'",
+                "comment.add",
+                "/after/comment",
+                &["claim.end", "issue.status"],
+            ),
+            Kind::Pass => (
+                "SELECT body, CAST(id AS TEXT) FROM comments
+                 WHERE kind = 'proof' AND attachment_id IS NULL",
+                "check.pass",
+                "/after/comment",
+                &["comment.add", "claim.end", "issue.status"],
+            ),
+            Kind::SendBack => (
+                "SELECT next, CAST(id AS TEXT) FROM handoffs WHERE next <> '' AND NOT automatic",
+                "check.fail",
+                "/after/handoff",
+                &["comment.add", "claim.end", "issue.status"],
+            ),
+            Kind::Ask => (
+                "SELECT question, CAST(id AS TEXT) FROM asks WHERE crew_id IS NOT NULL",
+                "ask.new",
+                "/after/ask",
+                &[],
+            ),
+            Kind::Answer => (
+                "SELECT answer, CAST(id AS TEXT) FROM asks
+                 WHERE crew_id IS NOT NULL AND answer IS NOT NULL",
+                "ask.answer",
+                "/after/ask",
+                &["brain.add"],
+            ),
+            Kind::Describe => (
+                "SELECT after ->> '$.fields.description', CAST(id AS TEXT) FROM events
+                 WHERE kind = 'issue.description'",
+                "issue.description",
+                "/number",
+                &[],
+            ),
+        }
+    }
+}
+
+/// How often the words of a change are there, by its kind.
+pub type Kept = BTreeMap<(Kind, String), usize>;
+
+/// Counts all of them. Each one there has its event, and with that everything else that such a
+/// change makes.
+pub fn kept(look: &Look) -> Kept {
+    let mut statement = look
+        .conn
+        .prepare("SELECT id, request_id, kind, before, after FROM events")
+        .unwrap();
+    let mut by_number: BTreeMap<(String, String), Vec<Option<String>>> = BTreeMap::new();
+    let mut of_request: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut rows = statement.query([]).unwrap();
+    while let Some(row) = rows.next().unwrap() {
+        let request: Option<String> = row.get(1).unwrap();
+        let kind: String = row.get(2).unwrap();
+        let side = |at| serde_json::from_str::<Value>(&row.get::<_, String>(at).unwrap()).unwrap();
+        let event = json!({
+            "number": row.get::<_, i64>(0).unwrap(),
+            "before": side(3),
+            "after": side(4),
+        });
+        for (_, name, place, _) in Kind::ALL.map(Kind::leaves) {
+            if name == kind
+                && let Some(number) = event.pointer(place)
+            {
+                let number = number
+                    .as_str()
+                    .map_or_else(|| number.to_string(), str::to_owned);
+                let found = by_number.entry((kind.clone(), number)).or_default();
+                // Two kinds of change can have the same event.
+                if !found.contains(&request) {
+                    found.push(request.clone());
+                }
+            }
+        }
+        of_request
+            .entry(request.unwrap_or_default())
+            .or_default()
+            .push(kind);
+    }
+    let mut kept = Kept::new();
+    for one in Kind::ALL {
+        let (records, event, _, also) = one.leaves();
+        let mut statement = look.conn.prepare(records).unwrap();
+        let mut rows = statement.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let words: String = row.get(0).unwrap();
+            let number: String = row.get(1).unwrap();
+            let requests = by_number.get(&(event.into(), number));
+            let what = format!("{one:?} {words:?}");
+            let [Some(request)] = requests.map_or(&[][..], Vec::as_slice) else {
+                panic!("{what} has these requests in the history instead of one: {requests:?}");
+            };
+            let made = &of_request[request];
+            for part in also {
+                assert!(
+                    made.iter().any(|kind| kind == part),
+                    "{what} has no {part}: {made:?}"
+                );
+            }
+            *kept.entry((one, words)).or_default() += 1;
+        }
+    }
+    kept
+}
+
+/// Each record has one event, and each event one record. Nobody has to ask for anything for
+/// that to be so.
+pub fn fits_together(look: &Look) {
+    look.is_sound();
+    let same = |what: &str, records: &str, events: &str| {
+        let (mut records, mut events) = (look.texts(records), look.texts(events));
+        records.sort();
+        events.sort();
+        assert_eq!(records, events, "{what}, and what the history says of them");
+    };
+    same(
+        "issues",
+        "SELECT 'TST-' || number FROM issues",
+        "SELECT after ->> 'issue' FROM events WHERE kind = 'issue.create'",
+    );
+    same(
+        "comments",
+        "SELECT CAST(id AS TEXT) FROM comments",
+        "SELECT CAST(after ->> 'comment' AS TEXT) FROM events WHERE kind = 'comment.add'",
+    );
+    same(
+        "claims",
+        "SELECT CAST(id AS TEXT) FROM claims",
+        "SELECT CAST(after ->> 'claim' AS TEXT) FROM events WHERE kind = 'claim.start'",
+    );
+    same(
+        "claims that ended",
+        "SELECT CAST(id AS TEXT) FROM claims WHERE ended_at IS NOT NULL",
+        "SELECT CAST(before ->> 'claim' AS TEXT) FROM events WHERE kind = 'claim.end'",
+    );
+    same(
+        "handoffs that somebody wrote",
+        "SELECT CAST(id AS TEXT) FROM handoffs WHERE NOT automatic",
+        "SELECT CAST(after ->> 'handoff' AS TEXT) FROM events
+         WHERE kind IN ('handoff.add', 'check.fail')",
+    );
+    same(
+        "attached files",
+        "SELECT attachment_id || ' ' || version || ' ' || sha FROM attachment_versions",
+        "SELECT after ->> 'attachment' || ' ' || (after ->> 'version') || ' ' || (after ->> 'sha')
+         FROM events WHERE kind = 'attachment.add'",
+    );
+    same(
+        "questions",
+        "SELECT CAST(id AS TEXT) FROM asks",
+        "SELECT CAST(after ->> 'ask' AS TEXT) FROM events WHERE kind = 'ask.new'",
+    );
+    same(
+        "decisions and what was learned",
+        "SELECT CAST(id AS TEXT) FROM brain",
+        "SELECT CAST(after ->> 'brain' AS TEXT) FROM events WHERE kind = 'brain.add'",
+    );
+    same(
+        "issues and comments that can be searched for",
+        "SELECT 'issue ' || id FROM issues UNION ALL SELECT 'comment ' || id FROM comments",
+        "SELECT kind || ' ' || ref FROM search WHERE kind IN ('issue', 'comment')",
+    );
+    // What the next change writes over is as the last event says.
+    same(
+        "descriptions",
+        "SELECT id || ' ' || description FROM issues WHERE description <> ''",
+        "SELECT issue_id || ' ' || (after ->> '$.fields.description') FROM events
+         WHERE id IN (SELECT max(id) FROM events WHERE kind = 'issue.description'
+                      GROUP BY issue_id)",
+    );
+    // Whoever finishes the work ends that too.
+    same(
+        "reasons why an issue is stuck",
+        "SELECT id || ' ' || stuck_reason FROM issues WHERE stuck_reason IS NOT NULL",
+        "SELECT issue_id || ' ' || (after ->> '$.fields.not_stuck.reason') FROM events
+         WHERE id IN (SELECT max(id) FROM events
+                      WHERE json_type(after, '$.fields.not_stuck') IS NOT NULL GROUP BY issue_id)
+           AND after ->> '$.fields.not_stuck' IS NOT NULL",
+    );
+    let none = |what: &str, sql: &str| assert_eq!(look.texts(sql), [""; 0], "{what}");
+    // A request is done in one piece, so nothing of another one is in between.
+    none(
+        "requests that were done in several pieces",
+        "SELECT request_id FROM events WHERE request_id IS NOT NULL GROUP BY request_id
+         HAVING max(id) - min(id) + 1 <> count(*) OR min(at) <> max(at)",
+    );
+    none(
+        "requests in the history whose answer wasn't kept",
+        "SELECT DISTINCT request_id FROM events
+         WHERE request_id IS NOT NULL AND request_id NOT IN (SELECT id FROM requests)",
+    );
+    none(
+        "issues that two have",
+        "SELECT CAST(issue_id AS TEXT) FROM claims WHERE ended_at IS NULL
+         GROUP BY issue_id HAVING count(*) > 1",
+    );
+    let events = look.number("SELECT count(*) FROM events");
+    assert_eq!(look.number("SELECT min(id) FROM events"), 1);
+    assert_eq!(
+        look.number("SELECT max(id) FROM events"),
+        events,
+        "a gap in the numbers"
+    );
+}
+
+/// Where a file with this in it is kept.
+pub fn place_of(data: &Path, content: &[u8]) -> std::path::PathBuf {
+    let sha = hex(&Sha256::digest(content));
+    data.join("files").join(&sha[..2]).join(sha)
+}
+
+/// Every file that was sent is whole, also one that isn't on any issue.
+pub fn files_are_whole(look: &Look) {
+    let mut found = 0;
+    for folder in fs::read_dir(look.data.join("files")).into_iter().flatten() {
+        let folder = folder.unwrap().path();
+        // What was on its way when the server was stopped.
+        if folder.ends_with("tmp") {
+            continue;
+        }
+        for file in fs::read_dir(folder).unwrap() {
+            let file = file.unwrap().path();
+            assert_eq!(file, place_of(&look.data, &fs::read(&file).unwrap()));
+            found += 1;
+        }
+    }
+    let recorded = look.number("SELECT count(DISTINCT sha) FROM attachment_versions");
+    assert!(found >= recorded, "{found} files for {recorded}");
+}

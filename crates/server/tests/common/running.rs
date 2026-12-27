@@ -168,22 +168,7 @@ impl Running {
             "op": op,
         })
         .to_string();
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port))?;
-        stream.set_read_timeout(Some(LONG))?;
-        write!(
-            stream,
-            "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
-             Authorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.port,
-            key,
-            body.len()
-        )?;
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer)?;
-        let cut_off = || io::Error::from(ErrorKind::UnexpectedEof);
-        let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(cut_off)?;
-        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-        Ok((status, serde_json::from_str(body)?))
+        send(self.port, key, &body)
     }
 
     /// Asks it to stop, and waits until everything it saved is in the database.
@@ -223,6 +208,25 @@ impl Running {
         self.said.read_to_string(&mut said).unwrap();
         (code, said)
     }
+}
+
+/// Sends a whole call to a port, and gives back the status and the answer. An error if it is
+/// gone before all of that is there.
+pub fn send(port: u16, key: &str, body: &str) -> io::Result<(u16, Value)> {
+    let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(LONG))?;
+    write!(
+        stream,
+        "POST /v1/call HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
+         Authorization: Bearer {key}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer)?;
+    let cut_off = || io::Error::from(ErrorKind::UnexpectedEof);
+    let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(cut_off)?;
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    Ok((status, serde_json::from_str(body)?))
 }
 
 /// A folder for a program and its data folder, which isn't there yet.

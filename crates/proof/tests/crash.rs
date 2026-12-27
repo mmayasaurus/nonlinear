@@ -1,0 +1,970 @@
+//! Agents and the owner work, and meanwhile the server is stopped hard again and again. What was
+//! answered with yes is there once. Everything else is there whole or not at all.
+//!
+//! Some stops come at any moment. For the others the server has saved something already, and its
+//! answer gets lost. `non` asks again then, once there is a server, and that mustn't do it twice.
+//!
+//! Trash and put back have their place in `common/kept.rs`, and in `Worker::works` and
+//! `owner_works` here, once they can be asked for.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::ops::Bound::{Excluded, Included, Unbounded};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+use rand::rngs::StdRng;
+use rand::seq::{IndexedRandom, IteratorRandom};
+use rand::{RngExt, SeedableRng};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use common::between::{Answer, Asked, Between, Watch};
+use common::kept::{Kept, Kind, files_are_whole, fits_together, kept, place_of};
+use common::running::{LONG, Place, Running, send};
+use common::{Agent, Look, SERVER, number};
+
+const AGENTS: usize = 8;
+/// How many changes of the agents there are for one of the owner's.
+const OWNERS_SHARE: usize = 6;
+/// A stop that comes at any moment comes this long after its turn, at the most.
+const ANY_MOMENT: Duration = Duration::from_millis(20);
+/// What changes something. Everything else only looks, or says that a notice was read.
+const CHANGES: [&str; 13] = [
+    "create", "claim", "comment", "handoff", "attach", "prove", "stuck", "unclaim", "done",
+    "check", "ask", "edit", "owner",
+];
+
+// ---- What somebody wants, and what came of it ----
+
+/// A change that was asked for.
+struct Change {
+    number: usize,
+    kind: Kind,
+    who: String,
+    issue: String,
+    came: Came,
+}
+
+/// What whoever asked for it was told.
+#[derive(Debug, Clone)]
+enum Came {
+    /// It is done, and this came back.
+    Yes(Value),
+    /// It isn't done.
+    No,
+    /// It isn't known.
+    Unsure,
+}
+
+impl Came {
+    fn of(code: Option<i32>, document: &Value) -> Came {
+        let said = document["error"]["message"].as_str().unwrap_or_default();
+        match code {
+            Some(0) => Came::Yes(document["ok"].clone()),
+            // Somebody else was there first.
+            Some(2) => Came::No,
+            Some(1) if said.contains("It isn't known whether that was done.") => Came::Unsure,
+            Some(1) if said.starts_with("Nonlinear isn't running.") => Came::No,
+            // It was finished after this agent had chosen it.
+            Some(1) if said.ends_with(" is already done.") => Came::No,
+            // Nobody here asks for anything that is wrong in itself.
+            _ => panic!("exit code {code:?}: {document}"),
+        }
+    }
+}
+
+/// The words by which a change is found again. Some of them are long.
+fn words(kind: Kind, number: usize) -> String {
+    let more = match kind {
+        // A title and a file's name are one short line.
+        Kind::Create | Kind::Attach => 0,
+        _ => [0, 60, 2500][number % 3],
+    };
+    let words = format!("change {number} {}", "x".repeat(more));
+    words.trim_end().into()
+}
+
+/// What is in the file of a change, up to 200 KB. No two are the same.
+fn content(number: usize) -> Vec<u8> {
+    let line = format!("the file of change {number}\n");
+    let length = 1 + number * 7919 % 200_000;
+    line.bytes().cycle().take(line.len().max(length)).collect()
+}
+
+// ---- What goes by between them and the server ----
+
+/// Remembers each request for a change, however often it was sent, and loses an answer when it
+/// is told to.
+#[derive(Default)]
+struct Passing {
+    sent: Mutex<BTreeMap<String, Vec<Sent>>>,
+    trap: Mutex<Trap>,
+    moved: Condvar,
+}
+
+struct Sent {
+    at: i64,
+    came: Way,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Way {
+    /// Nothing, because there is no server or it was stopped.
+    Nothing,
+    /// The server had answered this, and nobody ever got it.
+    Lost(u16, Value),
+    Answered(u16, Value),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Trap {
+    #[default]
+    Open,
+    /// The next answer about something that was done stays here.
+    Set,
+    /// One does, and waits until the server is gone.
+    Caught,
+}
+
+impl Passing {
+    fn note(&self, asked: &Asked, way: Way) {
+        if let Some(id) = asked.id()
+            && let Some(sent) = self.sent.lock().unwrap().get_mut(id)
+        {
+            sent.last_mut().unwrap().came = way;
+        }
+    }
+
+    /// Waits until an answer is caught, and has it lost after `stop`.
+    fn loses_one(&self, stop: impl FnOnce()) {
+        *self.trap.lock().unwrap() = Trap::Set;
+        let trap = self.trap.lock().unwrap();
+        let caught = |trap: &mut Trap| *trap != Trap::Caught;
+        let waited = self.moved.wait_timeout_while(trap, LONG, caught).unwrap();
+        assert!(!waited.1.timed_out(), "nobody changes anything any more");
+        drop(waited);
+        stop();
+        *self.trap.lock().unwrap() = Trap::Open;
+        self.moved.notify_all();
+    }
+}
+
+impl Watch for Passing {
+    fn asked(&self, asked: &Asked) {
+        if asked.op().is_some_and(|op| CHANGES.contains(&op)) {
+            let id = asked.id().unwrap().to_owned();
+            let sent = Sent {
+                at: now(),
+                came: Way::Nothing,
+            };
+            self.sent.lock().unwrap().entry(id).or_default().push(sent);
+        }
+    }
+
+    fn answered(&self, asked: &Asked, answer: &Answer) -> bool {
+        let (status, body) = (answer.status, answer.body.clone());
+        let is_done = status == 200 && asked.op().is_some_and(|op| CHANGES.contains(&op));
+        let mut trap = self.trap.lock().unwrap();
+        if is_done && *trap == Trap::Set {
+            *trap = Trap::Caught;
+            self.moved.notify_all();
+            drop(
+                self.moved
+                    .wait_while(trap, |trap| *trap == Trap::Caught)
+                    .unwrap(),
+            );
+            self.note(asked, Way::Lost(status, body));
+            return false;
+        }
+        drop(trap);
+        self.note(asked, Way::Answered(status, body));
+        true
+    }
+}
+
+fn now() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.unwrap().as_millis().try_into().unwrap()
+}
+
+// ---- What everybody shares ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Open,
+    NeedsCheck,
+    Finished,
+}
+
+impl Stage {
+    fn of(status_kind: &str) -> Stage {
+        match status_kind {
+            "done" => Stage::Finished,
+            "needs_check" => Stage::NeedsCheck,
+            _ => Stage::Open,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Known {
+    changes: Vec<Change>,
+    /// How many were asked for, by their kind.
+    begun: BTreeMap<Kind, usize>,
+    /// How many were answered with yes.
+    done: BTreeMap<Kind, usize>,
+    issues: BTreeMap<String, Stage>,
+}
+
+impl Known {
+    fn done(&self) -> usize {
+        self.done.values().sum()
+    }
+}
+
+struct Work {
+    place: Place,
+    between: Between,
+    passing: Arc<Passing>,
+    /// How many changes have to be answered with yes.
+    goal: usize,
+    known: Mutex<Known>,
+    moved: Condvar,
+    /// The port of the server and the key of its window, while there is one.
+    window: Mutex<Option<(u16, String)>>,
+    /// Up to which number the window has heard of everything.
+    heard: Mutex<Vec<Heard>>,
+    over: AtomicBool,
+}
+
+impl Work {
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap()
+    }
+
+    fn begins(&self, kind: Kind) -> usize {
+        let mut known = self.known();
+        *known.begun.entry(kind).or_default() += 1;
+        known.begun.values().sum()
+    }
+
+    fn came(&self, change: Change) {
+        let mut known = self.known();
+        if matches!(change.came, Came::Yes(_)) {
+            *known.done.entry(change.kind).or_default() += 1;
+        }
+        known.changes.push(change);
+        self.moved.notify_all();
+    }
+
+    fn is_over(&self) -> bool {
+        self.is_over_with(&self.known())
+    }
+
+    /// Enough was done, and something of each kind. Also if somebody ended early because
+    /// something is wrong.
+    fn is_over_with(&self, known: &Known) -> bool {
+        let enough = known.done() >= self.goal && known.done.len() == Kind::ALL.len();
+        enough || self.over.load(Ordering::SeqCst)
+    }
+
+    /// Waits until so many changes are done, or it is over.
+    fn waits_for(&self, done: usize) {
+        let known = self.known();
+        let fewer = |known: &mut Known| known.done() < done && !self.is_over_with(known);
+        let waited = self.moved.wait_timeout_while(known, LONG, fewer).unwrap();
+        assert!(!waited.1.timed_out(), "nobody changes anything any more");
+    }
+
+    fn is_now(&self, issue: &str, stage: Stage) {
+        self.known().issues.insert(issue.into(), stage);
+    }
+
+    /// One of these kinds, each with its share. One that nobody has asked for yet goes first.
+    fn next(&self, dice: &mut StdRng, among: &[(Kind, u32)]) -> Kind {
+        let known = self.known();
+        let new = among
+            .iter()
+            .find(|(kind, _)| !known.begun.contains_key(kind));
+        let by_share = || among.choose_weighted(dice, |(_, share)| *share).unwrap();
+        new.unwrap_or_else(by_share).0
+    }
+
+    /// Any of the issues for which this is so.
+    fn any(&self, dice: &mut StdRng, which: impl Fn(&str, Stage) -> bool) -> Option<String> {
+        let known = self.known();
+        let some = known.issues.iter().filter(|(id, stage)| which(id, **stage));
+        some.map(|(id, _)| id.clone()).choose(dice)
+    }
+
+    /// Starts the server, with a window that a test can listen in on.
+    fn starts(&self) -> Running {
+        let mut child = Command::new(SERVER)
+            .arg("--window-for-tests")
+            .env_clear()
+            .env("HOME", &self.place.top)
+            .env("NONLINEAR_HOME", &self.place.data)
+            .env("NONLINEAR_PORT", "0")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut address = String::new();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        out.read_line(&mut address).unwrap();
+        let running = Running {
+            said: BufReader::new(child.stderr.take().unwrap()),
+            heard: String::new(),
+            child,
+            port: 0,
+            key: String::new(),
+        };
+        let running = running
+            .listens(&self.place.top)
+            .expect("a start that goes on");
+        self.between.stands_before(&self.place, running.port);
+        let key = address.trim().split_once("#key=").unwrap().1.to_owned();
+        *self.window.lock().unwrap() = Some((running.port, key));
+        running
+    }
+
+    /// Stops it hard, and waits until it is gone.
+    fn stops_hard(&self, server: &mut Running) {
+        server.child.kill().unwrap();
+        server.child.wait().unwrap();
+        self.between.stands_alone();
+        *self.window.lock().unwrap() = None;
+    }
+}
+
+// ---- The agents ----
+
+struct Has {
+    issue: String,
+    to_check: bool,
+    /// The number of a file that this agent has put on it.
+    file: Option<i64>,
+}
+
+struct Worker<'a> {
+    agent: Agent,
+    work: &'a Work,
+    dice: StdRng,
+    has: Option<Has>,
+    /// What it has worked on, and so can't check.
+    worked_on: BTreeSet<String>,
+}
+
+impl Worker<'_> {
+    fn name(&self) -> &str {
+        self.agent.name.as_deref().unwrap()
+    }
+
+    /// Asks for a change on an issue. `command` makes a command line of its words.
+    fn does(&self, kind: Kind, issue: &str, command: impl Fn(&str) -> Vec<String>) -> Came {
+        let number = self.work.begins(kind);
+        let command = command(&words(kind, number));
+        let command: Vec<&str> = command.iter().map(String::as_str).collect();
+        if kind == Kind::Attach {
+            fs::write(self.agent.folder.join("file"), content(number)).unwrap();
+        }
+        let (code, document) = self.agent.json(&command);
+        let came = Came::of(code, &document);
+        self.work.came(Change {
+            number,
+            kind,
+            who: self.name().into(),
+            issue: issue.into(),
+            came: came.clone(),
+        });
+        came
+    }
+
+    /// Does something on an issue that is given by its ID right after the command.
+    fn does_on(&self, kind: Kind, issue: &str, command: &str) -> Came {
+        self.does(kind, issue, |words| line(&[command, issue, words]))
+    }
+
+    /// Looks what is so now, after an answer that didn't say.
+    fn looks(&mut self, issue: &str) {
+        let since = Instant::now();
+        let view = loop {
+            let (code, document) = self.agent.json(&["view", issue]);
+            if code == Some(0) {
+                break document["ok"].clone();
+            }
+            let is_over = self.work.over.load(Ordering::SeqCst);
+            assert!(!is_over && since.elapsed() < LONG, "{issue}: {document}");
+        };
+        let stage = Stage::of(view["status_kind"].as_str().unwrap());
+        self.work.is_now(issue, stage);
+        let mine = view["claim"]["crew"] == *self.name();
+        if !mine {
+            self.has = None;
+        } else if self.has.is_none() {
+            let to_check = view["claim"]["kind"] == "check";
+            self.takes(issue, to_check);
+        }
+    }
+
+    fn takes(&mut self, issue: &str, to_check: bool) {
+        if !to_check {
+            self.worked_on.insert(issue.into());
+        }
+        self.has = Some(Has {
+            issue: issue.into(),
+            to_check,
+            file: None,
+        });
+    }
+
+    fn works(&mut self) {
+        match self.has.take() {
+            None => self.looks_for_work(),
+            Some(has) if has.to_check => self.checks(has),
+            Some(has) => self.goes_on(has),
+        }
+    }
+
+    fn looks_for_work(&mut self) {
+        let shares = [(Kind::Create, 15), (Kind::Comment, 10), (Kind::Claim, 75)];
+        match self.work.next(&mut self.dice, &shares) {
+            Kind::Create => {
+                // One kind of issue is done when its worker says so, the other needs a check.
+                let kind = ["chore", "feature"][self.dice.random_range(0..2)];
+                let came = self.does(Kind::Create, "", |words| {
+                    line(&["create", words, "--type", kind, "--anyway"])
+                });
+                if let Came::Yes(id) = came {
+                    self.work.is_now(id.as_str().unwrap(), Stage::Open);
+                }
+            }
+            Kind::Comment => {
+                let issue = self.work.any(&mut self.dice, |_, _| true).unwrap();
+                self.does_on(Kind::Comment, &issue, "comment");
+            }
+            _ => self.claims(),
+        }
+    }
+
+    fn claims(&mut self) {
+        let worked_on = &self.worked_on;
+        let may_check = |id: &str, stage| stage == Stage::NeedsCheck && !worked_on.contains(id);
+        let checks_first = self.dice.random_bool(0.5);
+        let to_check = self.work.any(&mut self.dice, may_check);
+        let to_work_on = self
+            .work
+            .any(&mut self.dice, |_, stage| stage == Stage::Open);
+        let issue = match checks_first {
+            true => to_check.or(to_work_on),
+            false => to_work_on.or(to_check),
+        };
+        // If there is none, somebody files another one.
+        let Some(issue) = issue else {
+            return;
+        };
+        let came = self.does(Kind::Claim, &issue, |_| line(&["claim", &issue]));
+        match came {
+            Came::Yes(claim) => {
+                // It would be, if the same request had been done twice.
+                assert_eq!(claim["already_yours"], false, "{issue}: {claim}");
+                self.takes(&issue, claim["kind"] == "check");
+            }
+            Came::No => {}
+            Came::Unsure => self.looks(&issue),
+        }
+    }
+
+    fn goes_on(&mut self, mut has: Has) {
+        let issue = has.issue.clone();
+        // A file is put on the issue first, and then it is given as proof.
+        let with_a_file = match has.file {
+            None => Kind::Attach,
+            Some(_) => Kind::Prove,
+        };
+        let shares = [
+            (with_a_file, 25),
+            (Kind::Comment, 20),
+            (Kind::Handoff, 15),
+            (Kind::Stuck, 10),
+            (Kind::Ask, 10),
+            (Kind::Unclaim, 8),
+            (Kind::Done, 12),
+        ];
+        let kind = self.work.next(&mut self.dice, &shares);
+        let file = has.file.take().map(|file| file.to_string());
+        let came = self.does(kind, &issue, |words| match kind {
+            Kind::Attach => line(&["attach", &issue, "file", "--name", words]),
+            Kind::Prove => line(&["prove", &issue, words, "--file", file.as_ref().unwrap()]),
+            Kind::Comment => line(&["comment", &issue, words]),
+            Kind::Handoff => line(&["handoff", &issue, "--tried", words]),
+            Kind::Stuck => line(&["stuck", &issue, words]),
+            Kind::Ask => line(&["ask", &issue, words]),
+            Kind::Unclaim => line(&["unclaim", &issue, words]),
+            _ => line(&["done", &issue, words]),
+        });
+        match (kind, came) {
+            (_, Came::No | Came::Unsure) => {
+                self.has = Some(has);
+                self.looks(&issue);
+            }
+            (Kind::Unclaim, _) => {}
+            (Kind::Done, Came::Yes(outcome)) => {
+                let is_finished = outcome == "done";
+                let stage = [Stage::NeedsCheck, Stage::Finished][usize::from(is_finished)];
+                self.work.is_now(&issue, stage);
+            }
+            (_, Came::Yes(came)) => {
+                has.file = came["id"].as_i64().filter(|_| kind == Kind::Attach);
+                self.has = Some(has);
+            }
+        }
+    }
+
+    fn checks(&mut self, has: Has) {
+        let issue = has.issue.clone();
+        let shares = [(Kind::Pass, 45), (Kind::SendBack, 25), (Kind::Comment, 30)];
+        let kind = self.work.next(&mut self.dice, &shares);
+        let came = self.does(kind, &issue, |words| match kind {
+            Kind::Pass => line(&["check", &issue, "--pass", words]),
+            Kind::SendBack => line(&["check", &issue, "--fail", words]),
+            _ => line(&["comment", &issue, words]),
+        });
+        match (kind, came) {
+            (_, Came::No | Came::Unsure) => {
+                self.has = Some(has);
+                self.looks(&issue);
+            }
+            (Kind::Pass, _) => self.work.is_now(&issue, Stage::Finished),
+            (Kind::SendBack, _) => self.work.is_now(&issue, Stage::Open),
+            _ => self.has = Some(has),
+        }
+    }
+}
+
+fn line(words: &[&str]) -> Vec<String> {
+    words.iter().map(|&word| word.to_owned()).collect()
+}
+
+// ---- The owner ----
+
+/// Sends a call as the window does for the owner, and the same one again if no answer came.
+fn as_the_owner(work: &Work, op: &Value) -> (Came, Value) {
+    let key = fs::read_to_string(work.place.data.join("owner.key")).unwrap();
+    let call = json!({
+        "request_id": Uuid::new_v4(),
+        "place": { "program": "test", "folder": "/" },
+        "op": op,
+    })
+    .to_string();
+    let since = Instant::now();
+    while since.elapsed() < LONG {
+        match send(work.between.port(), &key, &call) {
+            Ok((200, answer)) => return (Came::Yes(answer["ok"].clone()), answer),
+            Ok((_, answer)) => return (Came::No, answer),
+            // As often as `non` does.
+            Err(_) => thread::sleep(Duration::from_millis(250)),
+        }
+    }
+    (Came::Unsure, Value::Null)
+}
+
+/// Answers what is asked, and writes descriptions.
+fn owner_works(work: &Work, mut dice: StdRng) {
+    let mut described: BTreeMap<String, String> = BTreeMap::new();
+    let mut next = OWNERS_SHARE;
+    while !work.is_over() {
+        work.waits_for(next);
+        next = work.known().done() + OWNERS_SHARE;
+        let (_, open) = as_the_owner(work, &json!("ask_list"));
+        let open = open["ok"].as_array().cloned().unwrap_or_default();
+        // Nonlinear's own notices are about the stops.
+        let question = open
+            .iter()
+            .filter(|ask| ask["crew"].is_string())
+            .choose(&mut dice);
+        let kind = [Kind::Describe, Kind::Answer][usize::from(question.is_some())];
+        let number = work.begins(kind);
+        let (issue, op) = if let Some(question) = question {
+            let answer = json!({ "ask": question["id"], "answer": words(kind, number) });
+            let issue = question["issue"].as_str().unwrap().to_owned();
+            (issue, json!({ "owner": { "answer": answer } }))
+        } else {
+            let issue = work.any(&mut dice, |_, _| true).unwrap();
+            let to = words(kind, number);
+            let from = described
+                .insert(issue.clone(), to.clone())
+                .unwrap_or_default();
+            let change = json!({ "field": "description", "from": from, "to": to });
+            let edit = json!({ "what": { "issue": issue }, "changes": [change] });
+            (issue, json!({ "edit": [edit] }))
+        };
+        let (came, answer) = as_the_owner(work, &op);
+        assert!(matches!(came, Came::Yes(_)), "{op}: {answer}");
+        work.came(Change {
+            number,
+            kind,
+            who: "owner".into(),
+            issue,
+            came,
+        });
+    }
+}
+
+// ---- The window ----
+
+/// What the window was told: what changed after one event, up to another.
+struct Heard {
+    from: i64,
+    to: i64,
+    issues: BTreeSet<String>,
+    too_many: bool,
+    life: String,
+}
+
+/// Follows what changes, as the window does. When the server is gone it asks the next one for
+/// everything since the last number that it was told.
+fn window_listens(work: &Work) {
+    let mut from = 0;
+    while !work.over.load(Ordering::SeqCst) {
+        let Some((port, key)) = work.window.lock().unwrap().clone() else {
+            thread::sleep(Duration::from_millis(5));
+            continue;
+        };
+        let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
+            continue;
+        };
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        let request = format!(
+            "GET /v1/changes?at={from} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+             Authorization: Bearer {key}\r\n\r\n"
+        );
+        if stream.write_all(request.as_bytes()).is_err() {
+            continue;
+        }
+        // Each message is on one line. What stands between them is only for HTTP.
+        for line in BufReader::new(stream).lines().map_while(Result::ok) {
+            let Some(message) = line.strip_prefix("data: ") else {
+                continue;
+            };
+            // One that was cut off never came.
+            let Ok(message) = serde_json::from_str::<Value>(message) else {
+                break;
+            };
+            let changes = &message["ok"];
+            let to = changes["at"].as_i64().unwrap();
+            let issues = changes["issues"].as_array().unwrap().iter();
+            work.heard.lock().unwrap().push(Heard {
+                from,
+                to,
+                issues: issues.map(|id| id.as_str().unwrap().into()).collect(),
+                too_many: changes["too_many"] == true,
+                life: message["life"].as_str().unwrap().into(),
+            });
+            from = to;
+        }
+    }
+}
+
+// ---- All of it ----
+
+/// Says that it is over, whatever happens, so that nobody waits for ever.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Makes so many changes while the server is stopped hard so many times, and looks at what is
+/// there after that.
+fn run(goal: usize, stops: usize) {
+    let seed = number("CHANCE", rand::random);
+    println!("CHANCE={seed} makes the same choices again");
+    let mut dice = StdRng::seed_from_u64(seed);
+    let passing = Arc::new(Passing::default());
+    let work = Work {
+        place: Place::new(),
+        between: Between::new(Arc::clone(&passing)),
+        passing,
+        goal,
+        known: Mutex::default(),
+        moved: Condvar::new(),
+        window: Mutex::default(),
+        heard: Mutex::default(),
+        over: AtomicBool::new(false),
+    };
+    let server = work.starts();
+    assert_eq!(server.add_team("TST").0, 200);
+    let mut workers = Vec::new();
+    for number in 1..=AGENTS {
+        let agent = Agent::new(&server, &work.place, &format!("agent-{number}"));
+        agent.ok(&["sign-on"]);
+        workers.push(Worker {
+            agent,
+            work: &work,
+            dice: StdRng::seed_from_u64(dice.random()),
+            has: None,
+            worked_on: BTreeSet::new(),
+        });
+    }
+    // Something to begin with.
+    for number in 0..AGENTS {
+        let kind = ["chore", "feature"][number % 2];
+        let id = workers[0].agent.ok(&[
+            "create",
+            &format!("the first {number}"),
+            "--type",
+            kind,
+            "--anyway",
+        ]);
+        work.is_now(id.as_str().unwrap(), Stage::Open);
+    }
+    let mut turns = (1..goal * 19 / 20).sample(&mut dice, stops);
+    turns.sort_unstable();
+    let owners = StdRng::seed_from_u64(dice.random());
+
+    let since = Instant::now();
+    thread::scope(|scope| {
+        let over = Over(&work.over);
+        // In here, so that it is gone before anybody waits for whoever listens to it.
+        let mut server = server;
+        scope.spawn(|| window_listens(&work));
+        let mut all = vec![scope.spawn(|| owner_works(&work, owners))];
+        for mut worker in workers {
+            all.push(scope.spawn(move || {
+                while !worker.work.is_over() {
+                    worker.works();
+                }
+            }));
+        }
+        for (stop, turn) in turns.into_iter().enumerate() {
+            work.waits_for(turn);
+            // The first one is of this kind each time, or a small run could be without one.
+            if stop == 0 || dice.random_bool(0.5) {
+                work.passing.loses_one(|| work.stops_hard(&mut server));
+            } else {
+                thread::sleep(dice.random_range(Duration::ZERO..ANY_MOMENT));
+                work.stops_hard(&mut server);
+            }
+            server = work.starts();
+        }
+        for one in all {
+            one.join().unwrap();
+        }
+        // Until the window has heard of all that.
+        let (_, key) = work.window.lock().unwrap().clone().unwrap();
+        let newest = json!({ "window": { "changes_since": { "at": 0 } } });
+        let (status, answer) = server.ask_with(&key, newest).unwrap();
+        assert_eq!(status, 200, "{answer}");
+        let newest = answer["ok"]["at"].as_i64().unwrap();
+        let since = Instant::now();
+        while work
+            .heard
+            .lock()
+            .unwrap()
+            .last()
+            .is_none_or(|last| last.to < newest)
+        {
+            assert!(
+                since.elapsed() < LONG,
+                "the window doesn't hear of {newest}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(over);
+        server.stops();
+    });
+    let took = since.elapsed();
+
+    let look = Look::at(&work.place.data);
+    fits_together(&look);
+    files_are_whole(&look);
+    let known = work.known();
+    println!(
+        "{} changes were asked for in {took:?}, with {stops} hard stops",
+        known.changes.len()
+    );
+    everything_was_done_once(&known.changes, &look, &kept(&look));
+    nothing_was_done_twice(&work.passing, &look);
+    the_window_missed_nothing(&work.heard.lock().unwrap(), &look);
+}
+
+/// What was answered with yes is there once, what was answered with no isn't there, and the rest
+/// is there once or not at all. Nothing else is there.
+fn everything_was_done_once(changes: &[Change], look: &Look, kept: &Kept) {
+    let mut kept = kept.clone();
+    // These were there before.
+    kept.retain(|(_, words), _| !words.starts_with("the first "));
+    let mut count: BTreeMap<Kind, [usize; 3]> = BTreeMap::new();
+    let mut open_claims = Vec::new();
+    for change in changes {
+        let Change { number, kind, .. } = change;
+        let words = match (kind, &change.came) {
+            (Kind::Claim, Came::Yes(claim)) => claim["claim"].to_string(),
+            // Nobody was told a number, so it is one of those that are left at the end.
+            (Kind::Claim, came) => {
+                if matches!(came, Came::Unsure) {
+                    open_claims.push((change.who.as_str(), change.issue.as_str()));
+                    count.entry(*kind).or_default()[2] += 1;
+                } else {
+                    count.entry(*kind).or_default()[1] += 1;
+                }
+                continue;
+            }
+            _ => words(*kind, *number),
+        };
+        let times = kept.remove(&(*kind, words)).unwrap_or(0);
+        let (may_be, column): (&[usize], _) = match change.came {
+            Came::Yes(_) => (&[1], 0),
+            Came::No => (&[0], 1),
+            Came::Unsure => (&[0, 1], 2),
+        };
+        assert!(
+            may_be.contains(&times),
+            "change {number}, {kind:?} on {} by {}, is there {times} times: {:?}",
+            change.issue,
+            change.who,
+            change.came
+        );
+        count.entry(*kind).or_default()[column] += 1;
+        if *kind == Kind::Attach && times == 1 {
+            let file = place_of(&look.data, &content(*number));
+            assert_eq!(
+                fs::read(&file).unwrap(),
+                content(*number),
+                "change {number}"
+            );
+        }
+    }
+    for (kind, words) in kept.keys() {
+        assert_eq!(*kind, Kind::Claim, "nobody asked for {words:?}");
+        let whose = look.texts(&format!(
+            "SELECT crew.name || ' TST-' || number FROM claims
+             JOIN crew ON crew.id = crew_id JOIN issues ON issues.id = issue_id
+             WHERE claims.id = {words}"
+        ));
+        let asked = |(who, issue): &(&str, &str)| whose[0] == format!("{who} {issue}");
+        let found = open_claims.iter().position(asked);
+        let found = found.unwrap_or_else(|| panic!("nobody asked for claim {words}: {whose:?}"));
+        open_claims.remove(found);
+    }
+    println!("yes, no and not known, by kind: {count:?}");
+    // Otherwise nothing is known about that kind.
+    for kind in Kind::ALL {
+        assert!(
+            count.get(&kind).is_some_and(|[yes, ..]| *yes > 0),
+            "no {kind:?} was ever done"
+        );
+    }
+}
+
+/// A request that was sent again after it had been done got its first answer once more. That has
+/// to have happened, or this says nothing about it.
+fn nothing_was_done_twice(passing: &Passing, look: &Look) {
+    let mut statement = look
+        .conn
+        .prepare("SELECT id, at, reply FROM requests")
+        .unwrap();
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))));
+    let saved: BTreeMap<String, (i64, String)> = rows.unwrap().collect::<Result<_, _>>().unwrap();
+    let (mut again, mut lost, mut lost_by_itself) = (0, 0, 0);
+    for (id, sent) in &*passing.sent.lock().unwrap() {
+        let last = sent.last().unwrap();
+        again += usize::from(sent.len() > 1);
+        let Way::Answered(200, answer) = &last.came else {
+            continue;
+        };
+        let (at, reply) = &saved[id];
+        let reply: Value = serde_json::from_str(reply).unwrap();
+        assert_eq!(
+            answer["ok"], reply,
+            "{id} got another answer than the one that was kept"
+        );
+        let earlier = &sent[..sent.len() - 1];
+        for one in earlier {
+            if let Way::Lost(status, first) = &one.came {
+                assert_eq!((*status, &first["ok"]), (200, &answer["ok"]), "{id}");
+            }
+        }
+        if earlier.iter().any(|one| matches!(one.came, Way::Lost(..))) {
+            lost += 1;
+        } else if !earlier.is_empty() && *at < last.at {
+            lost_by_itself += 1;
+        }
+    }
+    println!(
+        "{again} requests were sent more than once. {} of them had been done before: for {lost} \
+         the answer got lost here, and for {lost_by_itself} the server was stopped before it was out",
+        lost + lost_by_itself
+    );
+    assert!(
+        lost + lost_by_itself > 0,
+        "no answer got lost, so nothing is proven about that"
+    );
+}
+
+/// Whatever is in the history, the window was told of it, or that it has to load everything.
+fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
+    let mut statement = look
+        .conn
+        .prepare(
+            "SELECT events.id, 'TST-' || number FROM events JOIN issues ON issues.id = issue_id",
+        )
+        .unwrap();
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+    let events: BTreeMap<i64, String> = rows.unwrap().collect::<Result<_, _>>().unwrap();
+    let mut at = 0;
+    for one in heard {
+        // It goes on where the last message ended. A number that is lower or a server that says
+        // that everything is new would mean that something it was told of is gone.
+        assert!(
+            one.from == at && one.to >= at,
+            "from {at} to {} to {}",
+            one.from,
+            one.to
+        );
+        assert!(!one.too_many, "after {at}");
+        at = one.to;
+        let missed: Vec<_> = events
+            .range((Excluded(one.from), Included(one.to)))
+            .filter(|(_, issue)| !one.issues.contains(*issue))
+            .collect();
+        assert!(
+            missed.is_empty(),
+            "from {} to {}: {missed:?}",
+            one.from,
+            one.to
+        );
+    }
+    let after: Vec<_> = events.range((Excluded(at), Unbounded)).collect();
+    assert!(after.is_empty(), "nobody was told of {after:?}");
+    let lives: BTreeSet<_> = heard.iter().map(|one| &one.life).collect();
+    println!(
+        "the window heard of {at} events in {} messages from {} servers",
+        heard.len(),
+        lives.len()
+    );
+    assert!(lives.len() > 1);
+}
+
+#[test]
+fn what_was_answered_is_there_once_after_3_hard_stops() {
+    run(100, 3);
+}
+
+#[test]
+#[ignore = "takes a minute, see AGENTS.md"]
+fn what_was_answered_is_there_once_after_20_hard_stops() {
+    run(1000, 20);
+}
