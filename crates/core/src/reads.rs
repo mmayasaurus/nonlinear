@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, named_params};
 use crate::claims::quiet_before;
 use crate::duplicates;
 use crate::issues::find_issue;
+use crate::proof::spent_on;
 use crate::rows::rows_in_order;
 use crate::search::one_line;
 use crate::sizes::{LINE, SHORTER, at_most, at_once};
@@ -130,7 +131,9 @@ impl Store {
         title: &str,
         parent: Option<&str>,
     ) -> Result<Vec<IssueRow>, CoreError> {
-        // No title is longer, and each of its words is looked for.
+        // No title is longer, and each of its words is looked for. The spaces around it
+        // don't count, as for a title that is filed.
+        let title = title.trim();
         at_most(LINE, title, "A title", SHORTER)?;
         let now = self.now();
         self.read(|conn| {
@@ -153,16 +156,10 @@ impl Store {
         Ok(text_shown(&text))
     }
 
-    /// How long agents have worked on an issue, and whether somebody does now.
+    /// How long agents have worked on an issue, and whether somebody does now. Both are
+    /// from one look, so a claim that ends meanwhile is in both or in neither.
     pub fn spent(&self, id: &str) -> Result<Spent, CoreError> {
-        let ms = self.time_spent(id)?;
-        let counting = self.read(|conn| {
-            let issue = find_issue(conn, id)?;
-            let live = "SELECT EXISTS(SELECT 1 FROM claims
-                            WHERE issue_id = ?1 AND kind = 'work' AND ended_at IS NULL)";
-            Ok(conn.query_row(live, [issue.id], |r| r.get(0))?)
-        })?;
-        Ok(Spent { ms, counting })
+        self.read(|conn| spent_on(conn, id, self.now(), self.limits()))
     }
 }
 

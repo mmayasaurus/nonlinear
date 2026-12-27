@@ -280,6 +280,10 @@ fn what_is_alike_is_what_a_new_issue_would_be_refused_for() {
     let long = "word ".repeat(1000);
     let too_long = b.store.alike("TST", &long, None).unwrap_err();
     assert!(matches!(too_long, CoreError::Invalid(_)), "{too_long:?}");
+    // The spaces around a title don't count for its length, as `create` has it.
+    let padded = format!("{0}Fix the login page on phones{0}", " ".repeat(2000));
+    assert_eq!(refused_for(&b, &padded), found);
+    assert_eq!(alike(&b, &padded, None), found);
 }
 
 /// Nothing of the trash is in it, and whoever holds the list hears when it is another.

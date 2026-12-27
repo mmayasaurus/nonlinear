@@ -24,7 +24,8 @@ use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Field, Ms, NewHandoff, Outcome, ProofFile, StandDownCode, Store, Tx,
+    Actor, CoreError, Ctx, Field, Limits, Ms, NewHandoff, Outcome, ProofFile, Spent, StandDownCode,
+    Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -268,38 +269,49 @@ impl Store {
     /// two minutes (`Limits::gap`) isn't recorded, so the time can be off by
     /// that much.
     pub fn time_spent(&self, id: &str) -> Result<Ms, CoreError> {
-        self.read(|conn| {
-            let issue = find_issue(conn, id)?;
-            let now = awake_until(conn, self.now(), self.limits())?;
-            // Only what was recorded while a claim was live, from its place in the
-            // history to where it ended.
-            let mut jumps = conn.prepare(
-                "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
-                 WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
-            )?;
-            let mut statement = conn.prepare(
-                "SELECT started_at, ended_at, after_event, ended_event FROM claims
-                 WHERE issue_id = ?1 AND kind = 'work'",
-            )?;
-            let mut spent = 0;
-            let claims = statement.query_map([issue.id], |r| {
-                Ok((
-                    r.get::<_, Ms>(0)?,
-                    r.get::<_, Option<Ms>>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, Option<i64>>(3)?,
-                ))
-            })?;
-            for claim in claims {
-                let (start, end, after, until) = claim?;
-                let end = end.unwrap_or(now);
-                let jumped: Ms =
-                    jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
-                spent += (end - start - jumped).max(0);
-            }
-            Ok(spent)
-        })
+        self.read(|conn| Ok(spent_on(conn, id, self.now(), self.limits())?.ms))
     }
+}
+
+/// The same, and whether a claim to work on it is live, so that the time still grows.
+pub(crate) fn spent_on(
+    conn: &Connection,
+    id: &str,
+    now: Ms,
+    limits: Limits,
+) -> Result<Spent, CoreError> {
+    let issue = find_issue(conn, id)?;
+    let now = awake_until(conn, now, limits)?;
+    // Only what was recorded while a claim was live, from its place in the
+    // history to where it ended.
+    let mut jumps = conn.prepare(
+        "SELECT coalesce(sum((after ->> 'to') - (after ->> 'from')), 0) FROM events
+         WHERE kind = 'clock.gap' AND id > ?1 AND id <= ?2",
+    )?;
+    let mut statement = conn.prepare(
+        "SELECT started_at, ended_at, after_event, ended_event FROM claims
+         WHERE issue_id = ?1 AND kind = 'work'",
+    )?;
+    let mut spent = Spent {
+        ms: 0,
+        counting: false,
+    };
+    let claims = statement.query_map([issue.id], |r| {
+        Ok((
+            r.get::<_, Ms>(0)?,
+            r.get::<_, Option<Ms>>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, Option<i64>>(3)?,
+        ))
+    })?;
+    for claim in claims {
+        let (start, end, after, until) = claim?;
+        spent.counting |= end.is_none();
+        let end = end.unwrap_or(now);
+        let jumped: Ms = jumps.query_row([after, until.unwrap_or(i64::MAX)], |r| r.get(0))?;
+        spent.ms += (end - start - jumped).max(0);
+    }
+    Ok(spent)
 }
 
 /// The issue, if whoever asks may act on it as the one who works on it.
