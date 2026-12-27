@@ -2756,9 +2756,19 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "CodeFind.dc.html": {
+  "CodeGone.dc.html": {
    "x": 3040,
    "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "An agent\u2019s write took your lines out",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "CodeFind.dc.html": {
+   "x": 0,
+   "y": 67150,
    "w": 1440,
    "h": 900,
    "title": "Finding a file or a word",
@@ -2767,8 +2777,8 @@
    "is_interactive": true
   },
   "CodeError.dc.html": {
-   "x": 4560,
-   "y": 66020,
+   "x": 1520,
+   "y": 67150,
    "w": 1440,
    "h": 900,
    "title": "An error, with its explanation",
@@ -2778,7 +2788,7 @@
   },
   "CodeTerminal.dc.html": {
    "x": 0,
-   "y": 67150,
+   "y": 68280,
    "w": 1440,
    "h": 900,
    "title": "The terminal below",
@@ -2788,7 +2798,7 @@
   },
   "CodeApp.dc.html": {
    "x": 1520,
-   "y": 67150,
+   "y": 68280,
    "w": 1440,
    "h": 900,
    "title": "The running app beside the code",
@@ -2798,7 +2808,7 @@
   },
   "CodeTests.dc.html": {
    "x": 3040,
-   "y": 67150,
+   "y": 68280,
    "w": 1440,
    "h": 900,
    "title": "Tests that ran, in plain words",
@@ -2808,7 +2818,7 @@
   },
   "ShowMe.dc.html": {
    "x": 0,
-   "y": 68280,
+   "y": 69410,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed: in words and pictures",
@@ -2818,7 +2828,7 @@
   },
   "ShowMeDark.dc.html": {
    "x": 1520,
-   "y": 68280,
+   "y": 69410,
    "w": 1440,
    "h": 900,
    "title": "Show me what changed, dark",
@@ -2827,7 +2837,7 @@
   },
   "ShowMeSmall.dc.html": {
    "x": 3040,
-   "y": 68280,
+   "y": 69410,
    "w": 960,
    "h": 640,
    "title": "Show me what changed, smallest window",
@@ -3115,6 +3125,7 @@
   "CodeChat.dc.html",
   "CodeEdit.dc.html",
   "CodeBoth.dc.html",
+  "CodeGone.dc.html",
   "CodeFind.dc.html",
   "CodeError.dc.html",
   "CodeTerminal.dc.html",
