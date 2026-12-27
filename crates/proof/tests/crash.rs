@@ -400,6 +400,14 @@ impl Work {
         format!("without an answer are {open:?}, of which were sent {sent:?}")
     }
 
+    /// The issues on which somebody has commented.
+    fn with_comments(&self) -> BTreeSet<String> {
+        let known = self.known();
+        let all = known.changes.iter();
+        let all = all.filter(|one| one.kind == Kind::Comment && matches!(one.came, Came::Yes(_)));
+        all.map(|one| one.issue.clone()).collect()
+    }
+
     fn is_now(&self, issue: &str, stage: Stage) {
         self.known().issues.insert(issue.into(), stage);
     }
@@ -766,6 +774,14 @@ fn owner_works(work: &Work, mut dice: StdRng) {
             Kind::Answer => question.unwrap()["issue"].as_str().map(str::to_owned),
             Kind::Undo => undone,
             Kind::PutBack => from_the_trash,
+            // With something on it, if there is one, or nothing could get lost on the way.
+            Kind::Trash => {
+                let said_on = work.with_comments();
+                let any = work.any(&mut dice, |id, stage| {
+                    there(id, stage) && said_on.contains(id)
+                });
+                any.or_else(|| work.any(&mut dice, there))
+            }
             _ => work.any(&mut dice, there),
         };
         let issue = issue.unwrap();
