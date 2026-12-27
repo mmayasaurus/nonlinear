@@ -406,6 +406,11 @@ pub fn the_last_word_counts(look: &Look) {
              (SELECT max(id) FROM events WHERE kind IN ('issue.trash', 'issue.put_back')
               GROUP BY issue_id)",
     );
+    // Only issues go there in this test. What is on one goes along without a mark of its own, and
+    // whatever has one can't be seen any more, also once its issue is back.
+    let alone = "SELECT 'comment ' || id FROM comments WHERE trashed_at IS NOT NULL
+         UNION ALL SELECT 'file ' || id FROM attachments WHERE trashed_at IS NOT NULL";
+    assert_eq!(look.texts(alone), [""; 0], "in the trash by themselves");
     // One that finishes an issue comes together with when that was.
     same(
         look,

@@ -177,8 +177,14 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     // description that was taken back.
     let in_the_trash = |kind: &str, id: &str| json!([{ "kind": kind, "id": id }]);
     let trashed = new("In the trash", &plain);
-    let comment = a.ok(&["comment", &trashed, "It goes along"]).to_string();
+    let comment = a
+        .ok(&["comment", &trashed, "It is in the trash by itself"])
+        .to_string();
     let file_there = a.ok(&["attach", &trashed, "notes.txt"])["id"].to_string();
+    // These two are on it when it goes, so they come back with it.
+    a.ok(&["comment", &trashed, "It stays on the issue"]);
+    fs::write(a.folder.join("stays.txt"), "this too").unwrap();
+    a.ok(&["attach", &trashed, "stays.txt"]);
     owner(
         server,
         json!({ "owner": { "trash": in_the_trash("comment", &comment) } }),
