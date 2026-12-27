@@ -31,8 +31,9 @@ Read these before you change anything. The project owner is "the owner".
   an `events` row. Three exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), and what the program notes for itself: which files were
-  sent, and how far the emptying of the trash has come. They are saved in such a
-  transaction too. Nobody decides them, so there is nothing to undo.
+  sent, how far the emptying of the trash has come, and that the name of a folder
+  goes with that once its agent has left. They are saved in such a transaction
+  too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data

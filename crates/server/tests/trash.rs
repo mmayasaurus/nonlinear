@@ -305,6 +305,49 @@ async fn the_jobs_finish_an_emptying_that_was_held_up() {
     assert_eq!(s.store.search(WORD, 10).unwrap(), []);
 }
 
+/// The owner removes an issue while an agent is at work on it, in a folder that is called like
+/// it. The regular jobs take that name away once the agent has signed off.
+#[tokio::test]
+async fn the_jobs_forget_the_folder_of_an_agent_that_has_left() {
+    let s = Server::new();
+    let id = s.issue(&format!("Find {WORD}")).await;
+    let work = tempfile::tempdir().unwrap();
+    let folder = work
+        .path()
+        .join(s.store.view_issue(&id).unwrap().branch_name);
+    fs::create_dir(&folder).unwrap();
+    let agent = s.agent("agent-a").await.at(&folder.canonicalize().unwrap());
+    let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
+    s.call(&agent, on).await.ok();
+    s.call(&agent, json!({ "claim": { "id": id } })).await.ok();
+    let goes = json!([{ "kind": "issue", "id": id, "held_by": "agent-a" }]);
+    s.call(&s.owner(), json!({ "owner": { "trash": goes } }))
+        .await
+        .ok();
+    let these = [TrashId {
+        kind: TrashKind::Issue,
+        id,
+    }];
+    let these = json!({ "owner": { "empty_trash": shown(&s.store, &these) } });
+    let emptied = s.call(&s.owner(), these).await.ok();
+    assert_eq!(emptied["finished"], true);
+
+    let mut jobs = Jobs::new(Arc::clone(&s.app));
+    let mut round = || {
+        jobs.round();
+        // It reads the database, and nothing of it can be written over as long.
+        if let Some(backup) = jobs.last_backup() {
+            backup.recv().unwrap().unwrap();
+            fs::remove_dir_all(s.file("backups")).unwrap();
+        }
+        traces(s.store.dir()).len()
+    };
+    assert!((0..3).all(|_| round() > 0));
+    assert_eq!(notices(&s.store), 0);
+    s.call(&agent, json!("sign_off")).await.ok();
+    assert_eq!(round(), 0);
+}
+
 /// Each attempt can write as much as the whole database twice. Here it is a file that can't
 /// be removed.
 #[tokio::test]

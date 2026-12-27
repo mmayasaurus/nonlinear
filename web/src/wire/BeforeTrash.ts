@@ -17,6 +17,9 @@ holds: Holds,
  * issue can go all the same, if the owner says yes to that: the claim ends, and the agent
  * is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
  * stand in the way: it can't go to the trash while there are some.
+ *
+ * If such an issue is removed for good while the agent is still at work in a folder that
+ * is called like it, the name of that folder goes once the agent has signed off.
  */
 held: Array<HeldIssue>, 
 /**

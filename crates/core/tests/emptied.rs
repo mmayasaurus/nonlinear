@@ -7,7 +7,7 @@ mod common;
 use std::env;
 use std::fs::{self, File, Permissions};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,8 @@ use common::{DAY, create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     CoreError, Ctx, DecisionStays, DoneMeans, Field, FilesThatStay, Home, Limits, NewHandoff,
-    NewLabel, Report, ShownInTrash, SignOn, Spot, Store, TrashId, TrashKind, Trouble, What,
+    NewLabel, Report, ShownInTrash, SignOn, Spot, Start, Store, ToTrash, TrashId, TrashKind,
+    Trouble, What,
 };
 use nonlinear_wire::Place;
 use rusqlite::Connection;
@@ -476,6 +477,55 @@ fn a_decision_and_the_question_it_was_made_on_are_told_of_each_other() {
     assert_eq!(left_of(&b, "Blue"), ["ask.answer.after", "asks.answer"]);
 }
 
+/// Where agents work, in a test.
+fn at_work(b: &Bench, folder: &str) -> PathBuf {
+    let folder = b.dir.path().join("work").join(folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Nobody has signed on yet, or the hooks speak.
+fn nowhere(agent: &Agent) -> Ctx {
+    Ctx {
+        session: None,
+        ..agent.ctx()
+    }
+}
+
+/// Signs on in this folder, or goes there.
+fn signs_on_in(b: &Bench, agent: Agent, folder: &str, worktree: Option<&str>) -> Agent {
+    let on = SignOn {
+        program: "test".into(),
+        folder: at_work(b, folder),
+        worktree: worktree.map(|worktree| at_work(b, worktree)),
+        external_id: Some("run-1".into()),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.sign_on(&nowhere(&agent), on).unwrap();
+    Agent { session, ..agent }
+}
+
+/// A new agent that is at work in this folder and nowhere else.
+fn works_in(b: &Bench, name: &str, folder: &str, worktree: Option<&str>) -> Agent {
+    let agent = agent_in(b, name, &[]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    signs_on_in(b, agent, folder, worktree)
+}
+
+/// From where the hooks of that agent speak.
+fn place(b: &Bench, folder: &str) -> Spot {
+    let place = Place {
+        folder: at_work(b, folder),
+        session: Some("run-1".into()),
+        program: "test".into(),
+        worktree: None,
+        program_run: None,
+    };
+    Spot::look_up(&place).unwrap()
+}
+
 /// Nonlinear proposes a name for the branch, and that has the title in it. Agents call the
 /// folder of their work like that.
 #[test]
@@ -499,29 +549,8 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
     let other = b.issue("Another zyrkonflux");
     let its = branch(&other);
 
-    let signs_on = |name: &str, folder: &str, worktree: Option<&str>| {
-        let agent = agent_in(&b, name, &[]);
-        b.store.sign_off(&agent.ctx()).unwrap();
-        let [folder, worktree] = [Some(folder), worktree].map(|folder| {
-            let folder = folder.map(|folder| b.dir.path().join("work").join(folder));
-            folder.inspect(|folder| fs::create_dir_all(folder).unwrap())
-        });
-        let on = SignOn {
-            program: "test".into(),
-            folder: folder.unwrap(),
-            worktree,
-            external_id: Some("run-1".into()),
-            hooked: true,
-            wrapped: false,
-            take_over: false,
-        };
-        let nowhere = Ctx {
-            session: None,
-            ..agent.ctx()
-        };
-        let session = b.store.sign_on(&nowhere, on).unwrap();
-        Agent { session, ..agent }
-    };
+    let signs_on =
+        |name: &str, folder: &str, worktree: Option<&str>| works_in(&b, name, folder, worktree);
     let goes = [
         (&*first, None),
         (&*format!("repo.{second}/src"), None),
@@ -542,19 +571,12 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
     // work, and goes by that when it goes on.
     let clears_there = |name: &str| {
         let moved = signs_on(name, "elsewhere", None);
-        let there = Place {
-            folder: b.dir.path().join("work").join(&first),
-            session: Some("run-1".into()),
-            program: "test".into(),
-            worktree: None,
-            program_run: None,
-        };
-        let who = Ctx {
-            session: None,
-            ..moved.ctx()
-        };
-        let spot = Spot::look_up(&there).unwrap();
-        let said = b.store.report(&who, "test", &spot, Report::Cleared);
+        let said = b.store.report(
+            &nowhere(&moved),
+            "test",
+            &place(&b, &first),
+            Report::Cleared,
+        );
         assert!(said.unwrap().known);
         moved
     };
@@ -602,6 +624,123 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         })
         .unwrap();
     assert_eq!(gone, 33);
+}
+
+/// The owner was told "for good". An agent can be at work in a folder that is called like the
+/// issue, and what it says next is about that folder. So the name stays until that agent has
+/// signed off, and goes then, although nobody empties anything any more.
+#[test]
+fn the_name_of_a_folder_goes_once_its_agent_has_signed_off() {
+    let ways = [
+        "it signed on there",
+        "it signed on there, and nothing stays",
+        "its hooks said so",
+        "it went elsewhere",
+        "its conversation was cleared there",
+    ];
+    for way in ways {
+        let b = Bench::quick();
+        let id = b.issue(&format!("Find the {WORD}"));
+        let folder = b.store.view_issue(&id).unwrap().branch_name;
+        let agent = match way {
+            "its hooks said so" => {
+                let agent = agent_in(&b, "agent-a", &[]);
+                b.store.sign_off(&agent.ctx()).unwrap();
+                let started = Report::Started(Start::New);
+                let who = nowhere(&agent);
+                b.store
+                    .report(&who, "test", &place(&b, &folder), started)
+                    .unwrap();
+                let sql = "SELECT id FROM sessions WHERE ended_at IS NULL";
+                let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+                Agent {
+                    session: read.unwrap(),
+                    ..agent
+                }
+            }
+            "it went elsewhere" => {
+                let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+                signs_on_in(&b, agent, "elsewhere", None)
+            }
+            "its conversation was cleared there" => {
+                let agent = works_in(&b, "agent-a", "elsewhere", None);
+                let there = place(&b, &folder);
+                let said = b
+                    .store
+                    .report(&nowhere(&agent), "test", &there, Report::Cleared);
+                assert!(said.unwrap().known);
+                agent
+            }
+            _ => works_in(&b, "agent-a", &folder, Some(&folder)),
+        };
+        b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+        let goes = ToTrash {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+            held_by: Some("agent-a".into()),
+        };
+        b.store.trash_all(&owner_ctx(), &[goes]).unwrap();
+        let heard = written_anew(&b, || ());
+        // There is nothing that the owner could still do.
+        empty(&b, &[(TrashKind::Issue, &id)]);
+        assert!(!b.store.trashed().unwrap().unfinished, "{way}");
+        let last_line = || {
+            let mut lines = b.store.history(None, None, 1000).unwrap().into_iter();
+            let line = lines.find(|line| line.what == "trash.finished");
+            line.unwrap().after.unwrap()
+        };
+        let still = "Nothing of it is left but in the name of a folder where an agent is still \
+                     at work";
+        assert_eq!(last_line(), still, "{way}");
+        let left = left_of(&b, WORD);
+        let of_it = |place: &String| place.starts_with("session");
+        assert!(
+            !left.is_empty() && left.iter().all(of_it),
+            "{way}: {left:?}"
+        );
+
+        // Only that is looked at from time to time, and it costs nothing.
+        let at = newest_event(&b);
+        for _ in 0..3 {
+            assert!(b.store.has_traces().unwrap(), "{way}");
+            assert!(b.store.finish_emptying().unwrap(), "{way}");
+        }
+        assert_eq!((newest_event(&b), heard.load(Ordering::SeqCst)), (at, 1));
+        // Another emptying in between forgets nothing of it.
+        let other = b.issue("Another one");
+        trash(&b, TrashKind::Issue, &other);
+        empty(&b, &[(TrashKind::Issue, &other)]);
+        assert_eq!(left_of(&b, WORD), left, "{way}");
+
+        // A file that stays has nothing to do with it.
+        if way == "it signed on there" {
+            let other = b.issue("One more");
+            let file = attach(&b, &owner_ctx(), &other, "a.csv", b"Stays");
+            b.store.save_blob(&owner_ctx(), &b"Stays"[..]).unwrap();
+            trash(&b, TrashKind::File, file);
+            let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+            assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+            b.store.sign_off(&agent.ctx()).unwrap();
+            assert!(!b.store.finish_emptying().unwrap());
+            assert_eq!((left_of(&b, WORD), has_the_word(&b)), (vec![], false));
+            continue;
+        }
+        b.store.sign_off(&agent.ctx()).unwrap();
+        // It goes from the files as well, and that waits as always.
+        let reader = reads_on(&b);
+        assert!(!b.store.finish_emptying().unwrap(), "{way}");
+        assert_eq!(left_of(&b, WORD), [""; 0], "{way}");
+        assert!(b.store.trashed().unwrap().unfinished, "{way}");
+        drop(reader);
+        assert!(b.store.finish_emptying().unwrap(), "{way}");
+        assert!(!has_the_word(&b), "{way}");
+        assert!(!b.store.has_traces().unwrap(), "{way}");
+        assert_eq!(last_line(), "Nothing of it is left", "{way}");
+        let mut lines = b.store.history(None, None, 1000).unwrap().into_iter();
+        let ended = lines.find(|line| line.what == "session.end").unwrap();
+        let nameless = "test in a folder whose name was removed";
+        assert_eq!(ended.before.as_deref(), Some(nameless), "{way}");
+    }
 }
 
 // ---- Files ----

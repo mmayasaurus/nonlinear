@@ -274,10 +274,12 @@ fn words(
         "pref.set" => text("pref"),
         "trash.empty" => removed_words(side),
         "trash.finished" => number("files").map(|_| {
-            let but = if side["in_backups"] == json!(true) {
-                " but in backups"
-            } else {
-                ""
+            let at_work = "in the name of a folder where an agent is still at work";
+            let but = match ["in_backups", "at_work"].map(|what| side[what] == json!(true)) {
+                [false, false] => String::new(),
+                [true, false] => " but in backups".into(),
+                [false, true] => format!(" but {at_work}"),
+                [true, true] => format!(" but in backups and {at_work}"),
             };
             format!("Nothing of it is left{but}")
         }),
