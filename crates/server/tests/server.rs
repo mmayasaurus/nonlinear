@@ -2787,7 +2787,10 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     for op in window_ops("word") {
         let changes = matches!(
             op,
-            WindowOp::SetPref { .. } | WindowOp::SignIn { .. } | WindowOp::AtLogin { on: Some(_) }
+            WindowOp::SetPref { .. }
+                | WindowOp::SignIn { .. }
+                | WindowOp::AtLogin { on: Some(_) }
+                | WindowOp::AskForNotices
         );
         let answer = s.call(&window, json!({ "window": op })).await;
         if changes {
