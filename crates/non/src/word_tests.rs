@@ -122,6 +122,7 @@ fn what_isnt_filled_in_is_no_word() {
         let mut words = Words::default();
         words.hear(&word);
         assert_eq!(about(&mut words, "claim", &["c1"]), None, "{name}: {value}");
+        assert!(!words.has_spoken, "{name}: {value}");
     }
 }
 

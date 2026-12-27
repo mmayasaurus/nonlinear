@@ -234,7 +234,10 @@ impl ServerHandler for Tools {
         let about = serde_json::to_value(&context.meta).unwrap_or_default();
         let names = about.as_object().into_iter().flat_map(Map::values);
         let names: Vec<&str> = names.filter_map(Value::as_str).collect();
-        let said = self.words().about(&asked.name, &names);
+        let said = {
+            let mut words = self.words();
+            (words.about(&asked.name, &names), words.has_spoken)
+        };
         let (all, agent) = (Arc::clone(&self.all), self.agent.clone());
         let until = Instant::now() + longest(LONGEST, "NON_TEST_A_TOOL");
         // Each has a thread of its own, because the server may let it wait.
@@ -292,7 +295,7 @@ fn work(
     agent: Option<&str>,
     name: &str,
     given: Map<String, Value>,
-    said: Said,
+    said: (Said, bool),
     until: Instant,
 ) -> Came {
     let mut came = asked(all, agent, name, given, said, until).unwrap_or_else(Came::from);
@@ -308,7 +311,7 @@ fn asked(
     agent: Option<&str>,
     name: &str,
     mut given: Map<String, Value>,
-    said: Said,
+    (said, has_hook): (Said, bool),
     until: Instant,
 ) -> Result<Came, Failed> {
     let tool = all.iter().find(|tool| tool.name == name);
@@ -359,15 +362,18 @@ fn asked(
             if run == Run::NotKnown && is_about_who_asks(command) {
                 return Err(which_conversation(&typed.line));
             }
-            if changes && !is_named {
+            // If the hook is there, this call's word went with another one's, or got lost. So
+            // nobody knows whose it is either, unless the agent says the folder.
+            let is_lost = has_hook && !is_named;
+            if !is_named && changes || is_lost && is_about_who_asks(command) {
                 return Err(Failed::new(format!(
-                    "Your program doesn't say which folder you're working in, so nothing was \
+                    "It isn't known which folder you're working in, so nothing was \
                      done. Say it yourself: do the same again with `{FOLDER}`, the whole path of \
                      that folder."
                 )));
             }
             // Several words that differ say as little as none does in Claude Code.
-            let run = if said == Said::Unclear {
+            let run = if said == Said::Unclear || is_lost {
                 Run::NotKnown
             } else {
                 run

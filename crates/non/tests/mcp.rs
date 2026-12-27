@@ -980,14 +980,28 @@ fn a_helper_whose_folder_is_gone_works_for_nobody_else() {
     assert_eq!(who_has(&team, &id), json!(null));
 }
 
-/// Two helpers look at the same moment, and the calls carry no names. Whoever it is, what is
-/// the same for everybody is shown, and nothing that is meant for one of them is used up.
+/// Two helpers look at the same moment, and the calls carry no names. Both words are thrown
+/// away with the first call, so nothing is known about the second one either. What is the same
+/// for everybody is shown to both, and nothing that is meant for one of them is used up,
+/// whichever program it is and whoever has started it.
 #[test]
 fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
-    for run in [claude("run-1"), codex("run-1")] {
+    for (run, in_non_run) in [
+        (claude("run-1"), false),
+        (claude("run-1"), true),
+        (codex("run-1"), false),
+        (codex("run-1"), true),
+    ] {
+        let how = format!("{} {in_non_run}", run.program);
         let team = Team::new();
         let id = team.issue("One");
-        let (a, helper) = with_a_helper(&team, run);
+        let (mut a, mut helper) = with_a_helper(&team, run);
+        if in_non_run {
+            for agent in [&mut a, &mut helper] {
+                let named = agent.with("NONLINEAR_SESSION", "wrapper-1");
+                *agent = named.with("NONLINEAR_PROGRAM", run.program);
+            }
+        }
         a.does(&["claim", &id]);
         let ask = a.ok(&["ask", &id, "Which?"]);
         team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
@@ -997,21 +1011,41 @@ fn what_is_the_same_for_everybody_is_shown_to_two_at_once() {
         };
         let before = heard();
         let mut mcp = Mcp::start(&a);
-        says_first(&mut mcp, &a, run, "c1", "view");
-        says_first(&mut mcp, &helper, run, "c2", "view");
-        let said = mcp.does("view", json!({ "id": id }));
-        assert!(said.contains("One"), "{said}");
-        assert!(!said.contains("Answered: "), "{said}");
-        assert_eq!(heard(), before);
-        // What is somebody's own isn't, and nothing is changed.
-        let comment = json!({ "id": id, "text": "Hello", "folder": here(&a) });
-        for (tool, given) in [("whoami", json!({})), ("comment", comment)] {
-            says_first(&mut mcp, &a, run, "c3", tool);
-            says_first(&mut mcp, &helper, run, "c4", tool);
-            let said = mcp.fails(tool, given);
-            assert!(said.contains("one after the other"), "{said}");
+        let say_both = |mcp: &mut Mcp, tool: &str| {
+            says_first(mcp, &a, run, "c1", tool);
+            says_first(mcp, &helper, run, "c2", tool);
+        };
+        say_both(&mut mcp, "view");
+        for call in ["first", "second"] {
+            let said = mcp.does("view", json!({ "id": id }));
+            assert!(said.contains("One"), "{how}, {call}: {said}");
+            assert!(!said.contains("Answered: "), "{how}, {call}: {said}");
+            assert!(!said.contains("You have it"), "{how}, {call}: {said}");
         }
-        assert!(a.does(&["mine"]).contains("Answered: TST-1."));
+        // What is somebody's own isn't, and nothing is changed.
+        let comment = json!({ "id": id, "text": "Hello" });
+        for (tool, given) in [
+            ("mine", json!({})),
+            ("whoami", json!({})),
+            ("comment", comment),
+        ] {
+            say_both(&mut mcp, tool);
+            let said = mcp.fails(tool, given.clone());
+            assert!(said.contains("one after the other"), "{how}: {said}");
+            let said = mcp.fails(tool, given);
+            // Only in plain Claude Code a folder isn't enough to know who it is.
+            let helps = match (run.program, in_non_run) {
+                ("claude", false) => "Type it as a command",
+                _ => "do the same again with `folder`",
+            };
+            assert!(said.contains(helps), "{how}, {tool}: {said}");
+        }
+        assert_eq!(heard(), before, "{how}");
+        assert!(a.does(&["mine"]).contains("Answered: TST-1."), "{how}");
+        if (run.program, in_non_run) != ("claude", false) {
+            let said = mcp.does("mine", json!({ "folder": here(&a) }));
+            assert!(said.contains(&id), "{how}: {said}");
+        }
     }
 }
 

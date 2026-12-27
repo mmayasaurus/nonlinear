@@ -67,6 +67,8 @@ pub(crate) struct Words {
     waiting: Vec<Word>,
     /// This program's calls carry the name that its hooks have for them.
     calls_have_names: bool,
+    /// The hook is there. So a call without a word isn't one from a program without the hook.
+    pub has_spoken: bool,
 }
 
 impl Words {
@@ -74,6 +76,7 @@ impl Words {
         let Some(word) = Word::read(given) else {
             return;
         };
+        self.has_spoken = true;
         // A hook can run twice for one call.
         self.waiting.retain(|other| other.call != word.call);
         self.waiting.push(word);
