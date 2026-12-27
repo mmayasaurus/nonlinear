@@ -129,7 +129,7 @@ What isn't known is said so: "Not known. Kimi has no way to ask." Never a guess.
 
 ### One row for each thing
 
-Two entries are the same if their address has the same host and path, or if they start the same package. One list, kept by hand, knows the few services that have several addresses. A different name doesn't matter, and the same name alone is no proof: then there are two rows and one question, "Are these the same?". Your answer is remembered.
+Two entries are the same if their address is the same in every part that says where it leads: `http` or `https`, host, port (the usual one, if none is named), path, and what follows a `?` without the keys in it, because some services name the project there. Two tools on this Mac at the ports 3000 and 4000 are two. Two that start the same package are the same if they start it with the same arguments, again without the keys: one package can look into two folders, or into two databases. Same host or same package, but something else differs: two rows and the question below. On this Mac's own addresses another port is another tool, without a question. One list, kept by hand, knows the few services that have several addresses. A different name doesn't matter, and the same name alone is no proof: then there are two rows and one question, "Are these the same?". Your answer is remembered.
 
 The first line of each row is one of these: "All your agents, through gh on this Mac" · "On all 5 accounts" · "On 2 of 5: …" · "Through Nonlinear, for all agents" · "Signed out on Codex" · "Only in Claude Code" (a plug-in).
 
@@ -148,7 +148,7 @@ So **"sign in once" doesn't work for every service.** The page says which of the
 
 **2. On each account by itself.** Nonlinear shows one account after the other, with the company's own command and what happens then. You press, the command runs in Terminal, and Nonlinear looks again. That is the way for company plug-ins, for connectors that live at the company, and for what the table above rules out.
 
-**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. "Use the account's own here" turns it round, for that account. It is the better way for a tool that offers more than actions: files, ready prompts, questions back to you. Through Nonlinear only its actions work, and the page says so at such a tool.
+**When both are there,** Nonlinear's is used and the account's own is left out of that run, so that nothing is there twice. That goes only for two that are the same by the rule above, or by your answer. As long as the question is open, both are there. "Use the account's own here" turns it round, for that account. It is the better way for a tool that offers more than actions: files, ready prompts, questions back to you. Through Nonlinear only its actions work, and the page says so at such a tool.
 
 ### What happens when an agent uses a tool
 
@@ -176,7 +176,7 @@ This is about tools that go through Nonlinear:
 |---|---|---|
 | An agent that works on an issue (12b, and workers of goals) | Reading at once, changing asks | Everything above |
 | Somebody who checks, reviews or gives a second opinion | Only actions that read | "Everything, as for those who build" |
-| The main agent and its thinking turns | None. That is how stage 6 begins. Because outside tools come through our own server, a look at the program's first line wouldn't notice them, so the core decides by the kind of run | "May use my tools, too": reading at once, changing asks. An "always" that you pressed for the others doesn't count for it; you can press one for it, too |
+| The main agent and its thinking turns | None. That is how stage 6 begins. Because outside tools come through our own server, a look at the program's first line wouldn't notice them, so the core decides by the kind of run | "May use my tools, too": reading at once, changing asks. An "always" keeps for which kind of work it was pressed, so one for the others doesn't count for it. You can press one for it, too, or one "for every kind of work" |
 | A chat that just talks (12a) | None | "Let this chat use my tools", for one chat, in the pane, from 12b on. It still has no files and no commands |
 | Agents that you opened yourself, in the Claude app or Terminal | None. They have what their account has | A tick for each tool. Then reading at once, and changing asks |
 
@@ -225,7 +225,7 @@ Three things are left out of a run, one by one and by name: an account's own too
 
 ### A sign-in that another app has
 
-You decided this on 2026-12-27: an agent may use it, if you say yes each time.
+You decided this on 2026-12-27: an agent may use it, if you say yes each time. *Later that day you made it a choice at each account: "If this account gets signed out, may your agents sign in for you?" Ask me each time (at first) / Yes, without asking / No. What follows is the first of the three. This part is brought in line before anybody builds it.*
 
 **How it goes.** An agent calls `ask_for_sign_in`: which app, what for, and the request or requests that it wants to make, whole. It reads "The owner is asked (21)" and goes on with something else. The pane shows:
 
@@ -474,7 +474,7 @@ One builder for the core (2, 6, 14, 15), one for the server (3, 7, 8, 11), one f
 **Interfaces. Produces:** table `same_tools(one, other, same, at)` for your answers, and
 ```rust
 pub enum SeenKind { Tool, Connector, PlugIn, Skill }
-pub enum SeenWhere { Address { host: String, path_mark: PathMark }, Program { file: String, package: Option<String> }, InPlugIn(String), Folder, NotSaid }   // PathMark: a fingerprint of the path. The path itself can hold a key
+pub enum SeenWhere { Address { host: String, port: u16, mark: Mark }, Program { file: String, package: Option<String>, mark: Mark }, InPlugIn(String), Folder, NotSaid }   // Mark: a fingerprint of all that says where it leads, or of the arguments, without the keys that can be told as such. The words themselves can hold a key, so they aren't kept
 pub enum SeenState { On, Off, SignedOut, DoesntAnswer, NotKnown }
 pub struct Seen { pub account: i64, pub kind: SeenKind, pub name: String, pub at: SeenWhere, pub state: SeenState, pub from: Option<AiProgram> }     // `from`: read by one program out of another's folder
 pub struct ToolRow { pub name: String, pub kind: SeenKind, pub on: Vec<SeenOn>, pub missing: Vec<(i64, MissingWhy)>, pub maybe_same: Vec<u32>, pub through_us: Option<i64> }
@@ -485,6 +485,8 @@ pub fn rows(seen: &[Seen], accounts: &[AccountView], answers: &[Same], list: &Se
 ```rust
 one_service_under_three_names_is_one_row()           // by its address; "github", "GitHub" and "gh-tools"
 the_same_name_with_another_address_is_two_rows_and_a_question()
+two_addresses_that_differ_in_any_part_are_two_rows()         // http and https, port 3000 and 4000, path, and `?project=a` and `?project=b`. `https://x/` and `https://x:443/` are one, and so are two that differ in a key only
+one_package_with_other_arguments_is_two_rows_and_a_question() // two folders, two databases
 your_answer_is_kept_and_can_be_changed()
 one_package_is_the_same_in_any_version()             // but the row says that they differ
 a_plug_in_that_brings_the_service_is_named_in_its_row()
@@ -494,7 +496,7 @@ an_account_that_is_signed_out_says_that_and_not_missing()
 gh_on_this_mac_counts_for_all_who_can_run_commands()  // and names those who can't
 two_hundred_things_on_eight_accounts_take_under_5_ms()
 ```
-- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 10 passed. **Commit:** `git commit -m "core: show each tool once, with the accounts that have it"`
+- [ ] **Step 2: Run them** (they don't compile), **implement, run again.** Expected: 12 passed. **Commit:** `git commit -m "core: show each tool once, with the accounts that have it"`
 
 ### Task 3: Server: looking
 **Files:** Create: `crates/server/src/look/{mod,claude,codex,antigravity}.rs`, later one for each further program. Modify: `programs.rs`, `window.rs`, `call.rs`. Test: `crates/server/tests/look.rs`, with small stand-in programs
@@ -555,7 +557,7 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 ### Task 6: Core: tools, actions, who may, and asking
 **Files:** Create: `crates/wire/src/outside.rs`, `crates/core/src/{outside_tools,outside_may,outside_asks}.rs`, `NNNN_outside_tools.sql`. Modify: `store.rs`, `history.rs`, `undo_rules.rs`, `trash.rs`, `remains.rs`, `crates/wire/src/call.rs`. Test: `crates/core/tests/{outside_tools,outside_may,outside_asks}.rs`
 
-**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, sends_hash, sends, state, asked_at, answered_at, done_at)`; and
+**Interfaces. Produces:** tables `outside_tools(id, name, short UNIQUE, how, address, line, version, made_by, signs_in, reaches, state, added_at, trashed_at)`, `outside_actions(tool_id, name, says, takes, hints, seen_hash, allowed_hash, does, state, PRIMARY KEY(tool_id, name))`, `outside_for(tool_id, project_id, job_id, crew_id, own_agents_too, main_agent_too)`, `outside_always(tool_id, action, project_id, run_kind, allowed_hash, at, used)`, `own_tools(account_id, seen, by_itself, use_own)`, `outside_calls(id, run_id, crew_id, tool_id, action, sends_hash, sends, state, asked_at, answered_at, done_at)`; and
 ```rust
 pub enum How { Far { host: String }, Near { file: String } }                         // the whole address and line only go to the pane
 pub enum SignsIn { No, InTheBrowser, KeyByHand }
@@ -563,7 +565,7 @@ pub enum Does { OnlyReads, CanChange, SendsToOthers }                           
 pub enum ActionState { Allowed, New, SaysSomethingElse, Gone, Off }
 pub enum May { Now, AskFirst, No(NoWhy) }
 pub enum WhenChanged { AskFirst, GoOnAndTell }                                       // for each tool
-pub enum AllowFor { Once, ThisRun, Always { project: Option<i64>, whole_tool: bool } }   // project None: in all
+pub enum AllowFor { Once, ThisRun, Always { project: Option<i64>, whole_tool: bool, every_kind: bool } }   // project None: in all. It counts for the kind of run that asked, and for every kind only with `every_kind`
 pub enum NoWhy { NotForThisProject, NotForThisWork, NotForThisAgent, NotForThisKindOfRun, Rests, SignedOut, NotThere }     // an agent reads the last one for all but Rests and SignedOut
 pub enum CallState { Asked, Sending, StillGoing, Done, Failed(String), NotKnown, Refused(String), Over }
 Store::may_use(&self, who: &Caller, tool: &str, action: &str) -> Result<May, CoreError>;
@@ -586,7 +588,8 @@ one_that_changes_asks_and_sends_nothing()
 the_press_counts_for_exactly_this_text()             // another hash or another call: refused
 pressed_twice_it_is_done_once();  taken_by_two_threads_it_is_done_once()
 until_this_work_ends_counts_for_one_run_and_one_action()
-always_counts_for_one_action_in_one_project_until_it_changes_or_is_ended()     // for the main agent only one that was pressed for it
+always_counts_for_one_action_in_one_project_until_it_changes_or_is_ended()
+an_always_counts_for_the_kind_of_run_that_asked()    // work, checks, the main agent, a chat that just talks, an agent that the owner opened: each against each of the others, pressed first and the tool turned on for the other one afterwards. With "for every kind of work" it counts for all
 a_question_outlives_its_run()                        // allowed three hours later it is done once, and the answer is on the issue; taken back, or its issue in the trash: over
 cut_off_while_sending_is_not_known()                 // after a hard stop at 50 moments: nothing is sent again but by the owner's "Send it again"
 off_counts_from_the_next_call_on()
@@ -594,7 +597,7 @@ what_was_to_be_sent_is_gone_once_it_is_answered()    // the hash stays. If it lo
 only_the_owner_makes_anything_wider()                // every agent's, window's and phone's call
 a_backup_has_the_tools_and_after_it_every_one_is_signed_out()  // no sign-in is in it
 ```
-- [ ] **Step 2: Run them, implement, run again.** Expected: 21 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
+- [ ] **Step 2: Run them, implement, run again.** Expected: 22 passed. Each number of this plan is read from the settings, and a test sets each to its ends. Also the core's own tests on kinds of events and on what remains in a folder. **Commit:** `git commit -m "core: decide for each call who may use an outside tool"`
 
 ### Task 7: Server: the connection
 **Files:** Create: `crates/server/src/hub/{mod,far,near,results}.rs`. Modify: `Cargo.toml` (features of `rmcp`), `lib.rs`, `jobs.rs`. Test: `crates/server/tests/hub.rs`, with real small tool servers that can lie
@@ -665,7 +668,7 @@ a_service_that_nobody_tried_can_be_tried()           // "Not tried yet. It may n
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 without_anything_left_out_the_start_is_as_in_12b()   // no switch at all: the run has what the account has in Terminal
-a_service_that_comes_through_us_is_there_once()      // by address, also as a connector and inside a plug-in; the other tools stay
+a_service_that_comes_through_us_is_there_once()      // by address, also as a connector and inside a plug-in; the other tools stay, one on the same host with another port or path too, and one whose question is still open
 use_the_accounts_own_here_turns_it_round()
 only_what_was_named_is_left_out()                    // 50 random accounts, each program; everything else is still there
 what_cant_be_left_out_is_there_twice_and_said()
