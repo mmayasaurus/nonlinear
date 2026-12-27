@@ -233,7 +233,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Undo {
             event: 1_000_000,
-            anyway: false,
+            anyway: None,
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),

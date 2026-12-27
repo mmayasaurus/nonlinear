@@ -613,7 +613,9 @@ impl Asked<'_> {
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
             OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
-            OwnerOp::Undo { event, anyway } => value(keys.undo(store, ctx, event, anyway)),
+            OwnerOp::Undo { event, anyway } => {
+                value(keys.undo(store, ctx, event, anyway.as_deref()))
+            }
             OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(these) => {

@@ -69,8 +69,12 @@ pub enum CoreError {
         now: Value,
     },
     /// What somebody wants to take back has changed again since then, so nothing was saved.
-    #[error("{}", since_words(.0))]
-    ChangedSince(Vec<ChangedSince>),
+    #[error("{}", since_words(.changed))]
+    ChangedSince {
+        changed: Vec<ChangedSince>,
+        /// A short mark of all that, for a yes to it: see `Store::undo`.
+        shown: String,
+    },
     /// Somebody works on something that is to go into the trash, or in it.
     #[error("{message}")]
     Held {

@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use common::asked::undo_anyway;
 use common::bin::{
     attach, copy_folder, empty, files, held, issue, not_found, open, put_back, reads_on, these,
     titles, to_trash, trash, trashed,
@@ -325,10 +326,10 @@ fn putting_back_restores_every_link() {
         // The same by taking it back, and there again.
         b.store.trash(&owner_ctx(), kind, &one).unwrap();
         let event = newest_that_goes_back(&b);
-        let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
         assert!(undone.message.ends_with('.'), "{}", undone.message);
         assert_eq!(difference(&before, &there(&b)), [""; 0], "{kind:?}");
-        b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
         put_back(&b, kind, &one);
         assert_eq!(difference(&before, &there(&b)), [""; 0], "{kind:?}");
     }
@@ -408,7 +409,7 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
     let events = b.store.trash_all(&owner_ctx(), &to_trash(&all)).unwrap();
     assert_eq!((events.len(), trashed(&b).len()), (3, 3));
     // And all of them come back as one.
-    let undone = b.store.undo(&owner_ctx(), events[1], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), events[1], None).unwrap();
     assert_eq!(
         undone.message,
         "TST-3 is back. TST-2 is back. TST-1 is back."
@@ -495,7 +496,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     assert_eq!(other.to_string(), "TST-1 is in the trash.");
 
     // The issues come back as they were, and nobody has them.
-    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(
         undone.message,
         "TST-3 is back. TST-1 is back in In progress. Nobody is working on it now: agent-a had \
@@ -534,10 +535,10 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
     // the question.
     b.store.claim(&c.ctx(), &ids[0], false, &[]).unwrap();
     let back = undone.events[0];
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, back, false));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, back, None));
     let also = "agent-c works on TST-1 by now, and that would end.";
     assert!(e.to_string().contains(also), "{e}");
-    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
+    let undone = undo_anyway(&b, back).unwrap();
     assert_eq!(undone.had, []);
     assert_eq!(
         undone.message,
@@ -656,7 +657,7 @@ fn an_issue_goes_together_with_whoever_has_it() {
         .into(),
     ];
     let events = b.store.trash_all(&owner_ctx(), &both).unwrap();
-    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(
         undone.message,
         "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
@@ -869,7 +870,7 @@ fn a_team_takes_everything_in_it_along() {
         b.store.next(&only.ctx(), None, 5).unwrap()[0].issue.id,
         ours
     );
-    b.store.undo(&owner_ctx(), chosen[0], false).unwrap();
+    b.store.undo(&owner_ctx(), chosen[0], None).unwrap();
 
     let refused = invalid(b.store.put_back(&owner_ctx(), TrashKind::Team, "TST"));
     assert_eq!(
@@ -912,7 +913,7 @@ fn nothing_loses_a_label_because_something_came_back() {
                     only one, so nothing was put back. Let the group allow more than one first.";
     assert_eq!(refused(TrashKind::Issue, &ids[0]), expected);
     // Taking that back is the same.
-    let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, true));
+    let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, Some("yes")));
     assert_eq!(undone.to_string(), expected);
     allow_one(false, json!(true));
     put_back(&b, TrashKind::Issue, &ids[0]);
@@ -951,7 +952,7 @@ fn nothing_loses_a_label_because_something_came_back() {
         put_on(id, "Size › Small");
         allow_one(true);
         assert_eq!(refused(TrashKind::Label, &big), expected(who));
-        let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, true));
+        let undone = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, went, Some("yes")));
         assert_eq!(undone.to_string(), expected(who));
         allow_one(false);
     }
@@ -1326,14 +1327,14 @@ fn retiring_somebody_with_work_ends_its_claims() {
     assert_eq!(basics(&b).retired[0].finished, 0);
 
     // Back in the crew it has nothing of that, whichever way it comes back.
-    let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!(
         undone.message,
         "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
          went."
     );
     assert_eq!(undone.had, []);
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     put_back(&b, TrashKind::Crew, a.id);
     for id in &ids {
         let view = b.store.view_issue(id).unwrap();
@@ -1930,7 +1931,10 @@ fn the_history_still_says_who_did_what_when() {
         if new.issue.as_deref() == Some(&*id) {
             assert_eq!((&new.before, &new.after), (&None, &None), "{new:?}");
             assert!(!new.can_undo, "{new:?}");
-            let e = b.store.undo(&owner_ctx(), new.event, true).unwrap_err();
+            let e = b
+                .store
+                .undo(&owner_ctx(), new.event, Some("yes"))
+                .unwrap_err();
             let words = e.to_string();
             assert!(words.contains("can't be taken back"), "{words}");
         }

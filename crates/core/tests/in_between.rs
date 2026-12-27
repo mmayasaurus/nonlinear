@@ -6,6 +6,7 @@ mod common;
 
 use std::slice;
 
+use common::asked::{undo, undo_anyway};
 use common::bin::{attach, empty, put_back, these, to_trash, trash, trashed};
 use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
@@ -83,7 +84,7 @@ fn any_two_things_go_into_the_trash_and_come_back_in_any_order() {
     let (b, all) = one_of_each();
     let before = all_there_is(&b);
     let owner = owner_ctx;
-    let undo = |event: &i64| b.store.undo(&owner(), *event, false).unwrap().events;
+    let undo = |event: &i64| b.store.undo(&owner(), *event, None).unwrap().events;
     for one in &all {
         for other in &all {
             let what = format!("{one:?}, then {other:?}");
@@ -115,7 +116,7 @@ fn an_issue_that_is_named_by_its_old_id_and_its_new_one_goes_once() {
     let both = these(&[(TrashKind::Issue, &old), (TrashKind::Issue, &new)]);
     let events = b.store.trash_all(&owner_ctx(), &to_trash(&both)).unwrap();
     assert_eq!(events.len(), 1);
-    b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
     same(&before, &b, "back");
 }
 
@@ -211,7 +212,7 @@ fn a_parent_in_the_trash_is_there_again_when_another_one_goes_back() {
     let (above, other) = (b.issue("Above"), b.issue("Another one"));
     let id = b.issue("Below");
     let parent = |from: Value, to: Value| set(&b, &id, Field::Parent, from, to).unwrap();
-    let undo = |events: &[i64]| b.store.undo(&owner_ctx(), events[0], false).unwrap().events;
+    let undo = |events: &[i64]| b.store.undo(&owner_ctx(), events[0], None).unwrap().events;
     parent(json!(null), json!(above));
     trash(&b, TrashKind::Issue, &above);
     let before = all_there_is(&b);
@@ -245,7 +246,7 @@ fn a_parent_that_went_into_the_trash_since_is_taken_off_too() {
     let [above, other, id] = ["Above", "Another one", "Below"].map(|title| b.issue(title));
     let parent = |from: Value, to: Value| set(&b, &id, Field::Parent, from, to).unwrap()[0];
     let undo = |event: i64| {
-        let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
         assert_eq!(undone.over, []);
         undone.events[0]
     };
@@ -281,7 +282,7 @@ fn a_parent_that_went_into_the_trash_since_is_taken_off_too() {
         (over[0].now.as_deref(), over[0].back.as_deref()),
         (None, Some(&*other))
     );
-    b.store.undo(&owner_ctx(), none, true).unwrap();
+    undo_anyway(&b, none).unwrap();
     put_back(&b, TrashKind::Issue, &above);
     assert_eq!(row(&b, &id).parent, Some(other));
 }
@@ -309,7 +310,7 @@ fn a_parent_that_was_removed_for_good_doesnt_come_back() {
     trash(&b, TrashKind::Issue, &above);
     let events = set(&b, &id, Field::Parent, json!(null), json!(other)).unwrap();
     empty(&b, &[(TrashKind::Issue, &above)]);
-    b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
     let kept: Option<i64> = b
         .store
         .read(|c| {
@@ -331,7 +332,9 @@ fn a_parent_that_comes_back_makes_no_circle() {
     let events = set(&b, &id, Field::Parent, json!(null), json!(other)).unwrap();
     put_back(&b, TrashKind::Issue, &above);
     set(&b, &above, Field::Parent, json!(null), json!(id)).unwrap();
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[0], true));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.undo(ctx, events[0], Some("yes"))
+    });
     let words = "That would make a circle: TST-1 is below TST-3.";
     assert_eq!(e.to_string(), words);
 }
@@ -388,7 +391,7 @@ fn a_label_in_the_trash_is_in_nobodys_way() {
         let words = invalid(e);
         assert!(words.contains("allows only one"), "way {n}: {words}");
 
-        b.store.undo(&owner_ctx(), event, false).unwrap();
+        b.store.undo(&owner_ctx(), event, None).unwrap();
         same(&before, &b, &format!("way {n}"));
         put_back(&b, TrashKind::Label, bug);
         assert_eq!(row(&b, &id).labels, [bug], "way {n}");
@@ -403,7 +406,9 @@ fn a_label_that_cant_be_put_on_because_it_is_in_the_trash_is_named() {
     set(&b, &id, Field::Labels, json!(null), add(json!([slow]))).unwrap();
     let event = newest_event(&b);
     trash(&b, TrashKind::Label, bug);
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, event, true));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.undo(ctx, event, Some("yes"))
+    });
     let words = "The label \"Kind › Bug\" is in the trash. Put it back first.";
     assert_eq!(e.to_string(), words);
     let on = add(json!([bug]));
@@ -431,7 +436,7 @@ fn a_name_means_only_the_label_that_shows() {
     let before = all_there_is(&b);
     let events = off("Blue").unwrap();
     assert_eq!(labels(), [0; 0]);
-    b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
     same(&before, &b, "back");
     // The old one is still on it, whatever became of the new one.
     off("Blue").unwrap();
@@ -444,10 +449,10 @@ fn a_name_means_only_the_label_that_shows() {
 
 /// What is asked before something is taken back.
 fn asked(b: &Bench, event: i64) -> (Vec<ChangedSince>, String) {
-    match nothing_changes(b, &owner_ctx(), |ctx| b.store.undo(ctx, event, false)) {
-        error @ CoreError::ChangedSince(_) => {
+    match nothing_changes(b, &owner_ctx(), |ctx| b.store.undo(ctx, event, None)) {
+        error @ CoreError::ChangedSince { .. } => {
             let words = error.to_string();
-            let CoreError::ChangedSince(changed) = error else {
+            let CoreError::ChangedSince { changed, .. } = error else {
                 panic!("{words}")
             };
             (changed, words)
@@ -557,7 +562,7 @@ fn a_claim_that_began_since_only_ends_once_the_owner_knows() {
         let has_it = |id: &str| b.store.view_issue(id).unwrap().claim;
         assert_eq!(has_it(&now_called).unwrap().crew, "agent-a", "{way}");
 
-        let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+        let undone = undo_anyway(&b, event).unwrap();
         assert!(has_it(&then_called).is_none(), "{way}");
         assert_eq!(undone.over, [claim], "{way}");
         let status = row(&b, &then_called).status;
@@ -620,7 +625,7 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
          wouldn't be any more. agent-a works on TST-1 by now, and that would end. Look at what \
          is there now, then decide."
     );
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
         "TST-1 is back in Done. Nobody is working on it now: agent-a had it before. TST-1 was \
@@ -628,9 +633,9 @@ fn that_an_issue_is_stuck_since_only_ends_once_the_owner_knows() {
     );
     // It is there again, and it was there before that, so taking it away once more asks
     // nothing.
-    let undone = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(b.store.view_issue(&id).unwrap().stuck.as_deref(), Some(why));
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
 }
 
 /// Whoever changes many issues at once has none of their cards in view. So each of them is
@@ -668,7 +673,7 @@ fn each_issue_of_a_call_is_asked_about() {
             "agent-a works on TST-1 by now, and that would end.",
         ]
     );
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(undone.over, changed);
     assert_eq!(
         undone.message,
@@ -695,9 +700,9 @@ fn an_issue_that_stays_stuck_needs_no_question() {
     b.store.stuck(&owner_ctx(), &id, Some("Hm.")).unwrap();
     let mark = newest_event(&b);
     let is_stuck = || b.store.view_issue(&id).unwrap().stuck.is_some();
-    b.store.undo(&owner_ctx(), event, false).unwrap();
+    b.store.undo(&owner_ctx(), event, None).unwrap();
     assert!(is_stuck());
-    b.store.undo(&owner_ctx(), mark, false).unwrap();
+    b.store.undo(&owner_ctx(), mark, None).unwrap();
     assert!(!is_stuck());
 }
 
@@ -715,7 +720,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     let (changed, _) = asked(&b, event);
     let fields: Vec<_> = changed.iter().map(|one| one.field).collect();
     assert_eq!(fields, [Some(Field::Status)]);
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
         "Took back the change to the status of TST-1. TST-1 had another status since then, and \
@@ -733,7 +738,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
         all_said(&changed),
         [("below TST-3".into(), "below TST-2".into())]
     );
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert!(
         undone.message.ends_with("It was: below TST-3."),
         "{}",
@@ -753,7 +758,7 @@ fn a_place_in_a_column_is_only_spoken_of_when_that_is_all() {
     // It is at the top of another column, and would only be put there once more.
     let event = *drag(&b, &one, todo, None).unwrap().last().unwrap();
     dragged(&b, &one, "backlog");
-    b.store.undo(&owner_ctx(), event, false).unwrap();
+    b.store.undo(&owner_ctx(), event, None).unwrap();
 }
 
 // ---- Opened again ----
@@ -765,7 +770,7 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
     type Opens = dyn Fn(&Bench, &str, i64);
     let ways: [(&str, &Opens); 4] = [
         ("the drag is taken back", &|b, _, done| {
-            b.store.undo(&owner_ctx(), done, false).unwrap();
+            b.store.undo(&owner_ctx(), done, None).unwrap();
         }),
         ("it is dragged", &|b, id, _| {
             dragged(b, id, "progress");
@@ -775,9 +780,7 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
         }),
         ("a move is taken back", &|b, id, _| {
             // It was open in its first team, and was finished in the other one.
-            b.store
-                .undo(&owner_ctx(), event_of_the_move(b, id), true)
-                .unwrap();
+            undo_anyway(b, event_of_the_move(b, id)).unwrap();
         }),
     ];
     for (way, opens) in ways {
@@ -805,7 +808,7 @@ fn an_issue_that_is_opened_again_belongs_to_nobody_who_is_retired() {
         let now = b.store.view_issue(&id).unwrap().id;
         assert_eq!(row(&b, &now).owners, ["owner", "agent-z"], "{way}");
         let step = newest_event(&b);
-        let (undone, events) = left(&b, || b.store.undo(&owner_ctx(), step, true));
+        let (undone, events) = left(&b, || undo(&b, step));
         undone.expect(way);
         assert!(
             kinds(&events).contains(&"issue.owners"),
@@ -835,7 +838,7 @@ fn nobody_who_is_retired_gets_an_open_issue_back() {
         let off = remove(json!(["agent-a"]));
         let events = set(&b, &id, Field::Owners, json!(null), off).unwrap();
         trash(&b, TrashKind::Crew, a.id);
-        let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], true);
+        let undo = |ctx: &Ctx| b.store.undo(ctx, events[0], Some("yes"));
         let e = nothing_changes(&b, &owner_ctx(), undo);
         // There is nobody to choose here.
         let words = "\"agent-a\" isn't in the crew any more, so TST-1 can't go back to it. Bring \
@@ -881,9 +884,9 @@ fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
     trash(&b, TrashKind::Crew, a.id);
     put_back(&b, TrashKind::Crew, a.id);
     let back = newest_event(&b);
-    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
     assert_eq!(undone.message, "\"agent-a\" is retired again.");
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(owners(), " |  |  |  | agent-a");
 
     trash(&b, TrashKind::Crew, a.id);
@@ -927,7 +930,7 @@ fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
         "{words}"
     );
 
-    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
+    let undone = undo_anyway(&b, back).unwrap();
     assert_eq!(
         undone.message,
         "\"agent-a\" is retired again. It doesn't own these any more: TST-1, TST-2, TST-3, TST-4, \
@@ -938,7 +941,7 @@ fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
 
     // They have it back with that, but not what belongs to somebody else by now.
     gives(&ids[2], "agent-b");
-    let again = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let again = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(
         again.message,
         "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it \
@@ -950,19 +953,19 @@ fn whoever_is_retired_again_loses_open_issues_only_once_the_owner_knows() {
         "agent-a | owner, agent-a | agent-b | agent-a | agent-a"
     );
     // What came with this goes with it, and nobody has to be asked.
-    let undone = b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
     assert_eq!(
         undone.message,
         "\"agent-a\" is retired again. It doesn't own these any more: TST-1, TST-2, TST-4, TST-5."
     );
-    let again = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let again = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(
         owners(),
         "agent-a | owner, agent-a | agent-b | agent-a | agent-a"
     );
     // All of it is told, so that it is there in another window too.
     let (_, events) = left(&b, || {
-        b.store.undo(&owner_ctx(), again.events[0], false).unwrap()
+        b.store.undo(&owner_ctx(), again.events[0], None).unwrap()
     });
     let each = "issue.owners";
     assert_eq!(kinds(&events), [each, each, each, each, "crew.retire"]);
@@ -975,7 +978,7 @@ fn whoever_was_retired_by_hand_gets_no_issue_back() {
     let (a, id) = (b.agent("agent-a", "one"), b.issue("One"));
     set(&b, &id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
     trash(&b, TrashKind::Crew, a.id);
-    let undone = b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
     assert_eq!(
         undone.message,
         "\"agent-a\" is back in the crew. Its key is a new one, and what it had stays where it went."
@@ -1018,9 +1021,9 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     // Nothing came in, so nobody has to be asked. One that left has nothing to do with it.
     let none = json!(null);
     set(&b, &went, Field::Project, json!(project), none.clone()).unwrap();
-    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
     assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
-    let back = b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    let back = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     let back = back.events[0];
 
     let filed = file("Filed since", &a.ctx());
@@ -1056,7 +1059,7 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
         )
     );
 
-    let undone = b.store.undo(&owner_ctx(), back, true).unwrap();
+    let undone = undo_anyway(&b, back).unwrap();
     assert_eq!(
         undone.message,
         format!(
@@ -1065,12 +1068,12 @@ fn a_project_goes_with_what_came_in_since_only_once_the_owner_knows() {
     );
     // It is no row of its own there, and comes back with the project, by hand or by undo.
     assert_eq!(trashed(&b).len(), 1);
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     same(&before, &b, "by undo");
     let back = goes_and_comes_back();
     same(&before, &b, "by hand");
     // All of it was there when it came back this time.
-    let undone = b.store.undo(&owner_ctx(), back, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), back, None).unwrap();
     assert_eq!(undone.message, "The project \"Win\" is in the trash again.");
     assert!(b.store.view_issue(&was_there).is_err());
 }
@@ -1102,9 +1105,9 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     trash(&b, TrashKind::Team, "OTH");
     put_back(&b, TrashKind::Team, "OTH");
     let back = newest_event(&b);
-    let undone = b.store.undo(&owner(), back, false).unwrap();
+    let undone = b.store.undo(&owner(), back, None).unwrap();
     assert_eq!(undone.message, "The team OTH is in the trash again.");
-    let back = b.store.undo(&owner(), undone.events[0], false).unwrap();
+    let back = b.store.undo(&owner(), undone.events[0], None).unwrap();
     let back = back.events[0];
 
     let filed = file("Filed since");
@@ -1129,7 +1132,7 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
         .store
         .move_to_team(&owner(), slice::from_ref(&stays), "TST");
     left.unwrap();
-    b.store.undo(&owner(), newest_event(&b), false).unwrap();
+    b.store.undo(&owner(), newest_event(&b), None).unwrap();
     assert!(b.store.view_issue(&stays).is_ok());
     // This only changed.
     let edit = |what, field, from: &str, to: &str| {
@@ -1149,7 +1152,7 @@ fn a_team_goes_with_what_came_in_since_only_once_the_owner_knows() {
     );
     assert_eq!(over.len(), 1);
     assert_eq!(over[0].now.as_ref(), Some(&which));
-    let undone = b.store.undo(&owner(), back, true).unwrap();
+    let undone = undo_anyway(&b, back).unwrap();
     assert!(undone.message.contains(&which), "{}", undone.message);
     put_back(&b, TrashKind::Team, "OTH");
     same(&before, &b, "by hand");
@@ -1175,7 +1178,9 @@ fn a_team_in_the_trash_is_said_to_be_there() {
     let team = || What::Team("TST".into());
     let events = change_it(&b, team(), Field::Name, json!("Test"), json!("Tests")).unwrap();
     trash(&b, TrashKind::Team, "TST");
-    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, events[0], true));
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.undo(ctx, events[0], Some("yes"))
+    });
     assert_eq!(e.to_string(), "The team TST is in the trash.");
     empty(&b, &[(TrashKind::Team, &"TST")]);
     let e = change_it(&b, team(), Field::Name, json!("Tests"), json!("Test")).unwrap_err();
@@ -1270,10 +1275,10 @@ fn a_group_allows_what_it_did_after_a_label_was_in_the_trash() {
     let several = change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap();
     let before = all_there_is(&b);
     trash(&b, TrashKind::Label, bad);
-    b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+    b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
     same(&before, &b, "back");
     // Nobody has changed anything since, so nothing is asked.
-    b.store.undo(&owner_ctx(), several[0], false).unwrap();
+    b.store.undo(&owner_ctx(), several[0], None).unwrap();
 }
 
 /// An agent that is limited to two teams still is when one of them is in the trash, and when
@@ -1285,7 +1290,7 @@ fn a_team_that_went_into_the_trash_since_is_no_change_of_an_agent() {
     let limit = |from: Value, to: Value| {
         change_it(&b, What::Crew(a.id), Field::Teams, from, to).unwrap()[0]
     };
-    let undo = |event: i64| b.store.undo(&owner_ctx(), event, false).unwrap();
+    let undo = |event: i64| b.store.undo(&owner_ctx(), event, None).unwrap();
     let before = all_there_is(&b);
     let both = limit(json!([]), json!(["OTH", "TST"]));
     trash(&b, TrashKind::Team, "OTH");
@@ -1309,12 +1314,12 @@ fn a_team_that_went_into_the_trash_since_is_taken_off_an_agent_too() {
     let what = What::Crew(a.id);
     let events = change_it(&b, what, Field::Teams, json!(["TST"]), json!(["OTH"])).unwrap();
     trash(&b, TrashKind::Team, "OTH");
-    let undone = b.store.undo(&owner_ctx(), events[0], false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(teams(), ["TST"]);
     put_back(&b, TrashKind::Team, "OTH");
     assert_eq!(teams(), ["TST"]);
     // And there again.
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(teams(), ["OTH"]);
 }
 
@@ -1336,9 +1341,9 @@ fn a_label_that_goes_into_the_trash_again_is_there_as_it_was() {
         let before = all_there_is(&b);
         put_back(&b, TrashKind::Label, one);
         let (there, after) = (newest_event(&b), all_there_is(&b));
-        let undone = b.store.undo(&owner_ctx(), there, false).unwrap();
+        let undone = b.store.undo(&owner_ctx(), there, None).unwrap();
         same(&before, &b, &undone.message);
-        b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
         same(&after, &b, "there again");
         for one in [one, two] {
             trash(&b, TrashKind::Label, one);
@@ -1355,7 +1360,7 @@ fn a_group_that_was_changed_since_a_label_came_back_stays_so() {
     put_back(&b, TrashKind::Label, label);
     let there = newest_event(&b);
     allow_one(&b, label, false);
-    b.store.undo(&owner_ctx(), there, false).unwrap();
+    b.store.undo(&owner_ctx(), there, None).unwrap();
     put_back(&b, TrashKind::Label, label);
     assert!(!basics(&b).labels[0].pick_one);
 }
@@ -1461,9 +1466,7 @@ fn whatever_can_be_taken_back_answers_with_its_events() {
             "{name}: {steps:?}"
         );
         assert!(steps[0].0.is_some_and(|step| step <= events[0]), "{name}");
-        let undone = store
-            .undo(&owner(), *events.last().unwrap(), false)
-            .unwrap();
+        let undone = store.undo(&owner(), *events.last().unwrap(), None).unwrap();
         // A number that an issue had in a team is never given to another one.
         if !["put_back", "unrelate", "move_to_team"].contains(&name) {
             same(&before, &b, name);
@@ -1597,7 +1600,7 @@ fn of_two_labels_of_a_group_for_one_the_last_one_comes_back() {
         }
         let event = moved(&b, &id);
         allow_one(&b, big, true);
-        let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+        let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
         assert_eq!(row(&b, &id).labels, [last]);
         assert_eq!(undone.moved[0].left_labels, [left]);
         allow_one(&b, big, false);
@@ -1621,7 +1624,7 @@ fn a_label_that_went_into_the_trash_since_a_move_is_no_change_of_the_issue() {
     let event = moved(&b, &id);
     assert_eq!(row(&b, "OTH-1").labels, [theirs]);
     trash(&b, TrashKind::Label, theirs);
-    b.store.undo(&owner_ctx(), event, false).unwrap();
+    b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!(row(&b, &id).labels, before);
 }
 
@@ -1644,7 +1647,7 @@ fn a_move_goes_back_to_its_place_in_a_column_that_was_numbered_anew() {
         }
     }
     assert!(kinds(&events_after(&b, at)).contains(&"board.renumber"));
-    b.store.undo(&owner_ctx(), event, false).unwrap();
+    b.store.undo(&owner_ctx(), event, None).unwrap();
     let now = column(&b, todo);
     let place = now.iter().position(|one| *one == id).unwrap();
     assert_eq!((now.len(), &now[place - 1]), (ids.len(), &before[3]));
@@ -1662,10 +1665,10 @@ fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
     let event = moved(&b, &id);
     drag(&b, "OTH-1", there("done"), None).unwrap();
     assert!(finished("OTH-1").is_some());
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), None);
     b.clock.advance(1000);
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(finished("OTH-1"), Some(b.store.now()));
 
     // And the other way round, where it is stuck by then.
@@ -1676,7 +1679,7 @@ fn a_move_that_goes_back_finishes_an_issue_or_opens_it() {
     b.store.stuck(&owner_ctx(), "OTH-2", Some("Hm.")).unwrap();
     assert_eq!(finished("OTH-2"), None);
     b.clock.advance(1000);
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(finished(&id), Some(b.store.now()));
     assert_eq!(b.store.view_issue(&id).unwrap().stuck, None);
     assert!(
@@ -1698,7 +1701,7 @@ fn a_claim_from_before_a_move_stays_when_the_move_goes_back() {
     change_it(&b, what, Field::Teams, json!(["TST"]), json!(["OTH"])).unwrap();
     let before = all_there_is(&b);
     let event = moved(&b, &id);
-    let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!((undone.over, undone.had), (vec![], vec![]));
     let mut now = all_there_is(&b);
     // A number is never given out twice.
@@ -1725,10 +1728,10 @@ fn the_issue_above_is_told_of_a_move_that_goes_back() {
     let id = create(&b, new);
     let event = moved(&b, &id);
     b.store.set_status(&owner_ctx(), "OTH-1", "done").unwrap();
-    let mut event = b.store.undo(&owner_ctx(), event, true).unwrap().events[0];
+    let mut event = undo_anyway(&b, event).unwrap().events[0];
     for finished in [1, 0] {
         let at = newest_event(&b);
-        event = b.store.undo(&owner_ctx(), event, false).unwrap().events[0];
+        event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
         assert_eq!(row(&b, &above).children, (finished, 1));
         let told = b.store.changes_since(at).unwrap();
         assert!(told.issues.contains(&above), "{told:?}");
@@ -1763,14 +1766,14 @@ fn nothing_is_called_changed_that_nobody_has_changed() {
          there now, then decide."
     );
 
-    let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+    let undone = undo_anyway(&b, event).unwrap();
     assert_eq!(
         undone.message,
         "Took back the change to the group of the label \"Size › Small\". Where there was more \
          than one label of that group, only the one that was put on last is still on."
     );
     assert_eq!(row(&b, &id).labels, [big]);
-    b.store.undo(&owner_ctx(), undone.events[0], false).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
     assert_eq!(row(&b, &id).labels.len(), 2);
 
     // If somebody has changed it too, it says so.
@@ -1825,7 +1828,7 @@ fn labels_that_cant_all_come_back_are_spoken_of() {
              these labels are in a group that allows only one, so only the last of those would be \
              on. Look at what is there now, then decide."
         );
-        let undone = b.store.undo(&owner_ctx(), event, true).unwrap();
+        let undone = undo_anyway(&b, event).unwrap();
         let words = undone.message.split_once(". ").unwrap().1;
         assert_eq!(
             words,
@@ -1848,7 +1851,7 @@ fn an_issue_that_was_finished_again_since_is_not_asked_about() {
     b.clock.advance(1000);
     b.store.set_status(&owner_ctx(), &id, "done").unwrap();
     let before = all_there_is(&b);
-    let undone = b.store.undo(&owner_ctx(), event, false).unwrap();
+    let undone = b.store.undo(&owner_ctx(), event, None).unwrap();
     assert_eq!((undone.over, undone.events), (vec![], vec![]));
     same(&before, &b, "it is finished since then");
 }
@@ -1878,14 +1881,198 @@ fn what_stays_with_somebody_who_is_retired_goes_back_to_them() {
     let before = all_there_is(&b);
     for one in fields {
         let event = set(one, json!("agent-a"), json!("agent-b"));
-        b.store.undo(&owner_ctx(), event, false).unwrap();
+        b.store.undo(&owner_ctx(), event, None).unwrap();
         same(&before, &b, &format!("{one:?}"));
         // Nobody can choose them anew.
         set(one, json!("agent-a"), json!(null));
         let e = change_it(&b, one.0.clone(), one.1, json!(null), json!("agent-a"));
         let words = "\"agent-a\" isn't in the crew any more. Choose somebody else.";
         assert_eq!(invalid(e), words);
-        b.store.undo(&owner_ctx(), newest_event(&b), false).unwrap();
+        b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
         same(&before, &b, &format!("{one:?}"));
     }
+}
+
+// ---- What a yes is a yes to ----
+
+/// What the owner is asked about before something is taken back, and the mark that a yes to it
+/// has to bring back.
+fn question(b: &Bench, event: i64, yes: Option<&str>) -> (Vec<ChangedSince>, String) {
+    match nothing_changes(b, &owner_ctx(), |ctx| b.store.undo(ctx, event, yes)) {
+        CoreError::ChangedSince { changed, shown } => (changed, shown),
+        other => panic!("{other}"),
+    }
+}
+
+/// Between the question and the yes others go on. Whatever is there by then that wasn't in the
+/// question, nothing happens to it before the owner has seen it.
+#[test]
+fn a_yes_is_a_yes_only_to_what_was_shown() {
+    // Something to take back, what is asked about it, and what somebody does before the yes.
+    type Since<'a> = Box<dyn Fn(&Bench) + 'a>;
+    type Way<'a> = &'a dyn Fn(&Bench) -> (i64, Since<'a>);
+    let has = |b: &Bench, a: &Agent, id: &str| {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+    };
+    let another_has_it = |b: &Bench, id: String| -> Since<'static> {
+        let [c, d] = ["agent-c", "agent-d"].map(|name| b.agent(name, "one"));
+        has(b, &c, &id);
+        Box::new(move |b| {
+            b.store.unclaim(&c.ctx(), &id, None).unwrap();
+            b.store.claim(&d.ctx(), &id, false, &[]).unwrap();
+        })
+    };
+    let ways: [(&str, Way, &str); 6] = [
+        (
+            "an issue that would go there again",
+            &|b| {
+                let id = b.issue("One");
+                trash(b, TrashKind::Issue, &id);
+                put_back(b, TrashKind::Issue, &id);
+                (newest_event(b), another_has_it(b, id))
+            },
+            "agent-d works on TST-1 by now, and that would end.",
+        ),
+        (
+            "a drag",
+            &|b| {
+                let id = b.issue("One");
+                (dragged(b, &id, "progress"), another_has_it(b, id))
+            },
+            "agent-d works on TST-1 by now, and that would end.",
+        ),
+        (
+            "a project",
+            &|b| {
+                let project = b
+                    .store
+                    .add_project(&owner_ctx(), new_project("Win"))
+                    .unwrap();
+                trash(b, TrashKind::Project, project);
+                put_back(b, TrashKind::Project, project);
+                let back = newest_event(b);
+                let file = move |b: &Bench, title: &str| {
+                    let mut new = new_issue(title);
+                    new.project = Some(project);
+                    create(b, new);
+                };
+                file(b, "One");
+                (back, Box::new(move |b| file(b, "Two")))
+            },
+            "The project \"Win\" has 2 more things by now, and they would go with it: TST-1, TST-2.",
+        ),
+        (
+            "somebody who came back",
+            &|b| {
+                let (a, ids) = (
+                    b.agent("agent-a", "one"),
+                    ["One", "Two"].map(|one| b.issue(one)),
+                );
+                trash(b, TrashKind::Crew, a.id);
+                put_back(b, TrashKind::Crew, a.id);
+                let back = newest_event(b);
+                let gives = |b: &Bench, id: &str| {
+                    set(b, id, Field::Owners, json!(null), add(json!(["agent-a"]))).unwrap();
+                };
+                gives(b, &ids[0]);
+                (back, Box::new(move |b| gives(b, &ids[1])))
+            },
+            "agent-a owns TST-2 by now, and that would end.",
+        ),
+        (
+            "a priority",
+            &|b| {
+                let id = b.issue("One");
+                let to = |b: &Bench, id: &str, [from, to]: [i64; 2]| {
+                    set(b, id, Field::Priority, json!(from), json!(to)).unwrap()[0]
+                };
+                let event = to(b, &id, [0, 1]);
+                to(b, &id, [1, 2]);
+                (
+                    event,
+                    Box::new(move |b| assert!(to(b, &id, [2, 3]) > event)),
+                )
+            },
+            "The priority of TST-1 has changed since then",
+        ),
+        (
+            // Only the beginning of it is shown, and that is the same.
+            "the end of a long text",
+            &|b| {
+                let id = b.issue("One");
+                let long = |end: &str| json!(format!("{} {end}", "word ".repeat(80)));
+                let event = set(b, &id, Field::Description, json!(""), long("one")).unwrap()[0];
+                let to = move |b: &Bench, from: &str, to: &str| {
+                    b.clock.advance(1);
+                    let what = What::Issue(id.clone());
+                    let one = edit(what, Field::Description, long(from), long(to));
+                    b.store.edit(&owner_ctx(), &[one]).unwrap();
+                };
+                to(b, "one", "two");
+                (event, Box::new(move |b| to(b, "two", "three")))
+            },
+            "The description of TST-1 has changed since then",
+        ),
+    ];
+    for (way, begin, by_then) in ways {
+        let b = Bench::quick();
+        let (event, since) = begin(&b);
+        let (first, mark) = question(&b, event, None);
+        since(&b);
+        // Nothing happens, and the new question has a mark of its own.
+        let (second, other) = question(&b, event, Some(&mark));
+        assert_ne!(mark, other, "{way}: {first:?}, then {second:?}");
+        let refused = b.store.undo(&owner_ctx(), event, Some(&mark)).unwrap_err();
+        assert!(refused.to_string().contains(by_then), "{way}: {refused}");
+        let undone = b.store.undo(&owner_ctx(), event, Some(&other)).unwrap();
+        assert_eq!(undone.over, second, "{way}");
+    }
+}
+
+/// Time goes by, and something else happens. The question is the same, and so is its mark.
+#[test]
+fn a_yes_counts_as_long_as_the_question_is_the_same() {
+    let b = Bench::quick();
+    let (id, a) = (b.issue("One"), b.agent("agent-a", "one"));
+    let event = dragged(&b, &id, "progress");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let (asked, mark) = question(&b, event, None);
+    b.clock.advance(3 * 60_000);
+    b.store
+        .comment(&a.ctx(), &id, "Half of it is done.")
+        .unwrap();
+    b.issue("Two");
+    assert_eq!(question(&b, event, None), (asked.clone(), mark.clone()));
+
+    // A yes to nothing that was shown is no yes.
+    for none in ["", "true", "yes", &mark[1..]] {
+        assert_eq!(
+            question(&b, event, Some(none)),
+            (asked.clone(), mark.clone())
+        );
+    }
+    let undone = b.store.undo(&owner_ctx(), event, Some(&mark)).unwrap();
+    assert_eq!(undone.over, asked);
+
+    // Somebody changed it once more and back again. That was at another time, and that is all.
+    let to = |from: i64, to: i64| {
+        b.clock.advance(1);
+        set(&b, &id, Field::Priority, json!(from), json!(to)).unwrap()[0]
+    };
+    let event = to(0, 1);
+    to(1, 2);
+    let (asked, mark) = question(&b, event, None);
+    to(2, 3);
+    to(3, 2);
+    let (again, same) = question(&b, event, None);
+    assert_ne!(again[0].at, asked[0].at);
+    assert_eq!((&again[0].now, same), (&asked[0].now, mark));
+
+    // By now there is nothing left to ask about, so the yes does no harm.
+    let event = dragged(&b, &id, "progress");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let (_, mark) = question(&b, event, None);
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let undone = b.store.undo(&owner_ctx(), event, Some(&mark)).unwrap();
+    assert_eq!(undone.over, []);
 }

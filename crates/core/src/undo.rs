@@ -7,8 +7,10 @@
 
 use std::cell::RefCell;
 
+use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::board::place_in_words;
 use crate::claims::holder;
@@ -36,10 +38,12 @@ use crate::{
 impl Store {
     /// Takes back what a call did, by the number of any of its events. If something of it was
     /// changed again since then, nothing happens and the refusal says what is there now, what
-    /// would be there again and who changed it. With `anyway` it is written over. Owner only.
+    /// would be there again and who changed it. Whoever has seen that says yes to it with
+    /// `anyway`, which is the mark that came with it, and then it is written over. If it is
+    /// something else by then, the answer is the new question. Owner only.
     ///
     /// What an agent went on from can't be taken back, and the refusal says why.
-    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
+    pub fn undo(&self, ctx: &Ctx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
         // Checked here because a repeated request never reaches the change.
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
@@ -84,7 +88,7 @@ impl Event {
     }
 }
 
-fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
+fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let verdict = verdict_on(tx.conn, event)?.map_err(|why| CoreError::Invalid(why.into()))?;
     let step = verdict.ways.first().map(|(first, _)| *first);
     let call = tx.call.map(|call| Call {
@@ -153,8 +157,12 @@ fn undo(tx: &Tx, event: i64, anyway: bool) -> Result<Undone, CoreError> {
         over.push(one.said);
         said.ended.push((one.issue, one.crew));
     }
-    if !over.is_empty() && !anyway {
-        return Err(CoreError::ChangedSince(over));
+    let shown = mark_of(&over);
+    if !over.is_empty() && anyway != Some(shown.as_str()) {
+        return Err(CoreError::ChangedSince {
+            changed: over,
+            shown,
+        });
     }
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
@@ -268,6 +276,31 @@ fn changed_since(conn: &Connection, since: Since, at: i64) -> Result<ChangedSinc
         also,
         what: thing.name,
     })
+}
+
+/// A short mark of what somebody is asked about, so that a yes says what it is a yes to. The
+/// order of the list says nothing, and neither does the time of a change, because the same
+/// question can be asked twice. Only of a long text no more than its beginning is shown: whoever
+/// changed the rest once more did that at another time.
+fn mark_of(over: &[ChangedSince]) -> String {
+    let one = |one: &ChangedSince| {
+        let ChangedSince {
+            what,
+            field,
+            called,
+            now,
+            back,
+            by,
+            at,
+            also,
+        } = one;
+        let is_cut = now.as_deref().is_some_and(|now| now.ends_with('…'));
+        let at = at.filter(|_| is_cut);
+        json!([what, field, called, now, back, by, also, at]).to_string()
+    };
+    let mut all: Vec<String> = over.iter().map(one).collect();
+    all.sort_unstable();
+    hex(&Sha256::digest(json!(all).to_string())[..8])
 }
 
 /// Leaves out the places that say nothing. An issue that has another status by now isn't where

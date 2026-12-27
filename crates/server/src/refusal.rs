@@ -102,11 +102,11 @@ impl From<CoreError> for Refusal {
                 message: words,
                 detail: json!({ "what": what, "field": field, "now": now }),
             },
-            CoreError::ChangedSince(changed) => Refusal {
+            CoreError::ChangedSince { changed, shown } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
                 message: words,
-                detail: json!({ "changed": changed }),
+                detail: json!({ "changed": changed, "shown": shown }),
             },
             CoreError::Held { message, held } => Refusal {
                 status: StatusCode::CONFLICT,

@@ -623,11 +623,11 @@ fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String>
     let mut known = Vec::new();
     let undone = match undo(b, event) {
         Ok(undone) => undone,
-        Err(CoreError::ChangedSince(over))
-            if over.iter().all(|one| comes_of_what_stays(one, retired)) =>
+        Err(CoreError::ChangedSince { changed, shown })
+            if changed.iter().all(|one| comes_of_what_stays(one, retired)) =>
         {
-            known = over;
-            b.store.undo(&owner_ctx(), event, true).unwrap()
+            known = changed;
+            b.store.undo(&owner_ctx(), event, Some(&shown)).unwrap()
         }
         Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
         Err(other) => panic!("{other:?}"),
@@ -1046,14 +1046,14 @@ proptest! {
                 prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
                 prop_assert_eq!(newest_event(b), at);
             }
-            if let Err(CoreError::ChangedSince(over)) = &undone {
-                for one in over {
+            if let Err(CoreError::ChangedSince { changed, shown }) = &undone {
+                for one in changed {
                     prop_assert!(one.now != one.back, "{:?}", one);
                     // Somebody did that, or it says what else would go.
                     prop_assert!(one.by.is_some() || one.also.is_some(), "{:?}", one);
                 }
-                asked.clone_from(over);
-                undone = b.store.undo(&owner_ctx(), event, true);
+                asked.clone_from(changed);
+                undone = b.store.undo(&owner_ctx(), event, Some(shown));
             }
             let undone = match undone {
                 Ok(undone) => undone,

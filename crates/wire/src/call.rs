@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -311,12 +312,19 @@ pub enum OwnerOp {
         text: String,
     },
     /// Takes back all that was changed in one call, by the number of any of its events.
-    /// Answers `Undone`. If something was changed again since then, it is refused, and
-    /// `detail` has a list of `ChangedSince` in `changed`. With `anyway` that is written over.
+    /// Answers `Undone`. If something was changed again since then, it is refused with a
+    /// question: `detail` has a list of `ChangedSince` in `changed`, and in `shown` a short mark
+    /// of that list. Whoever has seen the list and wants it all the same sends that mark back
+    /// in `anyway`. Then it is written over, unless the list is another one by then: it is
+    /// refused again, with the new list and its mark.
     Undo {
         event: i64,
-        #[serde(default)]
-        anyway: bool,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "a_mark"
+        )]
+        anyway: Option<String>,
     },
     /// Puts all of these into the trash, or none. A crew member is retired. The claim on an
     /// issue ends, if its `held_by` says whose it is. Refused if somebody else works on
@@ -387,4 +395,13 @@ pub struct ErrorBody {
     /// As in `Reply`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life: Option<String>,
+}
+
+/// A yes that doesn't say what it is a yes to counts for nothing, so whoever sends one is asked.
+fn a_mark<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    match Option::<Value>::deserialize(from)? {
+        Some(Value::String(mark)) => Ok(Some(mark)),
+        Some(Value::Bool(_)) | None => Ok(None),
+        Some(_) => Err(D::Error::custom("a yes is the mark of what was shown")),
+    }
 }

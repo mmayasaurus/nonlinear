@@ -192,7 +192,7 @@ impl KeyRing {
         store: &Store,
         ctx: &Ctx,
         event: i64,
-        anyway: bool,
+        anyway: Option<&str>,
     ) -> Result<Undone, CoreError> {
         const DONE: &str = "It was taken back, but what that means for the agents' keys couldn't \
                             be saved in keys.json.";

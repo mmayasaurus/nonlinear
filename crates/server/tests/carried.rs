@@ -983,7 +983,7 @@ async fn how_issues_are_tied() {
 async fn take_back(s: &Server, events: &[i64]) {
     let undo = OwnerOp::Undo {
         event: events[0],
-        anyway: false,
+        anyway: None,
     };
     let undone: Undone = owner(s, undo).await;
     assert_eq!(undone.events.len(), events.len());
@@ -1160,7 +1160,7 @@ async fn what_is_taken_back() {
     };
     let undo = |event, anyway| OwnerOp::Undo { event, anyway };
     let first = change("As it was", "Better").await;
-    let undone: Undone = owner(&s, undo(first, false)).await;
+    let undone: Undone = owner(&s, undo(first, None)).await;
     let title = async || view(&s, &id).await.title;
     assert_eq!(title().await, "As it was");
     assert_eq!(
@@ -1172,18 +1172,36 @@ async fn what_is_taken_back() {
     // Something came after it, and that is only written over if somebody insists.
     let first = change("As it was", "Better").await;
     change("Better", "Best").await;
-    let refused = Op::Owner(undo(first, false));
+    let refused = Op::Owner(undo(first, None));
     let refused = s
         .call(&s.owner(), serde_json::to_value(refused).unwrap())
         .await;
     assert_eq!(refused.status, 409);
-    let changed = &refused.body["detail"]["changed"];
-    let changed: Vec<ChangedSince> = serde_json::from_value(changed.clone()).unwrap();
+    let detail = refused.body["detail"].clone();
+    let changed: Vec<ChangedSince> = serde_json::from_value(detail["changed"].clone()).unwrap();
     let words = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
     assert_eq!(words(&changed[0]), ("Best".into(), "As it was".into()));
     assert_eq!(title().await, "Best");
-    let undone: Undone = owner(&s, undo(first, true)).await;
-    assert_eq!(undone.over, changed);
+
+    // A yes brings back the mark of what was shown. One without it, or with the mark of
+    // something else, is asked again.
+    let shown = detail["shown"].as_str().unwrap();
+    let say = async |yes: Value| {
+        let undo = json!({ "owner": { "undo": { "event": first, "anyway": yes } } });
+        s.call(&s.owner(), undo).await
+    };
+    for no_yes in [json!(true), json!("0a1b2c3d4e5f6071")] {
+        let again = say(no_yes).await;
+        assert_eq!((again.status, &again.body["detail"]), (409, &detail));
+    }
+    change("Best", "Best of all").await;
+    let late = say(json!(shown)).await;
+    assert_eq!(late.status, 409);
+    assert_eq!(late.body["detail"]["changed"][0]["now"], "Best of all");
+    change("Best of all", "Best").await;
+    let undone: Undone = owner(&s, undo(first, Some(shown.into()))).await;
+    let words_of = |over: &[ChangedSince]| over.iter().map(words).collect::<Vec<_>>();
+    assert_eq!(words_of(&undone.over), words_of(&changed));
     assert_eq!(title().await, "As it was");
 }
 
