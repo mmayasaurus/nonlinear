@@ -6,9 +6,9 @@ from screens import MUT
 from setup import box, choice
 
 MONO = "font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 13px"
-def settings(intro, rows, foot, small):
-    """A page of settings: one narrow column, one line for each thing."""
-    return f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"20px 24px 0" if small else "38px 40px 0"}"><div style="width: 780px; max-width: 100%"><p style="margin: 0 0 {16 if small else 22}px; font-size: 15px; line-height: 1.5; text-wrap: pretty">{intro}</p><ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{"".join(rows)}</ul><div style="margin-top: {12 if small else 16}px; font-size: 13px; line-height: 1.5; {MUT}">{foot}</div></div></div>'
+def settings(intro, rows, foot, small, below="", up=0):
+    """A page of settings: one narrow column, one line for each thing. `below`: what stands under the list. `up`: how far the page is scrolled down."""
+    return f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: {"20px 24px 0" if small else "38px 40px 0"}"><div style="width: 780px; max-width: 100%{f"; margin-top: -{up}px" if up else ""}"><p style="margin: 0 0 {16 if small else 22}px; font-size: 15px; line-height: 1.5; text-wrap: pretty">{intro}</p><ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{"".join(rows)}</ul><div style="margin-top: {12 if small else 16}px; font-size: 13px; line-height: 1.5; {MUT}">{foot}</div>{below}</div></div>'
 def line(mark, name, state, more="", right="", faces="", first=False, now=False):
     """One account or one place for hooks: its mark, its name, how it is, and what to do."""
     look = "; background: var(--soft); --ko: var(--soft)" if now else ""
@@ -80,8 +80,8 @@ def HooksAdd(small=False):
 FACES = list(FREE)
 def crewpage(p, small):
     return sidebar(p, "crew", small) + main(crewhead("crew", f'<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button>') + crewlist(p, small, ""))
-def AgentAdd(small=False, paid=False):
-    """In the small window the name is taken. `paid`: the account has a paid key."""
+def AgentAdd(small=False, paid=False, choosing=None):
+    """In the small window the name is taken. `paid`: the account has a paid key. `choosing(p)`: the choice of accounts that is open, while none is chosen yet."""
     p = Page()
     faces = "".join(f'<button aria-label="{n}" aria-pressed="{"true" if n == FACES[0] else "false"}" style="padding: 3px; border: 2px solid {"var(--acc)" if n == FACES[0] else "transparent"}; border-radius: 16px; background: none; display: flex">{p.av(n, 46)}</button>' for n in FACES)
     lab = lambda t: f'<span style="display: block; margin-bottom: 6px; font-weight: 600">{t}</span>'
@@ -89,11 +89,14 @@ def AgentAdd(small=False, paid=False):
     if small: name = box("name", "Name", "Merino", '<span style="font-weight: 600; color: var(--stuck)">Merino is in the crew already. Choose another name.</span>', typing=True).replace("1px solid var(--acc)", "1px solid var(--stuck)")
     costs = "" if not paid else f'<p style="margin: 7px 0 0; font-size: 13px; line-height: 1.45"><span style="display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--stuck)">{p.ic("key", 17)}Runs on a paid key</span>Each request costs money.<br><a href="Accounts.dc.html" style="{LINK}">Sign in with your plan</a></p>'
     runs = f'<div>{lab("Runs on")}<button style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left">{"Codex" if paid else "Claude, account 1"}</span>{DOWN(p, 15)}</button>{costs if paid else f"<p style=\"margin: 6px 0 0; font-size: 13px; {MUT}\">Signed in with a plan</p>"}</div>'
+    if choosing: name = box("name", "Name", "Cormo")
+    if choosing: runs = f'<div>{lab("Runs on")}<div style="position: relative"><button aria-haspopup="listbox" aria-expanded="true" style="display: flex; align-items: center; gap: 9px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 13px; border: 1px solid var(--acc); border-radius: 8px; background: var(--card); font-size: 15px"><span style="flex: 1; text-align: left; {MUT}">Choose an account</span>{DOWN(p, 15)}</button>{choosing(p)}</div></div>'
     good = box("good", "Good at", "Layouts and small drawings", "Helps you to choose who gets an issue. You can leave it empty.")
     teams = f'<div style="display: flex; align-items: center; justify-content: space-between">{lab("May work in").replace("margin-bottom: 6px; ", "")}{seg(p, "Every team", "Every team", "Only some")}</div>'
     gap = 15 if small else 20
     body = f'<div style="padding: {14 if small else 18}px 20px {17 if small else 22}px; display: flex; flex-direction: column; gap: {gap}px"><div>{lab("Face")}<div style="display: flex; justify-content: space-between; margin: 0 -5px">{faces}</div></div><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px">{name}{runs}</div>{good}{teams}</div>'
-    go = f'<button {"disabled" if small else ""} style="{PRIM}{"; background: var(--sel); color: var(--mut)" if small else ""}">{"Add" if small else "Add Cormo"}</button>'
+    off = small or choosing
+    go = f'<button {"disabled" if off else ""} style="{PRIM}{"; background: var(--sel); color: var(--mut)" if off else ""}">{"Add" if small else "Add Cormo"}</button>'
     d = dialog("Add an agent", 560, title("Add an agent") + body + footer("You can change all of this later.", "Cancel", go))
     return page("Adding an agent", p, crewpage(p, small) + veil(d, 50 if small else 150), small)
 def AgentSignOn(other=False):

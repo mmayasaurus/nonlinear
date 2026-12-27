@@ -22,18 +22,22 @@ def newsmark(p, kind, size=17):
     if kind == "done": return p.st("done", size)
     if kind == "back": return p.ic("undo", size, "color: var(--prog)")
     if kind == "pr": return p.ic("pr", size, "color: var(--rev)")
+    if kind == "moved": return p.ic("crew", size, "color: var(--rev)")
     return flagmark(p, kind, size)
-def news(p, kind, what, n, when, new=True, on=False):
-    title = OTHER.get(n) or ISS[n][2]
+def news(p, kind, what, n, when, new=True, on=False, said=""):
+    """`said`: what stands under it if it isn't about an issue."""
+    said = said or f"NON-{n}, {OTHER.get(n) or ISS[n][2]}"
     dot = '<span role="img" aria-label="New" style="flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--acc)"></span>' if new else ""
-    return f"""<a href="Inbox.dc.html" {'aria-current="true"' if on else ""} style="display: flex; gap: 11px; padding: 6px 12px; border-radius: 9px; {"background: var(--sel); --ko: var(--sel)" if on else ""}"><span style="display: flex; padding-top: 1px">{newsmark(p, kind)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: {600 if new else 500}">{what}</span><span style="flex: none; font-size: 13px; {MUT}">{when}</span></span><span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>NON-{n}, {title}</span>{dot}</span></span></a>"""
+    return f"""<a href="Inbox.dc.html" {'aria-current="true"' if on else ""} style="display: flex; gap: 11px; padding: 6px 12px; border-radius: 9px; {"background: var(--sel); --ko: var(--sel)" if on else ""}"><span style="display: flex; padding-top: 1px">{newsmark(p, kind)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: {600 if new else 500}">{what}</span><span style="flex: none; font-size: 13px; {MUT}">{when}</span></span><span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>{said}</span>{dot}</span></span></a>"""
 
-def Inbox(small=False):
+def Inbox(small=False, other=None):
+    """`other(p)`: something else than Weld is opened. Gives its line, the newest of what went well, and what stands beside the list."""
     p = Page()
     head = lambda t, when: f'<h2 style="margin: 0; padding: 0 12px 2px; display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 700">{t}<span style="font-size: 13px; font-weight: 400; {MUT}">{when}</span></h2>'
-    part = lambda t, rows: f'<h3 style="margin: 0; padding: 8px 12px 3px; font-size: 13px; font-weight: 500; {MUT}">{t} <span style="font-weight: 400">{len(rows)}</span></h3>' + "".join(news(p, *a, on=a[2] == 21) for a in rows)
+    first, beside_ = other(p) if other else ("", "")
+    part = lambda t, rows, first="": f'<h3 style="margin: 0; padding: 8px 12px 3px; font-size: 13px; font-weight: 500; {MUT}">{t} <span style="font-weight: 400">{len(rows) + bool(first)}</span></h3>' + first + "".join(news(p, *a, on=a[2] == 21 and not other) for a in rows)
     left = f"""<section aria-label="What happened" style="flex: 0 0 {312 if small else 404}px; box-sizing: border-box; padding: 14px 10px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: 15px">
-<div>{head("While you were away", "Since 11:20 AM")}{part("May need a look", LOOK)}{part("Went well", WELL)}</div>
+<div>{head("While you were away", "Since 11:20 AM")}{part("May need a look", LOOK)}{part("Went well", WELL[:-1] if other else WELL, first)}</div>
 <div>{head("Before that", "")}{"".join(news(p, *a, new=False) for a in BEFORE)}</div></section>"""
     pad = "24px 26px" if small else "34px 44px"
     right = f"""<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: column; gap: 20px">
@@ -42,6 +46,7 @@ def Inbox(small=False):
 <div style="display: flex; flex-wrap: wrap; gap: 8px 18px">{flag(p, "waiting")}{flag(p, "overdue", "Overdue by 2 days")}{flag(p, "yours")}</div>
 <div style="max-width: 640px">{field(p, "help", "Write to Weld", "send", "Send")}<p style="margin: 8px 0 0; font-size: 13px; {MUT}">Weld reads it at its next step. It is kept on the issue as a comment.</p></div>
 <div style="display: flex; flex-wrap: wrap; gap: 8px"><button style="{SEC}">{p.ic("mine",16)}Open NON-21</button><button style="{SEC}">{p.ic("crew",16)}Give it to somebody else</button></div></article>"""
+    right = beside_ or right
     bar = top("Inbox", "What happened. Nothing here waits for an answer.", f'<button style="{SEC}">{p.ic("check",16)}Mark all as read</button>')
     return page("Inbox", p, sidebar(p, "inbox", small) + main(bar + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>'), small)
 
@@ -129,13 +134,16 @@ NOW = [("Distaff", "Planning, leading others", "Leading the move from Linear", "
        ("Shetland", "Screens and motion", "Working on NON-12", "--ink", "Claude, account 2", "1 min ago"), ("Jacob", "Planning, writing", "Waiting on you", "--ask", "Claude, account 1", "8 min ago"),
        ("Weld", "Imports, data clean-up", "Stuck on NON-21", "--stuck", "Codex", "2 min ago"), ("Madder", "Reviewing others’ work", "Working on NON-28", "--ink", "Codex", "1 min ago"),
        ("Niddy", "Research, long documents", "Quiet on NON-34", "--prog", "Gemini, in Antigravity", "Just now"), ("Bobbin", "Small, clear jobs", "Checking NON-3", "--ink", "GLM", "Just now"), ("Romney", "Drawing, icons", "Not on shift", "--mut", "Claude, account 2", "12:35 PM")]
-def crewlist(p, small, on):
-    face = lambda n, more="": f'<span style="display: flex; align-items: center; gap: 12px; min-width: 0">{p.av(n, 38)}<span style="line-height: 1.35; min-width: 0"><span style="font-size: 15px; font-weight: 700">{n}</span><br><span style="font-size: 13px; {MUT}">{more or AV[n][0]}</span></span></span>'
+def crewlist(p, small, on, ticked=None):
+    """`ticked`: who is chosen for something. None while nobody is being chosen."""
+    picked = ticked or ()
+    face = lambda n, more="": f'<span style="display: flex; align-items: center; gap: 12px; min-width: 0">{"" if ticked is None else tick(p, n in picked)}{p.av(n, 38)}<span style="line-height: 1.35; min-width: 0"><span style="font-size: 15px; font-weight: 700">{n}</span><br><span style="font-size: 13px; {MUT}">{more or AV[n][0]}</span></span></span>'
     out = []
     for n, good, now, c, runs, heard in NOW:
-        look = "background: var(--sel); --ko: var(--sel)" if n == on else ""
-        state = f'<span style="font-weight: 600; color: var({"--ink" if n == on and c != "--mut" else c})">{now}</span>'
-        told = f'<span style="color: var({"--ink" if n == on else c}); font-weight: 600">{now}</span>' if c not in ("--ink", "--mut") else now
+        look = "background: var(--sel); --ko: var(--sel)" if n == on else "background: var(--soft); --ko: var(--soft)" if n in picked else ""
+        tinted = n == on or n in picked
+        state = f'<span style="font-weight: 600; color: var({"--ink" if tinted and c != "--mut" else c})">{now}</span>'
+        told = f'<span style="color: var({"--ink" if tinted else c}); font-weight: 600">{now}</span>' if c not in ("--ink", "--mut") else now
         cells = f'{face(n, told)}<span style="font-size: 13px; text-align: right; {MUT}">{heard}</span>' if small else f'{face(n)}<span>{good}</span>{state}<span>{runs}</span><span style="{MUT}">{heard}</span>'
         out.append(f'<a href="CrewWork.dc.html" {"aria-current=&quot;true&quot;".replace("&quot;", chr(34)) if n == on else ""} style="display: grid; grid-template-columns: {"minmax(0, 1fr) auto" if small else "19% 24% 22% 20% 15%"}; align-items: center; min-height: 58px; padding: 0 {12 if small else 14}px; border-radius: 9px; {look}">{cells}</a>')
     head = "" if small else f'<div style="display: grid; grid-template-columns: 19% 24% 22% 20% 15%; padding: 0 14px 8px; font-size: 13px; {MUT}">' + "".join(f"<span>{t}</span>" for t in ["Agent", "Good at", "Right now", "Runs on", "Last heard from"]) + "</div>"
