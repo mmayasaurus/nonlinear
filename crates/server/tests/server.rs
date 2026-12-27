@@ -396,6 +396,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 issue: id(),
                 name: "a.txt".into(),
                 sha: "0".repeat(64),
+                from: None,
             },
             false,
         ),

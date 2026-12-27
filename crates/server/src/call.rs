@@ -539,7 +539,12 @@ impl Asked<'_> {
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
             Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
-            Op::Attach { issue, name, sha } => value(store.attach(ctx, &issue, &name, &sha)),
+            Op::Attach {
+                issue,
+                name,
+                sha,
+                from,
+            } => value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref())),
             Op::Prove {
                 id,
                 line,

@@ -156,11 +156,14 @@ pub enum Op {
         id: String,
         handoff: NewHandoff,
     },
-    /// Puts a file that was sent before on an issue. Answers `Attached`.
+    /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
+    /// wasn't in the folder where the agent works. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
     },
     Prove {
         id: String,

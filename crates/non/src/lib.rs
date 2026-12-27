@@ -6,6 +6,7 @@ mod client;
 mod commands;
 mod ending;
 mod follow;
+mod from_where;
 mod hook;
 mod hooks;
 mod identity;

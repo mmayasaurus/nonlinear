@@ -529,8 +529,25 @@ fn unreadable() -> ClientError {
 
 /// Words about a file of the agent's. Its path goes below them.
 fn about(path: &Path, why: &str) -> ClientError {
-    let path = quoted("", &path.to_string_lossy());
-    ClientError::Words(format!("{why}\n{path}"))
+    ClientError::Words(words_about(path, why))
+}
+
+fn words_about(path: &Path, why: &str) -> String {
+    format!("{why}\n{}", quoted("", &path.to_string_lossy()))
+}
+
+/// Refuses what can't be sent, whatever is in it.
+pub(crate) fn must_be_a_file(path: &Path) -> Result<(), String> {
+    let why = match path.metadata() {
+        Ok(found) if found.is_file() => return Ok(()),
+        Ok(found) if found.is_dir() => {
+            "The path below is a folder, and only a file can be attached. Nothing was sent. Pack \
+             the folder into one file first, or attach what matters in it."
+        }
+        Ok(_) => "What is at the path below isn't an ordinary file, so nothing was sent.",
+        Err(_) => "There is no file at the path below, or it can't be looked at. Nothing was sent.",
+    };
+    Err(words_about(path, why))
 }
 
 /// A file on its way: as much of it as there was when it was opened.
@@ -544,29 +561,7 @@ struct Sending {
 impl Sending {
     fn open(path: &Path) -> Result<Sending, ClientError> {
         // Before it is opened: a pipe would keep that waiting.
-        match path.metadata() {
-            Ok(found) if found.is_file() => {}
-            Ok(found) if found.is_dir() => {
-                return Err(about(
-                    path,
-                    "The path below is a folder, and only a file can be attached. Nothing was \
-                     sent. Pack the folder into one file first, or attach what matters in it.",
-                ));
-            }
-            Ok(_) => {
-                return Err(about(
-                    path,
-                    "What is at the path below isn't an ordinary file, so nothing was sent.",
-                ));
-            }
-            Err(_) => {
-                return Err(about(
-                    path,
-                    "There is no file at the path below, or it can't be looked at. Nothing was \
-                     sent.",
-                ));
-            }
-        }
+        must_be_a_file(path).map_err(ClientError::Words)?;
         let open = || {
             let file = File::open(path)?;
             let left = file.metadata()?.len();

@@ -193,7 +193,12 @@ fn words(
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
             let outside = file.flatten().is_some_and(|file| file.outside);
-            return Ok((text("name"), outside));
+            // Where it was, if that wasn't where the agent worked.
+            let said = match (text("name"), text("from")) {
+                (Some(name), Some(from)) => Some(format!("{name} (from {from})")),
+                (name, _) => name,
+            };
+            return Ok((said, outside));
         }
         "project.add" | "status.add" | "crew.add" => text("name"),
         "issue.status" => text("status").map(|status| match stuck(side) {

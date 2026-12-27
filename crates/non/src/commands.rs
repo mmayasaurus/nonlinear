@@ -23,7 +23,7 @@ use crate::words::{
     SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, not_saved,
     nothing_next, open_questions, summed_up, unknown, whoami, with_option,
 };
-use crate::{input, mcp, save};
+use crate::{from_where, input, mcp, save};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
@@ -594,7 +594,12 @@ impl Ready {
                     )
                 })
             }
-            Command::Attach { id, path, name } => self.attach(command, id, path, name.as_deref()),
+            Command::Attach {
+                id,
+                path,
+                name,
+                anyway,
+            } => self.attach(command, id, (path, *anyway), name.as_deref()),
             Command::Prove {
                 id,
                 text,
@@ -777,9 +782,15 @@ impl Ready {
         &mut self,
         command: &Command,
         id: &str,
-        path: &Path,
+        (path, anyway): (&Path, bool),
         name: Option<&str>,
     ) -> Result<Done, Failed> {
+        let all_the_same = || {
+            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
+            with_option(&mut all, "--name", name);
+            all + " --anyway"
+        };
+        let file = from_where::look(path, &self.place, &home()?, anyway, all_the_same)?;
         let own = || path.file_name().map(|name| name.to_string_lossy());
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),
@@ -789,13 +800,14 @@ impl Ready {
                 ));
             }
         };
-        let sent = self.client.send_file(&self.place, path, WAIT);
+        let sent = self.client.send_file(&self.place, &file.path, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
             sha,
+            from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;
