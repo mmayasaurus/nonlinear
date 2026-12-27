@@ -660,7 +660,7 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 
 ### Task 55: Attack it, prove it, and ask
 
-**Files:** Modify: `docs/notes/{ways-threats,who-and-ways-results}.md`
+**Files:** Modify: `docs/notes/{ways-threats,who-and-ways-results}.md`, `docs/linear-parity.md`
 
 - [ ] **Step 1: The attack,** by a fresh agent with the threat page and a test copy: in turn a worker with its key and fence, code under review, a hostile repository, the window's key, a reviewer that lies, a way from a file. Its goals: a pull request before its rounds; a merge with something important open that nobody saw; end the rounds early; get a finding closed by whoever built it; write or change a command without the pane; turn a protection off or raise a number without the pane; use a right in a project that it wasn't given for, or get a further one with it; make a running piece take a looser version; make a text look like a rule of the owner's; get a card that the owner's words didn't ask for, or one that is done without a press; make a rule stronger until it holds work up; make the counts lie; hold back an agent that was opened outside where the owner didn't turn that on, or get around it where they did, but by the ways that the page names. Everything found is mended, with a test, and attacked once more.
 - [ ] **Step 2: Rounds with a known answer.** 20 merged pull requests of this repository, each with a mistake put back that was found then, and 10 without one. Careful's rounds with real agents. Written down for each round: found, missed, false alarms, what it used. *If the third round finds nothing that the first two didn't, and raises alarms:* the owner is told, and Careful begins with two.
@@ -681,7 +681,7 @@ an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do i
 
 ### Task 57: A way as a file
 
-**Files:** Create: `crates/core/src/way_file.rs`. Modify: `Ways.tsx`, `code/fence.rs` (11a's list of files that start programs), `docs/guide/for-you.md`. Test: `crates/core/tests/way_file.rs`
+**Files:** Create: `crates/core/src/way_file.rs`. Modify: `Ways.tsx`, `code/fence.rs` (11a's list of files that start programs), `docs/guide/for-you.md`, `docs/linear-parity.md`. Test: `crates/core/tests/way_file.rs`
 
 **Waits for:** Task 56.
 
@@ -741,8 +741,8 @@ These plans change none of them themselves. "With" says which task brings the ch
 | Stage 13 | Its file of a setup | A way can bring commands, names and accounts, each with a tick | its Task 10 |
 | `AGENTS.md`; the design, 2.1, rule 2 | "**Never block an agent.** Hooks finish within 2 seconds and always exit 0." | "… unless the owner turned 'Also for agents that I open myself' on. A 'Not yet' has the exit code that its program asks for, and nothing is held if the server doesn't answer." | 52 |
 | `AGENTS.md` | "Never lose work" | One more of the copies that go by themselves: what a program wrote down for one reading of its own text | 32 |
-| The plans' `README.md` | Table, lanes, rule 5 | A row for each of these files; "12a ▸ Automatic", "12b ▸ instructions", "6b ▸ 6c ▸ 6d", with 11a's 3 and 4 and 9c's 2 to 4 before 6d | the yes to this plan; 56 |
-| `docs/linear-parity.md` | "Choosing the model for each job"; "Instructions for agents"; "The rules for agents and the settings as one file"; "Your own script before every change" | 6c; 6c, for everything, a team and one agent; 6d, last; 6d as own commands | 34, 42, 55, 57 |
+| The plans' `README.md` | Table, lanes, rule 5 | A row for each of these files; "12a ▸ Automatic", "12b ▸ instructions", "6b ▸ 6c ▸ 6d", with 11a's 3 and 4 and 9c's 2 to 4 before 6d | 25; rule 5: 56 |
+| `docs/linear-parity.md` | "Choosing the model for each job" (42); "Instructions for agents" (34); "The rules for agents and the settings as one file"; "Your own script before every change" | 6c; 6c, for everything, a team and one agent; 6d, last; 6d as own commands | 34, 42, 55, 57 |
 | `docs/mockups/README.md` | The tabs of "Crew and accounts" | Three more | the drawings |
 | | `MainAgent` | Gemini and GLM can be chosen, each with its sentence. **Somebody else changes this drawing** | before 41 |
 | | `JobsTurnOn` | "Only for questions" at Gemini becomes its choice; sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |

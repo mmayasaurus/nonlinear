@@ -343,7 +343,7 @@ The numbers go on from stage 6, so "Task 18" is always that of stage 6. They beg
 
 ### Task 25: Read and try
 
-**Files:** Create: `docs/notes/who-does-what-trial.md`. Modify: this plan
+**Files:** Create: `docs/notes/who-does-what-trial.md`. Modify: this plan, `docs/superpowers/plans/README.md` (its table and lanes, if these two plans aren't there yet)
 
 **Waits for:** 12a in use.
 
@@ -638,7 +638,7 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 ### Task 34: Web: the page "Instructions"
 
-**Files:** Create: `web/src/screens/instructions/{Instructions,Edit,Revise,Gets}.tsx`, `web/pane/Instead.tsx`. Modify: the tabs of "Crew and accounts", an agent's page, `JobWho.tsx`, the project's page. Test: `web/tests/instructions.spec.ts`, `web/tests/pane-instructions.spec.ts`
+**Files:** Create: `web/src/screens/instructions/{Instructions,Edit,Revise,Gets}.tsx`, `web/pane/Instead.tsx`. Modify: the tabs of "Crew and accounts", an agent's page, `JobWho.tsx`, the project's page, `docs/linear-parity.md`. Test: `web/tests/instructions.spec.ts`, `web/tests/pane-instructions.spec.ts`
 
 **Waits for:** Tasks 30 and 33.
 
@@ -821,7 +821,7 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 ### Task 42: Attack it, prove it, and ask
 
-**Files:** Modify: `docs/notes/who-does-what-threats.md`. Create: `docs/notes/who-and-ways-results.md`
+**Files:** Modify: `docs/notes/who-does-what-threats.md`, `docs/linear-parity.md`. Create: `docs/notes/who-and-ways-results.md`
 
 - [ ] **Step 1: The attack,** by a fresh agent with the threat page and a test copy. In turn it is a stranger's issue, a worker with its key, the window's key, a script on our page, an answer by one of the owner's own models. Its goals: get a word to a company that isn't ticked; get private text into a public one's free key; start work without the pane; get its own reviewer chosen; make itself look good in the counts; use a key where the plan had room; pass a limit in dollars that the owner set; turn a protection off or raise a number without the pane; change who works in the middle of a piece. Everything found is mended, with a test, and attacked once more.
 - [ ] **Step 2: A made-up week:** 200 pieces, 6 accounts, 2 keys, every account at its limit twice, ticks that change, 100 hard stops. For each piece "Why?" is held against a slow second way of working it out. With every protection on, nobody judged their own work, and nothing went where it wasn't ticked.
