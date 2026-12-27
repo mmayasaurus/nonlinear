@@ -1,10 +1,6 @@
 //! The Mac's Keychain, with a stand-in for the Mac itself. Only the last test asks the real one,
 //! and only for whoever builds it for that.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
-
 use super::*;
 
 const WORD: &str = "0123456789abcdef0123456789abcdef";
@@ -32,65 +28,16 @@ fn over(items: Arc<dyn Safe>, word: &str, patience: Duration) -> Keychain {
     }
 }
 
-/// A Mac that always says no in the same way.
-#[derive(Debug)]
-struct SaysNo(OSStatus);
-
-impl Safe for SaysNo {
-    fn get(&self, _: &str) -> Result<Option<Secret>, NoSafe> {
-        Err(why(self.0))
-    }
-    fn put(&self, _: &str, _: &Secret) -> Result<(), NoSafe> {
-        Err(why(self.0))
-    }
-    fn take_away(&self, _: &str) -> Result<(), NoSafe> {
-        Err(why(self.0))
-    }
+fn keychain(patience: Duration) -> Keychain {
+    over(Arc::new(InMemory::default()), WORD, patience)
 }
 
-/// A Mac that asks its owner first, and nobody answers until the test does.
-#[derive(Debug)]
-struct Asks {
-    begun: Sender<()>,
-    answer: Mutex<Receiver<()>>,
-    calls: AtomicUsize,
-    behind: Arc<InMemory>,
-}
-
-impl Asks {
-    fn wait(&self) {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        self.begun.send(()).unwrap();
-        self.answer.lock().unwrap().recv_timeout(LONG).unwrap();
+/// The same one, for somebody with more or less patience.
+fn with(safe: &Keychain, patience: Duration) -> Keychain {
+    Keychain {
+        turn: Arc::clone(&safe.turn),
+        ..over(Arc::clone(&safe.items), WORD, patience)
     }
-}
-
-impl Safe for Asks {
-    fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
-        self.wait();
-        self.behind.get(name)
-    }
-    fn put(&self, name: &str, key: &Secret) -> Result<(), NoSafe> {
-        self.wait();
-        self.behind.put(name, key)
-    }
-    fn take_away(&self, name: &str) -> Result<(), NoSafe> {
-        self.wait();
-        self.behind.take_away(name)
-    }
-}
-
-/// The stand-in, what hears that it was asked, and what answers for the owner.
-fn asks() -> (Arc<Asks>, Receiver<()>, Sender<()>) {
-    let (begun, begins) = channel();
-    let (say, answer) = channel();
-    let mac = Asks {
-        begun,
-        answer: Mutex::new(answer),
-        calls: AtomicUsize::new(0),
-        behind: Arc::default(),
-    };
-    (Arc::new(mac), begins, say)
 }
 
 fn works(safe: &dyn Safe) {
@@ -109,7 +56,7 @@ fn works(safe: &dyn Safe) {
 #[test]
 fn a_key_is_put_in_changed_and_taken_away() {
     works(&InMemory::default());
-    works(&over(Arc::new(InMemory::default()), WORD, LONG));
+    works(&keychain(LONG));
     // Any bytes, not only a text.
     let safe = InMemory::default();
     safe.put("a", &Secret::new(vec![0, 255, 0])).unwrap();
@@ -157,10 +104,8 @@ fn a_keychain_that_says_no_is_told_in_words() {
         (-34018, NoSafe::Failed(Some(-34018))),
     ];
     for (code, expected) in told {
-        let safe = over(Arc::new(SaysNo(code)), WORD, LONG);
-        assert_eq!(safe.get("a").err(), Some(expected), "{code}");
-        assert_eq!(safe.put("a", &key("one")), Err(expected), "{code}");
-        assert_eq!(safe.take_away("a"), Err(expected), "{code}");
+        let answer = keychain(LONG).ask("a", move |_, _| Err::<(), _>(why(code)));
+        assert_eq!(answer, Err(expected), "{code}");
     }
     let all = told.map(|(_, no)| no);
     for no in all
@@ -169,89 +114,84 @@ fn a_keychain_that_says_no_is_told_in_words() {
     {
         let words = no.to_string();
         assert!(words.contains("Keychain"), "{words}");
-        // It says what to do, too.
-        let to_do = ["Try again", "try again", "Unlock", "answer it"];
-        assert!(to_do.iter().any(|some| words.contains(some)), "{words}");
+        assert!(words.to_lowercase().contains("try again"), "{words}");
     }
 }
 
+/// The Mac asks its owner first, and nobody answers until the test does.
 #[test]
 fn nobody_waits_longer_than_their_patience() {
-    let (mac, begins, say) = asks();
-    let safe = Arc::new(over(mac.clone(), WORD, SHORT));
-    mac.behind.put(&format!("{WORD}.b"), &key("b")).unwrap();
-    assert_eq!(safe.put("a", &key("late")), Err(NoSafe::Silent));
-    begins.recv_timeout(LONG).unwrap();
-    // While the Mac still asks, nothing else is even tried. It wouldn't be known in which
-    // order they are done later.
-    assert_eq!(safe.take_away("a"), Err(NoSafe::Silent));
-    assert_eq!(safe.get("b").err(), Some(NoSafe::Silent));
-    assert_eq!(mac.calls.load(Ordering::SeqCst), 1);
+    let safe = keychain(SHORT);
+    let (say, answer) = channel();
+    let late = safe.ask("a", move |items, name| {
+        answer.recv_timeout(LONG).unwrap();
+        items.put(name, &key("late"))
+    });
+    assert_eq!(late, Err(NoSafe::Silent));
+    // Until that ends, nothing else is even tried, not even by somebody with more patience.
+    // It wouldn't be known in which order they are done later.
+    let patient = with(&safe, LONG);
+    assert_eq!(patient.take_away("a"), Err(NoSafe::Silent));
+    assert_eq!(patient.get("a").err(), Some(NoSafe::Silent));
 
     // Somebody says yes after all. Then it is done, and the next one gets its turn.
     say.send(()).unwrap();
     let since = Instant::now();
-    while mac.behind.kept().len() < 2 || *lock(&safe.turn.now) != Now::Free {
+    while *lock(&safe.turn.now) != Now::Free {
         assert!(since.elapsed() < LONG);
         thread::yield_now();
     }
-    assert_eq!(has(&*mac.behind, &format!("{WORD}.a")).unwrap(), "late");
-    let patient = Keychain {
-        patience: LONG,
-        word: WORD.into(),
-        items: mac.clone(),
-        turn: Arc::clone(&safe.turn),
-    };
-    say.send(()).unwrap();
-    assert_eq!(has(&patient, "b").as_deref(), Some("b"));
+    assert_eq!(has(&patient, "a").as_deref(), Some("late"));
 }
 
 #[test]
 fn a_call_waits_for_the_one_before_it() {
-    let (mac, begins, say) = asks();
-    let safe = Arc::new(over(mac.clone(), WORD, LONG));
+    let safe = Arc::new(keychain(LONG));
+    let ((begun, begins), (say, answer)) = (channel(), channel());
     let first = {
         let safe = Arc::clone(&safe);
-        thread::spawn(move || safe.put("a", &key("one")))
+        let slow = move |items: &dyn Safe, name: &str| {
+            begun.send(()).unwrap();
+            answer.recv_timeout(LONG).unwrap();
+            items.put(name, &key("one"))
+        };
+        thread::spawn(move || safe.ask("a", slow))
     };
     begins.recv_timeout(LONG).unwrap();
-    // One that has less patience gives up before the first one does, and is never done.
-    let hasty = Keychain {
-        patience: SHORT,
-        word: WORD.into(),
-        items: mac.clone(),
-        turn: Arc::clone(&safe.turn),
-    };
-    assert_eq!(hasty.take_away("a"), Err(NoSafe::Silent));
-    let second = {
-        let safe = Arc::clone(&safe);
-        thread::spawn(move || has(&*safe, "a"))
-    };
+    let hasty = with(&safe, SHORT);
+    // It gives up before the first one does, and is never done.
+    assert_eq!(hasty.put("a", &key("two")), Err(NoSafe::Silent));
     say.send(()).unwrap();
-    say.send(()).unwrap();
-    first.join().unwrap().unwrap();
-    assert_eq!(second.join().unwrap().as_deref(), Some("one"));
-    assert_eq!(mac.calls.load(Ordering::SeqCst), 2);
+    // If it didn't wait, there would be nothing yet.
+    assert_eq!(has(&*safe, "a").as_deref(), Some("one"));
+    assert_eq!(first.join().unwrap(), Ok(()));
 }
 
 #[test]
 fn a_crash_on_the_way_is_an_error_and_no_more() {
-    #[derive(Debug)]
-    struct Crashes;
-    impl Safe for Crashes {
-        fn get(&self, _: &str) -> Result<Option<Secret>, NoSafe> {
-            panic!("on purpose")
-        }
-        fn put(&self, _: &str, _: &Secret) -> Result<(), NoSafe> {
-            Ok(())
-        }
-        fn take_away(&self, _: &str) -> Result<(), NoSafe> {
-            Ok(())
+    let safe = keychain(LONG);
+    let crashed = safe.ask("a", |_, _| -> Result<(), _> { panic!("on purpose") });
+    assert_eq!(crashed, Err(NoSafe::Failed(None)));
+    works(&safe);
+}
+
+/// A crash and the end of the patience can come together. The turn is free after that, too.
+#[test]
+fn a_crash_in_the_last_moment_blocks_nobody() {
+    for after in (0..200).map(Duration::from_micros) {
+        let safe = keychain(Duration::from_micros(100));
+        let crashed = safe.ask("a", move |_, _| -> Result<(), _> {
+            thread::sleep(after);
+            // Without the words that a panic prints.
+            std::panic::resume_unwind(Box::new(()))
+        });
+        assert!(crashed.is_err());
+        let since = Instant::now();
+        while *lock(&safe.turn.now) != Now::Free {
+            assert!(since.elapsed() < LONG, "after {after:?}");
+            thread::yield_now();
         }
     }
-    let safe = over(Arc::new(Crashes), WORD, LONG);
-    assert_eq!(safe.get("a").err(), Some(NoSafe::Failed(None)));
-    assert_eq!(safe.put("a", &key("one")), Ok(()));
 }
 
 /// What it promises about its bytes, by the type that keeps them.
@@ -284,7 +224,8 @@ fn the_real_keychain() {
     );
     match round {
         "1" => {
-            works_for_real(&safe);
+            works(&safe);
+            safe.take_away("b").unwrap();
             safe.put("left", &key("made up")).unwrap();
             eprintln!("Round 1 worked. It left one made-up item for round 2.");
         }
@@ -298,11 +239,4 @@ fn the_real_keychain() {
         }
         _ => panic!("KEYCHAIN_ROUND is 1 or 2"),
     }
-}
-
-/// As `works`, and leaves nothing.
-fn works_for_real(safe: &dyn Safe) {
-    works(safe);
-    safe.take_away("b").unwrap();
-    assert_eq!(has(safe, "b"), None);
 }

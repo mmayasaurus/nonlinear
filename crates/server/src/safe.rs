@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -21,7 +21,7 @@ use security_framework::passwords::{
 };
 use zeroize::Zeroizing;
 
-/// How long the Mac has for one call. If it asks the owner something, so do they.
+/// How long the Mac has for one call, and its owner if it asks them something.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// What the items are called for the owner, also when the Mac asks.
 const SERVICE: &str = "Nonlinear";
@@ -70,34 +70,31 @@ fn chosen(
 /// A key, or anything else that nobody may see. It is overwritten when it goes.
 ///
 /// ```
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let bytes: &[u8] = key.open();
+/// # use nonlinear_server::Secret;
+/// let _ = Secret::new(vec![]).open();
 /// ```
 ///
-/// It can't be printed, not even for finding a mistake:
+/// It can't be printed, not even for finding a mistake, nor copied, compared or turned into JSON:
 ///
 /// ```compile_fail
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let _ = format!("{key}");
+/// # use nonlinear_server::Secret;
+/// let _ = format!("{}", Secret::new(vec![]));
 /// ```
 /// ```compile_fail
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let _ = format!("{key:?}");
-/// ```
-///
-/// Nor copied, compared or turned into JSON:
-///
-/// ```compile_fail
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let _: nonlinear_server::Secret = key.clone();
+/// # use nonlinear_server::Secret;
+/// let _ = format!("{:?}", Secret::new(vec![]));
 /// ```
 /// ```compile_fail
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let _ = key == key;
+/// # use nonlinear_server::Secret;
+/// let _ = Secret::new(vec![]).clone();
 /// ```
 /// ```compile_fail
-/// let key = nonlinear_server::Secret::new(b"made up".to_vec());
-/// let _ = serde_json::to_string(&key);
+/// # use nonlinear_server::Secret;
+/// let _ = Secret::new(vec![]) == Secret::new(vec![]);
+/// ```
+/// ```compile_fail
+/// # use nonlinear_server::Secret;
+/// let _ = serde_json::to_string(&Secret::new(vec![]));
 /// ```
 pub struct Secret(Zeroizing<Vec<u8>>);
 
@@ -232,15 +229,13 @@ impl Keychain {
         call: impl FnOnce(&dyn Safe, &str) -> Result<T, NoSafe> + Send + 'static,
     ) -> Result<T, NoSafe> {
         let until = Instant::now() + self.patience;
-        let (now, waited) = self
-            .turn
+        let is_working = |now: &mut Now| *now == Now::Working;
+        let turn = &self.turn;
+        let waited = turn
             .changed
-            .wait_timeout_while(lock(&self.turn.now), self.patience, |now| {
-                *now == Now::Working
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        let mut now = now;
-        if waited.timed_out() || *now == Now::Late {
+            .wait_timeout_while(lock(&turn.now), self.patience, is_working);
+        let (mut now, _) = waited.unwrap_or_else(PoisonError::into_inner);
+        if *now != Now::Free {
             return Err(NoSafe::Silent);
         }
         *now = Now::Working;
@@ -253,25 +248,27 @@ impl Keychain {
         thread::Builder::new()
             .name("keychain".into())
             .spawn(move || {
+                // Gone in the other order, also after a crash: first `say`, then the turn. So as
+                // long as nothing came and `say` is there, the turn is still this one's.
                 let _done = done;
+                let say = say;
                 // Nobody may be there any more. Then a key is overwritten here.
                 let _ = say.send(call(&*items, &name));
             })
             .map_err(|_| NoSafe::Failed(None))?;
-        match said.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(answer) => answer,
-            Err(RecvTimeoutError::Disconnected) => Err(NoSafe::Failed(None)),
-            Err(RecvTimeoutError::Timeout) => {
-                let mut now = lock(&self.turn.now);
-                // It may have come in the last moment.
-                if let Ok(answer) = said.try_recv() {
-                    return answer;
-                }
-                *now = Now::Late;
-                self.turn.changed.notify_all();
-                Err(NoSafe::Silent)
-            }
+        if let Ok(answer) = said.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            return answer;
         }
+        let mut now = lock(&turn.now);
+        // It may have come in the last moment.
+        said.try_recv().unwrap_or_else(|none| {
+            if none == TryRecvError::Disconnected {
+                return Err(NoSafe::Failed(None));
+            }
+            *now = Now::Late;
+            turn.changed.notify_all();
+            Err(NoSafe::Silent)
+        })
     }
 }
 
@@ -301,15 +298,13 @@ impl fmt::Debug for Keychain {
 #[derive(Debug)]
 struct Mac;
 
-impl Mac {
-    fn item(name: &str) -> PasswordOptions {
-        PasswordOptions::new_generic_password(SERVICE, name)
-    }
+fn item(name: &str) -> PasswordOptions {
+    PasswordOptions::new_generic_password(SERVICE, name)
 }
 
 impl Safe for Mac {
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
-        match generic_password(Mac::item(name)) {
+        match generic_password(item(name)) {
             Ok(bytes) => Ok(Some(Secret::new(bytes))),
             Err(error) if error.code() == NOT_FOUND => Ok(None),
             Err(error) => Err(why(error.code())),
@@ -318,11 +313,11 @@ impl Safe for Mac {
 
     fn put(&self, name: &str, key: &Secret) -> Result<(), NoSafe> {
         // Adds it, and changes the one that is there if there is one.
-        set_generic_password_options(key.open(), Mac::item(name)).map_err(|error| why(error.code()))
+        set_generic_password_options(key.open(), item(name)).map_err(|error| why(error.code()))
     }
 
     fn take_away(&self, name: &str) -> Result<(), NoSafe> {
-        match delete_generic_password_options(Mac::item(name)) {
+        match delete_generic_password_options(item(name)) {
             Err(error) if error.code() != NOT_FOUND => Err(why(error.code())),
             _ => Ok(()),
         }
