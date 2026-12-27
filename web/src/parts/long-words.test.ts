@@ -67,6 +67,32 @@ test('a word in one script only may have forty letters, as some languages have t
   expect(cut('e\u0301'.repeat(12))).toBe(`${'e\u0301'.repeat(8)}|${'e\u0301'.repeat(4)}`)
 })
 
+test('only the letters in which people write keep a long word together', () => {
+  // Thirty letters of a script, and the same with one sign of that script that few fonts have.
+  const word = (from: number, with_ = '') => `${String.fromCharCode(...Array.from({ length: 15 }, (_, i) => from + (i % 8)))}${with_}`.repeat(2)
+  for (const [name, from, rare] of [
+    ['Hebrew', 0x5d0, '\u0591'], ['Arabic', 0x628, '\u06d6'], ['Hindi', 0x915, '\u0978'], ['Bengali', 0x995, '\u09fc'],
+    ['Gurmukhi', 0xa15, '\u0a76'], ['Gujarati', 0xa95, '\u0af9'], ['Oriya', 0xb15, '\u0b71'], ['Telugu', 0xc15, '\u0c5a'],
+    ['Kannada', 0xc95, '\u0cf1'], ['Malayalam', 0xd15, '\u0d5f'], ['Sinhala', 0xd9a, '\u0df4'], ['Georgian', 0x10d0, '\u10fa'],
+    ['Armenian', 0x561, '\u058d'],
+  ] as const) {
+    expect(placesToBreak(word(from)), name).toEqual([])
+    expect(placesToBreak(word(from, rare)), `${name} with a rare sign`).toEqual([16])
+  }
+  // A script in which nobody is known to write such words keeps the twenty letters.
+  for (const [name, from] of [['Syriac', 0x712], ['Mongolian', 0x1820], ['Tibetan', 0xf40], ['Ethiopic', 0x1200], ['Cherokee', 0x13a0]] as const) {
+    expect(placesToBreak(word(from).slice(0, 20)), name).toEqual([])
+    expect(placesToBreak(word(from)), name).toEqual([16])
+  }
+  // What ends a sentence stands at its last word, and belongs to the letters.
+  for (const end of ['؟', '،', '؛', '۔']) expect(placesToBreak(`نمی\u200cتوانیم\u200cبارگذاری\u200cشده${end}`), end).toEqual([])
+  expect(placesToBreak('պատասխանատվությունների։')).toEqual([])
+  expect(placesToBreak(`${word(0x915)}।`)).toEqual([])
+  // A sign that picks the form of the one before it.
+  expect(placesToBreak(`${'x'.repeat(30)}❤\ufe0f`)).toEqual([])
+  expect(placesToBreak(`${'x'.repeat(30)}❤\ufe00`)).toEqual([16])
+})
+
 test('no letter is cut from its accents, and no sign in two', () => {
   expect(cut('a\u0301\u0302'.repeat(12))).toBe(`${'a\u0301\u0302'.repeat(5)}|${'a\u0301\u0302'.repeat(5)}|${'a\u0301\u0302'.repeat(2)}`)
   const family = '👩‍👩‍👧'

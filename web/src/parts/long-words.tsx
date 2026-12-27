@@ -65,6 +65,19 @@ const isSecondHalf = (code: number) => code >= 0xdc00 && code < 0xe000
 const isRare = (code: number) => code >= 0xd840 && code <= 0xd8bf
 const RARE = 16
 
+/** The letters and signs in which people write long words, of the scripts that cost something:
+    Armenian, Hebrew, Arabic, the scripts of India and Sri Lanka, Georgian, and the two signs that
+    pick the form of the one before them. For these WebKit has a font. The rest of a script is
+    often missing in every font, and then a word takes several times as long. So what isn't here
+    is taken for the worst. */
+const common = [
+  [0x531, 0x587], [0x589, 0x58a], [0x5b0, 0x5ea], [0x60c, 0x60c], [0x61b, 0x61b], [0x61f, 0x6d4], [0x6f0, 0x6f9], [0x901, 0x96f], [0x981, 0x9f1],
+  [0xa01, 0xa75], [0xa81, 0xaef], [0xb01, 0xb43], [0xb47, 0xb4d], [0xb5c, 0xb6f], [0xb82, 0xbef], [0xc01, 0xc03], [0xc05, 0xc39],
+  [0xc3e, 0xc4d], [0xc66, 0xc6f], [0xc82, 0xcef], [0xd02, 0xd3a], [0xd3e, 0xd4d], [0xd57, 0xd57], [0xd66, 0xd6f], [0xd7a, 0xd7f],
+  [0xd82, 0xdf3], [0x10d0, 0x10f0], [0xfe0e, 0xfe0f],
+] as const
+const isCommon = (code: number) => common.some(([from, to]) => code >= from && code <= to)
+
 /** Thai, Lao, Burmese and Khmer: there are no spaces between the words. */
 const unspaced = new Set([0xe00, 0xe80, 0x1000, 0x1780].map(scriptOf))
 
@@ -122,12 +135,12 @@ const words = new Intl.Segmenter('en', { granularity: 'word' })
     letters fewer are enough, if the script changes inside of the word. */
 const CHEAP = { most: 99, piece: 50, between: letters }
 const COSTLY = { most: 20, piece: 16, between: letters }
-/** A word as people write it: its costly letters stand together, all in one script, and it has
-    a few accents at most. In Tamil, Malayalam or Georgian such a word often has more than 20
-    letters, and in French if its accents are written apart. A browser puts it on the next line
-    as a whole, so it gets no place to break either. For 49,000 letters in such words WebKit
-    takes a third of a second in a narrow column. With an accent on every letter it would be
-    most of a second. */
+/** A word as people write it: its costly letters stand together, all in one script and all
+    common, and it has a few accents at most. In Tamil, Malayalam or Georgian such a word often
+    has more than 20 letters, and in French if its accents are written apart. A browser puts it
+    on the next line as a whole, so it gets no place to break either. For 49,000 letters in such
+    words WebKit takes a third of a second in a narrow column. With an accent on every letter it
+    would be most of a second, and with letters that the fonts don't have, several seconds. */
 const ONE_SCRIPT = { most: 40, piece: 16, between: letters }
 /** Without spaces a whole sentence is one word. It may break between its real words, as it
     does by itself. */
@@ -148,8 +161,8 @@ function limitsOf(word: string) {
     const kind = kindOf(word, i)
     if (kind === undefined) continue
     if (unspaced.has(kind)) return UNSPACED
-    // A second script is as many changes as nobody may have.
-    if (kind > 0 && script > 0 && kind !== script) changes = Infinity
+    // A second script is as many changes as nobody may have, and so is a letter that isn't common.
+    if (kind > 0 && ((script > 0 && kind !== script) || (kind !== SIGN && !isCommon(code)))) changes = Infinity
     if (kind > 0) script = kind
     if (kind !== last) changes++
     last = kind
