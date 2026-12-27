@@ -4,7 +4,7 @@
 
 **Goal:** What other people want from the owner's projects arrives in one place, is tied to the work, and gets an answer. The owner decides what the world may see. No stranger ever gets further than a letterbox, and nothing costs money.
 
-**Architecture:** A *request* is somebody's words about something they want, kept apart from the issues and tied to them. The first part needs no new way in from the internet: requests come by hand, by a mail that is dropped in, by the capture button, and through GitHub, whose door is there already. The second part is a letterbox at Cloudflare, a small program apart from the phone's. A stranger's page locks each request so that only the Mac can open it, and pages for one client are locked with a key that stands only in their link. It gets its own security review and its own yes.
+**Architecture:** A *request* is somebody's words about something they want, kept apart from the issues and tied to them. The first part needs no new way in from the internet: requests come by hand, by a mail that is dropped in, by the capture button, and through GitHub, whose door is there already. The second part is a letterbox at Cloudflare, a small program apart from the phone's. A stranger's page locks each request so that only the Mac can open it, and a page for one reader opens only with the key in that reader's link. It gets its own security review and its own yes.
 
 **Tech Stack:** as in 1b and 2. New: `mail-parser` 1.1 (Apache-2.0 or MIT) to read a mail. Everything else is there: `hpke` and `@hpke/core` (2), the Mac's own `screencapture`.
 
@@ -58,8 +58,8 @@
 **5. The letterbox** (`front/`) is a program of its own with an address of its own, in an account of its own. It takes sealed letters, hands them to the Mac and forgets them. It hands out pages that the Mac put there. It knows no rules, writes no log and calls nobody, as the phone's program.
 
    - *A letter.* The form's page locks it for the Mac's front key (HPKE, the mode for senders that nobody knows). That key's fingerprint is in the form's link, behind the `#`, so the letterbox can't hand out another one.
-   - *A page of its own.* The browser that sends a letter makes a random address and a random key, puts them into the letter, and shows the visitor a link with both: "Keep this link. Your answer will stand there." The Mac puts the answer there, locked with that key. What stands behind the `#` never reaches a server. No mail is needed, and no name.
-   - *A page for a client* is the same thing with more on it: their requests, what became of each, the parts of the public plan that you chose, and "Ask for something". Whoever has the link has the page. Taking it back means a new link.
+   - *A page of its own.* The browser that sends a letter makes a random address and a pair of keys. The letter carries the address and the half that locks. The visitor gets a link with the address and, behind the `#`, the half that opens and the fingerprint of the Mac's key: "Keep this link. Your answer will stand there." The Mac puts the answer there, locked for that half and signed with its own key. What stands behind a `#` never reaches a server. No mail is needed, and no name. And the Mac keeps no secret of it: it knows only the half that locks.
+   - *A page for a client* is the same thing with more on it: their requests, what became of each, the parts of the public plan that you chose, and "Ask for something". For it the Mac makes the pair, shows the link once, and forgets the opening half. Whoever has the link has the page. Taking it back, or losing it, means a new link.
 
 **6. Does stage 2's promise still hold?** Stage 2 said some things about its door. With this second one:
 
@@ -71,7 +71,7 @@
 | A change to `online/`, to sealing or to pairing needs a new review | `online/` isn't touched. The sealing here is new code with keys of its own, so it gets a review of its own |
 | Whoever takes over the account can put another page there | True here as well: they could read what visitors type from then on. The hourly comparison of stage 2 watches this address too |
 
-**7. Junk.** A letter has at most 16 KB and no files. At most 200 a day and 10 an hour from one internet address, which is kept only in memory. A field that people don't see and programs fill in. What is over the limit gets "Too many today. Please come back tomorrow", and you see how many were turned away. If that isn't enough, Cloudflare's Turnstile is free, but it means a script of theirs on the page and a call to them, so it is a decision of its own.
+**7. Junk.** A letter has at most 16 KB and no files. At most 200 a day, and about 10 an hour from one internet address, which is kept only in memory and forgotten when the program sleeps. A field that people don't see and programs fill in. What is over the limit gets "Too many today. Please come back tomorrow", and you see how many were turned away. If that isn't enough, Cloudflare's Turnstile is free, but it means a script of theirs on the page and a call to them, so it is a decision of its own.
 
 **8. People's data.** As little as possible: the words, and a name and an address only if somebody writes them. **The history never holds them:** it says "request 12 was added", not what is in it. So "Forget this person" can really take them out: name, address, words, the files, the search. The copies in backups go when those backups go, the monthly ones after 12 months, and the button says so. "Forget" is an exception from the rule that nothing is deleted, so it is one of your decisions.
 
@@ -147,8 +147,8 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
 9d-1  1 read, draw, try ─┬─ 2 requests ─┬─ 4 mail by hand ─┬─ 7 the window ─ 9 telling them ─ 10 prove
                          │              ├─ 5 non           │
                          │              └─ 6 forms, GitHub ┘
-                         ├─ 3 capture button          └─ 8 the public page
-9d-2  11 threat model ─ 12 trials ─ 13 letterbox ─ 14 the Mac's side ─ 15 its pages ─ 16 a document ─ 17 attack, yes, live
+                         ├─ 3 capture button          └─ 8 what may be public ─ 8b its page
+9d-2  11 threat model ─ 12 trials ─ 13 letterbox ─ 14 the Mac's side ─ 15 its pages ─ 15b for the owner ─ 16 a document ─ 17 attack, yes, live
 last  18 mail by itself · 19 photos from the phone · 20 votes, colleagues, the rest
 ```
 
@@ -255,17 +255,23 @@ Waits for 9a's forms and stage 3's Task 8.
 - [ ] **Step 1: Write the failing tests:** Requests is in the sidebar once there is one; new ones first; with one key each: new issue from it (empty title, the request beside it), belongs to… (search, with likely ones on top), no, trash; many at once; who it is: "Maybe …?" and one press; a request on its issue and on its project, with "matters" as a mark and a word; a customer's page with all they asked for and what became of it; merge two; views and filters: asked by more than two, by whom, what matters; follow a customer; save all of a customer, an issue or a project as a table file (CSV; a field that begins with `=`, `+`, `-` or `@` is written so that no table program runs it); before details of a person are saved: "This can't be undone later"; "Forget this person" shows each thing that goes, and until when backups have it; HTML, links and pictures in a request are text; keyboard alone, VoiceOver, Lexend.
 - [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: requests, who asked, and what became of them"`
 
-### Task 8: What the world may see
+### Task 8: Core and `non`: what the world may see
 
-**Files:** Create: `crates/core/src/public.rs`, `NNNN_public.sql`, `crates/server/src/page_file.rs`, `crates/non/src/public.rs`, `web/src/screens/public/`. Test: `crates/core/tests/public.rs`, `web/tests/public.spec.ts`
-**Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','request','client','document')), team_id, customer_id, name, address, key_in_keychain, off_at)`, `published(page_id, n, sha, at, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files;
+**Files:** Create: `crates/core/src/public.rs`, `NNNN_public.sql`, `crates/server/src/page_file.rs`, `crates/non/src/public.rs`. Test: `crates/core/tests/public.rs`, `crates/server/tests/page_file.rs`
+**Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','request','client','document')), team_id, customer_id, name, address, reader BLOB, off_at)`, `published(page_id, n, sha, at, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files (`reader` is the locking half of its reader's key, empty for the plan);
 ```rust
 pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, what: Crew | Team | Folder | Address | PrivateWord }
 impl Store { pub fn page_now(&self, page: i64) -> Result<(PageText, Change), CoreError>;  pub fn publish(&self, ctx: &Ctx, page: i64, sha: &str) -> Result<u32, CoreError>; }   // `sha` of what was shown
 pub fn page_file(text: &PageText, look: &PageLook) -> String;      // one HTML file: no script, no address of anybody, fonts of the reader's own device
 ```
 - [ ] **Step 1: Write the failing tests:** an item starts with empty public words, and an empty one can't be on the page; no title, number, name, branch or label of an issue is in the page (marker words in every field of an issue); what was shown is what is published, and if it changed meanwhile, it asks again; each kind of doubt is found, also in capitals, and says where; an issue that is Done moves only its step, and only with decision 5; an item in the trash leaves the page at the next yes, and until then the owner is told that it still stands there; agents write drafts (`non public TST-12 --title … --words …`) and nothing of that is on the page before the yes; the file opens without the internet, by keyboard, at 200% and on a phone, and passes the contrast check; the last 20 published versions can be looked at.
-- [ ] **Step 2: Implement.** "Save as a page…" uses 1b's `Desk::save_as`. An agent can put that file into a repository by a pull request; the plan of where it stands is the owner's. **Step 3: Commit.** `git commit -m "core, web: a public page with words written for the public"`
+- [ ] **Step 2: Implement, run, commit.** `git commit -m "core, non: a public page with words written for the public"`
+
+### Task 8b: Web: the public page
+
+**Files:** Create: `web/src/screens/public/`. Test: `web/tests/public.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** the page as the world will see it, beside its editor; new, gone and changed lines are marked, in words too; a doubt names its place and has "Take it out" and "It is meant to be public"; an agent's draft is taken over with one press, line by line; the Mac's question comes last and says how many lines are new; "Save as a page…" uses 1b's `Desk::save_as`; earlier versions. An agent can put that file into a repository by a pull request; where it stands is the owner's plan. **Step 2: Implement. Step 3: Commit.** `git commit -m "web: write, check and save the public page"`
 
 ### Task 9: Telling those who asked
 
@@ -289,12 +295,12 @@ It begins only with decision 1, and when stage 2 has been live for a month.
 
 **Files:** Create: `docs/security/front.md`
 
-- [ ] **Step 1:** Finish the table above in the form of stage 2's Task 2: for each one what they want, what stops them, what stays possible, and the test that shows it. Also: somebody who opens the form in a hostile network; somebody who posts another's name and address; a client who passes on the link; a search engine; what a court or Cloudflare could see; the owner loses the Mac. The end is a list of what is left over, in plain sentences. **Step 2:** An agent of another model family, who didn't write it, names what is missing. **Step 3 (owner):** read the first page. **Step 4: Commit.** `git commit -m "docs: write down who could attack the letterbox and how"`
+- [ ] **Step 1:** Finish the table above in the form of stage 2's Task 2: for each one what they want, what stops them, what stays possible, and the test that shows it. Also: somebody who opens the form in a hostile network; somebody who posts another's name and address; a client who passes on the link; a search engine; what a court or Cloudflare could see; the owner loses the Mac; whoever has a reader's link can also make a page that looks like ours to that one reader (the standard for HPKE says so of this mode). The end is a list of what is left over, in plain sentences. **Step 2:** An agent of another model family, who didn't write it, names what is missing. **Step 3 (owner):** read the first page. **Step 4: Commit.** `git commit -m "docs: write down who could attack the letterbox and how"`
 
 ### Task 12: Trials
 
 - [ ] **Step 1: Read first, on Cloudflare's own pages:** may one person have two free accounts (its terms)? Is no card asked for? If the first is a no: tell the owner, and stop 9d-2 here, or go on in the phone's account only after the owner has read that strangers could then stop the phone for a day.
-- [ ] **Step 2: On this Mac,** with `wrangler dev --local`: HPKE's mode without a sender's key, from Safari, Chrome and Firefox to our Rust side, with the standard's examples; an address's words behind the `#` in none of what the server sees; how long the form's page takes on a slow phone.
+- [ ] **Step 2: On this Mac,** with `wrangler dev --local`: HPKE's modes Base and Auth, from Safari, Chrome and Firefox to our Rust side, with the standard's examples; an address's words behind the `#` in none of what the server sees; how long the form's page takes on a slow phone.
 - [ ] **Step 3 (owner, after a yes): one empty page online,** put up as in stage 2's Task 15, without data and without a door, for one question only: do the headers and the address behave as on this Mac? **Commit.** `git commit -m "docs: write down what the letterbox trials showed"`
 
 ### Task 13: The letterbox
@@ -308,28 +314,33 @@ GET  /v1/page/{page}      POST /v1/letter/{form}      POST /v1/exchange   (the M
 ```
 One Durable Object, as in stage 2. The Mac's door is a hash that is given when it is put up. The files of the page itself are free and don't count.
 
-- [ ] **Step 1: Write the failing tests:** an unknown page, one that is off, and one that never was give the same 404 in the same time; a letter of 16 KB goes in, one more byte doesn't; a letter for a form that isn't open: refused; the 201st of a day and the 11th of an hour: 429 with a sentence and the time; no address of a visitor in the storage or in an answer; the Mac's address with a wrong key: 404; 50 letters at once, none lost; a letter stays until it was taken, also for 60 days, and at 5 MB the box says that it is full and keeps what it has; an exchange that breaks in the middle gives the same letters again; headers: `default-src 'none'`, `script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `no-referrer`, `nosniff`, `noindex` on all but a public plan that the owner opened to search engines; nothing in `src/` calls another address or uses `console`.
+- [ ] **Step 1: Write the failing tests:** an unknown page, one that is off, and one that never was give the same 404 in the same time; a letter of 16 KB goes in, one more byte doesn't; a letter for a form that isn't open: refused; the 201st of a day, and the 11th within an hour while the program is awake: 429 with a sentence and the time; no address of a visitor in the storage or in an answer; the Mac's address with a wrong key: 404; 50 letters at once, none lost; a letter stays until it was taken, also for 60 days, and at 5 MB the box says that it is full and keeps what it has; an exchange that breaks in the middle gives the same letters again; headers: `default-src 'none'`, `script-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `no-referrer`, `nosniff`, `noindex` on all but a public plan that the owner opened to search engines; nothing in `src/` calls another address or uses `console`.
 - [ ] **Step 2: Run** (they fail), **implement, run. Commit.** `git commit -m "front: add a letterbox that can't read its letters"`
 
 ### Task 14: The Mac's side
 
-**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`, stage 2's `safe.rs` (one more key pair). Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
+**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`, stage 2's `safe.rs` (one more key pair, made for this and used for nothing else). Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
 **Interfaces. Consumes:** `hpke` in the version that stage 2 pinned, its `watch.rs`. **Produces:**
 ```rust
 pub fn open_letter(key: &FrontKey, form: &str, bytes: &[u8]) -> Result<Letter, SealError>;      // HPKE Base, info "nonlinear front 1", aad: the form
-pub struct Letter { pub v: u8, pub answers: Vec<(String, String)>, pub page: PageId, pub page_key: [u8; 32], pub written: Ms }
-pub fn seal_page(key: &[u8; 32], page: &PageId, n: u64, text: &[u8]) -> Vec<u8>;                // AES-256-GCM, a fresh nonce each time, page and n are part of what is sealed
+pub struct Letter { pub v: u8, pub answers: Vec<(String, String)>, pub page: PageId, pub reader: PublicKey, pub written: Ms }
+pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text: &[u8]) -> Result<Vec<u8>, SealError>;   // HPKE Auth: only the reader opens it, only this Mac can have made it; aad: page and n
 ```
-- [ ] **Step 1: Write the failing tests:** Rust and the browser open each other's (30 examples, the same file for both); one changed bit, another form, another page, an older `n` swapped in: refused, and an older page is said on the page ("This may be old"); a letter taken twice, before and after a restart and after an old backup, is one request; a letter in a wrong form, with unknown fields, with 16 KB of nothing: the trash with a reason, never a stop for the ones behind it; it asks once a minute, once in 10 minutes when nothing came for a day; without the internet nothing is lost and nothing is said more than once; a customer that was forgotten: their page is off within a minute, or as soon as there is internet; keys only in the Keychain; the phone's post office doesn't know this one, and each goes on when the other fails.
+- [ ] **Step 1: Write the failing tests:** Rust and the browser open each other's (30 examples, the same file for both); one changed bit, another form, another page, an older `n` swapped in: refused, and an older page is said on the page ("This may be old"); a letter taken twice, before and after a restart and after an old backup, is one request; a letter in a wrong form, with unknown fields, with 16 KB of nothing: the trash with a reason, never a stop for the ones behind it; it asks once a minute, once in 10 minutes when nothing came for a day; without the internet nothing is lost and nothing is said more than once; a customer that was forgotten: their page is off within a minute, or as soon as there is internet; the front key only in the Keychain, and the opening half of a client's link nowhere after it was shown; the phone's post office doesn't know this one, and each goes on when the other fails.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "server: open letters and put sealed answers where only their reader finds them"`
 
-### Task 15: The pages: a form, an answer, a client, the plan
+### Task 15: What a visitor sees: a form, an answer, a client's page, the plan
 
-**Files:** Create: `front/page/`. Modify: `web/src/screens/{requests,customers,public}/`. Test: `front/test/pages.spec.ts` (Playwright: Safari's, Chrome's and Firefox's engine)
+**Files:** Create: `front/page/`. Test: `front/test/pages.spec.ts` (Playwright: Safari's, Chrome's and Firefox's engine)
 
-- [ ] **Step 1: Write the failing tests for the visitor:** a form shows its questions, and says before the button what is kept and for how long; what was typed survives a reload and a lost connection, and is gone from that browser after it was sent; no HTML in a question, an answer or a name does anything; "Keep this link" with a copy button, and nothing is sent to a mail address; the answer's page: the five words, the owner's sentence, "Add something" (one more letter for the same request); without its key: "This link isn't complete"; a client's page with several requests and the parts of the plan that were chosen; the plan without any key; no cookie, nobody else's script, font or picture; everything by keyboard, at 200%, with a screen reader, in light and dark.
-- [ ] **Step 2: For the owner:** open and close a form, with its link and a picture of it to print; a client's page: what is on it, exactly as they see it; a new link, which ends the old one; how many letters today and how many turned away; one switch that closes the letterbox and says what visitors will then see.
-- [ ] **Step 3: Implement. Step 4: Commit.** `git commit -m "front, web: a form, a private answer, a page for a client and the public plan"`
+- [ ] **Step 1: Write the failing tests:** a form shows its questions, and says before the button what is kept and for how long; what was typed survives a reload and a lost connection, and is gone from that browser after it was sent; no HTML in a question, an answer or a name does anything; "Keep this link" with a copy button, and nothing is sent to a mail address; the answer's page: the five words, the owner's sentence, "Add something" (one more letter for the same request); without its key: "This link isn't complete"; a client's page with several requests and the parts of the plan that were chosen; the plan without any key; no cookie, nobody else's script, font or picture; everything by keyboard, at 200%, with a screen reader, in light and dark.
+- [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "front: a form, a private answer, a page for a client and the public plan"`
+
+### Task 15b: What the owner sees of it
+
+**Files:** Modify: `web/src/screens/{requests,customers,public}/`. Test: `web/tests/front.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** open and close a form, with its link and a picture of it to print; a client's page: what is on it, exactly as they see it; the link is shown once, with "You can't see it again here, but you can make a new one"; a new link ends the old one; an answer to a request goes to its page with one press; how many letters today and how many turned away; one switch that closes the letterbox and says what visitors will then see. **Step 2: Implement. Step 3: Commit.** `git commit -m "web: open and close the letterbox and see what others see"`
 
 ### Task 16: One document for somebody outside (needs stage 7)
 
@@ -359,11 +370,11 @@ pub fn seal_page(key: &[u8; 32], page: &PageId, n: u64, text: &[u8]) -> Vec<u8>;
 
 ## What this plan leaves for later
 
-Answering by mail from Nonlinear itself (needs a paid way to send, so it stays off and says so). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). A page in the look of a client's own company.
+Answering by mail from Nonlinear itself (needs a paid way to send, so it stays off and says so). Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). A page in the look of a client's own company.
 
 ## Read for this plan, on 2026-12-26
 
 - **In full,** through Linear's documentation tool: `linear.app/docs/customer-requests`, `/linear-asks`, `/linear-asks-email`, `/linear-asks-web-forms`, `/linear-asks-slack`, `/creating-issues` (mail to a team or a template), `/issue-templates` (forms), `/members-roles`.
-- **Through a summary of the page,** so read again before relying on it: `linear.app/docs/documents` (sharing by link); Cloudflare: mail prices (receiving unlimited; sending on the free plan only to confirmed addresses), receiving needs Cloudflare's DNS, what a mail program there can do, Turnstile's plans and its call to `challenges.cloudflare.com`; GitHub's form fields ("public preview"); GitHub Pages' limits; `docs.rs/hpke` 0.15.3 (`OpModeS::Base`). `crates.io`: `mail-parser` 1.1.2, Rust 1.98 or newer. The Mac's own manual of `screencapture`.
+- **Through a summary of the page,** so read again before relying on it: `linear.app/docs/documents` (sharing by link); Cloudflare: mail prices (receiving unlimited; sending on the free plan only to confirmed addresses), receiving needs Cloudflare's DNS, what a mail program there can do, Turnstile's plans and its call to `challenges.cloudflare.com`; GitHub's form fields ("public preview"); GitHub Pages' limits; `docs.rs/hpke` 0.15.3 (`OpModeS::Base`; its Auth mode has to be read). `crates.io`: `mail-parser` 1.1.2, Rust 1.98 or newer. The Mac's own manual of `screencapture`.
 - **From stage 2's plan:** Cloudflare's free limits and how an account is set up.
 - **Not found:** whether one person may have two free accounts at Cloudflare; whether Turnstile takes a `workers.dev` address; a page of Linear's on a public roadmap or a client portal. As far as I could see, it has neither.

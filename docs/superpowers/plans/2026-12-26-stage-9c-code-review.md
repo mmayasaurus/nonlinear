@@ -26,9 +26,9 @@
 | Checks, conflicts, open threads, "Clean, ready to merge" | 3, Task 2 |
 | A merge into another branch isn't a merge, also in a chain of three | 3, Task 4 |
 | **Files sorted by what they are; how risky a change is** | **9c, Task 2** |
-| **A review by an agent, with the owner's own rules** | **9c, Tasks 3 to 5, 8** |
+| **A review by an agent, with the owner's own rules** | **9c, Tasks 3 to 5, 6b, 8** |
 | **The guide** | **9c, Tasks 3 to 6** |
-| **Chains of pull requests ("stacked")** | **9c, Task 7** |
+| **Chains of pull requests ("stacked")** | **9c, Tasks 7 and 7b** |
 | **Finishing from the phone** | **9c, Task 10** |
 | **What Linear has for teams** | **9c, Task 11, last** |
 
@@ -63,7 +63,7 @@
 
 *Other ways I looked at.* The author writes the guide: it costs least, but then the one who made a mistake also explains it. So the author's own handoff is shown beside it, under their name. A paid review service: not free. A reviewer on GitHub's own machines: it would need a key of yours there.
 
-**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean".
+**5. A review is not a verdict.** Stage 3 says that an approving review never counts as proof, and that stays. A review reads; a check tries the thing out. What a review can do is hold back: an open finding marked "must be mended" is one more reason why a pull request isn't "Clean". So that nobody waits for you because a reader was wrong, there are three ways out: the author mends it with a commit that touches those lines; an agent who had no part in the work says why it doesn't apply; or you do. The page shows which of them it was. The author alone can't talk it away.
 
 **6. Your rules,** such as "every new page works with the keyboard alone". Each has a name, words, repositories, and an on and off. A repository can also bring rules in a file `REVIEW.md`, as other tools do. **That file and `.gitattributes` are read from the main branch, never from the pull request,** because otherwise a pull request could tell its own reviewer to look away. If it changes one of them, the guide says so in its first line.
 
@@ -84,7 +84,7 @@ Approve on GitHub. Mend code by itself: it writes a note, and an agent mends. Sa
 | | My recommendation | If you say nothing |
 |---|---|---|
 | 1. **May a review start by itself?** Section 2.7 of the design says that Nonlinear never starts an agent just to check something | Only where you switch it on, for each repository, once for each pull request that is ready, at most 10 a day | A review starts when you press, or when an agent takes one with `non` |
-| 2. **Does "must be mended" stop "Clean"?** Agents merge what is clean | Yes. You can wave a finding through with a word why | Yes |
+| 2. **Does "must be mended" stop "Clean"?** Agents merge what is clean | Yes. You can wave a finding through with a word why, and so can an agent who had no part in the work | Yes |
 | 3. **Who writes the guide,** if both a Claude and a Codex plan have room? | The family that didn't write the code | As recommended |
 | 4. **May Nonlinear merge, after your press?** Stage 3 says that it never does. Linear has a button for it, on the phone too | Yes, but late, only when it is clean, and with a yes of its own after the attack in Task 9 | The button says "Ask agent-a to merge it" and writes that as your comment |
 | 5. **May code of a private repository go to a model for a quick read?** Your agents send it there already, by the same accounts | Yes, only to accounts that already work on that repository | That |
@@ -124,13 +124,13 @@ docs/notes/               stage-9c-trial.md stage-9c-results.md
 ## What can run side by side
 
 ```
-1 read, draw, try ─┬─ 2 sorts and risk ─┬─ 3 guides, reviews, rules ─┬─ 4 non ───────────┬─ 9 attack, prove ─ 10 phone ─ 11 for teams
-                   │                    │                            ├─ 5 quick read ─ 8 ─┤
-                   │                    │                            └─ 6 the window ─────┤
-                   └─ 7 chains: core and `non` need only stage 3, the window 11d ┘
+1 read, draw, try ─┬─ 2 sorts, risk ─ 3 guides, reviews, rules ─┬─ 4 non ─────────────┬─ 9 attack, prove ─ 10 phone ─ 11 for teams
+                   │                                            ├─ 5 quick read ─ 8 ──┤
+                   │                                            └─ 6 guide ─ 6b (11d) ┤
+                   └─ 7 chains, needs only stage 3 ─ 7b its window (11d) ─────────────┘
 ```
 
-Up to three builders. **What it waits for:** Task 2 for 11a's Task 4. Task 3 for stage 8's notes and 11a's notes on lines. Task 6 for 11a's Task 6; what it shows of GitHub's threads and of the queue comes with 11d's Task 20, and the guide doesn't wait for that. Task 5 for 12a. Task 7: its core and `non` need only stage 3, so they can come first; its window needs 11d. Tasks 4 and 7 don't need 12a, so guides and reviews by the crew work without it.
+Up to three builders. **What it waits for:** Task 2 for 11a's Task 4. Task 3 for stage 8's notes and 11a's notes on lines. Task 6 for 11a's Task 6. Task 5 for 12a. Task 7 only for stage 3, so it can come first. Tasks 6b and 7b for 11d's Task 20. **So the guide, which helps the owner most, can come right after 11a:** Tasks 2, 3, 4 and 6, written by an agent with `non review`, and 5 as soon as 12a is there. 11d isn't needed for it.
 
 ### Task 1: Read, draw, try
 
@@ -193,7 +193,7 @@ pub struct GuideView { pub guide: NewGuide, pub by: String, pub commit: String, 
 impl Store {
     pub fn begin_review(&self, ctx: &Ctx, pull: PullRef, way: Way) -> Result<ReviewTask, CoreError>;       // StandDown if somebody has been reading this commit
     pub fn hand_in(&self, ctx: &Ctx, review: i64, guide: Option<NewGuide>, found: Vec<NewFinding>, looked: Looked) -> Result<Vec<Refused>, CoreError>;
-    pub fn wave_through(&self, ctx: &Ctx, note: i64, why: &str) -> Result<(), CoreError>;                   // the owner only
+    pub fn wave_through(&self, ctx: &Ctx, note: i64, why: &str) -> Result<(), CoreError>;                   // the owner, or whoever `may_judge` lets
     pub fn guide(&self, pull: PullRef) -> Result<Option<GuideView>, CoreError>;
 }
 Why::Findings(u32)      // added to stage 3's `Why`: open ones that must be mended
@@ -210,8 +210,8 @@ whoever_worked_on_it_cant_review_it()            // the same table of cases as 1
 another_family_goes_first_if_one_is_on_shift()
 two_dont_read_the_same_commit()                  // exit 2 with who and since when; after its session ended the next one may
 a_finding_is_a_note_and_reaches_the_author()     // through `notes`, `non wait` and the last line of a reply
-an_open_must_holds_clean_back()                  // Not([Findings(1)]); mended and settled, or waved through by the owner: Clean
-a_reviewer_cant_settle_wave_or_prove_anything()  // each call: refused; `Risk` goes up and never down
+an_open_must_holds_clean_back()                  // Not([Findings(1)]) until: `Did` with a commit that touches those lines, or waved through. `Did` without such a commit isn't enough
+the_author_cant_wave_and_no_agent_can_prove_by_it()   // each call: refused; an agent without a part in it can wave, with a reason, and its name is shown; `Risk` goes up and never down
 a_review_is_no_proof()                           // `done`, `check` and the merge table of stage 3 give the same with and without it
 a_finding_follows_its_lines()                    // to the next commit: sure, guess, lost, as in 11a
 rules_come_from_the_owner_and_the_main_branch()  // a changed REVIEW.md in the pull request: the old one is used, and it is said
@@ -254,17 +254,25 @@ two_presses_are_one_review()
 ```
 - [ ] **Step 2: Run them** (they fail), **implement, run again.** Expected: 12 passed. **Commit.** `git commit -m "server: let a model without tools read a change and explain it"`
 
-### Task 6: Web: the guide, the findings, the rules
+### Task 6: Web: the guide
 
-**Files:** Create: `web/src/screens/code/{Guide,Findings}.tsx`, `web/src/screens/settings/ReviewRules.tsx`. Modify: `Review.tsx`, `screens/issue/`. Test: `web/tests/guide.spec.ts`
-**Interfaces. Consumes:** `openText` (11a), `ReviewCost`, `guide`; `<Review>` and its queue (11d). If 11d isn't there yet, the guide stands on the issue's Code tab, and the tests about the queue and GitHub's review wait for it.
+**Files:** Create: `web/src/screens/code/Guide.tsx`. Modify: `screens/issue/`. Test: `web/tests/guide.spec.ts`
+**Interfaces. Consumes:** `openText` (11a), `ReviewCost`, `guide`. It stands on the issue's Code tab, so it doesn't wait for 11d. Without 12a the button says "Ask an agent to explain this", and that is a note to one.
 
-- [ ] **Step 1: Write the failing tests:** a pull request with a guide opens on the guide, one without on "Changes", with "Explain this to me"; before the press it says what goes out, to which account; a part shows notice, why, what could go wrong and how to see it, with its code folded, and "Show the code" opens exactly those lines; "Done means" stands beside it, and a line that nobody claims is said in words, not only by color; files that nobody explains are listed; an old part says so; who wrote the guide and for which commit is always in sight; findings: must, should, think, each with its lines, "Send to agent-a", "Wave through" with a reason, "Put into the review on GitHub" (11d's collection); the queue is sorted by what holds up the most, then by risk, and an item can be put aside until a time or until something new comes; files grouped by sort, tests and generated ones folded, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions; HTML, links and scripts in a guide are plain text; all by keyboard, and VoiceOver reads the parts as headings.
+- [ ] **Step 1: Write the failing tests:** a pull request with a guide opens on the guide, one without on "Changes", with "Explain this to me"; before the press it says what goes out, to which account; a part shows notice, why, what could go wrong and how to see it, with its code folded, and "Show the code" opens exactly those lines; "Done means" stands beside it, and a line that nobody claims is said in words, not only by color; files that nobody explains are listed; an old part says so; who wrote the guide and for which commit is always in sight; the risk with each of its reasons; HTML, links and scripts in a guide are plain text; all by keyboard, and VoiceOver reads the parts as headings.
 - [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: explain a pull request to somebody who doesn't read code"`
 
-### Task 7: Chains, from GitHub to the window
+### Task 6b: Web: findings, rules, and the queue (after 11d)
 
-**Files:** Create: `crates/core/src/review/chains.rs`, `web/src/screens/code/Chain.tsx`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `crates/non/src/{start,pull}.rs`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/chains.rs`, `web/tests/chain.spec.ts`
+**Files:** Create: `web/src/screens/code/Findings.tsx`, `web/src/screens/settings/ReviewRules.tsx`. Modify: `Review.tsx`. Test: `web/tests/findings.spec.ts`
+**Interfaces. Consumes:** `<Review>`, its queue and its collected answers (11d), `wave_through`, `review_rules`.
+
+- [ ] **Step 1: Write the failing tests:** findings: must, should, think, each with its lines, "Send to agent-a", "Wave through" with a reason, and who did it, "Put into the review on GitHub" (11d's collection); a rule is written, tried on one pull request before it is on, and switched off; the queue is sorted by what holds up the most, then by risk, and an item can be put aside until a time or until something new comes; files grouped by sort, tests and generated ones folded, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions.
+- [ ] **Step 2: Implement. Step 3: Commit.** `git commit -m "web: findings beside the code, rules, and a queue by risk"`
+
+### Task 7: Chains: core, GitHub and `non`
+
+**Files:** Create: `crates/core/src/review/chains.rs`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `crates/non/src/{start,pull}.rs`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/chains.rs`
 **Interfaces. Produces:** columns `pull_requests.stack_number`, `pull_requests.stack_place`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, ready }`; `Why::Below(Vec<u32>)`; `non start TST-13 --on TST-12`.
 
 - [ ] **Step 1: Write the failing tests for the core:**
@@ -279,8 +287,13 @@ its_change_is_what_it_adds()                     // the files of the second, and
 the_question_still_costs_one_point()             // `stack { number size }` and `stackEntry { position }` are no lists
 ```
 - [ ] **Step 2: For `non`:** `start --on` begins the branch at the other's branch and says so; it needs that one's branch on GitHub or here; `pr` takes that branch as `--base`; if the one below was merged meanwhile, the base is the main branch; it prints the chain; a changed lower branch: "TST-12 changed. Bring your branch up to date before you go on", once for each change, and nothing is rebased by us. `gh stack` is an extra that has to be installed; we neither need nor install it.
-- [ ] **Step 3: For the window:** a chain is one line in the queue that opens; the place in it ("2 of 3") is on each card; above the change stand the ones below and above, with their verdicts; a warning before a merge that would not reach the main branch.
-- [ ] **Step 4: Implement, run.** Expected: 8 in the core. **Commit.** `git commit -m "core, non, web: show and judge pull requests that build on each other"`
+- [ ] **Step 3: Implement, run.** Expected: 8 in the core. **Commit.** `git commit -m "core, server, non: know and judge pull requests that build on each other"`
+
+### Task 7b: Web: the chain (after 11d)
+
+**Files:** Create: `web/src/screens/code/Chain.tsx`. Modify: `Review.tsx`, stage 3's `parts/pull.tsx`. Test: `web/tests/chain.spec.ts`
+
+- [ ] **Step 1: Write the failing tests:** a chain is one line in the queue that opens; the place in it ("2 of 3") is on each card; above the change stand the ones below and above, with their verdicts, and one key goes to the next; a warning before a merge that would not reach the main branch; one that was closed in the middle is said in words. **Step 2: Implement. Step 3: Commit.** `git commit -m "web: show a chain of pull requests in its order"`
 
 ### Task 8: Reviews by themselves, where the owner wants them
 
