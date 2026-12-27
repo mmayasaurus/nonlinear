@@ -104,7 +104,7 @@ function read(printed: string | null): Map<string, Advisory> | null {
   } catch {
     return null
   }
-  const { auditReportVersion, vulnerabilities } = answer as Record<string, unknown>
+  const { auditReportVersion, vulnerabilities } = (answer ?? {}) as Record<string, unknown>
   if (auditReportVersion !== 2 || typeof vulnerabilities !== 'object' || !vulnerabilities) return null
   const holes = new Map<string, Advisory>()
   for (const { via } of Object.values(vulnerabilities as Record<string, { via: (string | Advisory)[] }>)) {

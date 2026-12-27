@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { type Server, createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -53,9 +53,10 @@ function put(name: string, content: unknown) {
 }
 
 /** What `npm run holes` prints about the folder, and its exit code. */
-function look(at = `http://127.0.0.1:${String((registry.address() as AddressInfo).port)}/`) {
+function look(at = `http://127.0.0.1:${String((registry.address() as AddressInfo).port)}/`, path = process.env.PATH) {
   const environment = {
     ...process.env,
+    PATH: path,
     npm_config_registry: at,
     npm_config_cache: join(folder, 'cache'),
     npm_config_fetch_retries: '0',
@@ -135,6 +136,18 @@ test('if npm gets no answer, that is said, and it isn’t taken for a yes', asyn
   const away = await look('http://127.0.0.1:1/')
   expect(away.code).toBe(1)
   expect(away.said).toContain('so nobody knows')
+})
+
+test('an answer of npm that is none is said in words, also if npm says nothing about it', async () => {
+  const bin = join(folder, 'bin')
+  mkdirSync(bin)
+  for (const printed of ['null', '7', '"well"', '[]', '{}', '']) {
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\nprintf '%s' '${printed}'\n`, { mode: 0o755 })
+    const { code, said } = await look(undefined, `${bin}:${process.env.PATH ?? ''}`)
+    expect(code).toBe(1)
+    expect(said).toMatch(/^npm couldn’t say whether there are known holes, so nobody knows\./)
+  }
+  expect(asked).toEqual([])
 })
 
 test('each one that is let through needs a reason and a day', async () => {
