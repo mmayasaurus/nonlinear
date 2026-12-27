@@ -47,6 +47,9 @@ pub trait Desk: Send + Sync {
 
     /// Tells the owner that something happened: with a notice on the Mac, or in the page if
     /// one of our windows is in front. Says what became of it. Call it once for each thing.
+    ///
+    /// This and the two below ask the Mac and the page, and can take many seconds. Call them on
+    /// a thread of its own, and never while the store is held.
     fn tell(&self, notice: &MacNotice) -> Result<Told, String>;
 
     /// The lines that a notice on the Mac still stands for, or will after a while. They can be

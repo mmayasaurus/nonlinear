@@ -227,6 +227,7 @@ pub fn show_on_the_icon(waiting: u32) {
 /// says when, and never what. Apple names no permission for it, and nobody is asked.
 ///
 /// Only what comes from a real keyboard or mouse counts, and nothing that a program types.
+#[cfg_attr(feature = "trial", allow(dead_code, reason = "a try says this itself"))]
 pub fn last_input() -> Duration {
     // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
     const ANY: CGEventType = CGEventType(!0);

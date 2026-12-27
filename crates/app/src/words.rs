@@ -1,5 +1,6 @@
 //! What a notice on the Mac says. It stands on a locked screen too, where anybody can read it.
-//! So it is what happened, and the issue with its title, and never more than that.
+//! So it is what happened with the name of the agent who did it, and the issue with its title,
+//! and never more than that.
 
 use nonlinear_server::{MacNotice, NoticeKind};
 use nonlinear_wire::{Hidden, as_seen, hidden_in, is_hidden, is_readable_line};
