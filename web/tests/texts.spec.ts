@@ -205,8 +205,14 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
   // Where a column is narrow, each change of the script costs more.
   await expectSoon(page, 'two scripts of India in turn', [letters(12)['vowel signs and bengali'] ?? ''], 100)
   await expectSoon(page, 'rare letters and dashes in code', [`\`\`\`\n${many('\u07caTST-14 -\u07caTST-14 - ')}\n\`\`\``], 100)
-  // Letters that WebKit can't remember from the last word, in columns of any width.
-  for (const width of [700, 300, 100]) {
+})
+
+// Letters that WebKit can't remember from the last word, in columns of any width. Each width is a
+// test of its own: together they took most of a minute, and a slow computer three times that.
+for (const width of [700, 300, 100]) {
+  test(`no text of letters in turn holds the window up, in a column of ${String(width)} pixels`, async ({ page }) => {
+    test.slow()
+    await openGallery(page, { only: 'texts' })
     for (const size of [12, 20, 40, 99]) {
       for (const length of [49_000, 9_900, 1_600]) {
         for (const [name, text] of Object.entries(letters(size, length))) {
@@ -214,8 +220,11 @@ test('no text holds the window up, laid out and all', async ({ page }) => {
         }
       }
     }
-  }
-  // Last, because from here on the page knows an issue.
+  })
+}
+
+test('no text that names an issue holds the window up, whatever its title is', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
   for (const [name, [text, title]] of Object.entries(titled)) {
     for (const width of [700, NARROW]) await expectSoon(page, `${name}, ${String(width)} pixels`, [text], width, title)
   }
@@ -287,7 +296,8 @@ test('a page of ordinary comments in Amharic has its format at once', async ({ p
   await expect(page.locator('.markdown')).toHaveCount(100)
 })
 
-test('twenty texts together take no longer than one', async ({ page }) => {
+test('twenty texts together take no longer than one: the same one twenty times, and rare Chinese', async ({ page }) => {
+  test.slow()
   await openGallery(page, { only: 'texts' })
   for (const [name, text] of [
     ['what the clock ends', `[${'. '.repeat(24_000)}`],
@@ -301,8 +311,33 @@ test('twenty texts together take no longer than one', async ({ page }) => {
   }
   const rare = (i: number) => Array.from({ length: 900 }, (_, j) => String.fromCodePoint(0x20000 + ((i * 7_919 + j * 104_729) % 42_000))).join('')
   await expectSoon(page, 'sixty comments of rare Chinese, all different', Array.from({ length: 60 }, (_, i) => rare(i)))
-  // Here the browser can't remember the letters of one text for the next one.
-  for (const [name, size, length, open, close] of [
+})
+
+type Different = readonly [name: string, size: number, length: number, open: string, close: string]
+
+/** Twenty texts for each row, all different: here the browser can't remember the letters of one
+    text for the next one. Node takes a second to make the letters of one size, so those are
+    made once for all rows that have them, and only what a row shows is kept. */
+async function expectDifferentSoon(page: Page, rows: readonly Different[], width = NARROW) {
+  const made = new Map<string, Record<string, string>[]>()
+  for (const [name, size, length, open, close] of rows) {
+    const key = `${String(size)} ${String(length)}`
+    if (!made.has(key)) {
+      const names = rows.filter(([, itsSize, itsLength]) => itsSize === size && itsLength === length).map(([itsName]) => itsName)
+      made.set(key, Array.from({ length: 20 }, (_, i) => {
+        const all = letters(size, length, i)
+        return Object.fromEntries(names.map((one) => [one, all[one] ?? '']))
+      }))
+    }
+    const texts = (made.get(key) ?? []).map((all) => open + (all[name] ?? '') + close)
+    await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different, ${String(width)} pixels`, texts, width)
+  }
+}
+
+test('twenty texts together take no longer than one: all different, scripts in turn and short words', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  await expectDifferentSoon(page, [
     ['arabic', 12, 49_000, '', ''],
     ['tamil and latin', 12, 49_000, '', ''],
     ['latin and accents', 12, 49_000, '', ''],
@@ -311,7 +346,14 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['flags and stays together', 60, 49_000, '', ''],
     ['bengali', 20, 49_000, '', ''],
     ['bengali', 14, 49_000, '', ''],
-    // Words of one script get no place to break up to 40 letters, as people write them.
+  ])
+})
+
+test('twenty texts together take no longer than one: all different, long words of one script', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  // Words of one script get no place to break up to 40 letters, as people write them.
+  await expectDifferentSoon(page, [
     ['arabic', 40, 49_000, '', ''],
     ['bengali', 40, 49_000, '', ''],
     ['tibetan', 30, 49_000, '', ''],
@@ -320,19 +362,29 @@ test('twenty texts together take no longer than one', async ({ page }) => {
     ['syriac', 24, 49_000, '', ''],
     ['devanagari', 24, 49_000, '', ''],
     ['tamil', 30, 49_000, '', ''],
+  ])
+})
+
+test('twenty texts together take no longer than one: all different, two scripts in a word, in cells and in short texts', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
+  await expectDifferentSoon(page, [
     ['latin and armenian', 0, 49_000, '', ''],
     ['digits and syriac', 5, 4_900, '|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|', '|b|c|d|e|f|'],
     ['arabic and thai', 12, 9_900, '', ''],
     ['arabic and thai', 12, 1_600, '', ''],
-  ] as const) {
-    const texts = Array.from({ length: 20 }, (_, i) => open + (letters(size, length, i)[name] ?? '') + close)
-    await expectSoon(page, `${open} ${name}, ${String(length)}, words of ${String(size)}, all different`, texts, NARROW)
-  }
+  ])
+})
+
+test('twenty texts together take no longer than one: all different, long words in a wider column', async ({ page }) => {
+  test.slow()
+  await openGallery(page, { only: 'texts' })
   // A word of 40 doesn't fit into a wider column either.
-  for (const name of ['syriac', 'devanagari', 'tamil']) {
-    const texts = Array.from({ length: 20 }, (_, i) => letters(40, 49_000, i)[name] ?? '')
-    await expectSoon(page, `${name}, words of 40, all different, 300 pixels`, texts, 300)
-  }
+  await expectDifferentSoon(page, [
+    ['syriac', 40, 49_000, '', ''],
+    ['devanagari', 40, 49_000, '', ''],
+    ['tamil', 40, 49_000, '', ''],
+  ], 300)
 })
 
 test('a text for which there was no time gets its format afterwards, without holding anything up', async ({ page }) => {
