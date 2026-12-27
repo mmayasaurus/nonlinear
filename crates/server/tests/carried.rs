@@ -16,11 +16,12 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
-    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
-    ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
-    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, GhState,
+    GitHubNow, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk,
+    NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome,
+    OwnerOp, Part, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, Saved,
+    ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone,
+    What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -73,10 +74,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
-            | WindowOp::GitHub
-            | WindowOp::ReposToChoose
             | WindowOp::SetPref { .. } => what_the_window_shows,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -1468,4 +1468,25 @@ async fn what_the_window_asks_of_the_mac() {
         let expected = (json!(now), AskedOfMac::AtLogin { on });
         assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
     }
+}
+
+/// With a program that is asked: `github.rs`. Here nobody asks one.
+#[tokio::test]
+async fn what_is_linked_to_github() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let link = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![Change {
+            field: Field::Repos,
+            from: json!([]),
+            to: json!(["b/a", "a/b"]),
+        }],
+    };
+    let _: Value = ask(&s, &window, Op::Edit(vec![link])).await;
+    let now: GitHubNow = ask(&s, &window, Op::Window(WindowOp::GitHub)).await;
+    assert_eq!(now.gh, GhState::Off);
+    let names: Vec<_> = now.repos.iter().map(|repo| &*repo.name).collect();
+    assert_eq!(names, ["a/b", "b/a"]);
+    let choices: Vec<RepoChoice> = ask(&s, &window, Op::Window(WindowOp::ReposToChoose)).await;
+    assert_eq!(choices, []);
 }

@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::slice;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -183,7 +184,7 @@ fn an_old_id_after_a_move_still_links() {
     let id = b.issue("One");
     let moved = b
         .store
-        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH")
         .unwrap();
     let new = &moved.issues[0].to;
     // Its team has no repository. The one that the letters name has.
@@ -465,7 +466,7 @@ fn what_waits_for_a_check_stays_there() {
     // In the trash it stays as it is, and comes back like that.
     let id = b.issue("In the trash");
     let one = pull(9, &id, 1);
-    look(&b, &[one.clone()]);
+    look(&b, slice::from_ref(&one));
     trash(&b, TrashKind::Issue, &id);
     assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
     put_back(&b, TrashKind::Issue, &id);
@@ -482,7 +483,7 @@ fn nothing_is_tied_to_what_is_in_the_trash() {
     let id = b.issue("One");
     trash(&b, TrashKind::Issue, &id);
     let one = pull(1, &id, 1);
-    look(&b, &[one.clone()]);
+    look(&b, slice::from_ref(&one));
     assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 0);
     put_back(&b, TrashKind::Issue, &id);
     // As soon as GitHub names it again.
@@ -536,7 +537,7 @@ fn what_the_owner_did_since_isnt_undone() {
     let b = bench();
     let id = b.issue("One");
     let (one, two) = (pull(1, &id, 1), pull(2, &id, 1));
-    look(&b, &[one.clone()]);
+    look(&b, slice::from_ref(&one));
     set_status(&b, &id, "progress");
     // Seen again, with other words, and with another pull request that isn't ready.
     let mut words = now(&one, Open, 2);
@@ -673,7 +674,7 @@ fn a_new_name_is_the_same_repository_and_a_new_number_isnt() {
     let b = bench();
     let id = b.issue("One");
     let one = pull(1, &id, 1);
-    look(&b, &[one.clone()]);
+    look(&b, slice::from_ref(&one));
     let since = newest_event(&b);
 
     // GitHub answers under the old name for as long as nobody else takes it.
@@ -839,7 +840,7 @@ fn what_was_merged_while_it_was_unlinked_moves_nothing() {
     let b = bench();
     let id = b.issue("One");
     let one = pull(1, &id, 1);
-    look(&b, &[one.clone()]);
+    look(&b, slice::from_ref(&one));
     link(&b, "TST", &[REPO], &[]);
     link(&b, "TST", &[], &[REPO]);
     let later = RepoSeen {

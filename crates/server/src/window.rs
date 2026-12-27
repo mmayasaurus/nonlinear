@@ -13,6 +13,7 @@ use crate::auth::Address;
 use crate::copies::{For, plain_name};
 use crate::desk::{AtIt, Desk};
 use crate::door::{App, blocking};
+use crate::github;
 use crate::listen::Link;
 use crate::refusal::Refusal;
 
@@ -91,9 +92,11 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
 
-        // Nobody asks it yet.
-        WindowOp::GitHub => Ok(json!({ "gh": "off", "repos": [] })),
-        WindowOp::ReposToChoose => Ok(json!([])),
+        WindowOp::GitHub => value(Ok(app.github.now(&app).await?)),
+        WindowOp::ReposToChoose => {
+            takes_its_time(link);
+            value(Ok(github::to_choose(&app).await?))
+        }
 
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
