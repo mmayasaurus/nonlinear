@@ -117,7 +117,7 @@ The window remembers which of the two you used last.
 
 **"Nonlinear makes sure" is looked at when work starts, before the pull request and before the merge.** It isn't watched in between, and the page says so. What must not happen at all is held by the run's fence. For agents that you opened yourself there is no fence, so there such a rule is told, and held only with "Also for agents that I open myself". They hear a rule for a moment right after it, until you have added one more hook on the page "Hooks".
 
-**A rule that doesn't work gets a stronger way.** Reviews, checks and our own code note which rule was broken. From three times in a week on, as it is at first:
+**A rule that doesn't work gets a stronger way.** Reviews, checks and our own code note which rule was broken, once for each piece of work. From three times in a week on, as it is at first:
 
 - With **"Nonlinear decides"** it gets the next stronger way by itself, for work that starts from then on. The Inbox has one line with "Undo": "Ask me before you add a package: agents hear it at that moment now, too." That is a rule that was only "Always in mind" until then. For one rule that happens once in a week, or as often as you set. What you undid isn't done again.
 - With **"I choose"** a quiet line offers it: "Broken 3 times this week. Shall agents hear it at the moment they add a package, too?"
