@@ -119,6 +119,14 @@ export interface Broken {
 }
 
 const tokensIn = (value: unknown): string[] => (value === undefined ? [] : (JSON.stringify(value).match(/tok\d+x/g) ?? []))
+const without = (value: unknown, names: readonly string[]): unknown =>
+  value === undefined ? undefined : JSON.parse(JSON.stringify(value, (key, inside: unknown) => (names.includes(key) ? null : inside)))
+/** The texts in a call, but for the one that a draft believes is there: the call doesn't send
+    that one, it only names it. */
+const tokensOf = (op: unknown): string[] => tokensIn(without(op, ['there']))
+/** The texts that a call wants to put somewhere. Not what it expects to find or believes is
+    there: that is what the window showed, whoever typed it. */
+const writtenBy = (op: unknown): string[] => tokensIn(without(op, ['from', 'there']))
 
 export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0, held: 0, forNothing: 0 }): Promise<Broken[]> {
   const world = new World(4)
@@ -152,7 +160,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
 
   /** Whether a window says of a text that it isn't saved. */
   const shows = (win: Win, token: string): boolean => {
-    if (win.store.unsaved().some((one) => tokensIn(one.op).includes(token))) return true
+    if (win.store.unsaved().some((one) => tokensOf(one.op).includes(token))) return true
     return win.store.allDrafts().some(({ about, name, text }) => {
       const state = win.store.drafts(about).states[name]?.state
       return text.includes(token) && state !== undefined && state !== 'saved'
@@ -160,7 +168,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
   }
   /** What a window says of a text that isn't saved, if it says anything. */
   const saysOf = (win: Win, token: string): string | undefined => {
-    const one = win.store.unsaved().find(({ op }) => tokensIn(op).includes(token))
+    const one = win.store.unsaved().find(({ op }) => tokensOf(op).includes(token))
     if (one) return one.needsYou ? `needs you (${one.state})` : one.state
     for (const { about, name, text } of win.store.allDrafts()) {
       const state = win.store.drafts(about).states[name]?.state
@@ -194,8 +202,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     const win = wins.find(({ name }) => name === net)
     say(`  the server of start ${String(life)} does for ${net}: ${JSON.stringify(op).slice(0, 110)} (request ${request.slice(-4)})`)
     // Not what an edit expects to find: that is what the window showed, whoever typed it.
-    const written = JSON.parse(JSON.stringify(op, (key, value: unknown) => (key === 'from' ? null : value))) as unknown
-    for (const token of tokensIn(written)) {
+    for (const token of writtenBy(op)) {
       const one = typed.get(token)
       // What the window lost after this was typed, and what the data that it goes to still lacks.
       const lost = win && one ? win.lost.slice(one.losses).filter((loss) => loss.start <= life && !world.has(loss)) : []
@@ -250,7 +257,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
     for (const win of wins) {
       if (!win.isOpen) continue
       const held = win.store.unsaved().filter(({ says }) => says === words.otherData)
-      for (const token of tokensIn(held.map(({ op }) => op))) win.heldBack.add(token)
+      for (const token of tokensOf(held.map(({ op }) => op))) win.heldBack.add(token)
       for (const { about, name: part, text } of win.store.allDrafts()) {
         const state = win.store.drafts(about).states[part]
         if (state && 'says' in state && state.says === words.otherData) for (const token of tokensIn(text)) win.heldBack.add(token)
@@ -319,6 +326,11 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       const about = c < 0.5 ? 'TST-1' : 'TST-2'
       const view = win.store.answered({ view: { id: about } }).answer as unknown as IssueView | undefined
       if (!view) return
+      // Whoever changes a field sees the draft that the window keeps for it, and goes on from
+      // what stands there now. The window moves that draft on to stand on the new text.
+      for (const token of tokensIn(win.store.drafts(about).drafts['description']?.text ?? '')) {
+        Object.assign(typed.get(token) ?? {}, { anew: true })
+      }
       const to = type(win, 'description', `${about} description`)
       say(`${win.name} description of ${about}: ${JSON.stringify(view.description)} -> ${to}`)
       follow(to, win.store.edit([{ what: { issue: about }, changes: [{ field: 'description', from: view.description, to }] }]))
@@ -502,7 +514,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
 
   const decide = (win: Win, one: Unsaved, d: number, e: number) => {
     // What it wants to put there, not what it expects to find.
-    const inIt = tokensIn(JSON.parse(JSON.stringify(one.op, (key, value: unknown) => (key === 'from' ? null : value))))
+    const inIt = writtenBy(one.op)
     const stillThere = () => win.store.unsaved().some(({ key }) => key === one.key)
     if (one.state === 'changed' && d < 0.6) {
       const which = e < 0.4 ? 'mine' : e < 0.8 ? 'theirs' : 'both'
@@ -586,7 +598,7 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       } else {
         // Whoever closes a window that says "this needs you" or "kept only in this window" was told.
         const said = win.shownAtClose.get(one.token)
-        const fates = world.fates.filter(({ net, op, at }) => net === win.name && at >= win.closedAt && tokensIn(op).includes(one.token))
+        const fates = world.fates.filter(({ net, op, at }) => net === win.name && at >= win.closedAt && tokensOf(op).includes(one.token))
         const refused = fates.find(({ fate }) => fate === 'refused')
         if (said === undefined) breaks('lost at closing', `${about}: the window closed without a word about it`)
         else if (said === 'saving' && win.closedHere && fates.length === 0) breaks('lost at closing', `${about}: it was "saving" when the window closed, and nothing was sent for it`)
@@ -616,12 +628,12 @@ export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0,
       }
       for (const one of typed.values()) {
         if (one.win === name && one.promise === 'waits' && one.how !== 'draft') {
-          const isListed = store.unsaved().some(({ op }) => tokensIn(op).includes(one.token))
+          const isListed = store.unsaved().some(({ op }) => tokensOf(op).includes(one.token))
           if (!isListed) breaks('waits', `${name}: the promise of ${one.token} (${one.how}) never ended, and nothing is listed`)
         }
       }
       if (standing !== 'here') continue
-      const mine = new Set(store.unsaved().flatMap(({ op }) => tokensIn(op)))
+      const mine = new Set(store.unsaved().flatMap(({ op }) => tokensOf(op)))
       // What it shows is what is there, but for what it says isn't saved.
       const there = [...world.data.rows.values()]
       const shown = store.rows()
