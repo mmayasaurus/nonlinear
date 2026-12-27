@@ -19,6 +19,7 @@ import type { Changing } from './rows.ts'
 import { search } from './search.ts'
 import { SeveralBar } from './several.tsx'
 import type { View } from './view.ts'
+import { groupHead } from './words.tsx'
 import { SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
@@ -126,6 +127,11 @@ export function Issues(props: IssuesProps) {
   // the last ones and nobody here took them away.
   const { chosen, choose } = useChosen({ shown: lines, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
+  /** Hits of the search that a folded column keeps out of sight. */
+  const folded = useMemo(
+    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),
+    [isBoard, word, groups, columns, isNarrow],
+  )
   useEffect(() => {
     const sent = mine.current
     if (!sent) return
@@ -207,7 +213,12 @@ export function Issues(props: IssuesProps) {
                 focusBack(() => opener.current?.focus())
               }}
               onFirst={() => {
-                if (shown[0]) focusOn(shown[0].id)
+                const [inSight] = shown
+                const [away] = folded
+                const first = inSight ?? away?.rows[0]
+                // Nothing that was found is in sight: the first column that has some opens.
+                if (!inSight && away) (props.onOpenColumns ?? setOwnColumns)({ ...columns, [away.id]: true })
+                if (first) focusOn(first.id)
               }}
             />
             <FilterMenu {...filtering} />
@@ -215,7 +226,15 @@ export function Issues(props: IssuesProps) {
           </span>
         </div>
         <FilterBar {...filtering} found={inView} of={inPlace} />
-        {typed !== null && <SearchNote typed={typed} found={found} of={inView} onEverything={searchEverything} />}
+        {typed !== null && (
+          <SearchNote
+            typed={typed}
+            found={found}
+            of={inView}
+            folded={{ count: count(folded), names: folded.map((group) => groupHead(group.of, known).title) }}
+            onEverything={searchEverything}
+          />
+        )}
         <div className="issues-beside">
           <div className="issues-place" ref={place}>
             {instead ? (

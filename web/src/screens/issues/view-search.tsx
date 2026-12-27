@@ -4,7 +4,7 @@ import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { issues } from './words.tsx'
+import { issues, listed } from './words.tsx'
 
 const NAME = 'Search in this view'
 
@@ -17,7 +17,8 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
   opener: RefObject<HTMLButtonElement | null>
   onType: (typed: string) => void
   onClose: () => void
-  /** To the first hit: by the arrow down, or Enter. */
+  /** To the first hit: by the arrow down, or Enter. If all hits are in folded columns, to the
+      first of those, and its column opens. */
   onFirst: () => void
 }) {
   const field = useRef<HTMLInputElement>(null)
@@ -73,15 +74,27 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
   )
 }
 
-/** How many have it, below the bar. The big search looks at all issues, and at their texts. */
-export function SearchNote({ typed, found, of, onEverything }: { typed: string; found: number; of: number; onEverything: () => void }) {
+/** How many have it, below the bar. The big search looks at all issues, and at their texts.
+    `folded` is for a board: how many of them are in columns that are folded, and the names of
+    those. Without it somebody sees "1 of 22", and only empty columns. */
+export function SearchNote({ typed, found, of, folded, onEverything }: {
+  typed: string
+  found: number
+  of: number
+  folded?: { count: number; names: readonly string[] } | undefined
+  onEverything: () => void
+}) {
   const word = typed.trim()
+  const away = folded?.count ?? 0
   return (
     <div className="issue-search-note">
       <span role="status">
         {word !== '' && (
           <>
             {found === 0 ? 'None' : found} of {issues(of)} {found > 1 ? 'have' : 'has'} “<Words>{word}</Words>” in {found > 1 ? 'them' : 'it'}.
+            {away > 0 && (
+              <> {found === 1 ? 'It is' : `${away === found ? 'All' : String(away)} of them ${away === 1 ? 'is' : 'are'}`} in <Words>{listed(folded?.names ?? [])}</Words>.</>
+            )}
           </>
         )}
       </span>{' '}

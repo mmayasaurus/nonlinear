@@ -1153,6 +1153,40 @@ for (const how of ['⌘F', 'a press']) {
   })
 }
 
+test('a hit in a folded column: the page says where it is, and Enter opens that column and goes to it', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('tst-40')
+  // Without this it says "1 of 22", and shows only empty columns.
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it. It is in Done.')
+  await expect(page.locator('[data-issue]')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(column(page, 'Done').locator('[data-issue="TST-40"]')).toBeFocused()
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
+
+  // The arrow down does the same. With hits in sight as well, it leads to the first of those.
+  await open(page, { layout: 'board' })
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('claim')
+  const inSight = await page.locator('[data-issue]').count()
+  expect(inSight).toBeGreaterThan(0)
+  await expect(says(page, 'of 22 issues')).toHaveText(`5 of 22 issues have “claim” in them. ${String(5 - inSight)} of them are in Done.`)
+  // The board begins with To do, and TST-17 is the hit there.
+  await page.keyboard.press('ArrowDown')
+  await expect(row(page, 'TST-17')).toBeFocused()
+  await expect(page.locator('.issue-strip', { hasText: 'Done' })).toHaveAttribute('aria-expanded', 'false')
+  await searchFor(page).fill('tst-41')
+  await expect(says(page, 'of 22 issues')).toContainText('It is in Done.')
+  await page.keyboard.press('ArrowDown')
+  await expect(column(page, 'Done').locator('[data-issue="TST-41"]')).toBeFocused()
+
+  // A list has no folded columns.
+  await open(page)
+  await page.keyboard.press('Meta+f')
+  await page.keyboard.type('tst-40')
+  await expect(says(page, 'of 22 issues')).toHaveText('1 of 22 issues has “tst-40” in it.')
+})
+
 test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {
   for (const layout of ['list', 'board']) {
     await open(page, { layout })
