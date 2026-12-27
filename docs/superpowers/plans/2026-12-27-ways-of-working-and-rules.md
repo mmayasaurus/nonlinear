@@ -4,7 +4,7 @@
 
 **Goal:** Every piece of work goes through the steps that the owner chose for it, and every rule that they wrote reaches the agents in the way that suits it.
 
-**Architecture:** This is 6d, on top of 6c. A way of working is data, not a script. What comes next in it is one pure function that stage 6's driver asks. Adversarial review rounds are 9c's reviews, on a commit and before there is a pull request.
+**Architecture:** This is 6d, on top of 6c. A way of working is data, not a script. What comes next in it is one pure function that stage 6's driver asks. Adversarial review rounds are 9c's reviews, on a commit, so they can come before there is a pull request.
 
 **Tech Stack:** That of stage 6. **No new library.**
 
@@ -284,12 +284,12 @@ pub enum StillOpen { AskMe, OneMoreBuilder, GoOnAndSay }   pub enum MergeHow { B
 pub struct NewWays { pub ways: Vec<Way>, pub which: Vec<WhichWay>, pub rules: Vec<HouseRule> }
 pub enum WayProblem { WrongOrder { step: u32, belongs: String }, Twice(u32), NotANumber { step: u32 }, NoBuild, Unknown(String) }
 pub fn way_problems(steps: &[WayStep]) -> Vec<WayProblem>;                          // pure
-pub fn stricter(a: &Way, than: &Way) -> bool;                                       // pure: every step of `than` is in `a`, and no number or choice of it is looser
+pub fn stricter(a: &Way, than: &Way) -> bool;                                       // pure: every step of `than` is in `a`, none that comes before the pull request or the merge there comes after it here, and no number or choice is looser
 pub fn way_of(ways: &Ways, issue: &IssueRow, risk: Option<Risk>, today: Date) -> Option<i64>;     // pure. None: as today
 OwnerOp::{SaveWays { from: u32, body: NewWays }, SetWay { issue: String, way: Option<i64> }};     Inside::use_new_ways(pieces: Vec<i64>)     // the setting `ways.on`: as long as it is off, `way_of` isn't asked and all goes on as in stage 6
 Op::TakeWay { piece: i64, way: i64, why: String }                                   // for the main agent: a stricter one. With the tick for ways: any
 ```
-**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Every other step may stand as often as they like, also after the merge.
+**Numbers:** each is 1 or more, and there is no highest one. From 4 rounds on the page says what the studies found. **The order** is the owner's, but for what can't be: there is one Build, one pull request and one merge; a plan comes before Build, all else after it; comments and the merge need the pull request. Every other step may stand as often as they like, also after the merge. If a review only stands there, the page says when it is saved: "Then it is merged before anybody looked."
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -300,7 +300,7 @@ the_first_line_that_fits_decides()                     // type, label, team, pro
 a_risky_change_goes_on_by_the_way_that_was_named()     // `from: LookCloser`; one that has less is said when it is saved, and counts; done steps stay done
 a_piece_keeps_its_version()                            // 5 changes meanwhile, one takes the way away: the piece goes on by its own, and it can be read
 use_the_new_one_is_a_press_and_looser_needs_the_pane() // done rounds stay done; steps that lie behind don't begin anew
-the_main_agent_goes_stricter()                         // 100 pairs of ways: allowed exactly where `stricter` says so; with the tick for ways all 100
+the_main_agent_goes_stricter()                         // 100 pairs of ways: allowed exactly where `stricter` says so, and that is no for one that moves a review behind the merge; with the tick for ways all 100
 two_windows_change_it_at_once()                        // `from` is old: refused, with what is new; nothing is lost
 taking_a_way_away_names_where_it_is_used()             // and an older version can be put back as a new one
 ways_are_turned_on_only_by_the_pane()                  // `ways.on`: every other call is refused; on, off, on again; off after a backup was put back; what is on its way when it is turned off goes on by its version
@@ -460,17 +460,17 @@ no_rule_no_hook_and_no_call()                          // 500 commands that no r
 
 **Waits for:** Task 45.
 
-**Interfaces. Produces:** tables `way_runs(id AUTOINCREMENT, issue_id, piece_id, pull_id, version, way_id, raised_to, began_at, ended_at)` and `way_steps(id AUTOINCREMENT, way_run_id, step, round, times_back, state, run_id, commit_sha, says, began_at, ended_at, UNIQUE(way_run_id, step, round, times_back))`; and
+**Interfaces. Produces:** tables `way_runs(id AUTOINCREMENT, issue_id, piece_id, pull_id, version, way_id, raised_to, began_at, ended_at)`, with at most one for each issue that hasn't ended (a unique index), and `way_steps(id AUTOINCREMENT, way_run_id, step, round, times_back, state, state_at, run_id, commit_sha, says, began_at, ended_at, UNIQUE(way_run_id, step, round, times_back))`; and
 ```rust
 pub enum StepState { Next, Doing, Mending { important: u32 }, Waits(WaitsFor), Done, Skipped(String), GoesOnOpen { important: u32 } }
 pub enum WaitsFor { You(YouWhy), SomebodyFree, OtherFamily, Github, Reset(Option<Ms>), Minutes(u32) }
-pub enum YouWhy { ThePlan, LookAtIt, StillOpen { findings: Vec<i64> }, TooManyLines(u32), ThirdFailedTry, MayMerge, CommentsGoOn }
-pub struct StepRow { pub id: i64, pub step: u32, pub round: u32, pub times_back: u32, pub state: StepState, pub commit: Option<String> }
+pub enum YouWhy { ThePlan, LookAtIt, StillOpen { findings: Vec<i64> }, TooManyLines(u32), ThirdFailedTry, MayMerge, CommentsGoOn, CommandCutOff(i64) }
+pub struct StepRow { pub id: i64, pub step: u32, pub round: u32, pub times_back: u32, pub state: StepState, pub since: Ms /* when it came into this state */, pub commit: Option<String> }
 pub struct WayFacts { pub commit: Option<String>, pub lines: u32, pub lines_since_last_round: u32, pub risk: Option<Risk>, pub open: Vec<(i64, Weight)>, pub commands: Option<bool>, pub comments_open: u32, pub team_level: ProofLevel, pub free: bool, pub answer: Option<String> }     // `answer`: what the owner pressed
 pub struct WayView { pub way: String, pub version: u32, pub steps: Vec<(WayStep, Option<StepRow>, String)>, pub missing: Vec<String> }     // the String: who did it, in words
 pub enum WayDo { Begin { step: u32, round: u32 }, BackToBuilder { step: u32, what: Vec<Thing> }, FailedTry { step: u32 }, AskOwner(YouWhy), Wait(WaitsFor), OneMoreLook { findings: Vec<i64> }, Finished }     // Thing: a finding, or the end of a command's output
 pub fn next(way: &Way, done: &[StepRow], facts: &WayFacts, now: Ms) -> WayDo;                    // pure
-Store::{way_begin(piece: i64), step_begin(way_run, step, round) -> Option<i64> /* None: it is there */, step_end(id, StepState), way_view(issue: &str) -> Option<WayView>}
+Store::{way_begin(piece: i64) -> i64 /* the one that is on its way, or a new one */, step_begin(way_run, step, round) -> Option<i64> /* None: it is there */, step_end(id, StepState), way_view(issue: &str) -> Option<WayView>}
 ```
 Stage 6's `goals::next` asks this function for a piece that has a way, and goes on as before for one that has none. Going back inside of a step adds one to `times_back`. When it is above the step's `back`, that is `FailedTry`, and stage 6's `tries` count on from there.
 
@@ -484,12 +484,13 @@ back_so_many_times_and_then_a_failed_try()             // back 3: the fourth tim
 a_way_lowers_the_teams_level_only_with_different_here()       // `Check { Checks }` in a team that wants another agent: another agent, or with it Checks; the team's "Nobody" too. A way without comments, a check or a merge gets what holds without a way
 the_real_risk_raises_the_way_after_the_build()         // new steps from there on; what lies before is `Skipped("The way was raised after the build")`
 too_many_lines_is_seen_before_the_first_round()        // so that no round is wasted: split (into as many parts as are set), else the owner
+a_wait_ends_by_the_clock()                             // comments, `Minutes(30)`: at 29 it waits, at 30 it goes on and names who didn't come; the app stopped in between; "No end" waits for the comments, and a press ends it
 waiting_costs_nothing()                                // each `WaitsFor`: no run, no thinking turn, no failed try
 a_joined_agent_moves_no_step()                         // it comments, proves and hands over; it takes over: same step, same round, no failed try
 ten_thousand_ways_end()                                // made-up ways, findings and stops: each ends in Finished or at the owner; no step is done twice, none is left out; one of them has 1,000 rounds and 1,000 times back, is stopped at round 300, goes on there, and `more_runs` counts it
 ```
-- [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, and 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Adversarial review, round 2 of 3: 1 important finding, being mended").
-- [ ] **Step 3: Run, implement, run.** Expected: 14 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
+- [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, also for the first step: one row in `way_runs`; 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Adversarial review, round 2 of 3: 1 important finding, being mended").
+- [ ] **Step 3: Run, implement, run.** Expected: 15 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
 
 ### Task 49: Server: rounds of adversarial review
 
@@ -531,9 +532,9 @@ the_limit_comes_in_the_middle()                        // it rests as in stage 6
 
 **Waits for:** Task 48. **Consumes:** stage 6's `ready` command and its fence (Task 13).
 
-**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, as_me, seal, at, trashed_at)`; for the pane `Inside::{command_save(NewCommand) -> i64, command_away(id)}` with `NewCommand { name, command, repo, minutes: Option<u32>, as_me }`; `Op::SaveCommand(NewCommand)` for an agent with the tick for commands, never with `as_me`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
+**Interfaces. Produces:** table `own_commands(id AUTOINCREMENT, name, command, repo, minutes, as_me, cut_off CHECK(cut_off IN ('ask','again')), seal, at, trashed_at)`; table `command_runs(id AUTOINCREMENT, way_step_id, command_id, commit_sha, began_at, ended_at, how)`, whose row is written before the command starts; for the pane `Inside::{command_save(NewCommand) -> i64, command_away(id)}` with `NewCommand { name, command, repo, minutes: Option<u32>, as_me, cut_off: CutOff }` and `enum CutOff { Ask, Again }`; `Op::SaveCommand(NewCommand)` for an agent with the tick for commands, never with `as_me`; `Desk::show_pane` gets the area `Commands { way: Option<i64> }`; `commands::run(worktree, id) -> CommandEnd` with `enum CommandEnd { Good, Bad { code: i32, last: String }, TooLong, Hangs, CouldntStart(String) }`.
 
-- [ ] **Step 1: Write the failing tests:** no `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` writes one but `SaveCommand` with its tick, and a test goes through all four lists; the page shows each in full with unseen letters made visible, and can't change it; it runs in the piece's worktree, inside the worker's fence, with no key, no sign-in and nothing that begins with `NONLINEAR_`; one with `as_me` (off at first, and in plain sight) runs as in the owner's Terminal, and the pane says "What stands in the repository can then use your sign-ins, too"; one after another, and the first that fails ends the step; the last 200 lines go back to the builder as information, not as orders; 30 minutes without output is a hang, and its own limit in minutes ends it; what it changed in files that git knows is a failure and is named (a command that tidies up has to be run by the builder); after a mended commit all run again; a changed script that a command uses is named to whoever reviews; "Stop" ends it within 5 seconds with all that it started; one that is taken away is gone from new versions of the ways and stays readable in old ones; the same command in two worktrees at once is fine.
+- [ ] **Step 1: Write the failing tests:** no `Op`, `OwnerOp`, `WindowOp` or `PhoneOp` writes one but `SaveCommand` with its tick, and a test goes through all four lists; the page shows each in full with unseen letters made visible, and can't change it; it runs in the piece's worktree, inside the worker's fence, with no key, no sign-in and nothing that begins with `NONLINEAR_`; one with `as_me` (off at first, and in plain sight) runs as in the owner's Terminal, and the pane says "What stands in the repository can then use your sign-ins, too"; what looks like a key in it is said before saving, as in 6c's Task 29, and an agent's is refused; one after another, and the first that fails ends the step; **one that was cut off by a stop of Nonlinear or the Mac,** so that nobody knows how far it came: in the fence it runs again, and one with `as_me` asks first, with "Run it again" and "It went through" (each command can be set to the other: "It may then do the same thing twice"); 100 hard stops: none with `ask` began twice without a press; the last 200 lines go back to the builder as information, not as orders; 30 minutes without output is a hang, and its own limit in minutes ends it; what it changed in files that git knows is a failure and is named (a command that tidies up has to be run by the builder); after a mended commit all run again; a changed script that a command uses is named to whoever reviews; "Stop" ends it within 5 seconds with all that it started; one that is taken away is gone from new versions of the ways and stays readable in old ones; the same command in two worktrees at once is fine.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: run the owner's own commands as a step"`
 
 ### Task 51: Server: the driver goes through the ways
@@ -565,7 +566,7 @@ a_hundred_hard_stops_in_careful()                      // 6 pieces: each step on
 
 **Waits for:** Task 51.
 
-**Interfaces. Produces:** `Op::NextStep { issue: Option<String> } -> WayView`; `non next step [TST-12]`, and `--ask` to ask for a round; stage 3's `Why::Steps(Vec<String>)`; `Inside::reviews_begin(repo, on: bool)`, off at first. It takes the place of 9c's Task 8, with the numbers that are written there: once a pull request is ready, 10 a day, one at a time. Drafts and pull requests of strangers only with a tick for each ("A stranger's text can lead the reviewer, and it uses your plan.").
+**Interfaces. Produces:** `Op::NextStep { issue: Option<String> } -> WayView`, for whoever may read the brief of that issue: an agent on shift any, a run of Nonlinear its own only (stage 6's `for_run`), and it shows nothing that `non brief` doesn't; `non next step [TST-12]`, and `--ask` to ask for a round; stage 3's `Why::Steps(Vec<String>)`; `Inside::reviews_begin(repo, on: bool)`, off at first. It takes the place of 9c's Task 8, with the numbers that are written there: once a pull request is ready, 10 a day, one at a time. Drafts and pull requests of strangers only with a tick for each ("A stranger's text can lead the reviewer, and it uses your plan.").
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
