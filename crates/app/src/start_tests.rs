@@ -7,7 +7,7 @@ use nonlinear_core::testing::Bench;
 use nonlinear_core::{Home, Store, SystemClock};
 use tempfile::TempDir;
 
-use super::{Found, Gone, Start, find, look, missing_disk};
+use super::{Found, Gone, Start, find, look, missing_disk, where_it_was};
 
 /// A place for a data folder. Nothing is there yet.
 fn place() -> (TempDir, PathBuf) {
@@ -209,4 +209,18 @@ fn nobody_who_had_a_database_gets_a_new_one_by_opening_the_old() {
     // The note may be lost, and what is left still says that there was one.
     fs::create_dir_all(folder.join("backups/2026-12-24T10-12-00Z")).unwrap();
     assert_eq!(may(Start::LetTheCoreSay), [false, false]);
+}
+
+#[test]
+fn the_nearest_folder_that_is_there_is_where_it_was() {
+    let (dir, folder) = place();
+    let top = dir.path();
+    assert_eq!(where_it_was(&folder).as_deref(), Some(top));
+    assert_eq!(where_it_was(&folder.join("a/b")).as_deref(), Some(top));
+    // Where a link leads to, and not where the link is.
+    fs::create_dir(top.join("other")).unwrap();
+    symlink(top.join("other/away/data"), &folder).unwrap();
+    assert_eq!(where_it_was(&folder), Some(top.join("other")));
+    let on_a_disk = Path::new("/Volumes/No disk of this name/a folder/data");
+    assert_eq!(where_it_was(on_a_disk), None);
 }

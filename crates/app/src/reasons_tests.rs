@@ -81,9 +81,11 @@ fn copy(from: &Path, to: &Path) {
 }
 
 fn at<'a>(folder: &'a Path, remains: &'a Remains) -> Place<'a> {
+    let is_there = folder.is_dir();
     Place {
         folder,
-        is_there: folder.is_dir(),
+        is_there,
+        where_it_was: folder.parent().filter(|above| !is_there && above.is_dir()),
         remains,
         is_everyday: true,
         now: SystemClock.now(),
@@ -683,7 +685,18 @@ fn whoever_has_nothing_left_can_begin_anew() {
     }
     let away = dir.path().join("away");
     let problem = gone(&Gone::Folder, &at(&away, &remains), When::AtTheStart);
-    assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
+    // The Finder hides the place, so a button leads there, and else the Finder's own menu.
+    let ways = [WayOut::TryAgain, WayOut::ShowPlace, WayOut::Quit];
+    assert_eq!(problem.ways_out, ways);
+    says(
+        &problem,
+        &[
+            "choose File > Put Back",
+            "press “Show where it was in the Finder”",
+            "Its name has to be “away”",
+            "choose Go > Go to Folder, and type this:\n/",
+        ],
+    );
     assert!(problem.offers(WayOut::BeginAnew));
     says(
         &problem,
@@ -700,7 +713,9 @@ fn whoever_has_nothing_left_can_begin_anew() {
         ] {
             let problem = gone(&what, &at(&away, &remains), when);
             assert!(!problem.offers(WayOut::BeginAnew));
-            assert_eq!(problem.ways_out, [WayOut::TryAgain, WayOut::Quit]);
+            // Nobody can show what is on a disk that isn't there.
+            let is_a_link = matches!(what, Gone::LeadsNowhere(_));
+            assert_eq!(problem.offers(WayOut::ShowPlace), is_a_link);
             holds(&problem);
         }
     }

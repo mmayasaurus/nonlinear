@@ -21,6 +21,8 @@ pub struct Place<'a> {
     pub folder: &'a Path,
     /// It is there, so the Finder can show it.
     pub is_there: bool,
+    /// If it isn't: the nearest folder above that is, unless its whole disk is gone.
+    pub where_it_was: Option<&'a Path>,
     pub remains: &'a Remains,
     /// What the owner uses every day, and not a copy for tests.
     pub is_everyday: bool,
@@ -107,6 +109,33 @@ fn page(title: &'static str, words: String, steps: Vec<String>, at: &Place) -> P
     }
 }
 
+/// A page whose steps lead to where the folder was, with a button for that. If the folder is there
+/// again by now, the page has the usual one.
+fn page_with_the_place(
+    title: &'static str,
+    words: String,
+    steps: Vec<String>,
+    at: &Place,
+) -> Problem {
+    let mut problem = page(title, words, steps, at);
+    if let Some(place) = at.where_it_was {
+        problem.ways_out.insert(1, WayOut::ShowPlace);
+        // As the Mac User Guide has it, "Go directly to a specific folder on Mac".
+        problem.small.push(line(format!(
+            "If that button opens no window, click the Finder, choose Go > Go to Folder, and type \
+             this:\n{}",
+            place.display()
+        )));
+    }
+    problem
+}
+
+/// The name that the folder has to have again.
+fn name_of(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 /// There was a database, and it isn't there. Nothing was opened.
 pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
     match gone {
@@ -124,7 +153,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
             let todo = vec![format!("Connect the disk “{disk}”."), TRY_AGAIN.into()];
             page(title(when), words, todo, at)
         }
-        Gone::LeadsNowhere(to) => page(
+        Gone::LeadsNowhere(to) => page_with_the_place(
             title(when),
             format!(
                 "Its folder is a link to another place, and nothing is there:\n{}\n\
@@ -142,11 +171,19 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 "The folder with your issues isn’t there any more:\n{}\n{CHANGED_NOTHING}",
                 at.folder.display()
             );
-            let todo = steps([
-                "If you moved the folder, put it back. Look in the Trash too.",
-                TRY_AGAIN,
-            ]);
-            let mut problem = page(NOT_WHERE_THEY_WERE, words, todo, at);
+            let todo = vec![
+                // "Delete files and folders on Mac" in the Mac User Guide.
+                "Look in the Trash. If the folder is there, select it, and choose File > Put Back."
+                    .into(),
+                format!(
+                    "If you moved it somewhere else, press “{}”, and move it into the folder that \
+                     opens. Its name has to be “{}”.",
+                    WayOut::ShowPlace.label(),
+                    name_of(at.folder)
+                ),
+                TRY_AGAIN.into(),
+            ];
+            let mut problem = page_with_the_place(NOT_WHERE_THEY_WERE, words, todo, at);
             problem.small.push(begin_anew());
             problem
         }
@@ -382,7 +419,7 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
             let words = "Its folder, or the database in it, was moved or replaced while Nonlinear \
                          was running. So it stopped.";
             let todo = steps(["Put back what was there. Look in the Trash too.", TRY_AGAIN]);
-            quit_first(page(title(when), words.into(), todo, at))
+            quit_first(page_with_the_place(title(when), words.into(), todo, at))
         }
         CantUse::LogMoved { all_is_saved } => log_moved(*all_is_saved, at, when),
     }

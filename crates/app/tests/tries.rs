@@ -2275,6 +2275,11 @@ fn the_first_day_of_all_leaves_the_note_too() {
         shown.contains("Your issues aren’t where they were"),
         "{shown}"
     );
+    // The Finder hides where it was, so a button leads there.
+    app.click(&problem, "Show where it was in the Finder");
+    let above = fs::canonicalize(mac.data().parent().unwrap()).unwrap();
+    let asked = app.asked("show_inside");
+    assert_eq!(fs::canonicalize(asked.as_str().unwrap()).unwrap(), above);
     assert!(!mac.data().exists());
 }
 

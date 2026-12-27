@@ -141,6 +141,20 @@ pub fn out_of_reach(folder: &Path) -> Option<Gone> {
     }
 }
 
+/// The nearest folder above the one that isn't there, or above what its link leads to. Nothing if
+/// that is on a disk that isn't there.
+pub fn where_it_was(folder: &Path) -> Option<PathBuf> {
+    let place = match find(folder) {
+        Found::LeadsNowhere(to) => to,
+        _ => folder.to_owned(),
+    };
+    let mut above = place.ancestors().skip(1);
+    let found = above.find(|above| above.is_dir());
+    found
+        .filter(|_| missing_disk(&place).is_none())
+        .map(Into::into)
+}
+
 fn no_way_to(place: PathBuf) -> Gone {
     missing_disk(&place).map_or(Gone::LeadsNowhere(place), Gone::Disk)
 }

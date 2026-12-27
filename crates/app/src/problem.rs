@@ -40,6 +40,9 @@ pub enum Part {
 pub enum WayOut {
     TryAgain,
     ShowFolder,
+    /// Opens the folder that it was in, or the nearest one above that is there. The Finder hides
+    /// the Library, so nobody finds that by looking.
+    ShowPlace,
     /// Asks whether to begin with an empty database, and does nothing more by itself.
     BeginAnew,
     Quit,
@@ -97,9 +100,10 @@ impl Problem {
 }
 
 impl WayOut {
-    pub const ALL: [WayOut; 4] = [
+    pub const ALL: [WayOut; 5] = [
         WayOut::TryAgain,
         WayOut::ShowFolder,
+        WayOut::ShowPlace,
         WayOut::BeginAnew,
         WayOut::Quit,
     ];
@@ -108,6 +112,7 @@ impl WayOut {
         match self {
             WayOut::TryAgain => "Try again",
             WayOut::ShowFolder => "Show the folder in the Finder",
+            WayOut::ShowPlace => "Show where it was in the Finder",
             WayOut::BeginAnew => "Begin with an empty Nonlinear…",
             WayOut::Quit => "Quit",
         }
@@ -118,6 +123,7 @@ impl WayOut {
         match self {
             WayOut::TryAgain => "do:try-again",
             WayOut::ShowFolder => "do:show-folder",
+            WayOut::ShowPlace => "do:show-place",
             WayOut::BeginAnew => "do:begin-anew",
             WayOut::Quit => "do:quit",
         }

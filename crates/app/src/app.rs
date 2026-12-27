@@ -793,6 +793,17 @@ impl Nonlinear {
                     }
                 });
             }
+            // If this can't be done, the page says how to get there by hand.
+            WayOut::ShowPlace => {
+                let me = Arc::clone(self);
+                thread::spawn(move || {
+                    let given = me.given.as_ref().ok();
+                    let folder = given.and_then(|given| given.data.folder());
+                    if let Some(place) = folder.as_deref().and_then(start::where_it_was) {
+                        let _ = me.outside.show_inside(&place);
+                    }
+                });
+            }
         }
     }
 
@@ -828,10 +839,15 @@ impl Nonlinear {
         let there = self.folder();
         let given = self.given.as_ref().ok();
         let folder = given.and_then(|given| given.data.folder());
+        let where_it_was = match &there {
+            Some(_) => None,
+            None => folder.as_deref().and_then(start::where_it_was),
+        };
         let remains = there.as_deref().map_or(Remains::default(), what_remains);
         words(&Place {
             folder: &folder.unwrap_or_default(),
             is_there: there.is_some(),
+            where_it_was: where_it_was.as_deref(),
             remains: &remains,
             is_everyday: self.is_everyday(),
             now: SystemClock.now(),
