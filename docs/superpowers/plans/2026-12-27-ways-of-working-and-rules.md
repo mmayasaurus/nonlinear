@@ -82,7 +82,7 @@ The first line of your list that fits decides: type, label, team or project. How
 | If it is merged all the same | Can't happen | "Merged before its 3 review rounds". The issue then waits in "Needs a check" and isn't done by itself, unless the team's level is "Nobody". The rounds can still be done, and what they find becomes issues |
 | Your commands | Nonlinear ran them | "Not known": the agent ran them itself, or didn't |
 
-**"Also for agents that I open myself"** stands beside what protects you, off at first. With it the hook before a command answers "Not yet", and says why, when an agent wants to open a pull request or merge one before its steps are done, or when a rule says "Nonlinear makes sure". What can go wrong: "An agent can stand still until you look." It holds what the program asks its hook about: a script can get around it, and if Nonlinear doesn't answer within 2 seconds, the agent goes on. Which programs can take it stands in the first file, under their table.
+**"Also for agents that I open myself"** stands beside what protects you, off at first. With it the hook before a command answers "Not yet", and says why, when an agent wants to open a pull request or merge one before its steps are done, or when a rule says "Nonlinear makes sure". What can go wrong: "An agent can stand still until you look." It needs the hook that you add on the page "Hooks" (Task 47); until then the switch says that nothing is held. It holds what the program asks its hook about: a script can get around it, and if Nonlinear doesn't answer within 2 seconds, the agent goes on. Which programs can take it stands in the first file, under their table.
 
 ### Several agents on one issue
 
@@ -347,14 +347,14 @@ a_checked_rule_stops_at_start_before_the_pull_request_and_before_the_merge()   /
 files_not_without_me_are_seen_in_the_change()          // also renamed, also only their mode; the owner is asked, and a yes counts for that commit
 a_new_package_is_seen_by_its_file()                    // 9c's `Sort::Packages`, 6 kinds of lock files; an update isn't a new one
 words_that_never_stand_in_it()                         // title, text, commit messages and added lines; whole words, any capitals; the page says where, the log says only that
-a_command_that_is_not_allowed_is_the_fences_business() // the run's start has it; no hook refuses anything; for an agent from outside it is told
+a_command_that_is_not_allowed_is_the_fences_business() // the run's start has it; no hook refuses anything there; for an agent from outside it is told, and held with `mine_too`
 for_an_agent_from_outside_made_sure_means_told()       // and before the merge it holds "Clean" back; with `mine_too` Task 52 holds the agent
 reviewers_get_them_as_questions()                      // each with its number; a finding can name it, and only then it holds anything up
 ```
 - [ ] **Step 2: Write the failing tests that go through all of it,** `protections.rs`:
 ```rust
 as_it_is_at_first_nothing_gets_around_them()
-only_the_owner_turns_one_off_or_raises_a_number()      // with the tick for numbers an agent raises those, and neither switch; at first each field: through every `Op`, `WindowOp`, `PhoneOp` and `OwnerOp` that is freer, by a way, a rule, an instruction, a wish, a template, an import, a way as a file, a repository: nothing changes; stricter works at once
+only_the_owner_turns_one_off_or_raises_a_number()      // with the tick for numbers an agent raises those, and with the one for rules it changes rules; no switch, and nothing that lets more money be spent (`MostCentsAWeek`, `wait_for_plan`); at first each field: through every `Op`, `WindowOp`, `PhoneOp` and `OwnerOp` that is freer, by a way, a rule, an instruction, a wish, a template, an import, a way as a file, a repository: nothing changes; stricter works at once
 each_one_turned_off_does_that_and_nothing_else()       // a review by whoever built it counts and says so; `--force` for this project's own branches only; five at once; and the history has who and when
 stop_holds_and_one_agent_finishes_an_issue()           // with everything at its freest: "Stop" ends all within 5 seconds; a second agent stands down, or joins where the team allows that, and never finishes
 no_number_has_a_highest_one()                          // 1,000 of each, and each length of time at its "Never" or "No end"; what this Mac or a program can't do is said beside it

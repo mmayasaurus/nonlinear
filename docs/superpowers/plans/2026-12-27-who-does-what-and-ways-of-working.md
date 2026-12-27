@@ -128,7 +128,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 
 | Reason | When |
 |---|---|
-| Not signed in, or not on a plan | As in stage 6. If you let your agents sign in for you at this account, that is tried first |
+| Not signed in, or not on a plan | As in stage 6. Whether an agent may sign in for you is set at the account. Until somebody has, it is out |
 | Not ticked; not ticked for private projects; not ticked for this job | A project is private unless all its repositories are public on GitHub. A chat without a project counts as private |
 | You said "Only what I start and follow" at this account, or not "Also at night" | So it is at first for Google's and Kimi's plans, because of what these companies say. One press at the account changes it. What you start yourself goes there in any case |
 | Work doesn't move between your accounts of this company | You haven't turned that on. See below |
@@ -575,7 +575,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 **Waits for:** nothing. Its second step waits for the owner.
 
-- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. What they said on 2026-12-27 is in the background. Also the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`, and with whether it puts the account at risk: yes, unclear or no. Only the first two are ever shown. "Revise it" is offered in each case, off at first. **Step 2 (owner):** read that line, and say whether the trial may begin.
+- [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. What they said on 2026-12-27 is in the background. Also the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`, and with whether it puts the account at risk: yes, unclear or no. Only the first two are ever shown. "Revise it" is offered in each case, off at first. **Step 2 (owner):** read that entry, and say whether the trial may begin.
 - [ ] **Step 3 (owner): the trial,** one message, "Reply with OK", in an empty folder.
 
 | Question | Expected, and what if not |
