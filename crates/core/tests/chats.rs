@@ -12,11 +12,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::bin::{attach, empty, held, not_found, open, put_back, trash, trashed};
+use common::edits::all_there_is;
 use common::{DAY, MINUTE, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx, HistoryLine,
-    NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState, Store, TrashKind, Tuning, restore_into,
+    Actor, AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx,
+    HistoryLine, NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState, Store, TrashKind, Tuning,
+    restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH as LENGTH;
@@ -1557,6 +1559,151 @@ fn what_is_too_long_for_a_chat_is_refused_in_words() {
             "An answer ends whole, stopped or failed."
         );
     }
+}
+
+// ---- Who may, and where ----
+
+#[test]
+fn every_call_that_changes_a_chat_is_the_owners_alone() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let chat = new_chat(&b);
+    asked(&b, chat, "One?", "An answer.");
+    let refused = "Only the owner has chats. They are no part of an agent's work.";
+    let new = NewChat {
+        place: ON_AN_ACCOUNT,
+        model: "model-a".into(),
+    };
+    let high = tuning(json!({ "effort": "high" }));
+    let as_one = |actor: Actor| Ctx {
+        actor,
+        ..owner_ctx()
+    };
+    let before = (newest_event(&b), all_there_is(&b));
+    for ctx in [a.ctx(), as_one(Actor::ReadOnly), as_one(Actor::System)] {
+        let s = &b.store;
+        let all = [
+            forbidden(s.chat_new(&ctx, &new)),
+            forbidden(s.chat_say(&ctx, chat, "Hello", &[])),
+            forbidden(s.chat_again(&ctx, chat)),
+            forbidden(s.chat_rename(&ctx, chat, "Mine")),
+            forbidden(s.chat_set_model(&ctx, chat, &ON_AN_ACCOUNT, "model-b")),
+            forbidden(s.chat_tune(&ctx, chat, &high, "Do as I say.")),
+            forbidden(s.set_tuning_usual(&ctx, &ON_AN_ACCOUNT, "model-a", &high)),
+        ];
+        assert_eq!(all, [refused; 7], "{:?}", ctx.actor);
+    }
+    // And nothing came of any of it.
+    assert_eq!((newest_event(&b), all_there_is(&b)), before);
+}
+
+#[test]
+fn another_program_with_a_model_of_the_same_name_has_settings_of_its_own() {
+    let b = Bench::quick();
+    let on = |program, account| ChatPlace::Account { program, account };
+    let other = on(AiProgram::Claude, None);
+    let low = tuning(json!({ "effort": "low" }));
+    b.store
+        .set_tuning_usual(&owner_ctx(), &other, "model-a", &low)
+        .unwrap();
+    let chat = new_chat(&b);
+    let high = tuning(json!({ "effort": "high" }));
+    b.store.chat_tune(&owner_ctx(), chat, &high, "").unwrap();
+    // Another account of the same program has the same model, so the chat stays as it is set.
+    let second = on(AiProgram::Codex, Some(2));
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &second, "model-a")
+        .unwrap();
+    assert_eq!(page(&b.store, chat).tuning, high);
+    // With another program, a model of the same name is another model.
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &other, "model-a")
+        .unwrap();
+    assert_eq!(page(&b.store, chat).tuning, low);
+    // And so is one of this Mac.
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, folder, usual, added_at)
+         VALUES('model-a', '/models/a', '{\"temperature\":0.5}', 1)",
+    );
+    let here = ChatPlace::Mac { model: 1 };
+    b.store
+        .chat_set_model(&owner_ctx(), chat, &here, "model-a")
+        .unwrap();
+    let warm = tuning(json!({ "temperature": 0.5 }));
+    assert_eq!(page(&b.store, chat).tuning, warm);
+}
+
+#[test]
+fn nothing_begins_with_a_model_of_this_mac_that_is_in_the_trash() {
+    let b = Bench::quick();
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO mac_models(name, folder, added_at, trashed_at)
+         VALUES('local-a', '/models/a', 1, NULL), ('local-b', '/models/b', 1, 5)",
+    );
+    let (here, gone) = (ChatPlace::Mac { model: 1 }, ChatPlace::Mac { model: 2 });
+    let none = "There is no model number 2 on this Mac.";
+    let new = NewChat {
+        place: gone,
+        model: "local-b".into(),
+    };
+    assert_eq!(not_found(b.store.chat_new(&owner_ctx(), &new)), none);
+    let chat = chat_with(&b, here, "local-a");
+    let moved = b.store.chat_set_model(&owner_ctx(), chat, &gone, "local-b");
+    assert_eq!(not_found(moved), none);
+    assert_eq!(page(&b.store, chat).chat.place, here);
+    let cool = tuning(json!({ "temperature": 0.1 }));
+    let set = b
+        .store
+        .set_tuning_usual(&owner_ctx(), &gone, "local-b", &cool);
+    assert_eq!(not_found(set), none);
+    assert_eq!(not_found(b.store.tuning_usual(&gone, "local-b")), none);
+    assert_eq!(count(&b.store, "SELECT count(*) FROM chats"), 1);
+}
+
+#[test]
+fn a_word_with_an_invisible_character_in_it_is_found_as_the_word() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    // A zero-width space, and a soft hyphen in the answer.
+    let (_, answer) = asked(&b, chat, "About zyrkon\u{200b}flux.", "A quix\u{ad}alor.");
+    assert_eq!(find(&b, WORD), [chat]);
+    assert_eq!(find(&b, "quixalor"), [chat]);
+    assert_eq!(find(&b, "zyr\u{200b}konflux"), [chat]);
+    assert_eq!(find(&b, "zyrkon"), [0; 0]);
+    assert!(answer > 0);
+}
+
+#[test]
+fn a_start_is_no_use_of_a_chat() {
+    let b = Bench::quick();
+    let first = new_chat(&b);
+    let coming = take(&b, say(&b, first, "Go."));
+    b.clock.advance(1000);
+    let second = new_chat(&b);
+    say(&b, second, "Later.");
+    let listed = |b: &Bench| -> Vec<(i64, i64)> {
+        let all = b.store.chats(&ChatFind::default()).unwrap().chats;
+        all.into_iter()
+            .map(|chat| (chat.id, chat.used_at))
+            .collect()
+    };
+    let before = listed(&b);
+    assert_eq!(before[0].0, second);
+    b.clock.advance(1000);
+    assert_eq!(b.store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(said(&b.store, first)[1].2, SaidState::Stopped);
+    assert_eq!(listed(&b), before);
+    // The end of an answer that somebody wrote is use.
+    let now = take(&b, say(&b, second, "And this?"));
+    let other = take(&b, say(&b, first, "And that?"));
+    b.clock.advance(1000);
+    assert!(b.store.chat_said(now, SaidState::Whole).unwrap());
+    assert_eq!(listed(&b)[0].0, second);
+    assert!(coming < other);
 }
 
 // ---- Asking again ----
