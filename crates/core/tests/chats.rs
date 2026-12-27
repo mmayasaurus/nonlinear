@@ -1218,6 +1218,12 @@ fn in_the_trash_and_back_with_its_files() {
         .chat_their_id(chat, Some("no-copy-of-a-company"))
         .unwrap();
     assert_eq!(ask(&b).copy_with, [AiProgram::Codex]);
+    // A model of this Mac is no program with a copy, so nothing is noted for it.
+    let kept: String = b
+        .store
+        .read(|c| Ok(c.query_row("SELECT copies FROM chats WHERE id = 1", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(kept, r#"["codex"]"#);
     b.store
         .chat_set_model(&owner(), chat, &with_claude, "model-c")
         .unwrap();
