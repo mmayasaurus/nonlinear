@@ -596,6 +596,21 @@ fn the_page_gets_the_key_once_for_each_load_and_it_works() {
         assert!(!words.contains("Open the app"), "{words}");
     };
     shows_itself();
+    // It has worn the owner's look from the start: see crates/server/src/look.rs.
+    let first = app.js(
+        &page,
+        "performance.getEntriesByName(location.origin + '/assets/first-look.js').length",
+    );
+    assert_eq!(first, 1);
+    let side = "matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'";
+    let look = app.js(&page, "JSON.stringify(document.documentElement.dataset)");
+    let look: Value = serde_json::from_str(look.as_str().unwrap()).unwrap();
+    let side = app.js(&page, side);
+    let theme = format!("fleece-{}", side.as_str().unwrap());
+    assert_eq!(
+        look,
+        json!({ "theme": theme, "mode": "mac", "font": "atkinson" })
+    );
     let basics = app.call(&page, &json!({ "window": "basics" }));
     assert_eq!(basics["status"], 200, "{basics}");
     assert_eq!(basics["body"]["ok"]["copy"], "test");
