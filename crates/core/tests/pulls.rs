@@ -918,6 +918,56 @@ fn a_new_name_is_found_however_it_was_linked() {
     assert_eq!(basics(&b).teams[0].repos, ["A/C"]);
 }
 
+/// A team that has it under both names, or by the old one alone, would take whatever somebody
+/// else puts under the old one for its own.
+#[test]
+fn nobody_keeps_the_old_name_beside_the_new_one() {
+    let (old, new) = (REPO, "new/something");
+    // Which team links the new name: the same one, or another.
+    for both in ["TST", "OTH"] {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let id = with_lines(&b, "chore", 0, 0);
+        look(&b, &[pull(1, "a-branch", 1)]);
+        let before: &[&str] = if both == "TST" { &[old] } else { &[] };
+        let after: Vec<&str> = [before, &[new, "a/b"]].concat();
+        link(&b, both, before, &after);
+        let since = newest_event(&b);
+        let renamed = seen_as(new, Some(facts(5, new)));
+        b.store.saw_pulls(&renamed, &[]).unwrap();
+        let team = |prefix: &str| {
+            let teams = basics(&b).teams;
+            let team = teams.into_iter().find(|team| team.prefix == prefix);
+            team.unwrap().repos
+        };
+        assert_eq!(team("TST")[0], new, "{both}");
+        assert_eq!(team(both), [new, "a/b"]);
+        assert!(!team("TST").contains(&old.to_owned()));
+        let lines = history(&b, None, since);
+        assert!(lines.iter().any(|line| line[1] == "team.repos"));
+        // So nobody asks for the old one any more, and what an answer still says is nobody's.
+        let asked = b.store.repos_to_ask().unwrap();
+        assert!(asked.iter().all(|repo| repo.name != old), "{asked:?}");
+        let strangers = seen_as(old, Some(facts(6, old)));
+        let theirs = now(&pull(1, &id, 3), Merged, 3);
+        assert_eq!(b.store.saw_pulls(&strangers, &[theirs]).unwrap(), []);
+        assert_eq!((status(&b, &id), shown(&b, &id)), ("todo".into(), vec![]));
+    }
+    // A team that had asked for the old name only just now may mean the other one.
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    look(&b, &[pull(1, "a-branch", 1)]);
+    link(&b, "TST", &[old], &[new]);
+    link(&b, "OTH", &[], &[old]);
+    let renamed = seen_as(new, Some(facts(5, new)));
+    b.store.saw_pulls(&renamed, &[]).unwrap();
+    let teams = basics(&b).teams;
+    assert_eq!(
+        teams.iter().find(|t| t.prefix == "OTH").unwrap().repos,
+        [old]
+    );
+}
+
 #[test]
 fn two_teams_with_one_repository() {
     let b = bench();

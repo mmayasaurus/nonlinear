@@ -466,7 +466,22 @@ impl<'a> Look<'a> {
             )?;
         }
         if self.is_linked_by_an_old_name() {
-            self.rename(tx)?;
+            self.rename(tx, &self.repo.linked_as, &self.teams)?;
+        }
+        // Whoever has it by the name that was known here until now means this one too. Under
+        // that name somebody else's would be taken for it.
+        if let (Some(row), Some(new)) = (&self.row, self.new_name())
+            && is_repo_name(new)
+            && !row.name.eq_ignore_ascii_case(new)
+        {
+            let by_the_old_name = RepoSeen {
+                linked_as: row.name.clone(),
+                // A team that has linked that name since the last look may mean the other one.
+                whole: false,
+                ..self.repo.clone()
+            };
+            let teams = linked(tx.conn, &by_the_old_name, Some(row))?;
+            self.rename(tx, &row.name, &teams)?;
         }
         let mut changed: Vec<Changed> = Vec::new();
         for pull in &self.pulls {
@@ -480,20 +495,20 @@ impl<'a> Look<'a> {
         Ok(followed)
     }
 
-    /// The teams have it under its new name from now on. Nobody would hear of the repository
+    /// These teams have it under its new name from now on. Nobody would hear of the repository
     /// again otherwise once somebody else took the old one.
-    fn rename(&self, tx: &Tx) -> Result<(), CoreError> {
+    fn rename(&self, tx: &Tx, old: &str, teams: &[Linked]) -> Result<(), CoreError> {
         let Some(facts) = &self.repo.facts else {
             return Ok(());
         };
-        for team in &self.teams {
+        for team in teams {
             let thing = Thing::find(tx.conn, &What::Team(team.prefix.clone()))?;
             let sql = "SELECT repos FROM teams WHERE id = ?1";
             let before: String = tx.conn.query_row(sql, [team.team], |r| r.get(0))?;
             let before: Vec<String> = serde_json::from_str(&before)?;
             let mut after: Vec<&str> = Vec::new();
             for name in &before {
-                let is_it = name.eq_ignore_ascii_case(&self.repo.linked_as);
+                let is_it = name.eq_ignore_ascii_case(old);
                 let name = if is_it { &facts.name } else { name };
                 if !after.iter().any(|there| there.eq_ignore_ascii_case(name)) {
                     after.push(name);
