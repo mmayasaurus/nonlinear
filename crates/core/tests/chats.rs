@@ -1427,7 +1427,7 @@ fn a_search_without_a_letter_finds_nothing() {
     say(&b, chat, "A star * and a dash - and a face 🙂.");
     let gone = new_chat(&b);
     say(&b, gone, "Another one.");
-    trash(&b, TrashKind::Chat, &gone.to_string());
+    trash(&b, TrashKind::Chat, gone);
     for words in ["🙂", "*", "-", " - * ", "\"\"", "…"] {
         let find = ChatFind {
             words: words.into(),
