@@ -141,7 +141,7 @@ def RoomMake():
 def bar(used, small=True):
     c = "var(--stuck)" if used >= 90 else "color-mix(in srgb, var(--mut) 70%, var(--panel))"
     return f'<span role="img" aria-label="{used} percent used" style="flex: 1; height: 7px; border-radius: 4px; background: var(--sel); overflow: hidden"><span style="display: block; width: {used}%; height: 100%; border-radius: 4px; background: {c}"></span></span>'
-def Shift(stopped=False):
+def Shift(stopped=False, over=None):
     p = Page()
     cols = "display: grid; grid-template-columns: 24% 32% 25% 19%; align-items: center"
     def r(n, now, c, on, until):
@@ -169,9 +169,162 @@ def Shift(stopped=False):
     head = crewhead("crew", f'<span style="display: flex; gap: 8px">{stop}<button style="{PRIM}">{p.ic("plus", 16)}Add an agent</button></span>')
     ban = f'<div role="status" style="flex: none; display: flex; align-items: center; gap: 13px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">{stopmark(14)}<span style="flex: 1; line-height: 1.45"><strong>You stopped everything at 3:12 PM.</strong><br>No agent starts and nobody can claim an issue, until you say so. This also holds when the Mac starts again.</span><button style="{SEC}">See what was open</button><button style="{PRIM}">{p.ic("start", 16)}Let them go on…</button></div>' if stopped else ""
     body = f'<div style="flex: 1; min-height: 0; display: flex"><section aria-label="Crew" style="flex: 1; min-width: 0; padding: 18px 10px; display: flex; flex-direction: column; gap: {18 if stopped else 20}px; overflow: hidden">{heads}{list_}</section>{right}</div>'
-    return page("Everything is stopped" if stopped else "Who is on shift", p, side(p, "crew", stopped=stopped) + main(head + ban + body))
+    return page("Everything is stopped" if stopped else "Who is on shift", p, side(p, "crew", stopped=stopped) + main(head + ban + body) + (over(p) if over else ""))
+
+# ------------------------------------------------ The orchestrator: giving a project one
+def planpage(p, name, left, right="", small=False, over="", no_lead=False):
+    h = head_(p, "plan", small)
+    if no_lead: h = h.replace(p.av(LEAD, 24), "", 1)
+    return page(name, p, side(p, "plan", small) + main(h + f'<div style="flex: 1; min-height: 0; display: flex">{left}{right}</div>') + over, small)
+def nolead(p):
+    s = lambda i, t, d: f'<li style="flex: 1; display: flex; flex-direction: column; gap: 3px"><span style="width: 24px; height: 24px; box-sizing: border-box; margin-bottom: 4px; border: 1.5px solid var(--acc); border-radius: 12px; line-height: 21px; text-align: center; font-weight: 700; color: var(--acc)">{i}</span><span style="font-size: 15px; font-weight: 700">{t}</span><span style="line-height: 1.45; {MUT}; text-wrap: pretty">{d}</span></li>'
+    return f'<div style="flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 40px 40px"><div style="width: 760px; max-width: 100%"><h2 style="margin: 0; font-size: 23px; line-height: 1.25; font-weight: 700">Nobody leads this project yet</h2><p style="margin: 7px 0 26px; max-width: 62ch; font-size: 15px; line-height: 1.55; text-wrap: pretty">You can go on handing out issues yourself. Or you give one agent the lead: an orchestrator. It splits a big goal into issues, starts other agents for them, and checks what they did.</p><ol style="{UL}; display: flex; gap: 26px">{s(1, "You say the goal", "In your own words, in a chat.")}{s(2, "It writes a plan", "Which issues, in which order, and who does what.")}{s(3, "You say yes", "Nothing starts before that. You can change every line.")}{s(4, "It runs the agents", "And asks you when something doesn’t work.")}</ol><div style="display: flex; align-items: center; gap: 12px; margin-top: 30px"><a href="LeadSet.dc.html" style="{PRIM}">Choose an orchestrator…</a><span style="{SMALL}; {MUT}">It counts toward your plan, like any agent. Without a goal it uses nothing.</span></div></div></div>'
+def LeadNone():
+    p = Page()
+    return planpage(p, "A project without an orchestrator", nolead(p), no_lead=True)
+def LeadSet():
+    """A name, a face and a model. Nothing is filled in before you do it; the name is a sample of what somebody might write."""
+    p = Page()
+    lab = "display: block; margin-bottom: 7px; font-weight: 600"
+    faces = "".join(f'<button aria-label="{n}" aria-pressed="{"true" if i == 0 else "false"}" style="padding: 3px; border: 2px solid {"var(--acc)" if i == 0 else "transparent"}; border-radius: 15px; background: none; display: flex">{p.av(n, 42)}</button>' for i, n in enumerate([LEAD, "Cream sheep", "Black sheep", "Rust sheep", "Blue skein", "Violet skein", "Green skein", "Orange skein"]))
+    own = f'<button aria-label="Your own picture" title="Your own picture" style="width: 42px; height: 42px; margin: 5px; display: grid; place-items: center; border: 1.5px dashed var(--mut); border-radius: 13px; background: none; {MUT}">{p.ic("plus", 18)}</button>'
+    how = lambda t: f'<span role="button" tabindex="0" style="display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {SMALL}; {B}">{t}{DOWN(p, 11)}</span>'
+    c1 = choice(p, p.ic("cloud", 22, "color: var(--acc)"), "Claude", "Account 2, 33% of the week used", True, "").replace('<span style="display: flex; color: var(--acc)">', f'{how("Opus 5.6")}{how("High")}<span style="display: flex; color: var(--acc)">', 1)
+    c2 = choice(p, p.ic("cloud", 22, MUT), "Codex", "71% of the week used", False)
+    no = f'<p style="margin: 1px 2px 0; {SMALL}; line-height: 1.45; {MUT}">Gemini, GLM and the models of this Mac can’t lead yet. They can work for the one that leads.</p>'
+    fields = f'<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 17px"><div>{seg(p, "Somebody new", "Somebody new", "One of my crew")}</div>{box("leadname", "What is it called?", LEAD, "Any name you like. You can change it at any time.", "320px", True)}<div><span style="{lab}">Its face</span><div style="display: flex; margin-left: -5px">{faces}{own}</div></div><div><span style="{lab}">What it runs on</span><div style="display: flex; flex-direction: column; gap: 8px">{c1}{c2}{no}</div></div></div>'
+    d = dialog("Who leads Claims and status?", 620, title("Who leads Claims and status?", "This one is for this project. Another project can have the same or its own.") + fields + footer("It does nothing until you give it a goal.", "Cancel", f'<button style="{PRIM}">Give it the lead</button>'))
+    return planpage(p, "Giving a project an orchestrator", nolead(p), over=veil(d, 92), no_lead=True)
+
+# ------------------------------------------------ Its chat
+def goalbar(done, of):
+    return f'<span role="img" aria-label="{done} of {of} done" style="display: flex; gap: 3px">' + "".join(f'<span style="flex: 1; height: 7px; border-radius: 4px; background: {"var(--done)" if i < done else "var(--sel)"}"></span>' for i in range(of)) + "</span>"
+def livelist(p, *rows):
+    """What it says about the work comes live from the issues, not from its memory."""
+    return f'<ul style="{UL}; margin-top: 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">' + "".join(f'<li style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 13px; {"border-top: 1px solid var(--line)" if i else ""}; font-size: 14px">{p.av(who, 24)}<span style="{B}">{who}</span>{p.st(st, 16)}<a {issue_link(n)} style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NON-{n} {ISS[n][2]}</a><span style="{SMALL}; color: var({c}); {"" if c == "--mut" else B}">{t}</span></li>' for i, (who, st, n, t, c) in enumerate(rows)) + "</ul>"
+def pressing(*b): return '<span style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px">' + "".join(f'<button style="{PRIM if i == 0 else SEC}">{t}</button>' for i, t in enumerate(b)) + "</span>"
+def LeadChat():
+    p = Page()
+    items = [said(p, "you", "What is everybody doing right now?"),
+        said(p, "it", "Three agents work on the move out of Linear. One of them is stuck.", more=livelist(p, ("Weld", "stuck", 21, "Stuck, 9 min", "--stuck"), ("Bobbin", "progress", 33, "Working, 6 min", "--mut"), ("Niddy", "progress", 34, "Working, 14 min", "--mut"))),
+        said(p, "you", "Can it go faster?"),
+        said(p, "it", "A little. Labels and people are two jobs that don’t touch each other, so Shetland could take one of them. More than four at once wouldn’t help: the rest has to wait for these."),
+        step(p, "list", "Split NON-34 in two, and gave one half to Shetland", "2:44 PM"),
+        said(p, "it", "Weld stopped at the same place for the second time. If it still stands there at 3:00, I’d give NON-21 to Merino, who knows databases. OK?", more=pressing("Yes, do that", "Give Weld longer"))]
+    c = chat(p, "lead", items, "Words here change nothing by themselves. What needs your yes gets a button.", now=True, hint=f"Write to {LEAD}, or tell it a new goal", tuning="").replace(">Medium</button>", ">High</button>")
+    row = lambda t, v: f'<div style="display: flex; justify-content: space-between; gap: 12px"><dt style="{MUT}">{t}</dt><dd style="margin: 0; {B}">{v}</dd></div>'
+    ag = "".join(person(p, *m) for m in [("Weld", "Stuck on NON-21", "--stuck"), ("Bobbin", "Working on NON-33"), ("Niddy", "Working on NON-34"), ("Shetland", "Starting on NON-34")])
+    right = f'<aside aria-label="What {LEAD} leads" style="--ko: var(--panel); flex: 1; min-width: 0; box-sizing: border-box; padding: 18px 20px; display: flex; flex-direction: column; gap: 20px"><section><p style="margin: 0 0 3px; {SMALL}; {MUT}">{LEAD} leads</p><h2 style="margin: 0 0 12px; font-size: 17px; line-height: 1.3; font-weight: 700; text-wrap: balance">Move everything out of Linear, with nothing lost</h2>{goalbar(1, 6)}<p style="margin: 7px 0 0; {SMALL}; {MUT}">1 of 6 done</p><div style="display: flex; gap: 8px; margin-top: 14px"><a href="GoalRun.dc.html" style="{SEC}">{p.ic("list", 16)}Open the plan</a><button style="{SEC}">{p.ic("pause", 16)}Pause</button></div></section><section style="padding-top: 18px; border-top: 1px solid var(--line)"><h2 style="margin: 0 0 11px; font-size: 14px; font-weight: 700">Works for it, 4</h2><ul style="{UL}; display: flex; flex-direction: column; gap: 11px">{ag}</ul></section><section style="padding-top: 18px; border-top: 1px solid var(--line)"><dl style="margin: 0; display: flex; flex-direction: column; gap: 7px">{row("At most at once", "4")}{row("Runs on", "Claude, account 2")}{row("Used of the week", "33%")}</dl><a href="LeadMay.dc.html" style="display: inline-block; margin-top: 12px; {SMALL}; {B}; color: var(--acc)">What it may do by itself</a></section></aside>'
+    body = f'<div style="flex: 1; min-height: 0; display: flex"><div style="flex: 68 1 0; min-width: 0; display: flex">{c}</div>{edge(at=68)}<div style="flex: 32 1 0; min-width: 0; display: flex; background: var(--panel)">{right}</div></div>'
+    s = side(p, "chats").replace('aria-current="page"', "").replace('<a href="Chats.dc.html" ', '<a href="Chats.dc.html" aria-current="page" ').replace('padding: 0 10px; border-radius: 7px; font-weight: 500"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; "><use href="{{i.comment}}">', 'padding: 0 10px; border-radius: 7px; background: var(--sel); --ko: var(--sel); font-weight: 600"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; "><use href="{{i.comment}}">')
+    return page("The orchestrator’s chat", p, s + main(tabs(p, ("lead",), "lead", keys=("lead", "merino", "second", "weld")) + body))
+
+def leadpanel(p, items, now="Chat", hint="", foot="", wide=392):
+    """The same chat, beside the plan."""
+    t = lambda k, to: f'<a {f"href=\"{to}.dc.html\"" if to else ""} role="tab" aria-selected="{"true" if k == now else "false"}" style="display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 7px; {SMALL}; {"background: var(--sel); font-weight: 600" if k == now else "font-weight: 500; " + MUT}">{k}</a>'
+    head = f'<div style="flex: none; display: flex; align-items: center; gap: 10px; min-height: 54px; box-sizing: border-box; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line)">{p.av(LEAD, 32)}<div style="flex: 1; min-width: 0; line-height: 1.3"><h2 style="margin: 0; font-size: 15px; font-weight: 700">{LEAD}</h2><span style="{SMALL}; {MUT}">Leads this project</span></div><div role="tablist" aria-label="{LEAD}" style="display: flex; gap: 1px">{t("Chat", "")}{t("Log", "")}{t("May do", "LeadMay")}</div><a href="LeadChat.dc.html" aria-label="Open in Chats" title="Open in Chats" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; {MUT}">{p.ic("comment", 16)}</a></div>'
+    return f'<aside aria-label="{LEAD}" style="--ko: var(--panel); flex: 0 0 {wide}px; min-height: 0; box-sizing: border-box; border-left: 1px solid var(--line); display: flex; flex-direction: column">{head}<ol style="{UL}; flex: 1; min-height: 0; overflow: hidden; padding: 16px 16px 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 13px">{"".join(items)}</ol>{write_(p, hint or f"Write to {LEAD}", foot)}</aside>'
+
+# ------------------------------------------------ A goal becomes a plan
+STEPS = [("First", "", [("Save a full copy of Linear", "Shetland", "The copy opens, and has all 264 issues")]),
+         ("Then, side by side", "3 agents at once", [("Bring the issues over", "Weld", "The count is the same on both sides"), ("Bring over closed and archived issues", "Bobbin", "The count is the same on both sides"), ("Match labels and people to ours", "Niddy", "No issue is left without its label")]),
+         ("Then", "when all three are proven", [("Compare both sides and list anything missing", "Merino", "A list that is empty, or that you accept")]),
+         ("Last", "by another maker than the ones before", [("Review the whole move", "Madder", "Nothing open in the review")])]
+def goalhead(p, over_, goal, right="", size=52, small=False):
+    return f'<div style="flex: none; display: flex; align-items: center; gap: 15px">{p.av(LEAD, size)}<div style="flex: 1; min-width: 0"><p style="margin: 0; {MUT}">{over_}</p><h2 style="margin: 1px 0 0; font-size: {18 if small else 21}px; line-height: 1.25; font-weight: 700; text-wrap: balance">{goal}</h2></div>{right}</div>'
+GOAL = "Move everything out of Linear, with nothing lost"
+def GoalPlan(small=False):
+    """What it proposes. There are no issues yet, so the lines have no numbers of issues."""
+    p = Page()
+    i = 0; out = []
+    for t, sub, rows in STEPS:
+        ls = ""
+        for name, who, proof in rows:
+            i += 1
+            person_ = f'<button aria-label="{who} does it. Change" style="flex: none; display: flex; align-items: center; gap: 8px; width: {118 if small else 150}px; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-align: left">{p.av(who, 22)}<span style="flex: 1; {B}">{who}</span>{DOWN(p, 11)}</button>'
+            tl = f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: {14 if small else 15}px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>'
+            ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: {48 if small else 56}px; padding: 0 {8 if small else 10}px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span>{tl}{person_}{"" if small else tool(p, "more", "More")}</li>'
+        out.append(f'<section><h3 style="margin: 0 0 {4 if small else 6}px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
+    talk_ = f'<a href="LeadChat.dc.html" style="{SEC}">{p.ic("comment", 16)}Talk about it</a>' if small else ""
+    yes = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: {11 if small else 14}px {18 if small else 28}px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)"><span style="flex: 1; min-width: 0; line-height: 1.45"><strong>Nothing has started.</strong> With your yes {LEAD} makes these 6 issues and starts Shetland.{"" if small else "<br>It works from your plans only. Codex has the least left: 29% of the week."}</span><button style="{SEC}">Not now</button><a href="GoalRun.dc.html" style="{PRIM}">{p.ic("check", 16)}Yes, start</a></div>'
+    left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 18px 0" if small else "22px 28px 0"}; display: flex; flex-direction: column; gap: {10 if small else 17}px">{goalhead(p, f"{LEAD}’s plan, 6 steps", GOAL, talk_, 40 if small else 52, small)}{"".join(out)}{"" if small else f"<button style=\"{SEC}; align-self: flex-start\">{p.ic("plus", 16)}Add a step</button>"}</div>{yes}</div>'
+    items = [said(p, "you", "Move everything out of Linear, with nothing lost."),
+        said(p, "it", "Two things before I plan. Do closed issues come along too? And does Linear stay as it is until both sides are compared?"),
+        said(p, "you", "Yes to both."),
+        step(p, "docs", "Read 9 issues and 4 facts", "1:02 PM"),
+        said(p, "it", "Then it is six steps. The plan is beside this. The copy comes first, so that nothing can get lost."),
+        said(p, "it", "Weld does the import because it has done two before. Change whoever you like, or tell me what to do otherwise.")]
+    return planpage(p, "A plan that waits for your yes", left, "" if small else leadpanel(p, items, foot="Writing “yes” here starts nothing. The button does."), small)
+
+# ------------------------------------------------ The plan while it runs
+def piece(p, n, st, who, sub, said_, c="--mut", first=False, mark=""):
+    return f'<li style="display: flex; align-items: center; gap: 13px; min-height: 56px; padding: 0 14px; {"" if first else "border-top: 1px solid var(--line)"}">{p.st(st, 19)}<a {issue_link(n)} style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 600">{ISS[n][2]}</span><br><span style="{SMALL}; {MUT}">NON-{n}{", " + sub if sub else ""}</span></a><span style="display: flex; align-items: center; gap: 9px; width: 112px">{p.av(who, 26)}<span style="line-height: 1.25"><span style="{B}">{who}</span><br><span style="{SMALL}; {MUT}">{AV[who][0]}</span></span></span><span style="display: flex; justify-content: flex-end; align-items: center; gap: 6px; width: 172px; text-align: right; {SMALL}; color: var({c}); {"" if c == "--mut" else B}">{mark}{said_}</span></li>'
+def group(t, sub, *rows): return f'<section><h3 style="margin: 0 0 6px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{"".join(rows)}</ul></section>'
+def GoalRun():
+    p = Page()
+    right_ = f'<span style="display: flex; gap: 8px"><button style="{SEC}">{p.ic("write", 16)}Change it</button><button style="{SEC}">{p.ic("pause", 16)}Pause</button><a href="StopAll.dc.html" aria-label="Stop everything" title="Stop everything" style="{SEC}; padding: 0 10px">{stopmark(11)}</a></span>'
+    bar_ = f'<div style="display: flex; align-items: center; gap: 14px; margin-top: -3px"><span style="flex: 1">{goalbar(1, 6)}</span><span style="{SMALL}; {MUT}">1 of 6 proven, since 1:05 PM</span></div>'
+    blocked = lambda t: dict(mark=p.ic("blocked", 15, MUT), said_=t)
+    left = f"""<div style="flex: 1; min-width: 0; overflow: hidden; padding: 22px 28px 0; display: flex; flex-direction: column; gap: 19px">
+{goalhead(p, f"{LEAD} leads this", GOAL, right_)}{bar_}
+{group("Working now", "3 agents, each in its own copy of the code", piece(p, 21, "stuck", "Weld", "second try", "Asked its room for help", "--stuck", True), piece(p, 33, "progress", "Bobbin", "", "Working, 6 min"), piece(p, 34, "progress", "Niddy", "", "Working, 14 min"))}
+{group("Next", "starts by itself", piece(p, 35, "todo", "Merino", "", "Blocked by 3 issues", first=True, mark=p.ic("blocked", 15, MUT)), piece(p, 36, "todo", "Madder", "by another maker than the ones before", "Blocked by NON-35", mark=p.ic("blocked", 15, MUT)))}
+{group("Done", "", piece(p, 32, "done", "Shetland", "264 issues in the copy", "Proven at 1:20 PM", "--done", True))}</div>"""
+    items = [step(p, "start", "Started Weld, Bobbin and Niddy", "1:21 PM"),
+        step(p, "undo", "Sent NON-21 back to Weld", "1:55 PM"),
+        said(p, "you", "Why did you send it back?"),
+        said(p, "it", "Weld said it was done, but only 212 of the 264 issues had come over. I asked it to count both sides first."),
+        step(p, "rooms", "Asked Niddy and Bobbin to help Weld", "2:42 PM"),
+        said(p, "it", "Weld is stuck again. If it still stands there at 3:00, I’d give NON-21 to Merino. OK?", more=pressing("Yes, do that", "Give Weld longer"))]
+    return planpage(p, "The plan while it runs", left, leadpanel(p, items, foot="Between messages it uses nothing of your plan."))
+
+# ------------------------------------------------ Something failed three times
+def GoalFailed():
+    p = Page()
+    t_ = lambda i, who, when, what: f'<li style="display: flex; gap: 11px; line-height: 1.45"><span style="flex: none; width: 21px; height: 21px; box-sizing: border-box; border: 1.5px solid var(--stuck); border-radius: 11px; color: var(--stuck); {SMALL}; line-height: 18px; font-weight: 700; text-align: center">{i}</span><span style="flex: 1">{what}</span><span style="{SMALL}; padding-top: 1px; {MUT}">{when}</span></li>'
+    tries = f'<ol style="{UL}; display: flex; flex-direction: column; gap: 8px">{t_(1, "Weld", "1:21 to 1:55 PM", "Only 212 of 264 issues came over.")}{t_(2, "Weld", "1:56 to 2:41 PM", "It stopped after the first page, every time.")}{t_(3, "Weld", "2:43 to 3:02 PM", "All 264 are there, but 9 comments came twice.")}</ol>'
+    small_ = lambda h: h.replace("padding: 13px 16px", "padding: 9px 14px")
+    opts = small_(choice(p, p.av("Merino", 30), "Give it to Merino", f"Knows databases, and runs on another maker’s model. {LEAD} would do this.", True)) + small_(choice(p, p.av("Weld", 30), "Let Weld try once more", "With a hint from you, below.")) + small_(choice(p, p.ic("list", 22, f"margin: 0 4px; {MUT}"), "Split it", "Issues now, comments as an issue of their own.")) + small_(choice(p, p.ic("pause", 22, f"margin: 0 4px; {MUT}"), "Leave it for now", "I want to look at it myself."))
+    field = f'<div role="textbox" aria-label="A hint, or another answer" style="flex: 1; min-width: 0; box-sizing: border-box; height: 34px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); {MUT}">Add a hint, or say what else to do</div>'
+    ask = f'<section aria-label="A question for you" style="border: 1.5px solid var(--acc); border-radius: 11px; background: var(--card); --ko: var(--card)"><div style="padding: 15px 18px 14px"><h3 style="display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 700">{p.ic("waiting", 20, "color: var(--ask)")}NON-21 didn’t work three times. What now?</h3><p style="margin: 4px 0 13px; line-height: 1.5; {MUT}">Bring issues over from Linear. After three tries {LEAD} stops and asks you.</p>{tries}<div style="display: flex; flex-direction: column; gap: 7px; margin: 15px 0 12px">{opts}</div><div style="display: flex; gap: 8px; align-items: center">{field}<button style="{PRIM}; height: 34px">Do that</button></div></div></section>'
+    rest = group("Meanwhile", "nothing else has stopped", piece(p, 33, "review", "Bobbin", "", "Being checked", first=True), piece(p, 34, "progress", "Niddy", "", "Working, 31 min"), piece(p, 35, "todo", "Merino", "", "Blocked by 3 issues", mark=p.ic("blocked", 15, MUT)))
+    left = f'<div style="flex: 1; min-width: 0; overflow: hidden; padding: 18px 28px 0; display: flex; flex-direction: column; gap: 17px">{goalhead(p, f"{LEAD} leads this, 1 of 6 proven", GOAL, size=44)}{ask}{rest}</div>'
+    items = [step(p, "undo", "Sent NON-21 back for the third time", "3:02 PM"),
+        said(p, "it", "The third try was close. Weld asks for comments page by page and doesn’t notice when one is on two pages."),
+        said(p, "it", "I’d give it to Merino, with all that Weld wrote. A fresh pair of eyes helps more than a fourth try. The question is beside this, and in Waiting on you."),
+        said(p, "you", "Are the 9 double ones dangerous?"),
+        said(p, "it", "No. They are only in the test copy. Nothing in Linear or in your real issues has changed.")]
+    return planpage(p, "Something failed three times", left, leadpanel(p, items, foot="Between messages it uses nothing of your plan."))
+
+# ------------------------------------------------ What it may do by itself
+def LeadMay():
+    p = Page()
+    def r(t, d, on, first=False, extra=""):
+        return f'<li style="display: flex; align-items: center; gap: 16px; min-height: 58px; padding: 0 16px; {"" if first else "border-top: 1px solid var(--line)"}"><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="font-size: 15px; font-weight: 600">{t}</span><br><span style="{SMALL}; {MUT}">{d}</span></span>{extra}{seg(p, on, "By itself", "Asks you")}</li>'
+    num = f'<span style="display: flex; align-items: center; gap: 8px; {SMALL}">At most<button aria-label="At most 4 at once" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); {B}">4{DOWN(p, 11)}</button></span>'
+    rows = [r("Start agents for the plan", "Only for a plan that you said yes to.", "By itself", True, num), r("Send work back", "When the proof is missing or doesn’t fit.", "By itself"), r("Give an issue to another agent", "When somebody is stuck, resting or out of plan.", "By itself"), r("Ask another maker’s model to look at it", "A second opinion on something tricky.", "By itself"), r("Merge a pull request", "Only with all checks passed, no open comment, and proof.", "By itself"), r("Add an issue that the goal needs", "It shows up in the plan, marked as new.", "Asks you")]
+    li = lambda t: f'<li style="display: flex; gap: 9px; line-height: 1.45"><span style="flex: none; width: 5px; height: 5px; margin-top: 8px; border-radius: 3px; background: var(--mut)"></span><span>{t}</span></li>'
+    boxed = lambda ic, t, *xs: f'<section style="flex: 1; padding: 14px 16px 15px; border-radius: 10px; background: var(--well); --ko: var(--well)"><h2 style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 15px; font-weight: 700">{ic}{t}</h2><ul style="{UL}; display: flex; flex-direction: column; gap: 5px">{"".join(li(x) for x in xs)}</ul></section>'
+    fixed = f'<div style="display: flex; gap: 12px; margin-top: 14px">{boxed(p.ic("waiting", 18, "color: var(--ask)"), "Always asks you", "To change the goal, or leave a part of it out", "To put anything in the trash", "After three tries that didn’t work")}{boxed(p.ic("blocked", 18, "color: var(--stuck)"), "Never", "Anything that costs money beyond your plans", "Agents that start agents of their own", "Say yes in your place, or change this page")}</div>'
+    crumb = f'<p style="margin: 0 0 3px; {SMALL}"><a href="GoalRun.dc.html" style="{B}; color: var(--acc)">Plan</a></p>'
+    left = f'<div style="flex: 1; min-width: 0; overflow: hidden; display: flex; justify-content: center; padding: 26px 40px 0"><div style="width: 800px; max-width: 100%"><div style="display: flex; align-items: center; gap: 14px; margin-bottom: 18px">{p.av(LEAD, 48)}<div style="flex: 1">{crumb}<h2 style="margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700">What {LEAD} may do by itself</h2></div><button style="{SEC}">Name, face and model…</button></div><ul style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">{"".join(rows)}</ul>{fixed}<p style="margin: 13px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Counts for this project, from now on. Whatever it does is in its log, and what it changed on an issue can be undone.</p></div></div>'
+    return planpage(p, "What the orchestrator may do by itself", left)
+
+# ------------------------------------------------ Stopping everything at once
+def StopAll():
+    f = lambda q, *n: f'<span style="flex: none; display: flex; gap: 3px">{"".join(q.av(x, 26) for x in n)}</span>'
+    row = lambda ic, t, d, r="", first=False: f'<li style="display: flex; align-items: flex-start; gap: 13px; padding: 12px 0; {"" if first else "border-top: 1px solid var(--line)"}"><span style="display: grid; place-items: center; width: 20px; height: 21px">{ic}</span><span style="flex: 1; line-height: 1.45"><strong style="font-size: 15px">{t}</strong><br>{d}</span>{r}</li>'
+    def over(p):
+        red = f'{BTN}; border: 0; background: var(--stuck); color: var(--panel); --ko: var(--stuck)'
+        rows = row(stopmark(14), "3 agents stop", "Nonlinear started them, so it can end them. What they wrote so far stays in their folders.", f(p, LEAD, "Weld", "Madder"), True) + row(p.ic("away", 19, MUT), "3 are asked to stop", "They run in the Claude app. Nonlinear tells them at their next step. To be sure, close them there.", f(p, "Merino", "Shetland", "Jacob")) + row(p.ic("pause", 19, MUT), "Nobody starts anything new", "No agent starts and no issue can be claimed until you say so.") + row(p.ic("check", 19, "color: var(--done)"), "Nothing is lost", "Everybody keeps their issue. The plan, the rooms and your answers stay as they are.")
+        foot = f'<div style="display: flex; align-items: center; gap: 8px; padding: 13px 20px; border-top: 1px solid var(--line)"><button style="{QUIETER}">Cancel</button><span style="flex: 1"></span><button style="{SEC}">Let them finish their step first</button><a href="StopDone.dc.html" style="{red}">Stop everything now</a></div>'
+        return veil(dialog("Stop everything?", 600, title("Stop everything?") + f'<ul style="{UL}; padding: 6px 20px 8px">{rows}</ul>' + foot), 150)
+    return Shift(over=over)
+QUIETER = f"{BTN}; border: 0; background: none; font-weight: 500; padding: 0 8px; {MUT}"
 
 G = [
  [("RoomAll", "The room for everyone", RoomAll, False), ("RoomProject", "A project’s room, with a question for you", RoomProject, False), ("RoomIssue", "An issue’s room", RoomIssue, False), ("RoomTurn", "A message becomes something", lambda: RoomIssue(menu=True), False), ("RoomMake", "A message is saved as a fact", RoomMake, False), ("RoomAllDark", "The room for everyone, dark", dark("RoomAll", "The room for everyone, dark"), False), ("RoomIssueSmall", "An issue’s room, smallest window", lambda: RoomIssue(True), True)],
- [("Shift", "Who is on shift, resting, out of plan", Shift, False), ("StopDone", "Everything is stopped", lambda: Shift(True), False)],
+ [("Shift", "Who is on shift, resting, out of plan", Shift, False), ("StopAll", "Before everything is stopped", StopAll, False), ("StopDone", "Everything is stopped", lambda: Shift(True), False)],
+ [("LeadNone", "A project without an orchestrator", LeadNone, False), ("LeadSet", "Giving it a name, a face and a model", LeadSet, False), ("LeadChat", "The orchestrator’s chat", LeadChat, False), ("LeadMay", "What it may do by itself", LeadMay, False)],
+ [("GoalPlan", "A plan that waits for your yes", GoalPlan, False), ("GoalRun", "The plan while it runs", GoalRun, False), ("GoalFailed", "Something failed three times", GoalFailed, False), ("GoalRunDark", "The plan while it runs, dark", dark("GoalRun", "The plan while it runs, dark"), False), ("GoalPlanSmall", "A plan that waits for your yes, smallest window", lambda: GoalPlan(True), True)],
 ]

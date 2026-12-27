@@ -2726,12 +2726,111 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "StopDone.dc.html": {
+  "StopAll.dc.html": {
    "x": 1520,
    "y": 64890,
    "w": 1440,
    "h": 900,
+   "title": "Before everything is stopped",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StopDone.dc.html": {
+   "x": 3040,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
    "title": "Everything is stopped",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadNone.dc.html": {
+   "x": 0,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "A project without an orchestrator",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadSet.dc.html": {
+   "x": 1520,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "Giving it a name, a face and a model",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadChat.dc.html": {
+   "x": 3040,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "The orchestrator\u2019s chat",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "LeadMay.dc.html": {
+   "x": 4560,
+   "y": 66020,
+   "w": 1440,
+   "h": 900,
+   "title": "What it may do by itself",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalPlan.dc.html": {
+   "x": 0,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "A plan that waits for your yes",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalRun.dc.html": {
+   "x": 1520,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "The plan while it runs",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalFailed.dc.html": {
+   "x": 3040,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "Something failed three times",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "GoalRunDark.dc.html": {
+   "x": 4560,
+   "y": 67150,
+   "w": 1440,
+   "h": 900,
+   "title": "The plan while it runs, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "GoalPlanSmall.dc.html": {
+   "x": 6080,
+   "y": 67150,
+   "w": 960,
+   "h": 640,
+   "title": "A plan that waits for your yes, smallest window",
    "page": "new",
    "expand": "fill",
    "is_interactive": true
@@ -3013,7 +3112,17 @@
   "RoomAllDark.dc.html",
   "RoomIssueSmall.dc.html",
   "Shift.dc.html",
-  "StopDone.dc.html"
+  "StopAll.dc.html",
+  "StopDone.dc.html",
+  "LeadNone.dc.html",
+  "LeadSet.dc.html",
+  "LeadChat.dc.html",
+  "LeadMay.dc.html",
+  "GoalPlan.dc.html",
+  "GoalRun.dc.html",
+  "GoalFailed.dc.html",
+  "GoalRunDark.dc.html",
+  "GoalPlanSmall.dc.html"
  ],
  "notes": {},
  "designSystems": []
