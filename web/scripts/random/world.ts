@@ -87,6 +87,8 @@ export interface Done {
   life: number
   /** The number of the newest event before it. */
   before: number
+  /** The how-manieth call of this world it was when it was sent. */
+  sent: number
 }
 
 export const LONGEST_TITLE = 200
@@ -138,7 +140,10 @@ export class World {
     try {
       const ok = this.#answer(flight)
       this.#fate(flight, 'done')
-      if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number') flight.net.shownAt = ok['at']
+      if (flight.waits && typeof ok === 'object' && ok !== null && 'rows' in ok && typeof ok['at'] === 'number') {
+        flight.net.shownAt = ok['at']
+        flight.net.shown = this.data.events[ok['at'] - 1]
+      }
       if (flight.waits) flight.resolve({ ok, notice: null, life: `life-${String(this.life)}` })
       flight.waits = false
     } catch (why) {
@@ -183,6 +188,8 @@ export class World {
     for (const stream of [...this.streams]) {
       if (stream.net.stalled) continue
       if (stream.first || this.at > stream.at) {
+        const asked = stream.net.follows.at(-1)
+        if (stream.first && asked) Object.assign(asked, { there: this.at, calls: this.#flights })
         const changes = this.#since(stream.at)
         stream.at = this.at
         stream.first = false
@@ -210,6 +217,12 @@ export class World {
     for (const flight of [...this.flights]) this.deliver(flight)
     this.alive = false
     for (const stream of [...this.streams]) stream.end()
+  }
+
+  /** Whether this data, or that of a backup, has the event that a window got rows of. */
+  has({ shownAt, shown }: { shownAt: number; shown: object | undefined }, backup?: number): boolean {
+    const { events } = backup === undefined ? this.data : (this.backups[backup] ?? this.data)
+    return shownAt === 0 || events[shownAt - 1] === shown
   }
 
   backUp() {
@@ -287,7 +300,7 @@ export class World {
     const before = this.at
     const reply = this.#change(op)
     this.data.replies.set(request_id, { asked, reply })
-    const done = { request: request_id, net: net.name, op, life: this.life, before }
+    const done = { request: request_id, net: net.name, op, life: this.life, before, sent: flight.n }
     this.done.push(done)
     this.onDone(done)
     return reply
@@ -453,6 +466,7 @@ export class World {
         reject(this.#no(401, 'Nonlinear was started again, so this window can’t ask it anything more.'))
         return
       }
+      net.follows.push({ life: this.life, from: at })
       const stream: Stream = {
         net, at, heard, first: true,
         end: (why) => {
@@ -479,8 +493,14 @@ export class Net implements Carrier {
   stalled = false
   /** The last event that its stream told it of. */
   heardAt = 0
-  /** The newest event of which it got rows, which is what it can show. */
+  /** The newest event of which it got rows, which is what it can show. And that event itself:
+      another one can have the same number in other data. */
   shownAt = 0
+  shown: object | undefined
+  /** Each time that it asked for the changes: of which start, since which event, and how many
+      events that start had when it answered first, and how many calls the world had seen by
+      then. `from` is all that the store knew of. */
+  follows: { life: number; from: number; there?: number; calls?: number }[] = []
 
   constructor(world: World, name: string, key: number) {
     this.world = world

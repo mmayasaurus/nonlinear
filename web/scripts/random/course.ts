@@ -37,6 +37,17 @@ export interface How {
   trace: boolean
 }
 
+/** How often a window met a server that was started anew with the same key, and what it made of
+    it. Counted only if somebody asks for it. */
+export interface Tally {
+  /** Starts that a window lived through with something on its way. */
+  met: number
+  /** How often a window said after a start that Nonlinear has other data. */
+  held: number
+  /** Of those, how often the data had all that the window had got rows of: said for nothing. */
+  forNothing: number
+}
+
 export const usual: How = {
   closes: true, thrownAway: false, backups: true, newKeys: true, plainThen: false, alwaysNewKey: false, places: false, trace: false,
 }
@@ -61,8 +72,8 @@ interface Typed {
   /** A later text of the same window in the same place replaces it. Nothing for a comment. */
   place: string
   step: number
-  /** The data that the window showed when it was typed, see `Win.epoch`. */
-  epoch: number
+  /** How often the window had lost what it showed when this was typed, see `Win.lost`. */
+  losses: number
   /** Why whoever typed it knows that it is gone. */
   letGo?: string
   /** They sent it once more after the window had said that it needs them. */
@@ -77,8 +88,6 @@ interface Win {
   net: Net
   store: Store
   isOpen: boolean
-  /** Counts up each time the server comes back without events that this window had heard of. */
-  epoch: number
   /** A screen only asks once the window is there: <StoreProvider> draws nothing before. */
   watches: boolean
   /** What it said of each text that wasn't saved when it closed: `saving`, or that it needs somebody. */
@@ -88,10 +97,14 @@ interface Win {
   closedAt: number
   /** The texts that it has held back because Nonlinear had other data. */
   heldBack: Set<string>
-  /** At each start of the server with older data that it had rows from after, by the number of
-      that start: the event that its stream had told it of, where the older data ends, and the
-      newest event that it had rows of. */
-  missed: Map<number, { heard: number; ends: number; shown: number }>
+  /** What it has held back for that, each by its key in the window, and after which starts. */
+  held: Set<string>
+  saidAfter: Set<number>
+  /** Each start of the server with data that lacks the newest event of which this window had got
+      rows: the number of that start, the event that its stream had told it of, where the older
+      data ends, and the event that it had rows of. Not by counting: older data can have grown
+      again to the same number, and a later start can bring the event back. */
+  lost: { start: number; heard: number; ends: number; shownAt: number; shown: object | undefined }[]
 }
 
 export interface Broken {
@@ -101,7 +114,7 @@ export interface Broken {
 
 const tokensIn = (value: unknown): string[] => (value === undefined ? [] : (JSON.stringify(value).match(/tok\d+x/g) ?? []))
 
-export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
+export async function run(tape: Tape, how: How = usual, tally: Tally = { met: 0, held: 0, forNothing: 0 }): Promise<Broken[]> {
   const world = new World(4)
   const wins: Win[] = []
   const typed = new Map<string, Typed>()
@@ -121,7 +134,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
     const net = world.net(name)
     const store = new Store(net)
     store.start()
-    const win: Win = { name, net, store, isOpen: true, watches: false, epoch: 0, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), missed: new Map() }
+    const win: Win = { name, net, store, isOpen: true, watches: false, shownAtClose: new Map(), closedHere: false, closedAt: 0, heldBack: new Set(), held: new Set(), saidAfter: new Set(), lost: [] }
     wins.push(win)
     say(`${name} opens`)
     return win
@@ -152,7 +165,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
     for (const old of typed.values()) {
       if (place !== '' && old.win === win.name && old.place === place && old.letGo === undefined) old.letGo = `replaced by ${token}`
     }
-    typed.set(token, { token, win: win.name, how: kind, place, step, epoch: win.epoch })
+    typed.set(token, { token, win: win.name, how: kind, place, step, losses: win.lost.length })
     return token
   }
   const follow = (token: string, promise: Promise<unknown>) => {
@@ -165,31 +178,60 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
     )
   }
 
-  world.onDone = ({ net, op, request, life }) => {
+  world.onDone = ({ net, op, request, life, sent }) => {
     const win = wins.find(({ name }) => name === net)
     say(`  the server of start ${String(life)} does for ${net}: ${JSON.stringify(op).slice(0, 110)} (request ${request.slice(-4)})`)
     // Not what an edit expects to find: that is what the window showed, whoever typed it.
     const written = JSON.parse(JSON.stringify(op, (key, value: unknown) => (key === 'from' ? null : value))) as unknown
     for (const token of tokensIn(written)) {
       const one = typed.get(token)
-      if (win && one && one.win === win.name && one.epoch < win.epoch && one.again !== true && one.anew !== true) {
+      // What the window lost after this was typed, and what the data that it goes to still lacks.
+      const lost = win && one ? win.lost.slice(one.losses).filter((loss) => loss.start <= life && !world.has(loss)) : []
+      if (win && one && one.win === win.name && lost.length > 0 && one.again !== true && one.anew !== true) {
         const where = win.isOpen ? `the window is open and ${win.store.standing().is}` : 'at the last moment of a window that closed'
         const about = `${token}, typed in ${win.name} at step ${String(one.step)}`
         // Two things that look the same from the server. Either the window never noticed, and
         // took the data for what it had seen. Or it had noticed, said so, and sent it anyway.
         if (win.heldBack.has(token)) breaks('held back and sent all the same', `${about}: the window had said that Nonlinear has other data, and it went there by itself (${where})`)
         else {
-          // The start that brought the data which this went to, or the last one before it that
-          // took something away from this window.
-          const starts = [...win.missed.keys()].filter((start) => start <= life)
-          const { heard = 0, ends = 0, shown = 0 } = win.missed.get(Math.max(...starts)) ?? {}
+          // The last start that took something away from this window which is still missing.
+          const { start: took = 0, heard = 0, ends = 0, shownAt: shown = 0 } = lost.at(-1) ?? {}
           // What it can't tell from: all that is missing in the older data is what it did itself
           // last. Its stream may have been given word of that already. Whether the store had
           // taken that in before the stream ended can't be seen from here.
           const numbers = `its stream had been given event ${String(heard)}, the older data ends at ${String(ends)}, and it had rows of event ${String(shown)}`
-          breaks('other data', `${about}, went by itself to data without events of which the window had got rows. The window never took it for other data: ${numbers} (${where})`)
+          // What the store itself knew of is what it asked for when it first found the older data.
+          const asked = win.net.follows.find((one) => one.life >= took && one.life <= life && one.there !== undefined)
+          const knew = !asked || sent <= (asked.calls ?? 0)
+            ? 'It was sent before any start with the older data had told the window of the changes, so on the word of the start before'
+            : `It first asked the older data for the changes since event ${String(asked.from)} (start ${String(asked.life)}, which had ${String(asked.there)} events then): ${
+                asked.from <= ends ? 'it knew of nothing that the older data lacks' : 'it knew of more than the older data has, which had grown past that again'
+              }`
+          breaks('other data', `${about}, went by itself to data without events of which the window had got rows. The window never took it for other data: ${numbers}. ${knew} (${where})`)
         }
       }
+    }
+  }
+
+  /** Notes what each window holds back because Nonlinear has other data. */
+  const noteHeld = () => {
+    for (const win of wins) {
+      if (!win.isOpen) continue
+      const before = win.held.size
+      const held = win.store.unsaved().filter(({ says }) => says === words.otherData)
+      for (const { key } of held) win.held.add(String(key))
+      for (const token of tokensIn(held.map(({ op }) => op))) win.heldBack.add(token)
+      for (const { about, name: part, text } of win.store.allDrafts()) {
+        const state = win.store.drafts(about).states[part]
+        if (!state || !('says' in state) || state.says !== words.otherData) continue
+        win.held.add(`${about} ${part} ${text}`)
+        for (const token of tokensIn(text)) win.heldBack.add(token)
+      }
+      // Once for each start, however much it holds back.
+      if (win.held.size === before || win.saidAfter.has(world.life)) continue
+      win.saidAfter.add(world.life)
+      tally.held += 1
+      if (win.lost.every((loss) => world.has(loss))) tally.forNothing += 1
     }
   }
 
@@ -345,13 +387,20 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
       const newKey = how.alwaysNewKey || (how.newKeys && d > 0.85)
       const before = backup === undefined ? undefined : world.backups[backup]?.events.length
       for (const one of wins) {
-        if (before === undefined || one.net.shownAt <= before) continue
-        one.epoch += 1
-        one.missed.set(world.life + 1, { heard: one.net.heardAt, ends: before, shown: one.net.shownAt })
+        if (before === undefined || world.has(one.net, backup)) continue
+        one.lost.push({ start: world.life + 1, heard: one.net.heardAt, ends: before, shownAt: one.net.shownAt, shown: one.net.shown })
       }
       // Nobody puts a backup back within a millisecond.
       await advance(1_500)
       world.start({ ...(backup !== undefined && { backup }), newKey })
+      for (const one of wins) {
+        const waits = (about: string, name: string) => {
+          const state = one.store.drafts(about).states[name]
+          return state?.state === 'saving' || (state?.state === 'only_here' && state.says !== words.otherData)
+        }
+        const hasSome = one.store.unsaved().some(({ needsYou }) => !needsYou) || one.store.allDrafts().some(({ about, name }) => waits(about, name))
+        if (!newKey && one.isOpen && hasSome) tally.met += 1
+      }
       say(`the server starts${before === undefined ? '' : ` with a backup of event ${String(before)}`}${newKey ? ', with another key' : ''}`)
     } else if (a < 0.89) {
       if (world.alive) {
@@ -439,15 +488,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
         for (const id of ['TST-1', 'TST-2']) win.store.watch({ view: { id } }, { issues: [id] })
       }
       check()
-      for (const win of wins) {
-        if (!win.isOpen) continue
-        const held = win.store.unsaved().filter(({ says }) => says === words.otherData).map(({ op }) => op)
-        for (const token of tokensIn(held)) win.heldBack.add(token)
-        for (const { about, name: part, text } of win.store.allDrafts()) {
-          const state = win.store.drafts(about).states[part]
-          if (state && 'says' in state && state.says === words.otherData) for (const token of tokensIn(text)) win.heldBack.add(token)
-        }
-      }
+      noteHeld()
       // Whoever answered "theirs" for a text has it as a draft.
       for (const one of typed.values()) {
         if (one.letGo !== 'theirs' || one.how === 'comment') continue
@@ -478,6 +519,7 @@ export async function run(tape: Tape, how: How = usual): Promise<Broken[]> {
     await calm(16, 10_000)
     await calm(10, 250)
     check()
+    noteHeld()
 
     for (const one of typed.values()) {
       const win = wins.find(({ name }) => name === one.win)

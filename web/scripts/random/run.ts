@@ -9,11 +9,12 @@
 //   node scripts/random/run.ts --thrown-away           windows go without being asked, as when a page crashes
 //   node scripts/random/run.ts --places                cards are dragged too
 //   node scripts/random/run.ts --rule lost             only this rule counts
+//   node scripts/random/run.ts --tally                 says how often a window took a server that was started anew for other data
 //
 // Run it in web/. It needs nothing but Node 22.18.
 
 import './clock.ts'
-import { run, tapeOf, usual, type Broken, type How, type Tape } from './course.ts'
+import { run, tapeOf, usual, type Broken, type How, type Tally, type Tape } from './course.ts'
 
 const given = process.argv.slice(2)
 const flag = (name: string) => given.includes(`--${name}`)
@@ -61,9 +62,10 @@ if (given_tape !== undefined) {
   process.exit(0)
 }
 const found = new Map<string, number[]>()
+const tally: Tally = { met: 0, held: 0, forNothing: 0 }
 for (let seed = from; seed <= last; seed++) {
   const tape = tapeOf(seed, steps)
-  const broken = counts(await run(tape, how))
+  const broken = counts(await run(tape, how, tally))
   for (const rule of new Set(broken.map((one) => one.rule))) found.set(rule, [...(found.get(rule) ?? []), seed])
   if (broken.length === 0) continue
   console.log(`seed ${String(seed)}, ${String(steps)} steps:`)
@@ -78,6 +80,12 @@ for (let seed = from; seed <= last; seed++) {
   }
 }
 console.log(`\n${String(last - from + 1)} courses of ${String(steps)} steps.`)
+if (flag('tally')) {
+  console.log(
+    `${String(tally.met)} times a window with something on its way lived through a start of the server. ` +
+      `${String(tally.held)} times a window said that Nonlinear has other data, ${String(tally.forNothing)} of them for nothing.`,
+  )
+}
 if (found.size === 0) console.log('No rule broke.')
 for (const [rule, seeds] of found) console.log(`${rule}: ${String(seeds.length)} courses, the first ones: ${seeds.slice(0, 12).join(', ')}`)
 process.exit(found.size === 0 ? 0 : 1)
