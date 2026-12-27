@@ -345,6 +345,11 @@ impl<'a> Look<'a> {
             Some(row) => pull_row(conn, row.id, seen.number)?,
             None => None,
         };
+        // GitHub answers from more than one computer, and one of them can be behind.
+        let is_older = |was: &PullRow| was.updated_at > seen.updated_at;
+        if was.as_ref().is_some_and(is_older) {
+            return Ok(None);
+        }
         let is_over = matches!(seen.state, PullState::Merged | PullState::Closed);
         let over_at = seen.merged_at.or(seen.closed_at).unwrap_or(seen.updated_at);
         let over_at = is_over.then_some(over_at);

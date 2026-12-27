@@ -1223,6 +1223,81 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
     }
 }
 
+/// Claiming an issue and letting it go move it as well.
+#[test]
+fn an_agent_moves_an_issue_by_hand_with_its_claim() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let (claimed, let_go) = (with_lines(&b, "chore", 0, 0), with_lines(&b, "chore", 0, 0));
+    claim(&b, &a, &let_go);
+    let both = [pull(1, &claimed, 5), pull(2, &let_go, 5)];
+    look(&b, &both.each_ref().map(|one| now(one, Draft, 5)));
+    second_at(&b, 20);
+    claim(&b, &a, &claimed);
+    b.store.unclaim(&a.ctx(), &let_go, None).unwrap();
+    second_at(&b, 30);
+    assert_eq!(
+        look(&b, &both.each_ref().map(|one| now(one, Merged, 10))),
+        []
+    );
+    assert_eq!(
+        (status(&b, &claimed), status(&b, &let_go)),
+        ("progress".into(), "todo".into())
+    );
+    // Whoever has it goes on.
+    assert!(b.store.view_issue(&claimed).unwrap().claim.is_some());
+}
+
+/// Only its team is another one then. It has no other status.
+#[test]
+fn a_move_to_another_team_alone_says_nothing_about_the_status() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = with_lines(&b, "chore", 0, 0);
+    second_at(&b, 20);
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+    let there = moved.unwrap().issues[0].to.clone();
+    second_at(&b, 30);
+    look(&b, &[now(&pull(1, &id, 5), Merged, 10)]);
+    assert_eq!(status(&b, &there), "done");
+}
+
+/// It was open all the time, as far as the main branch goes.
+#[test]
+fn a_merge_into_another_branch_brings_nothing_into_review() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    one.base = "develop".into();
+    look(&b, slice::from_ref(&one));
+    second_at(&b, 5);
+    set_status(&b, &id, "progress");
+    assert_eq!(look(&b, &[now(&one, Merged, 10)]), []);
+    assert_eq!(status(&b, &id), "progress");
+}
+
+/// GitHub answers from more than one computer, and one of them can be behind.
+#[test]
+fn an_older_answer_changes_nothing() {
+    let b = bench();
+    let id = with_lines(&b, "chore", 0, 0);
+    let one = pull(1, &id, 1);
+    look(&b, &[now(&one, Merged, 10)]);
+    second_at(&b, 20);
+    set_status(&b, &id, "progress");
+    let at = newest_event(&b);
+    let mut old = now(&one, Open, 5);
+    old.title = "An older title".into();
+    assert_eq!(look_after(&b, 25, &[old]), []);
+    assert_eq!(
+        (status(&b, &id), shown(&b, &id)),
+        ("progress".into(), vec![(1, Merged)])
+    );
+    assert_eq!(newest_event(&b), at);
+}
+
 /// Nonlinear did it because nothing was heard, and nobody has decided anything.
 #[test]
 fn what_nonlinear_did_by_itself_isnt_by_hand() {
