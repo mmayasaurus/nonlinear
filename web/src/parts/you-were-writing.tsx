@@ -95,6 +95,9 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
           }
         },
       },
+      // These words are nowhere else. So nothing pushes this out, and there is only ever
+      // one of it.
+      onlyWayBack: true,
       onGone: () => {
         if (thrown.current === mine) thrown.current = { texts: [] }
       },

@@ -597,6 +597,39 @@ test.describe('words whose place has gone', () => {
     expect(await words('The undo works on both')).toBe('The undo works on both')
   })
 
+  test('twelve changes quickly one after the other never leave more messages than those younger than five seconds, or three', async ({ page }) => {
+    await open(page)
+    for (let i = 0; i < 12; i++) {
+      await button(page, 'A change with an Undo').click()
+      await page.clock.runFor(500)
+      // One each half second: nine of them are younger than five seconds. None of those is
+      // pushed out, because nobody has read it yet.
+      await expect(messages(page), `after change ${String(i + 1)}`).toHaveCount(Math.min(i + 1, 9))
+    }
+    // Later they are old enough, and the oldest go until three are left.
+    await page.clock.runFor(5000)
+    await expect(messages(page)).toHaveText([/^Change 10 is done/, /^Change 11 is done/, /^Change 12 is done/])
+    // Those three have their whole time.
+    await page.clock.runFor(5000)
+    await expect(messages(page)).toHaveCount(3)
+    await page.clock.runFor(2000)
+    await expect(messages(page)).toHaveCount(0)
+  })
+
+  test('the message about words that were thrown away stays its whole time, whatever comes after it', async ({ page }) => {
+    await open(page, { lost: '5' })
+    await throwAway(page, 'Only for an hour,')
+    for (let i = 0; i < 12; i++) {
+      await button(page, 'A change with an Undo').click()
+      await page.clock.runFor(500)
+    }
+    await page.clock.runFor(5000)
+    // Eleven seconds after it came. It has one of the three places, and its Undo works.
+    await expect(messages(page)).toHaveText([/^Your words were thrown away/, /^Change 11 is done/, /^Change 12 is done/])
+    await button(page, 'Undo that').click()
+    await expect(lines(page)).toHaveCount(5)
+  })
+
   test('the Undo goes with the page: from somewhere else nobody sees what it would write over', async ({ page }) => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')

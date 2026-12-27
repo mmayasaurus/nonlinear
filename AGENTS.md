@@ -331,6 +331,12 @@ When you build a screen:
   if that place isn't on the page any more, such as "in a line that was taken away
   since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
   check a draft belonged to.
+- **A message with something to press,** such as "Undo it", is not pushed out by later
+  ones in its first five seconds. After that the oldest go as soon as there are more than
+  three. So what a message offers has to be somewhere else too: the undo of a change is in
+  the history of its issue. Where it is nowhere else, as with words that were thrown away,
+  the message gets `onlyWayBack`. Then it stays its whole time, and there is only ever one
+  of it, which counts what comes after. `YouWereWriting` does that by itself.
 - **A question and a check** are `Question` and `Verdict` (with `OnlyYou`) from
   `web/src/parts/`, on every page. Each one stands in a small component of its own, which
   calls `useSend()` for it alone, and which gets a `key` where it is used:

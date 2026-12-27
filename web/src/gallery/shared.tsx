@@ -18,7 +18,7 @@ import { Picker } from '../parts/picker.tsx'
 import { askKey, askOfDraft, Question } from '../parts/question.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Title } from '../parts/title.tsx'
-import { Toasts } from '../parts/toast.tsx'
+import { toast, Toasts } from '../parts/toast.tsx'
 import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -220,6 +220,7 @@ export function Shared() {
   const [checked, setChecked] = useState('TST-14')
   const isPlain = given.has('plain')
   const [isAllOff, setAllOff] = useState(false)
+  const [changed, setChanged] = useState(0)
   const [isElsewhere, setElsewhere] = useState(false)
   const [again, setAgain] = useState<string | null>(null)
   const [finishedAt, setFinishedAt] = useState<number | null>(asked)
@@ -398,6 +399,18 @@ export function Shared() {
 
       <Part name="Words whose place has gone">
         {isElsewhere ? <p>Something else is looked at meanwhile.</p> : <YouWereWriting {...writing} gone={gone} />}
+        <Row name="Other messages with an Undo">
+          <Button
+            again
+            onPress={() => {
+              setChanged(changed + 1)
+              // The undo of such a change is also in the history of its issue.
+              toast({ text: `Change ${String(changed + 1)} is done`, action: { name: 'Undo it', icon: 'undo', onPress: () => undefined } })
+            }}
+          >
+            A change with an Undo
+          </Button>
+        </Row>
       </Part>
 
       <Part name="A line goes, and the focus goes on">
