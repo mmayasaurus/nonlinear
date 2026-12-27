@@ -235,9 +235,11 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("half of it behind spaces", "a\n\t` b\nfixes TST-1 `"),
         ("behind a stroke", "\\` a ` fixes TST-1 `"),
         ("a formula", "$\\phantom{fixes TST-1}$"),
+        ("a formula in plain words", "$fixes TST-1$"),
         ("struck out", "~~fixes TST-1~~"),
         ("too many cells", "| a |\n|---|\n| a | fixes TST-1 |"),
         ("with single ends of lines", "> a\rfixes TST-1"),
+        ("behind one", "a\r> fixes TST-1"),
     ] {
         assert_eq!(named("", "", hidden), [""; 0], "{what}: {hidden:?}");
     }

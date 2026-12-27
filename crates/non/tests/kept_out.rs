@@ -416,7 +416,10 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
     assert_eq!(refused, format!("{over}What else there is: non next\n"));
     let refused = a.fails(2, &["edit", &id, "--title", "Another one"]);
     let say = format!("To say what should change: non comment {id} TEXT\n");
-    assert_eq!(refused, format!("{over}{say}What else there is: non next\n"));
+    assert_eq!(
+        refused,
+        format!("{over}{say}What else there is: non next\n")
+    );
 }
 
 /// The owner gave its issue to another agent while it worked, and nothing told it. Its

@@ -60,8 +60,8 @@ pub(crate) fn in_sight(body: &str) -> String {
         }
         let is_code = is_indented(line);
         // All of it can go on for some lines without another sign, and so can half a piece of code.
-        let is_of_another = words.starts_with(['>', '[']);
-        if matches!(within, Within::Lost) || is_code || is_of_another {
+        let is_quote = words.starts_with('>');
+        if matches!(within, Within::Lost) || is_code || is_quote {
             if has_tag(line) {
                 return shown;
             }
