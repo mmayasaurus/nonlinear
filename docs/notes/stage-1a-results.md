@@ -32,7 +32,7 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 
 **Not tried:** more than 200 at once, and agents on more than one Mac.
 
-**What could still go wrong.** The server talks with 100 programs at a time. The others wait at its door, and `non` waits there for up to 5 seconds. The server saves the claims one after the other, and nearly all of the time goes into that. On a quiet Mac the last of the 200 had its answer after 1.4 to 2 seconds. In three rounds while other people's tests kept the disk very busy it took up to 7.1 seconds, and still everybody got in: the last ones have to be inside after 5 seconds, not finished. On a disk that is a good deal slower than that, some agents would be told that Nonlinear isn't running. They wouldn't get the issue by mistake, but they would have to try again.
+**What could still go wrong.** The server talks with 100 programs at a time. The others wait at its door, and `non` waits there for up to 5 seconds. The server takes the claims one after the other and saves each, and nearly all of the time is the server's. On a quiet Mac the last of the 200 had its answer after 1.4 to 2 seconds. In three rounds while other people's tests kept the Mac very busy it took up to 7.1 seconds, and still everybody got in: the last ones have to be inside after 5 seconds, not finished. On a Mac that is a good deal slower than that, some agents would be told that Nonlinear isn't running. They wouldn't get the issue by mistake, but they would have to try again.
 
 ## 2. The server is killed at random moments
 
@@ -51,7 +51,7 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 
 **Not tried:** a power cut, or a Mac that crashes. Then what the disk hasn't written yet can be lost too, and killing a program doesn't show that. A full disk and a disk with faults are tried in smaller tests only. Things in the trash aren't in this test yet, because the trash is being built just now. The place for them is marked.
 
-**What could still go wrong.** The test chooses its moments by chance. 200 kills make a hole unlikely, and don't rule one out. And a very busy disk makes Nonlinear slow: while somebody else's whole test run used the same disk, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the first 85 changes, and most likely that disk needed longer. Now the test gives up only when nothing at all gets done for a minute. The same run then passed seven times.
+**What could still go wrong.** The test chooses its moments by chance. 200 kills make a hole unlikely, and don't rule one out. And a very busy Mac makes Nonlinear slow: while somebody else's whole test run was going, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the first 85 changes, and most likely the busy Mac needed longer just then. Now the test gives up only when nothing at all gets done for a minute. The same run then passed seven times.
 
 ## 3. A claim ends after 30 quiet minutes, and never too early
 

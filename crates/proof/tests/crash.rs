@@ -316,7 +316,7 @@ impl Work {
         enough || self.over.load(Ordering::SeqCst)
     }
 
-    /// Waits until so many changes are done, or it is over. On a busy disk that may take long.
+    /// Waits until so many changes are done, or it is over. On a busy Mac that may take long.
     /// But if nothing at all gets done for a whole minute, something stands still.
     fn waits_for(&self, done: usize) {
         let since = Instant::now();
