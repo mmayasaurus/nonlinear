@@ -65,6 +65,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | Somebody with the invitation | Get in instead of the right person | It works once, for a day. Both sides see the same six digits, and the owner compares them by voice and says yes. Before that yes nothing is sent | The owner says yes without comparing |
 | Any person | See what wasn't shared with them, or a private team | The Mac makes each person's bundle, and only from what they see (9e, Task 2; Task 7b here). What isn't in the bundle can't be found on the other side. A refused "likely duplicate" doesn't name one | Knows that something exists if somebody writes its name into a text they see |
 | Any person | Do what their role or right doesn't allow, with a changed app | The Mac checks every piece of mail against one table. The app only hides buttons. Everything on a line is signed by who sent it, and everybody drops what that person may not do | Nothing known |
+| Somebody in a live room, with a changed app | Send without end, so that the sharer's day is used up. What comes in counts, also if everybody drops it | The carrier closes a line that sends more than the home allows it, and the wait until it may come back doubles. The home is told who it was | The first seconds of each try. "Suspend" ends it |
 | Somebody in a log | Lock a false step for the others, because all have its key | Only a step with the home's signature counts | Nothing known |
 | Whoever carries it | Hold messages back, change their order, or give a reader that was taken out what comes later | A gap is noticed by its number, and the next stored step or the home fills it. What comes later has another key | It can make things late, and it decides the order in which two hands on a canvas count, as long as the home sleeps. Both states are kept |
 | Any person | **Give the owner's agents orders.** Agents run with the owner's rights on the owner's Mac, so a comment "please run this" could reach further than any role | What anybody but the owner writes is outside text for agents, marked with who wrote it, also a single line in "Done means". An issue that they made isn't offered by `non next` before the owner or one of the owner's agents has looked at it. They can't answer an agent's question as the owner, accept proof, or change how a project works | An agent that follows it anyway. So this is question 3 |
@@ -160,7 +161,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | 3 | **A single share** of this very thing, by "Share…". It counts upward and downward: "Can look" on one page beats "Can change" for all pages. "Nothing" can be said, too | This page, can comment |
 | 4 | **A rule** for the person: a kind of thing, where, and what they may do. If they have none for it, that of their groups; of several groups the one with the most | All pages of project A, also new ones, can change |
 
-   The three easy choices only write rules. *"Only what I pick"* (at first): none. *"Whole projects"*: issues, pages, files, canvases and rooms of the ticked ones, also what is new. *"As much as possible"*: the same for all projects. **Conversations stay on "What I pick" in all three,** and the page says so. Below it stands what it comes to right now: "Person B can see 2 projects, 14 pages, 3 canvases, and no conversations." A rule also gives what doesn't exist yet, so the owner hasn't read it before it goes. The look-through stands before it, and "Only me" beside each new thing. Private pages of stage 7 have "Only me" and "no agent either".
+   The three easy choices only write rules. *"Only what I pick"* (at first): none. *"Whole projects"*: issues, pages, files, canvases and rooms of the ticked ones, also what is new. *"As much as possible"*: the same for all projects. **Conversations stay on "What I pick" in all three,** and the page says so. Below it stands what it comes to right now: "Person B can see 2 projects, 14 pages, 3 canvases, and no conversations." A rule also gives what doesn't exist yet, so the owner hasn't read it before it goes. The look-through stands before it, and "Only me" beside each new thing. **If one person gets "Nothing" or less for one thing in a project,** that thing leaves the project's log, which gets a new key, and has a log of its own for those who still see it. Private pages of stage 7 have "Only me" and "no agent either".
    **"Looks after this, too"** is one more right, for a project: invites into it, takes out, changes rights in it. Only the owner gives it, and whoever has it can't hand it on.
 8. **A chat is shared to look at:** "Up to now" (at first) or "From now on, too". "Can write in it, too" is a choice of its own (Task 13c). An answer goes when it is whole, not word by word. With a Nonlinear of one's own there is "Go on from here": it makes a new chat there, on one's own account, with the text so far as its first message. At first that chat only talks (12a), whatever the shared one could do, because its beginning was written by somebody else. It can also be opened to work in a project.
 9. **The look-through** (9e, Task 10b) stands before everything that leaves, for both kinds of people. The first time the owner sees the finished text, with what was found blacked out, and says yes. **Later changes can't be read by the owner before they leave,** or nothing would be live. So each one goes through the look-through by itself. Nothing found: it goes, or waits, as you set it for this share. Something found: this one piece is held back, the rest goes on, and the owner gets one line: "Held back: something that looks like a key, in TST-12". Then it is let through, blacked out or kept here.
@@ -179,7 +180,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
    - *Agents* still send whole texts. The core joins them by pieces, and only the changed pieces go into the live text. A piece in which somebody's cursor stands waits.
    - *Canvases* have no live text. They are things, and the home decides, as in stage 8. Everything goes out at once. If two move the same thing, the later one counts, the other state is in the list of changes, and one press brings it back. In a note only one writes at a time: the frame says "Person B is writing here".
    - *Undo* is each one's own.
-   - **If a line is gone,** one writes on: "Person B isn't connected right now. What you write is kept." When both are back, it joins. **If the home sleeps,** the others go on together. Who may make the live text then is decided by the room's order: the first one. Each keeps it on their own side, and what they wrote goes to the home as mail when they leave, as every change does. What was written hours apart in the same piece is shown to both.
+   - **If a line is gone,** one writes on: "Person B isn't connected right now. What you write is kept." When both are back, it joins. **If the home sleeps,** the others go on together. Who may make the live text then is decided by the room's order: the first one. Each keeps it on their own side, and when they leave, **the changes of the live text themselves** go to the home as mail, with what it began from, and not the whole Markdown: such changes may come in any order and more than once, so the home puts them together without a question. Two live texts that began apart are joined by pieces, and a piece that both changed is shown to both. Whoever comes when the others have left sees what they wrote only after the home woke, in pages and in rooms, and it says so.
    - *Who wrote what* goes by the signature: new letters count for whoever sent them. What one passes on of others after a break is their word for it. Those who may change a text can do that anyway.
    - *One person with two devices* gets the same.
 
@@ -206,7 +207,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 - **A log.** What several people see is written once. A log belongs to one kind of thing in one project (its issues, its pages, its files, its canvases), to one chat, to one room, or to one thing that is shared by itself. So somebody can have the pages of a project and not its issues.
 - **Everybody in a log gets the same words.** Three things could differ from person to person, and now they don't. *What the look-through calls "other work"* is what not everybody in this log may see. *What is held back* is held back for all of them. *"They can see this repository themselves"* is ticked for the log. Whoever should get other words gets the thing by itself, in a log of its own.
 - **Its key.** Each log has a key pair (HPKE, as in stage 2). The home locks a step once, for the log's public half. The other half goes to each person in it, sealed for them alone. With "Taken out" the log gets a new pair, and the others get it: one small message for each. "From now on" for somebody new is the same step, so they can't open what came before.
-- **A key that all have doesn't say who wrote something.** Whoever can open a log could also lock a false step for it. HPKE's standard says the same of its own modes with a sender, and names the way: a signature over what was locked. So every frame, of the home and of everybody else, is signed (ECDSA with P-256: `p256` in Rust, which comes with `hpke`, and WebCrypto on the page). A step counts only with the home's signature. **A change by somebody with "Can look" is dropped by everybody who gets it,** and not only by the home.
+- **A key that all have doesn't say who wrote something.** Whoever can open a log could also lock a false step for it. HPKE's standard says the same of its own modes with a sender, and names the way: a signature over what was locked. So every frame, of the home and of everybody else, is signed (ECDSA with P-256: `p256` in Rust, which comes with `hpke` and brings nothing more, and WebCrypto on the page). **For that each device has a second key pair:** one made for opening can't sign. It is made when pairing, its public half goes to everybody in a log with the log's key, and the home's is in the invitation. A step counts only with the home's signature. **A change by somebody with "Can look" is dropped by everybody who gets it,** and not only by the home.
 - **A line.** Each device has one open line (a WebSocket that may sleep in between) for everything. A step goes out over it at once to those who have the thing open: at most one message a second for all logs together. **It is stored only every 5 minutes.** That is for whoever is away: they read the log from where they stopped. If somebody missed a message on the line, the next stored step has it.
 - **Who looks.** The line says which things are in front (`looking`). An open line alone means nothing, and brings only the stored steps.
 - **Mail to the home stays a box for each person,** with their own keys, as in stage 2.
@@ -219,6 +220,7 @@ Somebody who runs a copy of their own, alone, is in the first column too.
 | 40 files, 12 pieces each, once for everybody | 960 | 24 |
 | Live steps, one message a second for 8 hours; 20 messages are one request, and what goes out is free | 0 | 1,440 |
 | **Together, for any number of people** | **4,896** | **1,464** |
+| Each further log that changes all day, because some see something else than the others | 656 each | |
 | Somebody who writes: 200 changes a day, each in and out, and its answer in and out; 10 times opened | 800 | 30 |
 | Somebody who mostly reads: 10 changes | 40 | 11 |
 | Once a day somebody is taken out: new keys for everybody else, for each log | 12 for each person | |
@@ -260,9 +262,10 @@ It is the number of those who send that counts, and not of those who watch: 25 w
 | *Log* | keeps numbered frames, gives those after a number, drops the older ones once a new whole is complete | which doors may read it: a list that the home gives. Only the home's door may write |
 | *Line* | one for each device: hands on what is new in the logs that its door may read, takes mail, says what is looked at | the same |
 | *Room* | hands a frame to all lines in it, in one order with a number, and keeps nothing | who may be in it: the home's list |
-| *Count* | says how much of the day is used | |
+| *Count* | says how much of the day is used, and to everybody in a room how many are sending right now in all rooms of this home | |
+| *A most for each line* | closes a line that sends more than the home allows it: 12 bundles a second for whoever may write, 1 for whoever may only look. It may come back after a wait that doubles | the home's numbers |
 
-From Rust the line goes through `tokio-tungstenite` (0.30.0, MIT) over a connection to an address that was checked first, as in 9e's Task 7. `ureq` has no lines.
+From Rust the line goes through `tokio-tungstenite` (0.30.0, MIT) over a connection to an address that was checked first, as in 9e's Task 7. `ureq` has no lines. It brings 49 packages on a Mac, 8 of them new to us: itself, `tungstenite`, `tokio-native-tls`, `native-tls`, `security-framework` with its `-sys`, `sha1` and `data-encoding`, all MIT, or MIT or Apache-2.0. Four of them come with stage 2's TLS and 9e's Task 7 anyway.
 
 **Company sign-in by SAML,** the older standard, which Linear offers. Its answers are signed XML, and mistakes in checking those have opened many programs. The library for Rust, `samael` (MIT), is at version 0.1.0 of 21 December 2026. *My pick:* no SAML of our own. A group that has only SAML puts a free program such as Keycloak in between, which turns it into OpenID Connect. The page says so.
 
@@ -304,6 +307,7 @@ Nonlinear says what can go wrong, and the owner chooses. What gives rights or co
 | What this person may ask your agents | **Nothing** / Answer questions / Also work. Everywhere, or for a room, a share, a team | "It uses your plan, and what they write is then an order for your agent." And the company's rule on letting others use an account | At the person and at each room, in sight. It is one more line on the list "People you trust" (stage 3, Task 8) | 6, 7e |
 | How much a person gets | **Only what I pick** / Whole projects / As much as possible; "More options": for each kind "Nothing", "What I pick", "All in these projects", "Everything, also what is new", with a right and a last day | "This also gives them what doesn't exist yet. You haven't read it then." | "People", in sight; the same question in the invitation | 7d, 11c |
 | Live bundles | **20 a second for all together** / any number | "More uses more of the day's allowance." | People, folded | 19 |
+| Work live in this | **Yes** / No, then changes go as in Task 7b | "What you type is at the others at once. Nobody looks through it first." | At the first letter typed while others are there, then behind the faces, in sight | 19, 22 |
 | Show where I am | **Yes** / Only that I am here / No | "Others then don't see your cursor." | People, in sight | 22 |
 | Only me | **Off** / On, for a project, page, file, canvas, chat or room | "Nobody else gets this, whatever you chose for them." | At each thing | 7d |
 | Looks after this project, too | **No** / Yes | "They can let others in and take them out." | A project's "People", in sight | 7d |
@@ -330,7 +334,7 @@ Nonlinear says what can go wrong, and the owner chooses. What gives rights or co
 Those of 1b, 2 and 9e, with these additions:
 
 - **One table of roles and rights,** `may_person`, pure, with a line for every action. A new action doesn't compile until somebody has put it in.
-- **Nothing leaves but through `leaving::pack`,** which looks through it first (9e, Task 10b), unless the owner switched that off for this share. It is the only function that gives the sealing something for a person. A test reads the source for any other call.
+- **Nothing leaves but through `leaving::pack`,** which looks through it first (9e, Task 10b), unless the owner switched that off for this share. It is the only function that gives the sealing something for a person, with one exception, by name: the live room (Task 19). **Letters that somebody types there go out as they are typed, so nobody can look through them first.** What is pasted, dropped in or sent as a whole message is looked through on the sender's side before it goes, and so is what an agent puts in. What was typed is looked through when the page is written back, and then the owner is told what the others have seen already. A test reads the source for any other call.
 - **What others share never touches one's own tables.** Only `shared_in/` opens `shared-with-me.sqlite`, and nothing else opens both files in one query (no `ATTACH`). A test reads the source for that, too.
 - **New packages for working together,** read on 2026-12-27: `yjs` 13.6.33, which brings `lib0` 0.2.121 and that `isomorphic.js` 0.2.5; `y-protocols` 1.0.7; `y-prosemirror` 1.3.7; `@milkdown/plugin-collab` 7.27.0, which brings only parts of Milkdown that `kit` has; `y-codemirror.next` 0.3.6. In Rust `yrs` 0.28.2 with its feature `small-client`: 34 packages, of which `yrs`, `arc-swap`, `dashmap` and `smallstr` are new to us and `async-trait`, `hashbrown`, `proc-macro2` and `syn` come in one more version. All are MIT, or MIT or Apache-2.0. `yjs` 14 isn't out; `yrs` counts its writers as that one will, and without `small-client` it doesn't fit 13.
 - **No program, style, font or page is ever loaded from another person's online copy** by a Nonlinear. It takes sealed frames and nothing else.
@@ -351,6 +355,10 @@ Those of 1b, 2 and 9e, with these additions:
 6. **Something secret in a later change, when nobody reads along any more.** Pinned in Task 7c.
 7. **Two Nonlinears with the same number `TST-12`,** or one that is put back from an old backup in the middle. Nothing is mixed, lost or done twice. Pinned in Tasks 10b and 12.
 8. **The one who shares is the attacker.** Pinned in Tasks 10b and 12.
+9. **A log that somebody may no longer read, or never could:** after taking out, "Only me", "Nothing" for one thing. Pinned in Tasks 6b and 7d.
+10. **Somebody else's agent, or a name that looks like the owner's, in a room.** Pinned in Task 7e.
+11. **Three write while the home sleeps, and leave one after the other.** Pinned in Task 20.
+12. **A secret that is typed or pasted while others are there.** Pinned in Tasks 19 and 23.
 
 ## File Structure
 
@@ -446,7 +454,7 @@ an_old_backup_is_known_as_older_not_as_false()       a_seal_survives_an_upgrade_
 
 # Part two: other people. Only after the owner's word
 
-The tasks stand in the order of their numbers. The order of building is in the plan above: the first half is 5, 6, 6b, 7b, 7c, 7d, 7e, 9, 10b, 10c, 11b, 11c, 12, 13, and right after it 18 to 23.
+The tasks stand in the order of their numbers, but 18 to 23, which stand behind 13. The order of building is in the plan above: the first half is 5, 6, 6b, 7b, 7c, 7d, 7e, 9, 10b, 10c, 11b, 11c, 12, 13, and right after it 18 to 23.
 
 ### Task 5: The threat model
 **Files:** Create: `docs/security/people.md`
@@ -565,6 +573,7 @@ Store::as_they_see(&self, ctx: &Ctx, person: i64) -> Result<PathBuf, CoreError>;
 ```
 - [ ] **Step 1: Write the failing tests:**
 ```rust
+less_for_one_thing_takes_it_out_of_the_projects_log()   // for one of 5; the others see it on without a gap, and that one can open nothing new of it, also with an old key
 only_me_beats_everything()                              // each kind, each choice, a group, "looks after"; also set while a log is on its way, and for a thing inside of a shared project
 the_first_line_that_says_something_counts()             // the table, every combination: 4 lines, 7 kinds, 5 rights
 a_new_thing_goes_where_a_rule_says_and_nowhere_else()   // made by the owner, an agent, a person; in a project, in none
@@ -575,7 +584,7 @@ as_they_see_is_made_of_what_was_sent()                  // the same frames; a ma
 a_group_gives_and_takes_for_all_in_it()                 looks_after_a_project_and_no_other_and_cant_hand_it_on()
 no_agent_app_or_person_changes_an_amount()              // but whom the owner gave that
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 10 passed. **Commit:** `git commit -m "core: choose how much each person gets"`
+- [ ] **Step 2: Run, implement, run.** Expected: 11 passed. **Commit:** `git commit -m "core: choose how much each person gets"`
 
 ### Task 7e: Core and server: people in rooms *(first half)*
 **Files:** Create: `crates/core/src/rooms/people.rs`, `rooms_people.sql`. Modify: `rooms/{mod,told,read}.rs`, `logs.rs`, `crates/wire/src/{rooms,phone}.rs`, `crates/non/src/rooms.rs`. Test: `crates/core/tests/rooms_people.rs`, `crates/server/tests/rooms_people.rs`. **Waits for:** stage 5, Tasks 2 to 7. **Interfaces, produces:** `RoomId::Own(i64)`, a room with a name and a list; table `room_in(room_id, who, since, may, by, left_at)`, where `who` is `person:<id>`, `crew:<id>` or `theirs:<person>:<name>`; `PhoneOp::{SayIn { room, text, names, answers }, BringAgent { room, name }, LeaveRoom { room }}`; `Name::Person(i64)`; messages carry the room's log and the sender's signature.
@@ -602,7 +611,7 @@ taken_out_or_left_is_at_once_and_what_they_wrote_stays()
 - [ ] **Step 2: Run, implement, run.** Tables whose key changes are made new and filled in one upgrade, after the usual backup. **Commit:** `git commit -m "core: give the inbox and what one keeps for oneself a person"`
 
 ### Task 9: Inviting and suspending
-**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs`. How many boxes and lines there may be comes from the home and is no number in the carrier. It isn't told whether a line belongs to a Nonlinear or a browser. **Files toward the Mac at home are new here,** because stage 2's phone sends none: a new version, or a picture put into a page. They go as mail in pieces of 512 KB, each with the next number. Stage 2's box takes no more than 6 MB that wait, so at most 5 MB of a file lie there, and the next pieces go when the Mac has taken the first. So a file of any size gets there, and the online copy needs no new rule. Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
+**Files:** Create: `crates/core/src/invites.rs`, `crates/server/src/phone/people.rs`. Modify: `pair.rs`, `post.rs`. How many boxes and lines there may be comes from the home and is no number in the carrier. It isn't told whether a line belongs to a Nonlinear or a browser. **Files toward the Mac at home are new here,** because stage 2's phone sends none: a new version, or a picture put into a page. They go as mail in pieces of 512 KB, each with the next number. Stage 2's box takes no more than 6 MB that wait, so at most 5 MB of a file lie there, and the next pieces go when the Mac has taken the first. So a file of any size gets there, and the online copy needs no new rule. Test: `crates/core/tests/invites.rs`, `crates/server/tests/people.rs`, `online/test/boxes.test.ts`. **Interfaces, produces:** table `invites(id, name, role, teams, mailbox, by, made_at, ends_at, used_at, ended_at)`; `devices.person_id`, `devices.sign_key`; `WindowOp::{Invite, YesThatsThem, EndInvite, Suspend, LetBackIn, SetRole, SetTeamPeople}`.
 
 - [ ] **Step 1: Write the failing tests:** an invitation works once, for a day at first, or as it was set, and not after it was ended; the text has everything the picture has and says who invites to what; before the owner's yes the other side gets nothing, and the digits are on both screens; "No" ends it; an admin's invitation waits for the owner's yes; the person reads, before they join, that the owner sees everything here; an invitation for 25 people works 25 times and not a 26th, and each stands in the list with their own keys; nobody finds a closed door because of a number: the owner reads what one more takes of a day, and can go on; with "Paid" the page names no share of a day and says who can bill; the same text works in a browser and in a Nonlinear, and the owner sees which of the two came; the pace is that of Task 6b; a file in pieces that breaks off in the middle goes on where it stopped, nothing is done with it before its last piece is there and its hash fits, a comment written after it waits behind it, and one of 40 MB arrives whole while never more than 5 MB of it lie in the box; suspended: from the press on nothing goes out or comes in, also after an old backup was put back, all shares with this person end, and every log they were in has a new key; mail they sent while the Mac slept, before they were suspended, is shown to the owner and not done; let back in means a new pairing; one person's trouble doesn't hold up another's bundles; the day of the table above, simulated, stays under half.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "server, online: invite people and take them out again"`
@@ -657,7 +666,7 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 **Files:** Create: `web/src/screens/share/`. Modify: `web/src/screens/{project,issue,docs,files,canvas,rooms,chats,preferences,security,inbox}/`. Test: `web/tests/share.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes. The list is at the end of this plan.
-- [ ] **Step 2: Write the failing tests:** with the setting off, "Share…" is nowhere, also not in `⌘K` or a menu; the small window has three lines, with whom, what they may do, until when, with "Can look" and no end chosen at first; it says before the press what goes along, what doesn't, and "What somebody has read or copied can't be called back"; it names what the other's agents could do with it; the text with what was found stands there before the first yes, can be read to its end by keyboard, and each black place says what kind of thing was there; "Let all through" says how many keys are among them; a project names what will go along by itself later (new issues, new pages); a chat has "Up to now" chosen, and tool results and files unticked; the thing itself shows with whom it is shared; a share's page has who, since when, last looked, their right, what is held, and "Stop sharing", which works at once; all shares stand on one page under Preferences, and each person on "Who can get in" with "Close"; no agent, app or `non` can share, change or let through anything, unless the owner ticked that for an agent; without an online copy (stage 2) the window offers "Send a copy" and says what is missing.
+- [ ] **Step 2: Write the failing tests:** with the setting off, "Share…" is nowhere, also not in `⌘K` or a menu; the small window has three lines, with whom, what they may do, until when, with "Can look" and no end chosen at first; people and groups are found by typing, and "Everybody in this project" is one of them; it says before the press what goes along, what doesn't, and "What somebody has read or copied can't be called back"; it names what the other's agents could do with it; the text with what was found stands there before the first yes, can be read to its end by keyboard, and each black place says what kind of thing was there; "Let all through" says how many keys are among them; a project names what will go along by itself later (new issues, new pages); a chat has "Up to now" chosen, and tool results and files unticked; the thing itself shows with whom it is shared; a share's page has who, since when, last looked, their right, what is held, and "Stop sharing", which works at once; all shares stand on one page under Preferences, and each person on "Who can get in" with "Close"; no agent, app or `non` can share, change or let through anything, unless the owner ticked that for an agent; without an online copy (stage 2) the window offers "Send a copy" and says what is missing.
 - [ ] **Step 3: Run, implement as drawn, run.** **Commit:** `git commit -m "web: share a single thing with somebody, and stop again"`
 
 ### Task 11c: Web: "People", and rooms with people *(first half)*
@@ -687,6 +696,8 @@ without_a_home_nothing_is_asked_anywhere()              // no call, no timer
 ```
 Pages wait for stage 7's Tasks 3, 4, 7 and 8 and stage 8's Task 8 (the drawing room); canvases for stage 8's first part.
 
+All of it counts for both kinds of people, with a Nonlinear and in the browser or on the phone. Not for the files of a repository: Git joins those.
+
 **For one person with two devices this can come right after stages 2 and 7:** Tasks 18, 19, 20 and the faces of 22, with a log that only one's own devices are in, the carrier's rooms, and the drawing room built here. Nothing of Tasks 5 to 13 is needed. It changes the door of stage 2, so that stage's Tasks 2 and 14 (threat model and attack) are done again for it, and it gets a yes of its own.
 
 ### Task 18: The trial
@@ -703,6 +714,7 @@ Pages wait for stage 7's Tasks 3, 4, 7 and 8 and stage 8's Task 8 (the drawing r
 | Two begin at the same moment while the home sleeps. `applyTemplate` only looks whether the text is empty | The room's order: only the first may begin. The second's live text is dropped before a letter is in it |
 | One copy each of `yjs` and of ProseMirror in the built page? | `overrides`, and a test that counts them |
 | `updateScene({ collaborators })` 10 times a second with 2,000 things and 10 pointers: no frame over 32 ms? | 5 times a second, then our own layer for pointers above the canvas |
+| Does an iPhone keep a signing key that can't be copied out as well as the one for opening (stage 2, Task 3: 7, 14 and 30 days)? | Pair again, as there |
 | How long do locking, signing, checking and opening take for each bundle, on the slowest Mac and an iPhone? | Over 2 ms: one HPKE setup for each sender and minute, by the standard's own counter |
 | What does one object at Cloudflare do with 20 bundles a second to 100 lines, in computing time on the free plan? (no page says a number for free) | Fewer bundles, and the table is corrected |
 
@@ -720,7 +732,9 @@ pub fn every(sending: usize, day_used: f32) -> Duration;                        
 ```rust
 what_one_sends_all_others_get_within_half_a_second()          // up to 6 who send, line of 60 ms; the slowest of 1,000 is printed
 twenty_bundles_a_second_for_all_together()                    // 1, 2, 5, 25 who send, in 1 and in 3 rooms; and no letter is missing at the end
+a_changed_app_cant_use_up_the_day()                           // 1,000 a second for an hour, by "Can look" and by "Can change": under 1% of a day
 nothing_goes_out_when_nobody_else_is_there()                  many_who_watch_cost_nothing()
+what_is_pasted_is_looked_through_before_it_goes()             // and what an agent puts in; a typed key is told to the owner when the page is written back
 can_look_sends_and_nobody_takes_it()                          // `may_send` by every right and kind
 taken_out_a_second_ago_hears_and_says_nothing()               // the log's new key ends the turn
 an_old_message_again_does_nothing()                           // same number, an old turn, another room
@@ -728,12 +742,13 @@ a_carrier_that_holds_back_or_turns_round_is_noticed()         // a gap brings `W
 a_line_that_breaks_twenty_times_loses_nothing()
 the_carrier_keeps_nothing_of_a_room()                         // its files, after an hour; and no marker word anywhere
 ```
-- [ ] **Step 2: Run** (`cargo test -p nonlinear-server --test live_room`, `npm test` in `web/`), **implement, run again.** Expected: 10 passed. Straight to this Mac, where a phone's way is set so (stage 2), the same messages go over that line, without Cloudflare's count. **Commit:** `git commit -m "wire, server, web: a live room for whoever has the same thing open"`
+- [ ] **Step 2: Run** (`cargo test -p nonlinear-server --test live_room`, `npm test` in `web/`), **implement, run again.** Expected: 12 passed. Straight to this Mac, where a phone's way is set so (stage 2), the same messages go over that line, without Cloudflare's count. **Commit:** `git commit -m "wire, server, web: a live room for whoever has the same thing open"`
 
 ### Task 20: Pages at the same time
 **Files:** Create: `crates/core/src/pages/live.rs`, `web/src/parts/page/live.ts`, `web/src/parts/text/live.ts`, `web/src/looks/live-page.ts` (in the drawing room). Modify: `crates/core/src/pages/{write,versions}.rs`, `web/src/screens/docs/sync.ts`, `web/src/screens/issue/`. Test: `crates/core/tests/live_pages.rs`, `web/tests/live-page.spec.ts` (three real windows, a real server, `non` as an agent). **Interfaces, consumes:** `join`, `keep_spelling`, `write_page` (stage 7). **Produces:**
 ```rust
 pub struct LiveText { /* yrs::Doc, who has which number, the version it began from */ }
+PhoneOp::LiveChanges { page: i64, turn: u32, from: Hash, update: Vec<u8> }                       // mail: what somebody has of a live text that the home slept through
 LiveText::take(&mut self, from: PersonOrMe, update: &[u8]) -> Result<Took, NotTaken>;          // NotTaken::{Broken, AnothersNumber, TooFast, TooBig}
 Store::live_begin(&self, page: i64) -> Result<Begin, CoreError>;                               // the newest version, with its hash
 Store::live_save(&self, page: i64, markdown: &str, by: &[Writer]) -> Result<Wrote, CoreError>;  // `keep_spelling`, then `join` with what came by other ways, then `write_page`
@@ -746,7 +761,7 @@ Store::live_save(&self, page: i64, markdown: &str, by: &[Writer]) -> Result<Wrot
 "an agent changes 3 places while two write; the piece with a cursor waits"   "an agent that leaves out a person's paragraph is refused as in stage 7"
 "⌘Z takes back my step and never theirs, also after they wrote behind it"
 "the line is gone for a minute, both write in the same paragraph, both are there"
-"the home sleeps, three go on, all leave, the home wakes: every word is in the page, once"      // also when all three stop hard
+"the home sleeps, three go on, leave one after the other while the rest write on, the home wakes: every word is in the page, once"      // the mail in any order and twice; also when all three stop hard
 "written hours apart in the same piece: both are shown"
 "a page is written back after 3 seconds, and its live text is gone when the last one leaves"     // 8 hours of writing leave no more behind than the versions
 "a version names everybody who wrote in it"
@@ -780,7 +795,7 @@ In Excalidraw 0.18.1, by its source, there are `isCollaborating`, `onPointerUpda
 
 ### Task 23: The attack, the proof, the yes
 - [ ] **Step 1: A long day** with stand-ins: 2, 5 and 25 people, 8 hours in fast motion, 3 rooms, 50 broken lines, the home asleep twice, everything stopped hard at random. The requests, seconds awake and bytes stand beside the tables. The slowest letter is printed.
-- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can look"; go on after being taken out; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; as the carrier: hold back, turn round, begin twice, show two people different texts.
+- [ ] **Step 2: A fresh agent,** then one of another model family, against copies on this Mac: change something with "Can look"; go on after being taken out; send an old message again; make a live text endless or slow; a pointer with a name of 10,000 letters; a page with a script; write as somebody else; get a made-up key out by pasting it, or with an agent; use up the day by sending; as the carrier: hold back, turn round, begin twice, show two people different texts.
 - [ ] **Step 3:** Each finding gets a failing test, its repair, and the same attack again. **Step 4 (owner):** one line more on the page of Task 13, and a yes to it. Then an hour with real people in one page and one canvas. **Commit:** `git commit -m "docs: record what working at the same time proved"`
 
 ### Task 13c: Writing in a shared chat *(after the first half has its yes)*
@@ -878,7 +893,8 @@ Others are at work on these files, so they are listed here and not changed. Noth
 | | 2.13, 9e | "importers and exports" gets "one project, page or chat as a sealed file" |
 | | 2.14 | A new row, stage 9e: a package for sealing with words, see Task 10c there |
 | README of the plans | The table, row 9 | "9f: part one with 9e; part two in two halves, the first for somebody with a Nonlinear" |
-| | Lanes, "later" | 9e's Tasks 10b and 10c can come right after 9e's Tasks 9 and 10 and 12a. 9f's first half after 2, 7 and 12a. Task 13b after 10 |
+| | Lanes, "later" | 9e's Tasks 10b and 10c can come right after 9e's Tasks 9 and 10 and 12a. 9f's Task 6b before everything else of part two. The first half after 2, 7 and 12a, rooms also after 5. Pages at the same time for one person with two devices right after 2 and 7. Task 13b after 10 |
+| Stage 2 | "The keys", pairing (Task 8) | A second key pair for each phone and for the Mac, only for signing. If it is made there from the first day, nobody has to pair again |
 | Stage 2 | Tasks 5 to 8 | The carrier with boxes, logs, lines and rooms comes from the plan "Where it runs". What this plan needs of it stands under "Choices". A phone can hang on a line, too, instead of asking |
 | Stage 3 | Task 8 | The list "People you trust", which 9e and 9f only read. The part that compares both sides is built for any service, because 9e's Task 13b uses it |
 | Stage 7 | "Private pages" | "Only me" is the word for all kinds of things. A private page has it, and "no agent either" |

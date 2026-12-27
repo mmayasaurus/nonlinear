@@ -155,7 +155,7 @@ Those of 1b, 8 and 11, and:
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
 - **A folder gets more rights only by a yes in a window of the Mac** (`Desk::ask`), not by the page alone: a script on our page could otherwise open private notes to agents.
-- **The window joins nothing.** It sends its text and where it started, and shows what comes back.
+- **The window joins nothing.** It sends its text and where it started, and shows what comes back. (Only while several people are in a page at the same moment does the live text of 9f, Task 20, join in the window.)
 - **Limits:** a page or note up to 1 MB and 20,000 pieces, a table up to 20,000 rows to edit, a folder up to 50,000 files. Above that it is shown in part and says so.
 - **Oldest git:** 2.36, as in stages 3 and 11, called only through `worktrees/git.rs`.
 - **Tables change only by new numbered files,** called `NNNN_….sql` below. The number is given when the pull request is merged.
