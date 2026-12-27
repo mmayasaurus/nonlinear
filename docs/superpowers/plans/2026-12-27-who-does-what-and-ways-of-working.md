@@ -285,6 +285,8 @@ For both files. Those of stage 6, 9c and 12, and:
 - **After a change to claims, to how something is saved, or to how `non` and the server talk,** the long proofs run too, as `AGENTS.md` says. Here that is above all Tasks 30, 40, 47 and 52.
 - **Lists of people stand in the order of the crew page,** unless "Put agents in order" is on (9b, Task 10).
 - **Easy first,** as the table above says. The one table of settings and the little "i" are in the plan of stage 13, "For everybody". The task that makes a setting brings its row.
+- **Each task that changes a table brings a numbered file of its own,** also when another task or another plan made the table. No file that was merged is changed, because a database that has it doesn't read it again. `NNNN` is given at the merge (rule 3 of the plans' README).
+- **What is new in the data folder** (`their-texts/`, `moments.json`, and the file of Task 30 if it lies there) goes into the list in `crates/core/src/remains.rs`, and `crates/server/tests/left.rs` makes one of each.
 - **No names.** Without a name of the owner's choosing it is "your main agent", and in a project that has its own it stays "your orchestrator". Names of models are data in the list of prices, never in code. Tests use `agent-a`, `agent-b`, `model-a`, `TST`.
 - **Words that never stand on a page:** routing, orchestrate, pipeline, gate, harness, config.
 - **Files of the core lie flat in `crates/core/src/`,** as the plan of stage 12 says, because its tests read the kinds of events there. Where stage 6 and 9c name folders (`goals/`, `review/`), these plans use their names as they are written there. Whoever builds them first decides it once for all.
@@ -303,7 +305,7 @@ For both files. Those of stage 6, 9c and 12, and:
 crates/wire/src/          who.rs (jobs, ticks, picks) told.rs (instructions)
 crates/core/src/          who_does.rs (jobs, choices, ticks, the switch) made_for.rs suits.rs (the ranking) picks.rs job_counts.rs main_agent.rs
                           instructions.rs told.rs (put together) own_part.txt (Nonlinear's own part) their_text.rs (changes to a company's text)
-                          migrations/ NNNN_who_does.sql NNNN_picks.sql NNNN_instructions.sql
+                          migrations/ NNNN_who_does.sql NNNN_picks.sql NNNN_instructions.sql NNNN_told.sql NNNN_ask_accounts.sql
 crates/server/src/        talk/judge.rs hand_on.rs telling.rs (how each program gets it) their_texts.rs (reading a company's text);   goals/ driver.rs thinks.rs limits.rs grow
 crates/non/src/           instructions.rs;   hook.rs, mcp_sets.rs grow
 web/src/parts/            Why.tsx
@@ -549,7 +551,7 @@ only_the_owner_writes_them()                          // and each change has its
 
 ### Task 30: Server: handing them over
 
-**Files:** Create: `crates/server/src/telling.rs`, `crates/non/src/instructions.rs`. Modify: `talk/{claude,codex,antigravity}.rs`, `runner.rs`, `crates/non/src/hook.rs`, `chats.rs`. Test: `crates/server/tests/telling.rs`, `crates/non/tests/hook.rs`, with stand-ins
+**Files:** Create: `crates/server/src/telling.rs`, `crates/non/src/instructions.rs`, `NNNN_told.sql`. Modify: `talk/{claude,codex,antigravity}.rs`, `runner.rs`, `crates/non/src/hook.rs`, `chats.rs`. Test: `crates/server/tests/telling.rs`, `crates/non/tests/hook.rs`, with stand-ins
 
 **Waits for:** Task 29. What is about work in a project also for 12b.
 
@@ -590,7 +592,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 ### Task 32: Server: reading a company's text
 
-**Files:** Create: `crates/server/src/their_texts.rs`. Modify: `inside.rs`, `door.rs`. Test: `crates/server/tests/their_texts.rs`, with stand-ins and texts of our own
+**Files:** Create: `crates/server/src/their_texts.rs`. Modify: `inside.rs`, `door.rs`, `crates/core/src/remains.rs`. Test: `crates/server/tests/{their_texts,left}.rs`, with stand-ins and texts of our own
 
 **Waits for:** Task 31.
 
@@ -757,7 +759,7 @@ no_way_no_rule_and_no_main_agent_sets_it()            // an agent, and an issue 
 
 ### Task 40: Server: prompts that find their way
 
-**Files:** Create: `crates/server/src/hand_on.rs`. Modify: `mcp_sets.rs`, `call.rs`, `crates/wire/src/{call,chats}.rs`, and of stage 12's Task 15b `talk/helper.rs`, `helper_asks.rs`, `HelperAsked.tsx`. Test: `crates/server/tests/{hand_on,helper}.rs`
+**Files:** Create: `crates/server/src/hand_on.rs`, `NNNN_ask_accounts.sql`. Modify: `mcp_sets.rs`, `call.rs`, `crates/wire/src/{call,chats}.rs`, and of stage 12's Task 15b `talk/helper.rs`, `helper_asks.rs`, `HelperAsked.tsx`. Test: `crates/server/tests/{hand_on,helper}.rs`
 
 **Waits for:** Tasks 37 and 38. Its second half also for Task 15b of stage 12.
 

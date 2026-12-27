@@ -229,7 +229,8 @@ Those of [the first file](2026-12-27-who-does-what-and-ways-of-working.md), and:
 ```
 crates/wire/src/          ways.rs
 crates/core/src/          own_ways.rs (steps, versions, which way) house_rules.rs protections.rs how_to_tell.rs (deciding, and what is stronger) moments.rs (which moment it is) rule_seen.rs (broken, said) find_place.rs (where a wish belongs)
-                          way_next.rs (what comes next) way_steps.rs (what is written down) way_costs.rs way_file.rs own_commands.rs;   migrations/ NNNN_ways.sql
+                          way_next.rs (what comes next) way_steps.rs (what is written down) way_costs.rs way_file.rs own_commands.rs
+                          migrations/ NNNN_ways.sql NNNN_house_rules.sql NNNN_rules_said.sql NNNN_way_steps.sql NNNN_commit_reviews.sql NNNN_own_commands.sql NNNN_wish_cards.sql
 crates/server/src/        goals/ way_turn.rs rounds.rs commands.rs, and driver.rs, thinks.rs grow;   telling.rs grows
 crates/non/src/           next_step.rs rule.rs;   hook.rs, pull.rs, mcp_sets.rs grow
 web/src/screens/ways/     Ways.tsx Way.tsx WayStep.tsx Rules.tsx RuleOwn.tsx;   parts/ Steps.tsx WishBox.tsx;   web/pane/ Commands.tsx
@@ -412,7 +413,7 @@ what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "
 
 ### Task 47: Server and `non`: saying it
 
-**Files:** Create: `crates/core/src/{moments,rule_seen}.rs`, `crates/non/src/rule.rs`. Modify: `crates/non/src/hook.rs`, `crates/server/src/telling.rs`, `told.rs`, `brief_parts.rs`, `NNNN_ways.sql`. Test: `crates/server/tests/rules_told.rs`, `crates/non/tests/hook.rs`
+**Files:** Create: `crates/core/src/{moments,rule_seen}.rs`, `crates/non/src/rule.rs`, `NNNN_rules_said.sql`. Modify: `crates/non/src/hook.rs`, `crates/server/src/telling.rs`, `told.rs`, `brief_parts.rs`, `remains.rs`. Test: `crates/server/tests/{rules_told,left}.rs`, `crates/non/tests/hook.rs`
 
 **Waits for:** Task 46.
 
@@ -446,7 +447,7 @@ no_rule_no_hook_and_no_call()                          // 500 commands that no r
 
 ### Task 48: Core: what comes next, written down before it is done
 
-**Files:** Create: `crates/core/src/{way_next,way_steps}.rs`. Modify: `NNNN_ways.sql`, `goals/next.rs`. Test: `crates/core/tests/way_next.rs`
+**Files:** Create: `crates/core/src/{way_next,way_steps}.rs`, `NNNN_way_steps.sql`. Modify: `goals/next.rs`. Test: `crates/core/tests/way_next.rs`
 
 **Waits for:** Task 45.
 
@@ -483,7 +484,7 @@ ten_thousand_ways_end()                                // made-up ways, findings
 
 ### Task 49: Server: rounds of adversarial review
 
-**Files:** Create: `crates/server/src/goals/rounds.rs`. Modify: 9c's `review/reviews.rs` and `NNNN_reviews.sql`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs`
+**Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs`
 
 **Waits for:** Task 48, 9c's Tasks 3 and 4.
 
@@ -517,7 +518,7 @@ the_limit_comes_in_the_middle()                        // it rests as in stage 6
 
 ### Task 50: The owner's own commands
 
-**Files:** Create: `crates/core/src/own_commands.rs`, `crates/server/src/goals/commands.rs`, `web/pane/Commands.tsx`. Modify: `inside.rs`, `pane.rs`, `NNNN_ways.sql`. Test: `crates/server/tests/commands.rs`, `web/tests/pane-commands.spec.ts`
+**Files:** Create: `crates/core/src/own_commands.rs`, `crates/server/src/goals/commands.rs`, `web/pane/Commands.tsx`, `NNNN_own_commands.sql`. Modify: `inside.rs`, `pane.rs`. Test: `crates/server/tests/commands.rs`, `web/tests/pane-commands.spec.ts`
 
 **Waits for:** Task 48. **Consumes:** stage 6's `ready` command and its fence (Task 13).
 
@@ -598,7 +599,7 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 ### Task 54b: One box for everything: "What should be different?"
 
-**Files:** Create: `crates/core/src/find_place.rs`, `web/src/parts/WishBox.tsx`. Modify: `mcp_sets.rs`, `crates/server/src/talk/judge.rs`, `NNNN_ways.sql`, `Ways.tsx`, `Instructions.tsx`, `Talk.tsx`. Test: `crates/core/tests/find_place.rs`, `crates/server/tests/wishes.rs`, `web/tests/wishes.spec.ts`
+**Files:** Create: `crates/core/src/find_place.rs`, `web/src/parts/WishBox.tsx`, `NNNN_wish_cards.sql`. Modify: `mcp_sets.rs`, `crates/server/src/talk/judge.rs`, `Ways.tsx`, `Instructions.tsx`, `Talk.tsx`. Test: `crates/core/tests/find_place.rs`, `crates/server/tests/wishes.rs`, `web/tests/wishes.spec.ts`
 
 **Waits for:** Tasks 53 and 54, 6c's Tasks 34 and 41.
 
