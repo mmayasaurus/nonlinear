@@ -295,7 +295,7 @@ For both files. Those of stage 6, 9c and 12, and:
 - **By itself nothing changes a file of a repository or a settings file of the owner's** to tell an agent something.
 - **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. The owner can read and copy it on the page, and one setting lets it into backups, exports and questions to their main agent, too ("Its maker doesn't publish it. Whoever gets the file can read it.").
 - **No limit of our own.** What we would advise against is a setting, with the careful choice at first and one sentence on what can go wrong. **Every number in these two plans is a row in the one table of settings,** with this number at first and no highest one of ours. The pure functions get it as an argument. What the Mac, a program or a company can't do stands beside it, as a fact. Numbers are folded in the section they belong to. What costs money or gives a right is in sight, on or off. "Stop" is a button and has no setting.
-- **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Three things keep one press of the owner's each: a key or a sign-in, a limit of money, and these rights themselves, with the switches of "What protects you". No file, no import and no text from outside changes anything without the owner's press. The history says who did it, and when.
+- **Who may change one: at first only the owner,** stricter at once, freer in the pane, as in stage 6. The owner can give that away in "What agents may change", for one agent, a project or all. That table is made in the core, before the last task of 1b. These plans add six ticks to it: who does which job; instructions; ways of working, with a less strict one for an issue; rules; commands; the numbers. Three things keep one press of the owner's each: a key or a sign-in, a limit of money, and these rights themselves, with the switches of "What protects you". No file, no import and no text from outside changes anything without the owner's press; for a repository's own way that press can count for later changes, too. The history says who did it, and when.
 - **A test that says "only the owner" says how it is at first.** Each has a second half: with the tick the agent can do exactly that, in that place, and nothing else.
 - **No number is in a prompt only.** The core holds it, as the owner set it.
 - **Never block an agent.** Hooks say words, need under 2 seconds, and exit 0. `non next step` exits 0 whatever is missing.
@@ -456,8 +456,8 @@ A choice with several names keeps their order. `Because` is the line in which th
 | the same, and the project is public | a, b, c | |
 | a review; a built it; c is of a's family | b | a: `HadAPart`, c: `OtherFamilyCan` |
 | the same, and the team takes anybody who didn't do it | b, c | |
-| the same as before that, and b rests | c | c: `OnlyOne` |
-| the same, b rests, and the step wants only another family | nobody | c: `OnlyOtherFamily` |
+| a review; a built it; c is of a's family; b rests | c | c: `OnlyOne` |
+| the same, and the step wants only another family | nobody | c: `OnlyOtherFamily` |
 | a review; a built it; your choice: c, of a's family. Usually | c, b | `YourChoice(1)`; the page says "The same family as whoever built it" |
 | a review; a built it; you turned "Somebody else reviews" off | b, c, a | a comes last, and the page says that it built it |
 | a review with somebody new each time; b reviewed at 1 PM, c at 2 PM; a built it | b, c | `LooksForTheFirstTime` |
