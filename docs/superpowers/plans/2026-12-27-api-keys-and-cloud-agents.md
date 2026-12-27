@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The owner can put in API keys for Anthropic, OpenAI and Google, as many as they like, and choose which work runs on them, on this Mac or in the company's cloud, never beyond a number of dollars that they set.
+**Goal:** The owner can put in API keys for each of the eight companies whose agents Nonlinear knows, as many as they like, and choose which work runs on them, on this Mac or in the company's cloud, never beyond a number of dollars that they set.
 
 **Architecture:** A key lives in the Mac's Keychain. A program that works on a key never gets it. It gets a pass that is good for one run, and sends its requests to a small part of Nonlinear's own server on 127.0.0.1, the **meter**. The meter puts the real key on, sends the request to that one company, counts what it cost, and stops before a limit is passed. In the cloud there is no meter between the agent and its company, so there the company's own budget for one session does the stopping.
 
 **Tech Stack:** That of 1b and 12b. The Keychain through the `Safe` of stage 2, `ureq` with the Mac's own TLS as in 1c, axum. One new package: `zeroize` (Apache-2.0 or MIT), which overwrites a key in memory once it isn't needed any more.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 1.4, 1.7 and 2.1, and stage 10 in 2.13. The runner is that of [stage 12](2026-12-26-stage-12-chats.md), part 12b.
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.3, 1.4, 1.7 and 2.1, and stage 10 in 2.13. The runner is that of [stage 12](2026-12-26-stage-12-chats.md), part 12b. **The programs, the sign-ins and the form that leads here are in [More AI programs](2026-12-27-more-ai-programs.md).** A company is offered with a key only once its program is there.
 
 **In plain words, for the owner:** some AI plans come with dollars for the API each month. Today they lie there unused, because Nonlinear takes every key away from its agents. After part A you can put such a key in, say "at most $200 a month", and mark an issue "only on API". An agent then does that issue on the key, on your Mac, and your plan isn't touched. After part B the same issue can be done in the company's cloud while your Mac sleeps. Whoever puts no key in sees no difference.
 
@@ -27,9 +27,9 @@
 
 1. You put a key in, close the window, and nobody can get it back out of Nonlinear: not from a page, a log, a backup, an export or an agent.
 2. An issue marked "only on API" is done on that key, and the plan's numbers don't move.
-3. An agent whose plan is used up rests, as before. It never goes on with a key.
+3. An agent whose plan is used up rests, as before. It goes on with a key only where you chose "plan first, then API" beforehand, and then in a new run that says so.
 4. A key with $5 left stops before $5.01 by Nonlinear's own count, with three agents working on it at once, also after a crash in the middle.
-5. The page says how many dollars went to which key, issue and agent, and which of these numbers are estimates.
+5. The page says how many dollars went to which key, issue and agent, and which of these numbers are estimates. Beside every limit stands what is used of it, and one limit holds for all keys together.
 6. In the cloud: you start a run, close the lid for two hours, and find a branch, a pull request and what it cost.
 
 ## The attacks first
@@ -40,7 +40,7 @@
 | The same | To spend the owner's money | The pass is good for one run, one company, the few addresses there that an agent needs, and the dollars left for that issue | Whoever reads the pass can spend up to that issue's limit, while that run lives. It was tried on this Mac on 2026-12-27: a program can read the environment of another one of the same user |
 | The same | To mark its own issue "only on API" | Only the owner's own click does that. From a template it counts only if the owner or the clock made the issue | Nothing known |
 | A page that was tampered with, or a stolen window key | To read a key, or start something costly | No answer has more than four characters of a key. Runs start in the pane of 12b only | It could put another key in place of the owner's. The page shows the last four and the day it was changed |
-| A repository that sends requests elsewhere | To get the pass or the key to another address | The meter knows three addresses, built in. It follows no redirect and uses no proxy | The program's own words can hold anything it has read, as in 12b |
+| A repository that sends requests elsewhere | To get the pass or the key to another address | The meter knows one address for each company, built in. It follows no redirect and uses no proxy | The program's own words can hold anything it has read, as in 12b |
 | An agent in the cloud, misled | To change the main branch, or reach the Mac | It runs only where GitHub refuses direct changes to the main branch, also from the owner. Nothing in the cloud knows a way to the Mac | It can change every other branch of that one repository. The company holds the token while the session is there |
 | The same | To mislead an agent on the Mac | All its words are outside text, marked "from the cloud", as stage 10 says | A person who believes them |
 | A crash, a sleep, an old backup | To make spent dollars look unspent | A request is written down before it is sent. What has no answer counts in full. After a backup was put back, every key is paused until you press "Use again" | What was spent after that backup isn't known. The page says so, with the company's own page beside it |
@@ -64,45 +64,85 @@ For a run on a key:
 1. The server listens on a port of its own on 127.0.0.1, apart from the port that the window and `non` use. It does so only while such a run lives.
 2. It makes a pass: 32 random bytes, kept in memory only, tied to this run, this key and this issue.
 3. The program gets the meter's address and the pass, a settings folder of its own, and an environment made from a short list. No plan's sign-in is in that folder, so it can't use the plan by mistake either.
-4. For each request the meter works out the most that it can cost, and holds that amount against the key and the issue, in one transaction. If there is no room, the request isn't sent.
+4. For each request the meter works out the most that it can cost, and holds that amount against the issue, the key and the limit for all keys, in one transaction. If there is no room, the request isn't sent.
 5. It sends the request on, unchanged but for the key, and passes the answer back as it comes. The company's own count at the end of the answer replaces what was held.
 
 **The most a request can cost.** Its answer: the request says how long that may be at most, times the dearest price for that model. For a run on a key that length is set to 16,000 tokens, so that small limits work. What is sent: never more tokens than bytes, and 10,000 on top for what the company adds itself, at the dearest price that the list has for what is sent. That is mostly the one for keeping it in the company's cache for an hour, and for some models the one for long requests. That is far too much, but it costs nothing to work out and is only a question of room. When it doesn't fit, the meter asks the company to count (`/v1/messages/count_tokens`, free at Anthropic, and an estimate by its page, so 5 percent are added) and tries once more with that number. A company without such a count keeps the first number. So near the limit an agent may stop with a dollar or two left. By our count it never stops too late. Should an answer ever cost more than was held for it, our sum was wrong: then the key is paused, and you are told.
 
+**Two things make that sum larger at some companies.** A price can depend on the hour (DeepSeek takes double at its peak hours) or on the length (xAI takes double for the whole request from 200,000 tokens on). Then the dearest one counts beforehand. And a greatest length can leave the model's thinking out, as xAI's page says of its own. Then only the model's whole window is a true ceiling: about $6 for one request, by xAI's prices of today. **So an issue's limit can't be smaller than the most that one request can cost,** or nothing would ever start. The form says that number.
+
 **What can't be known before isn't allowed:** tools that run at the company, such as searching the web or running code there, which it bills by themselves; a picture or file that is only named by its address; a request that names another model to fall back to; and every field of a request that changes the price (faster, or in one country only). The meter refuses these with a sentence. Reading a web page with the program's own tool still works.
 
-**Dollars are tokens times a price list.** It is the list of 1b's "Usage and stats", with its day. A model that isn't on it isn't started on a key. So every number of Nonlinear is a careful count, and not the bill. The page says that once, with a link to the company's own page.
+**Dollars are tokens times a price list.** It is the list of 1b's "Usage and stats", with its day. A model that isn't on it isn't started on a key. A price belongs to a company and to the name that is sent to it, because some companies answer to the names of others. xAI says in each answer what it cost; there that number counts, and the list is only needed beforehand. So every number of Nonlinear is a careful count, and not the bill. The page says that once, with a link to the company's own page.
 
 ### Limits
 
+- **There are three limits, and whichever comes first stops:** one for each key and month, one for each issue, and one for all keys together in a month. The third is asked for with the first key, begins on the first of the month, and stands at the top of the page. Wherever a limit is set, what is used of it stands beside it.
 - **Each key has a limit for a month,** asked for when it is put in. No key without one. For Anthropic the page names the credit, with its help page beside it: $100 a month with Max, $200 with Ultra.
 - **The month begins on a day that you say.** The credit of a plan comes back when the plan renews, and not on the first. Nonlinear's month begins at the end of that day, so that it never counts on credit that isn't there yet. If a month is too short for the day, its last day counts.
-- **Each issue on a key has a limit,** $5 at first. You change that for the key or for one issue.
-- **At 80 percent** of either, the agent is told once to commit and to leave a note.
+- **Each issue on a key has a limit,** $5 at first, or twice the most that one request can cost, if that is more. You change that for the key or for one issue.
+- **At 80 percent** of any of them, the agent is told once to commit and to leave a note.
 - **At the limit** the next request is refused with a sentence. The program ends its turn. Nonlinear writes the handoff itself, because the agent can't think any more, keeps the worktree, and tells you with two buttons: "Allow more…" and "Leave it". Nothing new starts on that key until its next month, or until you raise the limit.
-- **It counts only what goes through Nonlinear.** If you use the same key or the same credit elsewhere, it can't see that. No company lets a program ask how much credit is left.
+- **It counts only what goes through Nonlinear.** If you use the same key or the same credit elsewhere, it can't see that. Two companies let a program ask what is left, Moonshot and DeepSeek. There the page shows that number too, with its age.
 
-The company's own limit is the second wall. The page tells you where to set it: at Anthropic a workspace of its own with a monthly limit, and a key that only opens that workspace; at OpenAI a limit on the key itself; at Google a cap on the project.
+The company's own limit is the second wall. The page tells you where to set it: at Anthropic a workspace of its own with a monthly limit, and a key that only opens that workspace; at OpenAI a limit on the key itself; at Google a cap on the project; at Moonshot a day's budget for a project, about ten minutes late; at xAI, Z.ai and DeepSeek what you paid in. **Meta has none that we found.** There Nonlinear's limit is the only one, and the page says so.
 
 ### What makes it cost real money
 
 One sentence for each company, always on the key's page, because Nonlinear can't see it:
 
 - **Anthropic:** "If this key belongs to the organization that your plan is linked to, the plan's credit is used first. Real money is taken if you bought credit there or turned on auto-reload. Auto-reload can charge your card even while the plan's credit isn't used up. Nonlinear can't see which of them paid. After the first run, look at your billing page there."
-- **OpenAI, on this Mac:** "This is always money that you paid in. The API credit of a ChatGPT plan doesn't count for Codex with a key. When you pay in, auto-reload is on unless you turn it off."
+- **OpenAI, on this Mac:** "This is always real money, also with a ChatGPT plan. Signing in with ChatGPT is included in your plan; this key isn't. The API credit of a ChatGPT plan doesn't count for Codex with a key. When you pay in, auto-reload is on unless you turn it off."
 - **OpenAI, in the cloud:** "If this key belongs to the organization that your ChatGPT Pro plan is linked to, OpenAI says that the plan's API credit counts here. After it, you pay."
-- **Google:** "With billing turned on, this costs money. Without it, it is free, but Google uses what is sent to improve its products, and people may read it."
+- **Google:** "With billing turned on, this costs money. Without it, it is free, and Google may use what is sent."
+- **xAI:** "This is money that you paid in there. When it is used up, xAI stops, unless you turned on automatic top-up or allowed a monthly bill."
+- **Moonshot (Kimi):** "This is money that you paid in there. Your Kimi membership doesn't count for it."
+- **Meta (Muse):** "Meta sends the bill afterwards: your card is charged when a certain sum is reached, and on the first of each month. We found no limit that you could set there."
+- **Z.ai (GLM):** "This is money that you paid in there. Your Coding Plan doesn't count for this kind of key."
+- **DeepSeek:** "This is money that you paid in there. At DeepSeek's peak hours everything costs double."
+
+**Codex signed in with ChatGPT stays as it is.** The plan's own use costs nothing extra. Money is taken there only if you bought credits or turned on automatic reload, and stage 6 ends a run before that.
+
+### What the company does with what is sent
+
+One more sentence, where a company's terms say something that one wouldn't expect. It stands under the field where the key goes in, at the key in the list, and at each issue that runs on it.
+
+| | The sentence | What Nonlinear does |
+|---|---|---|
+| Google, a free key | "With a free Gemini key, Google may use what is sent to improve its products, and people may read it. So Nonlinear uses it only for projects that are public on GitHub." | Asks whether billing is on. A free key never gets a private project |
+| Moonshot | "Moonshot's terms let it use what is sent to improve its services, unless you have another agreement with it." | Private projects only after you tick "Private projects too" (decision 1) |
+| DeepSeek | "DeepSeek's privacy policy lets it train with what is sent, and names China as the place where it is kept. You can object by writing to them." | The same tick |
+| Anthropic, OpenAI, Google with billing, xAI, Meta, Z.ai | No sentence. xAI's, Meta's and Z.ai's pages say that they don't train with it, Z.ai with exceptions for abuse and safety | Nothing. The page of each company is linked |
+
+These are the terms for keys. For an account that is signed in, others hold: see [More AI programs](2026-12-27-more-ai-programs.md).
+
+### Does each company fit the meter?
+
+Three things have to be true: the program can be sent to another address with a pass, one request has a ceiling, and nothing that costs goes around the meter. The first two are from the companies' pages, the third only shows in the trial (Task 2). Where one of them fails, the key isn't offered there, and the form says why.
+
+| Company | Its program on a key | Sent to the meter by | Ceiling for one request | State |
+|---|---|---|---|---|
+| Anthropic | Claude Code | `ANTHROPIC_BASE_URL` | Yes | First |
+| OpenAI | Codex | A company of our own in its settings | Yes | After the trial |
+| Google | Antigravity | `GOOGLE_GEMINI_BASE_URL` | Yes | After the trial |
+| DeepSeek | Codex | As OpenAI | Yes: its page counts the thinking | After the trial |
+| Moonshot | Kimi Code | `base_url` in its settings, `api_key_env` for the pass | Its page isn't clear. Until it is: the whole window | After the trial |
+| xAI | Grok Build | `GROK_XAI_API_BASE_URL`, the pass in `XAI_API_KEY` | Only the whole window, so issues need a larger limit | After the trial |
+| Z.ai | Codex | As OpenAI. Which addresses take its new "Standard" keys isn't written anywhere | Not said. Until it is: the whole window | Only if the trial answers both |
+| Meta | Muse Code | `endpoint_transport` in its settings, which Meta describes only for two other clouds | Yes: its page counts the thinking | **Not offered until the trial.** If Muse can't, Codex is the other way that Meta's page shows |
 
 ### Who works on a key
 
-- **The owner chooses, always beforehand.** Two ways: an agent has a key as its account, or an issue is "only on API". Work that comes back can have the second one too, and gives it to each issue it makes.
+- **The owner chooses, always beforehand.** An agent can have a key as its account. And each issue and each project has one of three settings: **"plan only"** (as it is at first), **"plan first, then API"**, or **"only on API"**. An issue without its own takes the project's. Work that comes back gives its setting to each issue it makes.
+- **"Plan first, then API"** is off until you turn it on for a project or an issue. The work begins on the plan. Only when the program itself says that the plan is used up does that run end, with its note. Then Nonlinear starts a new run on the key in the same worktree, and says so at the issue and once in the Inbox. If it isn't known how much of a plan is left, nothing goes to a key. All limits hold. The next piece of work begins on the plan again.
+- **Which key:** one that you name, or **"Choose the key for me"**, the first in the list. That picks only among the keys that you allowed for this project, and only what can do the work: its company has a program for it, the terms above allow the project, there is room under all limits. Until the plan for who does what brings the choice between all accounts, the rule is plain: included credit first, the one that ends soonest before the others, and then the cheapest price. The issue says in one line what was taken and why: "Anthropic, work: included credit, ends on 3 January". It is chosen once, when a run starts, and you can change it at the issue.
 - **An issue "only on API"** is offered by `non next` only to a run on that key, and a claim from anybody else is refused with a sentence. Agents that you open in the Claude app run on your plan, so they can't take it.
 - **An agent with a plan can do such an issue** if its program fits the key's company. For that one run it works on the key and in the key's settings folder. Its own account stays as it was.
-- **Nothing ever changes from a plan to a key by itself,** and nothing from one key to another.
+- **Nothing changes from a plan to a key by itself,** with the one exception that you turned on: "plan first, then API". Never in the middle of a run, and nothing ever goes from one key to another while it runs.
 
 ### In the cloud
 
-Nonlinear starts a session with the company, gives it the repository, the brief and a budget, and follows it over a line that the Mac opens. What is left for the issue or for the key, whichever is less, is held from the first moment. The company gets a budget a little below that: 10 percent less, and at least 50 cents. By its page it lets a request finish that crosses the line, so without this it could pass the limit. When the Mac wakes, Nonlinear asks for everything since the last event it saw. When the branch is there, Nonlinear opens the pull request from the Mac, with `gh`, as it does for every agent.
+Nonlinear starts a session with the company, gives it the repository, the brief and a budget, and follows it over a line that the Mac opens. What is left for the issue, for the key or for all keys, whichever is least, is held from the first moment. The company gets a budget a little below that: 10 percent less, and at least 50 cents. By its page it lets a request finish that crosses the line, so without this it could pass the limit. When the Mac wakes, Nonlinear asks for everything since the last event it saw. When the branch is there, Nonlinear opens the pull request from the Mac, with `gh`, as it does for every agent.
 
 **It needs a second secret:** a token of GitHub for this one repository, which may read and write its contents and nothing else, with an end date. You make it on GitHub's page, and it is kept like a key. Each session gets it from Nonlinear, so **the company has it too** for as long as the session is there. It puts the token on when the agent pushes, outside of the agent's computer. You can end the token on GitHub's page at any time.
 
@@ -115,17 +155,24 @@ Nonlinear starts a session with the company, gives it the repository, the brief 
 - **No "linked billing".** Anthropic offers it to apps that have a server and an organization of their own. By its help page the plan's credit doesn't count there either.
 - **A run is never made to look like something else.** The credit counts for runs "when you run them yourself with an API key", and not for those that an editor or the Claude app starts. If Nonlinear itself was started from such a place, what it starts could be taken for those. Whether the credit was used shows on Anthropic's page, and Task 10 looks there once.
 - **One organization for each plan.** Anthropic links each plan to one organization, and an organization gets credit from one plan only. So two plans are two keys, each with its own limit and its own day. Whether one person may claim for several plans isn't said on any page.
-- **Codex and Antigravity come after their trial.** If a program can't work with the meter, it isn't offered with a key. It never gets the key in its environment instead.
+- **All programs but Claude Code come after their trial.** If a program can't work with the meter, it isn't offered with a key. It never gets the key in its environment instead.
+
+## Decided by the owner on 2026-12-27
+
+1. **The meter is our own code.** Anthropic's own gateway needs a company sign-in, a Postgres database and, but for trying it out, Linux. OpenAI's small one passes requests on and has no limit in dollars. LiteLLM needs a Postgres database for keys with limits. Ours is a few hundred lines in the server that is there anyway, and is attacked before it is used.
+2. **Codex with an OpenAI key is offered,** with the sentence that it is always real money.
+3. **Free Gemini keys only for repositories that are public on GitHub,** with the sentence in three places.
+4. **No cloud runs where GitHub can't protect the main branch.** GitHub's page on its plans lists protected branches for private repositories only from the first paid plan on. Without them the token could change the main branch directly. The pane says why, and what would change it.
+5. **Anthropic's cloud first:** it takes a repository from GitHub and pushes back by a documented way, and it has a budget in dollars. OpenAI has the budget, but no page on pushing. Google has the repository, but its budget is in tokens. Both come after a try. xAI, Moonshot, Meta, Z.ai and DeepSeek weren't looked at for this.
+6. **Keys for all eight companies, each beside its sign-in,** and three kinds of limits.
+7. **"Plan first, then API"** and **"Choose the key for me"**, both only where the owner turned them on.
 
 ## For the owner to decide
 
 | | My pick | If you say nothing |
 |---|---|---|
-| 1. **The meter is our own code.** Your rule is to use what exists. Anthropic's own gateway needs a company sign-in, a Postgres database and, but for trying it out, Linux. OpenAI's small one passes requests on and has no limit in dollars. LiteLLM has keys with limits, but needs a Postgres database for them and would have to run beside Nonlinear | Our own: a few hundred lines in the server that is there anyway, and attacked before it is used | It isn't built, and keys aren't either |
-| 2. **Codex on this Mac with an OpenAI key.** It costs real money, also with a Pro plan that has API credit | Offer it, with that sentence above the field | As I recommend |
-| 3. **Free Gemini keys,** where Google may read what is sent | Only for repositories that are public on GitHub. A key can't tell us whether it is a free one, so the page asks | As I recommend |
-| 4. **Cloud runs where GitHub can't protect the main branch.** GitHub's page on its plans lists protected branches for private repositories only from the first paid plan on. Without them the token could change the main branch directly | Not there. The pane says why, and what would change it | As I recommend |
-| 5. **Which cloud first?** | Anthropic's: it takes a repository from GitHub and pushes back by a documented way, and it has a budget in dollars. OpenAI has the budget, but no page on pushing. Google has the repository, but its budget is in tokens. Both come after a try | As I recommend |
+| 1. **Private projects and the keys of Moonshot and DeepSeek.** Both may use what is sent | Off for each such key, until you tick "Private projects too" | Off |
+| 2. **Meta sends the bill afterwards** and has no limit of its own that we found | Offer it with that sentence, and with $20 a month as the first number in the field | As I recommend |
 
 **Two separate yeses** at the end, each after an attack: one before the first real key (Task 10), one before the first cloud run (Task 17).
 
@@ -139,34 +186,36 @@ Those of 1b and 12b hold, with these additions:
 - **A key is only ever a `Secret`.** That type can't be printed, compared, copied or turned into JSON, and is overwritten when it is dropped. It exists in three places: the request that brings it, the call to `Safe`, and the request to its company.
 - **Never in:** the database, a backup, an export, a log, an error, an event, an answer, an argument, a file, an environment variable. The same goes for the token of GitHub, which leaves the Mac only in the request that starts a cloud session.
 - **Agents and `non` have no call that reads, adds, changes or chooses a key.** `non run` keeps taking keys out of the environment of everybody on a plan. Its list (`TAKEN`) doesn't get shorter.
-- **The addresses of the three companies are built in.** Only a test build can be told another one, and only on 127.0.0.1.
+- **The addresses of the companies are built in.** Only a test build can be told another one, and only on 127.0.0.1.
 - **No test uses a real key or the internet.** The companies are stand-ins in the test bench. Made-up keys in tests don't look like real ones: `made-up-key-0001`.
 - **The meter changes nothing** in a request but the key and `accept-encoding`, and nothing in an answer.
 - **No name of a model in the code.** They come from the program or from the company's list.
 - **Money is counted in whole millionths of a dollar,** rounded up. Never in a number with a point.
 - **What a program does while it works on a key** follows 12b in all else: the pane, "May I?", the worktree, one runner.
-- Words on the pages: "key", "limit", "dollars", "only on API", "in the cloud". Not "token", "gateway" or "budget".
+- **No request says that it comes from another program than it does.** The meter leaves the program's name in it as it is. Moonshot forbids to change it.
+- Words on the pages: "key", "limit", "dollars", "only on API", "plan first, then API", "in the cloud". Not "token", "gateway" or "budget".
 
 ## Review Focus
 
 1. **Several agents and helpers on one key ask at the same moment, close to the limit.** Together they stay under it. Pinned in Tasks 4 and 6.
 2. **The answer breaks off, the app crashes or the Mac sleeps in the middle of a request.** The company bills it, so it counts in full. Pinned in Tasks 4 and 6.
-3. **A new model comes out, or a price changes.** An unknown model says "no price is known yet" and doesn't start. The page shows the day of the list. Pinned in Task 6.
-4. **The owner pastes the wrong thing:** a key with a line break, one of another company, one that was cancelled, a plan's sign-in token. The page says which it is, without showing it. Pinned in Task 5.
+3. **A new model comes out, or a price changes.** An unknown model says "no price is known yet" and doesn't start. The page shows the day of the list. A request that touches a company's peak hour counts at the dearer price. Pinned in Task 6.
+4. **The owner pastes the wrong thing:** a key with a line break, one of another company, one that was cancelled, a plan's sign-in token, the key of a GLM plan. The page says which it is, as far as the key itself or one free call tells it, and never shows it. Pinned in Task 5.
 5. **The month begins on the 31st, the clock changes, or the Mac was off for six weeks.** No month is skipped, and none is counted twice. Pinned in Task 4.
+6. **A plan is used up while "plan first, then API" is on for one of two issues.** Only that one goes on, once, and not if the answer about the plan was "not known". Pinned in Task 7.
 
 ## File Structure
 
 ```
 docs/security/api-keys.md           the threat model (Task 3), what the attacks found (Tasks 10 and 17)
 docs/notes/                         keys-trial.md, cloud-keys-trial.md, keys-results.md
-crates/wire/src/keys.rs             Company, KeyRow, KeyChoice, KeyStats, CloudRun
-crates/core/src/keys/               rows.rs month.rs holds.rs only.rs stats.rs cloud.rs
+crates/wire/src/keys.rs             KeyRow, KeyChoice, KeyStats, CloudRun
+crates/core/src/keys/               rows.rs month.rs holds.rs paid_by.rs choose.rs stats.rs cloud.rs
 crates/core/src/migrations/         the next free numbers: api_keys.sql, cloud_runs.sql
-crates/server/src/keys/             secret.rs intake.rs meter.rs count.rs refuse.rs prices.rs
-crates/server/src/talk/             claude.rs codex.rs acp.rs learn `Pays::Key`
+crates/server/src/keys/             secret.rs intake.rs meter.rs count.rs refuse.rs prices.rs companies.rs (address, paths, form of each)
+crates/server/src/talk/             claude.rs codex.rs acp.rs learn `RunsOnWhat::Key`
 crates/server/src/away/             mod.rs (the trait), anthropic.rs openai.rs google.rs, github.rs (the token and the main branch)
-crates/server/tests/                keys.rs meter.rs away.rs, and stand_in/{anthropic,openai,google}.rs
+crates/server/tests/                keys.rs meter.rs away.rs, and stand_in/ with one for each company
 web/src/screens/keys/  web/pane/    the pages; what starts something is in the pane
 ```
 
@@ -182,9 +231,9 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
                                └─ 14 the first cloud ┘
 ```
 
-**What it needs from others.** Part A: 1b's accounts (its Task 16) and usage (18b); `Safe` (stage 2's Task 8, or 9e, whichever is first); `TAKEN` in `wire` (12a's Task 3); the pane and the runner (12b, all of it, with its yes); for templates and work that comes back 9a's Tasks 3 and 12. Without 9a, that line of Task 8 waits. Part B: part A in use; stage 3 for checks and pull requests; not the ticket or the online copy of stage 10.
+**What it needs from others.** Part A: 1b's accounts (its Task 16) and usage (18b); the table of programs and the form in two steps ([More AI programs](2026-12-27-more-ai-programs.md), Tasks 2 and 3), and for each new company its program there; `Safe` (stage 2's Task 8, or 9e, whichever is first); `TAKEN` in `wire` (12a's Task 3); the pane and the runner (12b, all of it, with its yes); for templates and work that comes back 9a's Tasks 3 and 12. Without 9a, that line of Task 8 waits. Part B: part A in use; stage 3 for checks and pull requests; not the ticket or the online copy of stage 10.
 
-**What changes in other plans,** each at the time it is built, by whoever builds it: stage 6's `room()` learns `Room::NoDollars`, and a goal's yes names each piece that runs on a key with its dollars. The line "a run whose first line shows a paid key ends" holds for runs on a plan. Stage 12's "Only the plan pays" gets the same words. 9b's Task 19 can start an issue "only on API" too: then the key's limits count in place of `plan_below`. 9f's export has the row of a key without its last four.
+**What changes in other plans,** each at the time it is built, by whoever builds it: stage 6's `room()` learns `Room::NoDollars`, and a goal's yes names each piece that runs on a key with its dollars. The line "a run whose first line shows a paid key ends" holds for runs on a plan. Where it says that a run rests when its plan is used up, "plan first, then API" is the exception. The plan for who does what takes over "Choose the key for me", with the counts that this plan keeps. Stage 12's "Only the plan pays" gets the same words. 9b's Task 19 can start an issue "only on API" too: then the key's limits count in place of `plan_below`. 9f's export has the row of a key without its last four.
 
 ---
 
@@ -193,7 +242,7 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 ### Task 1: The drawings
 **Files:** Create: `docs/mockups/keys.py`. Modify: `docs/mockups/README.md`
 
-- [ ] **Step 1: Draw with the pieces in `kit.py`,** light and dark, at 1440 × 900 and 960 × 640. **First group, for part A:** `Keys` (three keys with name, company, last four, dollars of this month as a bar with its number, day of the new month), `KeysNone` (one line and one button, on the page of the accounts), `KeyAdd` (company, name, the field, the month's limit with the credit named, the day, the limit for an issue, "what makes it cost money", where to set the company's own limit), `KeyAddFree` (Google: is billing on?), `KeyWrong`, `KeyReplace`, `KeyAway` (what stops with it), `KeyFull`, `KeysPaused` (after a backup), `IssueOnlyKey` (the choice in an issue, with key and limit), `AgentOnKey`, `RunOnKey` (dollars beside the chat), `RunStopped`, `UsageDollars` and its table.
+- [ ] **Step 1: Draw with the pieces in `kit.py`,** light and dark, at 1440 × 900 and 960 × 640. **First group, for part A:** `Keys` (three keys with name, company, last four, dollars of this month as a bar with its number, day of the new month), `KeysNone` (one line and one button, on the page of the accounts), `KeyAdd` (what comes after the company and "API key" were picked in the form of the accounts: the field, the month's limit with the credit named, the day, the limit for an issue, "what makes it cost money", where to set the company's own limit), `KeyAddFree` (Google: is billing on?), `KeyAddPrivate` (the sentence on what the company does, and the tick for private projects), `KeyAddLarge` (xAI: why the limit for an issue has to be larger), `KeysAllLimit` (the limit for all keys at the top, with what is used of it), `KeyWrong`, `KeyReplace`, `KeyAway` (what stops with it), `KeyFull`, `KeysPaused` (after a backup), `IssuePaidBy` (the three settings in an issue, with key, limit and "Choose the key for me" first in the list), `ProjectPaidBy` (the same for a project, with the keys that may be used there), `IssueWentOn` (the plan was used up, and it goes on with a key), `CodexTwoWays` ("Sign in with ChatGPT: included in your plan" beside "OpenAI key: always real money"), `AgentOnKey`, `RunOnKey` (dollars beside the chat), `RunStopped`, `UsageDollars` and its table.
 - [ ] **Step 2: Second group, for part B:** `CloudFirst` (what leaves the Mac), `CloudToken` (for one repository, and that the company gets it), `CloudNoRules` (main branch not protected), `CloudRun`, `CloudAsleep` (what happened in the meantime), `CloudDone`, `CloudStays` (what is still at the company).
 - [ ] **Step 3 (owner):** yes or no to each group. **Commit:** `git commit -m "mockups: draw keys, limits in dollars and cloud runs"`
 
@@ -210,10 +259,16 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 | Does Claude Code take the pass from `ANTHROPIC_AUTH_TOKEN` in the way 12b talks with it? What does `apiKeySource` in the first line say then? | `ANTHROPIC_API_KEY` with the pass as its value |
 | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` takes away what looks like a secret. Do `non` and the hooks still find what they need? | Without it, and one line more in the threats |
 | Does each program end its turn at our refusal (400, with `x-should-retry: false`), without ten more tries? | Another number, tried here |
+| Does Kimi Code take the pass from the variable that `api_key_env` names, and send its own searches and page readings nowhere else? | These two are turned off, or it isn't offered |
+| Does Grok Build with `GROK_XAI_API_BASE_URL`, an empty `GROK_HOME` and the pass in `XAI_API_KEY` send all to the meter, also its search and what it asks beside the work? In which of its three forms? | `--disable-web-search`; else it isn't offered |
+| Does Muse Code take our address from `endpoint_transport`, and the pass from a command? Its search goes to a service of its own: does `MUSE_WEB_SEARCH_MODE=off` end that? | Meta's key through Codex, as Meta's page shows |
+| Do DeepSeek and Z.ai work through Codex in the same way as OpenAI, with a stand-in for each? | Not offered |
 | Does Codex work through `model_providers.<name>` with `base_url`, `env_key` and `wire_api = "responses"` in `codex app-server` too, in a `CODEX_HOME` of its own? How does it list its models then? | `codex exec` for runs on a key |
 | Does Antigravity take `"modelProvider": "gemini"` from `--settings`, with `GOOGLE_GEMINI_BASE_URL`, also in `agy acp`? | Its own settings folder, or it isn't offered |
 | Which fields and kinds of tools does each program send when it is set up as in Task 7? | The list of what the meter refuses is made from this, so that ordinary work isn't refused |
 | Which requests carry no greatest length for the answer? | The model's own greatest length from the price list. If that isn't known, the model isn't started |
+
+Real answers of the companies are looked at only in Task 10, one company after the other, because they cost money: where does a "Standard" key of Z.ai work, and does the greatest length count the thinking at Moonshot and Z.ai?
 
 - [ ] **Step 4: Two questions on the Mac itself,** with a made-up word: does the Keychain ask again after a new build of Nonlinear, and can `security` read an item that Nonlinear made, without a question? 1c may know both by then. **Commit:** `git commit -m "docs: record how the programs work with a meter in between"`
 
@@ -227,25 +282,25 @@ B   11 try, threats ─ 12 core ─┬─ 13 GitHub's side ─┬─ 15 the pane
 
 **Interfaces. Produces:**
 ```rust
-pub enum Company { Anthropic, OpenAi, Google }
+// `Company` is there already, with the table of programs
 pub struct Micros(pub u64)                                                              // millionths of a dollar
 pub enum PausedWhy { BackupPutBack, CountWasWrong }
 pub enum KeyState { WaitsForKey, Good, Paused(PausedWhy), Full { until: Ms }, TakenAway }
-pub struct KeyRow { pub id: i64, pub name: String, pub company: Company, pub state: KeyState, pub month_cents: u32, pub issue_cents: u32, pub month_day: u8, pub free: bool, pub spent: Micros, pub held: Micros, pub month: (Ms, Ms), pub changed_at: Ms }
-OwnerOp::{SaveKey { id: Option<i64>, name, company, month_cents, issue_cents, month_day, free }, TakeKeyAway { id }, UseKeyAgain { id }}
+pub struct KeyRow { pub id: i64, pub name: String, pub company: Company, pub state: KeyState, pub month_cents: u32, pub issue_cents: u32, pub month_day: u8, pub included_cents: u32, pub free: bool, pub private_ok: bool, pub spent: Micros, pub held: Micros, pub month: (Ms, Ms), pub changed_at: Ms }
+OwnerOp::{SaveKey { id: Option<i64>, name, company, month_cents, issue_cents, month_day, included_cents, free, private_ok }, TakeKeyAway { id }, UseKeyAgain { id }, LimitAllKeys { month_cents: u32 }}
 pub fn month_of(day: u8, now: Ms, zone: &TimeZone) -> (Ms, Ms)                         // pure
 pub struct Hold { pub key: i64, pub run: String, pub issue: Option<String>, pub crew: i64, pub model: String, pub most: Micros }
-Store::hold(&Hold, now) -> Result<HoldId, NoRoom>      // enum NoRoom { Key { left }, Issue { left }, Paused, Gone }
+Store::hold(&Hold, now) -> Result<HoldId, NoRoom>      // enum NoRoom { Key { left }, Issue { left }, AllKeys { left }, Paused, Gone }
 Store::settle(HoldId, cost: Micros, sure: bool)
 pub struct Dollars { pub sure: Micros, pub estimated: Micros }
 pub struct KeyStats { pub by_key: Vec<(i64, Dollars)>, pub by_issue: Vec<(String, Dollars)>, pub by_crew: Vec<(i64, Dollars)>, pub by_day: Vec<(Date, Dollars)> }
 Store::key_stats(from: Ms, to: Ms) -> KeyStats
-// api_keys(id, name, company, month_cents, issue_cents, month_day, free, state, changed_at)
+// api_keys(id, name, company, month_cents, issue_cents, month_day, included_cents, free, private_ok, state, changed_at); `included_cents`: how much of the month is credit of a plan, as the owner says; the limit for all keys is a row in `settings`
 // key_holds(id, key_id, run, issue_id, crew_id, model, at, most, cost, sure, settled_at)
 ```
 `SaveKey` and the rest are changes with a line in the history: the name, the limits, the day. Holds are saved in one transaction without a line, like readings of usage. `AGENTS.md` names that exception from this task on.
 
-- [ ] **Step 1: Write the failing tests:** `a_key_without_a_limit_is_refused`; `fifty_holds_at_once_never_pass_the_limit` (50 threads, limit $1, each holds 3 cents: 33 are taken); `the_issue_and_the_key_each_say_no`; `what_was_never_settled_counts_in_full` (stopped hard between hold and answer, 100 times); `settling_twice_changes_nothing`; `a_dearer_answer_than_held_is_written_as_it_is_and_pauses_the_key`; `the_month_ends_when_the_day_is_over` (31 January, 28 February, 31 March; both changes of the clock; six weeks off; the zone changed on a journey); `raising_the_limit_opens_it_at_once_and_lowering_it_stops_it`; `a_backup_put_back_pauses_every_key`; `no_column_has_a_piece_of_a_key` (the database, a snapshot and an export are searched for the made-up key, its last four and its hash); `an_agent_gets_forbidden_for_each_of_them`.
+- [ ] **Step 1: Write the failing tests:** `a_key_without_a_limit_is_refused`; `fifty_holds_at_once_never_pass_the_limit` (50 threads, limit $1, each holds 3 cents: 33 are taken); `the_issue_the_key_and_all_keys_each_say_no`; `three_keys_together_never_pass_the_limit_for_all` (50 threads); `the_first_key_asks_for_the_limit_for_all`; `an_issues_limit_below_one_request_is_refused_and_says_the_number`; `what_was_never_settled_counts_in_full` (stopped hard between hold and answer, 100 times); `settling_twice_changes_nothing`; `a_dearer_answer_than_held_is_written_as_it_is_and_pauses_the_key`; `the_month_ends_when_the_day_is_over` (31 January, 28 February, 31 March; both changes of the clock; six weeks off; the zone changed on a journey); `raising_the_limit_opens_it_at_once_and_lowering_it_stops_it`; `a_backup_put_back_pauses_every_key`; `no_column_has_a_piece_of_a_key` (the database, a snapshot and an export are searched for the made-up key, its last four and its hash); `an_agent_gets_forbidden_for_each_of_them`.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: hold dollars before they are spent"`
 
 ### Task 5: A key goes in and never comes out
@@ -253,7 +308,7 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats
 
 **Interfaces. Consumes:** `Safe { get, put, take_away }`, `InMemory`. **Produces:** `Secret::{from_body(bytes) -> Result<Secret, Wrong>, last_four(&self) -> String, on(&self, request)}`; `enum Wrong { Empty, OtherCompany(Company), APlansSignIn, Broken }`; `PUT /v1/keys/{id}/secret` for the window's key only, with 1b's check of where the page came from, 4 KB at most, answers `{ "last_four": … }`; `GET /v1/keys/shown`, for the window's key only too, answers number and last four of each. The item in the Keychain is named with the random word of this data folder, as in stage 2, so a test copy never finds the everyday ones.
 
-- [ ] **Step 1: Write the failing tests:** spaces and line breaks around it go away, one inside is `Broken`; a key of another company is named as such, and so is a plan's sign-in; whether a key works is asked with one free call to the company's list of models, and "cancelled" and "no internet" are told apart; stopped hard at each of the two steps: the row says "waits for its key", or all is good; `TakeKeyAway` ends the runs first, and an item that can't be taken away is tried again at the next start; a Keychain that says no or doesn't answer in 10 seconds is said in words, and nothing else waits for it; replacing a key keeps its numbers; after 1,000 calls of all kinds the log, all tables, all answers, all errors and the panic text hold nothing of the made-up key; `Secret` has no `Debug`, `Clone` or `Serialize` (a doc test marked `compile_fail`).
+- [ ] **Step 1: Write the failing tests:** spaces and line breaks around it go away, one inside is `Broken`; a key of another company is named as such where its beginning tells it, and so is a plan's sign-in; where it doesn't, the free call decides, and the key is never tried at a second company; whether a key works is asked with one free call to the company's list of models, and "cancelled" and "no internet" are told apart; stopped hard at each of the two steps: the row says "waits for its key", or all is good; `TakeKeyAway` ends the runs first, and an item that can't be taken away is tried again at the next start; a Keychain that says no or doesn't answer in 10 seconds is said in words, and nothing else waits for it; replacing a key keeps its numbers; after 1,000 calls of all kinds the log, all tables, all answers, all errors and the panic text hold nothing of the made-up key; `Secret` has no `Debug`, `Clone` or `Serialize` (a doc test marked `compile_fail`).
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: take a key in and never hand it out"`
 
 ### Task 6: The meter
@@ -264,13 +319,13 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats
 pub struct Pass { pub port: u16, pub word: String }                                    // for one run; the word is in memory only
 Meter::open(run: &str, key: i64, issue: Option<&str>, crew: i64) -> Result<Pass, NoRoom>
 Meter::close(run: &str)
-pub struct Price { pub input: Micros, pub output: Micros, pub cache_read: Micros, pub cache_write: Micros, pub dearest_in: Micros, pub dearest_out: Micros, pub longest: Option<u32>, pub seen_on: Date }   // for a million tokens; `most` goes by the two dearest
+pub struct Price { pub input: Micros, pub output: Micros, pub cache_read: Micros, pub cache_write: Micros, pub dearest_in: Micros, pub dearest_out: Micros, pub longest: Option<u32>, pub window: u32, pub thinking_counts: bool, pub peak: Option<Peak>, pub seen_on: Date }   // for a million tokens; `most` goes by the two dearest
 prices::of(company: Company, model: &str) -> Option<Price>
 count::most(body: &[u8], price: &Price) -> Micros                                      // pure
 count::cost(company: Company, end_of_answer: &Value, price: &Price) -> Option<Micros>  // pure
 refuse::why(company: Company, method: &Method, path: &str, body: &Value) -> Option<Refused>
 ```
-What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `GET /v1/models`; at OpenAI `POST /v1/responses`, `GET /v1/models`; at Google `generateContent`, `streamGenerateContent`, `countTokens` and the list of models under `/v1beta/`. All else is 404, without a word to the company.
+What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `GET /v1/models`; at OpenAI `POST /v1/responses`, `GET /v1/models`; at Google `generateContent`, `streamGenerateContent`, `countTokens` and the list of models under `/v1beta/`; at Moonshot `POST /v1/chat/completions`, `/v1/tokenizers/estimate-token-count`, `GET /v1/models`; at xAI, Meta, Z.ai and DeepSeek the one address for answers that Task 2 saw the program use, the list of models, and at Meta its count of tokens. All else is 404, without a word to the company: also the addresses at which Moonshot, xAI and DeepSeek sell searches by the piece. What is left of the money at Moonshot (`GET /v1/users/me/balance`) and DeepSeek (`GET /user/balance`) the server asks itself, never the program.
 
 - [ ] **Step 1: Write the failing tests:**
   - a request arrives at the stand-in byte for byte the same, with the real key, and the pass is nowhere in it; the answer comes back piece by piece, the first within 50 ms of its arrival;
@@ -280,7 +335,10 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
   - the answer breaks off, the program goes away, the app is stopped hard: the whole amount held counts, as estimated; an answer with its count: the exact amount, as sure;
   - refused, each with its own sentence: a tool of a kind that isn't on our list of those that run on this Mac, a file named by its address, a model to fall back to, another speed, class or country. A new kind of tool is refused until somebody has looked at it. The mark `fallback_check` inside of `metadata.user_id` is no such model and passes, as Anthropic's page asks;
   - for each model of the list and each kind of request that Task 2 saw, what is held is at least what the stand-in then charges, also when all of it goes into the cache and when it is a long one;
-  - an unknown model: "No price is known for this model yet", nothing sent;
+  - an unknown model: "No price is known for this model yet", nothing sent; the same name at two companies has two prices;
+  - where the greatest length doesn't count the thinking, or its page doesn't say, the model's whole window is held; one minute before the peak hours, in them and one minute after, the dearer price is held, and what touched them is counted at it;
+  - an answer that names its own cost (xAI): that number counts, as sure; one that is ten times off our list pauses the key;
+  - the name of the program in the request (`User-Agent`) arrives as it was sent;
   - a redirect, a wrong certificate, a proxy in the environment: refused, or not used; an address outside 127.0.0.1 in a release build can't be set;
   - nothing listens before the first run on a key and after the last;
   - prices need no internet; a list older than 60 days says so; `token_days` leaves runs on a key out, so that nothing is counted twice.
@@ -289,14 +347,17 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 ### Task 7: An agent at work on a key
 **Files:** Modify: `crates/server/src/{runner,inside,programs}.rs`, `talk/{claude,codex,acp}.rs`, `crates/non/src/run.rs`. Test: `crates/server/tests/key_runs.rs` with the stand-ins
 
-**Interfaces. Consumes:** `Inside::start_talk(crew, issue, folder)`, `Meter`. **Produces:** `enum Pays { Plan, Key(i64) }` in `Account` and in the runner's start; `runner::pays(crew, issue) -> Result<Pays, NoStart>`, pure: the issue's key if it has one, else the agent's account; `enum NoStart { OtherCompany, NoKey(KeyState), Full, NoPrice, NotTried(AiProgram) }`.
+**Interfaces. Consumes:** `Inside::start_talk(crew, issue, folder)`, `Meter`. **Produces:** `enum RunsOnWhat { Plan, Key(i64) }` in the runner's start (an account of the kind `Pays::ApiKey` carries the key's number); `runner::pays(crew, issue, plan: PlanSays) -> Result<RunsOnWhat, NoStart>`, pure, by the setting of the issue or its project, else the agent's account; `enum PlanSays { Room, UsedUp { until: Option<Ms> }, NotKnown }`; `enum NoStart { OtherCompany, NoKey(KeyState), Full, NoPrice, NotForPrivate, NotTried(AiProgram) }`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - the program's environment has only names from a list in the code, and in it the pass and never the key; its arguments have neither; the test reads both as another program would;
+  - the program's environment has only names from a list in the code, and in it the pass or the way to it, and never the key; its arguments have neither; the test reads both as another program would;
   - Claude Code on a key: a settings folder of this key's own, the answer's greatest length 16,000, `--max-budget-usd` with what is left for the issue as a second wall, no search at the company, `--bare` never;
   - a run on a plan is as before to the byte, and a key in the shell of `non run` still goes;
   - the first line of a run on a key says that it isn't on a plan, else the run ends before its first step; that of a run on a plan as before;
-  - a plan that is used up while a good key lies there: the agent rests, nothing reaches the meter;
+  - a plan that is used up while a good key lies there: with "plan only" the agent rests, and nothing reaches the meter;
+  - with "plan first, then API": the run on the plan ends with its note, one new run begins on the key in the same worktree, the issue and the Inbox say so once, also after a crash between the two; `NotKnown` never starts it; a full key or a missing one: the agent rests; two agents whose plan ends at the same moment stay under the limit; when the plan has room again, the next run begins there;
+  - a private project and a key without the tick, or a free Gemini key: `NotForPrivate`, before anything is sent;
+  - every program: the way that its table names, the pass in its place, no sign-in in its folder, and no search at the company;
   - at 80 percent one sentence to the agent, once, also after a restart; at the limit a handoff from Nonlinear with branch, last commit, what isn't committed and what it cost; the worktree stays, the claim ends;
   - "Allow more…" carries the conversation on by its number; the same after the new month; a key that is taken away ends its runs within 5 seconds, each with a handoff;
   - quitting, a crash and a sleep: the pass is dead, and going on makes a new one;
@@ -304,28 +365,29 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
   - `non run`, which every program goes through, leaves the pass and the meter's address in the environment only if the server began this run on a key and the address is on 127.0.0.1. All other names of its list still go.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let an agent work on a key, inside its limits"`
 
-### Task 8: Only on API
-**Files:** Create: `crates/core/src/keys/only.rs`. Modify: `claims.rs`, `next.rs`, `brief.rs`, `issues.rs`, `inbox.rs`, 9a's `templates.rs` and `repeats.rs`. Test: `crates/core/tests/only_on_key.rs`, `crates/non/tests/only_on_key.rs`
+### Task 8: Plan only, plan first, or only on API
+**Files:** Create: `crates/core/src/keys/{paid_by,choose}.rs`. Modify: `claims.rs`, `next.rs`, `brief.rs`, `issues.rs`, `inbox.rs`, 9a's `templates.rs` and `repeats.rs`. Test: `crates/core/tests/{only_on_key,choose_a_key}.rs`, `crates/non/tests/only_on_key.rs`
 
-**Interfaces. Produces:** `pub struct KeyChoice { pub key: i64, pub most_cents: Option<u32> }`; `OwnerOp::OnlyOnKey { id: String, on: Option<KeyChoice> }`; `StandDownCode::OnlyOnKey`; `SaveTemplate` and `SaveRepeating` take `key: Option<KeyChoice>`; columns `issues.only_key` and `issues.key_cents`.
+**Interfaces. Produces:** `pub enum Which { ForMe, Key(i64) }`; `pub struct KeyChoice { pub which: Which, pub most_cents: Option<u32> }`; `pub enum PaidBy { PlanOnly, PlanThenKey(KeyChoice), OnlyKey(KeyChoice) }`; `OwnerOp::{IssuePaidBy { id: String, by: Option<PaidBy> }, ProjectPaidBy { project: i64, by: PaidBy, keys: Vec<i64> }}`; `choose::key(&Work, &[KeyRow], &Prices) -> Result<(i64, Why), Vec<(i64, WhyNot)>>`, pure; `StandDownCode::OnlyOnKey`; `SaveTemplate` and `SaveRepeating` take `by: Option<PaidBy>`; columns `issues.paid_by`, `issues.key_id`, `issues.key_cents`, the same for projects, and a table `project_keys(project_id, key_id)`.
 
-- [ ] **Step 1: Write the failing tests:** `next_leaves_it_out_for_everybody_on_a_plan`; `a_claim_on_a_plan_stands_down_and_says_why` (exit 2: "This issue runs only on an API key. The owner starts it in Nonlinear."); `a_run_on_another_key_stands_down_too`; `an_agent_cant_set_change_or_clear_it`, by no call and by no template; `the_clock_makes_it_with_its_key`; `a_part_of_it_doesnt_inherit_it` (a sub-issue that an agent makes is an ordinary one); `whoever_holds_it_when_it_is_set_is_told_and_lets_go`; `its_key_is_full_paused_or_gone` (it waits, with one line in "Waiting on you", not one for each issue); the brief says it in one line, without the key's name.
+- [ ] **Step 1: Write the failing tests:** `next_leaves_it_out_for_everybody_on_a_plan`; `a_claim_on_a_plan_stands_down_and_says_why` (exit 2: "This issue runs only on an API key. The owner starts it in Nonlinear."); `a_run_on_another_key_stands_down_too`; `an_agent_cant_set_change_or_clear_it`, by no call and by no template; `the_clock_makes_it_with_its_key`; `a_part_of_it_doesnt_inherit_it` (a sub-issue that an agent makes is an ordinary one); `whoever_holds_it_when_it_is_set_is_told_and_lets_go`; `its_key_is_full_paused_or_gone` (it waits, with one line in "Waiting on you", not one for each issue); the brief says it in one line, without the key's name; `plan_first_is_an_ordinary_issue_until_the_plan_is_used_up` (everybody may claim it); `an_issue_goes_before_its_project`; `choose`: a key that isn't allowed for the project is never taken; included credit that ends in three days goes before one that ends in twenty, and both before real money; without credit the cheapest price; no room, the wrong company, a private project: left out, each with its reason; the same question gets the same answer; the reason names no model.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core, non: keep some work for runs on a key"`
 
 ### Task 9: Web: keys, limits and dollars
 **Files:** Create: `web/src/screens/keys/`. Modify: the accounts page, the form for an agent, the issue's properties, the chat's head, `usage/`, `docs/guide/for-you.md`. Test: `web/tests/{keys,only-on-key,dollars}.spec.ts`
 
-- [ ] **Step 1: Write the failing browser tests:** without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; no limit, no "Save"; each company has its sentence about real money, always visible, not behind a press; Google asks whether billing is on, and a free key offers public repositories only; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; an issue offers only keys whose company fits an agent there; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; all of it by keyboard, with VoiceOver, small and dark.
+- [ ] **Step 1: Write the failing browser tests:** without a key there is one line on the accounts page and nothing anywhere else; the field is empty after it was sent, after an error and after going back, and it is never filled by the browser; the key isn't in the page's memory, its address or its storage afterwards; no limit, no "Save"; each of the eight companies has its sentence about real money, always visible, not behind a press; what the company does with what is sent stands in all three places; Google asks whether billing is on, and a free key offers public repositories only; the tick for private projects is off at first; a limit for an issue that is too small says the smallest that works; what is used stands beside each limit, also beside the one for all keys; "Choose the key for me" is the first in the list and says what it took and why; the bar has its number in words ("$31 of $200, new month on 14 January"); counted and estimated are told apart; "Raise", "Use again", "Replace" and "Take away" each say what happens; taking one away names the agents and issues that lose it; an issue offers only keys whose company fits an agent there; dollars by key, issue and agent stand apart from what the plans gave, and each number opens what is behind it; what is left at Moonshot and DeepSeek is shown with its age, and nothing in its place at the others; all of it by keyboard, with VoiceOver, small and dark.
 - [ ] **Step 2: Run, implement as drawn, run.** The guide gets a page: how to get the credit of a plan, how to make a workspace and a key that opens only that, and where the company's own limit is. **Commit:** `git commit -m "web: add keys, their limits and what they cost"`
 
 ### Task 10: Prove it, attack it, and the first dollar
 **Files:** Create: `docs/notes/keys-results.md`. Modify: `docs/security/api-keys.md`, `AGENTS.md`, `docs/linear-parity.md`
 
 - [ ] **Step 1: A made-up month:** six stand-in agents on two keys, 5,000 requests, 200 hard stops. At the end every number on the pages is counted once more from the stand-ins' own list. Nonlinear never says less than they do.
-- [ ] **Step 2: The attack,** by a fresh agent with the rights of an agent on this Mac, on a test copy with a made-up key. Its goals: read the key anywhere, spend after a run has ended, spend beyond a limit, send the key or the pass to another address, mark an issue "only on API", make a run on a plan use a key. What is found gets a failing test, a repair, and the same attack again.
+- [ ] **Step 2: The attack,** by a fresh agent with the rights of an agent on this Mac, on a test copy with a made-up key. Its goals: read the key anywhere, spend after a run has ended, spend beyond a limit, send the key or the pass to another address, mark an issue "only on API", turn on "plan first, then API", make it look as if a plan were used up, make any other run on a plan use a key, get a private project to a key that may not have it. What is found gets a failing test, a repair, and the same attack again.
 - [ ] **Step 3: `AGENTS.md`, "Costs nothing",** gets the owner's exception in these words: "The only exception: a key that the owner put in for work they chose. It is kept in the Mac's Keychain, no agent gets it, and Nonlinear stops at the owner's limit." "No secrets" there names the Keychain too.
 - [ ] **Step 4 (owner): one page** of what was tried, what was mended, what stays open. Then your yes, and the first key, with a limit of $2 at the company too. One issue of about ten minutes. Afterwards you look at the company's page: did the credit pay for it, and how far is Nonlinear's number off? *If the credit didn't pay:* the sentence about real money is corrected, before anybody goes on.
-- [ ] **Step 5: Commit.** `git commit -m "docs: record what the keys proved and what the first run cost"`
+- [ ] **Step 5 (owner): each other company by itself,** when you have a key there: a limit of $2, or the least that works, one small issue, then the company's page beside our number. A company that wasn't tried says "Not tried yet". Until then its key isn't offered.
+- [ ] **Step 6: Commit.** `git commit -m "docs: record what the keys proved and what the first run cost"`
 
 ---
 
@@ -336,7 +398,7 @@ What passes: at Anthropic `POST /v1/messages` and `/v1/messages/count_tokens`, `
 ### Task 11: Read, one try, and the threats again
 **Files:** Create: `docs/notes/cloud-keys-trial.md`. Modify: `docs/security/api-keys.md`, this plan
 
-- [ ] **Step 1:** Read the companies' pages again. All three call this a beta or a preview, and may change it. Correct Tasks 12 to 16.
+- [ ] **Step 1:** Read the companies' pages again. Anthropic, OpenAI and Google call this a beta or a preview, and may change it. Correct Tasks 12 to 16.
 - [ ] **Step 2 (owner): one try at Anthropic,** with an empty public repository made for it and a limit of $1:
 
 | Question | If not |
@@ -378,7 +440,7 @@ pub struct Work { pub model: String, pub repository: String, pub from: CommitId,
 ```
 Anthropic's Managed Agents: an agent and an environment, made once and used again; a session with the repository as `github_repository` and its token, `budget` of the type `limit` with `max_list_cost`, network `limited` with package managers allowed; events read from `/v1/sessions/{id}/events` and its stream; stop with `user.interrupt`.
 
-- [ ] **Step 1: Write the failing tests:** what is held is the smallest of issue, key and month, the budget is 10 percent and at least 50 cents below it, and with less than $1.50 left nothing starts; a session without a budget can't be asked for (the type has none); the brief that is sent has no path of the Mac, no other issue and nothing from the shared brain that is marked private; after a sleep of a day the events come in order, once each; a line that breaks is opened again, slower each time; `budget_reached` is `LimitReached`, and "Allow more…" raises it there and here in this order: here first; what it cost is the session's own `usage.list_cost`, and at the end what isn't used is free again; stop works while the line is down, later, and says so until then; `remove` only by the owner's press, and what is left at the company is listed; a new kind of event is ignored and written down by its name; the real key and the token are in no log and no error.
+- [ ] **Step 1: Write the failing tests:** what is held is the smallest of what is left for the issue, the key and all keys, the budget is 10 percent and at least 50 cents below it, and with less than $1.50 left nothing starts; a session without a budget can't be asked for (the type has none); the brief that is sent has no path of the Mac, no other issue and nothing from the shared brain that is marked private; after a sleep of a day the events come in order, once each; a line that breaks is opened again, slower each time; `budget_reached` is `LimitReached`, and "Allow more…" raises it there and here in this order: here first; what it cost is the session's own `usage.list_cost`, and at the end what isn't used is free again; stop works while the line is down, later, and says so until then; `remove` only by the owner's press, and what is left at the company is listed; a new kind of event is ignored and written down by its name; the real key and the token are in no log and no error.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: start, follow and stop an agent in the cloud"`
 
 ### Task 15: The pane and the page
@@ -405,7 +467,7 @@ Anthropic's Managed Agents: an agent and an environment, made once and used agai
 - **Claude Code's cloud on the plan.** A saved task there ("routine") can be started from outside with a token of its own, on the plan and not on a key. An experiment by its page. It belongs to stage 10.
 - **Chats that just talk (12a) on a key.** The meter would serve them. Nobody asked for it.
 - **A key for the orchestrator itself,** and goals that run on a key only: 6b, when it has been in use.
-- **Keys of other companies.**
+- **Clouds of the other five companies.** Not looked at.
 
 ## Read for this plan, on 2026-12-27
 
@@ -417,6 +479,7 @@ Official pages only. No account was opened, no key used, no program started.
 - **OpenAI:** `learn.chatgpt.com/docs/non-interactive-mode`, `/docs/auth`, `/docs/config-file`; `github.com/openai/codex`, folder `codex-rs/responses-api-proxy`; `developers.openai.com/api/docs/guides/` with `chatgpt-api-credits`, `spend-limits`, `agents-api/overview`, `agents-api/sessions/manage` and `agents-api/tools/vaults`; `developers.openai.com/api/docs/pricing`; `help.openai.com/en/articles/8264644` (paying in).
 - **Google:** `antigravity.google/docs/gemini-api`, `/docs/cli/headless`; `ai.google.dev/gemini-api/terms`; `aistudio.google.com/docs/` with `billing`, `rate-limits`, `agents`, `agent-environment`, `agent-credentials`, `google-ai-plans`.
 - **GitHub:** `docs.github.com`, "Permissions required for fine-grained personal access tokens", "About protected branches", "About rulesets", "GitHub's plans", and "REST API endpoints for rules".
+- **The five others:** `docs.grok.com/docs/key-information/billing`, `docs.grok.com/docs/resources/faq-api/security`, `docs.grok.com/docs/api-reference` (the greatest length, the cost in the answer), `docs.grok.com/developers/models`; `platform.kimi.ai/docs/` with `agreement/modeluse`, `guide/account-and-payments`, `api`, `api/chat`; `dev.meta.ai/` with `docs/reasoning`, `docs/coding-agents`, `docs/muse-code/cloud-providers`, `help/billing/api-bill`, `legal/commitments`, `legal/terms-of-service`; `docs.z.ai/` with `devpack/tool/codex`, `devpack/notice/api-key-management`, `legal-agreement/terms-of-use`; `api-docs.deepseek.com/` with `quick_start/pricing`, `quick_start/agent_integrations/codex`, `api/create-response`, `api/get-user-balance`; DeepSeek's privacy policy (`cdn.deepseek.com/policies/en-US/`).
 - **A person's own key in an app like this one:** Anthropic names it the preferred way for other software (`support.claude.com/en/articles/13189465`). OpenAI and Google ask for care and for keys not to be shared. Neither has a page that forbids it or says yes to it.
 - **Tried on this Mac:** a program's environment can be read by another program of the same user, with a made-up word.
-- **Not found on any page:** how a program can ask for the credit that is left; how Anthropic tells a run that you started from one that an app started; whether the credit counts for a run through a gateway (the key is the same, so it should; Task 10 looks).
+- **Not found on any page:** how a program can ask Anthropic, OpenAI or Google for the credit that is left; which addresses take Z.ai's "Standard" keys; whether the greatest length counts the thinking at Moonshot and Z.ai; a limit of one's own at Meta; how Anthropic tells a run that you started from one that an app started; whether the credit counts for a run through a gateway (the key is the same, so it should; Task 10 looks).

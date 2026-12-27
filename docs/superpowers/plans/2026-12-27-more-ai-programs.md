@@ -191,7 +191,7 @@ docs/notes/programs/                 kimi.md, grok.md, muse.md, glm.md, deepseek
 
 **What it needs from others.** Task 1: nothing. Task 2: 1b's accounts (its Task 16 and what came after it) in main. The step "in chats" of Tasks 4 to 7 needs 12a or 12b. Everything on a key needs part A of the plan for keys.
 
-**What changes in other plans,** by whoever builds them: stage 12's table of what each program can and its ACP task get the three new ones; stage 6 asks the table which programs may run alone, and never takes a Kimi plan for it (decision 1); 1b's "Usage and stats" gets `muse usage` and three times "doesn't tell". The plan for [who does what](2026-12-27-who-does-what-and-ways-of-working.md) already asks which companies may see private projects; the sentences about training in the form are the same as there.
+**What changes in other plans,** by whoever builds them: stage 12's table of what each program can and its ACP task get the three new ones; stage 6 asks the table which programs may run alone, and never takes a Kimi plan for it (decision 1); 1b's "Usage and stats" gets `muse usage` and three times "doesn't tell". The plan for who does what (`2026-12-27-who-does-what-and-ways-of-working.md`) already asks which companies may see private projects; the sentences about training in the form are the same as there.
 
 ---
 
@@ -200,7 +200,7 @@ docs/notes/programs/                 kimi.md, grok.md, muse.md, glm.md, deepseek
 
 It can come before everything else, because it can happen on any Mac with Grok Build and our hooks in Claude Code. Grok gives each hook the variables `GROK_HOOK_EVENT` and `GROK_SESSION_ID`.
 
-- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from a Grok session, whose environment still has it, is heard: what the program says on standard input decides, if Claude's own `transcript_path` is in it.
+- [ ] **Step 1: Write the failing tests:** `non hook --program claude` with `GROK_HOOK_EVENT` in its environment signs nobody on, reports nothing, prints nothing, exits 0 within the same time as always; the same for `--program codex`; without that variable all is as before; a Claude session that was started from inside a Grok session still has that variable. First look up what Grok sends on standard input, and find a field that tells the two apart. If there is none, such a session isn't heard, and the guide says so: better quiet than wrong.
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "non: don't take a Grok session for one of Claude"`
 
 ### Task 2: One table, and nothing looks different
