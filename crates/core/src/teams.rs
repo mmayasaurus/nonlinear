@@ -305,7 +305,9 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if finishes(&from_kind) && !finishes(&to.kind) {
         owned_by_somebody_here(tx, issue)?;
     }
-    let finished = finishes(&to.kind).then(|| way.finished_at.unwrap_or(tx.now));
+    // From one "done" to another, such as "Released", it stays finished since the first one.
+    let stays = was_finished.filter(|_| from_kind == to.kind);
+    let finished = finishes(&to.kind).then(|| way.finished_at.or(stays).unwrap_or(tx.now));
     let order = match way.order {
         Some(order) => order,
         None => top_of(tx.conn, to.id)?,

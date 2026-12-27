@@ -5,7 +5,7 @@ mod common;
 
 use common::asked::{lines_after, undo};
 use common::bin::{put_back, trash};
-use common::edits::new_project;
+use common::edits::{new_project, set};
 use common::{DAY, MINUTE, create, new_issue, newest_event, question};
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -260,6 +260,56 @@ fn one_that_was_opened_again_counts_once_and_on_the_day_it_stayed_done() {
     just(&all.finished, &[&id]);
     let counts: Vec<i64> = all.days.iter().map(|day| day.finished.count).collect();
     assert_eq!(counts, [0, 0, 1]);
+}
+
+#[test]
+fn one_that_goes_on_to_another_done_was_finished_when_it_first_got_there() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let released = (b.store)
+        .add_status(&owner_ctx(), "TST", "Released", "done")
+        .unwrap();
+    go_to(&b, "2024-01-15T10:00");
+    let id = b.issue("one");
+    claim(&b, &a, &id);
+    b.pass(HOUR);
+    status(&b, &id, "done");
+    let done: i64 = {
+        let sql = "SELECT status_id FROM issues";
+        let id = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+        id.unwrap()
+    };
+    go_to(&b, "2024-01-20T10:00");
+    let events = set(&b, &id, Field::Status, json!(done), json!(released)).unwrap();
+    let finished_on = |all: &WorkStats| -> Vec<String> {
+        let days = all.days.iter().filter(|day| day.finished.count > 0);
+        days.map(|day| day.day.clone()).collect()
+    };
+    let is_as_before = || {
+        let all = stats(&b);
+        assert_eq!(finished_on(&all), ["2024-01-15"]);
+        let took = all.took.unwrap().half;
+        assert!((took - HOUR).abs() < 1000, "{took}");
+    };
+    is_as_before();
+    // Taken back, and that taken back too.
+    let back = undo(&b, events[0]).unwrap();
+    is_as_before();
+    undo(&b, back.events[0]).unwrap();
+    is_as_before();
+
+    // Whatever is canceled after that is over since then, and isn't finished.
+    go_to(&b, "2024-01-22T10:00");
+    let canceled = status(&b, &id, "canceled");
+    let closed = || {
+        let sql = "SELECT finished_at FROM issues";
+        let at = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+        at.unwrap()
+    };
+    assert_eq!((stats(&b).finished.count, closed()), (0, b.clock.now()));
+    go_to(&b, "2024-01-23T10:00");
+    undo(&b, canceled).unwrap();
+    is_as_before();
 }
 
 #[test]
