@@ -2264,3 +2264,81 @@ fn a_run_that_turns_out_to_have_a_companion_has_one_line_in_the_history() {
     assert!(!run.named("run-2").known(Report::Running));
     assert_eq!(newest(&b), after);
 }
+
+/// What a hook does that finds no name where it runs: it asks whose run it is, and says
+/// its word for that one. Nothing if the run is nobody's.
+fn says_by_its_run(b: &Bench, run: &Run, report: Report) -> Option<Reported> {
+    let name = run.name.as_deref().unwrap();
+    let name = b
+        .store
+        .whose_run(name, run.program_run.as_deref())
+        .unwrap()?;
+    let sql = "SELECT id FROM crew WHERE name = ?1";
+    let crew = b
+        .store
+        .read(|c| Ok(c.query_row(sql, [&name], |r| r.get(0))?))
+        .unwrap();
+    let its = Run {
+        crew,
+        ..run.clone()
+    };
+    Some(its.says(report).unwrap())
+}
+
+/// A helper with a name of its own signs on from the conversation of the agent that
+/// started it. From then on the run has two shifts, and its hooks count for nobody. So the
+/// first agent isn't heard as one with hooks any more, and must not lose its issue after
+/// the short time that such a one has.
+#[test]
+fn an_agent_whose_run_gets_a_second_name_has_the_time_of_one_without_hooks() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let first = Run::plain(&b, a, &here, "run-1").of_claude();
+    let session = first.signs_on(false, false).unwrap();
+    let id = b.issue("One");
+    first.claims(&id);
+    let limit = || row::<Ms>(&b, "expires_at - last_heard", &session);
+    assert!(says_by_its_run(&b, &first, Report::Working).unwrap().known);
+    assert!(row::<bool>(&b, "hooked", &session));
+    assert_eq!(limit(), QUIET);
+
+    let before = newest(&b);
+    let helper = Run::plain(&b, other, &here, "run-1").of_claude();
+    helper.signs_on(false, false).unwrap();
+    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    assert!(!row::<bool>(&b, "hooked", &session));
+    assert_eq!(limit(), QUIET_UNSEEN);
+    // That changes how long the first one has, so the history says it, once.
+    let kinds = |since| -> Vec<String> {
+        let said = said_since(&b, since).into_iter();
+        said.map(|(_, kind, _)| kind).collect()
+    };
+    assert_eq!(kinds(before), ["session.start", "session.continue"]);
+    // It works on, with a tool every ten minutes, and nothing else is heard from it.
+    for minutes in (10..=110).step_by(10) {
+        b.pass(10 * MINUTE);
+        assert_eq!(says_by_its_run(&b, &first, Report::Working), None);
+        assert_eq!(holder(&b, &id).as_ref(), Some(&session), "{minutes}");
+    }
+    b.pass(20 * MINUTE);
+    assert_eq!(holder(&b, &id), None);
+
+    // Once the helper has signed off, the run is the first agent's alone again.
+    let ctx = helper.ctx(helper.session().unwrap());
+    b.store.sign_off(&ctx).unwrap();
+    first.claims(&id);
+    let before = newest(&b);
+    assert!(says_by_its_run(&b, &first, Report::Working).unwrap().known);
+    assert!(row::<bool>(&b, "hooked", &session));
+    assert_eq!(kinds(before), ["session.continue"]);
+    // A second name changes nothing for somebody whose hooks were never heard.
+    let again = Run::plain(&b, other, &here, "run-1").of_claude();
+    let quiet = folder(&b, "quiet");
+    let third = Run::plain(&b, agent(&b, "agent-c"), &quiet, "run-2").of_claude();
+    let theirs = third.signs_on(false, false).unwrap();
+    let before = newest(&b);
+    again.named("run-2").signs_on(false, false).unwrap();
+    assert_eq!(kinds(before), ["session.start"]);
+    assert!(live(&b, &theirs));
+}

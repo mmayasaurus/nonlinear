@@ -926,6 +926,7 @@ pub(crate) fn come_on_shift(
             let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
+        shares_its_run(tx, crew, on, at)?;
         return Ok(session.id.clone());
     }
     for session in in_the_way(tx, &sessions)? {
@@ -935,7 +936,59 @@ pub(crate) fn come_on_shift(
         }
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
-    start(tx, crew, on, at, by_itself)
+    let id = start(tx, crew, on, at, by_itself)?;
+    shares_its_run(tx, crew, on, at)?;
+    Ok(id)
+}
+
+/// A command of somebody says that it comes from a run in which another agent has a shift
+/// too: a helper with a name of its own in the conversation of whoever started it, or one
+/// conversation under two names. From then on a hook of that run can't tell which of the
+/// two it is for, and counts for nobody. So the other one isn't heard as an agent with
+/// hooks any more, and gets the time of one without. In a run that `non run` named, the
+/// program's own name still tells them apart.
+fn shares_its_run(tx: &Tx, crew: i64, on: &SignOn, at: &Spot) -> Result<(), CoreError> {
+    let Some(run) = at.run.as_deref().filter(|_| !on.hooked) else {
+        return Ok(());
+    };
+    let mut others = tx.conn.prepare(
+        "SELECT id FROM sessions
+         WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND hooked AND NOT wrapped
+         ORDER BY rowid",
+    )?;
+    let others = others
+        .query_map(params![run, crew], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for other in others {
+        tx.conn
+            .execute("UPDATE sessions SET hooked = 0 WHERE id = ?1", [&other])?;
+        claims::lengthen(tx, &other)?;
+        goes_on_with(tx, &other, "hooked", false)?;
+    }
+    Ok(())
+}
+
+/// Says in the history that a session goes on with a program whose hooks are heard
+/// (`hooked`), or in a run whose companion is (`wrapped`), or that it isn't any more. That
+/// changes its limit and how long it is on shift, so it is no mere sign of life.
+pub(crate) fn goes_on_with(
+    tx: &Tx,
+    session: &str,
+    shown: &str,
+    is_so: bool,
+) -> Result<(), CoreError> {
+    let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
+        "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    tx.event(
+        "session.continue",
+        None,
+        Value::Null,
+        json!({ "session": session, "program": program, "folder": folder,
+            "worktree": worktree, shown: is_so }),
+    )
 }
 
 fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {

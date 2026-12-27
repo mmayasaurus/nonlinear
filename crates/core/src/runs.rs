@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 use crate::claims::{held_by, refresh};
 use crate::crew::{
-    Session, come_on_shift, crew_member, end_with_last_claim, live_sessions, resume, take_run,
+    Session, come_on_shift, crew_member, end_with_last_claim, goes_on_with, live_sessions, resume,
+    take_run,
 };
 use crate::issues::issue_name;
 use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
@@ -200,7 +201,7 @@ impl Store {
                     "UPDATE sessions SET wrapped = 1 WHERE id = ?1",
                     [&session.id],
                 )?;
-                goes_on_with(tx, &session.id, "wrapped")?;
+                goes_on_with(tx, &session.id, "wrapped", true)?;
                 refresh(tx, &session.id, sign)?;
                 Ok(true)
             })?;
@@ -461,7 +462,7 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
     if tie(tx, &session.id, at)? && shows == Shows::Known {
-        goes_on_with(tx, &session.id, "hooked")?;
+        goes_on_with(tx, &session.id, "hooked", true)?;
     }
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
@@ -472,24 +473,6 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
 fn shows_hooks(conn: &Connection, session: &str) -> Result<bool, CoreError> {
     let untied = "SELECT NOT hooked OR by_itself FROM sessions WHERE id = ?1";
     Ok(conn.query_row(untied, [session], |r| r.get(0))?)
-}
-
-/// Says in the history that a session goes on with a program whose hooks are heard
-/// (`hooked`), or in a run whose companion is (`wrapped`). That changes its limit and how
-/// long it is on shift, so it is no mere sign of life.
-fn goes_on_with(tx: &Tx, session: &str, shown: &str) -> Result<(), CoreError> {
-    let (program, folder, worktree): (String, String, Option<String>) = tx.conn.query_row(
-        "SELECT program, folder, worktree FROM sessions WHERE id = ?1",
-        [session],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    tx.event(
-        "session.continue",
-        None,
-        Value::Null,
-        json!({ "session": session, "program": program, "folder": folder,
-            "worktree": worktree, shown: true }),
-    )
 }
 
 /// Gives a session back to the run that had it, whatever the one that took its place has
