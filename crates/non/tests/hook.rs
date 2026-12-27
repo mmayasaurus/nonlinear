@@ -275,6 +275,35 @@ fn a_name_in_the_folder_goes_before_the_one_where_the_program_was_started() {
     assert!(starts(&hooks, other).contains("on shift there as \"agent-b\""));
 }
 
+/// A program can name the folder by a link. The name is looked for above the real folder,
+/// as for a command that is typed there. What is above the link is another place.
+#[test]
+fn a_folder_that_a_link_leads_to_has_the_name_of_the_real_one() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let inside = a.folder.join("inside");
+    fs::create_dir_all(&inside).unwrap();
+    let link = b.folder.join("link");
+    std::os::unix::fs::symlink(&inside, &link).unwrap();
+    for named in [&a, &b] {
+        let name = team.real(named.name.as_deref().unwrap());
+        fs::write(named.folder.join(".fleet-agent"), name).unwrap();
+    }
+    let mut hooks = a.at(&link);
+    hooks.name = None;
+    let said = starts(&hooks, claude("run-1"));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+    // The same for the folder that the program was started in.
+    let nobodys = team.server.folder(&team.real("nobody's for TST"));
+    let mut hooks = a
+        .with("CLAUDE_PROJECT_DIR", link.to_str().unwrap())
+        .at(&nobodys);
+    hooks.name = None;
+    let before: i64 = about(&a, "last_heard");
+    assert_eq!(uses_a_tool(&hooks, claude("run-1")), None);
+    assert!(about::<i64>(&a, "last_heard") > before);
+}
+
 #[test]
 fn tool_use_is_a_sign_of_life_at_most_every_20_seconds() {
     let (dir, mut command) = stand_in();

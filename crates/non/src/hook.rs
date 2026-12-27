@@ -234,11 +234,15 @@ fn work(program: Option<Program>, most: Duration) -> Option<()> {
 /// without a name in the middle of its work, or to one that is nobody's. Claude Code
 /// says where it was started, and that is where the agent is at work then. A name in the
 /// folder itself goes before that.
+///
+/// A program can name a folder by a link. A name is looked for in the folders above the
+/// real one, as for a command that is typed there. Those above the link are others.
 pub(crate) fn whose(
     agent: Option<&str>,
     folder: PathBuf,
     program: Program,
 ) -> Option<(String, PathBuf)> {
+    let folder = real(&folder)?;
     if let Some(named) = identity::find(agent, &folder).ok()? {
         return Some((named.name, folder));
     }
@@ -248,7 +252,13 @@ pub(crate) fn whose(
     if !started_in.is_absolute() {
         return None;
     }
+    let started_in = real(&started_in)?;
     Some((identity::find(None, &started_in).ok()??.name, started_in))
+}
+
+/// The folder that a path really leads to, if there is one.
+fn real(folder: &Path) -> Option<PathBuf> {
+    folder.canonicalize().ok().filter(|real| real.is_dir())
 }
 
 /// What an agent has to know when it starts and can't go on shift: who is there, and
