@@ -1,8 +1,7 @@
-import { useEffect } from 'react'
 import { I18nProvider } from 'react-aria-components/I18nProvider'
 import { NotSaved } from './not-saved.tsx'
 import { Toasts } from './parts/toast.tsx'
-import { StoreProvider, useStore } from './store/hooks.tsx'
+import { StoreProvider } from './store/hooks.tsx'
 import type { Store } from './store/store.ts'
 import { useChosenLook } from './theme/chosen-look.ts'
 import { firstLook, useLook } from './theme/look.ts'
@@ -47,24 +46,8 @@ function Starting({ problem }: { problem: string | undefined }) {
   )
 }
 
-/** The menu of the Mac asks for a page. If nobody took that, the address would be loaded anew,
-    and what isn't saved would be gone. */
-function useStaysIfUnsaved() {
-  const store = useStore()
-  useEffect(() => {
-    const onGo = (event: Event) => {
-      if (store.hasUnsaved()) event.preventDefault()
-    }
-    window.addEventListener('nonlinear:go', onGo)
-    return () => {
-      window.removeEventListener('nonlinear:go', onGo)
-    }
-  }, [store])
-}
-
 function Window() {
   useChosenLook()
-  useStaysIfUnsaved()
   return (
     <>
       <main tabIndex={-1}>

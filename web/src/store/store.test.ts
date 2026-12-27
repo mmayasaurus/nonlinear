@@ -879,3 +879,16 @@ test('what somebody wrote and then let the other one win is kept as a draft, whe
   expect(store.drafts('TST-1').drafts).toEqual({ done_means: { from: '', text: 'It holds\nIt is quick' } })
   expect(store.drafts('TST-2').drafts).toEqual({})
 })
+
+test('when the window goes, all that has no answer is sent once more, and nothing waits', async () => {
+  const server = one()
+  server.byHand.add('set_pref')
+  const store = await open(server)
+  store.write('TST-1', 'comment', { from: '', text: 'Half a' })
+  await until('the first half to be on its way', () => server.held.length === 1)
+  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  store.close()
+  expect(server.held.map(({ call }) => JSON.stringify(call.op).includes('Half a sentence'))).toEqual([false, false, true])
+  // The same request, so it isn't done twice.
+  expect(server.held[1]?.call.request_id).toBe(server.held[0]?.call.request_id)
+})

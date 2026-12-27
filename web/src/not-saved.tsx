@@ -33,7 +33,7 @@ const isClashing = (one: Unsaved | undefined): one is Clashing => one?.state ===
 export function NotSaved() {
   const store = useStore()
   const basics = useBasics()
-  const left = useUnshown().filter((one) => !isOnlySaid(one))
+  const left = useUnshown()
   /** The list, or the two values of one change by its key. */
   const [open, setOpen] = useState<'list' | number>()
   const deciding = left.filter(({ needsYou }) => needsYou)
@@ -60,6 +60,20 @@ export function NotSaved() {
     }
     onChange()
     return store.subscribe(onChange)
+  }, [store])
+
+  // The menu of the Mac asks for a page. If nobody took that, the address would be loaded anew,
+  // and what isn't saved would be gone.
+  useEffect(() => {
+    const onGo = (event: Event) => {
+      if (event.defaultPrevented || !store.hasUnsaved()) return
+      event.preventDefault()
+      toast({ text: 'This window stays as it is, because something in it isn’t saved yet.', icon: 'blocked' })
+    }
+    window.addEventListener('nonlinear:go', onGo)
+    return () => {
+      window.removeEventListener('nonlinear:go', onGo)
+    }
   }, [store])
 
   const close = () => {

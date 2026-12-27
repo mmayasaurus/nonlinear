@@ -150,6 +150,20 @@ export class Line {
     }
   }
 
+  /** The window goes. WebKit cancels whatever is on its way, and lets only those through that are
+      sent now. So all that has no answer goes once more, as the same request: the server does
+      none of them twice. Nothing waits for another any more, nor for the stream, which has ended
+      by now. No other data can have come in this moment, because each start of the app has a key
+      of its own. */
+  sendLast() {
+    if (!this.#around.isHere()) return
+    for (const { op, id } of this.#all.filter(isOnItsWay)) {
+      this.#around.send(op, id).catch(() => {
+        // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
+      })
+    }
+  }
+
   #sendOne(one: Waiting) {
     one.state = 'sending'
     this.#around.send(one.op, one.id).then(

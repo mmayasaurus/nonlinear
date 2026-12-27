@@ -174,8 +174,8 @@ jobs:
           package-manager-cache: false
       - run: rustup toolchain install
       - run: npm ci
-      # The server with the built page inside. The browser's tests still take the page from
-      # Vite, so this is what sees to it that the server hands out the same one.
+      # The server with the built page inside, and that it hands out the same one. The browser's
+      # tests take the gallery from Vite, and the window from a server like this.
       - run: npm run build
       - run: cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit

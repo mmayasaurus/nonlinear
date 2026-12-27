@@ -4,7 +4,7 @@ import { given } from '../given.ts'
 import '../theme/theme.css'
 import { memo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { I18nProvider } from 'react-aria-components/I18nProvider'
+import { I18nProvider, useLocale } from 'react-aria-components/I18nProvider'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button } from '../parts/button.tsx'
@@ -93,12 +93,14 @@ function Dev() {
   const standing = useStanding()
   const unsaved = useUnsaved()
   const off = useNotNow()
+  const { locale } = useLocale()
   const [first] = rows
   const [isElsewhere, setElsewhere] = useState(false)
   const [adds, setAdds] = useState(false)
   return (
     <main tabIndex={-1} style={{ background: 'var(--panel)' }}>
       <h1>{rows.length} issues</h1>
+      <p>{locale}</p>
       <p role="status">{standing.is === 'over' ? standing.says : standing.is}</p>
       <Button off={off} onPress={() => undefined}>Change something</Button>
       <Button onPress={() => { setElsewhere(!isElsewhere); setAdds(false) }}>Go elsewhere</Button>

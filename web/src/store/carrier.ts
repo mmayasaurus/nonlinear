@@ -3,6 +3,7 @@ import type { ErrorBody } from '../wire/ErrorBody.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { Saved } from '../wire/Saved.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { kindOf } from './calls.ts'
 
 /** The one way to the server and back. Nothing else in the page may use the network, and
     `check` holds that. Whoever makes one keeps the key in it, where nobody can read it. */
@@ -78,9 +79,15 @@ function refusal(status: number, text: string): Refused {
   return new Refused(status, { message: body.message, detail: body.detail ?? null, life: body.life ?? null })
 }
 
+/** So many bytes may still be on their way when the page is gone, all such requests together.
+    The standard says so, and one too many fails as if nobody was there. */
+const OUTLIVES = 64 * 1024
+
 /** The carrier of the window: the server that the page came from. */
 export function toTheServer(key: string, here = ''): Carrier {
   const authorization = `Bearer ${key}`
+  /** How many bytes of those are on their way. */
+  let outliving = 0
 
   /** Whatever breaks on the way is `Lost`, whichever words the browser has for it. */
   const send = async (path: string, more: RequestInit): Promise<Response> => {
@@ -105,15 +112,17 @@ export function toTheServer(key: string, here = ''): Carrier {
 
   return {
     async call(call, until) {
-      const response = await fine(
-        await send('/v1/call', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(call),
-          signal: until,
-        }),
-      )
-      return readable(await whole(() => response.text())) as Reply
+      const body = new TextEncoder().encode(JSON.stringify(call))
+      // A change gets there even if the window goes at this moment.
+      const keepalive = kindOf(call.op) === 'changes' && outliving + body.length <= OUTLIVES
+      if (keepalive) outliving += body.length
+      try {
+        const headers = { 'Content-Type': 'application/json' }
+        const response = await fine(await send('/v1/call', { method: 'POST', headers, body, signal: until, keepalive }))
+        return readable(await whole(() => response.text())) as Reply
+      } finally {
+        if (keepalive) outliving -= body.length
+      }
     },
 
     async changes(at, heard, until) {

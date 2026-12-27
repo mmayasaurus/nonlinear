@@ -210,10 +210,10 @@ export class Store {
         else this.#onClock()
       }
       document.addEventListener('visibilitychange', onSeen)
-      window.addEventListener('pagehide', this.saveDrafts)
+      window.addEventListener('pagehide', this.#goes)
       this.#ends.push(() => {
         document.removeEventListener('visibilitychange', onSeen)
-        window.removeEventListener('pagehide', this.saveDrafts)
+        window.removeEventListener('pagehide', this.#goes)
       })
     }
     this.#follow().catch((why: unknown) => {
@@ -222,9 +222,14 @@ export class Store {
     return this.close
   }
 
-  readonly close = () => {
-    // The last letters too.
+  /** The window goes: the last letters too have to be on their way now. */
+  readonly #goes = () => {
     this.saveDrafts()
+    this.#line.sendLast()
+  }
+
+  readonly close = () => {
+    this.#goes()
     this.#closed = true
     for (const end of this.#ends.splice(0)) end()
     this.#stream?.abort()

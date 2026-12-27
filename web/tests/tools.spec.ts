@@ -18,6 +18,7 @@ for (const { name, ...look } of looks) {
     await expect(page.getByRole('main')).toMatchAriaSnapshot(`
       - main:
         - heading /\\d+ issues/ [level=1]
+        - paragraph: en-US
         - status: here
         - button "Change something"
         - textbox "The title of TST-1": An issue with the number 1

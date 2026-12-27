@@ -134,7 +134,8 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
-  expect((await issue(nonlinear)).title).toBe('Typed meanwhile')
+  // Now it is on its way.
+  await expect.poll(async () => (await issue(nonlinear)).title).toBe('Typed meanwhile')
 })
 
 test('after going back to a backup nothing typed goes there by itself', async ({ nonlinear, openWindow }) => {
@@ -218,4 +219,19 @@ test('a form says itself why it was refused, and a form that is gone leaves it t
   await expect(form).toHaveCount(0)
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await expect(list(page).getByRole('heading', { name: 'A new team' })).toBeVisible()
+})
+
+test('the Mac’s menu doesn’t take a window away from what isn’t saved', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  // Whoever gets a `true` loads the address: see `go` in crates/app/src/app.rs.
+  const mayGo = () =>
+    page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/licenses' })))
+  expect(await mayGo()).toBe(true)
+  await expect(page.locator('.toast')).toHaveCount(0)
+  const { title } = await issue(nonlinear)
+  await edit(page, change('title', title, 'Much too long. '.repeat(100)))
+  await expect(bar(page)).toBeVisible()
+  expect(await mayGo()).toBe(false)
+  await expect(page.locator('.toast')).toContainText('something in it isn’t saved yet')
 })

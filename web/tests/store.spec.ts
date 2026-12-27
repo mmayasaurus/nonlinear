@@ -144,3 +144,61 @@ test('the page has the owner’s colors before anything of it runs, and no other
     expect(new Set([`${theme} lexend`, ...seen])).toEqual(new Set([`${theme} lexend`]))
   }
 })
+
+test('an answer that gets lost on the way: the server has done it, and does it no second time', async ({ nonlinear, openWindow }) => {
+  await twoIssues(nonlinear.call)
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await expect(page.getByText('here', { exact: true })).toBeVisible()
+  const lost: string[] = []
+  await page.route('**/v1/call', async (route) => {
+    const { request_id, op } = route.request().postDataJSON() as { request_id: string; op: unknown }
+    const changes = JSON.stringify(op).startsWith('{"comment"') || JSON.stringify(op).startsWith('{"edit"')
+    if (!changes || lost.includes(request_id)) return route.continue()
+    // It gets there and is done, and the connection breaks before the answer is back.
+    expect((await route.fetch()).status()).toBe(200)
+    lost.push(request_id)
+    await route.abort('connectionreset')
+  })
+  const said = await page.evaluate(async () => {
+    const { store } = window as unknown as { store: import('../src/store/store.ts').Store }
+    const title = store.row('TST-1')?.title ?? ''
+    await Promise.all([
+      store.call({ comment: { id: 'TST-1', body: 'Only once' } }),
+      store.edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: title, to: 'Changed once' }] }]),
+    ])
+    return store.hasUnsaved()
+  })
+  expect(said).toBe(false)
+  expect(lost).toHaveLength(2)
+  const issue = await nonlinear.call({ view: { id: 'TST-1' } })
+  expect(issue.title).toBe('Changed once')
+  expect((await nonlinear.call({ comments: { id: 'TST-1' } })).map(({ body }) => body)).toEqual(['Only once'])
+  const history = await nonlinear.call({ window: { history: { issue: 'TST-1', before: null, limit: 50 } } })
+  expect(history.filter(({ what }) => what === 'issue.title')).toHaveLength(1)
+})
+
+for (const how of ['another page', 'closed'] as const) {
+  test(`the last change and the last letters are saved when the window goes: ${how}`, async ({ nonlinear, openWindow }) => {
+    await twoIssues(nonlinear.call)
+    const page = await openWindow({ shows: 'dev', mayComplain: true })
+    await expect(page.getByText('here', { exact: true })).toBeVisible()
+    // All at once, so sooner than the half second after which a draft is saved.
+    await page.evaluate((goes) => {
+      const { store } = window as unknown as { store: import('../src/store/store.ts').Store }
+      const title = store.row('TST-1')?.title ?? ''
+      store.edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: title, to: 'At the last moment' }] }]).catch(() => undefined)
+      store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+      if (goes) location.assign('/elsewhere')
+    }, how === 'another page')
+    if (how === 'closed') await page.close()
+    await expect
+      .poll(() => nonlinear.call({ window: 'drafts' }), { timeout: 5_000 })
+      .toMatchObject([{ key: 'draft.TST-1.comment', value: { from: '', text: 'Half a sentence' } }])
+    await expect.poll(async () => (await nonlinear.call({ view: { id: 'TST-1' } })).title, { timeout: 5_000 }).toBe('At the last moment')
+  })
+}
+
+test('the region of the Mac decides how days and numbers are written', async ({ openWindow }) => {
+  const page = await openWindow({ shows: 'dev', region: 'AT' })
+  await expect(page.getByText('en-AT', { exact: true })).toBeVisible()
+})
