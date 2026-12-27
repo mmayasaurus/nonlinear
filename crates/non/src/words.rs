@@ -359,12 +359,17 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
-        // Nobody can claim it there, or there is nothing left to do on it.
-        ("claim_ended", _)
-            if failed.detail["in_the_trash"] == true || failed.detail["is_over"] == true =>
+        // Nobody can claim it there.
+        ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
+        // The server says so if claiming it again helps. It doesn't for work that is done,
+        // which nobody checks for themselves.
+        ("claim_ended", Command::Edit { id, .. })
+            if !failed.message.contains("claim it again first") =>
         {
-            others.into()
+            format!("To say what should change: non comment {id} TEXT\n{others}")
         }
+        // A pull request was merged, and there is nothing left to do on it.
+        ("claim_ended", _) if failed.detail["is_over"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),
@@ -385,7 +390,8 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         | Command::Handoff { id, .. }
         | Command::Attach { id, .. }
         | Command::Prove { id, .. }
-        | Command::Check { id, .. } => Some(id),
+        | Command::Check { id, .. }
+        | Command::Edit { id, .. } => Some(id),
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }

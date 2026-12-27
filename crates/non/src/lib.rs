@@ -4,6 +4,7 @@
 mod args;
 mod client;
 mod commands;
+mod edit;
 mod ending;
 mod follow;
 mod hook;

@@ -19,9 +19,9 @@ use nonlinear_wire::{
     ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, GhState,
     GitHubNow, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk,
     NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome,
-    OwnerOp, Part, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, Saved,
-    ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone,
-    What, WindowOp,
+    OwnerOp, Part, ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage,
+    Saved, ShownInTrash, Sign, SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -36,6 +36,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Projects => what_is_added_to_a_team,
         Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
@@ -52,6 +53,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::Edit(_) => what_is_changed,
+        Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
             OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
@@ -164,8 +166,15 @@ fn plain(title: &str) -> NewIssue {
 }
 
 async fn create(s: &Server, issue: NewIssue) -> String {
-    let anyway = true;
-    ask(s, &s.owner(), Op::Create { issue, anyway }).await
+    ask(s, &s.owner(), file(issue, true, &[])).await
+}
+
+fn file(issue: NewIssue, anyway: bool, blocked_by: &[&str]) -> Op {
+    Op::Create {
+        issue,
+        anyway,
+        blocked_by: blocked_by.iter().map(|id| (*id).into()).collect(),
+    }
 }
 
 async fn add_team(s: &Server) -> i64 {
@@ -318,12 +327,12 @@ async fn a_new_issue() {
 
     // The same again is only made when somebody insists.
     let a = s.agent("agent-a").await;
-    let again = |anyway| Op::Create {
-        issue: NewIssue {
+    let again = |anyway| {
+        let issue = NewIssue {
             team: Some("OTH".into()),
             ..plain("The title")
-        },
-        anyway,
+        };
+        file(issue, anyway, &[])
     };
     assert_eq!(refused(&s, &a, again(false)).await, "likely_duplicate");
     let made: String = ask(&s, &a, again(true)).await;
@@ -964,6 +973,32 @@ async fn what_is_changed() {
 }
 
 #[tokio::test]
+async fn an_issue_and_what_it_waits_for() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let (one, two) = (s.issue("One").await, s.issue("Two").await);
+    let mine: String = ask(&s, &a, file(plain("Mine"), false, &[&one])).await;
+    assert_eq!(view(&s, &mine).await.blocked_by, [one.as_str()]);
+    let edit = |id: &str, on: &str, off: &str| Op::EditIssue {
+        id: id.into(),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(2),
+        }],
+        blocked_by: vec![on.into()],
+        not_blocked_by: vec![off.into()],
+    };
+    assert_eq!(refused(&s, &a, edit(&one, &two, &mine)).await, "403");
+    let events: Vec<i64> = ask(&s, &a, edit(&mine, &two, &one)).await;
+    assert_eq!(events.len(), 3);
+    let there = view(&s, &mine).await;
+    assert_eq!((there.priority, there.blocked_by), (2, vec![two.clone()]));
+    let events: Vec<i64> = ask(&s, &a, edit(&mine, &two, &one)).await;
+    assert_eq!(events, [0; 0]);
+}
+
+#[tokio::test]
 async fn how_issues_are_tied() {
     let s = Server::new();
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
@@ -1007,6 +1042,15 @@ async fn what_is_added_to_a_team() {
         due_on: Some("2027-01-31".into()),
     };
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
+    let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
+    let line = ProjectLine {
+        id: number,
+        team: "TST".into(),
+        name: "The project".into(),
+        state: "started".into(),
+        open: 0,
+    };
+    assert_eq!(there, [line]);
     let text = |column: &str| -> String {
         s.one(&format!(
             "SELECT {column} FROM projects WHERE id = {number}"
@@ -1326,8 +1370,7 @@ async fn what_the_window_shows() {
             team: Some(team.into()),
             ..plain(title)
         };
-        let anyway = true;
-        let id: String = ask(&s, &window, Op::Create { issue, anyway }).await;
+        let id: String = ask(&s, &window, file(issue, true, &[])).await;
         ids.push(id);
     }
     let rows = async |which: Rows| {
@@ -1399,15 +1442,7 @@ async fn what_the_window_asks_of_the_mac() {
             fails: None,
         });
     };
-    let id: String = ask(
-        &s,
-        &window,
-        Op::Create {
-            issue: plain("one"),
-            anyway: true,
-        },
-    )
-    .await;
+    let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
     for words in ["the first", "the second"] {
         let (sha, _) = s.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
         s.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();

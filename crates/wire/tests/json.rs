@@ -36,6 +36,12 @@ fn a_call_reads_as_it_is_written() {
             ] },
             { "what": { "project": 4 }, "changes": [] },
         ] }),
+        json!({ "edit_issue": {
+            "id": "TST-1",
+            "changes": [{ "field": "project", "from": null, "to": 3 }],
+            "blocked_by": ["TST-2"],
+            "not_blocked_by": [],
+        } }),
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
         json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
         json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
@@ -55,10 +61,15 @@ fn what_can_be_left_out_means_no() {
     };
     assert!(!anyway && with.is_empty());
     let create = json!({ "create": { "issue": { "title": "Only a title" } } });
-    let Op::Create { issue, anyway } = from_value(create).unwrap() else {
+    let Op::Create {
+        issue,
+        anyway,
+        blocked_by,
+    } = from_value(create).unwrap()
+    else {
         panic!("an issue");
     };
-    assert!(!anyway && !issue.outside && issue.team.is_none());
+    assert!(!anyway && !issue.outside && issue.team.is_none() && blocked_by.is_empty());
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
     // A yes that doesn't say to what is no yes. Then the owner is asked, as if there were none.
@@ -96,6 +107,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": 3, "to": 3 } } }),
         json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [], "anyway": true }] }),
         json!({ "edit": [{ "what": { "nobody": 1 }, "changes": [] }] }),
+        json!({ "edit_issue": { "id": "TST-1", "changes": [], "blocks": ["TST-2"] } }),
         json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [
             { "field": "colour", "from": null, "to": null }
         ] }] }),

@@ -27,6 +27,7 @@ mod edit;
 mod edit_events;
 mod edit_forms;
 mod edit_issue;
+mod edit_one;
 mod edit_rules;
 mod emptying;
 mod error;
@@ -49,6 +50,7 @@ mod notices;
 mod overlaps;
 mod people;
 mod prefs;
+mod project_lines;
 mod projects;
 mod proof;
 mod pull_ids;
@@ -102,10 +104,10 @@ pub use nonlinear_wire::{
     Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue,
     HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, PullMark, PullState,
-    PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign,
-    Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone,
-    VersionView, What,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, PullMark,
+    PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash,
+    Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
