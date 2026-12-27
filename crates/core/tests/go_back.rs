@@ -866,7 +866,7 @@ fn stopped_hard_at_any_step_there_is_one_whole_data_folder_and_the_next_start_sa
     }
 }
 
-/// At moments that no step names. `GO_BACK_STOPS=500` stops it that often.
+/// At moments that no step names. `GO_BACK_STOPS=500` stops it at least that often.
 #[test]
 fn stopped_hard_at_any_moment_there_is_one_whole_data_folder_and_the_next_start_says_which() {
     let stops: u32 = env::var("GO_BACK_STOPS")
@@ -878,22 +878,33 @@ fn stopped_hard_at_any_moment_there_is_one_whole_data_folder_and_the_next_start_
     let since = Instant::now();
     let mut child = starts_to_go_back(top.path(), &to, "never");
     assert!(child.wait().unwrap().success());
-    let whole = since.elapsed();
+    let mut whole = since.elapsed();
     assert!(reached(top.path(), "Done"));
     assert!(a_start_finds_one_whole_folder(top.path()));
 
     let (mut before, mut after) = (0, 0);
-    for stop in 0..stops {
-        let (top, to) = a_folder_to_go_back_in();
-        let mut child = starts_to_go_back(top.path(), &to, "never");
-        // Spread over the whole of it, and a little beyond.
-        thread::sleep(whole.mul_f64(1.1 * f64::from(stop) / f64::from(stops)));
-        let _ = child.kill();
-        child.wait().unwrap();
-        if a_start_finds_one_whole_folder(top.path()) {
-            after += 1;
-        } else {
+    // Spread over the whole of it, and a little beyond. The latest moments come first: the Mac
+    // may be busier now than when the time was taken, and only they can show that.
+    for stop in (0..=stops).rev() {
+        let part = 1.1 * f64::from(stop) / f64::from(stops);
+        loop {
+            let (top, to) = a_folder_to_go_back_in();
+            let mut child = starts_to_go_back(top.path(), &to, "never");
+            thread::sleep(whole.mul_f64(part));
+            let _ = child.kill();
+            child.wait().unwrap();
+            if a_start_finds_one_whole_folder(top.path()) {
+                after += 1;
+                break;
+            }
             before += 1;
+            if part < 1.0 {
+                break;
+            }
+            // It had longer than the whole of it and didn't come to the change, so it takes
+            // longer now. Without this every later stop would come before the change too.
+            whole = whole.mul_f64(1.5);
+            assert!(whole < Duration::from_secs(120), "too long: {whole:?}");
         }
     }
     // Both happen, or the stops all came at one end and showed nothing.
