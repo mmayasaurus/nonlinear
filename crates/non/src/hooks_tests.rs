@@ -38,17 +38,22 @@ fn commands(settings: &Value) -> Vec<(String, String, u64)> {
     let mut found = Vec::new();
     for (event, groups) in settings["hooks"].as_object().unwrap() {
         for group in groups.as_array().unwrap() {
-            // Before a tool only if that starts a command, which both call this. No
-            // command waits for it. Without a name it runs for every tool and every kind
-            // of start.
-            let (only, waits) = match event.as_str() {
-                "PreToolUse" => (json!("Bash"), json!(true)),
-                _ => (Value::Null, Value::Null),
-            };
-            assert_eq!(group["matcher"], only, "{event}");
-            assert_eq!(group["hooks"][0]["async"], waits, "{event}");
+            if group["hooks"][0]["type"] == "mcp_tool" {
+                // What it is to do is tried in `tests/mcp.rs`.
+                assert_eq!(event, "PreToolUse");
+                continue;
+            }
             for hook in group["hooks"].as_array().unwrap() {
                 assert_eq!(hook["type"], "command");
+                // Before a tool only if that starts a command, which both call this. No
+                // command waits for it. Without a name it runs for every tool and every
+                // kind of start.
+                let (only, waits) = match event.as_str() {
+                    "PreToolUse" => (json!("Bash"), json!(true)),
+                    _ => (Value::Null, Value::Null),
+                };
+                assert_eq!(group["matcher"], only, "{event}");
+                assert_eq!(hook["async"], waits, "{event}");
                 let command = hook["command"].as_str().unwrap().to_owned();
                 found.push((event.clone(), command, hook["timeout"].as_u64().unwrap()));
             }
@@ -128,6 +133,77 @@ fn folders_are_named_and_never_spelled_out() {
         assert!(shown.text.contains(&line), "{}", shown.text);
         assert!(shown.text.contains("Nothing was changed"), "{}", shown.text);
     }
+}
+
+/// Somebody who is new finds both in one place, and the name of the server fits.
+#[test]
+fn what_starts_the_tools_is_shown_beside_the_hooks() {
+    let claude = Program::Claude.shown(NON, |_| false);
+    assert_eq!(
+        claude.mcp,
+        "claude mcp add --scope user --transport stdio nonlinear -- '/a folder/non' mcp"
+    );
+    let codex = Program::Codex.shown(NON, |name| name == "CODEX_HOME");
+    // Codex hands on nothing that isn't named here, not even where the data is.
+    assert_eq!(
+        codex.mcp,
+        "[mcp_servers.nonlinear]\ncommand = \"/a folder/non\"\nargs = [\"mcp\"]\nenv_vars = \
+         [\"NONLINEAR_HOME\",\"NONLINEAR_AGENT\",\"FLEET_AGENT\",\"NONLINEAR_SESSION\",\
+         \"NONLINEAR_PROGRAM\",\"CLAUDE_CODE_SESSION_ID\"]"
+    );
+    assert!(
+        codex.text.contains("$CODEX_HOME/config.toml"),
+        "{}",
+        codex.text
+    );
+    for shown in [claude, codex] {
+        assert!(shown.text.contains(&shown.mcp), "{}", shown.text);
+        assert_eq!(
+            shown.settings["hooks"]["PreToolUse"][1]["hooks"][0]["server"],
+            "nonlinear"
+        );
+    }
+}
+
+/// Somebody who had the hooks before this would have each of them twice.
+#[test]
+fn it_says_which_hooks_to_replace() {
+    for (program, own) in [
+        (Program::Claude, "\"hook --program claude\""),
+        (Program::Codex, "\"hook --program codex\""),
+    ] {
+        let shown = program.shown(NON, |_| false);
+        assert!(shown.text.contains(own), "{}", shown.text);
+        assert!(shown.text.contains("replace those"), "{}", shown.text);
+        assert!(shown.text.contains("Leave all others"), "{}", shown.text);
+        // Each command that is shown can be known by it.
+        let own = own.trim_matches('"');
+        for (event, command, _) in commands(&shown.settings) {
+            assert!(command.contains(own), "{event}: {command}");
+        }
+    }
+}
+
+#[test]
+fn it_says_where_to_type_the_command_and_how_to_see_that_it_worked() {
+    let text = Program::Claude.shown(NON, |_| false).text;
+    for part in [
+        "in a terminal, not in a conversation",
+        "/mcp in a new conversation",
+        "Without that hook they change nothing, and `next`, `mine` and `whoami` don't work",
+        "unless `non run` has started Claude Code",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
+/// An older one can't read the file with the new kind of hook in it, and drops all of them.
+#[test]
+fn it_says_which_codex_is_too_old() {
+    let text = Program::Codex.shown(NON, |_| false).text;
+    assert!(text.contains("Codex 0.148.0 or newer"), "{text}");
+    let text = Program::Claude.shown(NON, |_| false).text;
+    assert!(!text.contains("0.148.0"), "{text}");
 }
 
 #[test]

@@ -61,8 +61,13 @@ fn end_of_word(text: &str) -> usize {
     text.len()
 }
 
-/// Each event with what belongs in its list, in the order in which they come. None for a
-/// program that has no hooks.
+/// Each event with the command that belongs in its list, in the order in which they come. None
+/// for a program that has no hooks.
+///
+/// `non hooks show` has one more, which speaks to the tools of `non mcp`. The app doesn't add
+/// that, because it doesn't set up those tools either. And a Codex before 0.148.0 that finds
+/// that kind of hook in a file runs none of the others in it, the owner's included. Where
+/// somebody has put it in by hand it counts as theirs, and stays.
 pub fn hook_groups(
     program: AiProgram,
     non: &str,
