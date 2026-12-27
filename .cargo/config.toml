@@ -1,0 +1,7 @@
+# How the types of the window are written: `cargo test -p nonlinear-wire --features types`.
+[env]
+TS_RS_EXPORT_DIR = { value = "web/src/wire", relative = true }
+TS_RS_IMPORT_EXTENSION = "ts"
+# JavaScript reads every number in our JSON as one of these. None of ours is too big for
+# that, see the_numbers_fit_into_the_window in crates/core/tests/rows.rs.
+TS_RS_LARGE_INT = "number"

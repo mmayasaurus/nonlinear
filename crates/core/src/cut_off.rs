@@ -230,11 +230,35 @@ impl Here {
         at.strftime(form).to_string()
     }
 
+    /// The same for behind "from": `today at 10:12`, or `24 December at 10:12`.
+    fn from(&self, at: Ms) -> String {
+        let is_today = |at: ZonedDateTime| {
+            let now = self.zoned(self.now);
+            now.is_some_and(|now| now.date() == at.date())
+        };
+        let on = self.on(at);
+        let (Some(at), Some(day)) = (self.zoned(at), on.strip_prefix("on ")) else {
+            return "an unknown time".into();
+        };
+        if is_today(at.clone()) {
+            at.strftime("today at %H:%M").to_string()
+        } else {
+            day.into()
+        }
+    }
+
     /// Nothing if it is further away than any calendar goes.
     fn zoned(&self, at: Ms) -> Option<ZonedDateTime> {
         let at = Timestamp::from_millisecond(at).ok()?;
         Some(at.to_zoned_datetime(self.zone.clone()))
     }
+}
+
+/// When something was, as this computer's clock and time zone have it now, such as `today at 10:12`
+/// or `24 December at 10:12`. For words like "The newest backup is from".
+pub fn from_when(at: Ms, now: Ms) -> String {
+    let zone = TimeZone::system();
+    Here { now, zone }.from(at)
 }
 
 /// How often it was, for in the notice. Nothing the first time.

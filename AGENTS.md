@@ -111,12 +111,16 @@ Keep `HOME` in that line. Without it the app keeps the places of its windows in 
 Library.
 
 What a person does with the app is tried out from inside it. If you changed anything in
-`crates/app`, run this too, outside a command sandbox. It opens windows for about three
-minutes, or a quarter of an hour on a busy Mac, and it touches nothing of the owner's:
+`crates/app`, run this too, outside a command sandbox. It opens windows for about five
+minutes when other work is going on, and it touches nothing of the owner's:
 
 ```sh
-cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
+CARGO_TARGET_DIR=target/tries cargo test -p nonlinear-app --features trial,pages --test tries -- --test-threads=1
 ```
+
+The tries have a build folder of their own. A build without `trial` takes no orders, so its
+window would stand on the screen until somebody closes it. Each try looks at what is there before
+it starts it, and refuses anything else.
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
@@ -127,6 +131,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the
   everyday folder of whoever `HOME` says. So start it only with `HOME` set to a folder for
   tests.
+- The app never begins with an empty database by itself where there was another. `src/start.rs`
+  decides that before anything is opened, and `src/note.rs` keeps the note that there was one.
+  The design of the safe start says how. If a data folder gets something new that Nonlinear only
+  makes once it has a database, add it to the list in `crates/core/src/remains.rs`.
+  `crates/server/tests/left.rs` starts a real one and fails until that is done.
+- What the owner reads when Nonlinear can't start is in `src/reasons.rs`. A new reason why the core
+  refuses a data folder needs a kind in `CantUse` and a page there, with steps for the Finder and
+  no command. Once the app can put a backup back, change `by_hand` there too.
 - Every window is made by `build` in `src/windows.rs`, and no page can call the app. It has no
   Tauri commands and no permissions. A page asks the server, and the server asks the app
   through `Desk`. `tests/rules.rs` checks that.
@@ -144,6 +156,13 @@ their names: if you add or rename one of them, do the same in the job `page` in
 
 ## The page
 
+The app gives the page two things: the window's key as `window.givenKey`, and the Mac's region as
+`window.givenRegion`, such as `US`, `AT` or `419`. Each can be read once after a page has loaded,
+and is gone then. So the page's own first script reads both before anything else runs, and keeps
+them. No frame gets them, and no other page. `givenRegion` isn't there if the Mac names no region,
+and in a browser neither is. Then take `en-US`, and otherwise `en-` with the region behind it. Two
+letters or three digits are all that ever comes.
+
 Code in `web/src/` runs in the window, so it can't use anything of Node. If
 TypeScript says that it doesn't know `process` or `node:fs` there, find another
 way. Don't add Node's types to `web/tsconfig.page.json`.
@@ -159,8 +178,122 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
-- `licenses` can't see a file that was copied into `web/` by hand. Look at the
-  license of such a file yourself.
+- `licenses` can't see what was copied into `web/` by hand. Look at its license
+  yourself. If you copied something into a file of ours, such as numbers from a list, put
+  the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
+  that in a comment beside what you copied. The app's page "Licenses" goes by that comment.
 - There are two TypeScripts. `@typescript/native` is version 7 and checks the
   types. `typescript` is version 6, because `typescript-eslint` can't work with 7
   yet. Take version 6 out when it can.
+
+## The types of the window
+
+What the server and the window say to each other is written down once, in
+`crates/wire/`. The window has the same in TypeScript, in `web/src/wire/`, one file
+for each type. Those files are made. Never change one by hand.
+
+- When the window needs another type, put this line between its `derive` and its
+  name. Every type inside it needs the line too, and the compiler says which.
+
+  ```rust
+  #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+  ```
+
+- After every change in `crates/wire/` run this, and commit what it changed in
+  `web/src/wire/`. Run it after a merge that changed something there, too. GitHub also
+  runs it, and fails if anything changes.
+
+  ```sh
+  cargo test -p nonlinear-wire --features types
+  ```
+
+- When a type goes, or gets another name, its old file stays. A test says which one
+  to take out. After a merge conflict in there, take either side and run it again.
+- Every number is a `number`, which is exact up to 2 to the power of 53. Send what
+  could be bigger as text.
+
+## The look of the window
+
+- The parts that every screen is made of are in `web/src/parts/`, the icons, marks
+  and portraits in `web/src/icons/`. Look there before you make one. `npm run
+  gallery` shows them all, in every theme and font.
+- Name a color or a font by its job: `var(--mut)`, `var(--font-head)`. The colors are
+  in `web/src/theme/themes.css`, the fonts in `web/src/theme/fonts.css`. `check`
+  refuses any other way.
+- For something to press or to write in, take one of the parts. WebKit's Tab key
+  passes by a plain `<button>` and `<a>`. `check` refuses those too.
+- Put a new part into the gallery, `web/src/gallery/`. The tests in
+  `web/tests/look.spec.ts` go over all that is there: contrast in every theme, the
+  Tab key, and the size of what can be pressed.
+- A font file stays as its maker released it. `web/fonts/README.md` says where each
+  one is from.
+
+When you build a screen:
+
+- **Off:** what would change something while the server is away gets
+  `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
+  does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
+  and everything in it is off by itself. In a menu without a button, on a card, each
+  line needs `off` of its own. `isDisabled` is only for a button that waits for a field
+  here. If it turns itself off, as "Send" does when the field is empty again, it loses
+  the focus: give that to the field.
+- **On a card or a row:** a menu, a question or a small window that a key opens takes
+  `anchor` and `isOpen`. For a status or an owner that is a `Menu` with a
+  `MenuSection`, because a `Picker` always shows its button. Agents go on working
+  meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
+  says who has the focus then. Without it that is the page: its `<main>` needs
+  `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
+  that nobody answered.
+- **The keys of a card or a row:** what is typed in something that hangs on it comes to
+  its `onKeyDown` as well. So that begins with
+  `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
+  something calls `preventDefault`, or its letter is written into the line to search
+  with.
+- **While somebody types,** a menu or a small window can close by itself. After that all
+  keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
+  word would change the next card. A screen that closes something of its own in such a
+  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
+- **A row that goes to another group** keeps the focus only if it stays the same element.
+  So make one flat list, with the ID of the issue as the `key` and the titles of the
+  groups as lines in it. In the columns of a board it can't stay. There the screen has to
+  remember which issue has the focus and give it back, and `returnTo` finds the issue by
+  its ID. A menu that is open on it closes.
+- **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
+  `onChange`, and `value` needs it too, not `null`.
+- **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that
+  changes with the time. No timer of your own, and no `Date.now()` while drawing.
+- **A day to pick:** `DayPick` for one day, `DayRange` for a beginning and an end, from
+  `web/src/parts/day-pick.tsx`. A day goes in and comes out as the core keeps it,
+  `2026-12-28` or `null`, and no time zone moves it. The week and the order of "3/4" go
+  by the region of the Mac. The page can't find that out by itself, so the app has to
+  say it once: `<I18nProvider locale="en-AT">` around everything, always `en` and then
+  the region. After a new beginning give `DayRange` its new `from` at once, and don't
+  wait for the server: the end comes back together with the `from` that it was given.
+- **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
+  opens outside of the window, through `LinksProvider`. Without that one around it, a
+  link in a text is only words. Never set `location`.
+- **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
+  the crew wrote it. It is made for texts that stay as they are. All texts on the page
+  share half a second in three, so one that grows ten times a second takes that from the
+  others.
+- **A title that somebody else wrote,** and anything else of theirs that isn't a
+  `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
+  WebKit takes long for some words of 500 letters, and a board has many titles. `check`
+  refuses `{title}` and `{issue.title}` anywhere else. It can't see a title that has
+  another name, or that is a part of a longer text.
+- **A part puts what it is given to show into `AnyWords`,** from
+  `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
+  as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`
+  around that name. Each place in a part where such a text can stand is in `places`, in
+  `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
+  so if a new part isn't there. A new place in a part that is there you have to put in
+  yourself.
+- **Whatever shows a long text in another way** has to be tried in WebKit first, layout
+  included. `web/tests/texts.spec.ts` has the texts for that, and
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
+- **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
+  `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
+- **Styles of a screen** go into `@layer screens`. What has a ground of its own sets
+  `--ko` to the same color, or the signs in the marks on it are wrong.
+- A field with several lines grows with its text from Safari 26.2 on. In an older web
+  view it scrolls. Both have to look right.

@@ -8,6 +8,7 @@ use crate::Ms;
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueView {
     /// Such as `ABC-12`.
     pub id: String,
@@ -69,6 +70,7 @@ pub struct IssueView {
 
 /// Another issue that this one is tied to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Link {
     /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
     /// `duplicated_by`.
@@ -83,6 +85,7 @@ pub struct Link {
 
 /// Who has an issue at the moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ClaimView {
     pub crew: String,
     pub kind: String,
@@ -92,8 +95,34 @@ pub struct ClaimView {
     pub running_quiet: bool,
 }
 
+/// What Nonlinear makes of something that was said about a run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Reported {
+    /// Whether it knows this run. If not, nothing was done, and what else comes with
+    /// the answer is for another run of the same agent.
+    pub known: bool,
+    /// After a start, what the agent has claimed. When it is about to stop, what it
+    /// should leave a handoff for, each only once.
+    pub issues: Vec<HeldIssue>,
+}
+
+/// An issue that an agent has claimed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HeldIssue {
+    /// The issue's ID.
+    pub id: String,
+    pub title: String,
+    /// Somebody outside wrote the title.
+    pub outside: bool,
+    /// It is claimed to check the work, not to do it.
+    pub check: bool,
+}
+
 /// Another issue that touches some of the same files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Overlap {
     pub issue: String,
     pub files: Vec<String>,
@@ -103,6 +132,7 @@ pub struct Overlap {
 
 /// What the last one on an issue left for the next.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Handoff {
     pub tried: String,
     pub works: String,
@@ -121,6 +151,7 @@ pub struct Handoff {
 
 /// One line of what "done" means for an issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct DoneMeans {
     /// Its number, which it keeps when it is moved or gets other words. A proof names a
     /// line by its place instead, counted from 1.
@@ -135,6 +166,7 @@ pub struct DoneMeans {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
     pub id: i64,
     pub author: String,
@@ -149,6 +181,7 @@ pub struct CommentView {
 
 /// A file as what mentions it shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AttachmentView {
     pub id: i64,
     pub name: String,
@@ -162,6 +195,7 @@ pub struct AttachmentView {
 
 /// One version of an attachment, for whoever only knows the attachment's number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AttachedFile {
     /// The ID of the issue that it is on.
     pub issue: String,
@@ -176,6 +210,7 @@ pub struct AttachedFile {
 
 /// An attachment of an issue, with everything it has held.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct FileView {
     pub id: i64,
     pub name: String,
@@ -187,6 +222,7 @@ pub struct FileView {
 
 /// One version of an attachment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct VersionView {
     pub version: u32,
     /// What `blob_path` takes.
@@ -198,6 +234,7 @@ pub struct VersionView {
 
 /// A question as it is read back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AskView {
     pub id: i64,
     /// The issue's ID. One of Nonlinear's own notices has none.
@@ -224,6 +261,7 @@ pub struct AskView {
 /// What an agent hasn't heard: what became of its questions, and which of its issues have
 /// another ID now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
     /// One line for the agent.
     pub line: String,
@@ -236,6 +274,7 @@ pub struct Notice {
 
 /// An issue that an agent has and that went to another team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct NoticeMove {
     /// The claim's number.
     pub claim: i64,
@@ -245,6 +284,7 @@ pub struct NoticeMove {
 
 /// One question in a notice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct NoticeAsk {
     /// The question's number.
     pub ask: i64,
@@ -254,6 +294,7 @@ pub struct NoticeAsk {
 
 /// What an agent gets back for a claim.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ClaimReply {
     /// The claim's number.
     pub claim: i64,
@@ -270,6 +311,7 @@ pub struct ClaimReply {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct NextItem {
     pub why: NextKind,
     pub issue: IssueView,
@@ -279,6 +321,7 @@ pub struct NextItem {
 
 /// Why an issue is offered, in the order they come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum NextKind {
     /// A question on it was answered and nobody has had it since.
@@ -290,6 +333,7 @@ pub enum NextKind {
 
 /// Where an issue went when somebody said it was done, or checked it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     /// It is finished.
@@ -302,6 +346,7 @@ pub enum Outcome {
 
 /// What attaching made of a file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Attached {
     /// The attachment's number.
     pub id: i64,
@@ -313,6 +358,7 @@ pub struct Attached {
 
 /// Something that was found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Hit {
     /// `issue`, `comment`, `decision`, `learned` or `rule`.
     pub kind: String,
@@ -331,6 +377,7 @@ pub struct Hit {
 
 /// A copy of the database that was checked when it was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Snapshot {
     /// When it was made, to the second, as its name says.
     pub at: Ms,
@@ -343,6 +390,7 @@ pub struct Snapshot {
 
 /// Who is asking, as the server knows them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Me {
     pub role: Role,
     /// A crew member's number, its name and its model family.
@@ -357,6 +405,7 @@ pub struct Me {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Owner,
@@ -367,6 +416,7 @@ pub enum Role {
 
 /// A session: one run of an agent program in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Shift {
     pub id: String,
     pub program: String,

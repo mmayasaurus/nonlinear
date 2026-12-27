@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Which open issues to list.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ListFilter {
     /// A team's prefix.
@@ -21,6 +22,7 @@ pub struct ListFilter {
 
 /// An issue to create.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewIssue {
     /// The team's prefix. Without one, the only team that whoever asks can work
@@ -55,6 +57,7 @@ pub struct NewIssue {
 
 /// A question to ask.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewAsk {
     /// The issue's ID.
@@ -71,6 +74,7 @@ pub struct NewAsk {
 
 /// What an agent leaves for whoever has the issue next.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewHandoff {
     #[serde(default)]
@@ -84,6 +88,7 @@ pub struct NewHandoff {
 
 /// An attachment given as proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ProofFile {
     /// The attachment's number.
@@ -95,6 +100,7 @@ pub struct ProofFile {
 
 /// A crew member to add.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct NewCrew {
     pub name: String,
@@ -111,6 +117,7 @@ pub struct NewCrew {
 
 /// What shows that an agent is still there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum Sign {
     /// It ran a command or called a tool.
@@ -121,4 +128,37 @@ pub enum Sign {
     FileChange,
     /// Its program is still running, which says nothing about progress.
     Running,
+}
+
+/// What is said about a run without its agent doing anything: by a hook of its
+/// program, or by `non run`, which started the program. Only a start is ever about a
+/// run that Nonlinear doesn't know yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Report {
+    Started(Start),
+    /// The agent is at work.
+    Working,
+    /// The agent is about to stop. Whether it goes on later isn't known.
+    Stopping,
+    /// The conversation was cleared. It goes on under another name in a moment.
+    Cleared,
+    /// The program ended, or left this conversation for another one.
+    Ended,
+    /// The program is still running, which says nothing about progress.
+    Running,
+}
+
+/// What kind of start it is that a program speaks of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Somebody has just started it, with a new conversation or an old one.
+    New,
+    /// It was running already. Its conversation was cleared, which gave it another name.
+    Cleared,
+    /// It was running already. Its conversation was made shorter.
+    Compacted,
 }

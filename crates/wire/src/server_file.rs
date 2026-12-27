@@ -20,6 +20,15 @@ pub const CHALLENGE_HEADER: &str = "nonlinear-challenge";
 /// The file in a data folder that says where its server listens.
 pub const SERVER_FILE: &str = "server.json";
 
+/// The file there with the keys of the agents.
+pub const CREW_FILE: &str = "keys.json";
+
+/// The file there with the key that can only read.
+pub const READ_FILE: &str = "read.key";
+
+/// The file there with the owner's key.
+pub const OWNER_FILE: &str = "owner.key";
+
 /// Where the everyday data folder is in a person's home.
 pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];
 
@@ -28,6 +37,8 @@ const LOCK: &str = "nonlinear.lock";
 
 /// Which data folder this is, by the file in it that carries the lock. A real copy
 /// of a folder has another one.
+///
+/// Never for the window: these numbers can be too big for JavaScript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderId {
     pub device: u64,

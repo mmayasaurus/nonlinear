@@ -19,7 +19,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue,
-    NewLabel, NewProject, Notice, Op, OwnerOp, Sign, SignInTo, What, WindowOp, name_key,
+    NewLabel, NewProject, Notice, Op, OwnerOp, Report, Sign, SignInTo, Start, What, WindowOp,
+    name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -470,6 +471,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Run(Report::Working), false),
     ]
 }
 
@@ -509,6 +511,7 @@ fn agent_place(op: &Op) -> usize {
         Op::Edit(_) => 29,
         Op::Relate { .. } => 30,
         Op::Unrelate { .. } => 31,
+        Op::Run(_) => 32,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -581,6 +584,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             Op::SignOn { .. }
             | Op::SignOff
             | Op::Heard { .. }
+            | Op::Run(_)
             | Op::Told { .. }
             | Op::Claim { .. }
             | Op::Unclaim { .. }
@@ -1446,6 +1450,7 @@ async fn a_place_has_to_be_readable() {
     for (field, limit) in [
         ("program", 200),
         ("session", 200),
+        ("program_run", 200),
         ("folder", 1024),
         ("worktree", 1024),
     ] {
@@ -1625,6 +1630,54 @@ async fn another_run_never_counts_as_the_first() {
     s.call(&second, take).await.ok();
     let answer = s.call(&first, json!("whoami")).await;
     assert_eq!(answer.stand_down(), Some("name_in_use"));
+}
+
+/// The place is the same, and so is the name that `non run` gave the run. Only the
+/// program's own name tells one that was started inside from the one around it.
+#[tokio::test]
+async fn what_is_said_about_a_run_is_for_that_run_alone() {
+    let (s, a) = answered().await;
+    let around = a.run("wrapper-1");
+    s.call(&a, json!("sign_off")).await.ok();
+    let on = json!({ "sign_on": { "wrapped": true } });
+    let session = s.call(&around, on).await.ok();
+    let says = async |program: &str, op: Value| {
+        let mut place = around.place();
+        place["program_run"] = json!(program);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&a.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    let start = || json!({ "run": { "started": "new" } });
+    let started = says("run-1", start()).await;
+    assert_eq!(started.body["ok"], json!({ "known": true, "issues": [] }));
+    s.clock.advance(MINUTE);
+    let heard = "SELECT last_heard FROM sessions WHERE ended_at IS NULL";
+    let before: Ms = s.one(heard);
+    for op in [
+        start(),
+        json!({ "run": "working" }),
+        json!({ "run": "ended" }),
+    ] {
+        let answer = says("run-2", op).await;
+        // The notice that comes with it is for the other one.
+        assert_ne!(answer.body["notice"], Value::Null);
+        assert_eq!(answer.body["ok"], json!({ "known": false, "issues": [] }));
+    }
+    for op in [
+        json!("whoami"),
+        json!("sign_off"),
+        json!({ "heard": { "sign": "hook" } }),
+    ] {
+        let answer = says("run-2", op).await;
+        assert_eq!(answer.stand_down(), Some("name_in_use"));
+    }
+    assert_eq!(s.one::<Ms>(heard), before);
+    assert_eq!(
+        says("run-1", json!("whoami")).await.ok()["session"]["id"],
+        session
+    );
+    says("run-1", json!({ "run": "working" })).await.ok();
+    assert_eq!(s.one::<Ms>(heard), before + MINUTE);
 }
 
 #[tokio::test]
@@ -2706,6 +2759,91 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
     assert!(jobs.last_backup().is_none());
     assert_eq!(all_rows(&s), before);
     assert!(!desk.asked().is_empty());
+}
+
+/// Whatever an agent's program says of itself, and wherever its commands come from.
+#[tokio::test]
+async fn nobody_is_at_work_in_a_backup() {
+    let s = Server::new();
+    s.issue("one").await;
+    let mut a = s.agent("agent-a").await.run("run-1");
+    a.worktree = Some(a.folder.clone());
+    s.call(&a, json!({ "claim": { "id": "TST-1" } })).await.ok();
+    let (tree, plain) = (s.folder("tree"), s.folder("plain"));
+    let elsewhere = Agent {
+        worktree: Some(tree.clone()),
+        ..a.at(&tree)
+    };
+    let nameless = Agent {
+        run: None,
+        ..elsewhere.clone()
+    };
+    let places = [
+        a.clone(),
+        elsewhere,
+        nameless,
+        Agent {
+            worktree: None,
+            ..a.at(&plain)
+        },
+    ];
+    let before = all_rows(&s);
+    let Server {
+        router,
+        app,
+        store,
+        clock,
+        dir,
+        ..
+    } = s;
+    drop((router, app));
+    common::wait_for_the_last_hold(&store);
+    drop(store);
+    clock.advance(3 * MINUTE);
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window.unwrap());
+    });
+
+    let only = "This is a backup that was opened to look into";
+    let sign_on = |hooked, wrapped, take_over| Op::SignOn {
+        hooked,
+        wrapped,
+        take_over,
+    };
+    let changes = [
+        Op::Run(Report::Started(Start::New)),
+        Op::Run(Report::Started(Start::Cleared)),
+        Op::Run(Report::Started(Start::Compacted)),
+        Op::Run(Report::Running),
+        Op::Run(Report::Working),
+        Op::Run(Report::Stopping),
+        Op::Run(Report::Cleared),
+        Op::Run(Report::Ended),
+        // By hand, by a hook, by `non run`, and in the place of another.
+        sign_on(false, false, false),
+        sign_on(true, false, false),
+        sign_on(false, true, false),
+        sign_on(false, false, true),
+    ];
+    for who in &places {
+        for op in &changes {
+            let op = serde_json::to_value(op).unwrap();
+            let why = s.call(who, op.clone()).await.refused(403);
+            assert!(why.starts_with(only), "{op}: {why}");
+        }
+        // Looking is fine. In an ordinary server it would be a sign of life, would move the
+        // session or would give it more time.
+        for op in [
+            json!("whoami"),
+            json!("mine"),
+            json!({ "view": { "id": "TST-1" } }),
+        ] {
+            let answer = s.call(who, op.clone()).await;
+            assert_eq!(answer.status, 200, "{op}: {}", answer.body);
+        }
+    }
+    assert_eq!(all_rows(&s), before);
 }
 
 #[tokio::test]

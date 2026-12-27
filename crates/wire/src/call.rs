@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, Sign, Snapshot, WindowOp,
+    ProofFile, Report, Sign, Snapshot, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -29,6 +29,7 @@ pub const PLACE_HEADER: &str = "nonlinear-place";
 
 /// One request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Call<O = Op> {
     /// Repeating a call with the same id gets the first answer again, and does
@@ -40,6 +41,7 @@ pub struct Call<O = Op> {
 
 /// Where a call comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct Place {
     /// The agent program.
@@ -49,14 +51,35 @@ pub struct Place {
     /// The top of the git worktree that the folder is in, if it is in one.
     #[serde(default)]
     pub worktree: Option<PathBuf>,
-    /// The agent program's own name for this run, if it has one.
+    /// The name of this run, if it has one: the one that `non run` gave it, or else
+    /// the agent program's own.
     #[serde(default)]
     pub session: Option<String>,
+    /// In a run that `non run` named, the agent program's own name for it. A program
+    /// that was started inside another one has the same `session`, and only this
+    /// tells the two apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_run: Option<String>,
+}
+
+/// The agent programs whose commands always say which run they come from, by the name
+/// that their hooks give too. Claude Code puts it into the environment of every command
+/// that its agent runs. Codex has such a variable as well, but nobody has seen yet that it
+/// is the name its hooks give, so it isn't one of these.
+///
+/// This is the one place that says so. `non` goes by it for which name a command gives,
+/// and the server for whose session one without a name can be.
+const NAME_THEIR_RUN: [&str; 1] = ["claude"];
+
+/// Whether the commands of this agent program always name their run.
+pub fn names_its_run(program: &str) -> bool {
+    NAME_THEIR_RUN.contains(&program)
 }
 
 /// What is asked for. The fields are those of the `Store` method of the same
 /// name, and the answer is what that gives back.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
     /// Answers `Me`.
@@ -212,6 +235,9 @@ pub enum Op {
     Heard {
         sign: Sign,
     },
+    /// What a hook or `non run` says about the run in the call's place. Answers
+    /// `Reported`. It counts as a sign of life for that very run, and for no other.
+    Run(Report),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,
@@ -222,6 +248,7 @@ pub enum Op {
 
 /// What only the owner may ask for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
     /// Answers the team's number.
@@ -294,6 +321,7 @@ pub enum OwnerOp {
 
 /// What came of a backup that was asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
 pub enum BackedUp {
     Made(Snapshot),
@@ -303,6 +331,7 @@ pub enum BackedUp {
 
 /// A file that was sent to `PUT /v1/blobs` and is kept now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Saved {
     /// What `Op::Attach` and `GET /v1/blobs/{sha}` take.
     pub sha: String,
@@ -312,6 +341,7 @@ pub struct Saved {
 /// The answer to a call that worked. On `GET /v1/changes?at=N` each message is one too,
 /// with `Changes` in `ok`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Reply {
     pub ok: Value,
     /// What the agent hasn't heard yet about its questions.
@@ -326,6 +356,7 @@ pub struct Reply {
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ErrorBody {
     /// Why an agent has to stand down, such as `claimed`. Empty for everything
     /// else that can go wrong.
