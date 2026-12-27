@@ -1,0 +1,133 @@
+import { expect, test, type Page } from '@playwright/test'
+import { openGallery } from './gallery.ts'
+
+// Lists that draw only what is in sight, and whose lines agents move while somebody uses the
+// keyboard there. The element of a line that goes is used again for another line, so it isn't
+// enough to ask whether it is still on the page.
+
+test.use({ viewport: { width: 1280, height: 1000 } })
+
+const open = (page: Page) => openGallery(page, { only: 'lines' })
+const list = (page: Page, name: 'Open lines' | 'Done lines') => page.getByRole('grid', { name })
+const line = (page: Page, id: string) => page.locator(`.gallery-line[data-key="${id}"]`)
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-key') ?? document.activeElement?.tagName)
+/** An agent moves a line, or takes it away. */
+const agent = (page: Page, id: string, to: 'open' | 'done' | null) =>
+  page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent('gallery-line', { detail }))
+  }, { id, to })
+const inSight = (page: Page, id: string) =>
+  line(page, id).evaluate((one) => {
+    const [me, box] = [one.getBoundingClientRect(), one.closest('[role=grid]')?.getBoundingClientRect()]
+    return box !== undefined && me.top >= box.top - 1 && me.bottom <= box.bottom + 1
+  })
+const pop = (page: Page) => page.locator('.pop')
+
+test('a line that an agent moves to another list keeps the focus, also far down there', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', 'done')
+  await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
+  expect(await inSight(page, 'LIN-2')).toBe(true)
+  // It is the line's own menu that opens now.
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
+})
+
+test('agents who change something again and again don’t cut that off', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  // Each time another line goes as well, while the focus is still on its way far down.
+  await page.evaluate(async () => {
+    const move = (id: string, to: string | null) => window.dispatchEvent(new CustomEvent('gallery-line', { detail: { id, to } }))
+    move('LIN-2', 'done')
+    for (let i = 0; i < 30; i++) {
+      // Faster than the pictures at first, and then one in each.
+      await new Promise((done) => (i < 15 ? setTimeout(done) : requestAnimationFrame(done)))
+      move(`LIN-${String(20 + i)}`, null)
+    }
+  })
+  await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
+})
+
+test('a line that goes far down in its own list keeps the focus', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', 'open')
+  await expect(line(page, 'LIN-2')).toBeFocused()
+  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
+  await expect(line(page, 'LIN-60')).toBeVisible()
+})
+
+test('a menu on a line that goes to another list closes, and the line gets the focus there', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
+  await agent(page, 'LIN-2', 'done')
+  await expect(pop(page)).toHaveCount(0)
+  await expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused()
+  expect(await inSight(page, 'LIN-2')).toBe(true)
+})
+
+test('when the line that has the focus goes, the next one has it, and the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  for (const [id, next] of [['LIN-3', 'LIN-4'], ['LIN-4', 'LIN-5']] as const) {
+    await line(page, id).focus()
+    await agent(page, id, null)
+    await expect.poll(() => focused(page)).toBe(next)
+    await page.keyboard.press('s')
+    await page.clock.runFor(100)
+    await expect(pop(page)).toHaveCount(0)
+    await page.clock.runFor(500)
+    await page.keyboard.press('s')
+    await expect(page.getByRole('menu', { name: `For ${next}` })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(pop(page)).toHaveCount(0)
+  }
+})
+
+test('with a menu open on it, the next one has the focus too, and the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await line(page, 'LIN-3').focus()
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-3' })).toBeVisible()
+  await agent(page, 'LIN-3', null)
+  await expect(pop(page)).toHaveCount(0)
+  await expect.poll(() => focused(page)).toBe('LIN-4')
+  await page.keyboard.press('s')
+  await page.clock.runFor(100)
+  await expect(pop(page)).toHaveCount(0)
+})
+
+test('whoever takes a line away by hand goes on at once with the next one', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await line(page, 'LIN-3').focus()
+  await page.keyboard.press('d')
+  await expect.poll(() => focused(page)).toBe('LIN-4')
+  await page.keyboard.press('s')
+  await expect(page.getByRole('menu', { name: 'For LIN-4' })).toBeVisible()
+})
+
+test('somebody who is somewhere else isn’t called back', async ({ page }) => {
+  await open(page)
+  await line(page, 'LIN-2').focus()
+  const other = page.getByRole('button', { name: 'Somewhere else' })
+  await other.focus()
+  await agent(page, 'LIN-2', 'done')
+  await agent(page, 'LIN-3', null)
+  await expect(line(page, 'LIN-3')).toHaveCount(0)
+  await expect(other).toBeFocused()
+  // Nor whoever pressed on an empty place, where nothing takes the focus.
+  await line(page, 'LIN-5').focus()
+  await page.getByRole('heading', { name: 'Gallery: lines that agents move' }).click()
+  await expect.poll(() => focused(page)).not.toBe('LIN-5')
+  const before = await focused(page)
+  await agent(page, 'LIN-5', 'done')
+  await expect(list(page, 'Open lines').locator('[data-key="LIN-5"]')).toHaveCount(0)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  expect(await focused(page)).toBe(before)
+})

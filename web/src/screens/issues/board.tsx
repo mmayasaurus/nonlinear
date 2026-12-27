@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
@@ -11,21 +11,40 @@ import { useRows, type RowsProps } from './rows.ts'
 import { groupHead, issues, rowSaid } from './words.tsx'
 import './issues.css'
 
-/** Less than this, in pixels, and only the columns where the work is are open. */
-const NARROW = 1000
+interface BoardProps extends RowsProps {
+  /** There is little room, so only the columns where the work is are open. */
+  isNarrow: boolean
+  /** What somebody opened or folded, by the ID of the column. The others are as usual. */
+  open: OpenColumns
+  onOpenColumns: (open: OpenColumns) => void
+  /** Gives the focus to a card, once it is there. */
+  focusOn: (id: string) => void
+}
 
-/** The issues of a view as cards in columns. What is finished is folded to a narrow strip
-    until somebody presses it. Each column scrolls by itself and draws only what is in sight. */
-export function IssueBoard(props: RowsProps) {
+export type OpenColumns = Readonly<Record<string, boolean>>
+
+/** What is finished is folded to a narrow strip until somebody presses it. */
+export function isColumnOpen({ id, of }: Group, open: OpenColumns, isNarrow: boolean): boolean {
+  return open[id] ?? !(of.by === 'status' && (finishes(of.kind) || (isNarrow && of.kind === 'needs_check')))
+}
+
+/** The issues of a view as cards in columns. Each column scrolls by itself and draws only
+    what is in sight. */
+export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, ...props }: BoardProps) {
   const { groups, chosen } = props
   const { around, list } = useRows(props, true)
   const board = useRef<HTMLDivElement>(null)
-  const isNarrow = useNarrow(board)
-  const keep = useFocusKept(board, groups)
-  /** What somebody opened or folded. The others are as usual. */
-  const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const isOpen = ({ id, of }: Group) =>
-    turned.get(id) ?? !(of.by === 'status' && (finishes(of.kind) || (isNarrow && of.kind === 'needs_check')))
+  /** The column that was opened or folded right now. What was pressed for it goes, and with
+      it the focus. */
+  const turned = useRef<Group>(null)
+  useLayoutEffect(() => {
+    const { current: group } = turned
+    if (!group) return
+    turned.current = null
+    const [first] = group.rows
+    if (first && isColumnOpen(group, open, isNarrow)) focusOn(first.id)
+    else [...(board.current?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])].find((one) => one.dataset['turns'] === group.id)?.focus()
+  })
   return (
     <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
       <div
@@ -33,7 +52,6 @@ export function IssueBoard(props: RowsProps) {
         data-narrow={isNarrow || undefined}
         ref={board}
         {...around}
-        {...keep}
         onKeyDown={(event) => {
           if (!toNextColumn(event)) around.onKeyDown(event)
         }}
@@ -44,10 +62,11 @@ export function IssueBoard(props: RowsProps) {
             group={group}
             props={props}
             list={list}
-            isOpen={isOpen(group)}
-            canFold={!isOpen({ ...group, rows: [] }) || turned.has(group.id)}
-            onTurn={(now) => {
-              setTurned(new Map(turned).set(group.id, now))
+            isOpen={isColumnOpen(group, open, isNarrow)}
+            canFold={!isColumnOpen(group, {}, isNarrow) || open[group.id] !== undefined}
+            onTurn={(isOpen) => {
+              turned.current = group
+              onOpenColumns({ ...open, [group.id]: isOpen })
             }}
           />
         ))}
@@ -74,6 +93,7 @@ function Column({ group, props: { known, today, chosen }, list, isOpen, canFold,
       <Pressed
         className="issue-strip"
         aria-expanded={false}
+        data-turns={group.id}
         onPress={() => {
           onTurn(true)
         }}
@@ -92,6 +112,7 @@ function Column({ group, props: { known, today, chosen }, list, isOpen, canFold,
             label={`Fold ${name}`}
             size={26}
             iconSize={13}
+            data-turns={group.id}
             onPress={() => {
               onTurn(false)
             }}
@@ -144,52 +165,4 @@ function toNextColumn({ key, target, currentTarget, metaKey, ctrlKey, altKey }: 
     return true
   }
   return false
-}
-
-/** A card that goes to another column is another element there, and the focus would be lost.
-    So this remembers which issue had it, and gives it back. */
-function useFocusKept(board: { current: HTMLElement | null }, groups: readonly Group[]) {
-  const last = useRef<string | null>(null)
-  useEffect(() => {
-    let frames = 20
-    // The new column draws the card only when it knows how high all of them are.
-    let frame = requestAnimationFrame(function look() {
-      const id = last.current
-      const has = document.activeElement
-      if (id === null || (has !== null && has !== document.body)) return
-      const cards = [...(board.current?.querySelectorAll<HTMLElement>('[data-issue]') ?? [])]
-      const card = cards.find((one) => one.dataset['issue'] === id)
-      if (card) card.focus()
-      else if (--frames > 0) frame = requestAnimationFrame(look)
-      // It is gone, folded away, or far down in its column.
-      else cards[0]?.focus()
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-    }
-  }, [board, groups])
-  return {
-    onFocus: ({ target }: FocusEvent) => {
-      last.current = target.closest<HTMLElement>('[data-issue]')?.dataset['issue'] ?? null
-    },
-    onBlur: ({ relatedTarget }: FocusEvent) => {
-      // Without anything that has it next, it may be the card that is going.
-      if (relatedTarget) last.current = null
-    },
-  }
-}
-
-function useNarrow(box: { current: HTMLElement | null }): boolean {
-  const [isNarrow, setIsNarrow] = useState(false)
-  useEffect(() => {
-    if (!box.current) return
-    const watching = new ResizeObserver(([one]) => {
-      if (one) setIsNarrow(one.contentRect.width < NARROW)
-    })
-    watching.observe(box.current)
-    return () => {
-      watching.disconnect()
-    }
-  }, [box])
-  return isNarrow
 }

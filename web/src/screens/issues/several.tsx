@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactElement, type RefObject } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
 import type { IconName } from '../../icons/icons.ts'
 import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -27,6 +28,10 @@ interface SeveralProps {
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
   onNone: () => void
+  /** The bar goes, and it has the focus. */
+  onGone: () => void
+  /** Where the focus goes after something that opened here, if the bar is gone by then. */
+  returnTo: ReturnTo
   /** Which menu a key has opened. */
   open: Changing | null
   onOpen: (what: Changing | null) => void
@@ -52,16 +57,28 @@ const few = (ids: readonly string[]) => (ids.length > 3 ? issues(ids.length) : l
 
 /** The bar over several issues that are chosen. It says who has one of them before anything
     changes. */
-export function SeveralBar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, open, onOpen, off }: SeveralProps) {
+export function SeveralBar(props: SeveralProps) {
+  return props.rows.length > 0 && <Bar {...props} />
+}
+
+function Bar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const leave = useEffectEvent(onGone)
+  useLayoutEffect(() => {
+    const { current } = box
+    return () => {
+      if (current?.contains(document.activeElement)) leave()
+    }
+  }, [])
   const [isAsking, setIsAsking] = useState(false)
   const trash = useRef<HTMLSpanElement>(null)
   const ids = rows.map(({ id }) => id)
   const claims = claimsOf(rows)
   const [first, ...others] = claims
   const them = ids.length === 1 ? 'it' : 'them'
-  if (ids.length === 0) return null
   return (
     <div
+      ref={box}
       className="issue-several-place"
       onKeyDown={(event) => {
         // A menu or the question that hangs on it closes first.
@@ -96,6 +113,7 @@ export function SeveralBar({ place, rows, known, onEdit, onTrash, onMove, onCopy
               onOpenChange={(isOpen) => {
                 onOpen(isOpen ? what : null)
               }}
+              returnTo={returnTo}
               button={
                 <Button look="plain" size="tall" icon={icon} off={off}>
                   {name}
@@ -122,6 +140,7 @@ export function SeveralBar({ place, rows, known, onEdit, onTrash, onMove, onCopy
             label={`More for ${issues(ids.length)}`}
             side="top end"
             width={262}
+            returnTo={returnTo}
             button={<IconButton icon="more" label="More" size={34} iconSize={17} />}
           >
             {onMove && (
@@ -168,6 +187,7 @@ export function SeveralBar({ place, rows, known, onEdit, onTrash, onMove, onCopy
         side="top end"
         width={348}
         isOpen={isAsking}
+        returnTo={returnTo}
         onClose={() => {
           setIsAsking(false)
         }}

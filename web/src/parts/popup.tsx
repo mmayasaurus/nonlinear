@@ -12,7 +12,7 @@ import { Dialog, DialogTrigger, Heading } from 'react-aria-components/Dialog'
 import { Popover, type PopoverProps } from 'react-aria-components/Popover'
 import { Text } from 'react-aria-components/Text'
 import { AnyWords } from './any-words.tsx'
-import { focusAfter, reasonOf, useHanging, type ReturnTo } from './hanging.ts'
+import { reasonOf, useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { AllOff } from './off.tsx'
 import './pop.css'
@@ -63,11 +63,12 @@ export function Popup({
   const dialog = useRef<HTMLElement>(null)
   const button = 'button' in of ? of.button : undefined
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const open = useHanging({
+  const { open, restoreFocus } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
     isOff: reasonOf(button) !== undefined,
+    returnTo,
     // What somebody has written in a `Field` would be lost.
     stays: () => dialog.current?.querySelector('.field-box') !== null,
   })
@@ -87,7 +88,7 @@ export function Popup({
     offset: 6,
     style: { width, height },
     onPointerDownCapture: hold,
-    restoreFocus: focusAfter(returnTo),
+    restoreFocus,
   } as const
   if (!('button' in of)) {
     return (

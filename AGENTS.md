@@ -248,16 +248,22 @@ When you build a screen:
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
-  with.
+  with. A focus that moves on by itself counts like something that closes by itself: if an
+  agent takes away the line that has it, the neighbor gets it, and the next key would change
+  that one. So the keys rest then too. `useLines` from `web/src/parts/lines.ts` sees to it
+  for every list and every board: give it what shows now, and nothing that is folded or
+  filtered away.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
   word would change the next card. A screen that closes something of its own in such a
   moment calls `restKeys` from `web/src/parts/hanging.ts` first.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
-  groups as lines in it. In the columns of a board it can't stay. There the screen has to
-  remember which issue has the focus and give it back, and `returnTo` finds the issue by
-  its ID. A menu that is open on it closes.
+  groups as lines in it. In the columns of a board it can't stay, and neither can it far
+  down in a long list. `useLines` remembers which line has the focus and gives it back, and
+  its `returnTo` is for what hangs on a line. A menu that is open on it closes. Never ask
+  whether an element is still on the page: a list that draws only what is in sight uses it
+  again for another line. Go by the key of the line.
 - **"Nobody"** is a choice with an `id` of its own, in both directions: it comes out of
   `onChange`, and `value` needs it too, not `null`.
 - **Times:** from `web/src/parts/ago.tsx`, and `useClock` for anything else that

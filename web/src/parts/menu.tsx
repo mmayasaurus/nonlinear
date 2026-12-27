@@ -27,7 +27,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
-import { focusAfter, reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
+import { reasonOf, restKeys, useHanging, type ReturnTo } from './hanging.ts'
 import { useLinks, whereTo } from './link.tsx'
 import { Words } from './long-words.tsx'
 import type { CanBeOff } from './off.tsx'
@@ -96,11 +96,12 @@ export function Menu({
 }: MenuProps) {
   const beforeButton = useRef<HTMLSpanElement>(null)
   const anchor = 'anchor' in of ? of.anchor : undefined
-  const open = useHanging({
+  const { open, restoreFocus } = useHanging({
     on: () => (anchor ? anchor.current : beforeButton.current?.nextElementSibling),
     isOpen,
     onOpenChange,
     isOff: reasonOf('button' in of ? of.button : undefined) !== undefined,
+    returnTo,
   })
   return (
     <MenuTrigger {...open}>
@@ -118,7 +119,7 @@ export function Menu({
         placement={side}
         offset={6}
         style={{ width }}
-        restoreFocus={focusAfter(returnTo)}
+        restoreFocus={restoreFocus}
         {...(anchor && { triggerRef: anchor })}
       >
         <List {...of} startsAtFirst={anchor !== undefined} />

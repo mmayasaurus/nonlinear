@@ -1,15 +1,18 @@
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { useLines } from '../../parts/lines.ts'
 import { Ask } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { arrange } from './arrange.ts'
-import { IssueBoard } from './board.tsx'
+import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { DisplayMenu } from './display.tsx'
+import { isAsSent } from './edits.ts'
 import { endings, type Ending } from './ends.ts'
 import { finishes } from './flags.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
@@ -38,17 +41,24 @@ interface IssuesProps extends Omit<RowsLook, 'show'> {
   /** Opens the question to which team. Without it the bar doesn't offer that. */
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
+  /** Which columns of the board somebody opened or folded, by their IDs. The others are as
+      usual. Without these two it is forgotten when the screen goes. */
+  open?: OpenColumns | undefined
+  onOpenColumns?: ((open: OpenColumns) => void) | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all. */
   empty?: ReactNode
 }
 
+/** Less than this, in pixels, and only the columns where the work is are open. */
+const NARROW = 1000
+
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
   const { label, rows, view, onView, usual, kept, known, today, showsProject, off, beside, empty } = props
-  const { onTrash, onMove, onCopy } = props
+  const { onMove, onCopy } = props
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
@@ -57,30 +67,57 @@ export function Issues(props: IssuesProps) {
   const place = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const at = useRef<HTMLElement>(null)
+  /** What was sent last, until the rows say so too. */
+  const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[] }>({ edits: [], trashed: [] })
+  const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
+  const columns = props.open ?? ownColumns
+  const isNarrow = useNarrow(place)
 
   const groups = useMemo(() => arrange(rows, view, today, known), [rows, view, today, known])
   const of = useMemo(() => {
     const all = arrange(rows, { ...view, filter: [], groupBy: 'nothing' }, today, known)
     return all.reduce((sum, group) => sum + group.rows.length, 0)
   }, [rows, view, today, known])
-  const shown = groups.flatMap((group) => group.rows)
-  // Whoever filters, or an agent that finishes something, takes issues away. Those aren't
-  // chosen any more, or something would change that nobody sees.
+  const found = groups.reduce((sum, group) => sum + group.rows.length, 0)
+
+  // What is folded or filtered away isn't there for anything here: it can't be chosen, and
+  // nothing changes it. What is only scrolled away is.
+  const isBoard = view.layout === 'board'
+  const seen = useMemo(
+    () => (isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups),
+    [groups, isBoard, columns, isNarrow],
+  )
+  const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
+  const lines = useMemo(
+    () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
+    [isBoard, seen, shown],
+  )
   const picked = shown.filter(({ id }) => chosen.has(id))
   if (picked.length < chosen.size) setChosen(new Set(picked.map(({ id }) => id)))
 
-  const rowNow = (id: string | null | undefined) =>
-    [...(place.current?.querySelectorAll<HTMLElement>('[data-issue]') ?? [])].find((one) => id === undefined || one.dataset['issue'] === id)
-  const chooseNone = () => {
-    // The bar goes, and with it whatever has the focus there.
-    const isInBar = document.activeElement?.closest('.issue-several-place')
-    if (isInBar) (rowNow(picked[0]?.id) ?? rowNow(undefined))?.focus()
-    setChosen(new Set())
+  const { returnTo, focusBack, focusOn } = useLines({
+    around: place,
+    shown: lines,
+    isOwn: (id) => {
+      const row = rows.find((one) => one.id === id)
+      if (!row) return mine.current.trashed.includes(id)
+      return mine.current.edits.some((edit) => 'issue' in edit.what && edit.what.issue === id && isAsSent(row, edit))
+    },
+  })
+  useEffect(() => {
+    const { edits, trashed } = mine.current
+    const isLeft = edits.some((edit) => rows.some((row) => 'issue' in edit.what && row.id === edit.what.issue && !isAsSent(row, edit)))
+    if (!isLeft && !rows.some(({ id }) => trashed.includes(id))) mine.current = { edits: [], trashed: [] }
+  }, [rows])
+  const send = (edits: Edit[]) => {
+    mine.current = { edits, trashed: [] }
+    props.onEdit(edits)
   }
+
   /** Dragging goes through here as well, once it is there. */
   const onEdit = (edits: Edit[]) => {
     if (endings(rows, edits, known).length > 0) setAsks(edits)
-    else props.onEdit(edits)
+    else send(edits)
   }
   // Agents go on working while the question is there. If nobody has any of them by now, it
   // closes, and nothing is moved: what was asked isn't so any more.
@@ -119,10 +156,10 @@ export function Issues(props: IssuesProps) {
           <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
         </span>
       </div>
-      <FilterBar {...filtering} found={shown.length} of={of} />
+      <FilterBar {...filtering} found={found} of={of} />
       <div className="issues-beside">
         <div className="issues-place" ref={place}>
-          {rows.length === 0 && empty !== undefined ? empty : shown.length === 0 && view.filter.length > 0 ? (
+          {rows.length === 0 && empty !== undefined ? empty : found === 0 && view.filter.length > 0 ? (
             <Empty
               title="No issue fits these filters"
               icon="filter"
@@ -136,16 +173,23 @@ export function Issues(props: IssuesProps) {
                 </Button>
               }
             />
-          ) : view.layout === 'board' ? (
-            <IssueBoard {...showing} />
+          ) : isBoard ? (
+            <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} focusOn={focusOn} />
           ) : (
             <IssueList {...showing} label={label} />
           )}
           <SeveralBar
             place={bar}
             rows={picked}
-            {...{ known, onEdit, onTrash, onMove, onCopy, off }}
-            onNone={chooseNone}
+            {...{ known, onEdit, onMove, onCopy, off, returnTo }}
+            onTrash={(ids) => {
+              mine.current = { edits: [], trashed: ids }
+              props.onTrash(ids)
+            }}
+            onNone={() => {
+              setChosen(new Set())
+            }}
+            onGone={focusBack}
             open={open?.on === null ? open.what : null}
             onOpen={(what) => {
               setOpen(what && { what, on: null })
@@ -164,8 +208,7 @@ export function Issues(props: IssuesProps) {
           onOpenChange={() => {
             setOpen(null)
           }}
-          // On a board it may be in another column by now.
-          returnTo={() => rowNow(single.id)}
+          returnTo={returnTo}
         />
       )}
       {asks && ends.length > 0 && (
@@ -174,10 +217,10 @@ export function Issues(props: IssuesProps) {
           known={known}
           anchor={picked.length > 0 ? bar : at}
           off={off}
-          returnTo={() => rowNow(ends[0]?.row.id)}
+          returnTo={returnTo}
           onAnswer={(isYes) => {
             setAsks(null)
-            if (isYes) props.onEdit(asks)
+            if (isYes) send(asks)
           }}
         />
       )}
@@ -191,7 +234,7 @@ function MoveAsk({ ends, known, anchor, off, returnTo, onAnswer }: {
   known: Known
   anchor: RefObject<Element | null>
   off: string | undefined
-  returnTo: () => HTMLElement | undefined
+  returnTo: ReturnTo
   onAnswer: (isYes: boolean) => void
 }) {
   const [first] = ends
@@ -244,4 +287,20 @@ function MoveAsk({ ends, known, anchor, off, returnTo, onAnswer }: {
         : `In ${to.name} the claims of ${listed(names)} end. What they found out stays with the issues.`}
     </Ask>
   )
+}
+
+function useNarrow(box: RefObject<HTMLElement | null>): boolean {
+  const [isNarrow, setIsNarrow] = useState(false)
+  useEffect(() => {
+    if (!box.current) return
+    // It tells the first time too, before anything is seen.
+    const watching = new ResizeObserver(([one]) => {
+      if (one) setIsNarrow(one.contentRect.width < NARROW)
+    })
+    watching.observe(box.current)
+    return () => {
+      watching.disconnect()
+    }
+  }, [box])
+  return isNarrow
 }

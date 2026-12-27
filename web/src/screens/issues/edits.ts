@@ -53,3 +53,13 @@ export function toLabel(rows: readonly IssueRow[], label: number, isOn: boolean,
 export function toFlagged(rows: readonly IssueRow[], isOn: boolean): Edit[] {
   return rows.filter(({ flags }) => flags.includes('flagged') !== isOn).map((row) => edit(row, 'flagged', !isOn, isOn))
 }
+
+/** Whether an issue is by now as it was sent. */
+export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
+  return changes.every(({ field, to }) => {
+    if (field === 'flagged') return row.flags.includes('flagged') === to
+    if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
+    const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as { add: JsonValue[]; remove: JsonValue[] }]
+    return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
+  })
+}

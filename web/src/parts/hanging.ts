@@ -1,4 +1,4 @@
-import { use, useEffect, useEffectEvent, useState, type ReactElement } from 'react'
+import { use, useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
 import { AllOff, type CanBeOff } from './off.tsx'
 
 /** Where the focus goes when what had it before is gone: the next card, for example. It is
@@ -9,7 +9,20 @@ export type ReturnTo = () => HTMLElement | null | undefined
 const PAUSE = 400
 let resting: ReturnType<typeof setTimeout> | undefined
 
-/** To call when something closes by itself. Somebody may be typing into it, and the rest of the
+/** The line of a list that this is, or that it stands in. React Aria writes it there. */
+export function lineOf(one: Element | null | undefined): string | null {
+  return one?.closest<HTMLElement>('[data-key]')?.dataset['key'] ?? null
+}
+
+/** Gives this back as long as it is what it is now. A list that draws only what is in sight
+    uses the element of a line again for another one. So it isn't enough that it is still on
+    the page. */
+function asItIs(one: Element | null | undefined): () => HTMLElement | null {
+  const line = lineOf(one)
+  return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && lineOf(one) === line ? one : null)
+}
+
+/** To call when something closes by itself, or when the focus moves on by itself. Somebody may be typing into it, and the rest of the
     word would go to whatever has the focus then: it could give an issue to somebody else. So
     all keys rest until there is a pause. */
 export function restKeys() {
@@ -36,6 +49,7 @@ interface HangingProps {
   onOpenChange: ((isOpen: boolean) => void) | undefined
   /** What opens it can't be used now. */
   isOff: boolean
+  returnTo: ReturnTo | undefined
   /** Whether it stays open then, because somebody has written something in it. */
   stays?: () => boolean
 }
@@ -45,30 +59,42 @@ interface HangingProps {
     away, or can't be used any more, and then it closes and says so. Nobody asked for that, so
     the keys rest.
 
-    It gives back the two properties to pass on. */
-export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: HangingProps) {
+    It gives back the two properties to pass on, and where the focus goes back to. */
+export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, stays }: HangingProps) {
   const [own, setOwn] = useState(false)
   const isOpen = given ?? own
+  /** Somebody closed it: with a choice, with Esc, or with a press beside it. */
+  const isClosed = useRef(false)
+  /** Or pressed a button right now. That can be the answer to a question. */
+  const isPressed = useRef(false)
   const change = (now: boolean) => {
+    isClosed.current = !now
     setOwn(now)
     onOpenChange?.(now)
   }
 
-  const isThere = useEffectEvent(() => on()?.isConnected ?? false)
+  const restoreFocus = useFocusBack(isOpen, returnTo)
+
+  const what = useEffectEvent(on)
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
     restKeys()
     change(false)
   })
+  const tell = useEffectEvent(change)
   const mayStay = useEffectEvent(() => stays?.() ?? false)
 
   useEffect(() => {
     if (!isOpen) return
+    isClosed.current = false
+    const line = lineOf(what())
+    const isThere = () => what()?.isConnected === true && lineOf(what()) === line
     let before = place()
     // Once for each picture, and only while it is open. Nothing tells when something has
     // moved: it may be another part of the page that was drawn anew.
     let frame = requestAnimationFrame(function look() {
+      isPressed.current = false
       if (!isThere()) {
         close()
         return
@@ -82,14 +108,25 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
       before = now
       frame = requestAnimationFrame(look)
     })
+    const press = ({ target }: Event) => {
+      if (target instanceof Element && target.closest('button')) isPressed.current = true
+    }
+    window.addEventListener('click', press, true)
+    window.addEventListener('keyup', press, true)
     return () => {
       cancelAnimationFrame(frame)
-      if (!isStillOpen()) return
+      window.removeEventListener('click', press, true)
+      window.removeEventListener('keyup', press, true)
+      if (!isStillOpen() || isClosed.current) return
+      const isAnswered = isPressed.current
       // It leaves the page while it is open. Either what it hangs on went, and took it
       // along. Or the screen took only this away, and knows. In React's strict mode it is
       // back at once.
       queueMicrotask(() => {
-        if (!isThere()) close()
+        if (isThere()) return
+        // An answer can take away what it hangs on. Then nobody is surprised by it.
+        if (isAnswered) tell(false)
+        else close()
       })
     }
   }, [isOpen])
@@ -101,7 +138,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, stays }: Ha
     if (mustClose && !mayStay()) close()
   }, [mustClose])
 
-  return { isOpen, onOpenChange: change }
+  return { open: { isOpen, onOpenChange: change }, restoreFocus }
 }
 
 /** Why the button of a menu or a small window is off, if it is. */
@@ -109,11 +146,21 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
-/** What React Aria asks where the focus goes back to. It proposes what had it before, if
-    that is still there. The last one is the page itself: its `<main>` needs `tabIndex={-1}`. */
-export function focusAfter(returnTo: ReturnTo | undefined) {
+/** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes
+    back to. To what had it before, or if that is gone, where `returnTo` says. */
+export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
+  const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
+  if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
+  return focusAfter(returnTo, before.had)
+}
+
+/** React Aria proposes what had the focus before. But if that is gone, it proposes what is
+    beside it: every list is a place of its own, and there it is the first line that Tab
+    leads to. So if there is a `returnTo`, only that counts then. The last one is the page
+    itself: its `<main>` needs `tabIndex={-1}`. */
+export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
-    if (defaultTarget instanceof HTMLElement) return defaultTarget
-    return returnTo?.() ?? document.querySelector('main')
+    const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
+    return had() ?? (returnTo ? returnTo() : beside) ?? document.querySelector('main')
   }
 }
