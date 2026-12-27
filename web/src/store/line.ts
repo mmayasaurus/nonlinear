@@ -16,7 +16,8 @@ export type Winner = 'mine' | 'theirs' | 'both'
 
 /** A change that the server doesn't have.
     - `saving`: it is on its way.
-    - `only_here`: it waits, because Nonlinear doesn't answer or has other data now.
+    - `only_here`: it waits, because Nonlinear doesn't answer, has given no answer about this
+      one yet, or has other data now.
     - `refused`: the server said no, and why.
     - `changed`: somebody else changed the field first. `both` has the two values. */
 export interface Unsaved {
@@ -55,6 +56,10 @@ interface Waiting {
   held?: string
   /** It shows on the screen until everything that this load brings is there. */
   untilLoad: number
+  /** When it was sent last. */
+  sentAt: number
+  /** Somebody was told that it has no answer yet. */
+  isSlow?: true
   tell: Tell[]
 }
 
@@ -84,6 +89,8 @@ export interface Around {
   draw: () => void
   /** How long is waited before the next try, by the number of the last one. */
   pause: (tries: number) => number
+  /** After this long without an answer, a change is spoken of. */
+  slow: number
 }
 
 /** A draft keeps its text in the field, whatever becomes of it. */
@@ -96,6 +103,7 @@ export class Line {
   readonly #around: Around
   #all: Waiting[] = []
   #count = 0
+  #later: ReturnType<typeof setTimeout> | undefined
 
   constructor(around: Around) {
     this.#around = around
@@ -118,6 +126,7 @@ export class Line {
         tries: 0,
         says: words.saving,
         untilLoad: 0,
+        sentAt: 0,
         tell,
       }
       this.#all.push(one)
@@ -172,6 +181,8 @@ export class Line {
 
   #sendOne(one: Waiting) {
     one.state = 'sending'
+    one.sentAt = Date.now()
+    this.#lookLater()
     this.#around.send(one.op, one.id).then(
       ({ ok }) => {
         this.#isKept(one, ok)
@@ -183,6 +194,30 @@ export class Line {
         else this.#isUnknown(one)
       },
     )
+  }
+
+  /** Draws once more when the oldest one that is on its way has been so for long. */
+  #lookLater() {
+    if (this.#later !== undefined) return
+    const sent = this.#all.filter((one) => one.state === 'sending' && !this.#hasNoAnswer(one)).map(({ sentAt }) => sentAt)
+    if (sent.length === 0) return
+    this.#later = setTimeout(() => {
+      this.#later = undefined
+      this.#around.draw()
+      this.#lookLater()
+    }, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now()))
+  }
+
+  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. */
+  #hasNoAnswer(one: Waiting): boolean {
+    return one.unsure || one.isSlow === true || (one.state === 'sending' && Date.now() - one.sentAt >= this.#around.slow)
+  }
+
+  /** The same, or it waits behind one of which that is so. */
+  #isSlow(one: Waiting): boolean {
+    if (!isOnItsWay(one)) return false
+    const isAhead = (other: Waiting) => other.key < one.key && isOnItsWay(other) && other.things.some((what) => one.things.includes(what))
+    return this.#hasNoAnswer(one) || this.#all.some((other) => isAhead(other) && this.#hasNoAnswer(other))
   }
 
   #isKept(one: Waiting, answer: JsonValue) {
@@ -353,9 +388,8 @@ export class Line {
   #stateOf(one: Waiting): Pick<Unsaved, 'state' | 'says'> {
     if (one.state === 'refused' || one.state === 'changed') return { state: one.state, says: one.says }
     if (one.held !== undefined) return { state: 'only_here', says: one.held }
-    return this.#around.isHere()
-      ? { state: 'saving', says: words.saving }
-      : { state: 'only_here', says: words.onlyHere }
+    if (!this.#around.isHere()) return { state: 'only_here', says: words.onlyHere }
+    return this.#isSlow(one) ? { state: 'only_here', says: words.notTakenYet } : { state: 'saving', says: words.saving }
   }
 
   /** Everything that isn't saved. A draft that is just being saved is nothing to speak of. */

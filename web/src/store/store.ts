@@ -112,8 +112,10 @@ export interface Patience {
   longest: number
   /** After this long without a letter, a draft is saved. */
   typing: number
+  /** After this long without an answer, the window says of a change that it isn't taken yet. */
+  slow: number
 }
-const usual: Patience = { answer: 60_000, silence: 45_000, first: 250, longest: 2_000, typing: 500 }
+const usual: Patience = { answer: 60_000, silence: 45_000, first: 250, longest: 2_000, typing: 500, slow: 5_000 }
 
 /** As long as the server keeps a finished issue among the current ones. */
 const LINGERS = 14 * 24 * 60 * 60_000
@@ -202,6 +204,7 @@ export class Store {
           this.#draw()
         },
         pause: this.#pauseAfter,
+        slow: this.#patience.slow,
       },
     )
   }

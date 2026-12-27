@@ -451,7 +451,8 @@ test('a server that is just stopping says no to nothing: it is saved by the next
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
   held(server).refuse(503, 'Nonlinear is stopping, so nothing was saved.')
   await until('the next try', () => server.held.length === 1)
-  expect(store.unsaved()).toMatchObject([{ state: 'saving', needsYou: false }])
+  // It goes by itself, and the window says that it isn't there yet.
+  expect(store.unsaved()).toMatchObject([{ state: 'only_here', says: words.notTakenYet, needsYou: false }])
   held(server).answer()
   expect(await saved).toBe('kept')
 })
@@ -991,4 +992,51 @@ test('a newer text of a draft takes out an older one that is held back, so nobod
   await until('it to be saved', () => store.unsaved().length === 0)
   expect(server.drafts.get('draft.TST-1.comment')?.value).toEqual({ from: '', text: 'The newer text' })
   expect(store.drafts('TST-1').drafts['comment']?.text).toBe('The newer text')
+})
+
+test('a change that gets no answer is said after its first try, though everything else works', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' })])
+  // Each try is given up after 30 ms.
+  const store = await open(server, { answer: 30 })
+  server.byHand.add('edit')
+  const saved = outcome(store.edit(edit('TST-1', 'title', 'As it was', 'Mine')))
+  expect(store.unsaved()[0]).toMatchObject({ state: 'saving', says: words.saving })
+  await until('the first try to be given up', () => store.unsaved()[0]?.state === 'only_here')
+  const [left] = store.unsaved()
+  expect(store.standing().is).toBe('here')
+  expect(left).toMatchObject({ says: words.notTakenYet, needsYou: false })
+  // It may have been done after all, so nobody can throw it away.
+  left?.drop()
+  expect(store.unsaved()).toHaveLength(1)
+  await until('the next try', () => server.held.length > 0)
+  held(server).answer()
+  expect(await saved).toBe('kept')
+  await until('it to be here', () => store.unsaved().length === 0)
+})
+
+test('a change that is on its way for long is said too, and so is what waits behind it', async () => {
+  const server = new Listed([row('TST-1', { title: 'As it was' }), row('TST-2')])
+  const store = await open(server, { slow: 20 })
+  server.byHand.add('edit')
+  store.edit(edit('TST-1', 'title', 'As it was', 'Mine')).catch(() => undefined)
+  store.edit(edit('TST-1', 'priority', 0, 1)).catch(() => undefined)
+  store.write('TST-1', 'comment', { from: '', text: 'Half a sentence' })
+  expect(store.unsaved().map(({ state }) => state)).toEqual(['saving', 'saving'])
+  // Nobody has to do anything for it to be said.
+  await new Promise<void>((resolve) => {
+    const end = store.subscribe(() => {
+      if (!store.unsaved().some(({ state }) => state === 'saving')) resolve(end())
+    })
+  })
+  expect(store.unsaved().map(({ state, says, needsYou }) => ({ state, says, needsYou }))).toEqual([
+    { state: 'only_here', says: words.notTakenYet, needsYou: false },
+    { state: 'only_here', says: words.notTakenYet, needsYou: false },
+  ])
+  // Something else is as quick as ever, and isn't spoken of.
+  await until('the draft to be saved', () => store.drafts('TST-1').states['comment']?.state === 'saved')
+  held(server).answer()
+  await until('the second one to be on its way', () => server.held.length === 1)
+  held(server).answer()
+  await until('both to be here', () => store.unsaved().length === 0)
+  expect(server.rows.get('TST-1')).toMatchObject({ title: 'Mine', priority: 1 })
 })
