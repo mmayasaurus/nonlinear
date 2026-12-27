@@ -8,13 +8,14 @@ use std::env;
 use std::ffi::OsString;
 use std::io::{self, IsTerminal};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, absolute};
+use std::path::{Path, PathBuf, absolute};
 use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid, quoted,
+    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid,
+    quoted,
 };
 use uuid::Uuid;
 
@@ -251,12 +252,15 @@ impl Run<'_> {
             if let Some(why) = not_for(runs_on, &place.program) {
                 self.say(&why);
             }
-            for (name, folder) in folders(runs_on, |name| env::var_os(name)) {
-                match folder {
-                    Some(folder) => command.env(name, folder),
-                    None => command.env_remove(name),
-                };
-            }
+        }
+        // Also if nobody could be asked: then it is to be on its usual sign-in, as is said above.
+        let usual = env::home_dir().map(|user| user.join(PathBuf::from_iter(ACCOUNTS_FOLDER)));
+        let changes = folders(runs_on.as_ref(), usual.as_deref(), |name| env::var_os(name));
+        for (name, folder) in changes {
+            match folder {
+                Some(folder) => command.env(name, folder),
+                None => command.env_remove(name),
+            };
         }
         for name in paid().filter(|name| !self.keep_env.iter().any(|kept| kept == name)) {
             command.env_remove(name);
@@ -349,12 +353,18 @@ fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble>
 /// and on no other: the folder of an account that has its own, without what its program would
 /// take before the sign-in in there. In a run that was started inside another one, the folder
 /// of that one's account goes. A folder that the owner has set themselves stays.
-fn folders(
-    runs_on: &RunsOn,
+///
+/// Those of the accounts are where the server says, and in `usual`: a server that can't be asked,
+/// or that knows of no accounts, says nothing of them.
+fn folders<'a>(
+    runs_on: Option<&'a RunsOn>,
+    usual: Option<&Path>,
     variable: impl Fn(&str) -> Option<OsString>,
-) -> Vec<(&'static str, Option<&Path>)> {
-    let own = runs_on.program.and_then(AiProgram::folder_variable);
-    let own = own.zip(runs_on.folder.as_deref());
+) -> Vec<(&'static str, Option<&'a Path>)> {
+    let program = runs_on.and_then(|runs_on| runs_on.program);
+    let own = program.and_then(AiProgram::folder_variable);
+    let own = own.zip(runs_on.and_then(|runs_on| runs_on.folder.as_deref()));
+    let said = runs_on.and_then(|runs_on| runs_on.all.as_deref());
     let names = AiProgram::ALL
         .into_iter()
         .filter_map(AiProgram::folder_variable);
@@ -362,11 +372,12 @@ fn folders(
         if let Some((_, folder)) = own.filter(|(own, _)| *own == name) {
             return Some((name, Some(folder)));
         }
-        let all = runs_on.all.as_deref()?;
-        let is_anothers = Path::new(&variable(name)?).starts_with(all);
+        let set = variable(name)?;
+        let mut all = said.into_iter().chain(usual);
+        let is_anothers = all.any(|all| Path::new(&set).starts_with(all));
         is_anothers.then_some((name, None))
     });
-    let before = own.and(runs_on.program).map(before_the_folder);
+    let before = own.and(program).map(before_the_folder);
     let before = before.into_iter().flatten().map(|name| (*name, None));
     changes.chain(before).collect()
 }

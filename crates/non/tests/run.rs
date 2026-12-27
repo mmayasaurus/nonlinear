@@ -603,6 +603,54 @@ fn a_server_that_is_closed_keeps_nobody_from_working() {
     });
 }
 
+/// The words say that the program is on its usual sign-in, so it can't be on the account of the
+/// run around it. Nobody says then where the folders of the accounts are.
+#[test]
+fn a_run_inside_of_another_isnt_on_its_account_if_nobody_answers() {
+    let (dir, mut command) = stand_in();
+    let accounts = dir
+        .path()
+        .join("work/Library/Application Support/Nonlinear Accounts");
+    command.args(["run", "--", "/bin/sh", "-c", FOLDERS]);
+    for (claude, codex, out) in [
+        (accounts.join("claude-1"), "/elsewhere", "[][/elsewhere]\n"),
+        // One of the owner's own stays, also beside that folder.
+        (
+            accounts.with_file_name("Nonlinear Accounts 2"),
+            accounts.join("codex-1").to_str().unwrap(),
+            &format!("[{} 2][]\n", accounts.display()),
+        ),
+    ] {
+        let mut command = again(&command);
+        command
+            .env("CLAUDE_CONFIG_DIR", claude)
+            .env("CODEX_HOME", codex);
+        let said = run(command, None);
+        assert!(said.err.contains("on its usual sign-in"), "{said:?}");
+        assert_eq!((said.code, said.out.as_str()), (Some(0), out));
+    }
+    // Nor if a server answers that knows of no accounts.
+    let (dir, mut command) = stand_in();
+    let _fake = Fake::on(&dir.path().join("home"), |asked| {
+        match asked.json()["op"] == "runs_on" {
+            true => no_account(),
+            false => Answer::ok(json!({ "known": true, "issues": [] })),
+        }
+    });
+    let one = dir
+        .path()
+        .join("work/Library/Application Support/Nonlinear Accounts/claude-1");
+    command
+        .env("CLAUDE_CONFIG_DIR", one)
+        .args(["run", "--", "/bin/sh", "-c", FOLDERS]);
+    let said = run(command, None);
+    assert_eq!(
+        (said.code, said.out.as_str()),
+        (Some(0), "[][]\n"),
+        "{said:?}"
+    );
+}
+
 /// Gives an agent an account by this name, and says where its folder is.
 fn on_account(agent: &Agent, label: &str, program: AiProgram) -> PathBuf {
     let server = &agent.team.server;

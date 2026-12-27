@@ -24,7 +24,7 @@ fn changes(
         let found = set.iter().find(|(one, _)| *one == name);
         found.map(|(_, to)| OsString::from(to))
     };
-    let changes = folders(&runs_on, variable).into_iter();
+    let changes = folders(Some(&runs_on), None, variable).into_iter();
     let text = |folder: &Path| folder.to_str().unwrap().to_owned();
     changes.map(|(name, to)| (name, to.map(text))).collect()
 }

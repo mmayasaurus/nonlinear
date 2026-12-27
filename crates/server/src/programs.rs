@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
-use nonlinear_wire::{AiProgram, SignedIn, before_the_folder, paid};
+use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 use serde::Deserialize;
@@ -77,7 +77,7 @@ impl Places {
             search: vec![home.join(".local/bin")],
             claude: None,
             codex: None,
-            accounts: home.join("Library/Application Support/Nonlinear Accounts"),
+            accounts: home.join(PathBuf::from_iter(ACCOUNTS_FOLDER)),
             non: None,
             patience: PATIENCE,
         }
