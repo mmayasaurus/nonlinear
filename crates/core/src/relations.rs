@@ -6,8 +6,8 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::access::{in_the_team, may_change_one_of};
-use crate::issues::{Found, find_issue, issue_name, touch};
+use crate::access::{in_the_team, may_change, may_change_one_of};
+use crate::issues::{Found, find_issue, in_the_trash, issue_name, known_issue, touch};
 use crate::sizes::changed_at_once;
 use crate::{CoreError, Ctx, Store, Tx};
 
@@ -28,12 +28,23 @@ impl Store {
     }
 
     /// Takes that back. If it isn't so, nothing changes. An agent may if it may change one
-    /// of the two.
+    /// of the two. One of them can be in the trash: it would come back with the tie, and
+    /// then nobody would see before why the other one is held up. Such a one gives no say.
     pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
         self.write(ctx, "unrelate", &(from, kind, to), |tx| {
-            remove_relation(tx, &Tie::find(tx, from, kind, to)?)
+            remove_relation(tx, &Tie::find_to_untie(tx, from, kind, to)?)
         })
     }
+}
+
+fn is_a_relation(kind: &str) -> Result<(), CoreError> {
+    if RELATIONS.contains(&kind) {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "There is no relation called \"{kind}\". Choose one of: {}.",
+        RELATIONS.join(", ")
+    )))
 }
 
 /// Two issues and what is said of them.
@@ -49,15 +60,23 @@ const SAYS_SO: &str = "kind = ?3 AND ((from_id = ?1 AND to_id = ?2)
 
 impl<'a> Tie<'a> {
     fn find(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
-        if !RELATIONS.contains(&kind) {
-            return Err(CoreError::Invalid(format!(
-                "There is no relation called \"{kind}\". Choose one of: {}.",
-                RELATIONS.join(", ")
-            )));
-        }
+        is_a_relation(kind)?;
         let from = find_issue(tx.conn, from)?;
         let to = find_issue(tx.conn, to)?;
         may_change_one_of(tx, &from, &to)?;
+        Tie::between(from, kind, to)
+    }
+
+    fn find_to_untie(tx: &Tx, from: &str, kind: &'a str, to: &str) -> Result<Tie<'a>, CoreError> {
+        is_a_relation(kind)?;
+        let (from, from_shows) = known_issue(tx.conn, from)?;
+        let (to, to_shows) = known_issue(tx.conn, to)?;
+        match (from_shows, to_shows) {
+            (true, true) => may_change_one_of(tx, &from, &to)?,
+            (true, false) => may_change(tx, &from)?,
+            (false, true) => may_change(tx, &to)?,
+            (false, false) => return Err(in_the_trash(&from)),
+        }
         Tie::between(from, kind, to)
     }
 
@@ -147,11 +166,14 @@ pub(crate) fn set_blockers(
     not_blocked_by: &[String],
 ) -> Result<(), CoreError> {
     changed_at_once(blocked_by.len() + not_blocked_by.len())?;
-    let ties = |ids: &[String]| -> Result<Vec<Tie>, CoreError> {
-        let tie = |id: &String| Tie::between(find_issue(tx.conn, id)?, "blocks", issue.clone());
-        ids.iter().map(tie).collect()
-    };
-    let (on, off) = (ties(blocked_by)?, ties(not_blocked_by)?);
+    let tie = |other: Found| Tie::between(other, "blocks", issue.clone());
+    let on = blocked_by.iter().map(|id| tie(find_issue(tx.conn, id)?));
+    let on: Vec<Tie> = on.collect::<Result<_, _>>()?;
+    // Also one in the trash: it would block again as soon as it comes back.
+    let off = not_blocked_by
+        .iter()
+        .map(|id| tie(known_issue(tx.conn, id)?.0));
+    let off: Vec<Tie> = off.collect::<Result<_, _>>()?;
     let is_off = |tie: &&Tie| off.iter().any(|other| other.from.id == tie.from.id);
     if let Some(both) = on.iter().find(is_off) {
         return Err(CoreError::Invalid(format!(

@@ -131,6 +131,19 @@ pub(crate) fn shown_id(id: &str) -> Option<String> {
 /// Looks an issue up by its ID, in any capitals, also by one that it had in another
 /// team. One in the trash isn't given.
 pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    let (found, shows) = known_issue(conn, id)?;
+    if shows {
+        return Ok(found);
+    }
+    Err(in_the_trash(&found))
+}
+
+pub(crate) fn in_the_trash(issue: &Found) -> CoreError {
+    CoreError::NotFound(format!("{} is in the trash.", issue.name))
+}
+
+/// The same with those in the trash. Says whether it shows.
+pub(crate) fn known_issue(conn: &Connection, id: &str) -> Result<(Found, bool), CoreError> {
     at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
     let (prefix, number) = halves(id).ok_or_else(|| {
         CoreError::Invalid(format!(
@@ -155,18 +168,16 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     let Some((issue, team, trashed)) = found else {
         // One that it had in another team means the same issue, by its ID of today.
         return match once_called(conn, &name)? {
-            Some(issue) => find_issue(conn, &issue_name(conn, issue)?),
+            Some(issue) => known_issue(conn, &issue_name(conn, issue)?),
             None => Err(unknown(&number.to_string())),
         };
     };
-    if trashed {
-        return Err(CoreError::NotFound(format!("{name} is in the trash.")));
-    }
-    Ok(Found {
+    let found = Found {
         id: issue,
         team,
         name,
-    })
+    };
+    Ok((found, !trashed))
 }
 
 /// Whether two IDs mean the same issue.

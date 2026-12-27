@@ -4,7 +4,7 @@
 mod common;
 
 use common::edits::{change, kinds, left, new_project, nothing_changes};
-use common::new_issue;
+use common::{new_issue, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{Change, CoreError, Ctx, Field, IssueView};
 use serde_json::json;
@@ -146,6 +146,65 @@ fn an_agent_says_what_blocks_only_an_issue_that_it_may_change() {
     // Taking away what somebody else said is fine on an issue of its own.
     waits(&b, &a.ctx(), &mine, &[], [&[], &[&theirs]]).unwrap();
     assert_eq!(view(&b, &mine).blocked_by, [nobodys.as_str()]);
+}
+
+/// Nobody sees such a tie, but it is there again once the issue comes back.
+#[test]
+fn a_tie_to_an_issue_in_the_trash_can_be_taken_away() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (mine, gone, other) = (b.issue("Mine"), b.issue("Gone"), b.issue("Another"));
+    claim(&b, &a, &mine);
+    let tie = |to: &str| {
+        b.store.relate(&owner_ctx(), &gone, "blocks", to).unwrap();
+    };
+    let ties = || row_count(&b);
+    let trash = |at: &str| {
+        let sql = format!("UPDATE issues SET trashed_at = {at} WHERE title = 'Gone'");
+        seed(&b, "trash", &sql);
+    };
+    tie(&mine);
+    trash("1");
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        waits(&b, ctx, &mine, &[], [&[&gone], &[]])
+    });
+    assert_eq!(error.to_string(), "TST-2 is in the trash.");
+    waits(&b, &a.ctx(), &mine, &urgent(), [&[], &[&gone]]).unwrap();
+    assert_eq!((view(&b, &mine).priority, ties()), (1, 0));
+
+    // The same by itself, from either end.
+    for (from, kind, to) in [(&gone, "blocks", &mine), (&mine, "duplicate", &gone)] {
+        trash("NULL");
+        b.store.relate(&owner_ctx(), from, kind, to).unwrap();
+        trash("1");
+        b.store.unrelate(&a.ctx(), from, kind, to).unwrap();
+        assert_eq!(ties(), 0);
+    }
+    // To have filed the one in the trash gives no say about the other.
+    trash("NULL");
+    tie(&other);
+    trash("1");
+    let filed = format!(
+        "UPDATE issues SET created_by = 'crew:{}' WHERE title = 'Gone'",
+        a.id
+    );
+    seed(&b, "filed", &filed);
+    let error = nothing_changes(&b, &a.ctx(), |ctx| {
+        b.store.unrelate(ctx, &gone, "blocks", &other)
+    });
+    assert!(
+        error
+            .to_string()
+            .starts_with("You neither have TST-3 nor filed it"),
+        "{error}"
+    );
+}
+
+fn row_count(b: &Bench) -> i64 {
+    let sql = "SELECT count(*) FROM relations";
+    b.store
+        .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
+        .unwrap()
 }
 
 #[test]
