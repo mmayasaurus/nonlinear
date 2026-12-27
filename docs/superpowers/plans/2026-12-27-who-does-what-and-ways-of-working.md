@@ -274,7 +274,7 @@ For both files. Those of stage 6, 9c and 12, and:
 - **A pick is no permission.** Whoever was picked still has to pass `covered`.
 - **A pick is written down before it is used,** with its reason and with who else could and couldn't. "Why?" shows that row and works nothing out anew.
 - **A company that is neither ticked nor named in a yes never gets a word:** not for judging what kind of question it is, not for a review, not for a small task.
-- **A company's rule is never enforced by us, and never a reason to leave somebody out.** Those are a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and `company-says.tsx` alone shows a sentence about a rule: only where the account is at risk or that isn't clear, only when that choice is picked, afterwards behind the "i". All three are made by the plan "More AI programs", Task 3, with `says` and `at_first`. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else.
+- **A company's rule is never enforced by us, and never a reason to leave somebody out.** Those are a fact, money or the owner's own choice, and a test sorts every reason into these three. What companies say is `SAYS` in `crates/wire/src/company_says.rs`, what the owner chose for an account or a key is in `account_choices.rs`, and `company-says.tsx` alone shows a sentence about a rule: only where the account is at risk or that isn't clear, only when that choice is picked, afterwards behind the "i". All three are made by the plan "More AI programs", Task 3, with `risk` and `at_first`. This plan adds one entry and one `Choice` to it, `ChangeTheirText`, in Task 31. What an account may do is read from there (`Choice::{WorksByItself, MovesByItself, PrivateProjects}`) and kept nowhere else.
 - **Words give no rights.** No instruction and no rule changes what a run may touch. That is the fence and the yes.
 - **By itself nothing changes a file of a repository or a settings file of the owner's** to tell an agent something.
 - **A company's own text that isn't published** goes only back to its own program, and never into our repository, a test or a log. Not into a backup, an export or a question to another company either. That stops nobody: the owner can read it on the page and copy it.
@@ -578,9 +578,9 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 
 ### Task 31: The companies' own texts: the terms first, then a trial
 
-**Files:** Create: `docs/notes/their-texts-trial.md`. Modify: this plan
+**Files:** Create: `docs/notes/their-texts-trial.md`. Modify: `crates/wire/src/company_says.rs` (one entry and one `Choice`), this plan. Test: `crates/wire/tests/company_says.rs`, which goes through every entry already
 
-**Waits for:** nothing. Its second step waits for the owner.
+**Waits for:** "More AI programs", Task 3, which makes `company_says.rs`. Its second step waits for the owner.
 
 - [ ] **Step 1: Read the terms again,** Anthropic's first: the Consumer Terms (section 3) and "Legal and compliance" of Claude Code. What they said on 2026-12-27 is in the background. Also the licenses of the three open ones (Codex and Grok Build Apache-2.0, Kimi Code MIT). **What is found becomes one entry in `SAYS`, written by this task,** with a `Choice` of its own, `ChangeTheirText`, and with whether it puts the account at risk: yes, unclear or no. Only the first two are ever shown. "Revise it" is offered in each case, off at first. **Step 2 (owner):** read that entry, and say whether the trial may begin.
 - [ ] **Step 3 (owner): the trial,** one message, "Reply with OK", in an empty folder.
@@ -593,7 +593,7 @@ the_file_goes_when_the_run_ends()                     // also after a hard stop,
 | Codex, Grok Build, Kimi Code: without a message. Does the text for the installed version lie in the maker's repository under that version's mark, and is it the one for this model? | Yes for Codex and Grok Build, each at the path that the maker uses today. *If a version has no mark:* "Revise it" isn't offered for that version |
 | Grok Build fills in names of tools. Does `--system-prompt-override` do that too? | I found no page. *If not:* those places are gray and filled in by us from its own list of tools, or it isn't offered |
 
-- [ ] **Step 4: Commit.** `git commit -m "docs: record what may be read of the companies' own texts, and how"` The note says how it works and has not one line of an unpublished text.
+- [ ] **Step 4: Commit.** `git commit -m "docs, wire: record what may be read of the companies' own texts, and how"` The note says how it works and has not one line of an unpublished text.
 
 ### Task 32: Server: reading a company's text
 
