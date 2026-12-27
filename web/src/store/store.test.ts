@@ -2130,6 +2130,32 @@ test('a change without an answer is said after a while, also if the Mac’s cloc
   }
 })
 
+test('a window with a file on its way doesn’t say that it may go', async () => {
+  const server = one()
+  const arrive: ((how: 'kept' | 'lost') => void)[] = []
+  const send: Carrier['file']['send'] = (file) =>
+    new Promise((kept, lost) => {
+      arrive.push((how) => {
+        if (how === 'kept') kept({ sha: '0'.repeat(64), size: file.size })
+        else lost(new Lost('gone'))
+      })
+    })
+  const store = await open({ call: server.call, changes: server.changes, file: { fetch: server.file.fetch, send } })
+  const sent = store.sendFile(new Blob(['a picture']))
+  // Whoever attaches it does that once it is there. Without the window, that never happens.
+  expect(store.hasUnsaved()).toBe(true)
+  expect(store.leave()).toBe('saving')
+  arrive[0]?.('kept')
+  await sent
+  expect(store.leave()).toBe('done')
+  // One that doesn't get there holds nothing up afterwards.
+  const second = outcome(store.sendFile(new Blob(['another one'])))
+  expect(store.leave()).toBe('saving')
+  arrive[1]?.('lost')
+  expect(await second).toBeInstanceOf(Lost)
+  expect(store.leave()).toBe('done')
+})
+
 test('what a screen asked for before the window had loaded is asked again, so it misses no change from that time', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   server.answers['view'] = () => ({ id: 'TST-1', title: server.rows.get('TST-1')?.title ?? '' })

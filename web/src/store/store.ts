@@ -176,6 +176,8 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
+  /** Files that are on their way to the server. */
+  #files = 0
   /** IDs that an issue had, of which the window still has to hear what the issue is called now. */
   readonly #unnamed = new Set<string>()
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
@@ -829,7 +831,14 @@ export class Store {
   readonly edit = (edits: Edit[]): Promise<number[]> => this.call({ edit: edits })
   readonly place = (to: Place): Promise<number[]> => this.call({ owner: { place: to } })
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
-  readonly sendFile: Carrier['file']['send'] = (file, how) => this.#carrier.file.send(file, how)
+  /** While a file is on its way, the window has something that isn't saved: whoever sent it
+      attaches it once it is there, and that never happens if the window goes before. */
+  readonly sendFile: Carrier['file']['send'] = (file, how) => {
+    this.#files += 1
+    return this.#carrier.file.send(file, how).finally(() => {
+      this.#files -= 1
+    })
+  }
 
   // ---- What the line of changes needs ----
 
@@ -1260,7 +1269,7 @@ export class Store {
   readonly unshown = (): readonly Unsaved[] => this.#unshown
 
   /** Whether closing the window now would lose something, also a letter that was just typed. */
-  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#line.hasUnsaved()
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved()
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {
