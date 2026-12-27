@@ -1,5 +1,5 @@
 //! What a pull request does to the issue that it finishes: opened is In review, merged is Done
-//! or Needs a check, and closed without that is a step back.
+//! or Needs a check, and closed without that takes back what the opening did.
 //!
 //! Only a change moves an issue, and only if it came after the last time that somebody moved the
 //! issue by hand. How its pull requests are says nothing alone.
@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
 use crate::issues::{is_there, issue_name, proof_level};
-use crate::teams::{Way, move_issue};
+use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
 use crate::{CoreError, Followed, Ms, Tx};
 
 /// How a pull request counts for its issue.
@@ -90,9 +90,10 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
         if is_early || !is_newer(changed.left_at) {
             return Ok(None);
         }
-        // Nobody can check an issue that is in review, so whoever has it works on it.
-        let at_work = holder(tx.conn, issue)?.is_some();
-        move_issue(tx, issue, if at_work { "progress" } else { "todo" }, way)?;
+        let Some(back) = before_the_pull(tx.conn, issue)? else {
+            return Ok(None);
+        };
+        put_in(tx, issue, &back, way)?;
     }
     Ok(Some(Followed {
         issue: issue_name(tx.conn, issue)?,
@@ -102,21 +103,60 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     }))
 }
 
+/// Where an issue in review goes back to: to where it was before a pull request took it there.
+/// Nothing if that isn't how it came there, because then somebody wants it there.
+fn before_the_pull(conn: &Connection, issue: i64) -> Result<Option<Status>, CoreError> {
+    let sql = format!(
+        "SELECT id, before ->> 'column', before ->> 'kind',
+             events.kind = 'issue.status' AND after ->> 'pull' IS NOT NULL
+                 AND after ->> 'kind' = 'review'
+         FROM events WHERE issue_id = ?1 AND {MOVED} ORDER BY id DESC LIMIT 1"
+    );
+    let last = conn.query_row(&sql, [issue], |r| {
+        let of_a_pull: bool = r.get(3)?;
+        let from: (i64, Option<i64>, Option<String>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        Ok(of_a_pull.then_some(from))
+    });
+    let Some((event, Some(column), Some(kind))) = last.optional()?.flatten() else {
+        return Ok(None);
+    };
+    let team: i64 = conn.query_row("SELECT team_id FROM issues WHERE id = ?1", [issue], |r| {
+        r.get(0)
+    })?;
+    // Whoever has it is at work on it, also if that began while it was in review.
+    let is_held = holder(conn, issue)?.is_some();
+    if is_held && kind != "progress" {
+        return first_status(conn, team, "progress").map(Some);
+    }
+    // And whoever had it may have let it go there.
+    let sql = "SELECT EXISTS(SELECT 1 FROM claims
+                   WHERE issue_id = ?1 AND after_event < ?2 AND ended_event >= ?2)";
+    let let_go = || conn.query_row(sql, [issue, event], |r| r.get::<_, bool>(0));
+    if kind == "progress" && !is_held && let_go()? {
+        return first_status(conn, team, "todo").map(Some);
+    }
+    // The very column, unless it is gone or the issue belongs to another team by now.
+    let sql = "SELECT EXISTS(SELECT 1 FROM statuses WHERE id = ?1 AND team_id = ?2 AND kind = ?3)";
+    let is_there = conn.query_row(sql, params![column, team, kind], |r| r.get(0))?;
+    match is_there {
+        true => status_numbered(conn, column).map(Some),
+        false => first_status(conn, team, &kind).map(Some),
+    }
+}
+
+/// An event that gave an issue another status: a move to another team can do that too.
+const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
+    AND (SELECT kind FROM statuses WHERE statuses.id = before ->> 'status')
+        IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
+
 /// When somebody last gave the issue another status by hand: the owner or an agent, also by
 /// claiming it, letting it go, or taking back a move to another team. What a pull request did
 /// isn't by hand, and neither is what Nonlinear does by itself, such as ending a claim that
 /// nobody was heard from.
 fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError> {
-    let kind = |side: &str| {
-        format!("(SELECT statuses.kind FROM statuses WHERE statuses.id = {side} ->> 'status')")
-    };
     let sql = format!(
-        "SELECT at FROM events WHERE issue_id = ?1 AND actor <> 'system'
-             AND (events.kind = 'issue.status'
-                 OR events.kind = 'issue.team' AND {} IS NOT {})
-         ORDER BY id DESC LIMIT 1",
-        kind("before"),
-        kind("after")
+        "SELECT at FROM events WHERE issue_id = ?1 AND actor <> 'system' AND {MOVED}
+         ORDER BY id DESC LIMIT 1"
     );
     let at = conn.query_row(&sql, [issue], |r| r.get(0));
     Ok(at.optional()?)

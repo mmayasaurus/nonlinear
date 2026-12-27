@@ -228,7 +228,7 @@ fn a_description_from_a_copy_or_of_a_program_does_nothing() {
         from: from_a_copy.from,
         ..titled
     };
-    look(&b, &[titled.clone()]);
+    look(&b, slice::from_ref(&titled));
     let moved = [followed(&ids[0], 4, "todo", "done")];
     assert_eq!(look(&b, &[now(&titled, Merged, 7)]), moved);
 }
@@ -415,6 +415,128 @@ fn closed_without_merging_goes_back() {
         look(&b, &[now(&one, Open, begins + 2)]);
         assert_eq!(status(&b, &free), "review");
     }
+}
+
+/// Closed without a merge, a draft again, or without the ID in its title: that takes back what the
+/// opening did, and nothing else.
+#[test]
+fn an_issue_goes_back_to_where_a_pull_request_took_it_from() {
+    let b = bench();
+    let soon = b.store.add_status(&owner_ctx(), "TST", "Soon", "todo");
+    let soon = soon.unwrap();
+    let mut number = 0;
+    for end in ["closed", "a draft", "untied"] {
+        for from in ["backlog", "todo", "progress", "Soon"] {
+            number += 1;
+            let id = b.issue(from);
+            if from == "Soon" {
+                let was = common::edits::row(&b, &id).status;
+                change_it(
+                    &b,
+                    What::Issue(id.clone()),
+                    Field::Status,
+                    json!(was),
+                    json!(soon),
+                )
+                .unwrap();
+            } else {
+                set_status(&b, &id, from);
+            }
+            let before = common::edits::row(&b, &id).status;
+            let mut one = pull(number, "a-branch", later(&b));
+            one.title = format!("Say hello {id}");
+            look(&b, slice::from_ref(&one));
+            assert_eq!(status(&b, &id), "review");
+            let state = match end {
+                "closed" => Closed,
+                "a draft" => Draft,
+                _ => Open,
+            };
+            if end == "untied" {
+                one.title = "Say hello".into();
+            }
+            look(&b, &[now(&one, state, later(&b))]);
+            assert_eq!(common::edits::row(&b, &id).status, before, "{end}, {from}");
+        }
+    }
+}
+
+#[test]
+fn what_somebody_put_into_review_stays_there() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let mut number = 0;
+    let mut closes = |id: &str| {
+        number += 1;
+        let one = pull(number, id, later(&b));
+        look(&b, slice::from_ref(&one));
+        assert_eq!(status(&b, id), "review");
+        look(&b, &[now(&one, Closed, later(&b))]);
+        status(&b, id)
+    };
+    // It was there before the pull request.
+    let id = b.issue("One");
+    set_status(&b, &id, "review");
+    assert_eq!(closes(&id), "review");
+    // An agent with a claim put it there.
+    let id = b.issue("Two");
+    claim(&b, &a, &id);
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
+    assert_eq!(closes(&id), "review");
+    // Somebody took it away, and put it there again.
+    let id = b.issue("Three");
+    let one = pull(98, &id, later(&b));
+    look(&b, slice::from_ref(&one));
+    set_status(&b, &id, "progress");
+    set_status(&b, &id, "review");
+    look(&b, &[now(&one, Closed, later(&b))]);
+    assert_eq!(status(&b, &id), "review");
+}
+
+/// Nobody is at work on an issue that is to do, and an issue in progress has somebody.
+#[test]
+fn what_goes_back_goes_by_who_has_it_by_then() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let closed = |number: u32, id: &str, meanwhile: &dyn Fn()| {
+        let one = pull(number, id, later(&b));
+        look(&b, slice::from_ref(&one));
+        meanwhile();
+        look(&b, &[now(&one, Closed, later(&b))]);
+        status(&b, id)
+    };
+    // Claimed while it was in review.
+    let id = b.issue("One");
+    assert_eq!(closed(1, &id, &|| claim(&b, &a, &id)), "progress");
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
+    // Let go while it was there.
+    let id = b.issue("Two");
+    claim(&b, &a, &id);
+    let let_go = || b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    assert_eq!(closed(2, &id, &let_go), "todo");
+    // In another team by then, which has other columns.
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("Three");
+    set_status(&b, &id, "backlog");
+    let one = pull(3, &id, later(&b));
+    look(&b, slice::from_ref(&one));
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH");
+    let there = moved.unwrap().issues[0].to.clone();
+    assert_eq!(status(&b, &there), "review");
+    look(&b, &[now(&one, Closed, later(&b))]);
+    assert_eq!(status(&b, &there), "backlog");
+    // Another one was opened meanwhile, and closed last.
+    let id = b.issue("Four");
+    set_status(&b, &id, "backlog");
+    let (one, two) = (pull(4, &id, later(&b)), pull(5, &id, later(&b) + 1));
+    look(&b, slice::from_ref(&one));
+    look(&b, slice::from_ref(&two));
+    look(&b, &[now(&one, Closed, later(&b))]);
+    assert_eq!(status(&b, &id), "review");
+    look(&b, &[now(&two, Closed, later(&b))]);
+    assert_eq!(status(&b, &id), "backlog");
 }
 
 #[test]
@@ -689,11 +811,12 @@ fn an_old_merge_doesnt_finish_what_was_sent_back() {
         (id, two)
     };
     for kind in ["chore", "feature"] {
-        // As a draft it moves nothing, and once ready it is In review until it is closed.
+        // As a draft it moves nothing, and once ready it is In review until it is closed. Then it
+        // is where the owner had put it.
         for (back, next, wanted) in [
             ("progress", Draft, "progress"),
             ("todo", Draft, "todo"),
-            ("progress", Open, "todo"),
+            ("progress", Open, "progress"),
             // By hand it is there, and stays.
             ("review", Draft, "review"),
         ] {
