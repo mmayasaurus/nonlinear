@@ -108,7 +108,9 @@ test('an answer comes from an agent while one is written here: the words are kep
   await field(page, 'Or say it your way').click()
   await page.keyboard.type('Only for an h')
   await page.evaluate(() => window.dispatchEvent(new Event('gallery-passed-on')))
-  await page.keyboard.type('our')
+  // The line has the focus now. Without a pause these letters would lead to another one.
+  await page.keyboard.type('agent-c')
+  await expect(option(page, /agent-b/)).toBeFocused()
   await title(page, question)
   await expect(page.getByText('agent-b passed on an answer of yours')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Not sent' })).toContainText('Only for an h')
@@ -189,7 +191,7 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
   await button(page, 'Answer').click({ force: true })
   await button(page, /^Keep them for a day/).click({ force: true })
   await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
-  await expect(page.locator('.toasts').getByText(/The answer was/)).toHaveCount(0)
+  await expect(page.locator('.toasts').getByText('This was sent, although nothing answers')).toHaveCount(0)
   await expect(field(page, 'Or say it your way')).toHaveValue('Only for an hour')
 })
 
@@ -349,10 +351,16 @@ test('each setting of a project is saved at once, and a text when its field is l
   await toast(page, 'color: "stuck"')
   await expect(page.locator('.settings-word').first()).toHaveText('Rust')
 
-  // The end comes before the server has the beginning.
+})
+
+test('the end of a project can be chosen before the server has its beginning', async ({ page }) => {
+  await open(page, 'ProjectSettings', { slow: '' })
   await button(page, /From, to/).click()
   await page.getByRole('textbox', { name: 'From', exact: true }).fill('2026-12-03')
   await page.keyboard.press('Enter')
+  await expect(page.locator('.settings-days')).toHaveText('December 3, no end yet')
+  // Now, and not only once it is gone again: the server hasn't answered yet.
+  expect(await page.locator('.toasts').getByText(/starts_on/).count()).toBe(0)
   await page.getByRole('textbox', { name: 'To', exact: true }).fill('2026-12-30')
   await page.keyboard.press('Enter')
   await toast(page, 'due_on: "2026-12-30"')

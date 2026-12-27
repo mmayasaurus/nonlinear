@@ -227,9 +227,8 @@ function Question({ ask, crew, about, drafts, onDraft, onAnswer, off, send, stat
   const key = `ask-${String(ask.id)}`
   const draft = drafts[key] ?? ''
   const { isSending, problem } = stateOf(key)
-  const mayAnswer = draft.trim() !== '' && !isSending
   const own = () => {
-    if (!mayAnswer || off !== undefined) return
+    if (draft.trim() === '' || off !== undefined) return
     send(key, () => onAnswer(ask.id, draft.trim()), () => {
       onDraft(key, null)
     })

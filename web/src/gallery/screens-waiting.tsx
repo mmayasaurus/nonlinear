@@ -25,7 +25,7 @@ import { Part, Row } from './part.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
-// `gallery.html?only=WaitingAsk`, with `&mode=dark`, `&away` or `&fails` if that is to be seen.
+// `gallery.html?only=WaitingAsk`, with `&mode=dark`, `&away`, `&slow` or `&fails` if that is to be seen.
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -112,13 +112,15 @@ const check: IssueView = {
 /** Drafts and changes as the window will have them. The server takes a moment. */
 function useMadeUp() {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const takes = () =>
-    new Promise<void>((done, fail) => {
+  const takes = () => {
+    if (off !== undefined) toast({ text: 'This was sent, although nothing answers' })
+    return new Promise<void>((done, fail) => {
       setTimeout(() => {
         if (asked.has('fails')) fail(new Error('Nonlinear isn’t running. Try again in a moment.'))
         else done()
-      }, 120)
+      }, asked.has('slow') ? 1500 : 120)
     })
+  }
   return {
     takes,
     off,
