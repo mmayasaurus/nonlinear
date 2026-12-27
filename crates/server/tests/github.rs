@@ -1007,6 +1007,9 @@ fn an_answer_with_a_sleep_of_the_mac_in_it_is_none() {
     assert_eq!(status(&s, &id), "needs_check");
     assert!(gh.calls().len() > asked);
     assert_eq!(now(&s)["gh"], "fine");
+    // And nobody was told that GitHub was away.
+    let log = s.lines.all().join("\n");
+    assert!(!log.contains("GitHub doesn't answer"), "{log}");
 }
 
 /// GitHub doesn't say when a draft became ready. The last look saw that it wasn't.

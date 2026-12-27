@@ -286,6 +286,25 @@ fn a_program_that_carries_work_over_holds_up_nothing() {
     assert_eq!(look(&b, &[now(&own, Merged, 4)]), moved);
 }
 
+/// The time of its own is what counts. A program that comes later doesn't make that any newer.
+#[test]
+fn what_a_program_opens_makes_no_other_one_newer() {
+    let b = bench();
+    let id = b.issue("One");
+    let own = pull(1, &id, 1);
+    look(&b, slice::from_ref(&own));
+    second_at(&b, 10);
+    set_status(&b, &id, "progress");
+    let title = format!("Bump {id} from 1 to 2");
+    let other = of_a_program(2, &title, "a-branch", 20);
+    assert_eq!(look(&b, slice::from_ref(&other)), []);
+    assert_eq!(status(&b, &id), "progress");
+    // Nor does it take anything back.
+    set_status(&b, &id, "review");
+    assert_eq!(look(&b, &[now(&other, Closed, later(&b))]), []);
+    assert_eq!(status(&b, &id), "review");
+}
+
 /// The name of its branch was there before the merge. A title can come later.
 #[test]
 fn what_a_program_merged_before_the_first_look_counts_by_its_branch() {
