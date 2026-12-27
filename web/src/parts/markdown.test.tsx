@@ -778,7 +778,7 @@ test('a text that the browser would take too long to lay out is shown as it was 
   const long = 'ப'.repeat(38)
   const title = words(long, 46_000)
   const sentence = 'அது மூன்றாவது படிக்குப் பிறகு நின்றுவிடுகிறது ஏனெனில் கோப்பு இன்னும் திறந்திருக்கிறது.'
-  const rare = words('ሰላም', 40_000)
+  const rare = words('ሰላም', 20_000)
   for (const [name, text, is] of [
     ['very long words, 46,000 letters', title, 'formatted'],
     ['the same in the title of a link that is used four times', `${'[a] '.repeat(4)}\n\n[a]: https://b.example "${title}"`, 'as written'],
@@ -786,7 +786,8 @@ test('a text that the browser would take too long to lay out is shown as it was 
     ['what people write, as much as a text may have', words(sentence, 49_000), 'formatted'],
     ['a cell with 12,000 letters in very long words', `|a|\n|-|\n|${words(long, 12_000)}|`, 'formatted'],
     ['a cell with 30,000', `|a|\n|-|\n|${words(long, 30_000)}|`, 'as written'],
-    ['letters that are not common, 40,000', rare, 'formatted'],
+    ['letters that are not common, 20,000', rare, 'formatted'],
+    ['twice as many', rare + rare, 'as written'],
     ['the same in a title that is used twice', `[a] [a]\n\n[a]: https://b.example "${rare}"`, 'as written'],
   ] as const) {
     // Each one as if nothing else had been drawn for a while.

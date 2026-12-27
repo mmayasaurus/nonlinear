@@ -86,6 +86,9 @@ test('only the letters in which people write keep a long word together', () => {
   }
   // What ends a sentence stands at its last word, and belongs to the letters.
   for (const end of ['؟', '،', '؛', '۔']) expect(placesToBreak(`نمی\u200cتوانیم\u200cبارگذاری\u200cشده${end}`), end).toEqual([])
+  // The sign of a Hebrew acronym, and a letter that Uyghur and Kurdish have in most words.
+  expect(placesToBreak(`${'ש'.repeat(12)}״${'ש'.repeat(12)}`)).toEqual([])
+  expect(placesToBreak('ئە'.repeat(12))).toEqual([])
   expect(placesToBreak('պատասխանատվությունների։')).toEqual([])
   expect(placesToBreak(`${word(0x915)}।`)).toEqual([])
   // A sign that picks the form of the one before it.
@@ -168,19 +171,21 @@ test('a word with a letter that is not common counts as the worst one, whatever 
   // Bengali as people write it, and with a sign that few fonts have. WebKit changes the font in
   // the middle of such a word, and takes long for all of it.
   expect(slowIn('ব'.repeat(10)).costly).toBe(10)
-  expect(slowIn(`${'ব'.repeat(9)}\u09fc`).costly).toBe(10 * 12)
-  expect(slowIn(`\u09fc${'ব'.repeat(29)}`).costly).toBe(30 * 12)
+  expect(slowIn(`${'ব'.repeat(9)}\u09fc`).costly).toBe(10 * 24)
+  expect(slowIn(`\u09fc${'ব'.repeat(29)}`).costly).toBe(30 * 24)
   // The words beside it are as they were.
-  expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(9)}\u09fc ${'ব'.repeat(10)}`).costly).toBe(10 + 10 * 12 + 10)
+  expect(slowIn(`${'ব'.repeat(10)} ${'ব'.repeat(9)}\u09fc ${'ব'.repeat(10)}`).costly).toBe(10 + 10 * 24 + 10)
   // A script that isn't on the list.
-  expect(slowIn('ሰላም').costly).toBe(3 * 12)
-  expect(slowIn('ሰ'.repeat(30)).costly).toBe(30 * 12)
+  expect(slowIn('ሰላም').costly).toBe(3 * 24)
+  expect(slowIn('ሰ'.repeat(30)).costly).toBe(30 * 24)
   // A letter of two halves counts once.
-  expect(slowIn('\u{12000}'.repeat(3)).costly).toBe(3 * 12)
+  expect(slowIn('\u{12000}'.repeat(3)).costly).toBe(3 * 24)
   // What ends a sentence is common, and so is the sign that picks a form.
   expect(slowIn('گفت؟').costly).toBe(4)
+  expect(slowIn('צה״ל').costly).toBe(4)
+  expect(slowIn('مەكتەپ').costly).toBe(6)
   expect(slowIn('❤\ufe0f').costly).toBe(1)
-  expect(slowIn('❤\ufe00').costly).toBe(12)
+  expect(slowIn('❤\ufe00').costly).toBe(24)
   // What costs nothing still does, and a sentence of Thai is counted as before.
   expect(slowIn('漢字 and Größe').costly).toBe(0)
   expect(slowIn('ก'.repeat(100)).costly).toBe(100)
