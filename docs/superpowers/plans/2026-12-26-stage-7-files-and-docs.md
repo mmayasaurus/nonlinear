@@ -52,7 +52,7 @@
 | The same: both add a paragraph at the same place | A clash, though both could stay |
 | Joining by pieces, a rough version of the rules in Task 3: 30,000 random rounds with short pages and up to 8 changes | It asked in 5,910 rounds, and each time both had touched the same piece. In 1 round a piece was lost, in 5 one was in twice. So the join has to check its own result, and does (Task 3) |
 
-Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people ever write here (9f), this choice is looked at again. Pages stay Markdown, so nothing would have to be thrown away.
+Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people write at the same moment, stage 9f puts such a text beside the page for as long as they are there (its Task 20). The rules below stay for everything that arrives as a whole text. Pages stay Markdown, so nothing has to be thrown away.
 
 **The rules,** the same as for the canvas (stage 8):
 
@@ -130,7 +130,7 @@ Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The 
 
 ### What it won't do
 - It is no spreadsheet: a grid holds texts and never works anything out. Excel, Word and PDF are looked at, not edited.
-- It doesn't show two cursors. You see who is reading or writing, and what they changed.
+- It doesn't show two cursors. You see who is reading or writing, and what they changed. Several people at the same moment, with their cursors, come with stage 9f (its Task 20).
 - It doesn't run Obsidian's add-ons, and shows their blocks as text. The folder `.obsidian` and everything with a dot in front is never shown and never written.
 - It doesn't rename links in your other notes when you rename a note. It says how many point there.
 - It can't keep an agent that runs outside a sandbox away from your folder. The switch for agents says what *Nonlinear* gives them.
@@ -556,4 +556,4 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 **Three places differ from the design,** and need its text changed after the owner's word: the editor (2.3 and 2.14 name BlockNote), a repository's file without a worktree (2.1, 6 asks for one for each piece of work: here no file on the disk changes, so there is nothing to keep apart), and embeds as cards. The design's "Which code editor" (2.15) is answered by stage 11: CodeMirror.
 
 ## What this plan leaves for later
-Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, two cursors, formulas, Excel files. A CRDT, if several people ever write here (9f).
+Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, formulas, Excel files. Several people in one page at the same moment, with cursors: stage 9f, Task 20. There a live text (Yjs) stands beside the Markdown while they are in it.
