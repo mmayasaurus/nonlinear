@@ -289,23 +289,103 @@ fn an_account_with_a_folder_sets_one_variable_and_nothing_else() {
     }
 }
 
+/// Whatever a program prints, and however that is understood, no word of it goes anywhere.
 #[test]
-fn an_e_mail_address_goes_nowhere() {
+fn nothing_that_a_program_prints_gets_out() {
+    const SECRETS: [&str; 3] = ["example.com", "sk-ant-nobodys", "Welcome back"];
+    let says = format!("{EMAIL} sk-ant-nobodys-business Welcome back, somebody");
+    let says = format!("echo '{says}'; echo '{says}' >&2");
+    let is_clean = |s: &Open, what: &str| {
+        let answer = s.asks(&json!("accounts")).all();
+        let log = s.lines.all().join("\n");
+        for secret in SECRETS {
+            assert!(!answer.contains(secret), "{what}: {answer}");
+            assert!(!log.contains(secret), "{what}: {log}");
+            for (path, bytes) in files_in(&s.dir.path().join("data")) {
+                assert!(!holds(&bytes, secret), "{what}: {}", path.display());
+            }
+        }
+        accounts(s).accounts.into_iter().map(|one| one.signed_in)
+    };
     let s = server(|_| ());
-    let says = format!("echo {EMAIL}; echo {EMAIL} >&2");
-    program(&s, "claude", PLAN);
-    program(
-        &s,
-        "codex",
-        &format!("{says}; echo 'Logged in using ChatGPT'"),
+    let status = |more: &str| {
+        let line = PLAN.replace("\"authMethod\"", &format!("{more}\"authMethod\""));
+        format!("echo '{EMAIL} sk-ant-nobodys-business Welcome back' >&2; {line}")
+    };
+    type Is = fn(&SignedIn) -> bool;
+    let (plan, paid, no): (Is, Is, Is) = (
+        |it| *it == SignedIn::Plan,
+        |it| *it == SignedIn::PaidKey,
+        |it| *it == SignedIn::No,
     );
-    program(&s, "agy", &says);
-    let answer = s.asks(&json!("accounts")).all();
-    assert!(!answer.contains("example.com"), "{answer}");
-    assert_eq!(signed_in(&s, "Codex"), SignedIn::Plan);
-    assert!(!s.lines.all().join("\n").contains("example.com"));
-    for (path, bytes) in files_in(&s.dir.path().join("data")) {
-        assert!(!holds(&bytes, "example.com"), "{}", path.display());
+    let new: Is = |it| matches!(it, SignedIn::Unknown(why) if why.contains("doesn't know yet"));
+    let some: Is = |it| matches!(it, SignedIn::Unknown(why) if why.contains("is signed in"));
+    // What Claude, Codex and Antigravity say each time, and how that is understood.
+    let forms: [(&str, [String; 3], [Is; 3]); 5] = [
+        (
+            "understood",
+            [
+                status(""),
+                format!("{says}; echo 'Logged in using ChatGPT'"),
+                says.clone(),
+            ],
+            [plan, plan, some],
+        ),
+        (
+            "a key",
+            [
+                status("\"apiKeySource\": \"sk-ant-nobodys-business\", "),
+                format!("{says}; echo 'Logged in using an API key - sk-ant-nobodys-business'"),
+                format!("{says}; exit 1"),
+            ],
+            [paid, paid, no],
+        ),
+        (
+            "new words",
+            [&says, &says, &says].map(Clone::clone),
+            [new, new, some],
+        ),
+        (
+            "another code",
+            [&says, &says, &says].map(|says| format!("{says}; exit 7")),
+            [new; 3],
+        ),
+        (
+            "stopped",
+            [&says, &says, &says].map(|says| format!("{says}; kill -9 $$")),
+            [new; 3],
+        ),
+    ];
+    for (what, scripts, are) in forms {
+        for (name, script) in ["claude", "codex", "agy"].into_iter().zip(&scripts) {
+            let path = program(&s, name, script);
+            // The version too: only a number is taken out of that.
+            let text = fs::read_to_string(&path).unwrap();
+            let version = format!("echo '1.2.3 ({EMAIL})'");
+            let more = format!("{says}; echo 1.2.3");
+            assert!(text.contains(&version));
+            fs::write(path.with_extension("new"), text.replace(&version, &more)).unwrap();
+            fs::set_permissions(path.with_extension("new"), Permissions::from_mode(0o755)).unwrap();
+            fs::rename(path.with_extension("new"), path).unwrap();
+        }
+        // They were heard to the end each time.
+        for (signed_in, is) in is_clean(&s, what).zip(are) {
+            assert!(is(&signed_in), "{what}: {signed_in:?}");
+        }
+    }
+    // One that hangs, and one that can't be started.
+    let s = server(|places| places.patience = Duration::from_secs(2));
+    program(&s, "claude", &format!("{says}; sleep 600"));
+    let odd = format!("#!/nowhere/{EMAIL}\n");
+    let path = program(&s, "codex", "");
+    fs::write(&path, odd).unwrap();
+    let mut signed_in = is_clean(&s, "no answer");
+    for why in ["didn't answer in time", "can't be started"] {
+        let one = signed_in.next().unwrap();
+        assert!(
+            matches!(&one, SignedIn::Unknown(it) if it.contains(why)),
+            "{one:?}"
+        );
     }
 }
 
