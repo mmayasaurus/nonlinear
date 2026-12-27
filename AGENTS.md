@@ -277,8 +277,9 @@ if that takes an hour because the server is away. If the server says no, it brea
   ```tsx
   await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
   ```
-- `call`: anything else. TypeScript knows what each call answers. It is never done twice, however
-  often the connection breaks. What opens something on the Mac is asked once only.
+- `call`: anything else. TypeScript knows what each call answers. One call is never done twice,
+  however often the connection breaks. Two calls are two: a button takes `useSend`. What opens
+  something on the Mac is asked once only.
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
@@ -325,10 +326,13 @@ else wrote meanwhile may be written over without a question.
   const { drafts, states, write, putAway, throwAway } = useDrafts('TST-14')
   write('comment', text)
   ```
-  **After a send, put the draft away with the text that was sent,** in the `then` of the call.
-  It stays if somebody has written on in the same field since. `throwAway` is only for "Cancel".
+  **After a send, put the draft away with the text that was sent,** once the server has it. It
+  stays if somebody has written on in the same field since. `throwAway` is only for "Cancel".
+  Until then the words are still in the field, so the button has to wait, or a second press
+  makes a second comment.
   ```tsx
-  store.call({ comment: { id, body } }).then(() => putAway('comment', body), () => {})
+  const { send, isSaving } = useSend()
+  <Button isPending={isSaving} onPress={() => send({ comment: { id, body } }, () => putAway('comment', body))}>Comment</Button>
   ```
   An issue that goes to another team gets another ID, and its drafts go with it. A screen that
   still has the old ID gets the same drafts.

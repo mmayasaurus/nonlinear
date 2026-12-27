@@ -13,7 +13,7 @@ import { Field } from '../parts/field.tsx'
 import { NotSaved } from '../not-saved.tsx'
 import { Words } from '../parts/long-words.tsx'
 import { Toasts } from '../parts/toast.tsx'
-import { StoreProvider, useDrafts, useField, useNotNow, useRow, useRows, useSend, useStanding, useStore, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
+import { StoreProvider, useDrafts, useField, useNotNow, useRow, useRows, useSend, useStanding, useUnsaved, useUnsavedHere } from '../store/hooks.tsx'
 import { Store } from '../store/store.ts'
 import { useChosenLook } from '../theme/chosen-look.ts'
 
@@ -72,22 +72,20 @@ function NewTeam({ onClose }: { onClose: () => void }) {
 }
 
 function Comment({ id }: { id: string }) {
-  const { call } = useStore()
+  const { send, isSaving, refused } = useSend()
   const { drafts, states, write, putAway } = useDrafts(id)
   const state = states['comment']
   const body = drafts['comment']?.text ?? ''
-  const send = () => {
-    call({ comment: { id, body } }).then(
-      () => { putAway('comment', body) },
-      () => {
-        // The window says that it isn't saved, and why.
-      },
-    )
+  // The words stay in the field until the server has them. So the button says that they are
+  // on their way, and a second press does nothing.
+  const comment = () => {
+    send({ comment: { id, body } }, () => { putAway('comment', body) })
   }
   return (
     <>
       <Field label="A comment" value={body} onChange={(text) => { write('comment', text) }} />
-      <Button isDisabled={body === ''} onPress={send}>Send the comment</Button>
+      <Button isDisabled={body === ''} isPending={isSaving} onPress={comment}>Send the comment</Button>
+      <p role="alert">{refused}</p>
       <output aria-label="The draft">{state && ('says' in state ? state.says : state.state)}</output>
     </>
   )

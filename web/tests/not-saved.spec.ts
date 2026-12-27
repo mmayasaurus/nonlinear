@@ -786,3 +786,32 @@ test('a form that is sent twice before the answer is there sends one thing', asy
   const { teams } = await nonlinear.call({ window: 'basics' })
   expect(teams.filter(({ prefix }) => prefix === 'NEW')).toHaveLength(1)
 })
+
+test('a comment that is sent twice before the answer is there is one comment, and its button says that it is on its way', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev' })
+  await here(page)
+  const held: Route[] = []
+  await page.route('**/v1/call', (route) => {
+    if (!JSON.stringify(route.request().postDataJSON()).includes('"comment":{"id"')) return route.continue()
+    held.push(route)
+    return undefined
+  })
+  const field = page.getByRole('textbox', { name: 'A comment' })
+  await field.fill('Said once')
+  const send = page.getByRole('button', { name: 'Send the comment' })
+  await send.click()
+  await expect.poll(() => held.length).toBe(1)
+  // The text stays in the field until the server has it. So the button says what goes on.
+  await expect(field).toHaveValue('Said once')
+  await expect(send).toHaveAttribute('data-pending', 'true')
+  // A second press, as of somebody who sees the words still standing there.
+  await send.dispatchEvent('click')
+  await send.focus()
+  await page.keyboard.press('Enter')
+  await held[0]?.continue()
+  await expect(field).toHaveValue('')
+  await expect(send).not.toHaveAttribute('data-pending', 'true')
+  expect(held).toHaveLength(1)
+  const comments = await nonlinear.call({ comments: { id: 'TST-1' } })
+  expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
+})
