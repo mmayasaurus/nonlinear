@@ -27,6 +27,9 @@ pub(crate) const WAIT: Duration = Duration::from_secs(5);
 const PAUSE: Duration = Duration::from_millis(250);
 /// How long an answer may take, and how long a file may stand still.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
+/// How long a server that is there may take to show who it is, for somebody who
+/// doesn't wait for one that isn't.
+const HURRIED: Duration = Duration::from_secs(1);
 /// How long the word that a notice was read may take. Nobody waits for more.
 const BRIEFLY: Duration = Duration::from_secs(1);
 
@@ -120,16 +123,24 @@ pub(crate) struct Client {
     home: PathBuf,
     agent: Agent,
     patience: Duration,
+    /// How long the last look for a server may take, or the only one.
+    last_look: Duration,
     /// The name in the form that names are compared in.
     name: Option<String>,
     open: Option<Open>,
 }
 
+/// The data folder that `NONLINEAR_HOME` names, if it names one.
+pub(crate) fn named_home() -> Option<PathBuf> {
+    let home = env::var_os("NONLINEAR_HOME")?;
+    (!home.is_empty()).then(|| home.into())
+}
+
 /// The data folder that `NONLINEAR_HOME` names, or else the usual one, if this copy has one.
 pub(crate) fn home() -> Result<PathBuf, String> {
-    match env::var_os("NONLINEAR_HOME") {
-        Some(home) if !home.is_empty() => Ok(home.into()),
-        _ => usual_home(),
+    match named_home() {
+        Some(home) => Ok(home),
+        None => usual_home(),
     }
 }
 
@@ -168,8 +179,19 @@ impl Client {
             home,
             agent,
             patience: PATIENCE,
+            last_look: PAUSE,
             name: None,
             open: None,
+        }
+    }
+
+    /// One that waits for an answer no longer than this. It is for a program that asks
+    /// by itself, while nobody waits for it, or somebody waits for something else.
+    pub(crate) fn hurried(home: PathBuf, patience: Duration) -> Client {
+        Client {
+            patience,
+            last_look: HURRIED.min(patience),
+            ..Client::new(home)
         }
     }
 
@@ -350,7 +372,7 @@ impl Client {
                     .get(address(port, "/v1/health"))
                     .config()
                     // The last try comes when the time is up.
-                    .timeout_global(Some(left.max(PAUSE)))
+                    .timeout_global(Some(left.max(self.last_look)))
                     .build()
                     .header(CHALLENGE_HEADER, challenge)
                     .call()

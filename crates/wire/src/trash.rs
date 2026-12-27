@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Ms;
+use crate::{HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -201,18 +201,6 @@ pub struct DecisionStays {
     pub id: i64,
     /// How it begins.
     pub text: String,
-}
-
-/// An issue that somebody works on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
-pub struct HeldIssue {
-    pub issue: String,
-    pub title: String,
-    /// The name of the crew member who has it.
-    pub crew: String,
-    /// It checks the work of somebody else.
-    pub checks: bool,
 }
 
 /// What became of emptying the trash.

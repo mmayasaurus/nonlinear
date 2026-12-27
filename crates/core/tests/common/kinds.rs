@@ -65,7 +65,12 @@ pub fn all_calls() -> BTreeSet<String> {
             continue;
         }
         let source = fs::read_to_string(&path).unwrap();
-        for call in source.split("self.write(").skip(1) {
+        let calls_of = |how: &str| source.split(how).skip(1).collect::<Vec<_>>();
+        for call in [calls_of("self.write("), calls_of("self.on_known(")].concat() {
+            // It gets the name from whoever calls it, and those are here too.
+            if call.starts_with("ctx, op, ") {
+                continue;
+            }
             let mut parts = call.split('"');
             let before = parts.next().unwrap();
             assert!(

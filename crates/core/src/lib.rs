@@ -56,6 +56,7 @@ mod restore;
 mod retired;
 mod room;
 mod rows;
+mod runs;
 mod search;
 mod sent;
 mod sizes;
@@ -94,9 +95,9 @@ pub use nonlinear_wire::{
     Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue,
     HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, RetiredView, Role, Rows,
-    RowsPage, Shift, ShownInTrash, Sign, Snapshot, StatusView, TeamView, ToTrash, Trash, TrashId,
-    TrashItem, TrashKind, Undone, VersionView, What,
+    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectView, ProofFile, Report, Reported,
+    RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
+    TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};

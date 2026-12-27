@@ -23,8 +23,9 @@ use common::{DAY, create, new_issue, newest_event, question, row_number};
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     CoreError, Ctx, DecisionStays, DoneMeans, Field, FilesThatStay, Home, Limits, NewHandoff,
-    NewLabel, ShownInTrash, SignOn, Store, TrashId, TrashKind, Trouble, What,
+    NewLabel, Report, ShownInTrash, SignOn, Spot, Store, TrashId, TrashKind, Trouble, What,
 };
+use nonlinear_wire::Place;
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
@@ -508,7 +509,7 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
             program: "test".into(),
             folder: folder.unwrap(),
             worktree,
-            external_id: None,
+            external_id: Some("run-1".into()),
             hooked: true,
             wrapped: false,
             take_over: false,
@@ -536,6 +537,29 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         let agent = signs_on(&format!("agent-{at}"), folder, *worktree);
         b.store.sign_off(&agent.ctx()).unwrap();
     }
+    // One worked elsewhere, and its conversation was cleared there.
+    let moved = signs_on("agent-c", "elsewhere", None);
+    let there = Place {
+        folder: b.dir.path().join("work").join(&first),
+        session: Some("run-1".into()),
+        program: "test".into(),
+        worktree: None,
+        program_run: None,
+    };
+    let who = Ctx {
+        session: None,
+        ..moved.ctx()
+    };
+    let spot = Spot::look_up(&there).unwrap();
+    let said = b.store.report(&who, "test", &spot, Report::Cleared);
+    assert!(said.unwrap().known);
+    b.store.sign_off(&moved.ctx()).unwrap();
+    let cleared_there = || -> i64 {
+        let sql = "SELECT count(*) FROM sessions WHERE cleared_in LIKE '%zyrkonflux%'";
+        let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+        read.unwrap()
+    };
+    assert_eq!(cleared_there(), 1);
     // Somebody is still there, so that one stays.
     signs_on("agent-x", &first, None);
 
@@ -551,10 +575,16 @@ fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
         read.unwrap()
     };
     let before = folders();
-    assert_eq!(before.len(), goes.len() + stays.len() + 1);
+    assert_eq!(before.len(), goes.len() + stays.len() + 2);
     trash(&b, TrashKind::Issue, "OTH-1");
     empty(&b, &[(TrashKind::Issue, &"OTH-1")]);
     assert_eq!(folders(), before[goes.len()..]);
+    assert_eq!(cleared_there(), 0);
+    let lines = b.store.history(None, None, 1000).unwrap();
+    let ended = lines.iter().filter(|line| line.what == "session.end");
+    let words = "test in a folder whose name was removed";
+    let nameless = ended.filter(|line| line.before.as_deref() == Some(words));
+    assert_eq!(nameless.count(), goes.len());
     let gone: i64 = b
         .store
         .read(|conn| {

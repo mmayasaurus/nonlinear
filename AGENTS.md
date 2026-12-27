@@ -74,7 +74,7 @@ After a change to undo, the trash, labels or moves, also let the random walk go
 through more worlds than usual. It takes about a minute for each hundred:
 
 ```sh
-PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk
+PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk
 ```
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.

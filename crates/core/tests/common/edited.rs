@@ -559,10 +559,13 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     )
     .unwrap();
     let id = gone.id.to_string();
+    let place = "SELECT program || ' in ' || folder FROM sessions WHERE id = ?1";
+    let place = store.read(|c| Ok(c.query_row(place, [&gone.session], |r| r.get(0))?));
+    let place: String = place.unwrap();
     says(
         &|| store.trash(&owner(), TrashKind::Crew, &id).unwrap(),
         &[
-            ("owner", "session.end", "", ""),
+            ("owner", "session.end", &place, ""),
             (
                 "owner",
                 "claim.end",
@@ -600,7 +603,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         },
         &[
             ("owner", "trash.empty", "", &names),
-            ("system", "trash.finished", "", ""),
+            ("system", "trash.finished", "", "Nothing of it is left"),
         ],
     );
 }

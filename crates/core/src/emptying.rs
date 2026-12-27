@@ -678,7 +678,7 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     if branches.is_empty() {
         return Ok(());
     }
-    // The numbers of the rows that such a query gives with a folder and a worktree.
+    // The numbers of the rows that such a query gives with two folders.
     let named_so = |sql: &str| -> Result<Vec<i64>, CoreError> {
         let mut statement = tx.conn.prepare(sql)?;
         let mut rows = statement.query([])?;
@@ -698,6 +698,14 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         "UPDATE sessions SET folder = '', worktree = NULL
          WHERE rowid IN (SELECT value FROM json_each(?1))",
         [json!(sessions).to_string()],
+    )?;
+    // Its conversation can have been cleared from another one.
+    let cleared =
+        named_so("SELECT rowid, cleared_in, NULL FROM sessions WHERE ended_at IS NOT NULL")?;
+    tx.conn.execute(
+        "UPDATE sessions SET cleared_in = NULL
+         WHERE rowid IN (SELECT value FROM json_each(?1))",
+        [json!(cleared).to_string()],
     )?;
     // Each time that it signed on it can have been somewhere else.
     let events = named_so(

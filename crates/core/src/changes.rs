@@ -157,10 +157,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "project.starts_on"
         | "project.state" => (&[Part::Projects], Others::None),
         "crew.account" | "crew.add" | "crew.family" | "crew.key" | "crew.portrait"
-        | "crew.strengths" | "crew.teams" | "session.continue" | "session.end"
-        | "session.lapse" | "session.run" | "session.start" | "session.take_over" => {
-            (&[Part::Crew], Others::None)
-        }
+        | "crew.strengths" | "crew.teams" | "session.clear" | "session.continue"
+        | "session.end" | "session.lapse" | "session.run" | "session.run_end" | "session.start"
+        | "session.take_over" => (&[Part::Crew], Others::None),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
@@ -182,7 +181,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "pref.set" => (&[Part::Prefs], Others::None),
         // Nothing of these is shown.
-        "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => (&[], Others::None),
+        "claim.ask_handoff" | "claim.told" | "clock.gap" | "requests.forget" | "session.watch" => {
+            (&[], Others::None)
+        }
         // The questions on it don't show without it either.
         "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
         "attachment.put_back"

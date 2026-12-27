@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::{
     Edit, ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Notice,
-    ProofFile, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -51,9 +51,29 @@ pub struct Place {
     /// The top of the git worktree that the folder is in, if it is in one.
     #[serde(default)]
     pub worktree: Option<PathBuf>,
-    /// The agent program's own name for this run, if it has one.
+    /// The name of this run, if it has one: the one that `non run` gave it, or else
+    /// the agent program's own.
     #[serde(default)]
     pub session: Option<String>,
+    /// In a run that `non run` named, the agent program's own name for it. A program
+    /// that was started inside another one has the same `session`, and only this
+    /// tells the two apart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program_run: Option<String>,
+}
+
+/// The agent programs whose commands always say which run they come from, by the name
+/// that their hooks give too. Claude Code puts it into the environment of every command
+/// that its agent runs. Codex has such a variable as well, but nobody has seen yet that it
+/// is the name its hooks give, so it isn't one of these.
+///
+/// This is the one place that says so. `non` goes by it for which name a command gives,
+/// and the server for whose session one without a name can be.
+const NAME_THEIR_RUN: [&str; 1] = ["claude"];
+
+/// Whether the commands of this agent program always name their run.
+pub fn names_its_run(program: &str) -> bool {
+    NAME_THEIR_RUN.contains(&program)
 }
 
 /// What is asked for. The fields are those of the `Store` method of the same
@@ -215,6 +235,9 @@ pub enum Op {
     Heard {
         sign: Sign,
     },
+    /// What a hook or `non run` says about the run in the call's place. Answers
+    /// `Reported`. It counts as a sign of life for that very run, and for no other.
+    Run(Report),
     /// The agent has got to see this notice.
     Told {
         notice: Notice,

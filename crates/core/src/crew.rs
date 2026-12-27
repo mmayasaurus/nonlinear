@@ -6,18 +6,18 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
-use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key};
+use nonlinear_wire::{Place, as_seen, is_hidden, is_readable_line, name_key, names_its_run};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
-use crate::clock::ago;
+use crate::clock::{ago, how_long};
 use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths, teams};
 use crate::edit_events::Said;
 use crate::error::about_path;
-use crate::issues::no_hidden_words;
+use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
 use crate::sizes::TEAMS;
 use crate::store::{SYSTEM, newest_event};
@@ -46,25 +46,63 @@ pub struct SignOn {
     pub take_over: bool,
 }
 
+/// How long after its conversation was cleared a run may come back under another
+/// name. The program says both within a second. Longer than that, somebody else's
+/// cleared conversation could pass for it.
+const CLEARED: Ms = 2 * 60_000;
+
 /// A session that hasn't ended.
 #[derive(Clone)]
-struct Session {
-    id: String,
+pub(crate) struct Session {
+    pub id: String,
     folder: String,
     worktree: Option<String>,
-    external_id: Option<String>,
+    /// The run's name: what `non run` called it, or else the agent program's own.
+    pub external_id: Option<String>,
+    /// If `non run` named it, the own name of the program that was last at work in it.
+    /// Only a hook of the program says that.
+    pub program_run: Option<String>,
+    /// When a hook of that program last said something, or of the one whose run this is.
+    /// Nothing once it has said that the program ended.
+    pub program_heard: Option<Ms>,
+    cleared_at: Option<Ms>,
+    /// Where that was said from: the worktree, or the folder.
+    cleared_in: Option<String>,
+    /// Its run is over, and nobody works in it now. It only keeps its claims for the
+    /// next run here.
+    pub run_ended_at: Option<Ms>,
+    /// The run that was at work in it until the start of another one took its place, by
+    /// the name that its own hooks give. It waits for the place until it has it back.
+    pub run_before: Option<String>,
+    /// A companion of `non run` says that it runs, and will say when all of it is over.
+    pub wrapped: bool,
     last_heard: Ms,
     expires_at: Ms,
+    /// A file that changes where it is counts as a sign of life of it.
+    watched: bool,
+    /// Its agent is heard from wherever it is at work, so it has the shorter limit.
+    seen: bool,
     /// Nobody signed on to it.
-    by_itself: bool,
+    pub by_itself: bool,
+    /// It began when a command that named no run took over, and no run has taken it on
+    /// since. Its program may have hooks, which name the run, and nothing else tells them
+    /// that they are in the right place.
+    pub took_over: bool,
+    /// It holds an issue.
+    has_claim: bool,
 }
 
 /// Where a request comes from, as real paths, and which run it says it is.
 #[derive(Debug, Clone)]
 pub struct Spot {
-    folder: String,
-    worktree: Option<String>,
-    run: Option<String>,
+    pub(crate) folder: String,
+    pub(crate) worktree: Option<String>,
+    pub(crate) run: Option<String>,
+    /// The program's own name for a run that `non run` named.
+    pub(crate) program_run: Option<String>,
+    /// Every command of the program that asks names its run. So a session without a
+    /// name that somebody works in is never its own.
+    names_its_run: bool,
 }
 
 impl Spot {
@@ -76,12 +114,20 @@ impl Spot {
             folder: real_path(&from.folder)?,
             worktree: from.worktree.as_deref().map(real_path).transpose()?,
             run: from.session.clone(),
+            program_run: from.program_run.clone(),
+            names_its_run: names_its_run(&from.program),
         })
     }
 
     /// The worktree if there is one, otherwise the folder.
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
+    }
+
+    /// The name that the program's hooks give as its own: in a run that `non run` named
+    /// the program's, otherwise the run's.
+    pub(crate) fn own_run(&self) -> Option<&str> {
+        self.program_run.as_deref().or(self.run.as_deref())
     }
 }
 
@@ -90,7 +136,7 @@ impl Session {
     /// both sides, this folder or one inside it. Inside only for the same run,
     /// or if neither has a name: a helper that doesn't say which run it is could
     /// be anywhere below, and would let go of what this one holds.
-    fn is_at(&self, spot: &Spot) -> bool {
+    pub(crate) fn is_at(&self, spot: &Spot) -> bool {
         let there = spot.path();
         match &self.worktree {
             Some(mine) => Path::new(mine) == there,
@@ -105,23 +151,75 @@ impl Session {
         now > self.expires_at
     }
 
-    /// Whether this can be the run of the agent program that is signing on.
-    /// Two names that differ show that it isn't. Past its limit, a run with a
-    /// name has most likely ended, so one that gives no name is another run.
-    fn may_be_run(&self, external_id: Option<&str>, now: Ms) -> bool {
-        match (self.external_id.as_deref(), external_id) {
-            (Some(mine), Some(theirs)) => mine == theirs,
+    /// Whether this can be the run of the agent program that asks. Two names that
+    /// differ show that it isn't. Past its limit, a run with a name has most
+    /// likely ended, so one that gives no name is another run. One without a name that
+    /// somebody works in was begun by a command that named no run. That is never a
+    /// program whose commands always do: it is a helper of whoever works there, or a
+    /// window beside it, and would take away what the other one has.
+    pub(crate) fn may_be_run(&self, spot: &Spot, now: Ms) -> bool {
+        let somebody_works_in_it = self.has_claim && self.run_ended_at.is_none();
+        match (&self.external_id, &spot.run) {
+            (Some(mine), Some(theirs)) => mine == theirs && !self.is_around(spot),
             (Some(_), None) => !self.past_limit(now),
-            (None, _) => true,
+            (None, Some(_)) => !(spot.names_its_run && somebody_works_in_it),
+            (None, None) => true,
         }
+    }
+
+    /// Whether who asks is a program that was started inside the one that this
+    /// session belongs to. It was handed down the name of the run, and only its own
+    /// name tells it apart.
+    pub(crate) fn is_around(&self, spot: &Spot) -> bool {
+        self.external_id == spot.run
+            && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
+    }
+
+    /// In a run that `non run` named, the program that is at work in it, as far as its
+    /// hooks say so.
+    pub(crate) fn program(&self) -> Option<&str> {
+        self.program_heard.and(self.program_run.as_deref())
+    }
+
+    /// The name that the hooks of whoever is at work in it give as their own.
+    pub(crate) fn own_run(&self) -> Option<&str> {
+        self.program().or(self.external_id.as_deref())
+    }
+
+    /// Whether that program may have crashed: nothing was heard from it itself for so
+    /// long. What the companion says and files that change don't count.
+    pub(crate) fn program_is_silent(&self, now: Ms, limits: Limits) -> bool {
+        self.program_heard
+            .is_some_and(|at| now - at >= limits.quiet)
+    }
+
+    /// Whether the program that is at work in it counts as gone: nothing was heard from it
+    /// itself for as long as the limit is that counts for it. Then it is taken for gone
+    /// everywhere else too.
+    pub(crate) fn program_is_gone(&self, now: Ms, limits: Limits) -> bool {
+        let limit = limits.of(self.seen);
+        self.program_heard.is_some_and(|at| now - at >= limit)
+    }
+
+    /// Whether its conversation was cleared just now, and nobody went on with it yet.
+    pub(crate) fn was_cleared(&self, now: Ms) -> bool {
+        self.cleared_at.is_some_and(|at| now - at <= CLEARED)
+    }
+
+    /// Whether a conversation that goes on there after it was cleared can be this one's.
+    /// A program says both in the same place. That is where the session is, or where its
+    /// agent has gone since: a session with hooks stays where it began.
+    pub(crate) fn was_cleared_for(&self, spot: &Spot, now: Ms) -> bool {
+        let said_there = self.cleared_in.as_deref().map(Path::new) == Some(spot.path());
+        self.was_cleared(now) && (said_there || self.is_at(spot))
     }
 
     /// Whether this one keeps the same agent from working anywhere else. One
     /// that started by itself and holds no claim doesn't: its agent only said
     /// something, and may have been closed since. `claims::ON_SHIFT` asks the
     /// same for everybody else.
-    fn keeps_others_out(&self, conn: &Connection) -> Result<bool, CoreError> {
-        Ok(!self.by_itself || !claims::held_by(conn, &self.id)?.is_empty())
+    fn keeps_others_out(&self) -> bool {
+        !self.by_itself || self.has_claim
     }
 }
 
@@ -256,7 +354,8 @@ impl Store {
     }
 
     /// Starts a session and gives back its id. One that is already in this place
-    /// carries on, and one of this very run does so too and moves here. A
+    /// carries on, and one of this very run does so too and moves here, unless
+    /// somebody else has a claim here. A
     /// session is one run of an agent program, and a crew member has one at a
     /// time. A second run is refused, in the same place too, or two of them
     /// would share their claims. Only a session that started by itself and holds
@@ -290,8 +389,6 @@ impl Store {
         by_itself: bool,
     ) -> Result<String, CoreError> {
         let crew = crew_member(ctx)?;
-        let (folder, worktree) = (&at.folder, at.worktree.as_deref());
-        let run = at.run.as_deref();
         // From no session, or signing on here would be a sign of life for one
         // that is somewhere else.
         let ctx = Ctx {
@@ -299,31 +396,7 @@ impl Store {
             ..ctx.clone()
         };
         self.write(&ctx, "sign_on", on, |tx| {
-            let name: String =
-                tx.conn
-                    .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
-            let sessions = live_sessions(tx.conn, crew)?;
-            if let Some(session) = belongs_to(&sessions, at).filter(|s| s.may_be_run(run, tx.now)) {
-                if by_itself {
-                    take_run(tx, session, run)?;
-                } else {
-                    // Coming back from a folder inside makes its place no
-                    // smaller, or the agent would be elsewhere once it goes up.
-                    let inside =
-                        session.is_at(at) && session.worktree.is_none() && worktree.is_none();
-                    let folder = if inside { &session.folder } else { folder };
-                    resume(tx, &session.id, on, folder, worktree)?;
-                }
-                return Ok(session.id.clone());
-            }
-            for session in in_the_way(tx, &sessions)? {
-                if !on.take_over {
-                    let same_place = session.is_at(at);
-                    return Err(name_in_use(tx.now, tx.limits, &name, session, same_place));
-                }
-                end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
-            }
-            start(tx, crew, on, folder, worktree, by_itself)
+            come_on_shift(tx, crew, on, at, by_itself)
         })
     }
 
@@ -331,13 +404,14 @@ impl Store {
     /// wherever that is, or else the one where it comes from. A request from
     /// another run is refused, or it would count as the first one's. If the
     /// session keeps nobody out, there is just none for it. A session that
-    /// doesn't know its run yet takes this one.
+    /// doesn't know its run yet takes this one, unless that shows that it is
+    /// somebody else's.
     pub fn session_for(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
         let run = from.run.as_deref();
         let Some(session) = self.find_session(crew, from)? else {
             return Ok(None);
         };
-        if session.external_id.is_some() || run.is_none() {
+        if session.external_id.is_some() || (run.is_none() && session.run_ended_at.is_none()) {
             return Ok(Some(session.id));
         }
         // From no session: it may turn out to be another run's request, which is
@@ -353,11 +427,11 @@ impl Store {
             let Some(session) = belongs_to(&sessions, from) else {
                 return Ok(None);
             };
-            if !session.may_be_run(run, tx.now) {
-                if !session.keeps_others_out(tx.conn)? {
+            if !session.may_be_run(from, tx.now) {
+                if !session.keeps_others_out() {
                     return Ok(None);
                 }
-                return another_run(tx.conn, crew, tx.now, tx.limits, session);
+                return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             take_run(tx, session, run)?;
             Ok(Some(session.id.clone()))
@@ -372,6 +446,50 @@ impl Store {
         Ok(found.map(|session| session.id))
     }
 
+    /// The session here whose run has ended, for a request that only looks and names no
+    /// run. Somebody typed that by hand, or a program did whose commands never say. It is
+    /// nobody that is known, and to look takes nothing. So it gets to see what is there,
+    /// and the session stays as it is: it keeps waiting for the next run, nobody is on
+    /// shift by it, and whoever starts here next is not kept out.
+    pub fn left_by_a_run(&self, crew: i64, from: &Spot) -> Result<Option<String>, CoreError> {
+        if from.run.is_some() {
+            return Ok(None);
+        }
+        let waits = |session: &Session| {
+            session.external_id.is_none() && session.run_ended_at.is_some() && session.is_at(from)
+        };
+        let sessions = self.read(|conn| live_sessions(conn, crew))?;
+        Ok(sessions.into_iter().find(waits).map(|session| session.id))
+    }
+
+    /// Notes that a command came from a place where this crew member has no session. The
+    /// commands of some programs name no run, so it can be the agent of the session that
+    /// is somewhere else, and a file that changed there may be the last that is seen of it.
+    /// It can as well be another program with the same name. So it is no sign of life, and
+    /// moves nothing: the longer limit counts from the last sign.
+    pub fn asked_elsewhere(&self, crew: i64, from: &Spot) -> Result<(), CoreError> {
+        let limits = self.limits();
+        let may_be_its = |conn: &Connection, now: Ms| -> Result<Vec<String>, CoreError> {
+            let sessions = live_sessions(conn, crew)?.into_iter();
+            let its = sessions.filter(|session| {
+                let has_less = session.expires_at < session.last_heard + limits.unseen;
+                has_less && !session.seen && !session.is_at(from) && session.may_be_run(from, now)
+            });
+            Ok(its.map(|session| session.id).collect())
+        };
+        // Most of the time there is none, or it has that long already.
+        let found = self.read(|conn| may_be_its(conn, awake_until(conn, self.now(), limits)?))?;
+        if found.is_empty() {
+            return Ok(());
+        }
+        self.without_history(|tx| {
+            for session in may_be_its(tx.conn, tx.now)? {
+                claims::lengthen(tx, &session)?;
+            }
+            Ok(())
+        })
+    }
+
     /// The session that a request goes to, if it may be its run.
     fn find_session(&self, crew: i64, spot: &Spot) -> Result<Option<Session>, CoreError> {
         let limits = self.limits();
@@ -382,13 +500,13 @@ impl Store {
             };
             // Time the computer slept doesn't count, as when signing on.
             let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(spot.run.as_deref(), now) {
+            if session.may_be_run(spot, now) {
                 return Ok(Some(session.clone()));
             }
-            if session.past_limit(now) || !session.keeps_others_out(conn)? {
+            if session.past_limit(now) || !session.keeps_others_out() {
                 return Ok(None);
             }
-            another_run(conn, crew, now, limits, session)
+            another_run(conn, crew, now, limits, session, spot)
         })
     }
 
@@ -480,7 +598,7 @@ fn owner(ctx: &Ctx) -> Result<(), CoreError> {
 }
 
 /// Which crew member is asking.
-fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
+pub(crate) fn crew_member(ctx: &Ctx) -> Result<i64, CoreError> {
     match ctx.actor {
         Actor::Crew(id) => Ok(id),
         _ => Err(CoreError::Forbidden(
@@ -702,11 +820,16 @@ pub(crate) fn not_text(path: &Path) -> CoreError {
     ))
 }
 
-fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself
+pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT id, folder, worktree, external_id, last_heard, expires_at, by_itself,
+             program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
+             cleared_in, EXISTS(SELECT 1 FROM claims
+                 WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
+             took_over
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
-    )?;
+        claims::SEEN
+    ))?;
     let sessions = statement
         .query_map([crew], |r| {
             Ok(Session {
@@ -717,6 +840,17 @@ fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>, CoreError
                 last_heard: r.get(4)?,
                 expires_at: r.get(5)?,
                 by_itself: r.get(6)?,
+                program_run: r.get(7)?,
+                cleared_at: r.get(8)?,
+                run_ended_at: r.get(9)?,
+                program_heard: r.get(10)?,
+                wrapped: r.get(11)?,
+                watched: r.get(12)?,
+                seen: r.get(13)?,
+                cleared_in: r.get(14)?,
+                has_claim: r.get(15)?,
+                run_before: r.get(16)?,
+                took_over: r.get(17)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -730,7 +864,7 @@ fn in_the_way<'a>(tx: &Tx, sessions: &'a [Session]) -> Result<Vec<&'a Session>, 
     for session in sessions {
         if session.past_limit(tx.now) {
             end(tx, &session.id, "session.lapse", Ending::Lapsed)?;
-        } else if session.keeps_others_out(tx.conn)? {
+        } else if session.keeps_others_out() {
             left.push(session);
         } else {
             end(tx, &session.id, "session.end", Ending::SignedOff)?;
@@ -748,19 +882,49 @@ fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
     sessions.iter().find(same_run).or_else(here)
 }
 
-fn start(
+/// Goes on with the session that is here, or starts one if nothing is in the way.
+pub(crate) fn come_on_shift(
     tx: &Tx,
     crew: i64,
     on: &SignOn,
-    folder: &str,
-    worktree: Option<&str>,
+    at: &Spot,
     by_itself: bool,
 ) -> Result<String, CoreError> {
+    let name: String = tx
+        .conn
+        .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
+    let sessions = live_sessions(tx.conn, crew)?;
+    // Whoever takes over without a name can't be the run that has one. It would go
+    // on in that one's place, and that one would share its claims.
+    let takes_from =
+        |session: &Session| on.take_over && at.run.is_none() && session.external_id.is_some();
+    let goes_on = |session: &&Session| session.may_be_run(at, tx.now) && !takes_from(session);
+    if let Some(session) = belongs_to(&sessions, at).filter(goes_on) {
+        if by_itself {
+            take_run(tx, session, at.run.as_deref())?;
+        } else {
+            let same_run = session.external_id.is_some();
+            resume(tx, session, on, at, same_run)?;
+        }
+        return Ok(session.id.clone());
+    }
+    for session in in_the_way(tx, &sessions)? {
+        if !on.take_over {
+            let when = (tx.now, tx.limits);
+            return Err(name_in_use(tx.conn, when, &name, session, at));
+        }
+        end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
+    }
+    start(tx, crew, on, at, by_itself)
+}
+
+fn start(tx: &Tx, crew: i64, on: &SignOn, at: &Spot, by_itself: bool) -> Result<String, CoreError> {
+    let (folder, worktree) = (&at.folder, &at.worktree);
     let id = Uuid::new_v4().to_string();
     tx.conn.execute(
         "INSERT INTO sessions(id, crew_id, program, folder, worktree, external_id, hooked,
-             wrapped, started_at, last_heard, last_moved, expires_at, by_itself)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10)",
+             wrapped, started_at, last_heard, last_moved, expires_at, by_itself, took_over)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?9, ?9, ?10, ?11)",
         params![
             id,
             crew,
@@ -771,7 +935,8 @@ fn start(
             on.hooked,
             on.wrapped,
             tx.now,
-            by_itself
+            by_itself,
+            on.take_over && at.run.is_none()
         ],
     )?;
     // Gives it its limit.
@@ -787,20 +952,45 @@ fn start(
 
 /// The same agent back in the same place, or the same run in another one, which
 /// is a sign of life. The folder and worktree are taken together, so that the
-/// place is one that the agent was in.
+/// place is one that the agent was in. It stays where it was if that is somebody
+/// else's worktree.
 /// The run's name stays known if it isn't given this time, or another run
 /// couldn't be told from it. Whoever signs on also signs off, so the session no
 /// longer ends by itself.
-fn resume(
+/// Within one run, its hooks and `non run` each say only what they know of
+/// themselves, and an agent that signs on by hand says neither. So what is known
+/// stays. The next run says it anew. A run that waits for the place still does: this
+/// one may be the next of several that it started, one after the other.
+pub(crate) fn resume(
     tx: &Tx,
-    id: &str,
+    session: &Session,
     on: &SignOn,
-    folder: &str,
-    worktree: Option<&str>,
+    at: &Spot,
+    same_run: bool,
 ) -> Result<(), CoreError> {
+    let id = &session.id;
+    // Coming back from a folder inside makes its place no smaller, or the agent
+    // would be elsewhere once it goes up.
+    let inside = session.is_at(at) && session.worktree.is_none() && at.worktree.is_none();
+    let taken = match &at.worktree {
+        Some(there) if session.worktree.as_ref() != Some(there) => {
+            claims::is_somebody_elses(tx.conn, there, id, tx.now)?
+        }
+        _ => false,
+    };
+    let (folder, worktree) = match inside || taken {
+        true => (&session.folder, &session.worktree),
+        false => (&at.folder, &at.worktree),
+    };
+    let by_hand = !on.hooked && !on.wrapped;
     tx.conn.execute(
-        "UPDATE sessions SET program = ?1, external_id = coalesce(?2, external_id),
-             hooked = ?3, wrapped = ?4, folder = ?5, worktree = ?6, by_itself = 0
+        "UPDATE sessions SET program = iif(?8 AND ?9, program, ?1),
+             external_id = coalesce(?2, external_id),
+             hooked = ?3 OR (?8 AND hooked), wrapped = ?4 OR (?8 AND wrapped),
+             folder = ?5, worktree = ?6, by_itself = 0, cleared_at = NULL, cleared_in = NULL,
+             run_ended_at = NULL, program_run = iif(?8, program_run, NULL),
+             program_heard = iif(?8, program_heard, NULL),
+             took_over = took_over AND ?2 IS NULL
          WHERE id = ?7",
         params![
             on.program,
@@ -809,7 +999,9 @@ fn resume(
             on.wrapped,
             folder,
             worktree,
-            id
+            id,
+            same_run,
+            by_hand
         ],
     )?;
     refresh(tx, id, Sign::Command)?;
@@ -821,13 +1013,20 @@ fn resume(
     )
 }
 
-/// Notes which run a session is, if it didn't know that yet.
-fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
-    let (None, Some(run)) = (&session.external_id, run) else {
+/// Notes which run a session is, if it didn't know that yet, and that somebody works
+/// in it again. Which program that is shows with the next thing its hooks say. A run that
+/// waits for the place still does if nothing names the one that goes on: that can be a
+/// command that somebody typed beside it.
+pub(crate) fn take_run(tx: &Tx, session: &Session, run: Option<&str>) -> Result<(), CoreError> {
+    let knows = session.external_id.is_some() || run.is_none();
+    if knows && session.run_ended_at.is_none() {
         return Ok(());
-    };
+    }
     tx.conn.execute(
-        "UPDATE sessions SET external_id = ?1 WHERE id = ?2",
+        "UPDATE sessions SET external_id = coalesce(external_id, ?1), run_ended_at = NULL,
+             program_run = NULL, program_heard = NULL,
+             run_before = iif(?1 IS NULL, run_before, NULL), took_over = 0
+         WHERE id = ?2",
         params![run, session.id],
     )?;
     tx.event(
@@ -886,14 +1085,10 @@ fn another_run<T>(
     now: Ms,
     limits: Limits,
     session: &Session,
+    spot: &Spot,
 ) -> Result<T, CoreError> {
-    Err(name_in_use(
-        now,
-        limits,
-        &name_of(conn, crew)?,
-        session,
-        true,
-    ))
+    let name = name_of(conn, crew)?;
+    Err(name_in_use(conn, (now, limits), &name, session, spot))
 }
 
 /// Refuses to sign off from where the crew member has no session, while it has
@@ -908,6 +1103,8 @@ fn still_on_shift<T>(tx: &Tx, crew: i64, session: &Session) -> Result<T, CoreErr
              was signed off. Sign off there. If that can't be done any more, run `non sign-on \
              --take-over` here first, and then sign off."
         ),
+        Whose::Elsewhere,
+        &held_ids(tx.conn, &session.id)?,
     ))
 }
 
@@ -916,37 +1113,126 @@ fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
     Ok(name)
 }
 
-/// `same_place` says that it is another run where this one is.
+/// Where another run is, seen from the one that asks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    Elsewhere,
+    /// In this same place.
+    Here,
+    /// Around this one: it was started by it.
+    Around,
+}
+
+/// The issues that a session has, by their IDs.
+fn held_ids(conn: &Connection, session: &str) -> Result<Vec<String>, CoreError> {
+    let held = claims::held_by(conn, session)?;
+    let ids = held.iter().map(|claim| issue_name(conn, claim.issue));
+    ids.collect()
+}
+
+/// IDs as a sentence names them. More than three would make it hard to read, and whoever
+/// asks with `--json` gets them all.
+fn listed(ids: &[String]) -> String {
+    match ids {
+        [] => "nothing".into(),
+        [one] => one.clone(),
+        [one, other] => format!("{one} and {other}"),
+        [one, other, last] => format!("{one}, {other} and {last}"),
+        [one, other, more @ ..] => format!("{one}, {other} and {} more", more.len()),
+    }
+}
+
+/// Refuses a request because another run has the name. Whoever reads this has to find in
+/// it who is there, what that one has, until when, and what they can do about it
+/// themselves. Taking over lets go of what the other one has, so it says which issues
+/// those are.
 fn name_in_use(
-    now: Ms,
-    limits: Limits,
+    conn: &Connection,
+    (now, limits): (Ms, Limits),
     name: &str,
     session: &Session,
-    same_place: bool,
+    spot: &Spot,
 ) -> CoreError {
+    let ids = match held_ids(conn, &session.id) {
+        Ok(ids) => ids,
+        Err(broken) => return broken,
+    };
+    let held = listed(&ids);
     let ago = ago(now - session.last_heard, limits.gap);
-    let (at, instead) = if same_place {
-        (
-            "in this same place, the folder below, in another run",
-            "Sign that session off first.",
+    let left = session.expires_at - now;
+    let still = how_long(left);
+    let frees_itself = if session.watched {
+        // The time that is left is only true if no file changes there either.
+        format!(
+            "If nothing more is heard from it and nothing changes in that folder, it makes way \
+             by itself in {still}. A change there gives it at least {} from then.",
+            how_long(limits.quiet)
         )
     } else {
-        (
-            "in the folder below",
-            "Carry on there, or sign that session off.",
-        )
+        format!("If nothing more is heard from it, it makes way by itself in {still}.")
     };
-    in_use(
-        session,
-        &format!(
-            "\"{name}\" is already working {at}, last heard from {ago}. {instead} If it has \
-             stopped for good, sign on here again and take over. Or sign on under another name."
+    let whose = if session.is_around(spot) {
+        Whose::Around
+    } else if session.is_at(spot) {
+        Whose::Here
+    } else {
+        Whose::Elsewhere
+    };
+    let counts_too = if session.watched {
+        " What you change there counts too."
+    } else {
+        ""
+    };
+    let has = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(" It has {held}.")
+    };
+    let message = match whose {
+        Whose::Elsewhere if session.run_ended_at.is_some() => format!(
+            "\"{name}\" isn't at work any more in the folder below, but still has {held} there, \
+             last heard from {ago}. Go on there, or sign off there. If nobody does, that is free \
+             in {still}. Or sign on here again and take over, which lets go of it."
         ),
-    )
+        Whose::Elsewhere => format!(
+            "\"{name}\" is already working in the folder below, last heard from {ago}.{has} \
+             Carry on there, or sign that session off. {frees_itself} If it has stopped for \
+             good, sign on here again and take over. Or sign on under another name."
+        ),
+        // Only a program whose commands always name their run is refused here. So whoever
+        // is there is somebody else, and what it did can have been meant for this one.
+        Whose::Here if session.external_id.is_none() => format!(
+            "\"{name}\" is on shift in this same place, the folder below, by a command that \
+             didn't say which run it came from. That was a person or a script, or a program \
+             whose commands never say, like Codex. It has {held}, and was last heard from \
+             {ago}. If another program is at work here, leave this as it is and do what you \
+             were asked to do. If that was done for you, end that shift, and claim again what \
+             you go on with. {frees_itself}{counts_too}"
+        ),
+        // It can also be a helper of the one that is there. Nobody can tell, but it can.
+        Whose::Here => format!(
+            "If another agent started you, leave this as it is and do what you were asked to do. \
+             \"{name}\" is already working in this same place, the folder below, in another run, \
+             last heard from {ago}.{has} {frees_itself}{counts_too} If it has stopped for good, \
+             sign on here again and take over. Or sign on under another name."
+        ),
+        // Which of the two started the other can't be seen. So it says both.
+        Whose::Around => format!(
+            "\"{name}\" is at work in the folder below, last heard from {ago}, as another \
+             program in the same run of `non run` as you.{has} How the two of you belong \
+             together can't be seen from here. If the other one started you, the issues are \
+             for it: do what you were asked to do, and tell whoever started you what came of \
+             it. If you started the other one, or you are the same agent after a crash or \
+             after your conversation was cleared, it has your place, and you can take over. A \
+             program that is to claim issues beside it needs a name of its own: non run \
+             --agent NAME -- COMMAND"
+        ),
+    };
+    in_use(session, &message, whose, &ids)
 }
 
 /// A refusal because of a session, which is where the path below `message` says.
-fn in_use(session: &Session, message: &str) -> CoreError {
+fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> CoreError {
     let place = session.worktree.as_deref().unwrap_or(&session.folder);
     CoreError::StandDown {
         code: StandDownCode::NameInUse,
@@ -955,6 +1241,13 @@ fn in_use(session: &Session, message: &str) -> CoreError {
             "folder": session.folder,
             "worktree": session.worktree,
             "last_heard": session.last_heard,
+            // For the words about what to type: which of these it is.
+            "same_place": whose != Whose::Elsewhere,
+            "started_this": whose == Whose::Around,
+            // Nothing says which run the session is.
+            "no_run": session.external_id.is_none(),
+            // What taking over lets go of.
+            "issues": issues,
         }),
     }
 }

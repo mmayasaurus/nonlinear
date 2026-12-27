@@ -427,8 +427,8 @@ fn nobody_works_there(
 
 fn held_words(what: &[String], held: &[HeldIssue]) -> String {
     let has = |one: &HeldIssue| {
-        let does = if one.checks { "checks" } else { "has" };
-        format!("{} {does} {}", one.crew, one.issue)
+        let does = if one.check { "checks" } else { "has" };
+        format!("{} {does} {}", one.crew, one.id)
     };
     let all = held.iter().map(has).collect::<Vec<_>>().join(", ");
     let instead = match held.len() {

@@ -374,7 +374,8 @@ fn help_is_there_for_each_command() {
     let mut all = Cli::command();
     all.build();
     let mut looked_at = 0;
-    for command in all.get_subcommands().filter(|c| c.get_name() != "help") {
+    let listed = |c: &&clap::Command| c.get_name() != "help" && !c.is_hide_set();
+    for command in all.get_subcommands().filter(listed) {
         let name = command.get_name();
         // Each has a line of its own there, which begins with it.
         let line = |line: &str| {
@@ -395,7 +396,75 @@ fn help_is_there_for_each_command() {
         reads(&words);
         looked_at += 1;
     }
-    assert_eq!(looked_at, 25);
+    assert_eq!(looked_at, 27);
+}
+
+#[test]
+fn a_program_and_its_options_come_after_two_dashes() {
+    let run = |words: &[&str]| match reads(words).cli {
+        Cli {
+            agent,
+            json,
+            command:
+                Command::Run {
+                    stdin,
+                    keep_env,
+                    command,
+                },
+        } => (agent, json, stdin, keep_env, command),
+        other => panic!("{other:?}"),
+    };
+    let words = |words: &[&str]| -> Vec<String> { words.iter().map(|&w| w.to_owned()).collect() };
+    let program = &["claude", "-p", "--json", "--agent", "x", "--", "-"];
+    assert_eq!(
+        run(&[&["run", "--"], &program[..]].concat()),
+        (None, false, false, vec![], words(program))
+    );
+    let options = [
+        "--agent",
+        "agent-a",
+        "run",
+        "--stdin",
+        "--keep-env",
+        "A",
+        "--keep-env=B",
+    ];
+    let agent = Some("agent-a".to_owned());
+    assert_eq!(
+        run(&[&options[..], &["--json", "--", "codex"]].concat()),
+        (agent, true, true, words(&["A", "B"]), words(&["codex"]))
+    );
+    for given in [
+        &["run", "claude"][..],
+        &["run", "claude", "-p", "Hello"],
+        &["run", "codex", "--", "exec"],
+        &["run", "--stdin", "codex", "exec", "--json"],
+    ] {
+        let why = wrong(given);
+        assert!(
+            why.starts_with("Put `--` before the program"),
+            "{given:?}: {why}"
+        );
+        assert!(why.ends_with("Nothing was done."), "{why}");
+    }
+    assert!(wrong(&["run"]).contains("PROGRAM"));
+    assert!(wrong(&["run", "--"]).contains("PROGRAM"));
+    assert!(wrong(&["run", "--clam", "--", "codex"]).contains("--clam"));
+    // What is asked for there is the program's help.
+    let help = run(&["run", "--", "codex", "--help"]);
+    assert_eq!(help.4, words(&["codex", "--help"]));
+}
+
+#[test]
+fn the_help_says_which_variables_a_program_doesnt_get() {
+    let help = shown(&["run", "--help"]);
+    for (_, names) in crate::run::TAKEN {
+        for name in names {
+            let there = help.lines().any(|line| line.trim() == *name);
+            assert!(there, "{name}: {help}");
+        }
+    }
+    assert!(help.contains("--keep-env NAME"), "{help}");
 }
 
 /// A command line as a shell would split it, as far as the examples go.

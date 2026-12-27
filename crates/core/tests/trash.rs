@@ -360,11 +360,12 @@ fn trashing_an_issue_somebody_has_is_refused_until_the_claim_ends() {
         .set_status(&owner_ctx(), &ids[1], "needs_check")
         .unwrap();
     b.store.claim(&c.ctx(), &ids[1], false, &[]).unwrap();
-    let has = |issue: &str, title: &str, crew: &str, checks| HeldIssue {
-        issue: issue.into(),
+    let has = |id: &str, title: &str, crew: &str, check| HeldIssue {
+        id: id.into(),
         title: title.into(),
+        outside: false,
         crew: crew.into(),
-        checks,
+        check,
     };
     let e = nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.trash(ctx, TrashKind::Issue, &ids[0])
@@ -443,7 +444,7 @@ fn issues_that_somebody_has_go_once_the_owner_knows_who() {
         let (words, held) = held::<()>(Err(e));
         let who: Vec<_> = held
             .iter()
-            .map(|one| format!("{}: {}", one.issue, one.crew))
+            .map(|one| format!("{}: {}", one.id, one.crew))
             .collect();
         (words, who.join(", "))
     };
@@ -692,7 +693,7 @@ fn a_project_or_a_team_that_somebody_works_in_stays_whatever_is_said() {
             vec![one(kind, &it), one(TrashKind::Issue, &id)],
         ] {
             let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.trash_all(ctx, &these));
-            assert_eq!(held::<()>(Err(e)).1[0].issue, id);
+            assert_eq!(held::<()>(Err(e)).1[0].id, id);
         }
     }
 }
@@ -1294,7 +1295,7 @@ fn retiring_somebody_with_work_ends_its_claims() {
     let has: Vec<_> = before
         .held
         .iter()
-        .map(|one| (&*one.issue, one.checks))
+        .map(|one| (&*one.id, one.check))
         .collect();
     assert_eq!(has, [("TST-1", false), ("TST-2", true)]);
 
@@ -1779,7 +1780,10 @@ fn every_column_with_a_text_is_thought_of() {
             "crew",
             "account_label family name name_key portrait strengths",
         ),
-        ("sessions", "crew_id external_id folder id program worktree"),
+        (
+            "sessions",
+            "cleared_in crew_id external_id folder id program program_run run_before worktree",
+        ),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),

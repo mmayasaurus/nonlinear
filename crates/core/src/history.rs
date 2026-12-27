@@ -7,6 +7,7 @@ use std::collections::hash_map::Entry;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
+use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::field_of;
 use crate::emptying::removed_words;
@@ -17,7 +18,7 @@ use crate::label_names::in_group;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CoreError, Field, HistoryLine, Store};
+use crate::{CoreError, Field, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -217,6 +218,11 @@ fn words(
             Some(reason) => Some(ending(&reason, text("words"))),
             None => crew()?,
         },
+        // Who was asked.
+        "claim.ask_handoff" => number("claim")
+            .map(|claim| crew_of_claim(conn, claim))
+            .transpose()?
+            .flatten(),
         "claim.override" => side["blocked_by"].as_array().and_then(|by| {
             let by: Vec<&str> = by.iter().filter_map(Value::as_str).collect();
             (!by.is_empty()).then(|| by.join(", "))
@@ -231,13 +237,12 @@ fn words(
             };
         }
         "handoff.add" => return handoff(conn, number("handoff"), issue_is_outside),
-        "ask.new" => {
-            // Nonlinear's own notices can name files of several issues. Their text says
-            // which of those are from outside.
-            let question = text("question");
-            let mut lines = question.iter().flat_map(|question| question.lines());
-            let outside = lines.any(|line| line == OUTSIDE);
-            return Ok((question, outside));
+        "ask.new" => return Ok(asked(text("question"))),
+        // What it was about.
+        "ask.over" => {
+            let ask =
+                number("ask").map(|id| one(conn, "SELECT question FROM asks WHERE id = ?1", id));
+            return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "claim.told" | "crew.key" => crew()?,
@@ -248,13 +253,69 @@ fn words(
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),
+        "session.clear" | "session.end" | "session.lapse" | "session.run" | "session.run_end"
+        | "session.take_over" => {
+            place_of(conn, side)?.map(|(_, program, folder)| format!("{program} in {folder}"))
+        }
+        // Nonlinear does that by itself, so the line has to say whose files they are.
+        "session.watch" => place_of(conn, side)?.zip(side["watched"].as_bool()).map(
+            |((name, _, folder), watched)| {
+                let how = if watched { "watched" } else { "not watched" };
+                format!("{name} in {folder}, {how}")
+            },
+        ),
         "backup.second_folder" => text("folder"),
+        "backup.not_copied" => number("first").zip(number("second")).map(not_copied),
+        "clock.gap" => number("from").zip(number("to")).map(gap),
+        "requests.forget" => number("replies").map(|replies| match replies {
+            1 => "1 reply older than 7 days".into(),
+            _ => format!("{replies} replies older than 7 days"),
+        }),
         "pref.set" => text("pref"),
         "trash.empty" => removed_words(side),
-        // The rest has only numbers in it.
+        "trash.finished" => number("files").map(|_| "Nothing of it is left".into()),
+        // A column that was numbered again has only numbers in it. Anything else is
+        // newer than this program.
         _ => None,
     };
     Ok((ours, false))
+}
+
+/// What was asked. Nonlinear's own notices can name files of several issues, and their
+/// text says which of those are from outside.
+fn asked(question: Option<String>) -> Said {
+    let mut lines = question.iter().flat_map(|question| question.lines());
+    let outside = lines.any(|line| line == OUTSIDE);
+    (question, outside)
+}
+
+/// How many files the last backup lacks, in the first folder and in the second.
+fn not_copied((first, second): (i64, i64)) -> String {
+    let files = |count: i64| match count {
+        1 => "1 file wasn't copied".to_owned(),
+        _ => format!("{count} files weren't copied"),
+    };
+    match (first, second) {
+        (0, 0) => "Every file was copied".into(),
+        (_, 0) => files(first),
+        (0, _) => format!("{} to the second folder", files(second)),
+        _ => format!(
+            "{}, and {} to the second folder",
+            files(first),
+            files(second)
+        ),
+    }
+}
+
+/// How far the clock went at once. The Mac slept, Nonlinear didn't run, or the clock was
+/// changed.
+fn gap((from, to): (Ms, Ms)) -> String {
+    let by = span(from.abs_diff(to));
+    if to < from {
+        format!("The clock went back by {by}.")
+    } else {
+        format!("The clock is {by} further on. That time doesn't count.")
+    }
 }
 
 /// One text by the number of its row. Nothing if that is gone.
@@ -264,6 +325,35 @@ pub(crate) fn one(conn: &Connection, sql: &str, id: i64) -> Result<Option<String
 
 fn name_of(conn: &Connection, crew: i64) -> Result<String, CoreError> {
     shown(conn, format!("crew:{crew}"))
+}
+
+fn crew_of_claim(conn: &Connection, claim: i64) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT 'crew:' || crew_id FROM claims WHERE id = ?1";
+    one(conn, sql, claim)?
+        .map(|crew| shown(conn, crew))
+        .transpose()
+}
+
+/// Whose session this is about, with which program, and where that is today: the
+/// worktree if there is one.
+fn place_of(
+    conn: &Connection,
+    side: &Value,
+) -> Result<Option<(String, String, String)>, CoreError> {
+    let found = conn
+        .query_row(
+            // It has none any more if it was called like an issue that was removed for good.
+            "SELECT 'crew:' || crew_id, program,
+                 iif(folder = '', 'a folder whose name was removed', coalesce(worktree, folder))
+             FROM sessions WHERE id = ?1",
+            [side["session"].as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let Some((crew, program, place)) = found else {
+        return Ok(None);
+    };
+    Ok(Some((shown(conn, crew)?, program, place)))
 }
 
 /// Why an issue was stuck until it was given another status.

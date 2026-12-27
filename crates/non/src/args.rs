@@ -11,6 +11,9 @@ use std::path::PathBuf;
 use clap::error::ErrorKind;
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
+use crate::hooks::Program;
+use crate::run;
+
 const HELP: &str = include_str!("help.txt");
 
 #[derive(Debug, Parser)]
@@ -38,6 +41,37 @@ pub(crate) enum Command {
     /// End your shift, and let go of every issue you have
     #[command(after_help = "Example:\n  non sign-off")]
     SignOff,
+    /// Start an agent program on your shift, with no paid keys in its environment
+    #[command(override_usage = "non run [OPTIONS] -- <PROGRAM> [ITS WORDS]...",
+              after_help = run::help())]
+    Run {
+        /// Give the program what comes on standard input
+        #[arg(long)]
+        stdin: bool,
+        /// Leave this variable in its environment. Repeat it for each
+        #[arg(long = "keep-env", value_name = "NAME")]
+        keep_env: Vec<String>,
+        /// The program, and everything that it is to be started with
+        #[arg(value_name = "PROGRAM", required = true)]
+        command: Vec<String>,
+    },
+    /// Show what makes Claude Code or Codex say by itself that an agent is at work
+    #[command(after_help = "Example:\n  non hooks show --program claude")]
+    Hooks {
+        #[command(subcommand)]
+        what: Hooks,
+    },
+    /// What Claude Code and Codex run by themselves. It isn't for you to type
+    #[command(
+        hide = true,
+        after_help = "It reads what happened from standard input. What to put \
+                                         into the settings, so that they run it: non hooks show"
+    )]
+    Hook {
+        /// Which of the two runs it
+        #[arg(long, value_enum, value_name = "PROGRAM")]
+        program: Program,
+    },
     /// Say who you are, and whether you are on shift
     #[command(after_help = "Example:\n  non whoami")]
     Whoami,
@@ -352,6 +386,17 @@ pub(crate) enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+pub(crate) enum Hooks {
+    /// Show the text, and the file it belongs in. Nothing is changed
+    #[command(after_help = "Example:\n  non hooks show --program codex")]
+    Show {
+        /// Which program it is for
+        #[arg(long, value_enum, value_name = "PROGRAM")]
+        program: Program,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub(crate) enum Asks {
     /// The questions that wait for the owner
     #[command(
@@ -494,7 +539,15 @@ const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
     [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
 
 /// What an option takes that is never more than one word, as its help calls it.
-const ONE_WORD: [&str; 6] = ["NUMBER", "FILE-NUMBER", "1-4", "ID", "TEAM", "NAME"];
+const ONE_WORD: [&str; 7] = [
+    "NUMBER",
+    "FILE-NUMBER",
+    "1-4",
+    "ID",
+    "TEAM",
+    "NAME",
+    "PROGRAM",
+];
 
 fn walk(given: &[&str]) -> Result<Walked, Unclear> {
     let mut definition = Cli::command();
@@ -611,6 +664,14 @@ fn walk(given: &[&str]) -> Result<Walked, Unclear> {
             _ => None,
         };
         no_text = why.or(no_text);
+    }
+    // Its options are its own, and some of them are called like ours.
+    if path == ["run"] && !plain.is_empty() && undivided != Some(0) {
+        no_text = Some(
+            "Put `--` before the program, so that its options stay its own: non run -- PROGRAM. \
+             Nothing was done."
+                .into(),
+        );
     }
     // `list` is a word there, unlike most of what lists something elsewhere.
     if path == ["ask"] && options.iter().any(|option| option == "--list") {

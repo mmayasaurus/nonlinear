@@ -1,1090 +1,408 @@
-//! Walks: many calls after each other, with the trash among them, taken back as a whole or
-//! with something else in between.
+//! Random courses of events around one issue. All the rules about sessions serve two:
 //!
-//! Each run goes through a few worlds only, and through others each time. For more of them:
-//! `PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk`
+//! 1. Whoever works keeps the claim.
+//! 2. What nobody works on ends by itself.
+//!
+//! An agent claims an issue and works on it for four hours, in ordinary ways. Around it
+//! things happen that have cost an agent its issue before, or have kept one that nobody
+//! worked on: it goes to another worktree, clears its conversation, starts a helper,
+//! somebody opens a second window under its name, and another agent works next door. Now
+//! and then it is in one command of 40 minutes, in which only its files show it, and which
+//! starts a helper at its end: that one takes its place and says when it has ended. In
+//! some courses its own start was never heard. Then it stops, with a word or without, and
+//! everybody else goes on. The first rule is looked at after every step, the second after
+//! the end.
+//!
+//! What a course leaves out, because Nonlinear can't tell it from work, or from none:
+//! - An agent with hooks is heard from every five minutes, but for one long command. One
+//!   without types a command at least every 100 minutes, where it counts: where it is if
+//!   its commands name its run, and otherwise where it claimed, as it is told to.
+//! - Helpers and the second window are Claude Code, whose commands name their run. A
+//!   helper of another program can't be told from the agent that started it.
+//! - A long command is where the agent claimed, and ends well before the agent stops. While
+//!   the helper from its end has the place, the agent clears nothing and types nothing.
+//! - After the end nobody changes a file where the agent was, and nobody types a command
+//!   under its name. Either could be work on its issue.
+//! - The computer never sleeps, and files are watched all the time.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
+use std::fs;
+use std::path::PathBuf;
 
-use std::collections::{BTreeMap, BTreeSet};
-
-use common::asked::{Asked, all, ask, asked, lines_after, undo};
-use common::edits::{
-    add, all_there_is, basics, change, difference, edit, edit_and_say_yes, new_project, row, status,
-};
-use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{
-    ChangedSince, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, NewLabel, Part, Rows,
-    ToTrash, TrashId, TrashKind, Undone, What,
-};
-use proptest::prelude::*;
-use proptest::sample::{Index, select};
-use serde_json::{Value, json};
+use nonlinear_core::{Actor, Ctx, NewCrew, Report, SignOn, Spot, Start};
+use nonlinear_wire::{Place, names_its_run};
 
-/// What the owner can take back: all of `Asked`, and what else the window can do.
-#[derive(Debug, Clone)]
-enum Call {
-    Asked(Asked),
-    /// Several fields of one issue at once.
-    ManyFields(usize, usize),
-    /// A label by its number, on or off.
-    Label(usize, Index, bool),
-    Project(usize, Option<Index>),
-    /// A field of a label itself, and to what.
-    OfALabel(Index, usize, usize),
-    OfAProject(Index, usize, usize),
-    /// New words for a fact or a comment.
-    Words(TrashKind, Index),
-    Teams(usize, usize),
-    Trash(Vec<(TrashKind, Index)>),
-    PutBack(Vec<(TrashKind, Index)>),
-}
+const MINUTE: i64 = 60_000;
+/// How many steps of five minutes the agent works, and how many the others go on after.
+const WORKS: u64 = 48;
+const AFTER: u64 = 27;
+/// After the last work on an issue nobody may have it for longer than this: the limit that
+/// counts for its agent, and one step. That is the longer one for an agent that shows only
+/// by its commands that it is there, and the shorter one for an agent with hooks.
+const FREE_AFTER: i64 = 125 * MINUTE;
+const FREE_AFTER_HOOKS: i64 = 35 * MINUTE;
+/// How many steps one long command takes, and how long before the agent stops the last
+/// one may begin: the helper from its end has to be over by then.
+const LONG: u64 = 8;
+const LAST_LONG: u64 = WORKS - LONG - 4;
+/// The two worktrees: the one that the agent claims in, and another.
+const MAIN: usize = 0;
+const TREE: usize = 1;
 
-fn call() -> impl Strategy<Value = Call> {
-    let at = || 0..12_usize;
-    let one = any::<Index>;
-    let things = || {
-        let kind = prop_oneof![
-            5 => Just(TrashKind::Issue),
-            2 => Just(TrashKind::Project),
-            3 => Just(TrashKind::Label),
-            2 => Just(TrashKind::Comment),
-            1 => Just(TrashKind::File),
-            2 => Just(TrashKind::Fact),
-            1 => Just(TrashKind::Team),
-            1 => Just(TrashKind::Crew),
-        ];
-        prop::collection::vec((kind, one()), 1..4)
-    };
-    prop_oneof![
-        16 => asked().prop_map(Call::Asked),
-        1 => (at(), at()).prop_map(|(at, to)| Call::ManyFields(at, to)),
-        2 => (at(), one(), any::<bool>()).prop_map(|(at, label, on)| Call::Label(at, label, on)),
-        1 => (at(), prop::option::weighted(0.8, one())).prop_map(|(at, to)| Call::Project(at, to)),
-        2 => (one(), 0..4_usize, at()).prop_map(|(which, field, to)| Call::OfALabel(which, field, to)),
-        1 => (one(), 0..5_usize, at()).prop_map(|(which, field, to)| Call::OfAProject(which, field, to)),
-        2 => (select(&[TrashKind::Fact, TrashKind::Comment][..]), one())
-            .prop_map(|(kind, which)| Call::Words(kind, which)),
-        1 => (0..3_usize, 0..4_usize).prop_map(|(who, teams)| Call::Teams(who, teams)),
-        4 => things().prop_map(Call::Trash),
-        2 => things().prop_map(Call::PutBack),
-    ]
-}
+/// Dice that fall the same way for the same seed.
+struct Dice(u64);
 
-/// Something that happens before a call or after it.
-#[derive(Debug, Clone)]
-enum Happens {
-    Step(Step),
-    Call(Call),
-}
-
-fn happens() -> impl Strategy<Value = Happens> {
-    prop_oneof![
-        step().prop_map(Happens::Step),
-        call().prop_map(Happens::Call),
-    ]
-}
-
-/// The same about another issue. Whoever does something to any of them hardly ever meets what
-/// somebody else has just done.
-fn about(issue: usize, happens: &Happens) -> Happens {
-    let mut happens = happens.clone();
-    match &mut happens {
-        Happens::Step(step) | Happens::Call(Call::Asked(Asked::One(step))) => match step {
-            Step::Claim(_, at)
-            | Step::Unclaim(_, at)
-            | Step::EndClaim(at, _)
-            | Step::Done(_, at)
-            | Step::Check(_, at, _)
-            | Step::Status(at, _)
-            | Step::Ask(_, at)
-            | Step::Stuck(_, at, _)
-            | Step::Label(at, _)
-            | Step::Edit(at, ..)
-            | Step::Place(at, ..)
-            | Step::MoveToTeam(at, _) => *at = issue,
-            _ => {}
-        },
-        Happens::Call(Call::Asked(Asked::Edits(edits))) => edits[0].0 = issue,
-        Happens::Call(Call::ManyFields(at, _) | Call::Label(at, ..) | Call::Project(at, _)) => {
-            *at = issue;
-        }
-        Happens::Call(_) => {}
+impl Dice {
+    fn new(seed: u64) -> Dice {
+        Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
     }
-    happens
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) % n
+    }
+
+    fn one_in(&mut self, n: u64) -> bool {
+        self.below(n) == 0
+    }
 }
 
-/// Texts from the database, each a single column.
-fn texts(b: &Bench, sql: &str) -> Vec<String> {
-    let read = b.store.read(|c| {
-        let mut statement = c.prepare(sql)?;
-        let found = statement.query_map([], |r| r.get(0))?;
-        Ok(found.collect::<Result<_, _>>()?)
-    });
-    read.unwrap()
+/// A program at work under an agent's name.
+#[derive(Clone)]
+struct Program {
+    crew: i64,
+    /// What it is called. The commands of "claude" always name their run, and those of
+    /// the others never do.
+    name: &'static str,
+    /// What its hooks call the run, and its commands if they name it.
+    run: String,
+    hooks: bool,
 }
 
-/// The IDs of what is in the trash by itself, or of what isn't there.
-fn ids(b: &Bench, kind: TrashKind, in_the_trash: bool) -> Vec<String> {
-    let is = if in_the_trash {
-        "IS NOT NULL"
-    } else {
-        "IS NULL"
+struct World {
+    b: Bench,
+    places: [PathBuf; 2],
+    /// What happened, for whoever has to find out why a rule was broken.
+    log: Vec<String>,
+}
+
+impl World {
+    fn new() -> World {
+        let b = Bench::quick();
+        let places = ["main", "tree"].map(|name| {
+            let path = b.dir.path().join(name);
+            fs::create_dir_all(&path).unwrap();
+            path.canonicalize().unwrap()
+        });
+        let log = Vec::new();
+        World { b, places, log }
+    }
+
+    fn crew(&self, name: &str) -> i64 {
+        let new = NewCrew {
+            name: name.into(),
+            family: "one".into(),
+            portrait: None,
+            strengths: String::new(),
+            account_label: None,
+            teams: Vec::new(),
+        };
+        self.b.store.add_crew(&owner_ctx(), new).unwrap().0
+    }
+
+    fn spot(&self, program: &Program, place: usize, names_the_run: bool) -> Spot {
+        let folder = self.places[place].clone();
+        Spot::look_up(&Place {
+            program: program.name.into(),
+            worktree: Some(folder.clone()),
+            folder,
+            session: names_the_run.then(|| program.run.clone()),
+            program_run: None,
+        })
+        .unwrap()
+    }
+
+    /// What a hook of the program says from a place.
+    fn hook(&self, program: &Program, place: usize, report: Report) {
+        let spot = self.spot(program, place, true);
+        // A start can be refused. Then the program goes on all the same.
+        let _ = self
+            .b
+            .store
+            .report(&ctx(program.crew, None), program.name, &spot, report);
+    }
+
+    /// What the server does with a command from a place: it finds the session that the
+    /// command counts for, and notes that somebody was there. Gives back that session.
+    fn command(&self, program: &Program, place: usize) -> Option<String> {
+        let spot = self.spot(program, place, names_its_run(program.name));
+        let session = self.b.store.session_for(program.crew, &spot).ok()?;
+        match &session {
+            Some(session) => self.b.store.asked_from(session, &spot).unwrap(),
+            None => self.b.store.asked_elsewhere(program.crew, &spot).unwrap(),
+        }
+        session
+    }
+
+    /// Claims an issue with a command, which begins a session if there is none.
+    fn claims(&self, program: &Program, place: usize, id: &str) {
+        let session = self.command(program, place).unwrap_or_else(|| {
+            let spot = self.spot(program, place, names_its_run(program.name));
+            let on = SignOn {
+                program: program.name.into(),
+                folder: self.places[place].clone(),
+                worktree: Some(self.places[place].clone()),
+                external_id: names_its_run(program.name).then(|| program.run.clone()),
+                hooked: false,
+                wrapped: false,
+                take_over: false,
+            };
+            let started = self.b.store.start_session_at(program.crew, on, &spot);
+            started.unwrap()
+        });
+        let asks = ctx(program.crew, Some(session));
+        self.b.store.claim(&asks, id, false, &[]).unwrap();
+    }
+
+    /// A file changes in a place, and the watch passes that on.
+    fn file_changes(&self, place: usize) {
+        let to_watch = self.b.store.worktrees_to_watch().unwrap();
+        self.b.store.note_watched(&to_watch).unwrap();
+        self.b.store.note_change_in(&self.places[place]).unwrap();
+    }
+
+    fn held(&self, id: &str) -> bool {
+        self.b.store.view_issue(id).unwrap().claim.is_some()
+    }
+
+    /// Five minutes pass. No part of them is long enough to pass for a sleep.
+    fn step(&self) {
+        for minutes in [2, 2, 1] {
+            self.b.clock.advance(minutes * MINUTE);
+            self.b.store.tick().unwrap();
+        }
+    }
+}
+
+fn ctx(crew: i64, session: Option<String>) -> Ctx {
+    Ctx {
+        actor: Actor::Crew(crew),
+        session,
+        request_id: None,
+    }
+}
+
+/// One course. Panics with all that happened in it if one of the two rules is broken.
+fn course(seed: u64) {
+    let mut dice = Dice::new(seed);
+    let mut w = World::new();
+    let (crew, next_door) = (w.crew("agent-a"), w.crew("agent-b"));
+    let (id, theirs) = (w.b.issue("One"), w.b.issue("Next door"));
+    let program = |name, run: &str, hooks| Program {
+        crew,
+        name,
+        run: run.into(),
+        hooks,
     };
-    let table = match kind {
-        TrashKind::Issue => {
-            return texts(
-                b,
-                &format!(
-                    "SELECT prefix || '-' || number FROM issues JOIN teams ON teams.id = team_id
-                     WHERE issues.trashed_at {is} AND trashed_with IS NULL ORDER BY issues.id"
-                ),
+    let mut agent = match seed % 4 {
+        0 => program("claude", "run-0", true),
+        1 => program("codex", "run-0", true),
+        // Claude Code without its hooks, and a program that has none.
+        2 => program("claude", "run-0", false),
+        _ => program("other", "run-0", false),
+    };
+    let neighbour = (seed % 8 < 4).then(|| Program {
+        crew: next_door,
+        ..program("claude", "next-door", true)
+    });
+    w.log.push(format!(
+        "{} with hooks: {}, a neighbour: {}",
+        agent.name,
+        agent.hooks,
+        neighbour.is_some()
+    ));
+
+    // In one course of three nobody hears its start, as when the server was closed then.
+    let start_is_heard = seed % 3 != 2;
+    if agent.hooks && start_is_heard {
+        w.hook(&agent, MAIN, Report::Started(Start::New));
+    }
+    w.log.push(format!("its start is heard: {start_is_heard}"));
+    w.claims(&agent, MAIN, &id);
+    if let Some(neighbour) = &neighbour {
+        w.hook(neighbour, TREE, Report::Started(Start::New));
+        w.claims(neighbour, TREE, &theirs);
+    }
+    // Where the agent is, when its next command is due, and who else is there under its
+    // name.
+    let (mut at, mut due) = (MAIN, 1 + dice.below(12));
+    let (mut helper, mut window): (Option<(Program, usize)>, Option<Program>) = (None, None);
+    // How many steps of one long command are left, and whether the helper from its end
+    // has the agent's place.
+    let (mut long, mut waits) = (0, false);
+    let mut ended = 0;
+
+    for step in 0..WORKS + AFTER {
+        w.step();
+        let works = step < WORKS;
+        let mut happened = Vec::new();
+        if works && waits {
+            // The helper says that it has ended. The agent's command is over with that,
+            // and what its tools say next has to give it the place back.
+            if let Some((program, place)) = helper.take() {
+                w.hook(&program, place, Report::Ended);
+            }
+            waits = false;
+            happened.push("the helper from its long command has ended".into());
+        }
+        if works && long > 0 {
+            // Nothing is heard from it, and nothing else happens around it.
+            long -= 1;
+            w.file_changes(MAIN);
+            happened.push("is in its long command, and changes a file".into());
+            if long == 0 {
+                let new = program("claude", &format!("helper-{step}"), true);
+                w.hook(&new, MAIN, Report::Started(Start::New));
+                helper = Some((new, MAIN));
+                waits = true;
+                // It types nothing for a while after, so only its hooks can show it.
+                due = due.max(step + LONG);
+                happened.push("ends it by starting a helper, which has its place".into());
+            }
+        } else if works {
+            match dice.below(12) {
+                0 => {
+                    at = 1 - at;
+                    // Most of the time it types something there soon.
+                    due = due.min(step + dice.below(3));
+                    happened.push(format!("goes to {}", ["main", "tree"][at]));
+                }
+                1 if agent.hooks && agent.name == "claude" => {
+                    w.hook(&agent, at, Report::Cleared);
+                    agent.run = format!("run-{step}");
+                    w.hook(&agent, at, Report::Started(Start::Cleared));
+                    happened.push("clears its conversation".into());
+                }
+                2 if helper.is_none() => {
+                    let new = program("claude", &format!("helper-{step}"), true);
+                    w.hook(&new, at, Report::Started(Start::New));
+                    helper = Some((new, at));
+                    happened.push("starts a helper".into());
+                }
+                3 if window.is_none() => {
+                    let new = program("claude", "window", true);
+                    w.hook(&new, MAIN, Report::Started(Start::New));
+                    window = Some(new);
+                    happened.push("a second window opens".into());
+                }
+                4 if agent.hooks && at == MAIN && helper.is_none() && step < LAST_LONG => {
+                    long = LONG;
+                    happened.push("begins one long command".into());
+                }
+                _ => {}
+            }
+            // The agent works: its tools say so, a file changes, or it types a command.
+            if agent.hooks {
+                w.hook(&agent, at, Report::Working);
+            }
+            if dice.one_in(2) {
+                w.file_changes(at);
+                happened.push("changes a file".into());
+            }
+            if step >= due {
+                // Where that doesn't count, it is told to carry on where it claimed.
+                let counts = w.command(&agent, at).or_else(|| w.command(&agent, MAIN));
+                due = step + 8 + dice.below(13);
+                happened.push(format!(
+                    "types a command, which counts: {}",
+                    counts.is_some()
+                ));
+            }
+        } else if step == WORKS {
+            ended = w.b.store.now();
+            let with_a_word = agent.hooks && dice.one_in(2);
+            if with_a_word {
+                w.hook(&agent, at, Report::Ended);
+            }
+            happened.push(format!("stops, with a word: {with_a_word}"));
+        }
+        // Everybody else goes on, whether the agent is there or not. What a helper types
+        // after its agent has stopped would be work on the issue, so it types nothing then.
+        if let Some((program, place)) = &helper {
+            w.hook(program, *place, Report::Working);
+            if works && dice.one_in(3) {
+                w.command(program, *place);
+            }
+            // The one from a long command ends with a word, in the next step.
+            if !waits && dice.one_in(8) {
+                // Stopped hard, it says nothing.
+                if dice.one_in(2) {
+                    w.hook(program, *place, Report::Ended);
+                }
+                helper = None;
+                happened.push("the helper is gone".into());
+            }
+        }
+        if let Some(window) = &window {
+            w.hook(window, MAIN, Report::Working);
+        }
+        // The neighbour is in one long command, with nothing but its files to show it.
+        if neighbour.is_some() {
+            w.file_changes(TREE);
+        }
+        w.log.push(format!("{step}: {}", happened.join(", ")));
+
+        let told = |rule: &str| format!("seed {seed}: {rule}\n{}", w.log.join("\n"));
+        let free_after = if agent.hooks {
+            FREE_AFTER_HOOKS
+        } else {
+            FREE_AFTER
+        };
+        let free_by_now = !works && w.b.store.now() - ended > free_after;
+        if works {
+            assert!(
+                w.held(&id),
+                "{}",
+                told("the agent works and lost its issue")
+            );
+        } else if free_by_now {
+            assert!(
+                !w.held(&id),
+                "{}",
+                told("nobody works on the issue, and it is held")
             );
         }
-        TrashKind::Team => {
-            let sql = format!("SELECT prefix FROM teams WHERE trashed_at {is} ORDER BY id");
-            return texts(b, &sql);
-        }
-        TrashKind::Comment => "comments",
-        TrashKind::File => "attachments",
-        TrashKind::Project => "projects",
-        TrashKind::Label => "labels",
-        TrashKind::Fact => "brain",
-        TrashKind::Crew => "crew",
-    };
-    let sql = format!("SELECT CAST(id AS TEXT) FROM {table} WHERE trashed_at {is} ORDER BY id");
-    texts(b, &sql)
-}
-
-fn one_of<'a, T>(all: &'a [T], which: &Index) -> Option<&'a T> {
-    (!all.is_empty()).then(|| which.get(all))
-}
-
-struct Walk {
-    world: World,
-    /// How many words were made up. None is there twice.
-    words: usize,
-}
-
-impl Walk {
-    fn new() -> Walk {
-        let world = World::new();
-        let b = &world.b;
-        let second = b
-            .store
-            .add_project(&owner_ctx(), new_project("Second"))
-            .unwrap();
-        let mut theirs = new_project("Theirs");
-        theirs.team = "OTH".into();
-        let theirs = b.store.add_project(&owner_ctx(), theirs).unwrap();
-        for (at, project) in [None, Some(1), Some(second), Some(theirs)]
-            .iter()
-            .enumerate()
-        {
-            let words = format!("fact{at}x");
-            b.store
-                .learn(&owner_ctx(), "rule", &words, None, *project)
-                .unwrap();
-        }
-        for (team, group, name) in [
-            (None, None, "Everywhere"),
-            (None, Some("Mood"), "Good"),
-            (Some("OTH"), Some("mood"), "Bad"),
-            (Some("OTH"), Some("size"), "Huge"),
-        ] {
-            let label = NewLabel {
-                team: team.map(Into::into),
-                group: group.map(Into::into),
-                name: name.into(),
-                color: None,
-            };
-            b.store.add_label_to_team(&owner_ctx(), label).unwrap();
-        }
-        let mut walk = Walk { world, words: 0 };
-        for (team, project) in [("OTH", theirs), ("TST", second)] {
-            let mut new = new_issue("In a project");
-            new.team = Some(team.into());
-            new.project = Some(project);
-            new.labels = vec![LABELS[2].into()];
-            let id = create(&walk.world.b, new);
-            walk.world.issues.push(id);
-        }
-        walk
-    }
-
-    fn word(&mut self) -> String {
-        self.words += 1;
-        format!("word{}x", self.words)
-    }
-
-    fn happens(&mut self, happens: &Happens) {
-        match happens {
-            Happens::Step(step) => self.world.take(step),
-            Happens::Call(call) => self.call(call),
-        }
-    }
-
-    /// The issues that these lines are about, by their places in the world.
-    fn issues_in(&self, lines: &[HistoryLine]) -> Vec<usize> {
-        let number = |id: &String| row_id(&self.world.b, id);
-        let theirs: BTreeSet<i64> = lines
-            .iter()
-            .flat_map(|line| &line.issue)
-            .map(number)
-            .collect();
-        let all = self.world.issues.iter().enumerate();
-        let these = all.filter(|(_, id)| theirs.contains(&number(id)));
-        these.map(|(at, _)| at).collect()
-    }
-
-    /// Asks for it, as somebody would who sees what is there. A refusal is fine too.
-    fn call(&mut self, call: &Call) {
-        let word = self.word();
-        let (b, owner) = (&self.world.b, owner_ctx());
-        let there = |at: usize| {
-            let id = self.world.issue(at);
-            b.store.view_issue(&id).ok().map(|_| row(b, &id))
-        };
-        let basics = basics(b);
-        let these = |things: &[(TrashKind, Index)], inside| -> Vec<TrashId> {
-            let one = |(kind, which): &(TrashKind, Index)| {
-                let id = one_of(&ids(b, *kind, inside), which)?.clone();
-                Some(TrashId { kind: *kind, id })
-            };
-            things.iter().filter_map(one).collect()
-        };
-        match call {
-            Call::Asked(asked) => ask(&mut self.world, asked),
-            Call::ManyFields(at, to) => {
-                let Some(row) = there(*at) else { return };
-                let kind = ["backlog", "todo", "review", "done"][to % 4];
-                let to_status = status(b, &row.team, kind);
-                let changes = vec![
-                    change(Field::Title, json!(row.title), json!(word)),
-                    change(Field::Status, json!(row.status), json!(to_status)),
-                    change(Field::Area, json!(row.area), json!("Somewhere")),
-                    change(Field::Owners, json!(null), add(json!(["owner"]))),
-                ];
-                let what = What::Issue(row.id);
-                let _ = b.store.edit(&owner, &[Edit { what, changes }]);
-            }
-            Call::Label(at, label, on) => {
-                let (Some(row), Some(label)) = (there(*at), one_of(&basics.labels, label)) else {
-                    return;
-                };
-                let (add, remove) = if *on {
-                    (vec![label.id], vec![])
-                } else {
-                    (vec![], row.labels.clone())
-                };
-                let to = json!({ "add": add, "remove": remove });
-                edit_and_say_yes(b, edit(What::Issue(row.id), Field::Labels, json!(null), to));
-            }
-            Call::Project(at, to) => {
-                let Some(row) = there(*at) else { return };
-                let to = to
-                    .as_ref()
-                    .and_then(|to| one_of(&basics.projects, to))
-                    .map(|to| to.id);
-                let edit = edit(
-                    What::Issue(row.id),
-                    Field::Project,
-                    json!(row.project),
-                    json!(to),
-                );
-                edit_and_say_yes(b, edit);
-            }
-            Call::OfALabel(which, field, to) => {
-                let Some(label) = one_of(&basics.labels, which) else {
-                    return;
-                };
-                let (field, from, to) = match field {
-                    0 => (Field::Name, json!(label.name), json!(word)),
-                    1 => {
-                        let groups = [None, Some("Size"), Some("mood"), Some("MOOD"), Some("New")];
-                        (Field::Group, json!(label.group), json!(groups[to % 5]))
-                    }
-                    2 => (
-                        Field::PickOne,
-                        json!(label.pick_one),
-                        json!(!label.pick_one),
-                    ),
-                    _ => {
-                        let color = ["plum", "leaf"][to % 2];
-                        (Field::Color, json!(label.color), json!(color))
-                    }
-                };
-                edit_and_say_yes(b, edit(What::Label(label.id), field, from, to));
-            }
-            Call::OfAProject(which, field, to) => {
-                let Some(project) = one_of(&basics.projects, which) else {
-                    return;
-                };
-                let somebody = basics.crew.get(*to).map(|crew| &crew.name);
-                let (field, from, to) = match field {
-                    0 => (Field::Name, json!(project.name), json!(word)),
-                    1 => {
-                        let state = ["planned", "started", "paused", "completed"][to % 4];
-                        (Field::State, json!(project.state), json!(state))
-                    }
-                    2 => (Field::Lead, json!(project.lead), json!(somebody)),
-                    3 => {
-                        let from = json!(project.orchestrator);
-                        (Field::Orchestrator, from, json!(somebody))
-                    }
-                    _ => {
-                        let label = basics.labels.get(*to).map(|label| label.id);
-                        let on = Vec::from_iter(label);
-                        (Field::Labels, json!(null), add(json!(on)))
-                    }
-                };
-                edit_and_say_yes(b, edit(What::Project(project.id), field, from, to));
-            }
-            Call::Words(kind, which) => {
-                let Some(id) = one_of(&ids(b, *kind, false), which).cloned() else {
-                    return;
-                };
-                let number = id.parse().unwrap();
-                let (what, field, column) = match kind {
-                    TrashKind::Fact => (What::Fact(number), Field::Text, "text FROM brain"),
-                    _ => (What::Comment(number), Field::Body, "body FROM comments"),
-                };
-                let now = &texts(b, &format!("SELECT {column} WHERE id = {id}"))[0];
-                edit_and_say_yes(b, edit(what, field, json!(now), json!(word)));
-            }
-            Call::Teams(who, to) => {
-                let id = self.world.agents[*who].id;
-                let Some(crew) = basics.crew.iter().find(|crew| crew.id == id) else {
-                    return;
-                };
-                let to = json!([&[][..], &["TST"], &["OTH"], &["OTH", "TST"]][*to]);
-                let from = json!(crew.teams);
-                edit_and_say_yes(b, edit(What::Crew(id), Field::Teams, from, to));
-            }
-            Call::Trash(things) => {
-                // The owner has seen who has which issue. In a project or a team that says nothing.
-                let seen = |one: TrashId| {
-                    let before = b.store.before_trash(one.kind, &one.id);
-                    let held = before.map(|before| before.held).unwrap_or_default();
-                    ToTrash {
-                        held_by: held.first().map(|held| held.crew.clone()),
-                        ..one.into()
-                    }
-                };
-                let these: Vec<_> = these(things, false).into_iter().map(seen).collect();
-                let _ = b.store.trash_all(&owner, &these);
-            }
-            Call::PutBack(things) => {
-                let _ = b.store.put_all_back(&owner, &these(things, true));
-            }
-        }
+        let neighbour_has_it = neighbour.is_none() || w.held(&theirs);
+        assert!(neighbour_has_it, "{}", told("the neighbour lost its issue"));
     }
 }
 
-// ---- What holds after every call ----
-
-/// What a window shows, and up to which event.
-struct Shown {
-    rows: BTreeMap<String, IssueRow>,
-    parts: BTreeMap<Part, String>,
-    at: i64,
-}
-
-fn shown(b: &Bench) -> Shown {
-    let current = b.store.rows(Rows::Current { team: None }).unwrap();
-    let finished = Rows::Finished {
-        before: None,
-        limit: 1000,
-    };
-    let rows = current
-        .rows
-        .into_iter()
-        .chain(b.store.rows(finished).unwrap().rows);
-    let mut parts = parts(b);
-    // The numbers in it go by what is outside, and the window asks for it whenever it is
-    // opened. So only what is there counts.
-    let trashed = b.store.trashed().unwrap().items.into_iter();
-    let trashed: Vec<_> = trashed.map(|one| (one.kind, one.id, one.at)).collect();
-    parts.insert(Part::Trash, format!("{trashed:?}"));
-    Shown {
-        rows: rows.map(|row| (row.id.clone(), row)).collect(),
-        parts,
-        at: current.at,
+/// Six courses for one kind of agent, half of them with a neighbour.
+fn courses(kind: u64) {
+    for round in 0..6 {
+        course(kind + 4 * round);
     }
 }
 
-/// Whoever follows the changes hears of each row and each part that looks different now.
-fn all_of_it_is_told(b: &Bench, was: &Shown, now: &Shown) {
-    let told = b.store.changes_since(was.at).unwrap();
-    for (part, text) in &now.parts {
-        assert!(
-            was.parts[part] == *text || told.parts.contains(part),
-            "nobody is told of {part:?}: {told:?}"
-        );
-    }
-    for id in was.rows.keys().chain(now.rows.keys()) {
-        assert!(
-            was.rows.get(id) == now.rows.get(id) || told.too_many || told.issues.contains(id),
-            "nobody is told of {id}: {told:?}"
-        );
-    }
+#[test]
+fn the_two_rules_hold_for_claude_code_with_hooks() {
+    courses(0);
 }
 
-/// What is in the trash shows nowhere else, and what isn't is there.
-fn the_trash_hides_what_is_in_it(walk: &Walk, shown: &Shown) {
-    let b = &walk.world.b;
-    let issues = "FROM issues i JOIN teams t ON t.id = i.team_id";
-    let hidden = texts(
-        b,
-        &format!(
-            "SELECT prefix || '-' || number {issues}
-             WHERE coalesce(i.trashed_at, t.trashed_at) IS NOT NULL"
-        ),
-    );
-    let names_one = |text: &str| hidden.iter().any(|id| text.contains(&format!("\"{id}\"")));
-    for (id, row) in &shown.rows {
-        assert!(!hidden.contains(id), "{id}");
-        let children = texts(
-            b,
-            &format!(
-                "SELECT prefix || '-' || number {issues}
-                 WHERE coalesce(i.trashed_at, t.trashed_at) IS NULL AND parent_id = {}",
-                common::row_number(b, id)
-            ),
-        );
-        assert_eq!(row.children.1 as usize, children.len(), "{id}");
-        let view = b.store.view_issue(id).unwrap();
-        let around = json!([row.parent, view.parent, view.links, view.blocked_by]);
-        assert!(!names_one(&around.to_string()), "{id}: {around}");
-    }
-    for ask in b.store.open_asks().unwrap() {
-        assert!(!ask.issue.is_some_and(|id| hidden.contains(&id)));
-    }
-    for agent in &walk.world.agents {
-        // Whoever is retired isn't there to ask.
-        for next in b.store.next(&agent.ctx(), None, 20).unwrap_or_default() {
-            assert!(!hidden.contains(&next.issue.id), "{}", next.issue.id);
-        }
-    }
-    let claimed = format!(
-        "SELECT prefix || '-' || number {issues} JOIN claims ON claims.issue_id = i.id
-         WHERE ended_at IS NULL AND coalesce(i.trashed_at, t.trashed_at) IS NOT NULL"
-    );
-    assert_eq!(texts(b, &claimed), [""; 0]);
-
-    // Every word that was made up is there once, and the search finds it if it shows.
-    let words = |is: &str| {
-        texts(
-            b,
-            &format!(
-                "SELECT title {issues}
-                 WHERE title LIKE 'word%' AND coalesce(i.trashed_at, t.trashed_at) {is}
-                 UNION SELECT body FROM comments c JOIN issues i ON i.id = issue_id
-                 JOIN teams t ON t.id = i.team_id
-                 WHERE body LIKE 'word%' AND coalesce(c.trashed_at, i.trashed_at, t.trashed_at) {is}
-                 UNION SELECT text FROM brain f LEFT JOIN projects p ON p.id = project_id
-                 LEFT JOIN teams t ON t.id = coalesce(f.team_id, p.team_id)
-                 WHERE coalesce(f.trashed_at, p.trashed_at, t.trashed_at) {is}"
-            ),
-        )
-    };
-    let (gone, there) = (words("IS NOT NULL"), words("IS NULL"));
-    for word in &gone {
-        assert_eq!(b.store.search(word, 5).unwrap(), [], "{word}");
-    }
-    for word in &there {
-        assert_ne!(b.store.search(word, 5).unwrap(), [], "{word}");
-    }
-    for id in shown.rows.keys().take(2) {
-        let Ok(brief) = b.store.brief(&walk.world.agents[0].ctx(), id, None) else {
-            continue;
-        };
-        for word in &gone {
-            assert!(!brief.contains(&**word), "{word} in the brief of {id}");
-        }
-    }
-    let alone: usize = TrashKind::ALL
-        .iter()
-        .filter(|kind| **kind != TrashKind::Crew)
-        .map(|kind| ids(b, *kind, true).len())
-        .sum();
-    assert_eq!(b.store.trashed().unwrap().items.len(), alone);
+#[test]
+fn the_two_rules_hold_for_codex_with_hooks() {
+    courses(1);
 }
 
-/// Each value by its table, its row and its column. A row without a number is a value itself.
-type Values = BTreeMap<[String; 3], Value>;
-
-/// Everything there is. What goes into the trash again went there then, so only whether it
-/// is there counts.
-fn values(b: &Bench) -> Values {
-    let mut found = Values::new();
-    for (table, rows) in all(b).as_object().unwrap() {
-        for row in rows.as_array().unwrap() {
-            let Some(id) = row.get("id") else {
-                found.insert([table.clone(), row.to_string(), String::new()], json!(true));
-                continue;
-            };
-            for (column, value) in row.as_object().unwrap() {
-                let key = [table.clone(), id.to_string(), column.clone()];
-                let value = match column.as_str() {
-                    "trashed_at" => json!(!value.is_null()),
-                    _ => value.clone(),
-                };
-                found.insert(key, value);
-            }
-        }
-    }
-    found
+#[test]
+fn the_two_rules_hold_for_claude_code_without_hooks() {
+    courses(2);
 }
 
-fn all_keys<'a>(of: &[&'a Values]) -> BTreeSet<&'a [String; 3]> {
-    of.iter().flat_map(|values| values.keys()).collect()
-}
-
-/// What is another than before. A label that was made on the way stays, and that is meant.
-/// Issues don't count once somebody was retired: what that crew member had doesn't come back.
-fn another(before: &Values, now: &Values, retired: bool) -> Vec<String> {
-    let mut found = Vec::new();
-    for key in all_keys(&[before, now]) {
-        let (was, is) = (before.get(key), now.get(key));
-        let new = key[0] == "labels" && was.is_none();
-        let of_the_retired = retired && ["issues", "issue_owners"].contains(&&*key[0]);
-        if was != is && !new && !of_the_retired {
-            found.push(format!("{key:?} {was:?} {is:?}"));
-        }
-    }
-    found
-}
-
-/// Who has which issue now: by the number of the claim, what the issue is called, and by whom.
-fn claims(b: &Bench, live: bool) -> BTreeMap<i64, [String; 2]> {
-    let is = if live { "IS NULL" } else { "IS NOT NULL" };
-    let sql = format!(
-        "SELECT json_array(claims.id, prefix || '-' || number, crew.name) FROM claims
-         JOIN issues ON issues.id = issue_id JOIN teams ON teams.id = team_id
-         JOIN crew ON crew.id = claims.crew_id WHERE ended_at {is}"
-    );
-    let one = |text: String| {
-        let (claim, issue, crew) = serde_json::from_str(&text).unwrap();
-        (claim, [issue, crew])
-    };
-    texts(b, &sql).into_iter().map(one).collect()
-}
-
-/// Whoever has an issue loses it only once the owner has said yes to that, and the answer says
-/// who had it. One in the trash is nowhere that somebody could take it from.
-fn no_claim_ends_without_a_word(
-    b: &Bench,
-    before: &BTreeMap<i64, [String; 2]>,
-    asked: &[ChangedSince],
-    undone: &Undone,
-) {
-    let (live, over) = (claims(b, true), claims(b, false));
-    for (claim, [issue, crew]) in before.iter().filter(|(claim, _)| !live.contains_key(claim)) {
-        let mut entries = asked.iter().filter(|one| one.called == "claim");
-        assert!(
-            entries.any(|one| one.what == *issue && one.by.as_ref() == Some(crew)),
-            "nobody asked about {crew} on {issue}: {asked:?}"
-        );
-        let [now_called, _] = &over[claim];
-        let had = |one: &HadIt| one.issue == *now_called && one.crew == *crew;
-        let ended = format!("The claim of {crew} on {issue} ended.");
-        assert!(
-            undone.had.iter().any(had) || undone.message.contains(&ended),
-            "nobody says that {crew} had {issue}: {undone:?}"
-        );
-    }
-}
-
-fn retires(lines: &[HistoryLine]) -> bool {
-    lines.iter().any(|line| line.what == "crew.retire")
-}
-
-/// Whether an undo asks about something that nobody did, because another undo has left it as it
-/// was, and that is meant. What a retired one had went to "To do" and stays there, so a call from
-/// before that finds another status than the one that it gave. And a label that was made on the
-/// way stays in its team, and would go into the trash with that.
-fn comes_of_what_stays(one: &ChangedSince, retired: bool) -> bool {
-    let labels = |names: &str| names.split(", ").all(|name| name.starts_with("the label "));
-    match one.called.as_str() {
-        "status" => retired,
-        "contents" => one.now.as_deref().is_some_and(labels),
-        _ => false,
-    }
-}
-
-/// Takes back what this event says, and holds what has to hold. Gives back the numbers of
-/// what it did, or why it can't be. `retired` as in `another`.
-fn goes_back(walk: &Walk, event: i64, retired: bool) -> Result<Vec<i64>, String> {
-    let b = &walk.world.b;
-    let (was, live) = (shown(b), claims(b, true));
-    let mut known = Vec::new();
-    let undone = match undo(b, event) {
-        Ok(undone) => undone,
-        Err(CoreError::ChangedSince(over))
-            if over.iter().all(|one| comes_of_what_stays(one, retired)) =>
-        {
-            known = over;
-            b.store.undo(&owner_ctx(), event, true).unwrap()
-        }
-        Err(CoreError::Invalid(why) | CoreError::NotFound(why)) => return Err(why),
-        Err(other) => panic!("{other:?}"),
-    };
-    let now = shown(b);
-    all_of_it_is_told(b, &was, &now);
-    the_trash_hides_what_is_in_it(walk, &now);
-    assert_eq!(undone.over, known);
-    // Another ID doesn't matter.
-    assert!(live.keys().eq(claims(b, true).keys()), "{undone:?}");
-    assert!(undone.message.ends_with('.'), "{}", undone.message);
-    Ok(undone.events)
-}
-
-/// A label that was made on the way stays. It can have the name by now that another one had
-/// before, and then that one can't have it again.
-fn has_the_name(why: &str) -> bool {
-    why.starts_with("The label \"") && why.ends_with("\" is there already.")
-        || why.starts_with("There is another label \"")
-}
-
-// ---- With something else in between ----
-
-/// What can stand in the way of a call that is taken back, once others did something. Each of
-/// these says what it is, and so what somebody can do about it. No other refusal is meant.
-fn is_in_the_way(why: &str) -> bool {
-    let ends = [
-        // What the call was about, or what it would be given again.
-        " is in the trash.",
-        " is in the trash already.",
-        " is in the trash. Put it back first.",
-        " can't come back alone. Put that back first.",
-        " went there with it.",
-        " and all of it comes back.",
-        // Somebody has done that by hand.
-        " isn't in the trash, so nothing changed.",
-        " isn't retired, so nothing changed.",
-        " What it lost on the way, such as its project, has to be set by hand.",
-        // Nobody who left the crew gets anything.
-        " isn't in the crew any more.",
-        " can't go back to it. Bring it back first.",
-        " is retired already.",
-        // It is in another team by now.
-        ", and this team has no such label.",
-        // The group of a label allows only one by now.
-        " Let the group allow more than one first.",
-        " Let the group allow more than one first, or take the other label off.",
-        " and there it allows one label at most. Change it there first.",
-        " is in no group, so there is nothing to choose from.",
-        // It is finished by now.
-        " is finished, so it can't be stuck.",
-    ];
-    has_the_name(why)
-        || ends.iter().any(|end| why.ends_with(end))
-        || why.contains("\" belongs to another team than ")
-        || why.starts_with("That would make a circle: ")
-        // Somebody works in a project or a team that would go there again.
-        || why.contains(" can't go to the trash now: ")
-}
-
-/// Whether the group of a label allows one label at most. One for every team decides too.
-fn takes_one(values: &Values, label: &str) -> bool {
-    let of = |id: &str, column: &str| values.get(&["labels", id, column].map(Into::into));
-    let group = |id: &str| Some(of(id, "grp")?.as_str()?.to_lowercase());
-    let decides = |id: &str| {
-        let team = of(id, "team_id");
-        team == Some(&Value::Null) || team == of(label, "team_id")
-    };
-    let takes_one = |[table, id, column]: &[String; 3]| {
-        (table.as_str(), column.as_str()) == ("labels", "pick_one")
-            && of(id, "pick_one") == Some(&json!(1))
-            && of(id, "trashed_at") == Some(&json!(false))
-            && decides(id)
-            && group(id) == group(label)
-    };
-    values.keys().any(takes_one)
-}
-
-/// What an issue is called, by the number of its row.
-fn id_of(values: &Values, issue: &Value) -> String {
-    let of = |table: &str, id: &Value, column: &str| {
-        let key = [table.into(), id.to_string(), column.into()];
-        values.get(&key).cloned().unwrap_or_default()
-    };
-    let prefix = of("teams", &of("issues", issue, "team_id"), "prefix");
-    let prefix = prefix.as_str().unwrap_or_default();
-    format!("{prefix}-{}", of("issues", issue, "number"))
-}
-
-/// Whether an issue isn't in the team of a label any more that is in the trash. `row` says which
-/// issue has which label.
-fn cant_go_along(theirs: &Values, now: &Values, row: &str) -> bool {
-    let row: Value = serde_json::from_str(row).unwrap();
-    let of = |values: &Values, table: &str, column: &str, of: &str| {
-        let key = [table.into(), row[column].to_string(), of.into()];
-        values.get(&key).cloned().unwrap_or_default()
-    };
-    let its_team = of(now, "labels", "label_id", "team_id");
-    of(now, "labels", "label_id", "trashed_at") == json!(true)
-        && !its_team.is_null()
-        && of(theirs, "issues", "issue_id", "team_id") == its_team
-        && of(now, "issues", "issue_id", "team_id") != its_team
-}
-
-/// What the owner was told would go into the trash along with a project or a team.
-fn goes_along(asked: &[ChangedSince]) -> Vec<String> {
-    let contents = asked.iter().filter(|one| one.called == "contents");
-    let names = contents.flat_map(|one| one.now.as_deref().unwrap_or_default().split(", "));
-    names.map(str::to_owned).collect()
-}
-
-/// What went into the trash with a project or a team, although it wasn't there after the call,
-/// and nobody was asked about it. `mine`, `theirs` and `now` as in `lost`.
-fn went_unseen([mine, theirs, now]: [&Values; 3], asked: &[ChangedSince]) -> Vec<String> {
-    let of = |values: &Values, table: &str, id: &str, column: &str| {
-        let key = [table, id, column].map(Into::into);
-        values.get(&key).cloned().unwrap_or_default()
-    };
-    let is_out = |values: &Values, table: &str, id: &str| {
-        of(values, table, id, "trashed_at") == json!(false)
-    };
-    let asked_about = goes_along(asked);
-    let mut unseen = Vec::new();
-    for [table, id, _] in theirs.keys().filter(|key| key[2] == "trashed_at") {
-        let holders = match table.as_str() {
-            "issues" | "brain" => &[("projects", "project_id"), ("teams", "team_id")][..],
-            "projects" | "labels" => &[("teams", "team_id")],
-            _ => continue,
-        };
-        for (holder, column) in holders {
-            let within = of(theirs, table, id, column);
-            let went = |holder_id: &str| {
-                is_out(theirs, holder, holder_id) && !is_out(now, holder, holder_id)
-            };
-            let was_there = is_out(mine, table, id) && of(mine, table, id, column) == within;
-            if within.is_null()
-                || was_there
-                || !is_out(theirs, table, id)
-                || !went(&within.to_string())
-            {
-                continue;
-            }
-            let text = |column: &str| of(theirs, table, id, column).as_str().map(str::to_owned);
-            let name = text("name").unwrap_or_default();
-            let called = match table.as_str() {
-                "issues" => id_of(theirs, &json!(id.parse::<i64>().unwrap())),
-                "brain" => format!("fact number {id}"),
-                "projects" => format!("the project \"{name}\""),
-                _ => match text("grp") {
-                    Some(group) => format!("the label \"{group} › {name}\""),
-                    None => format!("the label \"{name}\""),
-                },
-            };
-            if !asked_about.contains(&called) {
-                unseen.push(format!("{called}, in {holder} number {within}"));
-            }
-        }
-    }
-    unseen
-}
-
-/// What a call that was taken back left otherwise than it should have. `was` is from before
-/// it, `mine` from after it, `theirs` from after what others did then, and `now` from the end.
-/// `asked` is what the owner was asked about.
-fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String> {
-    let lies_in_the_trash = |table: &str, id: &str| {
-        let of = [table, id, "trashed_at"].map(Into::into);
-        all[2].get(&of) == Some(&json!(true))
-    };
-    let over = |field| asked.iter().any(|one| one.field == Some(field));
-    // What the owner was asked about an issue, by the number of its row.
-    let asked_about = |id: &str| {
-        let issue = id_of(all[2], &json!(id.parse::<i64>().unwrap()));
-        asked.iter().filter(move |one| one.what == issue)
-    };
-    let mut lost = Vec::new();
-    for key in all_keys(&all) {
-        let turned = |column: &str| {
-            let of = [key[0].clone(), key[1].clone(), column.into()];
-            all[2].get(&of) != all[3].get(&of)
-        };
-        // The same all the time.
-        let steady = |column: &str| {
-            let of = [key[0].clone(), key[1].clone(), column.into()];
-            all.iter().all(|values| values.get(&of) == all[0].get(&of))
-        };
-        let goes_by_others = match key.each_ref().map(String::as_str) {
-            // Places go by all the others in the same column, and what is found by all of this.
-            [_, _, "board_order"] | ["search", ..] => true,
-            // What somebody had who was retired doesn't come back.
-            ["issues" | "issue_owners", ..] if retired => true,
-            // And whoever is retired has nothing that is opened again. What somebody would own no
-            // more because they are retired again is asked about.
-            ["issue_owners", ..] => {
-                let row: Value = serde_json::from_str(&key[1]).unwrap();
-                let issue = id_of(all[2], &row["issue_id"]);
-                let owners = |one: &ChangedSince| one.field == Some(Field::Owners);
-                asked.iter().any(|one| owners(one) && one.what == issue)
-                    || lies_in_the_trash("crew", &row["crew_id"].to_string())
-            }
-            // The owner saw all of the list, or that things would lose a label. Or the issue went
-            // back to its team, and a label of the other one, which is in the trash, can't go along.
-            ["issue_labels" | "project_labels", ..] => {
-                [Field::Labels, Field::Group, Field::PickOne]
-                    .map(over)
-                    .contains(&true)
-                    || cant_go_along(all[2], all[3], &key[1])
-            }
-            ["done_means", ..] => over(Field::DoneMeans),
-            ["crew_teams", ..] => over(Field::Teams),
-            // It isn't in the project any more that the call was about, so it doesn't go where
-            // that goes. Or it is in there since, and the owner was asked whether it goes too.
-            ["issues", id, "trashed_at" | "trashed_with"] => {
-                let project = |values: &Values| {
-                    let of = ["issues", id, "project_id"].map(Into::into);
-                    values
-                        .get(&of)
-                        .filter(|project| !project.is_null())
-                        .cloned()
-                };
-                let [mine, theirs] = [all[1], all[2]].map(project);
-                (mine.is_some() && theirs != mine)
-                    || goes_along(asked)
-                        .contains(&id_of(all[2], &json!(id.parse::<i64>().unwrap())))
-            }
-            // The owner said yes to that. Nobody works on it any more then, so it isn't in progress
-            // either. Or it isn't stuck.
-            ["issues", id, "status_id"] => asked_about(id).any(|one| one.called == "claim"),
-            ["issues", id, "stuck_at" | "stuck_by" | "stuck_reason"] => {
-                asked_about(id).any(|one| one.field == Some(Field::NotStuck))
-            }
-            // An issue that goes back to its team gets the project that it had there.
-            ["issues", _, "project_id"] => over(Field::Project),
-            [_, _, "finished_at"] => turned("status_id"),
-            // That belongs to the group, and a label has it for as long as it is in there. One in
-            // the trash goes by the others when it comes back. And if what holds was as before
-            // already, because a group for every team says the same by now, then nothing is
-            // left to take back.
-            ["labels", _, "pick_one"] => {
-                let [was, mine, theirs, now] = all.map(|values| takes_one(values, &key[1]));
-                let holds = was != mine && was == theirs && was == now;
-                holds || !steady("grp") || lies_in_the_trash("labels", &key[1])
-            }
-            _ => false,
-        };
-        if goes_by_others {
-            continue;
-        }
-        let [was, mine, theirs, now] = all.map(|values| values.get(key));
-        let what = if was == mine {
-            (now != theirs).then_some("the call never touched it")
-        } else if mine == theirs {
-            // A label that was made on the way stays.
-            let new = key[0] == "labels" && was.is_none();
-            (now != was && !new).then_some("only the call did that")
-        } else {
-            let about_it = match key[0].as_str() {
-                "issues" => asked_about(&key[1]).next().is_some(),
-                _ => !asked.is_empty(),
-            };
-            (!about_it && now != theirs && theirs != was).then_some("nobody was asked")
-        };
-        if let Some(what) = what {
-            lost.push(format!(
-                "{what}: {key:?} {was:?} {mine:?} {theirs:?} {now:?}"
-            ));
-        }
-    }
-    lost
-}
-
-/// Without what the groups of labels allow that are in the trash `now`. When a label comes back
-/// from there, it goes by the others.
-fn that_stay(mut all: Values, now: &Values) -> Values {
-    all.retain(|[table, id, column], _| {
-        let trashed_at = [table, id, "trashed_at"].map(Into::into);
-        let is_there = now.get(&trashed_at) == Some(&json!(true));
-        (table.as_str(), column.as_str()) != ("labels", "pick_one") || !is_there
-    });
-    all
-}
-
-// ---- The walks ----
-
-/// A few worlds, or as many as proptest's own variable says.
-fn worlds(usual: u32) -> ProptestConfig {
-    let mut config = ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        // Each try is a whole world, and that is what takes time.
-        max_shrink_iters: 200,
-        ..ProptestConfig::default()
-    };
-    if std::env::var_os("PROPTEST_CASES").is_none() {
-        config.cases = usual;
-    }
-    config
-}
-
-proptest! {
-    #![proptest_config(worlds(6))]
-
-    /// Up to eleven calls, all of them taken back, all of them done again, and all of them
-    /// taken back once more. Each time everything is as it was then.
-    #[test]
-    fn a_chain_of_calls_goes_back_and_there_again(
-        before in prop::collection::vec(happens(), 0..14),
-        calls in prop::collection::vec((call(), any::<Index>()), 2..12),
-    ) {
-        let mut walk = Walk::new();
-        for one in &before {
-            walk.happens(one);
-        }
-        let mut done = Vec::new();
-        let mut retired = false;
-        for (call, which) in &calls {
-            let (there, was) = (values(&walk.world.b), shown(&walk.world.b));
-            walk.call(call);
-            let b = &walk.world.b;
-            let now = shown(b);
-            all_of_it_is_told(b, &was, &now);
-            the_trash_hides_what_is_in_it(&walk, &now);
-            let lines = lines_after(b, was.at);
-            retired |= retires(&lines);
-            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
-            if can.is_empty() {
-                prop_assert_eq!(another(&there, &values(b), false), [""; 0], "{:?}", lines);
-            } else {
-                done.push((which, which.get(&can).event, there, values(b)));
-            }
-        }
-        let b = &walk.world.b;
-        let mut undone = Vec::new();
-        for (which, event, there, _) in done.iter().rev() {
-            let events = match goes_back(&walk, *event, retired) {
-                Ok(events) => events,
-                Err(why) if has_the_name(&why) => return Ok(()),
-                Err(why) => panic!("{why}"),
-            };
-            prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
-            // Whoever is retired owns nothing open any more, so that is as it was already.
-            if events.is_empty() && retired {
-                return Ok(());
-            }
-            undone.push(*which.get(&events));
-        }
-        let mut again = Vec::new();
-        for ((which, .., after), event) in done.iter().zip(undone.iter().rev()) {
-            let events = match goes_back(&walk, *event, retired) {
-                Ok(events) => events,
-                Err(why) if has_the_name(&why) => return Ok(()),
-                Err(why) => panic!("{why}"),
-            };
-            prop_assert_eq!(another(after, &values(b), retired), [""; 0], "after {}", event);
-            if events.is_empty() && retired {
-                return Ok(());
-            }
-            again.push(*which.get(&events));
-        }
-        // By the first line again, or by the newest one.
-        for ((which, first, there, _), newest) in done.iter().zip(&again).rev() {
-            let event = if which.index(2) == 0 { first } else { newest };
-            goes_back(&walk, *event, retired).unwrap();
-            prop_assert_eq!(another(there, &values(b), retired), [""; 0], "after {}", event);
-        }
-    }
-
-    /// A call, a few others after it, and then the call is taken back. What only the call did
-    /// is as it was before, and what others did stays, unless the owner saw that it goes.
-    #[test]
-    fn what_others_did_in_between_is_never_lost_without_a_word(
-        before in prop::collection::vec(happens(), 0..10),
-        rounds in prop::collection::vec(
-            (
-                call(),
-                prop::bool::weighted(0.4),
-                prop::collection::vec((happens(), prop::option::weighted(0.6, any::<Index>())), 1..5),
-                any::<Index>(),
-            ),
-            1..7,
-        ),
-    ) {
-        let mut walk = Walk::new();
-        for one in &before {
-            walk.happens(one);
-        }
-        for (call, taken_up, others, which) in &rounds {
-            let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
-            walk.call(call);
-            let lines = lines_after(&walk.world.b, at);
-            let can: Vec<&HistoryLine> = lines.iter().filter(|line| line.can_undo).collect();
-            if can.is_empty() {
-                continue;
-            }
-            let mine = values(&walk.world.b);
-            let touched = walk.issues_in(&lines);
-            // Agents take up what they find. That is what an undo must not end without a word.
-            if *taken_up {
-                for (issue, who) in touched.iter().zip((0..3).cycle()) {
-                    walk.world.take(&Step::Claim(who, *issue));
-                }
-            }
-            for (other, touches) in others {
-                match touches.as_ref().and_then(|which| one_of(&touched, which)) {
-                    Some(issue) => walk.happens(&about(*issue, other)),
-                    None => walk.happens(other),
-                }
-            }
-            let b = &walk.world.b;
-            let (theirs, there, at) = (values(b), all_there_is(b), newest_event(b));
-            let live = claims(b, true);
-            let event = which.get(&can).event;
-            let mut undone = undo(b, event);
-            let mut asked = Vec::new();
-            if undone.is_err() {
-                prop_assert_eq!(difference(&there, &all_there_is(b)), [""; 0]);
-                prop_assert_eq!(newest_event(b), at);
-            }
-            if let Err(CoreError::ChangedSince(over)) = &undone {
-                for one in over {
-                    prop_assert!(one.now != one.back, "{:?}", one);
-                    // Somebody did that, or it says what else would go.
-                    prop_assert!(one.by.is_some() || one.also.is_some(), "{:?}", one);
-                }
-                asked.clone_from(over);
-                undone = b.store.undo(&owner_ctx(), event, true);
-            }
-            let undone = match undone {
-                Ok(undone) => undone,
-                Err(
-                    why @ (CoreError::Invalid(_) | CoreError::NotFound(_) | CoreError::Held { .. }),
-                ) => {
-                    prop_assert!(is_in_the_way(&why.to_string()), "{}: {:?}", why, lines);
-                    continue;
-                }
-                Err(other) => panic!("{other:?}"),
-            };
-            no_claim_ends_without_a_word(b, &live, &asked, &undone);
-            let now = values(b);
-            let all = [&was, &mine, &theirs, &now];
-            let lost = lost(all, &asked, retires(&lines));
-            prop_assert_eq!(&lost, &[""; 0], "{:?} {:?}", lines, undone);
-            let unseen = went_unseen([&mine, &theirs, &now], &asked);
-            prop_assert_eq!(&unseen, &[""; 0], "{:?} {:?}", lines, undone);
-            the_trash_hides_what_is_in_it(&walk, &shown(b));
-            // And there again.
-            if let Some(event) = undone.events.first() {
-                if let Err(why) = goes_back(&walk, *event, retires(&lines)) {
-                    // What somebody put in the trash in between can't be put on again, and
-                    // nobody who was retired gets an open issue back.
-                    let gone = [" in the trash", " isn't in the crew any more"];
-                    prop_assert!(gone.iter().any(|it| why.contains(it)), "{}", why);
-                    continue;
-                }
-                let [there, again] = [theirs, values(b)].map(|all| that_stay(all, &now));
-                prop_assert_eq!(another(&there, &again, retires(&lines)), [""; 0], "{:?}", undone);
-            }
-        }
-    }
+#[test]
+fn the_two_rules_hold_for_a_program_without_hooks() {
+    courses(3);
 }
