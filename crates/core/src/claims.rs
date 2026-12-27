@@ -1009,6 +1009,8 @@ fn how_it_ended(
         // What an agent does itself to end a claim, the owner can do in its place.
         Some("finished") if by_the_owner => "the owner finished it",
         Some("checked") if by_the_owner => "the owner gave the verdict",
+        // A row from before doesn't say who did it. That may have been the agent itself.
+        Some("finished" | "checked") if ended_by.is_none() => what_happened(reason.as_deref()),
         Some("finished") if !by_itself => "somebody else finished it",
         Some("checked") if !by_itself => "somebody else gave the verdict",
         // `done` ends a claim as finished, though the issue may only need a check,

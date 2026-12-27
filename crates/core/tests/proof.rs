@@ -2177,6 +2177,13 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     b.store.check(&z.ctx(), &other, true, "Yes").unwrap();
     assert_eq!(ended_by(&b), Some(format!("crew:{}", z.id)));
     assert_eq!((hears(&z, &other), hears(&a, &other)), (None, None));
+    // A row from before doesn't say who did it. Then nobody knows whether it was the agent
+    // itself, and it hears only what is true either way.
+    seed(&b, "UPDATE claims SET ended_by = NULL");
+    let said = hears(&a, &id).unwrap();
+    assert_eq!(said, ended(&id, "the issue was finished"));
+    let said = hears(&z, &id).unwrap();
+    assert!(said.contains(": the check got its verdict. "), "{said}");
     // What Nonlinear ends by itself is nobody's doing.
     let third = b.issue("A third");
     b.store.claim(&a.ctx(), &third, false, &[]).unwrap();
