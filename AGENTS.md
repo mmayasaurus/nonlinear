@@ -82,6 +82,13 @@ through more worlds than usual. It takes about a minute for each hundred:
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk
 ```
 
+After a change to chats, do the same with the walk through chats. It takes about three
+minutes for each hundred:
+
+```sh
+PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
+```
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 
