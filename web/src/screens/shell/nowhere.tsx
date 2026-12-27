@@ -22,7 +22,7 @@ export function wordsOf({ why, named = '', screen }: Nothing, path: string): { t
       }
     case 'nothing':
       return {
-        title: 'This copy of Nonlinear has no screens yet',
+        title: 'There are no screens here yet',
         says: 'They are still being built. Nothing is wrong with your issues, and your agents can go on working.',
       }
     case 'address':

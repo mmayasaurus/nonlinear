@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, looks, picture, test } from './nonlinear.ts'
@@ -102,11 +102,24 @@ test('the page that ships has no screen yet, and says so', async ({ openWindow }
   for (const address of ['/', '/waiting']) {
     const page = await openWindow({ path: address })
     await expect(heading(page, address === '/' ? 'Nonlinear' : 'Nothing here')).toBeVisible()
-    await expect(page.getByRole('heading', { name: address === '/' ? 'This copy of Nonlinear has no screens yet' : 'Nothing is at this address' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: address === '/' ? 'There are no screens here yet' : 'Nothing is at this address' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveCount(0)
     await expect(page.getByRole('main').getByRole('link')).toHaveCount(0)
     await expectWellMade(page)
   }
+})
+
+test('the screens that are made up are in nothing that ships', () => {
+  const folder = join(import.meta.dirname, '../dist')
+  const dist = readdirSync(folder, { recursive: true, encoding: 'utf8' })
+  expect(dist).toContain('index.html')
+  expect(dist.filter((name) => /shell\.html|made-up/i.test(name))).toEqual([])
+  const scripts = dist.filter((name) => name.endsWith('.js'))
+  expect(scripts.length).toBeGreaterThan(0)
+  // A sentence that only the made-up screens have, and one that the window itself has.
+  const all = scripts.map((name) => readFileSync(join(folder, name), 'utf8')).join('\n')
+  expect(all).not.toContain('A made-up fault.')
+  expect(all).toContain('This screen stopped working')
 })
 
 // ---- Addresses ----
@@ -820,3 +833,54 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   await expect(heading(everyday, 'Waiting on you')).toBeVisible()
   await expect(bar(everyday)).toHaveCount(0)
 })
+
+// ---- Pictures, to look at the window by eye ----
+// SHOTS=/a/folder npx playwright test tests/shell.spec.ts -g "pictures of"
+
+const shots = process.env['SHOTS']
+for (const colorScheme of ['light', 'dark'] as const) {
+  for (const size of ['usual', 'least'] as const) {
+    test(`pictures of the window: ${colorScheme}, ${size}`, async ({ nonlinear, openWindow }) => {
+      test.skip(shots === undefined, 'Only when SHOTS names a folder to put them in.')
+      test.setTimeout(180_000)
+      const look = { ...shell, theme: 'fleece', colorScheme, size, mayComplain: true } as const
+      const file = (what: string) => join(shots ?? '', `${what}-${colorScheme}-${size === 'usual' ? '1440x900' : '960x640'}.png`)
+      for (const [what, address, title] of [
+        ['bar-test-copy', '/waiting', 'Waiting on you'],
+        ['bar-none', '/team/TST/issues?copy=everyday', 'All issues of Test'],
+        ['bar-backup', '/crew/accounts?copy=backup', 'Crew and accounts'],
+        ['bar-practice', '/team/TST/issues?copy=practice', 'All issues of Test'],
+        ['nothing-at-this-address', '/mine?copy=everyday', 'Nothing here'],
+      ] as const) {
+        const page = await openWindow({ ...look, path: address })
+        await expect(heading(page, title)).toBeVisible()
+        if (address.startsWith('/team')) await expect(page.getByRole('row').first()).toBeVisible()
+        await picture(page, file(what))
+        await page.context().close()
+      }
+      const page = await openWindow({ ...look, path: '/team/TST/issues' })
+      await page.getByRole('button', { name: 'Test, go to another team' }).click()
+      await expect(page.getByRole('menu')).toBeVisible()
+      // It fades in.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)))
+      await picture(page, file('team-menu'))
+      await keys(page, 'Escape')
+      await entry(page, /Waiting on you/).click()
+      await page.getByRole('button', { name: 'Break this screen' }).click()
+      await expect(page.getByRole('alert')).toBeVisible()
+      await picture(page, file('a-screen-that-broke'))
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await keys(page, 'Tab')
+      await page.getByRole('button', { name: 'Skip to the screen' }).focus()
+      await picture(page, file('skip-to-the-screen'))
+      await entry(page, 'All issues').click()
+      await expect(page.getByRole('row').first()).toBeVisible()
+      await nonlinear.kill()
+      await expect(page.getByRole('status', { name: 'Nonlinear doesn’t answer' })).toBeVisible()
+      await picture(page, file('bar-nonlinear-doesnt-answer'))
+      await nonlinear.startAgain({ key: `nlw_${'c'.repeat(43)}` })
+      await expect(page.getByRole('status', { name: 'This window can’t save anything any more' })).toBeVisible()
+      await picture(page, file('bar-this-window-is-over'))
+    })
+  }
+}
