@@ -2646,6 +2646,306 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "PhoneAdd.dc.html": {
+   "x": 0,
+   "y": 1074,
+   "w": 390,
+   "h": 844,
+   "title": "Pairing, 1: put it on your Home Screen",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneScan.dc.html": {
+   "x": 470,
+   "y": 1074,
+   "w": 390,
+   "h": 844,
+   "title": "Pairing, 2: scan the picture on the Mac",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneDigits.dc.html": {
+   "x": 940,
+   "y": 1074,
+   "w": 390,
+   "h": 844,
+   "title": "Pairing, 3: the same number on both",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneTell.dc.html": {
+   "x": 1410,
+   "y": 1074,
+   "w": 390,
+   "h": 844,
+   "title": "Paired, and may it tell you",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneWaits.dc.html": {
+   "x": 0,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "Waiting on you",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAsk.dc.html": {
+   "x": 470,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "A question",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneNext.dc.html": {
+   "x": 940,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "Answered, and the next one",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCheck.dc.html": {
+   "x": 1410,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "A check with its proof",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneBack.dc.html": {
+   "x": 1880,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "Sending it back",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAskDark.dc.html": {
+   "x": 2350,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "A question, dark",
+   "page": "phone"
+  },
+  "PhoneCheckDark.dc.html": {
+   "x": 2820,
+   "y": 2204,
+   "w": 390,
+   "h": 844,
+   "title": "A check, dark",
+   "page": "phone"
+  },
+  "PhoneInbox.dc.html": {
+   "x": 0,
+   "y": 3334,
+   "w": 390,
+   "h": 844,
+   "title": "Inbox, with \u201cWhile you were away\u201d",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneInboxDark.dc.html": {
+   "x": 470,
+   "y": 3334,
+   "w": 390,
+   "h": 844,
+   "title": "Inbox, dark",
+   "page": "phone"
+  },
+  "PhoneLock.dc.html": {
+   "x": 940,
+   "y": 3334,
+   "w": 390,
+   "h": 844,
+   "title": "What the locked screen says",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneSettings.dc.html": {
+   "x": 1410,
+   "y": 3334,
+   "w": 390,
+   "h": 844,
+   "title": "The settings of this phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneList.dc.html": {
+   "x": 0,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "Issues",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneIssue.dc.html": {
+   "x": 470,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "One issue",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneTalk.dc.html": {
+   "x": 940,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "One issue, its talk",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneIssueMenu.dc.html": {
+   "x": 1410,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "What you can do with an issue",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneNew.dc.html": {
+   "x": 1880,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "New issue",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneSearch.dc.html": {
+   "x": 2350,
+   "y": 4464,
+   "w": 390,
+   "h": 844,
+   "title": "Search",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAsleep.dc.html": {
+   "x": 0,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "The Mac is asleep",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAsleepMore.dc.html": {
+   "x": 470,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "The Mac is asleep: what works, what waits",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneOffline.dc.html": {
+   "x": 940,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "No internet",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneOfflineMore.dc.html": {
+   "x": 1410,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "No internet: what works, what waits",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneBoth.dc.html": {
+   "x": 1880,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "Two changed the same thing",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneGone.dc.html": {
+   "x": 2350,
+   "y": 5594,
+   "w": 390,
+   "h": 844,
+   "title": "A phone that was canceled",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "Phones.dc.html": {
+   "x": 0,
+   "y": 6724,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: your phones",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesAdd.dc.html": {
+   "x": 1520,
+   "y": 6724,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: adding one, 1",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesPair.dc.html": {
+   "x": 3040,
+   "y": 6724,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: adding one, 2",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesSame.dc.html": {
+   "x": 4560,
+   "y": 6724,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: adding one, 3",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesCancel.dc.html": {
+   "x": 0,
+   "y": 7854,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: canceling a lost phone",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesGone.dc.html": {
+   "x": 1520,
+   "y": 7854,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: canceled, and not cleared yet",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2915,7 +3215,40 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "PhoneAdd.dc.html",
+  "PhoneScan.dc.html",
+  "PhoneDigits.dc.html",
+  "PhoneTell.dc.html",
+  "PhoneWaits.dc.html",
+  "PhoneAsk.dc.html",
+  "PhoneNext.dc.html",
+  "PhoneCheck.dc.html",
+  "PhoneBack.dc.html",
+  "PhoneAskDark.dc.html",
+  "PhoneCheckDark.dc.html",
+  "PhoneInbox.dc.html",
+  "PhoneInboxDark.dc.html",
+  "PhoneLock.dc.html",
+  "PhoneSettings.dc.html",
+  "PhoneList.dc.html",
+  "PhoneIssue.dc.html",
+  "PhoneTalk.dc.html",
+  "PhoneIssueMenu.dc.html",
+  "PhoneNew.dc.html",
+  "PhoneSearch.dc.html",
+  "PhoneAsleep.dc.html",
+  "PhoneAsleepMore.dc.html",
+  "PhoneOffline.dc.html",
+  "PhoneOfflineMore.dc.html",
+  "PhoneBoth.dc.html",
+  "PhoneGone.dc.html",
+  "Phones.dc.html",
+  "PhonesAdd.dc.html",
+  "PhonesPair.dc.html",
+  "PhonesSame.dc.html",
+  "PhonesCancel.dc.html",
+  "PhonesGone.dc.html"
  ],
  "notes": {},
  "designSystems": []

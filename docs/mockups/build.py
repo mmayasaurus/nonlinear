@@ -9,6 +9,7 @@ todo = {"Main": ("board", "build")}
 if os.path.exists(os.path.join(os.path.dirname(OUT), "screens.py")):
     todo.update(importlib.import_module("screens").ALL)
 NEW = [importlib.import_module("daily").A, importlib.import_module("needs_you").B, importlib.import_module("setup").C + importlib.import_module("accounts").C + importlib.import_module("teams").C, importlib.import_module("usage").U, importlib.import_module("rest").D, importlib.import_module("issue").E + importlib.import_module("issue_states").E + importlib.import_module("day").E + importlib.import_module("waiting").E + importlib.import_module("files").E + importlib.import_module("small_ones").E, importlib.import_module("chats").F + importlib.import_module("chat_states").F]  # one for each group of stage 1b, each a list of rows; the last one is the chats
+NEW.append(PHONE := importlib.import_module("phone").P)  # stage 2, on the canvas page "Phone", under the older three
 todo.update({name: draw for group in NEW for r in group for name, _, draw, _ in r})
 todo["AppIcon"] = importlib.import_module("icon").AppIcon
 pages = {}
@@ -49,11 +50,12 @@ put("Icons", "Icon sets and crew portraits", c(0), row(4), h=760, page="looks", 
 put("AppIcon", "The app’s icon: three proposals", c(0), row(4) + 760 + R, importlib.import_module("icon").W, importlib.import_module("icon").H, page="looks", app=False, inter=False)
 y = 0
 for group in NEW:
+    if group is PHONE: y = 844 + R
     for r in group:
         x = 0
         for n, t, _, small in r:
             w, h = small if isinstance(small, tuple) else (960, 640) if small else (W, H)
-            put(n, t, x, y, w, h, page="new", inter=not n.endswith("Dark"))
+            put(n, t, x, y, w, h, page="phone" if group is PHONE else "new", app=h != 844, inter=not n.endswith("Dark"))
             x += w + G
         y += H + R
     y += R  # a wider gap between two groups
