@@ -27,7 +27,10 @@ assert min((r[1], a) for a, r in ROOM.items() if r)[1] == CODEX, "The chat says 
 
 def radios(p, label, on, *names):
     """The approved switch between a few choices, where exactly one counts."""
-    return seg(p, on, *names).replace("<span ", f'<span role="radiogroup" aria-label="{label}" ', 1).replace('<button aria-pressed="', '<button role="radio" aria-checked="')
+    html = seg(p, on, *names).replace("<span ", f'<span role="radiogroup" aria-label="{label}" ', 1)
+    for yes, tab in (("true", 0), ("false", -1)):  # the Tab key stops at the chosen one, and the arrow keys go to the others
+        html = html.replace(f'<button aria-pressed="{yes}"', f'<button role="radio" aria-checked="{yes}" tabindex="{tab}"')
+    return html
 def flip(on, name):
     return switch(on, "").replace('role="switch"', f'role="switch" aria-label="{name}"', 1)
 def crewpage(p, tab, body, small=False, over=""):
