@@ -722,6 +722,13 @@ export class Store {
     if (asked.asked === number) asked.said = said
   }
 
+  /** Asks once more for all that goes by these issues, as if they had changed. For whoever
+      needs two answers of one moment, and got them from either side of an event. */
+  readonly lookAgain = (issues: readonly string[]) => {
+    this.#isOld({ issues })
+    this.#reloadSoon()
+  }
+
   readonly answered = (op: Op): Answered<JsonValue> => this.#asked.get(JSON.stringify(op))?.seen ?? nothingYet
 
   /** Any call. What changes something goes in line, and comes back only when the server has it. */

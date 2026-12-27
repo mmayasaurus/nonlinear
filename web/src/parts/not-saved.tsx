@@ -74,7 +74,7 @@ export function NotSavedList({
   return (
     <Dialog
       title="Not saved"
-      sub="This is only in this window. It stays here until it is saved, or until you let it go."
+      sub="This is only in this window, and it is gone if the window closes before it is saved. It stays here until then, or until you let it go."
       close="Close, and keep them"
       width={640}
       isOpen={isOpen}

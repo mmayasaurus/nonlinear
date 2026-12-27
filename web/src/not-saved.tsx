@@ -167,7 +167,13 @@ function ClashOnIssue({ one, id, onClose, until }: { one: Clashing; id: string; 
   const cantLoad = view.isGone || view.problem !== undefined || lines.isGone || lines.problem !== undefined
   // Only what the two answers say of the same moment. Between them nothing may have happened:
   // else the name could be of one change and the text of another.
-  const isOneMoment = view.answer !== undefined && lines.answer !== undefined && view.at === lines.at
+  const hasBoth = view.answer !== undefined && lines.answer !== undefined
+  const isOneMoment = hasBoth && view.at === lines.at
+  // Something happened between the two, to this issue or to something else. No word of the
+  // stream may bring them anew then, so they are asked for once more.
+  useEffect(() => {
+    if (hasBoth && view.at !== lines.at) store.lookAgain([id])
+  }, [store, id, hasBoth, view.at, lines.at])
   if (isOneMoment && view.answer && lines.answer) {
     const now = valueOf(field, view.answer, row && store.valueNow({ issue: id }, field)) ?? one.both.now
     const last = lines.answer.find(({ what }) => what === `issue.${field}`)

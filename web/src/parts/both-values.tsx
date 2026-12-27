@@ -76,8 +76,7 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
   }
   const { texts, onBoth, about } = values
   const usual =
-    'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' +
-    (pieces ? ' What differs is underlined.' : '')
+    'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' + whatDiffers(pieces)
   return (
     <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
@@ -90,12 +89,17 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
                 <small><AnyWords>{note}</AnyWords></small>
               </h3>
             </header>
-            <InParts
-              key={text}
-              label={`${name}, the text`}
-              text={text}
-              pieces={pieces?.[side as 0 | 1]}
-            />
+            {text === '' ? (
+              // An empty box would look as if something were missing on the screen.
+              <p className="both-words both-nothing">Nothing</p>
+            ) : (
+              <InParts
+                key={text}
+                label={`${name}, the text`}
+                text={text}
+                pieces={pieces?.[side as 0 | 1]}
+              />
+            )}
             <Button onPress={onPress}>{press}</Button>
           </section>
         ))}
@@ -174,6 +178,13 @@ function between(pieces: readonly Piece[], from: number, to: number): Piece[] {
     at += text.length
     return part === '' ? [] : [{ text: part, differs }]
   })
+}
+
+/** What the question says about the marks in the two texts. Nothing if there are none to be
+    had. If only blanks between the words differ, no mark would show, so it says that. */
+export function whatDiffers(pieces: readonly [readonly Piece[], readonly Piece[]] | undefined): string {
+  if (!pieces) return ''
+  return pieces.some((side) => side.some(({ differs }) => differs)) ? ' What differs is underlined.' : ' They differ only in spaces or line breaks.'
 }
 
 /** Once for the same two texts, because it takes a while if they are long. */

@@ -8,6 +8,7 @@ import { I18nProvider, useLocale } from 'react-aria-components/I18nProvider'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Button } from '../parts/button.tsx'
+import { Dialog } from '../parts/dialog.tsx'
 import { Field } from '../parts/field.tsx'
 import { NotSaved } from '../not-saved.tsx'
 import { Words } from '../parts/long-words.tsx'
@@ -89,6 +90,26 @@ function Comment({ id }: { id: string }) {
   )
 }
 
+/** A form with a foot that needs all the height of the smallest window. So wide as the address
+    says, for the tests. */
+function LongForm({ onClose }: { onClose: () => void }) {
+  const { drafts, write } = useDrafts('new')
+  const width = Number(new URLSearchParams(window.location.search).get('width') ?? 560)
+  const foot = (
+    <>
+      <Button onPress={onClose}>Not now</Button>
+      <Button look="primary" onPress={onClose}>Create it</Button>
+    </>
+  )
+  return (
+    <Dialog title="A new issue" isOpen onClose={onClose} width={width} actions={foot}>
+      {['Title', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'].map((name) => (
+        <Field key={name} label={name} value={drafts[name.toLowerCase()]?.text ?? ''} onChange={(text) => { write(name.toLowerCase(), text) }} />
+      ))}
+    </Dialog>
+  )
+}
+
 function Dev() {
   useChosenLook()
   const rows = useRows()
@@ -99,6 +120,7 @@ function Dev() {
   const [first] = rows
   const [isElsewhere, setElsewhere] = useState(false)
   const [adds, setAdds] = useState(false)
+  const [hasForm, setForm] = useState(false)
   return (
     <main tabIndex={-1} style={{ background: 'var(--panel)' }}>
       <h1>{rows.length} issues</h1>
@@ -108,6 +130,8 @@ function Dev() {
       <Button onPress={() => { setElsewhere(!isElsewhere); setAdds(false) }}>Go elsewhere</Button>
       <Button onPress={() => { setAdds(true) }}>Add a team</Button>
       {adds && <NewTeam onClose={() => { setAdds(false) }} />}
+      <Button onPress={() => { setForm(true) }}>A long form</Button>
+      {hasForm && <LongForm onClose={() => { setForm(false) }} />}
       {first && !isElsewhere && <Title id={first.id} />}
       {first && <Comment id={first.id} />}
       <ul aria-label="Not saved">

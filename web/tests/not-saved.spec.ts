@@ -68,6 +68,8 @@ test('a text that is refused stays, until it is saved or let go', async ({ nonli
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
   await expect(list(page)).toContainText(long.trim())
+  // It doesn't promise more than is so.
+  await expect(list(page)).toContainText('This is only in this window, and it is gone if the window closes before it is saved.')
   // Closing decides nothing.
   await page.keyboard.press('Escape')
   await expect(list(page)).toHaveCount(0)
@@ -265,9 +267,113 @@ test('a question waits until it can say who it was, and the bar is there meanwhi
   await expect(bar(page)).toContainText('1 change isn’t saved')
   // No question without a name, which VoiceOver would read first.
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  // Something else happens meanwhile, which has nothing to do with this issue. So the two
+  // answers are not of one moment, and no word about this issue brings them anew.
+  await nonlinear.call({ window: { set_pref: { key: 'list', value: { by: 'priority' } } } })
   letGo()
   await expect(page.getByRole('alertdialog', { name: 'agent-a changed the description before you' })).toBeVisible()
   await expect(bar(page)).toHaveCount(0)
+})
+
+for (const width of [460, 640]) {
+  test(`in the smallest window nothing that stays lies on the buttons of a form that is ${String(width)} wide`, async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ shows: 'dev', mayComplain: true, size: 'least', path: `/?width=${String(width)}` })
+    await here(page)
+    // Two things that are refused stay at the bottom until somebody closes them.
+    for (const id of ['TST-3', 'TST-4']) {
+      const { priority } = await nonlinear.call({ view: { id } })
+      await edit(page, [{ what: { issue: id }, changes: [{ field: 'priority', from: priority, to: 9 }] }])
+    }
+    await expect(page.locator('.toast')).toHaveCount(2)
+    await page.getByRole('button', { name: 'A long form' }).click()
+    const form = page.getByRole('dialog', { name: 'A new issue' })
+    await form.getByRole('textbox', { name: 'Title' }).fill('Begun')
+    // Nonlinear goes away, so what is typed is only in this window, and the bar says so.
+    await nonlinear.kill()
+    await expect(page.getByText('away', { exact: true })).toBeVisible()
+    await form.getByRole('textbox', { name: 'Title' }).fill('Begun, and Nonlinear is away')
+    await expect(bar(page)).toBeVisible()
+    // Each point of each button of the foot is the button's own.
+    const covered = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.dialog-foot button')].map((button) => {
+          const { left, right, top, bottom } = button.getBoundingClientRect()
+          let [hit, all] = [0, 0]
+          for (let x = left + 2; x < right - 2; x += 3) {
+            for (let y = top + 2; y < bottom - 2; y += 3) {
+              all += 1
+              if (!button.contains(document.elementFromPoint(x, y))) hit += 1
+            }
+          }
+          return `${button.textContent}: ${String(hit)} of ${String(all)} points covered`
+        }),
+      )
+    await expect.poll(covered).toEqual([expect.stringMatching(/^Not now: 0 of [1-9]/), expect.stringMatching(/^Create it: 0 of [1-9]/)])
+    // And all of the form can still be reached.
+    await form.getByRole('textbox', { name: 'Six' }).fill('The last field')
+    await expect.poll(covered).toEqual([expect.stringMatching(/^Not now: 0 of [1-9]/), expect.stringMatching(/^Create it: 0 of [1-9]/)])
+    // When the things at the bottom are gone, the form has its room back.
+    const height = async () => (await form.boundingBox())?.height ?? 0
+    const small = await height()
+    for (const left of [1, 0]) {
+      await page.locator('.toast').getByRole('button', { name: 'Close' }).first().click()
+      await expect(page.locator('.toast')).toHaveCount(left)
+    }
+    await expect.poll(height).toBeGreaterThan(small)
+  })
+}
+
+test('what is there may be nothing, and then that is said', async ({ nonlinear, openWindow }) => {
+  const { description } = await issue(nonlinear)
+  await nonlinear.call({ edit: change('description', description, 'Something.') })
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  // Somebody empties it, and the owner writes into what was there.
+  await nonlinear.call({ edit: change('description', 'Something.', '') })
+  await edit(page, change('description', 'Something.', 'Mine.'))
+  const there = page.getByRole('alertdialog').getByRole('region', { name: 'There now' })
+  await expect(there.locator('.both-nothing')).toHaveText('Nothing')
+  await expect(page.getByRole('alertdialog').getByRole('region', { name: 'Yours' })).toContainText('Mine.')
+})
+
+test('a text that is written from right to left stands at the right, line by line', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description, title } = await issue(nonlinear)
+  const [hebrew, english] = ['שלום עולם!', 'And a line in English.']
+  await nonlinear.call({ edit: change('description', description, 'By somebody else.') })
+  await edit(page, change('description', description, `${hebrew}\n${english}`))
+  /** Where the letters of a line stand in their box: how far from its left and its right edge. */
+  const edges = (box: ReturnType<Page['locator']>, line: string) =>
+    box.evaluate((inside, words) => {
+      const walker = document.createTreeWalker(inside, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = (node.textContent ?? '').indexOf(words)
+        if (at === -1) continue
+        const range = document.createRange()
+        range.setStart(node, at)
+        range.setEnd(node, at + words.length)
+        const [letters, all] = [range.getBoundingClientRect(), inside.getBoundingClientRect()]
+        const { paddingLeft, paddingRight } = getComputedStyle(inside)
+        return {
+          left: Math.round(letters.left - all.left - Number.parseFloat(paddingLeft)),
+          right: Math.round(all.right - letters.right - Number.parseFloat(paddingRight)),
+        }
+      }
+      throw new Error(`no such line: ${words}`)
+    }, line)
+  const mine = page.getByRole('alertdialog').getByRole('group', { name: 'Yours, the text' })
+  await expect(mine).toContainText(english)
+  expect((await edges(mine, hebrew)).right).toBeLessThan(3)
+  expect((await edges(mine, hebrew)).left).toBeGreaterThan(50)
+  expect((await edges(mine, english)).left).toBeLessThan(3)
+  await page.keyboard.press('Escape')
+  // The same in the list of what isn't saved.
+  await edit(page, change('title', title, `${hebrew} ${'Much too long. '.repeat(100)}`))
+  await bar(page).getByRole('button', { name: 'Look at them' }).click()
+  const text = list(page).getByRole('group', { name: /^The title of TST-3: / })
+  await expect(text).toContainText('Much too long.')
+  expect((await edges(text, hebrew)).right).toBeLessThan(3)
 })
 
 test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {

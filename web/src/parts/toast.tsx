@@ -83,8 +83,32 @@ function onChange(tell: () => void) {
 export function Toasts({ children }: { children?: ReactNode }) {
   const all = useSyncExternalStore(onChange, () => shown, () => shown)
   const { now, waiting } = staying(all)
+  const place = useRef<HTMLElement>(null)
+  // What stays here until somebody does something about it would lie on the foot of a dialog,
+  // and a press there would meet it and not the button. So a dialog ends above it: the page is
+  // told how high it reaches, from the bottom of the window. What only passes by is not
+  // counted, unless it stands below something that stays.
+  useLayoutEffect(() => {
+    const { current } = place
+    if (!current) return
+    const measure = () => {
+      const first = current.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
+      const { bottom } = getComputedStyle(current)
+      const reach = first ? current.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
+      document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
+    }
+    measure()
+    // Its words can break into more lines when the window gets narrower.
+    const watching = new ResizeObserver(measure)
+    watching.observe(current)
+    return () => {
+      watching.disconnect()
+      document.documentElement.style.removeProperty('--stays-below')
+    }
+  })
   return (
     <section
+      ref={place}
       className="toasts"
       aria-label="Messages"
       // While a dialog is open, React Aria hides the rest of the page from VoiceOver and
@@ -131,6 +155,7 @@ function Toast({ id, isHeld, text, note, wrong = false, icon, action, stays = fa
     <div
       ref={box}
       className="toast"
+      data-stays={stays || undefined}
       // Somebody reads it, or is about to press.
       onPointerEnter={() => {
         hold(id, true)
