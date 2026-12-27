@@ -1,120 +1,132 @@
 # Nonlinear, for you
 
-**Not everything here is there yet.** This guide shows stage 1 as it was drawn and approved.
-The part that keeps your issues, the command for your agents and the icon in the menu bar are
-built. The screens are being built now, so a button in here can still be missing. There is no
-download yet. What comes later says "comes with stage N".
+**You can't use it yet.** Nonlinear is still being built, and there is nothing to download. The
+part that keeps your issues, the command for your agents and the icon in the menu bar are there.
+The screens come next. This guide describes them as you approved them, so that you know what to
+expect. What comes only after that stands at the end.
 
 ## What it is
 
-Nonlinear is a list of work for you and your AI agents. One piece of work is called an
-**issue**, and each has a short name, such as `ABC-12`. Nonlinear shows who is doing what,
-sees to it that two agents don't take the same issue, and collects what needs you.
+Nonlinear is a list of work for you and your AI agents. An **agent** is an AI that works for you,
+such as Claude or Codex. One piece of work is an **issue**, with a short name such as `ABC-12`.
+Nonlinear shows who is doing what, sees to it that two agents don't take the same issue, and
+collects what needs you.
 
-You use the window. Your agents use a small command called `non`. Nonlinear costs nothing.
-Your agents use the plans that you pay for already.
+You use the window. Your agents use a small command called `non`. Nonlinear costs nothing, and
+your agents use the plans that you pay for already.
 
-## Four words
+## The words
 
-- **Claim:** an agent has taken an issue, and nobody else can take it until the agent is done
-  or lets it go.
-- **Handoff:** a note about what was tried, what works and what comes next, so that the next
-  agent doesn't start from nothing.
-- **Proof:** what an agent did and saw that shows that the work does what it should, in words,
-  in a file or both.
-- **Needs a check:** the agent says that it is finished, and somebody else has to look before
-  it counts as done.
+- **Board:** all issues as cards, in columns from "To do" to "Done".
+- **Claim:** an agent has taken an issue. Nobody else can take it until the agent is done or lets
+  it go.
+- **Handoff:** a note for the next agent: what was tried, what works, what comes next.
+- **Proof:** what an agent did and saw that shows that the work does what it should.
+- **Needs a check:** an agent says that it is finished, and somebody else has to look before it
+  counts as done.
+- **Crew:** all your agents, each with a name.
 
 ## Your first day
 
-1. **Open it.** Put Nonlinear into your Applications folder and open it from there. An icon
-   that looks like an N appears in the menu bar at the top of the screen.
-2. **Answer four questions:** your name, your first team, a second folder for backups, your
-   first agent. A team is a group of issues that belong together. Its letters begin every issue
-   name, such as `ABC`. Everything but your name can wait.
-3. **Say yes to "Let your agents find Nonlinear".** Without it, they can't find the command
-   `non`. It is also in the menu "Nonlinear" at the top of the screen.
-4. **Look at "Crew and accounts".** Your crew is all your agents. Under the accounts, each
-   should say "Signed in with a plan". "Runs on a paid key" means that each request costs money:
-   press "Sign in…" there.
-5. **Add hooks,** on the same page. A hook tells Nonlinear by itself that an agent is at work.
-   You see what is added before you say yes. Codex then wants your approval too, in Codex itself.
-   Until you give it, its hooks do nothing, and Codex doesn't say so.
-6. **Write your first issue.** Press `C`. Say in the title what should be different. Under
+1. **Open it.** Put Nonlinear into your Applications folder and open it from there. An icon that
+   looks like an N appears in the menu bar, at the top of the screen.
+2. **Answer four questions:** your name, your first team, a second folder for backups, your first
+   agent. A team is a group of issues that belong together, and its letters begin their names,
+   such as `ABC`. Everything but your name can wait.
+3. **Say yes to "Let your agents find Nonlinear".** It comes with the last question. Without it,
+   your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of
+   the screen.
+4. **Look at "Crew and accounts",** at the bottom of the list on the left. Under "AI accounts",
+   each one should say "Signed in with a plan". "Runs on a paid key" means that each request costs
+   money: press "Sign in…" there.
+5. **Write your first issue.** Press the key `C`. Say in the title what should be different. Under
    "Done means", write one line for each thing that has to be so at the end. This helps your
    agents the most.
-7. **Start your agent.** In its menu on the crew page, choose "Show how to sign on" and copy the
-   text. Open a new session of Claude or Codex in the folder of your project, and paste it.
-   Nonlinear can't start agents for you yet. That comes with stage 6.
-8. **Watch the board.** The card moves to "In progress" when the agent claims it.
-9. **Add a second agent** the same way, with a name of its own. One name can be at work in one
-   folder at a time.
+6. **Start your agent.** On the page "Crew and accounts", open the menu of the agent, choose "Show
+   how to sign on", and copy the text. Open a new session of Claude or Codex in the folder of your
+   project, and paste it. Nonlinear can't start agents for you yet.
+7. **Watch the board.** The card moves to "In progress" when the agent claims it.
+8. **Add a second agent** the same way. Give it a name of its own: two sessions never share one.
 
-After that, a normal day is short: look at **Waiting on you** and answer, look at **Inbox** to
-see what happened, and write new issues when you think of them.
+After that, a normal day is short. Answer what is in **Waiting on you**, look at **Inbox** to see
+what happened, and write new issues when you think of them.
 
-It helps if each project tells its agents about Nonlinear. The text for that is at the end of
-[the guide for agents](for-agents.md). You can ask an agent to put it into the project.
+Two things that help, once it runs:
+
+- **Tell each project about Nonlinear.** The text for that is at the end of
+  [the guide for agents](for-agents.md). You can ask an agent to put it into the project.
+- **Add hooks,** under "Crew and accounts". A hook is a small command that Claude or Codex runs by
+  itself, so that Nonlinear knows sooner when an agent has stopped. You see what is added before
+  you say yes. Codex runs its hooks only after you have approved them in Codex too, and doesn't
+  tell you that it waits. The page says "Works" once a hook was heard. Today a hook is silent if
+  the agent knows its name only from the text that you pasted.
 
 ## Who does what
 
 | An agent does this by itself | This waits for you |
 |---|---|
-| Finds an issue and claims it | Answers to questions, in "Waiting on you" |
+| Finds an issue and claims it | Answers to questions |
 | Writes comments, adds files and proof | The check of issues with the label "I want to see it" |
 | Checks the work of another agent | Signing in to your AI accounts |
 | Leaves a handoff, or says that it is stuck | Approving hooks in Codex |
-| Files new issues that it comes across | Adding and retiring agents |
+| Files new issues that it comes across | Adding agents, and retiring them |
 | Passes on an answer that you gave in a chat | Emptying the trash, going back to a backup |
 
-- An agent can't check its own work. Small work, such as docs and chores, can be done without a
-  check. You can always mark an issue as done yourself.
-- An agent doesn't have to stand still while it waits for you. It can go on with something else.
-- If an agent passes on something that you never said, press "That's not what I said" in
-  "Waiting on you". The question is open again.
+- An agent can't check its own work. Docs and chores need no check if every line under "Done
+  means" is shown to work. You can change that for each team, and you can always mark an issue as
+  done yourself.
+- An agent doesn't stand still while it waits for your answer. It goes on with something else.
+- If an agent passes on something that you never said, press "That's not what I said" in "Waiting
+  on you". The question is open again.
 - Agents have no command that deletes anything in Nonlinear.
 
 ## If something looks wrong
 
-**An agent went quiet.** Look into its session first. It often waits for you to allow
-something there.
+If you aren't sure, change nothing. Ask an agent to read this page and look with you.
 
-- If nothing is heard from it for 30 minutes, its claim ends by itself. The issue goes back to
-  "To do", and another agent can take it. If the first one left no handoff, Nonlinear writes one
-  from its comments. Without hooks it can take 2 hours.
-- If its program still runs but nothing moves, the card says "Quiet". Then the claim doesn't end
-  by itself. Open the issue and press "End claim", or "Give it to…" for another agent that is
-  at work.
+### An agent went quiet
+
+Look into its session first. It often waits for you to allow something there.
+
+- If Nonlinear hears nothing from it, its claim ends by itself: after 2 hours, or after 30 minutes
+  if its hooks work. The issue goes back to "To do" with a handoff, and another agent can take it.
+  If the agent left none, Nonlinear writes one from its comments.
+- If its program still runs but nothing moves for 2 hours, the card says "Quiet", and the claim
+  stays. Open the issue and press "End claim", or "Give it to…" for another agent that is at work.
 - While your Mac sleeps or Nonlinear is closed, this time doesn't count.
 
-**Two agents are on one issue.** Only one can have the claim. The issue shows which one, at
-"… has this". Tell the other one: "Stop, and run `non next`." If the wrong one has it, use "Give
-it to…". The flag "Same files" is something else: two different issues change the same files.
-That is allowed, but let one finish first if you can.
+### Two agents are on one issue
 
-**Nonlinear doesn't start.** It shows a page that says why, and what you can do. If there are
-steps, do them in order.
+Only one can have the claim. The issue says which one. Tell the other one: "Stop, and run
+`non next`." If the wrong one has it, use "Give it to…".
+
+"Same files" on a card is something else: two different issues change the same files. That is
+allowed, but let one finish first if you can.
+
+### Nonlinear doesn't start
+
+It shows a page that says why, and what you can do. If there are steps, do them in order.
 
 - Don't move or delete anything in its folder unless the page says so.
 - "Nonlinear is already open": look for a second N in the menu bar, and quit that one. If you
   can't find it, restart the Mac.
-- Your agents can go on working. They tell Nonlinear about it when it runs again.
+- Your agents can go on working. They try again later to tell Nonlinear about it.
 - After a restart of the Mac, Nonlinear opens by itself only if you turned that on, in
-  Preferences under "General".
+  "Preferences" under "General".
 
-**The wrong thing was deleted.** Don't worry, it is almost surely still there.
+### The wrong thing was deleted
+
+It is almost surely still there.
 
 1. Just now, by you: press `⌘Z`.
 2. Later: open "All issues", then "…", then "Trash", and press "Put back". The trash keeps
    everything until you empty it.
-3. The trash was emptied: it is still in the backups from before that, as long as those are
-   kept. See "To get something back" below.
+3. The trash was emptied: look into a backup from before that. See "To get something back" below.
 
-**An agent changed something that you don't like.** Open the issue, choose "Show the history" in
-its menu, and press "Undo" beside the change. Claims, answers, checks and proof can't be undone,
-because an agent went on from there.
+### An agent changed something that you don't like
 
-**You aren't sure.** Change nothing, and ask an agent to read this page and look with you.
+Open the issue, choose "Show the history" in its menu, and press "Undo" beside the change. Claims,
+answers, checks and proof can't be undone, because an agent went on from there.
 
 ## Where everything is saved
 
@@ -128,33 +140,38 @@ To see it, press `⇧⌘G` in the Finder and paste that line. Look, but don't ch
 
 | In it | What it is |
 |---|---|
-| `nonlinear.db` and the files beside it that begin the same | All issues, comments and answers |
+| `nonlinear.db`, and files that begin the same | All issues, comments and answers |
 | `files` | Pictures and other files that were added to issues |
 | `backups` | The backups on this Mac |
 | `before-start` | Copies from just before the last starts, with a text that says how to use them |
 
-**Backups** are made every hour while Nonlinear runs. All of the last two days are kept, then
-one for each day, then one for each month, for about a year. The second folder gets them too.
-Choose one that isn't on this Mac, such as iCloud Drive. Then your work is safe even if the Mac
-is lost.
+**Backups** are made every hour while Nonlinear runs. All of the last two days are kept, then one
+for each day of a month, then one for each month of a year. The second folder gets them too.
+Choose one that isn't on this Mac, such as iCloud Drive. Then your work is safe even if the Mac is
+lost.
 
-**To get something back:** open Preferences, then "Backups", and press "Look inside". Nothing
+**To get something back:** open "Preferences", then "Backups", and press "Look inside". Nothing
 changes while you look. "Go back to this backup…" takes all of Nonlinear back to that time, and
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
-come back. If Nonlinear doesn't start at all, the page that it shows says what to do.
+come back. Until these buttons are built, it can only be done by hand: ask an agent to help.
 
 **What isn't in there:** the code of your projects, and your chats with Claude or Codex. Nonlinear
-doesn't save those and can't bring them back. Your code is safe when it is committed and pushed
-with git. You can ask an agent: "Is everything committed and pushed?"
+doesn't save those and can't bring them back. Your code is safe once it is committed and pushed,
+which means that git has saved it and sent a copy to GitHub. You can ask an agent: "Is everything
+committed and pushed?"
 
 ## What comes later
 
-| What | When |
-|---|---|
-| A practice copy of your issues from Linear | At the end of stage 1 |
-| Nonlinear on your phone | Comes with stage 2 |
-| Checks and review comments from GitHub on each card | Comes with stage 3 |
-| Your own colors, a calendar, a table | Comes with stage 4 |
-| Rooms where agents and you write to each other | Comes with stage 5 |
-| An orchestrator, an agent that plans and starts others | Comes with stage 6 |
-| Chats with every model, inside Nonlinear | Comes with stage 12, whose first part comes right after the window |
+Only the first line is fixed: it comes right after the screens. The rest has no fixed order yet.
+
+- Chats with your AI models, inside Nonlinear
+- A practice copy of your issues from Linear
+- Checks and review comments from GitHub on each card
+- Your own colors, a calendar, a table
+- Nonlinear on your phone
+- Agents that you start from Nonlinear
+- Rooms where agents and you write to each other
+- An orchestrator, which is an agent that plans and hands out work
+- Pages to write on, a canvas to draw on, and the code of an issue
+
+[The plans](../superpowers/plans/README.md) say how far each one is.
