@@ -1076,11 +1076,12 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    // It has the issue again, so how it lost it before is no news any more. By the issue,
-    // which has few claims, whatever else has ended.
+    // It has the issue again, so how it lost it before is no news any more. Looked up by
+    // the issue, which has few claims, whatever else has ended: the plus keeps SQLite from
+    // going by the crew member, as its own pages say to do it.
     tx.conn.execute(
-        "UPDATE claims INDEXED BY claims_by_issue SET end_untold = NULL
-         WHERE issue_id = ?1 AND crew_id = ?2 AND end_untold = 1",
+        "UPDATE claims SET end_untold = NULL
+         WHERE issue_id = ?1 AND +crew_id = ?2 AND end_untold = 1",
         [issue, crew],
     )?;
     tx.event(

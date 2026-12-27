@@ -6,12 +6,12 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::bin::{empty, put_back, trash};
-use common::edits::{drag, invalid, row};
-use common::{MINUTE, newest_event, question, seed};
+use common::edits::{drag, invalid, new_project, row};
+use common::{MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, ReadLines, Rows,
-    TrashKind, Trouble,
+    Clock, CoreError, Flag, InboxFilter, InboxKind, InboxLine, NewAsk, Numbers, Part, ReadLines,
+    Rows, TrashKind, Trouble,
 };
 use serde_json::json;
 
@@ -730,6 +730,34 @@ fn what_is_in_the_trash_has_no_line_and_is_counted_nowhere() {
     trash(&b, TrashKind::Team, "TST");
     assert_eq!(lines(&b, EVERYTHING), []);
     assert_eq!(numbers(&b), (0, 0));
+}
+
+/// A project takes its issues along. Each of them says so, and that names the inbox for
+/// whoever follows the changes.
+#[test]
+fn a_project_in_the_trash_takes_the_lines_of_its_issues_along() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P"));
+    let project = project.unwrap();
+    let mut new = new_issue("In the project");
+    new.project = Some(project);
+    let id = create(&b, new);
+    stuck(&b, &a, &id, "Why.");
+    asks(&b, &a, &id, "Which one?");
+    assert_eq!(numbers(&b), (1, 1));
+
+    let told = |change: &dyn Fn()| {
+        let at = newest_event(&b);
+        change();
+        b.store.changes_since(at).unwrap().parts
+    };
+    let gone = told(&|| trash(&b, TrashKind::Project, project));
+    assert!(gone.contains(&Part::Inbox), "{gone:?}");
+    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((0, 0), 0));
+    let back = told(&|| put_back(&b, TrashKind::Project, project));
+    assert!(back.contains(&Part::Inbox), "{back:?}");
+    assert_eq!((numbers(&b), lines(&b, EVERYTHING).len()), ((1, 1), 2));
 }
 
 /// No line has words of its own, so nothing has to be taken out of one.

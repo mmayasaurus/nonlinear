@@ -3,6 +3,7 @@
 
 use std::sync::Barrier;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{NewAsk, NewIssue, Notice, NoticeNews, ToTrash, TrashId, TrashKind};
@@ -468,6 +469,48 @@ fn an_agent_hears_once_that_the_owner_commented_on_an_issue_that_it_has() {
     b.store.unclaim(&a.ctx(), "TST-2", None).unwrap();
     owner_comments(&b, "TST-2", "Nobody has it now.");
     assert_eq!(due(&b, &a), None);
+}
+
+/// Every answer to an agent asks what it hasn't heard. On an issue with a very long talk
+/// that reads only what came since the last comment that it heard of, not all of it.
+#[test]
+fn what_every_answer_looks_up_stays_quick_on_an_issue_with_many_comments() {
+    let (b, a, _) = two();
+    claims(&b, &a, "TST-1");
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute_batch(
+                "WITH RECURSIVE n(at) AS (SELECT 1 UNION ALL SELECT at + 1 FROM n WHERE at < 100000)
+                 INSERT INTO comments(issue_id, author, body, at)
+                 SELECT 1, 'owner', 'More.', at FROM n",
+            )?;
+            tx.event("comment.add", Some(1), Value::Null, Value::Null)
+        })
+        .unwrap();
+    // All of them are news once, and that may take its time.
+    assert_eq!(
+        hears(&b, &a).unwrap(),
+        "The owner commented on TST-1. Run `non comments TST-1`."
+    );
+    // The best of a few, because whatever else this computer does takes time too.
+    let quick = |news: usize| {
+        let took = (0..5).map(|_| {
+            let since = Instant::now();
+            let notice = due(&b, &a);
+            let took = since.elapsed();
+            assert_eq!(notice.map_or(0, |notice| notice.news.len()), news);
+            took
+        });
+        let took: Vec<Duration> = took.collect();
+        assert!(
+            took.iter().min().unwrap() < &Duration::from_millis(10),
+            "{took:?}"
+        );
+    };
+    // Most of the time nothing is new, and then nothing of the long talk is read.
+    quick(0);
+    owner_comments(&b, "TST-1", "One more.");
+    quick(1);
 }
 
 #[test]
