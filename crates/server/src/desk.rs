@@ -136,7 +136,7 @@ pub enum Told {
     /// Another one came just before. One notice stands for both after 30 seconds, or after some
     /// minutes if many came and nobody looked.
     WithOthers,
-    /// A window of ours is in front, so the page says it.
+    /// A window of ours is in front and somebody uses the Mac, so the page says it.
     InThePage,
     /// The Mac hasn't asked the owner yet. Nobody was told, and the page offers it when a
     /// window of ours is in front again.

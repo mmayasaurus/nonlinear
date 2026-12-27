@@ -35,6 +35,9 @@ const WAITS: [Duration; 3] = [
     Duration::from_secs(2 * 60),
     Duration::from_secs(10 * 60),
 ];
+/// Whoever used no key and no mouse for this long isn't there. If they only read, they get a
+/// banner in the place of a toast.
+const STILL_THERE: Duration = Duration::from_secs(2 * 60);
 /// How often what waits is tried, if the Mac doesn't take it.
 const TRIES: u32 = 10;
 /// How often the Mac is looked at after a no, and how many times: for two minutes.
@@ -112,6 +115,8 @@ pub struct Notices {
     pub page: Arc<dyn Page>,
     pub outside: Arc<dyn Outside>,
     pub later: Later,
+    /// How long ago somebody used a key or the mouse of this Mac.
+    pub last_input: Box<dyn Fn() -> Duration + Send + Sync>,
     pub offered: Offered,
     pub log: Log,
     /// Stands for the data folder in the name of each notice. The Mac has one list for all copies
@@ -157,7 +162,8 @@ pub struct Known {
 impl Notices {
     /// Tells the owner, on the Mac or in the page.
     pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
-        if self.page.is_in_front() && self.say_in_the_page(std::slice::from_ref(notice)) {
+        if self.somebody_sees_us() && self.say_in_the_page(std::slice::from_ref(notice)) {
+            self.somebody_looks();
             return Ok(Told::InThePage);
         }
         let mut coming = self.coming();
@@ -243,7 +249,7 @@ impl Notices {
         if last.since.is_empty() {
             return;
         }
-        if self.page.is_in_front() && self.say_in_the_page(&last.since) {
+        if self.somebody_sees_us() && self.say_in_the_page(&last.since) {
             return;
         }
         match self.look() {
@@ -292,6 +298,12 @@ impl Notices {
         }
         (last.wait, last.turn) = (TOGETHER, self.keep_for(TOGETHER));
         *coming = Some(last);
+    }
+
+    /// Whether our page is in front, and somebody in front of it. A locked screen, or a night with
+    /// our window open, leaves it in front of nobody. Then the Mac shows the notice.
+    fn somebody_sees_us(&self) -> bool {
+        self.page.is_in_front() && (self.last_input)() < STILL_THERE
     }
 
     /// True if the page took it.

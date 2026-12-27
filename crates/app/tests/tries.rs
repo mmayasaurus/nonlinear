@@ -3157,6 +3157,13 @@ fn while_a_window_is_in_front_the_page_says_it() {
     });
     hears(&app, &page, &json!(["told", words]));
     assert!(app.asked_nothing("notice"));
+    // Nobody sits there any more.
+    app.send(json!({ "do": "nobody_was_here_for", "seconds": 300 }));
+    assert_eq!(
+        app.send(json!({ "tell": notice(2, "stuck") }))["Ok"],
+        "shown"
+    );
+    assert_eq!(app.asked("notice")["lines"], json!([2]));
 }
 
 /// A page that is only just there, or that doesn't know the event.

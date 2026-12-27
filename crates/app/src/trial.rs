@@ -108,6 +108,13 @@ pub fn wait_for_the_disk() {
     }
 }
 
+/// How long ago somebody was at the keys, in seconds. A real Mac may have been alone all night.
+static LAST_INPUT: AtomicU64 = AtomicU64::new(0);
+
+pub fn last_input() -> Duration {
+    Duration::from_secs(LAST_INPUT.load(Ordering::Relaxed))
+}
+
 /// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
 pub fn sooner(long: Duration) -> Duration {
     let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
@@ -493,6 +500,10 @@ fn obey(app: &AppHandle, order: &Value) -> Value {
                 "has_a_question": app.modalWindow().is_some(),
             })
         }),
+        "nobody_was_here_for" => {
+            LAST_INPUT.store(order["seconds"].as_u64().unwrap_or(0), Ordering::Relaxed);
+            json!(true)
+        }
         "slow_disk" => {
             DISK.store(order["ms"].as_u64().unwrap_or(0), Ordering::Relaxed);
             json!(true)

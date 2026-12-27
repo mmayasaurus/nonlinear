@@ -1,4 +1,7 @@
-use super::{END, STAY, decide};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::{END, STAY, decide, last_input};
 
 /// Agents may be at work, and nobody has said yes.
 #[test]
@@ -17,4 +20,18 @@ fn a_second_time_while_the_question_is_open_ends_nothing() {
         true
     });
     assert_eq!((first, second), (END, Some(STAY)));
+}
+
+/// The number can be any, because nobody may have been at this Mac for days, or somebody types.
+#[test]
+fn the_mac_says_when_somebody_was_there_last() {
+    let before = Instant::now();
+    let first = last_input();
+    thread::sleep(Duration::from_millis(20));
+    let second = last_input();
+    assert!(second < first + before.elapsed() + Duration::from_secs(1));
+    assert!(
+        second > first || second < Duration::from_secs(1),
+        "{first:?} {second:?}"
+    );
 }

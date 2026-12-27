@@ -153,6 +153,8 @@ pub struct Bench {
     pub settings: Arc<Settings>,
     /// What comes later, and after how long.
     later: Arc<Mutex<Vec<(Duration, Work)>>>,
+    /// How long ago somebody used a key or the mouse.
+    last_input: Arc<Mutex<Duration>>,
     /// The lines of the log.
     said: Arc<Mutex<Vec<String>>>,
     pub notices: Arc<Notices>,
@@ -181,12 +183,15 @@ fn on(mac: Arc<MadeUp>, sign: &str) -> Bench {
     let queue = Arc::clone(&later);
     let said = Arc::<Mutex<Vec<String>>>::default();
     let log = Arc::clone(&said);
+    let last_input = Arc::<Mutex<Duration>>::default();
+    let input = Arc::clone(&last_input);
     let come_later: Later = Box::new(move |after, work| queue.lock().unwrap().push((after, work)));
     let notices = Arc::new(Notices {
         center: Arc::clone(&mac) as _,
         page: Arc::clone(&windows) as _,
         outside: Arc::clone(&settings) as _,
         later: come_later,
+        last_input: Box::new(move || *input.lock().unwrap()),
         offered: Offered::in_the_settings(Some(dir.path().join("settings"))),
         log: Log::new(move |line| log.lock().unwrap().push(line.to_owned())),
         sign: sign.into(),
@@ -201,6 +206,7 @@ fn on(mac: Arc<MadeUp>, sign: &str) -> Bench {
         windows,
         settings,
         later,
+        last_input,
         said,
         notices,
     }
@@ -768,4 +774,27 @@ fn a_line_that_comes_again_right_away_isnt_shown_again() {
     assert_eq!(b.tell(1, NoticeKind::Asked), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["agent-a asks you something"]);
+}
+
+/// The screen is locked, or it is night, and our window was in front.
+#[test]
+fn a_window_in_front_of_nobody_doesnt_count() {
+    let b = bench();
+    b.in_front(true);
+    let away = |seconds| *b.last_input.lock().unwrap() = Duration::from_secs(seconds);
+    away(119);
+    assert_eq!(b.tell(1, NoticeKind::Asked), Told::InThePage);
+    away(120);
+    assert_eq!(b.tell(2, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+    b.time_goes_by();
+    assert_eq!(b.there(), ["2 things need you"]);
+    b.time_goes_by();
+    // Whoever is told in the page is there again, so what comes later doesn't wait for long.
+    away(0);
+    assert_eq!(b.tell(4, NoticeKind::Asked), Told::InThePage);
+    b.in_front(false);
+    b.tell(5, NoticeKind::Asked);
+    b.tell(6, NoticeKind::Asked);
+    assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
 }

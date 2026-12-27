@@ -15,6 +15,7 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use block2::RcBlock;
 use nonlinear_core::Ms;
@@ -27,6 +28,7 @@ use objc2_app_kit::{
     NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
     NSNotificationCenter, NSObject, NSString, NSURL,
@@ -219,6 +221,19 @@ pub fn show_on_the_icon(waiting: u32) {
         let icon = NSApplication::sharedApplication(main).dockTile();
         icon.setBadgeLabel(label.as_deref());
     }
+}
+
+/// How long ago somebody used a key, the mouse or a tablet, as the Mac itself counts it. This
+/// says when, and never what. Apple names no permission for it, and nobody is asked.
+///
+/// Only what comes from a real keyboard or mouse counts, and nothing that a program types.
+pub fn last_input() -> Duration {
+    // `kCGAnyInputEventType` in Apple's `CGEventTypes.h`. It has no name in the package.
+    const ANY: CGEventType = CGEventType(!0);
+    let real = CGEventSourceStateID::HIDSystemState;
+    let seconds = CGEventSource::seconds_since_last_event_type(real, ANY);
+    // What can't be a time counts as just now, as if nobody had asked.
+    Duration::try_from_secs_f64(seconds).unwrap_or_default()
 }
 
 /// The region that is set on this Mac, also if somebody chose one that doesn't go with the

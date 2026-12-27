@@ -269,6 +269,10 @@ impl Nonlinear {
             page: Arc::new(Pages { app: app.clone() }),
             outside: Arc::clone(&outside),
             later,
+            #[cfg(not(feature = "trial"))]
+            last_input: Box::new(mac::last_input),
+            #[cfg(feature = "trial")]
+            last_input: Box::new(crate::trial::last_input),
             offered: Offered::in_the_settings(settings.clone()),
             log: log.clone(),
             // Without a folder no server runs, and nothing is told.
