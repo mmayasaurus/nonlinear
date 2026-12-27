@@ -155,7 +155,6 @@ pub struct Bench {
 
 /// On this Mac notices are allowed, and another program is in front.
 pub fn bench() -> Bench {
-    let dir = TempDir::new().unwrap();
     let mac = Arc::new(MadeUp {
         says: Mutex::new(Ok(MacShows::Allowed)),
         answer: Mutex::new(Ok(MacShows::Allowed)),
@@ -165,6 +164,12 @@ pub fn bench() -> Bench {
         refuses: AtomicBool::new(false),
         before_it_says: Mutex::default(),
     });
+    on(mac, "one")
+}
+
+/// Another copy of the app on this Mac, with a data folder of its own.
+fn on(mac: Arc<MadeUp>, sign: &str) -> Bench {
+    let dir = TempDir::new().unwrap();
     let (windows, settings) = (Arc::<Windows>::default(), Arc::<Settings>::default());
     let later = Arc::<Mutex<Vec<(Duration, Work)>>>::default();
     let queue = Arc::clone(&later);
@@ -178,6 +183,7 @@ pub fn bench() -> Bench {
         later: come_later,
         offered: Offered::in_the_settings(Some(dir.path().join("settings"))),
         log: Log::new(move |line| log.lock().unwrap().push(line.to_owned())),
+        sign: sign.into(),
         above: None,
         coming: Mutex::default(),
         known: Mutex::new(Known::default()),
@@ -458,7 +464,7 @@ fn one_from_an_earlier_start_goes_away_too() {
     let b = bench();
     let old = |lines: &[i64]| {
         let all = lines.iter().map(|&line| notice(line, NoticeKind::Asked));
-        Card::of(&all.collect::<Vec<_>>(), None)
+        Card::of(&all.collect::<Vec<_>>(), "one", None)
     };
     let mut other = old(&[9]);
     // One that was made by somebody who kept no lines.
@@ -702,4 +708,23 @@ fn two_windows_that_come_to_the_front_together_offer_it_once() {
     b.notices.came_to_the_front();
     let heard = b.heard();
     assert_eq!(heard.len(), 1, "{heard:?}");
+}
+
+/// The Mac puts both into one list, because it is the same app for it. Their lines have the same
+/// numbers.
+#[test]
+fn two_copies_of_the_app_leave_each_others_notices_alone() {
+    let one = bench();
+    let other = on(Arc::clone(&one.mac), "one-more");
+    one.tell(4, NoticeKind::Asked);
+    other.tell(4, NoticeKind::Stuck);
+    other.tell(5, NoticeKind::Stuck);
+    assert_eq!(one.there().len(), 2);
+    assert_eq!(one.notices.there(), [4]);
+    other.time_goes_by();
+    one.notices.over(&[4, 5]);
+    assert_eq!(one.there(), ["2 things need you"]);
+    assert_eq!(other.notices.there(), [4, 5]);
+    other.notices.over(&[4, 5]);
+    assert!(one.there().is_empty());
 }

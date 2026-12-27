@@ -27,8 +27,8 @@ pub struct Card {
 }
 
 impl Card {
-    /// One notice for all of these. `above` says of a copy for tests that it is one.
-    pub fn of(all: &[MacNotice], above: Option<&'static str>) -> Card {
+    /// One notice for all of these. `sign` stands for the data folder, and `above` says of a copy for tests that it is one.
+    pub fn of(all: &[MacNotice], sign: &str, above: Option<&'static str>) -> Card {
         let lines: Vec<_> = all.iter().map(|one| one.line).collect();
         let first = lines.first().copied().unwrap_or_default();
         let (title, text) = match all {
@@ -36,7 +36,7 @@ impl Card {
             _ => (how_many(all), the_others(all)),
         };
         Card {
-            name: format!("notice-{first}"),
+            name: format!("{sign}-{first}"),
             lines,
             title,
             above,

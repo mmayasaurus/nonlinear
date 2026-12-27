@@ -114,6 +114,9 @@ pub struct Notices {
     pub later: Later,
     pub offered: Offered,
     pub log: Log,
+    /// Stands for the data folder in the name of each notice. The Mac has one list for all copies
+    /// of the app, and the lines of each begin at 1.
+    pub sign: String,
     /// What a copy for tests says of itself in each notice.
     pub above: Option<&'static str>,
     /// Held while something is done with notices on the Mac, so that one thing comes after the
@@ -178,7 +181,7 @@ impl Notices {
     }
 
     fn show(self: &Arc<Self>, all: Vec<MacNotice>) -> Result<Coming, String> {
-        let card = Card::of(&all, self.above);
+        let card = Card::of(&all, &self.sign, self.above);
         self.center.show(&card)?;
         let wait = {
             let mut known = self.known();
@@ -242,7 +245,7 @@ impl Notices {
             Ok(_) => return,
             Err(why) => return self.once_more(&mut coming, last, &why),
         }
-        let there = self.center.there().unwrap_or_default();
+        let there = self.standing();
         let is_there = there.iter().any(|one| one.name == last.name);
         let mut all = Vec::new();
         if is_there {
@@ -286,7 +289,7 @@ impl Notices {
 
     /// True if the page took it.
     fn say_in_the_page(&self, all: &[MacNotice]) -> bool {
-        let card = Card::of(all, None);
+        let card = Card::of(all, &self.sign, None);
         let words = ToldInPage {
             title: card.title,
             text: card.text,
@@ -295,10 +298,23 @@ impl Notices {
         self.page.tell_the_front(TOLD, &json!(words))
     }
 
+    /// Our own notices in Notification Center.
+    fn standing(&self) -> Vec<Standing> {
+        let mut there = self.center.there().unwrap_or_default();
+        there.retain(|one| self.is_ours(&one.name));
+        there
+    }
+
+    fn is_ours(&self, name: &str) -> bool {
+        let line = name.strip_prefix(&*self.sign);
+        let line = line.and_then(|line| line.strip_prefix('-'));
+        line.is_some_and(|line| line.parse::<i64>().is_ok())
+    }
+
     /// The lines that a notice stands for now, or will in a moment.
     pub fn there(&self) -> Vec<i64> {
         let coming = self.coming();
-        let there = self.center.there().unwrap_or_default();
+        let there = self.standing();
         let mut lines: Vec<i64> = there.into_iter().flat_map(|one| one.lines).collect();
         if let Some(coming) = &*coming {
             lines.extend(coming.since.iter().map(|one| one.line));
@@ -316,7 +332,7 @@ impl Notices {
             // What is put together later counts only what still is so.
             coming.shown.retain(|one| !over.contains(&one.line));
         }
-        let there = self.center.there().unwrap_or_default();
+        let there = self.standing();
         let is_over = |one: &Standing| {
             !one.lines.is_empty() && one.lines.iter().all(|line| over.contains(line))
         };

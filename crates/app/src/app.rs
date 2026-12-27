@@ -263,6 +263,7 @@ impl Nonlinear {
             });
         });
         let is_a_copy = !given.as_ref().is_ok_and(|given| given.data.is_everyday());
+        let sign = given.as_ref().map(|given| given.data.sign());
         let notices = Arc::new(Notices {
             center,
             page: Arc::new(Pages { app: app.clone() }),
@@ -270,6 +271,8 @@ impl Nonlinear {
             later,
             offered: Offered::in_the_settings(settings.clone()),
             log: log.clone(),
+            // Without a folder no server runs, and nothing is told.
+            sign: sign.unwrap_or_default(),
             above: is_a_copy.then_some(A_COPY),
             coming: Mutex::default(),
             known: Mutex::default(),

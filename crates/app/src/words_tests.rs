@@ -29,10 +29,10 @@ const ALL: [NoticeKind; 9] = [
 #[test]
 fn a_notice_says_what_happened_and_the_issue() {
     let titles = ALL.map(|kind| {
-        let card = Card::of(&[notice(4, kind)], None);
+        let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.address, "/issues/TST-4");
-        assert_eq!((&*card.name, &*card.lines), ("notice-4", &[4][..]));
+        assert_eq!((&*card.name, &*card.lines), ("one-4", &[4][..]));
         card.title
     });
     assert_eq!(
@@ -55,15 +55,15 @@ fn a_notice_says_what_happened_and_the_issue() {
 fn what_isnt_known_is_left_out() {
     let mut bare = notice(4, NoticeKind::Stuck);
     (bare.by, bare.title) = (None, None);
-    let card = Card::of(std::slice::from_ref(&bare), None);
+    let card = Card::of(std::slice::from_ref(&bare), "one", None);
     assert_eq!((&*card.title, &*card.text), ("An agent is stuck", "TST-4"));
     // A name that shows as nothing is none.
     bare.by = Some(" \u{200b}".into());
     bare.title = Some("\u{202e}\n".into());
-    assert_eq!(Card::of(std::slice::from_ref(&bare), None), card);
+    assert_eq!(Card::of(std::slice::from_ref(&bare), "one", None), card);
     let mut own = notice(5, NoticeKind::FromNonlinear);
     (own.by, own.issue, own.title) = (None, None, None);
-    let card = Card::of(&[own], None);
+    let card = Card::of(&[own], "one", None);
     assert_eq!(card.text, "Open Nonlinear to see what it is.");
     assert_eq!(card.address, "/waiting");
 }
@@ -72,7 +72,7 @@ fn what_isnt_known_is_left_out() {
 fn several_are_a_number_and_no_titles() {
     let of = |all: &[(i64, NoticeKind)]| {
         let all: Vec<_> = all.iter().map(|&(line, kind)| notice(line, kind)).collect();
-        let card = Card::of(&all, None);
+        let card = Card::of(&all, "one", None);
         (card.title, card.text, card.address, card.lines)
     };
     let four = |title: &str, text: &str, address: &str, lines: &[i64]| {
@@ -111,7 +111,7 @@ fn several_are_a_number_and_no_titles() {
     // All about one issue: there it is.
     let mut same = [notice(4, Asked), notice(5, Stuck)];
     same[1].issue = same[0].issue.clone();
-    assert_eq!(Card::of(&same, None).address, "/issues/TST-4");
+    assert_eq!(Card::of(&same, "one", None).address, "/issues/TST-4");
 }
 
 /// The address goes into the notice, and comes back with a click.
@@ -127,7 +127,7 @@ fn an_issue_that_is_none_leads_nowhere_else() {
     ] {
         let mut one = notice(4, NoticeKind::Stuck);
         one.issue = Some(odd.into());
-        assert_eq!(Card::of(&[one], None).address, "/waiting", "{odd}");
+        assert_eq!(Card::of(&[one], "one", None).address, "/waiting", "{odd}");
     }
 }
 
@@ -195,15 +195,15 @@ fn the_name_of_a_notice_doesnt_grow() {
     let all: Vec<_> = (1_000..3_000)
         .map(|line| notice(line, NoticeKind::Asked))
         .collect();
-    let card = Card::of(&all, None);
-    assert_eq!(card.name, "notice-1000");
+    let card = Card::of(&all, "one", None);
+    assert_eq!(card.name, "one-1000");
     assert_eq!(card.lines.len(), 2_000);
 }
 
 #[test]
 fn a_copy_for_tests_says_so() {
     let one = [notice(4, NoticeKind::Asked)];
-    assert_eq!(Card::of(&one, None).above, None);
+    assert_eq!(Card::of(&one, "one", None).above, None);
     let above = Some("A copy for tests");
-    assert_eq!(Card::of(&one, above).above, above);
+    assert_eq!(Card::of(&one, "one", above).above, above);
 }

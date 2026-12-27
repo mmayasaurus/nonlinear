@@ -3040,10 +3040,12 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
     mac_says(&app, "allowed", "allowed");
     let told = |line, kind| app.send(json!({ "tell": notice(line, kind) }))["Ok"].clone();
     assert_eq!(told(1, "stuck"), "shown");
+    let one = app.asked("notice");
+    assert!(one["name"].as_str().unwrap().ends_with("-1"), "{one}");
     assert_eq!(
-        app.asked("notice"),
+        one,
         json!({
-            "name": "notice-1", "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
+            "name": one["name"], "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
             "text": "TST-1, Some issue", "address": "/issues/TST-1",
         })
     );
