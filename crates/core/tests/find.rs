@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, CoreError, Ctx, Hit, IssueView, NewAsk, NewHandoff, NewIssue, NextItem, NextKind,
+    Actor, Clock, CoreError, Ctx, Hit, IssueView, NewAsk, NewHandoff, NewIssue, NextItem, NextKind,
     ProofFile, StandDownCode,
 };
 use serde_json::Value;
@@ -1057,12 +1057,62 @@ fn looking_writes_nothing() {
     next(&b, &a);
     b.store.brief(&a.ctx(), &id, None).unwrap();
     assert_eq!(events(&b), before);
+}
+
+/// "Used by agent-a, 4 min ago": a brief notes on each line of the shared brain that it
+/// holds when that was and whose brief it was, both at once. That is no line of the
+/// history, as signs of life aren't.
+#[test]
+fn a_brief_notes_who_used_a_line_of_the_shared_brain_last() {
+    let b = Bench::new();
+    let (a, z) = crew(&b);
+    let id = b.issue("Work on the import");
+    let rule = learn(&b, "rule", "Work carefully.", None, None);
+    let fact = learn(&b, "learned", "The import is slow.", None, None);
+    let other = learn(&b, "learned", "Zebras have stripes.", None, None);
+    let used = |b: &Bench| -> Vec<(i64, Option<i64>, Option<String>)> {
+        let read = b.store.read(|c| {
+            let sql = "SELECT id, last_used_at, last_used_by FROM brain ORDER BY id";
+            let mut statement = c.prepare(sql)?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let nobody = [(rule, None, None), (fact, None, None), (other, None, None)];
+    // The owner only reads it, and so does whoever looks into a backup.
+    b.store.brief(&owner_ctx(), &id, None).unwrap();
+    b.store.look_at_brief(&a.ctx(), &id, None).unwrap();
+    assert_eq!(used(&b), nobody);
+
+    let before = events(&b);
+    b.clock.advance(MINUTE);
+    let first = b.clock.now();
+    let brief = b.store.brief(&a.ctx(), &id, None).unwrap();
+    assert!(brief.contains("Work carefully."), "{brief}");
+    assert!(brief.contains("The import is slow."), "{brief}");
+    assert!(!brief.contains("Zebras"), "{brief}");
+    let by = |agent: &Agent| Some(format!("crew:{}", agent.id));
     assert_eq!(
-        one::<i64>(
-            &b,
-            "SELECT count(*) FROM brain WHERE last_used_at IS NOT NULL"
-        ),
-        0
+        used(&b),
+        [
+            (rule, Some(first), by(&a)),
+            (fact, Some(first), by(&a)),
+            (other, None, None)
+        ]
+    );
+    assert_eq!(events(&b), before);
+
+    // Whoever had it last counts, and one part alone holds only what is in it.
+    b.clock.advance(MINUTE);
+    b.store.brief(&z.ctx(), &id, Some("learned")).unwrap();
+    assert_eq!(
+        used(&b),
+        [
+            (rule, Some(first), by(&a)),
+            (fact, Some(first + MINUTE), by(&z)),
+            (other, None, None)
+        ]
     );
 }
 

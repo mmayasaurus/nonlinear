@@ -2,13 +2,14 @@
 //! how it is put together and kept short. `brief_parts.rs` says what is in it.
 
 use nonlinear_wire::hidden_in;
+use rusqlite::params;
 
 use crate::brief_parts;
 use crate::claims::quiet_before;
 use crate::issues::{breaks_line, find_issue};
 use crate::sizes::{NAME, at_most_if_any};
 use crate::views::issue_view;
-use crate::{CoreError, Ctx, Store};
+use crate::{Actor, CoreError, Ctx, Store};
 
 /// A brief stays under this many words, as far as it may be shortened.
 const WORD_LIMIT: usize = 1500;
@@ -45,18 +46,31 @@ pub(crate) struct Entry {
     text: String,
     /// Empty for what is never left out.
     share: Option<Share>,
+    /// The line of the shared brain that it is, by its number.
+    fact: Option<i64>,
 }
 
 impl Entry {
     pub(crate) fn whole(text: String) -> Entry {
-        Entry { text, share: None }
+        Entry {
+            text,
+            share: None,
+            fact: None,
+        }
     }
 
     pub(crate) fn shared(share: Share, text: String) -> Entry {
         Entry {
             text,
             share: Some(share),
+            fact: None,
         }
+    }
+
+    /// It is this line of the shared brain.
+    pub(crate) fn of_fact(mut self, fact: i64) -> Entry {
+        self.fact = Some(fact);
+        self
     }
 }
 
@@ -72,7 +86,51 @@ pub(crate) struct Part {
 
 impl Store {
     /// The brief of an issue, as Markdown. `part` gives that part alone, whole.
+    ///
+    /// For an agent, each line of the shared brain that is in it is used from now on: when
+    /// and by whom is noted on the line, both in one step and outside of the history, as
+    /// signs of life are.
     pub fn brief(&self, ctx: &Ctx, id: &str, part: Option<&str>) -> Result<String, CoreError> {
+        let (brief, held) = self.brief_with_its_lines(ctx, id, part)?;
+        if let Actor::Crew(crew) = ctx.actor
+            && !held.is_empty()
+        {
+            // The brief matters more than the note that it was read.
+            let _ = self.without_history(|tx| {
+                tx.conn.execute(
+                    "UPDATE brain SET last_used_at = ?1, last_used_by = ?2
+                     WHERE id IN (SELECT value FROM json_each(?3))",
+                    params![
+                        tx.now,
+                        Actor::Crew(crew).author()?,
+                        serde_json::to_string(&held)?
+                    ],
+                )?;
+                Ok(())
+            });
+        }
+        Ok(brief)
+    }
+
+    /// The same, and nothing is noted: for a backup that is only looked into, where
+    /// nothing changes.
+    pub fn look_at_brief(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        part: Option<&str>,
+    ) -> Result<String, CoreError> {
+        Ok(self.brief_with_its_lines(ctx, id, part)?.0)
+    }
+
+    /// A brief, and the numbers of the lines of the shared brain that are in it. What was
+    /// left out to keep it short isn't.
+    fn brief_with_its_lines(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        part: Option<&str>,
+    ) -> Result<(String, Vec<i64>), CoreError> {
         at_most_if_any(
             NAME,
             part,
@@ -86,7 +144,10 @@ impl Store {
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
             let Some(name) = part else {
-                return Ok(shown_safely(&shortened(&parts, &issue.name)));
+                let (text, taken) = shortened(&parts, &issue.name);
+                let held = parts.iter().zip(&taken);
+                let held = held.flat_map(|(part, taken)| part.held(taken)).collect();
+                return Ok((shown_safely(&text), held));
             };
             let Some(one) = parts.iter().find(|part| part.name == name) else {
                 let names: Vec<&str> = parts.iter().map(|part| part.name).collect();
@@ -95,8 +156,17 @@ impl Store {
                     names.join(", ")
                 )));
             };
-            Ok(shown_safely(&written(one, &vec![true; one.entries.len()])))
+            let all = vec![true; one.entries.len()];
+            Ok((shown_safely(&written(one, &all)), one.held(&all)))
         })
+    }
+}
+
+impl Part {
+    /// The lines of the shared brain among the entries that are taken.
+    fn held(&self, taken: &[bool]) -> Vec<i64> {
+        let taken = self.entries.iter().zip(taken).filter(|(_, taken)| **taken);
+        taken.filter_map(|(entry, _)| entry.fact).collect()
     }
 }
 
@@ -123,13 +193,14 @@ fn words(text: &str) -> usize {
 
 /// The whole brief. When it is too long, what doesn't fit is left out, and the
 /// brief ends by saying how to see it.
-fn shortened(parts: &[Part], id: &str) -> String {
+fn shortened(parts: &[Part], id: &str) -> (String, Vec<Vec<bool>>) {
     let all: Vec<Vec<bool>> = parts.iter().map(|p| vec![true; p.entries.len()]).collect();
     let text = whole(parts, &all, id);
     if words(&text) < WORD_LIMIT {
-        return text;
+        return (text, all);
     }
-    whole(parts, &fitting(parts, id), id)
+    let fits = fitting(parts, id);
+    (whole(parts, &fits, id), fits)
 }
 
 /// Which entries of each part fit: what is never left out, then whatever else

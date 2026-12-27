@@ -537,6 +537,10 @@ impl Asked<'_> {
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
             Op::Comment { id, body } => value(store.comment(ctx, &id, &body)),
             Op::Handoff { id, handoff } => value(store.handoff(ctx, &id, handoff)),
+            // In a backup nothing is noted, not even who read a line of the shared brain.
+            Op::Brief { id, part } if self.app.is_only_looked_at() => {
+                value(store.look_at_brief(ctx, &id, part.as_deref()))
+            }
             Op::Attach { issue, name, sha } => value(store.attach(ctx, &issue, &name, &sha)),
             Op::Prove {
                 id,

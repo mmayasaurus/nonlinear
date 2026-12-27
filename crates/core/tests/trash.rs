@@ -1754,7 +1754,8 @@ fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
         // The words of a fact are gone. Who looked at them isn't.
-        ("brain", "author checked_by kind"),
+        // Nor who had them in a brief last.
+        ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
         ("claims", "end_reason kind session_id"),
         ("comments", "author kind"),

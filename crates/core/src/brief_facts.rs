@@ -24,6 +24,8 @@ const APPLIES: &str = "b.kind = ?1 AND b.trashed_at IS NULL
 
 /// One entry of the shared brain.
 struct Fact {
+    /// Its number.
+    id: i64,
     text: String,
     source: Option<String>,
     author: String,
@@ -44,7 +46,7 @@ pub(crate) fn how(about: &About) -> Result<Vec<Entry>, CoreError> {
     }
     // Rules always apply, whatever they say, and are never left out.
     for rule in rules(about)? {
-        entries.push(Entry::whole(entry(about, "rule", &rule)?));
+        entries.push(Entry::whole(entry(about, "rule", &rule)?).of_fact(rule.id));
     }
     Ok(entries)
 }
@@ -68,17 +70,18 @@ pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
     // may be, or it could make the brief any size.
     for fact in from_here(about)? {
         let text = entry(about, "decision", &fact)?;
-        entries.push(if fact.author == "owner" {
+        let entry = if fact.author == "owner" {
             Entry::whole(text)
         } else {
             Entry::shared(Share::Reported, text)
-        });
+        };
+        entries.push(entry.of_fact(fact.id));
     }
     entries.extend(answered_without_words(about)?);
     // Those from here are in already, so they don't count against the limit.
     for fact in matched(about, "decision", Some(&its_ids(about)?))? {
         let text = entry(about, "decision", &fact)?;
-        entries.push(Entry::shared(Share::Decision, text));
+        entries.push(Entry::shared(Share::Decision, text).of_fact(fact.id));
     }
     Ok(entries)
 }
@@ -87,7 +90,7 @@ pub(crate) fn decided(about: &About) -> Result<Vec<Entry>, CoreError> {
 /// or its project has gone since.
 fn from_here(about: &About) -> Result<Vec<Fact>, CoreError> {
     let mut statement = about.conn.prepare(
-        "SELECT text, source, author, at FROM brain
+        "SELECT text, source, author, at, id FROM brain
          WHERE kind = 'decision' AND source IN (SELECT value FROM json_each(?1))
            AND trashed_at IS NULL
          ORDER BY id DESC",
@@ -135,12 +138,16 @@ fn answered_without_words(about: &About) -> Result<Vec<Entry>, CoreError> {
 pub(crate) fn learned(about: &About) -> Result<Vec<Entry>, CoreError> {
     matched(about, "learned", None)?
         .iter()
-        .map(|fact| Ok(Entry::shared(Share::Fact, entry(about, "learned", fact)?)))
+        .map(|fact| {
+            let text = entry(about, "learned", fact)?;
+            Ok(Entry::shared(Share::Fact, text).of_fact(fact.id))
+        })
         .collect()
 }
 
 fn fact(r: &Row) -> rusqlite::Result<Fact> {
     Ok(Fact {
+        id: r.get(4)?,
         text: r.get(0)?,
         source: r.get(1)?,
         author: r.get(2)?,
@@ -158,7 +165,7 @@ fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>,
         return Ok(Vec::new());
     };
     let mut statement = about.conn.prepare(&format!(
-        "SELECT b.text, b.source, b.author, b.at FROM search
+        "SELECT b.text, b.source, b.author, b.at, b.id FROM search
          JOIN brain b ON search.kind = b.kind AND b.id = search.ref
          WHERE search MATCH ?4 AND {APPLIES} AND (?5 IS NULL OR b.source IS NULL
              OR b.source NOT IN (SELECT value FROM json_each(?5)))
@@ -176,7 +183,7 @@ fn matched(about: &About, kind: &str, except: Option<&str>) -> Result<Vec<Fact>,
 /// The rules that apply to this issue, the oldest first: all of them.
 fn rules(about: &About) -> Result<Vec<Fact>, CoreError> {
     let mut statement = about.conn.prepare(&format!(
-        "SELECT b.text, b.source, b.author, b.at FROM brain b
+        "SELECT b.text, b.source, b.author, b.at, b.id FROM brain b
          WHERE {APPLIES}
          ORDER BY b.id"
     ))?;

@@ -122,8 +122,9 @@ CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what list
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
 CREATE TABLE brain(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER REFERENCES teams, project_id INTEGER REFERENCES projects,
   kind TEXT NOT NULL CHECK(kind IN ('decision','learned','rule')), text TEXT NOT NULL, source TEXT, author TEXT NOT NULL,
-  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT, last_used_at INTEGER, trashed_at INTEGER,
-  emptied_at INTEGER) STRICT;
+  at INTEGER NOT NULL, checked_by TEXT, check_again_on TEXT,
+  last_used_at INTEGER, last_used_by TEXT,                    -- when a brief last held it, and whose brief that was
+  trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE attachments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, name TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, emptied_at INTEGER) STRICT;  -- outside: somebody outside added it
 CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they were saved in, whatever the clock said
