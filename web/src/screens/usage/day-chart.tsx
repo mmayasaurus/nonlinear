@@ -114,15 +114,16 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
             {/* Each side cuts off what lies beyond the line between them, so that a bar is round
                 only at its end. */}
             <svg className="day-chart-up" height={height}>
-              {bars.map((bar, i) => bar.up !== null && bar.up > 0 && (
-                <Bar key={bar.to} at={i} of={bars.length} y={share(top - bar.up, top)} />
-              ))}
+              {bars.map((bar, i) => {
+                const long = ((bar.up ?? 0) / top) * height
+                return long > 0 && <Bar key={bar.to} at={i} of={bars.length} y={height - long} long={long + ROUND} />
+              })}
             </svg>
             {down !== undefined && (
               <svg className="day-chart-down" y={height} height={low}>
                 {bars.map((bar, i) => {
                   const long = ((bar.down ?? 0) / top) * height
-                  return long > 0 && <Bar key={bar.to} at={i} of={bars.length} y={long - 2 * height} high={2 * height} />
+                  return long > 0 && <Bar key={bar.to} at={i} of={bars.length} y={-ROUND} long={long + ROUND} />
                 })}
               </svg>
             )}
@@ -162,11 +163,14 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
   )
 }
 
+/** How round the end of a bar is. At the line it goes on by so much, and that is cut off. */
+const ROUND = 4
+
 /** As wide as two thirds of its place, but not wider than 20 pixels. The style sheet does that. */
-function Bar({ at, of, y, high = '200%' }: { at: number; of: number; y: string | number; high?: number | string }) {
+function Bar({ at, of, y, long }: { at: number; of: number; y: number; long: number }) {
   return (
     <svg x={share(at, of)} width={share(1, of)} height="100%" className="day-chart-place">
-      <rect className="day-chart-bar" y={y} height={high} rx="4" />
+      <rect className="day-chart-bar" y={y} height={long} rx={ROUND} />
     </svg>
   )
 }

@@ -296,6 +296,12 @@
     }
   }
 
+  /* Inside a sentence it is wide enough, and would lie over the words beside it. */
+  .fact p .count {
+    margin: 0;
+    padding: 0;
+  }
+
   .numbers [data-number]:has(.count) {
     overflow: visible;
   }
