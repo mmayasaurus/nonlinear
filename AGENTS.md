@@ -261,14 +261,21 @@ When you build a screen:
   was done here. While several are chosen, a key is for those, and when the last of them
   goes by itself it would be for the line with the focus. So a screen with a bar for
   several keeps what is chosen in `useChosen` from `web/src/parts/chosen.ts`, which gets
-  the same lines, lets go of what can't be seen, and rests the keys then.
+  the same lines, lets go of what can't be seen, and rests the keys then. An arrow means
+  the line that stands there. If another one stood there up to 0.4 seconds ago, and
+  nobody here changed that, the arrow still goes, and the keys rest after it. `useLines`
+  sees to that too. For all of this, the `isOwn` that a screen gives has to say yes also
+  for what a filter, a fold or a search from here took out of sight or brought.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
   word would change the next card. They don't rest if an answer inside of it took its card
   away in the same moment: a press with the pointer, or Enter or Space on a button. A
   letter is never an answer. A screen that closes something of its own while somebody may
-  be typing calls `restKeys` from `web/src/parts/hanging.ts` first. What is typed into a
-  field goes through meanwhile, because it only writes there. Enter in a field of one line
+  be typing calls `restKeys` from `web/src/parts/hanging.ts` first. A key that only goes
+  along the lines of a list goes through meanwhile: the arrows, Home, End and the page
+  keys, with Shift too. It changes nothing, and whoever goes through a list while agents
+  work would lose keys all the time. What is typed into a
+  field goes through as well, because it only writes there. Enter in a field of one line
   still waits: it chooses a line of a menu, or leads to a card. In a text of several lines
   it is a new line, and goes through.
 - **A row that goes to another group** keeps the focus only if it stays the same element.

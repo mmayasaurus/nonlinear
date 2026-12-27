@@ -46,6 +46,9 @@ function keepBack(event: KeyboardEvent) {
   if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
   // Whoever went to a field meanwhile writes there, and changes nothing else.
   if (isWrittenIn(event.target, event.key)) return
+  // Neither does a key that only goes along the lines of a list. Whoever goes through one
+  // while agents work would lose keys all the time.
+  if (isMove(event)) return
   event.preventDefault()
   event.stopPropagation()
   restKeys()
@@ -57,6 +60,16 @@ function keepBack(event: KeyboardEvent) {
 function isWrittenIn(target: EventTarget | null, key: string): boolean {
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
+}
+
+/** The keys that lead from one line of a list to another. */
+export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
+
+/** Whether this key only moves the focus: one of those in a list, or Shift, which is held for
+    them. React Aria sends an arrow once more, to what is around the lines, so the list as a
+    whole counts. Elsewhere an arrow can open something, as on a button with a menu. */
+function isMove({ key, target }: KeyboardEvent): boolean {
+  return key === 'Shift' || (MOVES.includes(key) && target instanceof Element && target.closest('[role=grid]') !== null)
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or

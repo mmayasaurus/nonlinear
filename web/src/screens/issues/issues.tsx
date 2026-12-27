@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -60,7 +60,7 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows, view, onView, usual, kept, known, today, showsProject, off, beside, empty } = props
+  const { label, rows, view, usual, kept, known, today, showsProject, off, beside, empty } = props
   const { onMove, onCopy } = props
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
@@ -71,6 +71,17 @@ export function Issues(props: IssuesProps) {
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
   const isNarrow = useNarrow(place)
+  /** The view and the columns that were asked for here last. When they come back as they were
+      asked for, what shows was changed here, and by nobody else. */
+  const asked = useRef<{ view?: View; columns?: OpenColumns }>({})
+  const onView = (next: View) => {
+    asked.current.view = next
+    props.onView(next)
+  }
+  const onOpenColumns = (next: OpenColumns) => {
+    asked.current.columns = next
+    ;(props.onOpenColumns ?? setOwnColumns)(next)
+  }
 
   /** What is searched for inside this view. `null`: the search is closed. */
   const [typed, setTyped] = useState<string | null>(null)
@@ -111,11 +122,25 @@ export function Issues(props: IssuesProps) {
     () => (isBoard ? seen.map((group) => ({ id: group.id, keys: group.rows.map(({ id }) => id) })) : [{ id: 'list', keys: shown.map(({ id }) => id) }]),
     [isBoard, seen, shown],
   )
+  /** Whether all that changed since the last picture was changed here: the view, the columns
+      or what is searched for, and nothing else. An agent's change always brings new rows. */
+  const wasHere = useRef(false)
+  const was = useRef({ rows, known, today, isNarrow, view, columns })
+  // Before the lists and what is chosen look at what shows now.
+  useLayoutEffect(() => {
+    const before = was.current
+    wasHere.current =
+      rows === before.rows && known === before.known && today === before.today && isNarrow === before.isNarrow &&
+      (view === before.view || view === asked.current.view) && (columns === before.columns || columns === asked.current.columns)
+    was.current = { rows, known, today, isNarrow, view, columns }
+  })
   /** Whether it was changed or put in the trash here, and that is why it is as it is now. Not
       if an agent did something to it in the same step. And not if what was sent never came:
       then an agent who does the same much later did it, and nobody here expects it. All that
       was sent for it in the last second counts together. */
   const isOwn = (id: string) => {
+    // A filter, a fold or a search from here took it out of sight, or brought it.
+    if (wasHere.current) return true
     const isLately = (at: number | undefined) => at !== undefined && Date.now() - at <= OWN
     const row = rows.find((one) => one.id === id)
     if (!row) return isLately(mine.current.trashed.get(id))
@@ -230,8 +255,8 @@ export function Issues(props: IssuesProps) {
                 const [away] = folded
                 const first = inSight ?? away?.rows[0]
                 // Nothing that was found is in sight: the first column that has some opens.
-                if (!inSight && away) (props.onOpenColumns ?? setOwnColumns)({ ...columns, [away.id]: true })
-                if (first) focusOn(first.id)
+                if (!inSight && away) onOpenColumns({ ...columns, [away.id]: true })
+                if (first) focusOn(first.id, inSight !== undefined)
               }}
             />
             <FilterMenu {...filtering} />
@@ -253,7 +278,7 @@ export function Issues(props: IssuesProps) {
             {instead ? (
               <div className="issues-empty">{instead}</div>
             ) : isBoard ? (
-              <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} {...{ focusOn, hidden }} />
+              <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
             ) : (
               <IssueList {...showing} label={label} />
             )}
