@@ -25,7 +25,7 @@ export function Empty({ title, children, icon, actions, note }: EmptyProps) {
       <div className="nothing">
         <strong><Words>{title}</Words></strong>
         {children && <div><AnyWords>{children}</AnyWords></div>}
-        {actions && <div className="empty-actions">{actions}</div>}
+        {actions && <div className="empty-actions"><AnyWords inRow>{actions}</AnyWords></div>}
       </div>
     )
   }
@@ -34,7 +34,7 @@ export function Empty({ title, children, icon, actions, note }: EmptyProps) {
       <Icon name={icon} size={34} color="acc" />
       <h2><Words>{title}</Words></h2>
       {children && <div className="empty-words"><AnyWords>{children}</AnyWords></div>}
-      {actions && <div className="empty-actions">{actions}</div>}
+      {actions && <div className="empty-actions"><AnyWords inRow>{actions}</AnyWords></div>}
       {note && <div className="empty-note"><AnyWords>{note}</AnyWords></div>}
     </div>
   )

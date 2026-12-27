@@ -7,6 +7,7 @@ import { Dialog } from '../parts/dialog.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { Field } from '../parts/field.tsx'
 import { Found } from '../parts/found.tsx'
+import { Keys } from '../parts/keys.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
@@ -66,12 +67,12 @@ const picker = (choice: Partial<PickerChoice<string>>, more: Partial<Parameters<
   />
 )
 
-const dialog = (more: { sub?: ReactNode; note?: ReactNode; children?: ReactNode; title?: string }) => (
+const dialog = (more: { sub?: ReactNode; note?: ReactNode; children?: ReactNode; title?: string; actions?: ReactNode }) => (
   <Dialog
     title={more.title ?? 'A dialog'}
     sub={more.sub}
     note={more.note}
-    actions={<Button>Go on</Button>}
+    actions={more.actions ?? <Button>Go on</Button>}
     isOpen
     onClose={nothing}
   >
@@ -120,6 +121,7 @@ export const places: Record<string, Words> = {
   'Button, in pieces': (text) => <Button>Show {text} again</Button>,
   'Button, that leads somewhere': (text) => <Button href="/issue/TST-1">{text}</Button>,
   'Button, why it is off': (text) => <Reached><Button off={text}>Press</Button></Reached>,
+  'Button, keys': (text) => <Button keys={text}>Press</Button>,
   'Answer': (text) => <Answer onPress={nothing}>{text}</Answer>,
   'Answer, note': (text) => <Answer onPress={nothing} note={text}>Yes</Answer>,
   'Answer, pick': (text) => <Answer onPress={nothing} pick={text}>Yes</Answer>,
@@ -128,6 +130,9 @@ export const places: Record<string, Words> = {
   'Choices, note': (text) => choices('cards', { note: text }),
   'Choices as lines, name': (text) => choices('lines', { name: text }),
   'Choices as lines, note': (text) => choices('lines', { note: text }),
+  'Swatches, label': (text) => (
+    <Swatches label={text} choices={[{ id: 'one', name: 'One', show: <ProjectMark color={null} size={22} /> }]} value="one" onChange={nothing} />
+  ),
   'Swatches, name': (text) => (
     <Swatches label="Mark" showName choices={[{ id: 'one', name: text, show: <ProjectMark color={null} size={22} /> }]} value="one" onChange={nothing} />
   ),
@@ -138,6 +143,7 @@ export const places: Record<string, Words> = {
   'Dialog, title': (text) => dialog({ title: text }),
   'Dialog, below the title': (text) => dialog({ sub: text }),
   'Dialog, note': (text) => dialog({ note: text }),
+  'Dialog, actions': (text) => dialog({ actions: text }),
   'Dialog, inside': (text) => dialog({ children: text }),
   'Dialog without a title, inside': (text) => (
     <Dialog label="A dialog" close={null} isOpen onClose={nothing}>
@@ -147,12 +153,17 @@ export const places: Record<string, Words> = {
   'Empty, title': (text) => <Empty icon="pr" title={text} />,
   'Empty, words': (text) => <Empty icon="pr" title="Nothing">{text}</Empty>,
   'Empty, note': (text) => <Empty icon="pr" title="Nothing" note={text} />,
+  'Empty, actions': (text) => <Empty icon="pr" title="Nothing" actions={text} />,
   'Empty, small, title': (text) => <Empty title={text} />,
   'Empty, small, words': (text) => <Empty title="Nothing">{text}</Empty>,
+  'Empty, small, actions': (text) => <Empty title="Nothing" actions={text} />,
+  'Field, label': (text) => <Field label={text} />,
   'Field, hint': (text) => <Field label="Name" hint={text} />,
   'Field, error': (text) => <Field label="Name" error={text} />,
+  'Field, at its end': (text) => <Field label="Name" end={text} />,
   'Flag': (text) => <Flag kind="stuck">{text}</Flag>,
   'Found': (text) => <Found words="a">{text}</Found>,
+  'Keys': (text) => <Keys press={[text]} />,
   'MenuItem': (text) => menu(() => <MenuItem>{text}</MenuItem>),
   'MenuItem, note': (text) => menu(() => <MenuItem note={text}>One</MenuItem>),
   'MenuItem, right': (text) => menu(() => <MenuItem right={text}>One</MenuItem>),
@@ -165,6 +176,7 @@ export const places: Record<string, Words> = {
   'Menu, beside the search': (text) => menu(() => <MenuItem>One</MenuItem>, { search: 'Find one', searchNote: text }),
   'Menu, no line': (text) => menu(() => [], { nothing: text }),
   'MenuLines': (text) => <MenuLines label="All" onClose={nothing}><MenuItem>{text}</MenuItem></MenuLines>,
+  'Picker, label': (text) => picker({}, { look: 'field', showLabel: true, label: text }),
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
   ),
@@ -180,6 +192,8 @@ export const places: Record<string, Words> = {
   'Ask, title': (text) => ask({ title: text }),
   'Ask, what it is about': (text) => ask({ about: text }),
   'Ask, note': (text) => ask({ note: text }),
+  'Ask, before the title': (text) => ask({ lead: text }),
+  'Ask, answers': (text) => ask({ answers: text }),
   'Ask, words': (text) => ask({ children: text }),
   'Segments': (text) => <Segments label="View" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />,
   'TextLink': (text) => <TextLink href="/issue/TST-1">{text}</TextLink>,

@@ -112,7 +112,7 @@ export function Dialog({
           {actions && (
             <footer className="dialog-foot">
               <div className="dialog-note"><AnyWords>{note}</AnyWords></div>
-              {actions}
+              <AnyWords inRow>{actions}</AnyWords>
             </footer>
           )}
         </Box>

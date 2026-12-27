@@ -71,7 +71,7 @@ export function Field({
       className={`field field-${look}`}
       style={{ width }}
     >
-      {!hideLabel && <Label className="field-label">{label}</Label>}
+      {!hideLabel && <Label className="field-label"><AnyWords>{label}</AnyWords></Label>}
       <div className={end ? 'field-box field-box-end' : 'field-box'}>
         <Lead icon={icon} />
         {lines === undefined ? (
@@ -79,7 +79,7 @@ export function Field({
         ) : (
           <TextArea {...input} ref={inputRef as Ref<HTMLTextAreaElement>} rows={lines} />
         )}
-        {end}
+        <AnyWords inRow>{end}</AnyWords>
       </div>
       {why}
       {error ? (

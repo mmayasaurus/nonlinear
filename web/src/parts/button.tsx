@@ -64,7 +64,7 @@ export function Button({
       <AnyWords inRow>{children}</AnyWords>
       {keys && (
         <span className="button-keys" aria-hidden="true">
-          {keys}
+          <AnyWords>{keys}</AnyWords>
         </span>
       )}
     </>

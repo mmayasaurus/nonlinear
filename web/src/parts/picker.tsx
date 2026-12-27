@@ -143,7 +143,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           pick([now].flat())
         }}
       >
-        {showLabel && <Label className="field-label">{label}</Label>}
+        {showLabel && <Label className="field-label"><AnyWords>{label}</AnyWords></Label>}
         <Button
           ref={button}
           isPending={isOff}

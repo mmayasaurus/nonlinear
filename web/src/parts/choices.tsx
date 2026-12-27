@@ -136,7 +136,7 @@ export function Swatches<K extends string>({
         if (choice) onChange(choice.id)
       }}
     >
-      {!hideLabel && <Label className="choices-label">{label}</Label>}
+      {!hideLabel && <Label className="choices-label"><AnyWords>{label}</AnyWords></Label>}
       <div className="swatches-row">
         {choices.map(({ id, name, show }) => (
           <RadioField key={id} value={id} aria-label={name} aria-describedby={describedBy} className="swatch-field">

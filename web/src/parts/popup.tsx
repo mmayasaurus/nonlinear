@@ -187,7 +187,7 @@ export function Ask({
     >
       <div className="ask">
         <div className="ask-top">
-          {lead}
+          <AnyWords inRow>{lead}</AnyWords>
           <Heading className="ask-title" level={3}>
             <Words>{title}</Words>
             {about && <span className="ask-about"><AnyWords>{about}</AnyWords></span>}
@@ -199,7 +199,7 @@ export function Ask({
             <AnyWords>{children}</AnyWords>
           </Text>
         )}
-        <div className="ask-answers">{answers}</div>
+        <div className="ask-answers"><AnyWords inRow>{answers}</AnyWords></div>
       </div>
     </Popup>
   )
