@@ -546,6 +546,24 @@ fn is_in_the_way(call: &Call, why: &str) -> bool {
 
 // ---- With something else in between ----
 
+/// Whether the group of a label allows one label at most. One for every team decides too.
+fn takes_one(values: &Values, label: &str) -> bool {
+    let of = |id: &str, column: &str| values.get(&["labels", id, column].map(Into::into));
+    let group = |id: &str| Some(of(id, "grp")?.as_str()?.to_lowercase());
+    let decides = |id: &str| {
+        let team = of(id, "team_id");
+        team == Some(&Value::Null) || team == of(label, "team_id")
+    };
+    let takes_one = |[table, id, column]: &[String; 3]| {
+        (table.as_str(), column.as_str()) == ("labels", "pick_one")
+            && of(id, "pick_one") == Some(&json!(1))
+            && of(id, "trashed_at") == Some(&json!(false))
+            && decides(id)
+            && group(id) == group(label)
+    };
+    values.keys().any(takes_one)
+}
+
 /// What a call that was taken back left otherwise than it should have. `was` is from before
 /// it, `mine` from after it, `theirs` from after what others did then, and `now` from the end.
 /// `asked` is what the owner was asked about, and `said` what the answer says.
@@ -592,10 +610,12 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], said: &str, retired: bool) ->
             ["issues", _, "project_id"] => over(Field::Project),
             [_, _, "finished_at"] => turned("status_id"),
             // That belongs to the group, and a label has it for as long as it is in there. One in
-            // the trash goes by the others when it comes back. And if a group for every team says
-            // the same by now, then that holds.
+            // the trash goes by the others when it comes back. And if what holds was as before
+            // already, because a group for every team says the same by now, then nothing is
+            // left to take back.
             ["labels", _, "pick_one"] => {
-                let holds = said == "It is as it was before already, so nothing changed.";
+                let [was, mine, theirs, now] = all.map(|values| takes_one(values, &key[1]));
+                let holds = was != mine && was == theirs && was == now;
                 holds || !steady("grp") || lies_in_the_trash("labels", &key[1])
             }
             _ => false,
