@@ -74,12 +74,11 @@
   /* With a ground of its own a number can be read over the lines and beside the bars. */
   .day-chart-names span {
     position: absolute;
-    padding: 0 1px;
+    padding: 1px 1px 0;
     background: var(--panel);
-    pointer-events: auto;
     font-size: 13px;
     font-weight: 600;
-    line-height: 16px;
+    line-height: 18px;
     white-space: nowrap;
   }
 

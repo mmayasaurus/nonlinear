@@ -135,9 +135,9 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
               const place = nameAt(i, bars.length)
               return (
                 <Fragment key={i}>
-                  {bar.up !== null && <span style={{ ...place(say(bar.up)), top: Math.round(((top - bar.up) / top) * height) - 19 }}>{say(bar.up)}</span>}
+                  {bar.up !== null && <span style={{ ...place(say(bar.up)), top: Math.round(((top - bar.up) / top) * height) - 20 }}>{say(bar.up)}</span>}
                   {down !== undefined && bar.down !== null && bar.down !== undefined && (
-                    <span style={{ ...place(say(bar.down)), top: Math.round((1 + bar.down / top) * height) + 3 }}>{say(bar.down)}</span>
+                    <span style={{ ...place(say(bar.down)), top: Math.round((1 + bar.down / top) * height) + 2 }}>{say(bar.down)}</span>
                   )}
                 </Fragment>
               )
