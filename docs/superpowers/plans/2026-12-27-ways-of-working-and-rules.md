@@ -104,21 +104,6 @@ Stronger means, in this order: at the right moment, if there is one; always in m
 
 **What Nonlinear never does with a rule by itself:** change your words, or for whom the rule is, once it is saved. Make it into one that can hold work up. Touch a company's own text. Anything that costs money.
 
-### One box: "What should be different?"
-
-It stands on top of the pages "Ways of working" and "Instructions", for whoever doesn't want to know where something belongs. You write what you want, and Nonlinear finds the place:
-
-| You write | It is |
-|---|---|
-| Ask me before you add a package | A rule |
-| Explain things as if I were new to this | An instruction for everybody |
-| Three reviews before every pull request | A step in a way of working |
-| agent-b should do all the reviews | A job in "Who does what" |
-
-**One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". "Every" means every way of working that has less than that. A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands and a company's own text are not set from here: then the card says where that is, and goes there.
-
-**In the chat with your main agent it is the same.** "From now on, ask me before you add a package" brings such a card under the answer. Your words bring the card, and only your press does it. It is made of your own message, letter by letter. The main agent can point at a message of yours, and can't write a card itself.
-
 **Rules to take from the list:**
 
 | Group | Rules with a blank |
@@ -134,6 +119,21 @@ It stands on top of the pages "Ways of working" and "Instructions", for whoever 
 A rule is for all, for a team, for a project or for certain agents. If several fit, the strictest counts, unless you set "Different here" at the nearer one. Even then no number goes past the ones that stage 6 has: four at once, 80 %, three tries.
 
 **What no rule can turn off,** as a short list on the page, so that nobody looks for the switch: one agent for each issue; nobody accepts proof of their own work; the reviewer isn't the builder; no force on GitHub; limits on money; stop.
+
+### One box: "What should be different?"
+
+It stands on top of the pages "Ways of working" and "Instructions", for whoever doesn't want to know where something belongs. You write what you want, and Nonlinear finds the place:
+
+| You write | It is |
+|---|---|
+| Ask me before you add a package | A rule |
+| Explain things as if I were new to this | An instruction for everybody |
+| Three reviews before every pull request | A step in a way of working |
+| agent-b should do all the reviews | A job in "Who does what" |
+
+**One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". "Every" means every way of working that has less than that. A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands and a company's own text are not set from here: then the card says where that is, and goes there.
+
+**In the chat with your main agent it is the same.** "From now on, ask me before you add a package" brings such a card under the answer. Your words bring the card, and only your press does it. It is made of your own message, letter by letter. The main agent can point at a message of yours, and can't write a card itself.
 
 ### How others do it, and what we take from it
 
