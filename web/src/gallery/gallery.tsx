@@ -12,6 +12,7 @@ import { Finding } from './finding.tsx'
 import { Forms } from './forms.tsx'
 import { Marks } from './marks.tsx'
 import { Menus } from './menus.tsx'
+import { NewAndFind } from './new-and-find.tsx'
 import { Off } from './off.tsx'
 import { Texts } from './texts.tsx'
 import { Words } from './words.tsx'
@@ -75,6 +76,7 @@ export function Gallery() {
       <Off />
       <Words />
       <Texts />
+      <NewAndFind />
     </main>
     <Toasts />
     </LinksProvider>
