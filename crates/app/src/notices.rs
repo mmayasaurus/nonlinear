@@ -172,6 +172,13 @@ impl Notices {
             MacShows::Unable => return Ok(Told::Unable),
         }
         if let Some(coming) = &mut *coming {
+            let has_it = coming.shown.iter().any(|one| one.line == notice.line);
+            if has_it && coming.since.is_empty() {
+                let there = self.standing(Some(coming));
+                if there.iter().any(|one| one.name == coming.name) {
+                    return Ok(Told::Shown);
+                }
+            }
             coming.since.retain(|one| one.line != notice.line);
             coming.since.push(notice.clone());
             return Ok(Told::WithOthers);
