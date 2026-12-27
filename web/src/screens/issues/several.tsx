@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { Toolbar } from 'react-aria-components/Toolbar'
 import type { IconName } from '../../icons/icons.ts'
 import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
@@ -7,21 +7,18 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Ask } from '../../parts/popup.tsx'
-import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { ChangeMenu } from './change-menu.tsx'
+import { few, useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
 import { Face, issues, listed, whoName } from './words.tsx'
 
 interface SeveralProps {
-  /** What a question about all of them hangs on. */
-  place?: RefObject<HTMLDivElement | null>
   /** The issues that are chosen. Without any the bar isn't there. */
   rows: readonly IssueRow[]
   known: Known
-  onEdit: (edits: Edit[]) => void
   /** After the question was answered. The claims that agents have on them end. */
   onTrash: (ids: string[]) => void
   /** Opens the question to which team. All of them go, or none. */
@@ -53,16 +50,17 @@ function claimsOf(rows: readonly IssueRow[]) {
   return [...by].map(([crew, ids]) => ({ crew, ids }))
 }
 
-const few = (ids: readonly string[]) => (ids.length > 3 ? issues(ids.length) : listed(ids))
-
 /** The bar over several issues that are chosen. It says who has one of them before anything
-    changes. */
+    changes, and that it is asked first. So it stands in a `ClaimQuestion`. */
 export function SeveralBar(props: SeveralProps) {
   return props.rows.length > 0 && <Bar {...props} />
 }
 
-function Bar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
+function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
+  const change = useAsked()
   const box = useRef<HTMLDivElement>(null)
+  /** A question about all of them hangs on this. */
+  const bar = useRef<HTMLDivElement>(null)
   const leave = useEffectEvent(onGone)
   useLayoutEffect(() => {
     const { current } = box
@@ -87,14 +85,14 @@ function Bar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, onGo
         onNone()
       }}
     >
-      <Toolbar ref={place} className="issue-several" aria-label={`${issues(ids.length)} selected`}>
+      <Toolbar ref={bar} className="issue-several" aria-label={`${issues(ids.length)} selected`}>
         {first && (
           <p className="issue-several-note">
             <Face name={first.crew} known={known} />
             <span>
               <strong>{claims.length > 3
                 ? `${String(claims.length)} agents have ${issues(claims.flatMap((one) => one.ids).length)} of these.`
-                : `${listed(claims.map((one) => `${whoName(one.crew)} has ${few(one.ids)}`))}.`}</strong>{' '}
+                : `${listed(claims.map((one) => `${whoName(one.crew)} has ${one.ids.length > 3 ? issues(one.ids.length) : listed(one.ids)}`))}.`}</strong>{' '}
               <span>You’re asked before {others.length + first.ids.length > 1 ? 'a' : 'its'} claim ends.</span>
             </span>
           </p>
@@ -108,7 +106,7 @@ function Bar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, onGo
               what={what}
               rows={rows}
               known={known}
-              onEdit={onEdit}
+              asksOn={bar}
               isOpen={open === what}
               onOpenChange={(isOpen) => {
                 onOpen(isOpen ? what : null)
@@ -158,7 +156,7 @@ function Bar({ place, rows, known, onEdit, onTrash, onMove, onCopy, onNone, onGo
               icon="flag"
               off={off ?? (toFlagged(rows, true).length === 0 ? 'Your flag is there already' : undefined)}
               onAction={() => {
-                onEdit(toFlagged(rows, true))
+                change(toFlagged(rows, true), bar)
               }}
             >
               Put your flag on {them}

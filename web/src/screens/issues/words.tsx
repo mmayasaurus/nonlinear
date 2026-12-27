@@ -108,10 +108,14 @@ export function flagWhy(kind: FlagKind, row: IssueRow, today: string): string {
   }
 }
 
+/** The name of the status that an issue has. */
+export function statusOf({ team, status, status_kind }: IssueRow, { teams }: Known): string {
+  return teams.find(({ prefix }) => prefix === team)?.statuses.find(({ id }) => id === status)?.name ?? statusName(status_kind)
+}
+
 /** What VoiceOver says of a whole row or card. */
 export function rowSaid(row: IssueRow, known: Known, today: string): string {
-  const team = known.teams.find(({ prefix }) => prefix === row.team)
-  const status = team?.statuses.find(({ id }) => id === row.status)?.name ?? statusName(row.status_kind)
+  const status = statusOf(row, known)
   const flags = flagsOf(row, today)
   return [
     row.id, row.title, status,

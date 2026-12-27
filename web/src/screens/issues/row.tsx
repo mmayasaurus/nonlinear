@@ -13,7 +13,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { flagsOf } from './flags.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
-import { Face, FlagWords, flagWhy, whoName } from './words.tsx'
+import { Face, FlagWords, flagWhy, statusOf, whoName } from './words.tsx'
 
 /** What all rows and cards of a list have in common. It comes to them past the list, so a
     change here draws only those that are in sight. */
@@ -50,14 +50,13 @@ interface InsideProps {
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
   const { show, isChoosing, known, showsProject } = use(Look)
-  const status = nameOfStatus(row, known)
   const project = known.projects.find(({ id }) => id === row.project)
   return (
     <>
       {isChoosing && <TickBox on={isChosen} />}
       {show.includes('priority') && <PriorityMark level={row.priority} />}
       {show.includes('number') && <span className="issue-number">{row.id}</span>}
-      <StatusMark kind={row.status_kind} name={status} />
+      <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
       <span className="issue-row-title">
         <Title row={row} />
       </span>
@@ -112,10 +111,6 @@ export function CardInside({ row, isChosen }: InsideProps) {
       <Flags row={row} isTinted={isChosen} />
     </>
   )
-}
-
-function nameOfStatus({ team, status }: IssueRow, { teams }: Known): string | undefined {
-  return teams.find(({ prefix }) => prefix === team)?.statuses.find(({ id }) => id === status)?.name
 }
 
 function Title({ row: { title } }: { row: IssueRow }) {

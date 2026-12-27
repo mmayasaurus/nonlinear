@@ -3,6 +3,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useAsked } from './claim-question.tsx'
 import { choicesFor, labelChoices, lines, NONE, projectChoices, TickSections } from './choices.tsx'
 import { toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import type { Changing } from './rows.ts'
@@ -13,12 +14,16 @@ type ChangeMenuProps = {
   /** The issues that change, one or many. */
   rows: readonly IssueRow[]
   known: Known
-  onEdit: (edits: Edit[]) => void
   off?: string | undefined
   onOpenChange?: (isOpen: boolean) => void
   returnTo?: ReturnTo
 } & (
-  | { button: ReactElement; isOpen?: boolean }
+  | {
+      button: ReactElement
+      isOpen?: boolean
+      /** What the question hangs on, if a claim would end. */
+      asksOn: RefObject<Element | null>
+    }
   /** It hangs on a row or a card. */
   | { anchor: RefObject<Element | null>; isOpen: boolean }
 )
@@ -35,11 +40,13 @@ function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | nul
 }
 
 /** The menu that changes the status, the priority, the labels, the project or the owner of
-    some issues at once. What all of them have is chosen in it. */
-export function ChangeMenu({ what, rows, known, onEdit, off, ...hung }: ChangeMenuProps) {
+    some issues at once. What all of them have is chosen in it. It stands in a
+    `ClaimQuestion`, and that asks before a claim ends. */
+export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps) {
   const teams = new Set(rows.map(({ team }) => team))
+  const change = useAsked()
   const send = (edits: Edit[]) => {
-    if (edits.length > 0) onEdit(edits)
+    change(edits, 'button' in hung ? hung.asksOn : hung.anchor)
   }
   const label = rows.length === 1 ? `${names[what]} of ${rows[0]?.id ?? ''}` : `${names[what]} of ${String(rows.length)} issues`
   const menu = (choices: number, children: ReactElement) => (

@@ -1,27 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import type { ReturnTo } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
-import { Ask } from '../../parts/popup.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { arrange } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
+import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
 import { isAsSent } from './edits.ts'
-import { endings, type Ending } from './ends.ts'
-import { finishes } from './flags.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import type { RowsLook } from './row.tsx'
 import type { Changing } from './rows.ts'
 import { SeveralBar } from './several.tsx'
-import type { Known, View } from './view.ts'
-import { Face, issues, listed, whoName } from './words.tsx'
+import type { View } from './view.ts'
 import './issues.css'
 
 interface IssuesProps extends Omit<RowsLook, 'show'> {
@@ -62,10 +57,7 @@ export function Issues(props: IssuesProps) {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
-  /** A change that ends somebody's claim waits for an answer. */
-  const [asks, setAsks] = useState<Edit[] | null>(null)
   const place = useRef<HTMLDivElement>(null)
-  const bar = useRef<HTMLDivElement>(null)
   const at = useRef<HTMLElement>(null)
   /** What was sent last, until the rows say so too. */
   const mine = useRef<{ edits: readonly Edit[]; trashed: readonly string[] }>({ edits: [], trashed: [] })
@@ -114,19 +106,9 @@ export function Issues(props: IssuesProps) {
     props.onEdit(edits)
   }
 
-  /** Dragging goes through here as well, once it is there. */
-  const onEdit = (edits: Edit[]) => {
-    if (endings(rows, edits, known).length > 0) setAsks(edits)
-    else send(edits)
-  }
-  // Agents go on working while the question is there. If nobody has any of them by now, it
-  // closes, and nothing is moved: what was asked isn't so any more.
-  const ends = asks ? endings(rows, asks, known) : []
-  if (asks && ends.length === 0) setAsks(null)
   const filtering = { view, onView, rows, known, today, showsProject }
   const showing = {
     ...props,
-    onEdit,
     show: view.show,
     groups,
     chosen,
@@ -140,6 +122,7 @@ export function Issues(props: IssuesProps) {
   // Its row is gone. The menu doesn't come back with it.
   if (open && open.on !== null && !single) setOpen(null)
   return (
+    <ClaimQuestion {...{ rows, known, returnTo, off }} onEdit={send}>
     <div className="issues">
       <div className="issues-bar">
         <Segments
@@ -179,9 +162,8 @@ export function Issues(props: IssuesProps) {
             <IssueList {...showing} label={label} />
           )}
           <SeveralBar
-            place={bar}
             rows={picked}
-            {...{ known, onEdit, onMove, onCopy, off, returnTo }}
+            {...{ known, onMove, onCopy, off, returnTo }}
             onTrash={(ids) => {
               mine.current = { edits: [], trashed: ids }
               props.onTrash(ids)
@@ -202,7 +184,7 @@ export function Issues(props: IssuesProps) {
         <ChangeMenu
           what={open.what}
           rows={[single]}
-          {...{ known, onEdit, off }}
+          {...{ known, off }}
           anchor={at}
           isOpen
           onOpenChange={() => {
@@ -211,81 +193,8 @@ export function Issues(props: IssuesProps) {
           returnTo={returnTo}
         />
       )}
-      {asks && ends.length > 0 && (
-        <MoveAsk
-          ends={ends}
-          known={known}
-          anchor={picked.length > 0 ? bar : at}
-          off={off}
-          returnTo={returnTo}
-          onAnswer={(isYes) => {
-            setAsks(null)
-            if (isYes) send(asks)
-          }}
-        />
-      )}
     </div>
-  )
-}
-
-/** Before an issue is moved to where its claim ends. It says who has it, and what that means. */
-function MoveAsk({ ends, known, anchor, off, returnTo, onAnswer }: {
-  ends: Ending[]
-  known: Known
-  anchor: RefObject<Element | null>
-  off: string | undefined
-  returnTo: ReturnTo
-  onAnswer: (isYes: boolean) => void
-}) {
-  const [first] = ends
-  if (!first) return null
-  const { row, crew, to } = first
-  const who = whoName(crew)
-  const isOne = ends.length === 1
-  const where = finishes(to.kind)
-    ? `In ${to.name} the work on it is over`
-    : to.kind === 'needs_check' || row.status_kind === 'needs_check'
-      ? `In ${to.name} somebody else has to look at it`
-      : `In ${to.name} nobody works on it`
-  const names = [...new Set(ends.map((one) => whoName(one.crew)))]
-  return (
-    <Ask
-      title={isOne ? `${who} has this` : `Agents have ${issues(ends.length)} of these`}
-      about={isOne ? `${row.id}, ${row.title}` : listed(ends.slice(0, 4).map((one) => `${one.crew} has ${one.row.id}`).concat(ends.length > 4 ? [`${String(ends.length - 4)} more`] : []))}
-      note={isOne && row.claim ? <>For <Lasting since={row.claim.since} />, heard from <Ago at={row.claim.last_heard} short /></> : undefined}
-      lead={isOne ? <Face name={crew} known={known} size={32} /> : undefined}
-      anchor={anchor}
-      isOpen
-      side={isOne ? 'bottom start' : 'top'}
-      returnTo={returnTo}
-      onClose={() => {
-        onAnswer(false)
-      }}
-      answers={
-        <>
-          <Button
-            look="primary"
-            off={off}
-            onPress={() => {
-              onAnswer(true)
-            }}
-          >
-            {isOne ? 'Move it, end the claim' : 'Move them, end the claims'}
-          </Button>
-          <Button
-            onPress={() => {
-              onAnswer(false)
-            }}
-          >
-            Leave {isOne ? 'it' : 'them'}
-          </Button>
-        </>
-      }
-    >
-      {isOne
-        ? `${where}, so the claim of ${who} ends. What ${who} found out stays with the issue.`
-        : `In ${to.name} the claims of ${listed(names)} end. What they found out stays with the issues.`}
-    </Ask>
+    </ClaimQuestion>
   )
 }
 

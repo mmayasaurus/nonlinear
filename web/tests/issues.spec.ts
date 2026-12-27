@@ -392,17 +392,131 @@ test('a key changes one issue, and before a claim ends it asks', async ({ page }
   await expect.poll(() => focused(page)).toBe('TST-14')
 })
 
-test('what hangs on an issue goes when an agent changes what it is about', async ({ page }) => {
+/** Chooses these and gives them a status, by the bar. */
+async function moveAll(page: Page, status: string, ...chosen: string[]) {
+  for (const id of chosen) await row(page, id).click({ modifiers: ['Meta'] })
+  await page.keyboard.press('s')
+  await page.getByRole('menuitemradio', { name: status, exact: true }).click()
+}
+const question = (page: Page, name: string | RegExp) => page.getByRole('dialog', { name })
+
+test('the question sends what was asked about, and only if the answer is yes', async ({ page }) => {
+  await open(page)
+  await row(page, 'TST-14').focus()
+  for (const [answer, sends] of [['Leave it', []], ['Move it, end the claim', [['TST-14 status 3']]]] as const) {
+    await page.keyboard.press('s')
+    await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+    await expect(question(page, /^agent-a has this/)).toContainText('TST-14, Two agents can’t claim the same issue')
+    expect(await sent(page)).toEqual([])
+    await question(page, /^agent-a has this/).getByRole('button', { name: answer }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await sent(page)).toEqual(sends)
+    await expect(row(page, 'TST-14')).toBeFocused()
+  }
+})
+
+test('one claim among several: the question says how many it is about, and so do the answers', async ({ page }) => {
+  await open(page)
+  await moveAll(page, 'To do', 'TST-14', 'TST-9', 'TST-6')
+  const ask = question(page, /^agent-a has one of these 3/)
+  await expect(ask).toContainText('TST-14, Two agents can’t claim the same issue')
+  await expect(ask).toContainText('In To do nobody works on it, so the claim of agent-a ends.')
+  expect(await sent(page)).toEqual([])
+  await ask.getByRole('button', { name: 'Leave all 3' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await sent(page)).toEqual([])
+
+  await page.keyboard.press('s')
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await ask.getByRole('button', { name: 'Move all 3, end the claim' }).click()
+  await expect.poll(() => sent(page)).toEqual([['TST-14 status 3', 'TST-9 status 3', 'TST-6 status 3']])
+})
+
+test('claims of two agents, and of more than two', async ({ page }) => {
+  await open(page)
+  await moveAll(page, 'To do', 'TST-14', 'TST-15', 'TST-9', 'TST-6')
+  await expect(question(page, /^agent-a and agent-b have 2 of these 4/)).toContainText('TST-14 and TST-15')
+  await expect(question(page, /^agent-a and agent-b/)).toContainText('so the claims of agent-a and agent-b end')
+  await expect(page.getByRole('button', { name: 'Move all 4, end the claims' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Three and more are only counted, and of the issues the first three have their number.
+  for (const id of ['TST-9', 'TST-6', 'TST-12']) await claims(page, id, 'agent-c', 5)
+  await row(page, 'TST-12').click({ modifiers: ['Meta'] })
+  await page.keyboard.press('s')
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await expect(question(page, /^3 agents have all 5 of these/)).toContainText(/TST-\d+, TST-\d+, TST-\d+ and 2 more/)
+})
+
+test('the question says why the claim ends, and only what is true', async ({ page }) => {
+  await open(page)
+  await claims(page, 'TST-3', 'agent-d', 6)
+  for (const [id, to, why] of [
+    ['TST-3', 'In progress', 'Out of Needs a check nobody checks it any more, so the claim of agent-d ends.'],
+    ['TST-3', 'Done', 'In Done the work on it is over, so the claim of agent-d ends.'],
+    ['TST-14', 'Needs a check', 'In Needs a check somebody else has to look at it, so the claim of agent-a ends.'],
+    ['TST-14', 'Backlog', 'In Backlog nobody works on it, so the claim of agent-a ends.'],
+  ] as const) {
+    await row(page, id).focus()
+    await page.keyboard.press('s')
+    await page.getByRole('menuitemradio', { name: to, exact: true }).click()
+    await expect(page.getByRole('dialog'), `${id} to ${to}`).toContainText(why)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+})
+
+test('if somebody else has it by now, it is asked anew, and the keys rest', async ({ page }) => {
+  await page.clock.install()
   await open(page)
   await row(page, 'TST-14').focus()
   await page.keyboard.press('s')
-  await page.getByRole('menuitemradio', { name: 'To do' }).click()
-  await expect(page.getByRole('dialog', { name: 'agent-a has this' })).toBeVisible()
-  // The agent lets go of it, so there is nothing to ask any more, and nothing is moved.
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await expect(question(page, /^agent-a has this/)).toBeFocused()
+  await page.keyboard.press('Tab')
+  await claims(page, 'TST-14', 'agent-b', 4)
+  await expect(question(page, /^agent-b has this/)).toBeFocused()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  // That was meant for the question before.
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  expect(await sent(page)).toEqual([])
+  await pause(page)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sent(page)).toEqual([['TST-14 status 3']])
+})
+
+test('if nobody has it any more, the question goes, says so, and the keys rest', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('s')
+  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+  await expect(question(page, /^agent-a has this/)).toBeFocused()
   await others(page, 'TST-14', 'claim', null)
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.toasts')).not.toContainText('changed')
+  await expect(page.locator('.toasts')).toContainText('Nobody has TST-14 any more, so nothing was changed.')
+  await expect(row(page, 'TST-14')).toBeFocused()
+  // Enter would open the issue, and X would choose it.
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  expect(await sent(page)).toEqual([])
+  await pause(page)
 
+  await moveAll(page, 'To do', 'TST-15', 'TST-21', 'TST-6')
+  await expect(question(page, /of these 3/)).toBeVisible()
+  for (const id of ['TST-15', 'TST-21']) await others(page, id, 'claim', null)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.toasts')).toContainText('Nobody has these any more, so nothing was changed.')
+  expect(await sent(page)).toEqual([])
+})
+
+test('a menu goes with its row, and doesn’t come back with it', async ({ page }) => {
+  await open(page)
   await row(page, 'TST-9').focus()
   await page.keyboard.press('p')
   await expect(page.getByRole('menu', { name: 'Priority of TST-9' })).toBeVisible()
