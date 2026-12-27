@@ -705,6 +705,30 @@ test('many texts share half a second, and each one is given up only after all of
   expect(now - before).toBeLessThan(100)
 })
 
+test('the texts that were given up are remembered up to a limit, and the oldest are forgotten first', () => {
+  // Each look at the clock is 30 milliseconds later, so reading these takes longer than there is.
+  let now = 5_000_000
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 30))
+  const endless = (name: string) => `${name} a b c d e f g h i j k l m n o p q r s t u v w x y z`
+  /** How long it takes to find out that this text gets no format. */
+  const tried = (text: string) => {
+    now += 3_000
+    const before = now
+    expect(together([text])).toEqual(['as written'])
+    return now - before
+  }
+  expect(tried(endless('first'))).toBeGreaterThan(400)
+  expect(tried(endless('first'))).toBeLessThan(100)
+  // Very many long ones after it, of which each is given up at a glance. Then one more that takes long.
+  for (let i = 0; i < 80; i++) tried(`${String(i)} ${'a'.repeat(60_000)}`)
+  expect(tried(endless('last'))).toBeGreaterThan(400)
+  tried(`one more ${'a'.repeat(60_000)}`)
+  expect(tried(endless('last'))).toBeLessThan(100)
+  // The first one was forgotten. So it is tried once more, and then remembered again.
+  expect(tried(endless('first'))).toBeGreaterThan(400)
+  expect(tried(endless('first'))).toBeLessThan(100)
+})
+
 test('a text for which the parser takes long is given up in time', () => {
   // In all of these it goes back over the same text again and again. How long that takes
   // depends on the computer, so some of them may get their format.

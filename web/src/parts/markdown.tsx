@@ -194,9 +194,32 @@ function count(text: string, what: RegExp): number {
 /** Nothing is left for it now, but its turn comes. */
 const LATER = Symbol('later')
 
-/** Texts that had their chance, each with what was known about its issues then. It isn't tried
-    again as long as the page lives and those stay as they are. */
+/** Texts that had their chance, each with what was known about its issues then. Such a text
+    isn't tried again as long as those stay as they are, and as long as it is remembered. */
 const givenUp = new Map<string, string>()
+/** All of them together have no more characters than this. A page that lives for days sees
+    very many texts. */
+const MOST_GIVEN_UP = 2_000_000
+let remembered = 0
+
+/** The oldest are forgotten first. One of those is tried once more when it is drawn again. A
+    text that is longer than all that may be remembered is refused at a glance each time. */
+function giveUp(text: string, known: string) {
+  forget(text)
+  givenUp.set(text, known)
+  remembered += text.length + known.length
+  for (const old of givenUp.keys()) {
+    if (remembered <= MOST_GIVEN_UP) break
+    forget(old)
+  }
+}
+
+function forget(text: string) {
+  const known = givenUp.get(text)
+  if (known === undefined) return
+  givenUp.delete(text)
+  remembered -= text.length + known.length
+}
 
 /** About how long the browser takes to lay out so many pieces and letters, in milliseconds.
     Measured in WebKit, in a narrow column. */
@@ -220,7 +243,7 @@ function format(text: string, isItsTurn: boolean, known: string): ReactNode | ty
     return ReactMarkdown({ ...optionsFor(watch, issuesIn(known)), children: text })
   } catch (error) {
     if (error instanceof TimeIsUp && most < SHARE) return LATER
-    givenUp.set(text, known)
+    giveUp(text, known)
     return undefined
   } finally {
     spend(performance.now() - began + layout(watch.slow, watch.pieces))
