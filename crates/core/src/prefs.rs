@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::sizes::{PREF, PREF_KEY};
+use crate::sizes::{ATTACH, PREF, PREF_KEY, WHOLE, at_most};
 use crate::{Actor, CoreError, Ctx, DraftView, Store};
 
 /// What the name of a draft begins with.
@@ -26,7 +26,7 @@ impl Store {
             ));
         }
         let text = value.to_string();
-        let fits = fits(key, &text);
+        let fits = fits(key, &value, &text);
         self.write(ctx, "set_pref", &(key, &value), |tx| {
             fits?;
             let there = pref(tx.conn, key)?;
@@ -86,7 +86,7 @@ fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
     Ok(text.as_deref().map(serde_json::from_str).transpose()?)
 }
 
-fn fits(key: &str, text: &str) -> Result<(), CoreError> {
+fn fits(key: &str, value: &Value, text: &str) -> Result<(), CoreError> {
     let refuse = |why: String| Err(CoreError::Invalid(why));
     if key.trim().is_empty() {
         return refuse("What is chosen needs a name to be kept under.".into());
@@ -96,6 +96,12 @@ fn fits(key: &str, text: &str) -> Result<(), CoreError> {
             "The name that something is kept under can be {PREF_KEY} bytes at most."
         ));
     }
+    // A draft can be as long as what it is a draft of, and so can what stood there before.
+    if key.starts_with(DRAFT) {
+        return each_text(value, &|text| {
+            at_most(WHOLE, text, "What you began to write", ATTACH)
+        });
+    }
     if text.len() > PREF {
         return refuse(format!(
             "What is kept under one name can be {} KB at most. Make it shorter.",
@@ -103,6 +109,19 @@ fn fits(key: &str, text: &str) -> Result<(), CoreError> {
         ));
     }
     Ok(())
+}
+
+/// Looks at every text in a value, however deep it is in there.
+fn each_text(
+    value: &Value,
+    fits: &impl Fn(&str) -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+    match value {
+        Value::String(text) => fits(text),
+        Value::Array(all) => all.iter().try_for_each(|one| each_text(one, fits)),
+        Value::Object(all) => all.values().try_for_each(|one| each_text(one, fits)),
+        Value::Null | Value::Bool(_) | Value::Number(_) => Ok(()),
+    }
 }
 
 /// All but the drafts, which have a list of their own.

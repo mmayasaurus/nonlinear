@@ -958,6 +958,38 @@ fn drafts_have_a_list_of_their_own() {
     assert_eq!(rows.unwrap(), 1);
 }
 
+/// Somebody who edits a long description goes on writing in a draft of it, with what stood
+/// there before beside it.
+#[test]
+fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
+    let b = Bench::quick();
+    let set = |key: &str, value| b.store.set_pref(&owner_ctx(), key, value);
+    // Two bytes each, and as many as a description can have: characters count, not bytes.
+    let long = "é".repeat(2_000_000);
+    let draft = json!({ "from": long, "text": long });
+    set("draft.TST-1.description", draft.clone()).unwrap();
+    // One more is too many, in what is written and in what stood there.
+    let longer = "x".repeat(2_000_001);
+    for other in [
+        json!({ "from": "", "text": longer }),
+        json!({ "from": longer, "text": "x" }),
+    ] {
+        assert_eq!(
+            invalid(set("draft.TST-1.description", other)),
+            "What you began to write can be 2,000,000 characters at most. Put the rest in a \
+             file and attach it."
+        );
+    }
+    // The one that fits is still there.
+    let kept = b.store.pref("draft.TST-1.description").unwrap();
+    assert_eq!(kept, Some(draft));
+    // A choice is no text of anybody's, and stays small.
+    assert_eq!(
+        invalid(set("list.height", json!("x".repeat(200 * 1024)))),
+        "What is kept under one name can be 200 KB at most. Make it shorter."
+    );
+}
+
 #[test]
 fn what_the_owner_chose_has_a_limit() {
     let b = Bench::quick();

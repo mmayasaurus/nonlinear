@@ -326,7 +326,8 @@ export class World {
     if ('window' in op && typeof op.window === 'object' && 'set_pref' in op.window) {
       const { key, value } = op.window.set_pref
       const isDraft = key.startsWith('draft.')
-      if (JSON.stringify(value).length > 200 * 1024) {
+      // A draft can be as long as a description. No course writes one that long.
+      if (!isDraft && JSON.stringify(value).length > 200 * 1024) {
         throw this.#no(400, 'What is kept under one name can be 200 KB at most. Make it shorter.')
       }
       const there: JsonValue = (isDraft ? this.data.drafts.get(key)?.value : this.data.prefs[key]) ?? null

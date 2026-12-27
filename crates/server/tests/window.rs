@@ -623,6 +623,12 @@ fn a_page_whose_key_is_from_before_hears_what_to_do() {
     ];
     let got = s.send("POST /v1/call", &headers, &s.call_as_json(&json!("whoami")));
     let why = got.refused(401);
+    // In that order: whoever closes it first loses what is only in it.
+    let (copy, close) = (
+        why.find("Copy what isn’t saved"),
+        why.find("close the window"),
+    );
+    assert!(copy.is_some() && copy < close, "{why}");
     assert!(why.contains("open a new one"), "{why}");
 }
 

@@ -280,8 +280,9 @@ pub(crate) fn unknown_key(from: Source) -> Refusal {
         StatusCode::UNAUTHORIZED,
         match from {
             Source::OurPage => {
-                "Nonlinear was started again since this window was opened. Close the window, and \
-                 open a new one."
+                "Nonlinear was started again since this window was opened, so nothing can be \
+                 saved from it any more. Copy what isn’t saved, then close the window and open a \
+                 new one."
             }
             Source::Program | Source::Typed | Source::Elsewhere => {
                 "That key doesn't work any more, or never did. The ones that do are in the files \
