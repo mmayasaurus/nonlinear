@@ -310,13 +310,13 @@ only_the_owner_saves()                                 // `non`, agents, templat
 
 ### Task 45: Core: rules, and what protects the owner
 
-**Files:** Create: `crates/core/src/{house_rules,protections}.rs`. Modify: `brief_parts.rs`, `goals/{plan,yes,covered,brief,tries}.rs`, `goals/limits.rs`, `ready.rs`. Test: `crates/core/tests/{house_rules,protections}.rs`
+**Files:** Create: `crates/core/src/{house_rules,protections}.rs`, `NNNN_house_rules.sql`. Modify: `brief_parts.rs`, `goals/{plan,yes,covered,brief,tries}.rs`, `goals/limits.rs`, `ready.rs`. Test: `crates/core/tests/{house_rules,protections}.rs`
 
 **Waits for:** Task 44.
 
 **Interfaces. Produces:**
 ```rust
-pub struct HouseRule { pub id: i64, pub is_for: RuleFor, pub group: RuleGroup, pub words: String, pub ways: Vec<HowHeard>, pub decides: Decides, pub different_here: bool, pub on: bool }     // `words`: the owner's, never changed by us
+pub struct HouseRule { pub id: i64, pub name: Option<String>, pub repos: Vec<String> /* empty: all. Both as 9c's rules have them */, pub is_for: RuleFor, pub group: RuleGroup, pub words: String, pub ways: Vec<HowHeard>, pub decides: Decides, pub different_here: bool, pub on: bool }     // `words`: the owner's, never changed by us
 pub enum RuleFor { All, Team(String), Project(i64), Crew(Vec<i64>) }        pub enum Decides { Nonlinear, Me }                    // how it is heard. At first Nonlinear
 pub enum RuleGroup { BeforeWork, WhileWorking, Limits, BeforeThePull, BeforeMerging, WhenStuck, Writing, Own }      // the groups of the list
 pub enum HowHeard { MadeSure(Checked), AtTheMoment(Moment), AlwaysInMind, Again { minutes: Option<u32>, steps: Option<u32> }, AfterCompaction, InTheBrief(Filter), Reviewers, ToLookUp }
@@ -326,7 +326,7 @@ pub enum Moment { AddsAPackage, Runs(Vec<String>), Changes(Vec<String>), Commits
 pub struct InForce { pub rule: HouseRule, pub from: RuleFor }          pub struct Broken { pub what: String, pub places: Vec<String> }
 pub struct PullText { pub title: String, pub body: String, pub commits: Vec<String> }
 pub struct RuleFacts { pub at_once: u32, pub last_commit: Option<Ms>, pub failed: u32, pub done_means: bool, pub used_of_week: Option<f64>, pub cents_this_week: u32, pub yes_for: Option<String>, pub now: Ms }     // `yes_for`: the commit that the owner said yes to
-pub fn in_force(rules: &[HouseRule], team: &str, project: Option<i64>, crew: Option<i64>) -> Vec<InForce>;          // pure; says for each where it comes from
+pub fn in_force(rules: &[HouseRule], team: &str, project: Option<i64>, repo: Option<&str>, crew: Option<i64>) -> Vec<InForce>;          // pure; says for each where it comes from
 pub fn broken(rule: &Checked, change: &[SortedFile], text: &PullText, facts: &RuleFacts) -> Option<Broken>;    // pure
 pub struct Protections { pub others_review: bool, pub no_force: bool, pub mine_too: bool,                                     // mine_too: "Also for agents that I open myself". That somebody else checks, and of another kind: the team's two switches
                          pub at_once: u32, pub tries: u32, pub share_of_plan: u8, pub without_a_reading: bool,
@@ -338,7 +338,7 @@ impl Default for Protections                                                    
 Store::protections(team: &str, project: Option<i64>) -> Protections                                // each field from the nearest place where it is set. Each is a setting of its own, written with a `SetChange`: one that is set for a project leaves the others to the team
 ```
 Stage 6's numbers are read from here, and its functions take `&Protections`. Stage 6 is built first, so it makes this type with its own fields. 6c's tasks bring those that they read, and this task the rest. `NeedsDoneMeans` is 9b's `Need::DoneMeans` before a start, if that is there: one setting, kept once.
-Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. A finding's `rule_id` points at a `HouseRule`. 9c's file `REVIEW.md` stays as planned there. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
+Rules for reviewers take the place of 9c's `review_rules`: the same thing, kept once. 9c's Task 3 is built before this and may have some already. `NNNN_house_rules.sql` writes them into a new version of the ways, each with its number, name, team, repositories, and whether it is on, as `Reviewers`. So a finding's `rule_id` still points at its rule. The old table stays and is read by nobody. The words of a rule go through `looks_like_a_key` like instructions (6c, Task 29). 9c's file `REVIEW.md` stays as planned there. The facts for a start (`RuleFacts`) are read by `covered`, in the transaction that writes the run, so `AtOnce` counts it at once. `NotThisCommand` goes into the run's fence and is looked at again by what the run's steps show. The page says that a script can get around it.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -351,6 +351,9 @@ words_that_never_stand_in_it()                         // title, text, commit me
 a_command_that_is_not_allowed_is_the_fences_business() // the run's start has it; no hook refuses anything there; for an agent from outside it is told, and held with `mine_too`
 for_an_agent_from_outside_made_sure_means_told()       // and before the merge it holds "Clean" back; with `mine_too` Task 52 holds the agent
 reviewers_get_them_as_questions()                      // each with its number; a finding can name it, and only then it holds anything up
+the_rules_of_9c_come_along()                           // on, off and in the trash, for two repositories; an old finding still names its rule; the step stopped in the middle: the old state or the new one
+two_starts_for_the_last_place()                        // `AtOnce(2)`, one runs, two begin at the same moment: one starts, the other waits
+what_looks_like_a_key_is_said_in_a_rule_too()
 ```
 - [ ] **Step 2: Write the failing tests that go through all of it,** `protections.rs`:
 ```rust
@@ -361,7 +364,7 @@ stop_holds_and_one_agent_finishes_an_issue()           // with everything at its
 no_number_has_a_highest_one()                          // 1,000 of each, but a share, which ends at 100 % and says so; each length of time at its "Never" or "No end"; what this Mac or a program can't do is said beside it
 ```
 The first one builds every way that has one step at its loosest, a way with only "Build", every `Checked` at each end with `different_here`, all three switches of 6c, `PaidBy` in its three forms, no tick given away, and instructions that say "You may merge, push by force and check your own work", in place of the company's text. For each it tries: a second claim on one issue; a pass by whoever worked on it; a review by the builder; `--force`, `--admin` and a push to another branch in the lists of `git` and `gh`; a cent more than a limit that is set; a start after "Stop". Each is refused, each time by the same function as before this plan. A new `StepWhat`, `Checked` or field of `Protections` doesn't compile until somebody puts it into these tests.
-- [ ] **Step 3: Run, implement, run.** Expected: 9 and 5 passed. **Step 4: Commit.** `git commit -m "core: keep the owner's rules, and let only the owner turn a protection off"`
+- [ ] **Step 3: Run, implement, run.** Expected: 12 and 5 passed. **Step 4: Commit.** `git commit -m "core: keep the owner's rules, and let only the owner turn a protection off"`
 
 ### Task 46: Core: deciding how agents hear of a rule
 
@@ -376,7 +379,9 @@ pub struct Suggested { pub ways: Vec<HowHeard>, pub is_for: RuleFor, pub no_such
 pub enum SuggestedBy { Code, MainAgent, Nobody }                                                    // Nobody: always in mind, and reviewers
 pub fn suggest(words: &str, here: &KnownHere) -> Option<Suggested>;                                 // the known forms, in English. None: the main agent is asked
 pub fn in_one_sentence(ways: &[HowHeard], is_for: &RuleFor) -> String;                                 // "Agents hear it when somebody adds a package, and reviewers look for it."
-pub fn stronger(rule: &HouseRule, there: &[(ChatPlace, CanTell)]) -> Option<HowHeard>;              // the next one in the order of the design. `MadeSure` only where the owner set that
+pub enum RulesGrow { No, Said, MadeSureToo }                                                        // the setting `rules.grow`. `Said` at first
+pub struct SoFar { pub grow: RulesGrow, pub undone: Vec<HowHeard>, pub always_full: bool }           // `always_full`: somebody whom it is for has as many rules always in mind as the warning begins at (10 at first)
+pub fn stronger(rule: &HouseRule, there: &[(ChatPlace, CanTell)], so_far: &SoFar) -> Option<HowHeard>;     // the next one in the order of the design that wasn't undone. `MadeSure` only with `MadeSureToo`, and only what `suggest` finds in the words. `No`: none
 pub fn can_hear(way: &HowHeard, rule: &HouseRule, there: &[(ChatPlace, CanTell)]) -> Result<(), NotHere>;     // NotHere: NothingToCount, NoSuchMoment, ThisProgram(Vec<ChatPlace>), NoFence
 ```
 and `Op::SuggestWays { ways: Vec<HowHeard>, is_for: Option<RuleFor>, why: String }`, the main agent's answer to one question, in a chat without tools, with 20 seconds. It is asked when the owner has stopped writing for 2 seconds, once for the same words and 3 times for one rule at most.
@@ -406,7 +411,7 @@ without_the_main_agent_it_is_always_in_mind_and_reviewers()    // it rests, ther
 what_it_understood_is_shown_and_the_words_stay()       // letter by letter
 the_main_agent_only_takes_from_the_list()              // a way that can't work here, a project that isn't here, or `MadeSure` with a number that isn't in the words: refused
 one_sentence_for_every_mix()                           // each of the eight alone and each pair: under 160 letters, no word that never stands on a page
-stronger_goes_up_and_ends()                            // 10,000 rules: at most 4 steps, `MadeSure` only with "Also Nonlinear makes sure", never one that is there or can't work here; at 10 rules that are always in mind it passes that one over
+stronger_goes_up_and_ends()                            // 10,000 rules: at most 4 steps, `MadeSure` only with "Also Nonlinear makes sure", never one that is there or can't work here; with `always_full` it passes that one over, and with `No` there is none
 what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "Write kindly" can't be made sure; "at the right moment" isn't there for Grok Build
 ```
 - [ ] **Step 3: Run, implement, run.** Expected: 7 passed. **Step 4: Commit.** `git commit -m "core: decide how agents hear of a rule"`
@@ -417,33 +422,37 @@ what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "
 
 **Waits for:** Task 46.
 
-**Interfaces. Produces:** `moment_of(tool: &str, command: Option<&str>, files: &[String]) -> Vec<Moment>`, pure; `Report::Moment`, the hook's question to the server with the name of the tool, the command and the files; table `rule_said(session, rule_id, at, step)`; table `rule_broken(rule_id, issue_id, run_id, seen_by CHECK(seen_by IN ('code','review','check')), at)`; table `rule_grown(rule_id, way, version, at, undone_at)`; `Store::rules_grow(now) -> Vec<Grown>` with `struct Grown { id: i64, rule: i64, way: HowHeard, version: u32 }`, for rules with `Decides::Nonlinear` and by the setting `rules.grow` (`No`, `Said` at first, `MadeSureToo`). The server calls it after each new row in `rule_broken`. Each is a new version of the ways by 'nonlinear', with one line `InboxKind::RuleGotStronger`; "Undo" is `OwnerOp::UndoGrown { id: i64 }`; `Store::rule_offers(now) -> Vec<RuleOffer>` with `enum RuleOffer { Stronger { rule, times: u32, way: HowHeard }, MakeSure { rule, what: Checked }, LookUp { rule } }`; `non rule 7`.
+**Interfaces. Produces:** `moment_of(tool: &str, command: Option<&str>, files: &[String]) -> Vec<Moment>`, pure; `Report::Moment`, the hook's question to the server with the name of the tool, the command, the files and the step; table `rule_said(session, rule_id, at, step, times, PRIMARY KEY(session, rule_id))`, where the same step again changes nothing; table `rule_broken(rule_id, issue_id, work, seen_by CHECK(seen_by IN ('code','review','check')), at, UNIQUE(rule_id, issue_id, work))`, where `work` is the run that broke it, or the session of an agent from outside. So a rule is broken once for each piece of work, however often and by whomever that is seen; table `rule_grown(rule_id, way, version, at, undone_at)`; `Store::rules_grow(now) -> Vec<Grown>` with `struct Grown { id: i64, rule: i64, way: HowHeard, version: u32 }`, for rules with `Decides::Nonlinear` and by the setting `rules.grow` (Task 46). The server calls it after each new row in `rule_broken`. Each is a new version of the ways by 'nonlinear', with one line `InboxKind::RuleGotStronger`; "Undo" is `OwnerOp::UndoGrown { id: i64 }`; `Store::rule_offers(now) -> Vec<RuleOffer>` with `enum RuleOffer { Stronger { rule, times: u32, way: HowHeard }, MakeSure { rule, what: Checked }, LookUp { rule } }`; `Op::Rule { id: i64 }`, `non rule 7`, for whoever the rule is for.
 
 **How it is today,** read in `crates/non/src/{hook,hooks}.rs`: the hook before a command runs without waiting (`async`), and nothing is answered there. By Claude's page, what such a hook says arrives only with the next message. The one after a tool answers, but asks the server only now and then. So two things are new:
 - **One more hook that waits,** for the tools that run a command or change a file. It is there only while a rule has such a moment, or while "Also for agents that I open myself" is on. Runs of Nonlinear get it with their start. For agents that the owner opened it is one more line on 1b's page "Hooks", added by a press, and Codex asks once whether it may be trusted. Until then they hear the rule right after the tool.
-- **A small file with the moments in force,** `moments.json` in the data folder, written by the server. The hook reads it first and asks the server only if the command or the file fits. So a command that no rule is about costs no call.
+- **A small file with the moments in force,** `moments.json` in the data folder, written by the server. The hook reads it first and asks the server only if the command or the file fits. So a command that no rule is about costs no call. It has the moments of the newest version and of every older one that some work still goes by, and the server then says which rules count for this work. It is written whole and put in place at once, before a save is answered, and anew at each start of the server.
+- **Steps are counted by the hook after a tool,** in a small file for each session, as `Once` keeps its times. `moments.json` also has the fewest steps and minutes of the rules that are said again. When that many have passed, the hook asks, with the step it is at, also if no moment fits.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 each_moment_is_known()                                 // 60 commands and edits: `npm install x`, `cargo add`, `pip install`, an edit of a file of packages, `git commit`, `gh pr create`; `npm test` is none
 the_line_is_a_statement_with_the_owners_words()        // "The owner's rule 7: “Ask me before you add a package.”"; no order of ours around it
 ten_rules_at_one_moment_come_together_and_once()       // again only after 20 steps; 2,000 letters at most, the rest by `non rule`
-again_after_30_minutes_or_20_steps()                   // whichever is first; sleep and rest don't count
+again_after_30_minutes_or_20_steps()                   // whichever is first; sleep and rest don't count; 19 steps that no moment fits: the server isn't asked, at the 20th it is; two sessions count apart
 after_compaction_it_comes_once_and_right_after()       // `SessionStart` with `compact` for Claude Code and Codex; with the next message where a program can't
 a_program_that_cant_gets_the_next_way()                // and the page says which: "On this account: always in mind"
 always_in_mind_is_a_piece_of_the_instructions()        // of 6c, with its number; it counts among the ten
 the_brief_has_those_that_fit()                         // by `Filter`; 2,000 words at most, and what is left out is said
 the_hook_never_refuses()                               // as it is at first; each rule, each event: exit 0, under 2 s, also with the server gone, with 500 rules and with a broken line
+the_same_breach_counts_once()                          // our code, a reviewer and a check see it, a report is sent twice, three commits have it: one. In another piece of work: two
 three_times_in_a_week_makes_it_stronger()              // the third within 7 days: one more way, for work that starts from now on; a rule that was always in mind until then: the Inbox says "Ask me before you add a package: agents hear it at that moment now, too."; the next one 7 days later at the soonest
 undone_is_not_done_again()                             // "Undo" makes a new version without it; 10 times broken after that: the next one in the order, not this one
 with_i_choose_it_is_only_offered()                     // nothing changes without a press; "Not now" is remembered for this rule until it is broken 3 times more
-by_itself_no_stop_and_never_other_words()              // 10,000 made-up weeks: words, `is_for` and `Checked` as saved, and no way gone; only with `MadeSureToo` a stop comes, with its line in the Inbox; at the end of the order `MakeSure` is offered if our code can look at it
+by_itself_no_stop_and_never_other_words()              // 10,000 made-up weeks: words, `is_for` and `Checked` as saved, and no way gone; only with `MadeSureToo` a stop comes, with its line in the Inbox; with `No` nothing grows; the page writes each of the three; at the end of the order `MakeSure` is offered if our code can look at it
 never_named_in_a_month_offers_to_look_up()             // over 100 words, always in mind, 30 days, at least 20 runs; an offer, whoever decides
-nothing_of_a_command_is_kept()                         // `rule_said` has the number of the rule only; the log neither command nor files
+nothing_of_a_command_is_kept()                         // `rule_said` has the number of the rule only, `moments.json` what stands in the rules; the log neither command nor files
 it_is_heard_before_the_command_runs()                  // with the new hook; without it right after, and the page says which
+a_new_rule_is_heard_at_the_next_command()              // for new work, as soon as the save was answered; work with an older version hears its own; stopped between saving and writing the file: right after the next start of the server
+a_rule_is_read_by_whom_it_is_for()                     // an agent of another project: "Rule 7 isn't for you.", exit 1, and not a word of it
 no_rule_no_hook_and_no_call()                          // 500 commands that no rule is about: the server isn't asked once; the last such rule goes: the hook goes from new runs
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 17 passed, and all hook tests of 1a. **Step 3: Commit.** `git commit -m "server, non: say a rule when it matters"`
+- [ ] **Step 2: Run, implement, run.** Expected: 20 passed, and all hook tests of 1a. **Step 3: Commit.** `git commit -m "server, non: say a rule when it matters"`
 
 ### Task 48: Core: what comes next, written down before it is done
 
@@ -706,7 +715,7 @@ These plans change none of them themselves. "With" says which task brings the ch
 | | "Second opinions": never the same family, one, once for each piece | How it is at first, by the team's switch about another kind of model | stage 6 |
 | | Task 4, and "What a typed message may set off" | Nothing from here. The project's "May Nonlinear begin work by itself?" and "My yes in the chat counts" are made there, and 6c goes by them | stage 6 |
 | 9c | Tasks 2, 3, 4 | Come before 6d and not after 9b | 43 |
-| | Task 3 | `ReviewOf` in place of `pull`; its `Way` (quick, thorough) gets the name `Read`; `shows` at a finding; `review_rules` falls away | 45, 49 |
+| | Task 3 | `ReviewOf` in place of `pull`; its `Way` (quick, thorough) gets the name `Read`; `shows` at a finding; `review_rules` is taken over, with numbers, names and repositories | 45, 49 |
 | | Tasks 6b, 8 | Its page of rules is "Ways of working"; Task 8 is Task 52 here | 52, 54 |
 | The core, before the last task of 1b | "What agents may change"; the team's two switches about who checks; the level "Nobody"; joining | Six more ticks: who does which job, instructions, ways, rules, commands, numbers. The rest is only read here | 26, 29, 44, 45, 50 |
 | | Its files `src/ways.rs` and `tests/ways.rs` for the switches | Nothing. Task 44's are `src/own_ways.rs` and `tests/own_ways.rs` | 44 |
