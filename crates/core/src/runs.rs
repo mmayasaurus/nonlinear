@@ -19,9 +19,6 @@ use crate::crew::{
 use crate::issues::issue_name;
 use crate::{Actor, CoreError, Ctx, Limits, Ms, Sign, SignOn, Spot, Store, Tx};
 
-/// What a stop is saved as that had something to ask.
-const ASK_FOR_HANDOFFS: &str = "ask_for_handoffs";
-
 /// How long after a run has ended a hook of it can still arrive that was sent before.
 /// A hook gives up after 1.5 seconds.
 const UNDER_WAY: Ms = 5000;
@@ -245,11 +242,12 @@ impl Store {
         // it got then. With nothing to ask it was only a sign of life. That is saved too if
         // it was the first hook of its run, and such a request is one for good, whatever
         // the agent has claimed since.
-        let asked_before = self.has_answered_as(ctx, ASK_FOR_HANDOFFS)?;
+        // That is the name under which the question below is saved.
+        let asked_before = self.has_answered_as(ctx, "ask_for_handoffs")?;
         if !asked_before && (!any || self.has_answered(ctx)?) {
             return self.is_there(ctx, crew, at, Sign::Hook);
         }
-        self.write(ctx, ASK_FOR_HANDOFFS, &(&at.run, &at.program_run), |tx| {
+        self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
             let claims = to_ask(tx.conn, tx.now)?;
             let known = match claims.is_empty() {
