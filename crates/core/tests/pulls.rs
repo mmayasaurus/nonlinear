@@ -1448,6 +1448,39 @@ fn what_an_agent_hears_of_a_merge_goes_by_how_the_issue_is_by_then() {
     assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
 }
 
+/// The check failed, and somebody else did it in another way since. That it needs a check now has
+/// nothing to do with the old merge any more.
+#[test]
+fn what_an_agent_hears_of_a_merge_ends_with_the_next_move() {
+    let b = bench();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    for (kind, now_is) in [("feature", "needs_check"), ("chore", "done")] {
+        let id = with_lines(&b, kind, 0, 0);
+        claim(&b, &a, &id);
+        look(&b, &[now(&pull(7, &id, later(&b)), Merged, later(&b))]);
+        assert_eq!(status(&b, &id), now_is);
+        b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+        claim(&b, &c, &id);
+        b.store.done(&c.ctx(), &id, "In another way.").unwrap();
+        assert_eq!(status(&b, &id), now_is);
+        let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+        let ended = format!(
+            "Your claim on {id} ended less than a minute ago: pull request 7 was merged. Nobody \
+             has it now."
+        );
+        assert!(says.starts_with(&ended), "{says}");
+        let refused = b.store.done(&a.ctx(), &id, "It works.").unwrap_err();
+        let usual = match now_is {
+            "done" => format!("{id} is already done."),
+            _ => format!("{id} already waits for another agent, or the owner, to check it."),
+        };
+        assert_eq!(refused.to_string(), usual);
+        // The number is free for the next round of this test.
+        look(&b, &[]);
+        seed(&b, "seed", "UPDATE pull_requests SET number = number + 100");
+    }
+}
+
 /// An issue with a pull request of agent-a, that agent-b has by now.
 fn taken_over(b: &Bench, number: u32) -> (String, Agent, Agent) {
     let agent = |name: &str, family: &str| b.agent(&format!("{name}{number}"), family);

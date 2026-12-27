@@ -145,7 +145,7 @@ fn before_the_pull(conn: &Connection, issue: i64) -> Result<Option<Status>, Core
 }
 
 /// An event that gave an issue another status: a move to another team can do that too.
-const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
+pub(crate) const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
     AND (SELECT kind FROM statuses WHERE statuses.id = before ->> 'status')
         IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
 

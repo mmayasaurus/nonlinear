@@ -19,6 +19,7 @@ use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id}
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::may_take_check;
+use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, finishes, move_to};
@@ -924,6 +925,8 @@ struct Ended {
     to_go_on: &'static str,
     /// It ended without the agent's doing.
     lost: bool,
+    /// A merge ended it, and the issue is still where that put it.
+    as_it_was: bool,
     detail: Value,
 }
 
@@ -959,8 +962,9 @@ fn how_it_ended(
     };
     let status = status_kind(conn, issue)?;
     let pull = merged_with(conn, issue, claim)?;
+    let as_it_was = pull.is_some() && !moved_since(conn, issue, claim)?;
     // Then there is nothing to go on with, whoever is asked about it.
-    let is_over = holder.is_none() && (status == NEEDS_CHECK || status == "done");
+    let is_over = as_it_was && holder.is_none() && (status == NEEDS_CHECK || status == "done");
     if let Some(pull) = pull.filter(|_| is_over) {
         return Ok(Some(Ended {
             message: format!(
@@ -971,6 +975,7 @@ fn how_it_ended(
             ),
             to_go_on: "",
             lost: true,
+            as_it_was,
             detail: json!({
                 "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": false,
                 "is_over": true,
@@ -1025,6 +1030,7 @@ fn how_it_ended(
         message,
         to_go_on,
         lost: Ending::lost(reason.as_deref()),
+        as_it_was,
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
         }),
@@ -1037,6 +1043,16 @@ fn merged_with(conn: &Connection, issue: i64, claim: i64) -> Result<Option<i64>,
                WHERE issue_id = ?1 AND kind = 'claim.end' AND before ->> 'claim' = ?2";
     let pull = conn.query_row(sql, [issue, claim], |r| r.get(0));
     Ok(pull.optional()?.flatten())
+}
+
+/// Whether something has moved the issue since the merge that ended this claim. What the merge
+/// did itself comes right after the end.
+fn moved_since(conn: &Connection, issue: i64, claim: i64) -> Result<bool, CoreError> {
+    let sql = format!(
+        "SELECT count(*) > 1 FROM events WHERE issue_id = ?1 AND {MOVED}
+             AND id > (SELECT ended_event FROM claims WHERE claims.id = ?2)"
+    );
+    Ok(conn.query_row(&sql, [issue, claim], |r| r.get(0))?)
 }
 
 /// What an issue with this kind of status is, now that its pull request was merged.
@@ -1367,22 +1383,25 @@ pub(crate) fn end_in_the_trash(tx: &Tx, issue: i64) -> Result<(), CoreError> {
 /// What an agent hears about an issue in the trash that was its own until it went there. For
 /// anybody else there is nothing more to say than where it is.
 pub(crate) fn ended_in_the_trash(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
-    ended_with(tx, issue, Ending::Trashed)
+    let ended = how_mine_ended(tx, issue)?;
+    let ended = ended.filter(|ended| ended.detail["reason"] == Ending::Trashed.reason());
+    Ok(ended.map(Ended::refusal))
 }
 
-/// The same about one that was finished by a merge, or that needs a check since.
+/// The same about one that was finished by a merge, or that needs a check since. Not if
+/// something else has moved it after that.
 pub(crate) fn ended_by_a_merge(tx: &Tx, issue: &Found) -> Result<Option<CoreError>, CoreError> {
-    ended_with(tx, issue, Ending::Merged)
+    let ended = how_mine_ended(tx, issue)?.filter(|ended| ended.as_it_was);
+    Ok(ended.map(Ended::refusal))
 }
 
-fn ended_with(tx: &Tx, issue: &Found, way: Ending) -> Result<Option<CoreError>, CoreError> {
+/// What became of the last claim that whoever asks had on it.
+fn how_mine_ended(tx: &Tx, issue: &Found) -> Result<Option<Ended>, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(None);
     };
     let (when, holder) = ((tx.now, tx.limits), holder(tx.conn, issue.id)?);
-    let ended = how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref())?;
-    let ended = ended.filter(|ended| ended.detail["reason"] == way.reason());
-    Ok(ended.map(Ended::refusal))
+    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref())
 }
 
 /// The other issues of one command, each once, however it is written. What isn't
