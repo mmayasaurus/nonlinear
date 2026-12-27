@@ -126,7 +126,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Code intelligence: questions about the code | Not planned yet, named for later in 6 and 11. The chat of 6a comes without it |
 | Automations and loops, scheduled or set off by an event, with trial runs and older versions. Linear calls both automations now | 9b |
 | For each automation: what it may touch, and questions about a run | Not planned yet. Ours only do the fixed things that their own sentence names |
-| An automation that a call from another program sets off | Not planned yet. 9e lets no service call in |
+| An automation that a call from another program sets off | Not planned yet. 9e lets a service call in only if you switch that on (its Task 15b) |
 | Choosing the model for each job | 6b |
 | Usage explorer and spending limits | 1b, as "Usage and stats": what is left on each plan, tokens by day, agent, model and issue |
 | Signals (a preview with a waiting list), Autopilot (announced), feature flags (hardly documented) | Watch, then decide |
@@ -172,7 +172,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Feature | Stage |
 |---|---|
 | Workspace and teams | 1a |
-| Team pages, sub-teams (five levels in Linear, one here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing one project, page, file, canvas, room or chat with somebody who has a Nonlinear of their own |
+| Team pages, sub-teams (five levels in Linear, as many as you like here), private teams, sharing one issue from a private team, retired teams | 9f. Beyond Linear: sharing one project, page, file, canvas, room or chat with somebody who has a Nonlinear of their own |
 | Copying a team's settings, announcements | Not planned yet |
 | Members, roles, team owners, invitations, guests | 9f. Agents as crew 1a. The owner is whoever has the Mac, so there is no role for that |
 | Audit log | Recorded from 1a, its own page 9f |
