@@ -55,7 +55,7 @@ for group in NEW:
         x = 0
         for n, t, _, small in r:
             w, h = small if isinstance(small, tuple) else (960, 640) if small else (W, H)
-            put(n, t, x, y, w, h, page="phone" if group is PHONE else "new", app=h != 844, inter=not n.endswith("Dark"))
+            put(n, t, x, y, w, h, page="phone" if group is PHONE else "new", app=h not in (844, 568), inter=not n.endswith("Dark"))
             x += w + G
         y += H + R
     y += R  # a wider gap between two groups

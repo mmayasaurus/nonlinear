@@ -2,12 +2,12 @@
 pairing a phone, and canceling a lost one. What there is to press stands low on the screen, where the thumb is."""
 import random
 from kit import *
-from accounts import footer, line, says, title
+from accounts import MONO, footer, line, says, title
 from board import ISS
-from daily import CARET, page, seg
+from daily import CARET, DOWN, SAYS, page, seg, switch
 from icon import tool
-from issue import TEXT, scene, sign
-from needs_you import HIDDEN, LOOK, newsmark
+from issue import TEXT, issue14, scene, sign
+from needs_you import HIDDEN, LOOK, NOW, OTHER, WORK, newsmark
 from screens import MUT, PH
 from teams import form
 from waiting import SAID6
@@ -33,15 +33,23 @@ def status(time="2:47", net="wifi", ink="inherit"):
     batt = '<svg width="27" height="13" viewBox="0 0 27 13"><rect x=".6" y=".6" width="22.800" height="11.800" rx="3.600" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.200"></rect><rect x="2.300" y="2.300" width="15" height="8.400" rx="2.200" fill="currentColor"></rect><path d="M25 4.400v4.200c.9-.3 1.500-1.200 1.500-2.100S25.900 4.700 25 4.400z" fill="currentColor" fill-opacity=".5"></path></svg>'
     return f'<div data-pic aria-hidden="true" style="position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 54px; box-sizing: border-box; padding: 19px 30px 0 44px; display: flex; justify-content: space-between; align-items: center; color: {ink}"><span style="font-size: 17px; font-weight: 600">{time}</span><span style="display: flex; align-items: center; gap: 6px">{left}{mid}{batt}</span></div>'
 def home(ink="var(--ink)"): return f'<div data-pic aria-hidden="true" style="position: absolute; z-index: 5; left: 50%; bottom: 8px; width: 138px; height: 5px; margin-left: -69px; border-radius: 3px; background: {ink}"></div>'
-def screen(t, p, body, dark=False, time="2:47", net="wifi", ink="inherit", homeink="var(--ink)"):
+def screen(t, p, body, dark=False, time="2:47", net="wifi", ink="inherit", homeink="var(--ink)", small=False):
+    if small: return tiny(t, p, body, time)
     return wrap("Phone: " + t, status(time, net, ink) + body + home(homeink), p, 390, 844, PH + "; position: relative; font-size: 16px", mode="Dark" if dark else "Light")
+def tiny(t, p, body, time):
+    """The smallest iPhone that has to do, 320 by 568: one with a button below its screen, set to show everything bigger. Only what is around it gets narrower: nothing to press does."""
+    batt = '<svg width="24" height="11" viewBox="0 0 24 11"><rect x=".5" y=".5" width="20" height="10" rx="2.600" fill="none" stroke="currentColor"></rect><rect x="2" y="2" width="13" height="7" rx="1.400" fill="currentColor"></rect><path d="M22 3.500v4c.7-.3 1.200-1 1.200-2s-.5-1.700-1.200-2z" fill="currentColor"></path></svg>'
+    bars = '<svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor">' + "".join(f'<rect x="{i * 4.400:.1f}" y="{7.500 - i * 2.300:.1f}" width="3" height="{3.500 + i * 2.300:.1f}" rx=".8"></rect>' for i in range(4)) + "</svg>"
+    top_ = f'<div data-pic aria-hidden="true" style="position: absolute; z-index: 5; inset: 0 0 auto; height: 20px; padding: 0 7px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: 13px; font-weight: 600"><span style="display: flex">{bars}</span>{time}<span style="display: flex; justify-content: flex-end">{batt}</span></div>'
+    for a, b in ((f"padding: 54px 12px 2px 8px", "padding: 20px 6px 0 2px"), ("padding: 12px 16px 32px; display", "padding: 9px 12px 10px; display"), ("gap: 9px; background: var(--panel)", "gap: 7px; background: var(--panel)"), (f"padding: 12px {PAD}px 0", "padding: 4px 14px 0"), ("font-size: 25px; line-height: 1.22", "font-size: 21px; line-height: 1.22")): body = body.replace(a, b)
+    return wrap("Phone, the smallest: " + t, top_ + body, p, 320, 568, PH.replace("390px", "320px").replace("844px", "568px") + "; position: relative; font-size: 16px")
 def tabs(p, on, n=4, new=True):
     """The four places. The number is the one that the app's icon has too."""
     def t(k, ic, l, href, mark=""):
         return f'<a {to(href)} {"aria-current=\"page\"" if k == on else ""} style="position: relative; flex: 1; min-height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 13px; font-weight: {600 if k == on else 500}; color: var({"--acc" if k == on else "--mut"})">{p.ic(ic, 25)}{l}{mark}</a>'
     count = f'<span style="position: absolute; top: 0; left: 50%; margin-left: 7px; min-width: 19px; box-sizing: border-box; padding: 0 5px; border-radius: 10px; background: var(--stuck); color: var(--panel); font-size: 13px; line-height: 19px; font-weight: 700; text-align: center">{n}</span>' if n else ""
     dot = '<span role="img" aria-label="Something new" style="position: absolute; top: 3px; left: 50%; margin-left: 11px; width: 9px; height: 9px; border-radius: 5px; background: var(--acc)"></span>' if new else ""
-    return f'<nav aria-label="Main" style="--ko: var(--side); flex: none; display: flex; padding: 6px 8px 28px; border-top: 1px solid var(--line); background: var(--side)">{t("waiting", "waiting", "Waiting", "PhoneWaits", count)}{t("inbox", "inbox", "Inbox", "PhoneInbox", dot)}{t("issues", "mine", "Issues", "PhoneList")}{t("crew", "crew", "Crew", "PhoneList")}</nav>'
+    return f'<nav aria-label="Main" style="--ko: var(--side); flex: none; display: flex; padding: 6px 8px 28px; border-top: 1px solid var(--line); background: var(--side)">{t("waiting", "waiting", "Waiting", "PhoneWaits", count)}{t("inbox", "inbox", "Inbox", "PhoneInbox", dot)}{t("issues", "mine", "Issues", "PhoneList")}{t("crew", "crew", "Crew", "PhoneCrew")}</nav>'
 def head(p, t, extra=""):
     """The name of a place. Your own face leads to the settings of this phone."""
     me = f'<a {to("PhoneSettings")} aria-label="Settings of this phone" style="{ROUND}; margin-right: -4px">{p.av("Fred", 34)}</a>'
@@ -88,13 +96,18 @@ def code(size, seed, dim=False):
 def steps(*rows):
     n = lambda i, t: f'<li style="display: flex; gap: 14px; align-items: center; min-height: 52px"><span style="flex: none; width: 30px; height: 30px; border-radius: 15px; background: var(--soft); color: var(--acc); font-weight: 700; line-height: 30px; text-align: center">{i}</span><span style="font-size: 17px; line-height: 1.4">{t}</span></li>'
     return f'<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px">{"".join(n(i + 1, t) for i, t in enumerate(rows))}</ol>'
+MENU = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var(--acc)"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"></path></svg>'
 def PhoneAdd():
+    """The bar and the words are those of Apple's guide for the iPhone, "Turn a website into an app in Safari on iPhone"."""
     p = Page()
-    there = f'<span style="display: inline-flex; vertical-align: -6px; margin: 0 2px">{SHARE()}</span>'
-    body = f'<div style="flex: 1; padding: 92px 26px 0; display: flex; flex-direction: column; gap: 20px"><span style="display: flex">{tool(76)}</span><div style="display: flex; flex-direction: column; gap: 9px">{h2("Put Nonlinear on your Home Screen", "font-size: 28px; line-height: 1.18")}<p style="margin: 0; font-size: 17px; line-height: 1.5">It works from there only. Here in Safari it can’t keep anything, so it shows nothing.</p></div>'
-    body += steps(f"Press {there} <strong>Share</strong> below. If it isn’t there, press the three dots first.", "Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.", "Open Nonlinear from your Home Screen. It takes you on from there.") + "</div>"
+    there = f'<span style="display: inline-flex; vertical-align: -6px; margin: 0 1px">{MENU}</span>'
+    body = f'<div style="flex: 1; padding: 80px 26px 0; display: flex; flex-direction: column; gap: 17px"><span style="display: flex">{tool(76)}</span><div style="display: flex; flex-direction: column; gap: 9px">{h2("Put Nonlinear on your Home Screen", "font-size: 28px; line-height: 1.18")}<p style="margin: 0; font-size: 17px; line-height: 1.5">It works from there only. Here in Safari it can’t keep anything, so it shows nothing.</p></div>'
+    body += steps(f"Press {there} left of the address, then <strong>Share</strong>.", "Scroll down, and choose <strong>Add to Home Screen</strong>.", "Turn on <strong>Open as Web App</strong>, and press <strong>Add</strong>.", "Open Nonlinear from your Home Screen.") + small("If your iPhone shows three dots or Share there instead, press that.") + "</div>"
     arrow = '<svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true" style="color: var(--acc)"><path d="M13 2v28M4 21l9 9.500 9-9.500" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
-    bar = f'<div data-pic role="img" aria-label="Safari’s own bar, with Share in it" style="flex: none; padding: 0 16px 36px"><div style="display: flex; justify-content: flex-end; padding: 0 73px 8px 0">{arrow}</div><div style="display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 8px 0 18px; border: 1px solid var(--line); border-radius: 26px; background: var(--well)"><span style="flex: 1; font-size: 16px">nonlinear.example</span><span style="width: 44px; height: 38px; display: grid; place-items: center; border-radius: 19px; background: var(--soft)">{SHARE()}</span><span style="width: 40px; display: grid; place-items: center; {MUT}">{p.ic("more", 22)}</span></div></div>'
+    glass = "border: 1px solid var(--line); border-radius: 25px; height: 50px; box-sizing: border-box; background: var(--well)"
+    again = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.500 9.500A7.500 7.500 0 1 0 19.500 13M19 4.500v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
+    pages = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 8.500h11v11h-11zM15.500 8V4.500h-11v11H8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>'
+    bar = f'<div data-pic role="img" aria-label="Safari’s own bar: the page menu is left of the address" style="flex: none; padding: 0 20px 30px"><div style="padding: 0 0 6px 67px">{arrow}</div><div style="display: flex; gap: 8px"><span style="{glass}; width: 50px; display: grid; place-items: center; {MUT}"><span style="display: flex; transform: rotate(180deg)">{p.ic("chevron", 24)}</span></span><span style="{glass}; flex: 1; display: flex; align-items: center; padding: 0 14px 0 4px"><span style="width: 40px; height: 40px; display: grid; place-items: center; border-radius: 20px; background: var(--soft)">{MENU}</span><span style="flex: 1; text-align: center; font-size: 16px">nonlinear.example</span>{again}</span><span style="{glass}; width: 50px; display: grid; place-items: center">{pages}</span></div></div>'
     return screen("put it on your Home Screen", p, body + bar)
 def PhoneScan():
     """The camera. It finds the picture by itself, so there is nothing to press for it."""
@@ -131,22 +144,22 @@ Q21 = "The import failed three times. Keep trying, or hand it over?"
 def PhoneWaits():
     p = Page()
     ask = waitrow(p, "Jacob", 15, "8 min", Q15, at(15), first=True) + waitrow(p, "Weld", 21, "25 min", Q21, at(21)) + waitrow(p, "Romney", 9, "1 hr", "Which pencil line do you like: thin or medium?")
-    body = head(p, "Waiting on you") + goes_on(part("To answer", 3, ask) + part("To check", 1, waitrow(p, "Merino", 6, "Yesterday", ISS[6][2], at(6), first=True)))
+    body = head(p, "Waiting on you") + goes_on(part("To answer", 3, ask) + part("To check", 1, waitrow(p, "Merino", 6, "Yesterday", ISS[6][2], at(6), first=True)) + part("Passed on for you", 1, waitrow(p, "Merino", 6, "20 min", "OK to remove 3 finished worktrees?", to("PhoneSaid"), first=True)))
     return screen("Waiting on you", p, body + low(f'<a {at(15)} style="{YES}">Go through all 4</a>', False, "8px 16px 12px") + tabs(p, "waiting"))
-def asking(p, who, n, when, t, quote, meanwhile, pick, other, number, toast=""):
-    later = f'<span style="font-size: 15px; {MUT}">{number} of 4</span><a {to("PhoneNext") if number == 1 else to("PhoneCheck")} style="{TEXT_}; display: flex; align-items: center; margin-left: 8px; font-weight: 500; color: var(--acc)">Later</a>'
-    who_ = f'<div style="display: flex; align-items: center; gap: 13px">{p.av(who, 48)}<div style="line-height: 1.35"><div style="font-size: 17px; font-weight: 700">{who} is asking</div><span style="font-size: 15px; {MUT}">NON-{n}, {when} ago</span></div></div>'
-    said = goes_on(f'{toast}{who_}<div style="display: flex; flex-direction: column; gap: 12px; margin-top: 18px">{h2(t, "font-size: 25px; line-height: 1.22")}<p style="margin: 0; font-size: 17px; line-height: 1.5">{quote}</p>{small(meanwhile)}</div>', f"12px {PAD}px 0")
-    best = f'<button style="{YES}; min-height: 62px; flex-direction: column; gap: 0">{pick}<span style="font-size: 14px; font-weight: 500">{who}’s pick</span></button>'
+def asking(p, who, n, when, t, quote, meanwhile, pick, other, number=0, toast="", tight=False):
+    later = "" if not number else f'<span style="font-size: 15px; {MUT}">{number} of 4</span><a {to("PhoneNext") if number == 1 else to("PhoneCheck")} style="{TEXT_}; display: flex; align-items: center; margin-left: 8px; font-weight: 500; color: var(--acc)">Later</a>'
+    who_ = f'<div style="display: flex; align-items: center; gap: 13px">{p.av(who, 40 if tight else 48)}<div style="line-height: 1.35"><div style="font-size: 17px; font-weight: 700">{who} is asking</div><span style="font-size: 15px; {MUT}">NON-{n}, {when}</span></div></div>'
+    said = goes_on(f'{toast}{who_}<div style="display: flex; flex-direction: column; gap: {8 if tight else 12}px; margin-top: {9 if tight else 18}px">{h2(t, "font-size: 25px; line-height: 1.22")}<p style="margin: 0; font-size: {16 if tight else 17}px; line-height: {1.42 if tight else 1.5}">{quote}</p>{small(meanwhile)}</div>', f"12px {PAD}px 0")
+    best = f'<button style="{YES}; min-height: {54 if tight else 62}px; flex-direction: column; gap: 0">{pick}<span style="font-size: 14px; font-weight: 500">{who}’s pick</span></button>'
     return back(p, "Waiting", later) + said + low(f'{best}<button style="{OTHER_}">{other}</button>{words(p, "own", "Or say it your way")}')
-def PhoneAsk(dark=False):
+def PhoneAsk(dark=False, small=False):
     p = Page()
-    return screen("a question", p, asking(p, "Jacob", 15, "8 minutes", Q15, "“Keeping them makes it easy to change your mind. Removing them right away keeps the list short. I’d keep them, greyed out at the bottom.”", "Meanwhile: “I go on with the order of the list.”", "Keep them for a day", "Remove them right away", 1), dark)
+    return screen("a question", p, asking(p, "Jacob", 15, "8 minutes ago", Q15, "“Keeping them makes it easy to change your mind. Removing them right away keeps the list short. I’d keep them, greyed out at the bottom.”", "Meanwhile: “I go on with the order of the list.”", "Keep them for a day", "Remove them right away", 1, tight=small), dark, small=small)
 def PhoneNext():
     """An answer can't be undone, because an agent goes on from it. So it waits five seconds before it goes."""
     p = Page()
     toast = f'<div role="status" style="display: flex; align-items: center; gap: 11px; margin-bottom: 20px; padding: 6px 4px 6px 14px; border-radius: 12px; background: var(--soft); --ko: var(--soft)">{p.st("done", 21)}<span style="flex: 1; font-size: 15px; line-height: 1.35"><strong>Keep them for a day</strong><br>Goes to Jacob in 5 seconds</span><button style="{TEXT_}; font-size: 16px; font-weight: 600; color: var(--acc)">Take back</button></div>'
-    return screen("answered, and the next one", p, asking(p, "Weld", 21, "25 minutes", Q21, "“It stops after the first page every time. I tried smaller batches and a slower pace. Somebody who knows Linear’s pages should look at it.”", "Meanwhile: “I wait. I have nothing else to do.”", "Hand it over", "Keep trying", 2, toast))
+    return screen("answered, and the next one", p, asking(p, "Weld", 21, "25 minutes ago", Q21, "“It stops after the first page every time. I tried smaller batches and a slower pace. Somebody who knows Linear’s pages should look at it.”", "Meanwhile: “I wait. I have nothing else to do.”", "Hand it over", "Keep trying", 2, toast))
 
 # ------------------------------------------------ A check, with its proof
 def shown(p, t, how): return f'<li style="display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{p.st("done", 22)}</span><span style="flex: 1; font-size: 16px; line-height: 1.35"><span style="font-weight: 600">{t}</span><br><span style="font-size: 15px; {MUT}">{how}</span></span></li>'
@@ -158,15 +171,15 @@ def mini(high):
 def film(p, high):
     go = f'<button aria-label="Play undo-on-the-board.mov, 21 seconds" style="position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; background: none"><span style="width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card)">{sign("play", 31)}</span></button>'
     return f'<div style="border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--well)"><div data-pic style="position: relative; height: {high}px; overflow: hidden">{mini(high)}{go}<span style="position: absolute; right: 10px; bottom: 10px; padding: 1px 8px; border-radius: 6px; background: var(--card); font-size: 14px">0:21</span></div></div>'
-def checking(p):
-    who_ = f'<div style="display: flex; align-items: center; gap: 13px">{p.av("Merino", 48)}<div style="line-height: 1.35"><div style="font-size: 17px; font-weight: 700">Merino finished this</div><span style="font-size: 15px; {MUT}">NON-6, yesterday</span></div></div>'
+def checking(p, tight=False):
+    who_ = f'<div style="display: flex; align-items: center; gap: 13px">{p.av("Merino", 40 if tight else 48)}<div style="line-height: 1.35"><div style="font-size: 17px; font-weight: 700">Merino finished this</div><span style="font-size: 15px; {MUT}">NON-6, yesterday</span></div></div>'
     rows = shown(p, "Every change in the history has an Undo", "See the film above") + shown(p, "An undo can be undone", "“40 changes, each one back and forth.”") + shown(p, "If it has changed since, both values are shown", "With a picture, both-values.png")
-    return goes_on(f'{who_}<div style="display: flex; flex-direction: column; gap: 13px; margin-top: 14px">{h2(ISS[6][2], "font-size: 25px; line-height: 1.22")}<p style="margin: 0; font-size: 17px; line-height: 1.45">{SAID6}</p>{film(p, 158)}<section><h3 style="margin: 2px 0 7px; font-size: 17px; font-weight: 700">Done means</h3><ul style="list-style: none; margin: 0; padding: 0">{rows}</ul></section></div>', f"12px {PAD}px 0")
-def PhoneCheck(dark=False):
+    return goes_on(f'{who_}<div style="display: flex; flex-direction: column; gap: {9 if tight else 13}px; margin-top: {8 if tight else 14}px">{h2(ISS[6][2], "font-size: 25px; line-height: 1.22")}<p style="margin: 0; font-size: {16 if tight else 17}px; line-height: 1.42">{SAID6}</p>{film(p, 116 if tight else 158)}<section><h3 style="margin: 2px 0 7px; font-size: 17px; font-weight: 700">Done means</h3><ul style="list-style: none; margin: 0; padding: 0">{rows}</ul></section></div>', f"12px {PAD}px 0")
+def PhoneCheck(dark=False, small=False):
     p = Page()
     right = f'<span style="padding-right: 10px; font-size: 15px; {MUT}">4 of 4</span>'
     foot = f'<div style="display: grid; grid-template-columns: 1fr 1.35fr; gap: 10px"><a {to("PhoneBack")} style="{OTHER_}; padding: 6px">{p.ic("undo", 20)}Send back</a><button style="{YES}">{p.ic("check", 21)}Accept</button></div>'
-    return screen("a check with its proof", p, back(p, "Waiting", right) + checking(p) + low(foot), dark)
+    return screen("a check with its proof", p, back(p, "Waiting", right) + checking(p, small) + low(foot), dark, small=small)
 def PhoneBack():
     p = Page()
     text = f'<div id="miss" role="textbox" aria-label="What is missing?" style="box-sizing: border-box; min-height: 112px; padding: 12px 15px; border: 1.5px solid var(--acc); border-radius: 12px; font-size: 17px; line-height: 1.45">After I undo a label, the card still shows it until I open the issue again.{CARET}</div>'
@@ -233,7 +246,7 @@ def doing(ic, t, now="", c="", first=False):
 def PhoneIssueMenu():
     p = Page()
     i = lambda n: p.ic(n, 23, "color: var(--mut)")
-    acts = doing(p.st("progress", 23), "Status", "In progress", first=True) + doing(p.pri("urgent", 22), "Priority", "Urgent") + doing(i("calendar"), "Due", "December 28") + doing(i("tag"), "Labels", "Database") + doing(i("inbox"), "Tell me about it", "Only what matters") + doing(i("crew"), "End Merino’s claim…") + doing(p.ic("trash", 23), "Put it in the trash", c="--stuck")
+    acts = doing(p.st("progress", 23), "Status", "In progress", first=True) + doing(p.pri("urgent", 22), "Priority", "Urgent") + doing(i("calendar"), "Due", "December 28") + doing(i("tag"), "Labels", "Database") + doing(i("inbox"), "Tell me about it", "When it needs me") + doing(i("crew"), "End Merino’s claim…") + doing(p.ic("trash", 23), "Put it in the trash", c="--stuck")
     return screen("what you can do with an issue", p, issuebar(p) + goes_on(issue(p), f"8px {PAD}px 0") + sheet(p, "NON-14", f'<div>{small("NON-14")}{h2(ISS[14][2], "font-size: 19px")}</div><div>{acts}</div>'))
 def PhoneNew():
     p = Page()
@@ -266,7 +279,7 @@ def between(p, t, text, foot, mail, works, waits, take=False):
     li = lambda ok, r: f'<li style="display: flex; align-items: center; gap: 10px; min-height: 29px; font-size: 16px">{p.st("done", 20) if ok else p.ic("away", 20, "color: var(--mut)")}{r}</li>'
     lab = lambda x: f'<h3 style="margin: 0 0 5px; font-size: 15px; font-weight: 600; {MUT}">{x}</h3>'
     ul_ = lambda x: f'<ul style="list-style: none; margin: 0; padding: 0">{x}</ul>'
-    inner = f'<div style="display: flex; flex-direction: column; gap: 7px">{h2(t)}<p style="margin: 0; font-size: 16px; line-height: 1.45">{text}</p></div><section>{lab("Works as always")}{ul_("".join(li(True, r) for r in works))}</section><section>{lab("Comes later")}{ul_("".join(li(False, r) for r in waits))}</section><section>{lab(f"{len(mail)} things wait to be taken" if not take else f"{len(mail)} things wait to be sent")}{ul_("".join(one(*m) for m in mail))}</section>{small(foot)}<button style="{OTHER_}">Close</button>'
+    inner = f'<div style="display: flex; flex-direction: column; gap: 7px">{h2(t)}<p style="margin: 0; font-size: 16px; line-height: 1.45">{text}</p></div><section>{lab("Works as always")}{ul_("".join(li(True, r) for r in works))}</section><section>{lab("Comes later")}{ul_("".join(li(False, r) for r in waits))}</section><section>{lab(f"{len(mail)} thing{"s wait" if len(mail) > 1 else " waits"} to be {"sent" if take else "taken"}")}{ul_("".join(one(*m) for m in mail))}</section>{small(foot)}<button style="{OTHER_}">Close</button>'
     return sheet(p, t, inner)
 def PhoneOffline(more=False):
     p = Page()
@@ -286,6 +299,66 @@ def PhoneGone():
     p = Page()
     body = f'<div style="flex: 1; padding: 0 30px; display: flex; flex-direction: column; justify-content: center; gap: 18px"><span style="display: flex">{tool(76)}</span>{h2("This phone was canceled on your Mac", "font-size: 27px; line-height: 1.18")}<p style="margin: 0; font-size: 17px; line-height: 1.5">Everything that Nonlinear kept here is gone. Your Mac still has all of it.</p>{small("Is it your phone, and you want it back? Pair it again: on your Mac, Preferences, Phones, Add a phone.")}</div>'
     return screen("canceled", p, body + low(f'<a {to("PhoneScan")} style="{YES}">Pair it again</a>', False, "12px 16px 40px"))
+
+def PhoneUsedUp(more=False):
+    """The online copy is free up to a limit each day. Once it is reached, everything waits until it begins anew."""
+    p = Page()
+    sift = f'<button aria-label="Filter" style="{ROUND}; color: var(--acc)">{p.ic("filter", 25)}</button>'
+    body = head(p, "Issues", sift) + goes_on(rows(p, "Your comment waits to be sent"), "0") + finding(p) + band(p, "away", "Nothing new until 7 PM", "Today’s free allowance is used up", "PhoneUsedUpMore") + tabs(p, "issues")
+    if more:
+        body += between(p, "Today’s free allowance is used up", "Your phone and your Mac meet online, and that is free up to a limit each day. It begins anew at 7 PM. It costs nothing, and nothing is lost.", "It goes out after 7 PM, as soon as Nonlinear is open.",
+            [("Your comment", "NON-14: “Try it with 500, too.”", "")], ["Read, answer, accept, send back", "Your Mac and your agents go on"], ["News from your agents, since 4:12 PM", "What you do here reaches your Mac"], True)
+    return screen("the free allowance is used up" + (", what works and what waits" if more else ""), p, body, time="4:40")
+
+# ------------------------------------------------ Pasting the code, when the camera doesn't work
+def PhonePaste(old=False):
+    """`old`: what was pasted doesn't work any more."""
+    p = Page()
+    line_ = f'<div role="textbox" aria-label="The code" style="display: flex; align-items: center; box-sizing: border-box; min-height: 56px; padding: 0 18px; border: 1.5px solid var({"--stuck" if old else "--line"}); border-radius: 14px; background: var(--card); {MONO.replace("13px", "17px")}; {"" if old else MUT}">{"nl1.7Kq2…vT9e" if old else "nl1.…"}</div>'
+    wrong = f'<p role="alert" style="margin: 0; display: flex; gap: 11px; font-size: 16px; line-height: 1.45">{p.st("stuck", 22)}<span><strong>This code is too old.</strong> It works once, and for five minutes. Press <strong>Copy the code</strong> on your Mac again, then paste the new one.</span></p>'
+    how = steps("On your Mac, press <strong>Copy the code</strong>.", "Come back here, and press <strong>Paste</strong>.") + small("What you copy on the Mac can be pasted here if both are signed in with the same Apple Account and near each other. If nothing is there, see whether Bluetooth and Wi-Fi are on.")
+    body = back(p, "Camera", where="PhoneScan") + f'<div style="flex: 1; padding: 14px 26px 0; display: flex; flex-direction: column; gap: 22px">{h2("Paste the code", "font-size: 28px; line-height: 1.18")}{wrong if old else how}</div>'
+    return screen("pasting the code" + (", one that is too old" if old else ""), p, body + low(f'{line_}<button style="{YES}">{"Paste the new one" if old else "Paste"}</button>', False, "12px 16px 40px"))
+
+# ------------------------------------------------ An answer that an agent passed on
+OK3 = "OK to remove 3 finished worktrees?"
+def PhoneSaid():
+    p = Page()
+    who_ = f'<div style="display: flex; align-items: center; gap: 13px">{p.av("Merino", 48)}<div style="line-height: 1.35"><div style="font-size: 17px; font-weight: 700">Merino passed on your answer</div><span style="font-size: 15px; {MUT}">NON-6, 20 minutes ago</span></div></div>'
+    told = f'<div style="padding: 14px 17px 16px; border-radius: 14px; background: var(--well)">{small("What you said in chat, as Merino tells it, today at 2:27 PM")}<p style="margin: 5px 0 0; font-size: 20px; line-height: 1.35; font-weight: 700">“Yes, remove them.”</p></div>'
+    body = goes_on(f'{who_}<div style="display: flex; flex-direction: column; gap: 14px; margin-top: 18px">{h2(OK3, "font-size: 25px; line-height: 1.22")}<p style="margin: 0; font-size: 17px; line-height: 1.5">“All of it is merged, and they take 4 GB.”</p>{told}{small("If that is right, you don’t have to do anything: Merino goes on with it.")}</div>', f"12px {PAD}px 0")
+    return screen("an answer that was passed on", p, back(p, "Waiting") + body + low(f'<a {to("PhoneSaidNot")} style="{OTHER_}">{p.ic("undo", 20)}That’s not what I said</a><button style="{OTHER_}">{p.ic("check", 21)}Yes, I said that</button>'))
+def PhoneSaidNot():
+    """The question is open again, and can be answered right here."""
+    p = Page()
+    toast = f'<div role="status" style="display: flex; align-items: center; gap: 11px; margin-bottom: 20px; padding: 11px 14px; border-radius: 12px; background: var(--soft); --ko: var(--soft); font-size: 15px; line-height: 1.4">{p.ic("undo", 21, "color: var(--acc)")}<span>Merino is told that you didn’t say that. <strong>The question is open again.</strong></span></div>'
+    return screen("not what I said: the question is open again", p, asking(p, "Merino", 6, "open again just now", OK3, "“All of it is merged, and they take 4 GB.”", "Meanwhile: nothing is removed.", "Yes, remove them", "No, keep them", toast=toast))
+
+# ------------------------------------------------ The crew: who is at work, and what each one has
+PULLS = {14: (33, "draft", "5 of 6 checks passed", "--mut"), 12: (31, "open", "every check passed", "--mut"), 28: (32, "open", "1 of 6 checks failed", "--stuck"), 9: (24, "open", "2 comments to answer", "--prog"), 3: (29, "merged", "", "--mut")}
+def pullline(p, n):
+    if n not in PULLS: return ""
+    k, state, more, c = PULLS[n]
+    return f'<span style="display: flex; align-items: center; gap: 8px; font-size: 15px"><span style="flex: none; width: 20px; display: flex; justify-content: center">{p.ic("pr", 18, f"color: var({"--done" if state == "merged" else "--rev" if state == "open" else "--mut"})")}</span><span style="{MUT}">Pull request {k}, {state}{f", <span style=\"color: var({c}); font-weight: {400 if c == "--mut" else 600}\">{more}</span>" if more else ""}</span></span>'
+def agentrow(p, who, says_, c, heard, n, href="", first=False):
+    has_ = f'<span style="display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px"><span style="flex: none; width: 20px; display: flex">{p.st(ISS[n][0], 20)}</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NON-{n}, {ISS[n][2]}</span></span>' if n else ""
+    return f'<a {href} style="display: flex; gap: 13px; padding: 11px 0 12px; {"" if first else "border-top: 1px solid var(--line)"}">{p.av(who, 42)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="display: flex; align-items: baseline; gap: 8px"><strong style="font-size: 17px">{who}</strong><span style="flex: 1; font-size: 15px; color: var({c}); {"" if c == "--mut" else "font-weight: 600"}">{says_}</span><span style="font-size: 15px; {MUT}">{heard}</span></span>{has_}{pullline(p, n)}</span></a>'
+def PhoneCrew():
+    p = Page()
+    need = agentrow(p, "Weld", "Stuck", "--stuck", "2 min", 21, to("PhoneNext"), True) + agentrow(p, "Jacob", "Asks you something", "--ask", "8 min", 15, at(15))
+    at_work = agentrow(p, "Merino", "Working", "--mut", "20 sec", 14, to("PhoneCrewOne"), True) + agentrow(p, "Shetland", "Working", "--mut", "1 min", 12) + agentrow(p, "Madder", "Working", "--mut", "1 min", 28) + agentrow(p, "Bobbin", "Checking", "--mut", "now", 3) + agentrow(p, "Niddy", "Quiet for 2 hr", "--prog", "2 hr", 34) + agentrow(p, "Distaff", "Leading the move", "--mut", "1 min", 0)
+    return screen("Crew", p, head(p, "Crew") + goes_on(part("Needs you", 2, need) + part("At work", 6, at_work) + part("Not on shift", 1, agentrow(p, "Romney", "Since 12:35 PM", "--mut", "", 9, first=True))) + tabs(p, "crew"))
+def PhoneCrewOne():
+    p = Page()
+    lab = lambda t: f'<h2 style="margin: 0 0 7px; font-size: 15px; font-weight: 600; {MUT}">{t}</h2>'
+    bits = "".join(f'<span style="flex: 1; height: 6px; border-radius: 3px; background: var({"--done" if i < 2 else "--line"})"></span>' for i in range(3))
+    fact = lambda ic, t, c: f'<span style="display: flex; align-items: center; gap: 10px; font-size: 16px; color: var({c}); font-weight: {400 if c == "--mut" else 600}">{p.ic(ic, 19)}{t}</span>'
+    pr = f'<a style="display: flex; flex-direction: column; gap: 7px; padding: 12px 15px 14px; border-top: 1px solid var(--line)"><span style="display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600">{p.ic("pr", 20, "color: var(--mut)")}<span style="flex: 1">Pull request 33</span><span style="font-weight: 400; {MUT}">Draft</span></span>{fact("check", "5 of 6 checks passed, 1 is running", "--mut")}{fact("comment", "1 comment to answer", "--prog")}</a>'
+    now = f'<div style="border: 1px solid var(--line); border-radius: 16px; background: var(--card); --ko: var(--card); overflow: hidden"><a {at(14)} style="display: flex; gap: 12px; padding: 13px 15px 14px">{p.st("progress", 23)}<span style="flex: 1; line-height: 1.32"><strong style="font-size: 17px">{ISS[14][2]}</strong><br><span style="font-size: 15px; {MUT}">NON-14, for 12 minutes</span><span style="display: flex; gap: 4px; margin: 10px 0 6px">{bits}</span><span style="font-size: 15px; {MUT}">2 of 3 shown to work</span></span></a>{pr}</div>'
+    brief = lambda st, n, t, sub, first=False: f'<a {at(n)} style="display: flex; align-items: center; gap: 12px; min-height: 56px; box-sizing: border-box; padding: 7px 0; {"" if first else "border-top: 1px solid var(--line)"}">{p.st(st, 22)}<span style="line-height: 1.32"><span style="font-size: 16px; font-weight: 600">{t}</span><br><span style="font-size: 15px; {MUT}">NON-{n}, {sub}</span></span></a>'
+    who_ = f'<div style="display: flex; align-items: center; gap: 15px">{p.av("Merino", 58)}<div style="line-height: 1.35"><h1 style="margin: 0; font-size: 25px; line-height: 1.2; font-weight: 700">Merino</h1><span style="font-size: 16px; {MUT}">Working, heard from 20 sec ago</span></div></div>'
+    body = f'<div style="display: flex; flex-direction: column; gap: 18px">{who_}<section>{lab("Has now")}{now}</section><section>{lab("Has to do next")}{brief("todo", 35, ISS[35][2], "blocked by 3 issues", True)}</section><section>{lab("In the last day")}{brief("done", 29, OTHER[29], "done at 1:52 PM", True)}{brief("merged", 6, ISS[6][2], "waits for your check")}</section></div>'
+    return screen("one of the crew", p, back(p, "Crew", where="PhoneCrew") + goes_on(body, f"8px {PAD}px 0") + low(words(p, "talk", "Write to Merino"), True, "10px 16px 32px"))
 
 # ------------------------------------------------ The locked screen, and the settings of this phone
 def PhoneLock():
@@ -316,7 +389,10 @@ def PhoneSettings():
 
 # ------------------------------------------------ On the Mac: the phones, adding one, canceling a lost one
 def phonepic(p, c="--mut"): return f'<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; color: var({c})"><path d="M7.200 3.200c3.200-.2 6.400-.2 9.600 0 .5 5.900.5 11.700 0 17.600-3.200.2-6.400.2-9.600 0-.5-5.900-.5-11.700 0-17.600z" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linejoin="round"></path><path d="M10.600 17.900h2.800" stroke="currentColor" stroke-width="1.700" stroke-linecap="round"></path></svg>'
-def macpage(p, gone=False):
+def field_(p, t, on=False, over=""):
+    """A time to choose. `over`: what is open below it."""
+    return f'<span style="position: relative"><button aria-haspopup="menu" aria-expanded="{"true" if over else "false"}" style="{SEC}; font-weight: 500; {"border-color: var(--acc)" if over else ""}">{t}{DOWN(p)}</button>{over}</span>'
+def macpage(p, gone=False, used=False, picking=False):
     bar = pagehead("Preferences", "phones", [("general", "General", "Preferences.dc.html"), ("look", "Appearance", "PreferencesLook.dc.html"), ("backups", "Backups", "Backups.dc.html"), ("phones", "Phones", "Phones.dc.html")], f'<button style="{PRIM}">{p.ic("plus", 16)}Add a phone</button>')
     red = f'<button style="{SEC}; color: var(--stuck)">Cancel this phone…</button>'
     one = lambda first, *a: line(phonepic(p, a[3] if len(a) > 3 else "--mut"), a[0], a[1], a[2], "", first=first).replace('<div style="width: 118px; display: flex; justify-content: flex-end"></div>', f'<div style="padding-top: 3px">{red if len(a) < 4 else ""}</div>')
@@ -324,13 +400,17 @@ def macpage(p, gone=False):
     rows_ = one(True, "Fred’s iPhone", f'<p style="margin: 0; display: flex; align-items: center; gap: 6px">{p.st("done", 16)}Here now</p>', says("Paired on December 20")) + lost
     list_ = f'<ul style="list-style: none; margin: 0 0 20px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{rows_}</ul>'
     meter = f'<div style="display: flex; align-items: center; gap: 12px"><span role="img" aria-label="13 percent" style="width: 220px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--rev) 18%, var(--panel)); overflow: hidden"><span style="display: block; width: 13%; height: 100%; background: var(--rev)"></span></span><span>13% of today’s free allowance</span></div>'
-    rest = form("What goes along", seg(p, "All open work", "All open work", "Questions and titles only"), False, "All open work lets you judge a question on the phone. Only titles leaves less on a lost one.", True) + form("The online copy", meter, False, "It costs nothing. If it is ever used up, the phones wait until 7 PM, and nothing is lost.") + form("Switch phones off", f'<button style="{SEC}">Switch it all off…</button>', False, "Cancels every phone and empties the online copy. Nonlinear on this Mac goes on as it is.")
+    if used: meter = f'<div style="display: flex; align-items: center; gap: 9px; min-height: 32px">{p.ic("away", 18, "color: var(--prog)")}<span><strong style="color: var(--prog)">Used up since 4:12 PM.</strong> The phones get nothing new until 7 PM.</span></div>'
+    hours = "".join(menuline(f'<span style="display: flex; width: 16px">{p.ic("check", 16, "color: var(--acc)") if t == "10:00 PM" else ""}</span>', t, on=t == "9:30 PM") for t in ("8:30 PM", "9:00 PM", "9:30 PM", "10:00 PM", "10:30 PM", "11:00 PM"))
+    menu = f'<span role="menu" aria-label="From when" style="{POP}; position: absolute; z-index: 2; left: 0; top: 36px; width: 150px">{hours}</span>' if picking else ""
+    quiet = f'<div style="display: flex; align-items: center; gap: 9px; margin-left: -6px">{switch(True, "Quiet")}<span style="margin-left: 8px">from</span>{field_(p, "10:00 PM", over=menu)}<span>to</span>{field_(p, "7:00 AM")}<span style="{MUT}">by the clock of the phone</span></div>'
+    rest = form("Quiet hours", quiet, False, "Your phones show no notices then. At 7 AM one line says how many things wait. This Mac goes by its own Focus.", True) + form("What goes along", seg(p, "All open work", "All open work", "Questions and titles only"), False, "All open work lets you judge a question on the phone. Only titles leaves less on a lost one.") + form("The online copy", meter, False, "Your agents and this Mac go on as always. It costs nothing, and nothing is lost." if used else "It costs nothing. If it is ever used up, the phones wait until 7 PM, and nothing is lost.") + form("Switch phones off", f'<button style="{SEC}">Switch it all off…</button>', False, "Cancels every phone and empties the online copy. Nonlinear on this Mac goes on as it is.")
     intro = "Your phone gets a locked copy of your work through the internet. Only that phone and this Mac can open it."
     body = f'<div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: 34px 40px 0"><div style="width: 780px; max-width: 100%"><p style="margin: 0 0 20px; font-size: 15px; line-height: 1.5">{intro}</p>{list_}{rest}</div></div>'
     return sidebar(p, "prefs") + main(bar + body)
-def Phones(gone=False):
+def Phones(gone=False, used=False, picking=False):
     p = Page()
-    return page("Preferences: phones", p, macpage(p, gone))
+    return page("Preferences: phones", p, macpage(p, gone, used, picking))
 def stages(on):
     n = lambda i, t: f'<li {"aria-current=\"step\"" if i == on else ""} style="display: flex; align-items: center; gap: 8px; {"font-weight: 700" if i == on else MUT}"><span style="width: 22px; height: 22px; border-radius: 11px; font-size: 13px; line-height: 22px; font-weight: 700; text-align: center; {"background: var(--acc); color: var(--onacc)" if i <= on else "background: var(--sel); color: var(--mut)"}">{i}</span>{t}</li>'
     return f'<ol style="list-style: none; margin: 0; padding: 18px 24px 0; display: flex; gap: 22px">{n(1, "Get the app")}{n(2, "Pair it")}{n(3, "Compare")}</ol>'
@@ -357,8 +437,21 @@ def PhonesCancel():
     inner = f'{title("Cancel Fred’s old iPhone?", "Do this at once if it is lost or stolen.")}<ul style="list-style: none; margin: 14px 20px 14px; padding: 0">{n(p.st("done", 20), "<strong>Right away:</strong> it gets nothing new, and nothing that it sends counts. That holds even if this Mac has no internet now.")}{n(m("cloud"), "<strong>When Nonlinear is next opened on it</strong> with internet, it clears itself.")}{n(m("away"), "<strong>Until then</strong> it still shows what it had on December 23. No web app can prevent that. Its own lock protects it, and Apple’s Find My can erase it.")}</ul>'
     return page("Preferences: canceling a phone", p, macpage(p) + veil(dialog("Cancel a phone", 560, inner + footer("To use it again, you pair it again.", "Keep it", f'<button style="{red}">Cancel this phone</button>')), 210))
 
+# ------------------------------------------------ On the Mac: the bell of an issue
+BELL = lambda size=18: f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="M6.200 16.800c1-1.600 1.200-3.200 1.200-5.600.1-3.100 1.800-5.200 4.700-5.200 2.800 0 4.500 2.100 4.600 5.200 0 2.400.3 4 1.300 5.600-3.900.3-7.900.3-11.800 0zM12.100 6V4.200M10.200 19.500c1 1 2.800 1 3.800 0" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"></path></svg>'
+def IssueBell():
+    """How much you hear of one issue: three levels, and what each one does."""
+    p = Page()
+    level = lambda on, t, d: f'<button role="menuitemradio" aria-checked="{"true" if on else "false"}" style="display: flex; gap: 10px; width: 100%; padding: 8px 9px 9px; border: 0; border-radius: 6px; text-align: left; background: {"var(--sel); --ko: var(--sel)" if on else "none"}"><span style="display: flex; width: 16px; padding-top: 2px">{p.ic("check", 16, "color: var(--acc)") if on else ""}</span><span style="flex: 1; line-height: 1.4"><span style="font-weight: 600">{t}</span><br><span style="font-size: 13px; {MUT}">{d}</span></span></button>'
+    menu = f'<div role="menu" aria-label="Tell me about NON-14" style="{POP}; position: absolute; z-index: 3; right: 0; top: 38px; width: 330px; font-weight: 400"><p style="margin: 0; display: flex; justify-content: space-between; align-items: center; padding: 5px 9px 7px; font-size: 13px; {MUT}">Tell me about NON-14{kbd("⇧", "S")}</p>{level(False, "Everything", "Each comment, each handoff, and when it is finished.")}{level(True, "When it needs me", "When somebody asks you, is stuck, or needs your check.")}{level(False, "Nothing", "Questions to you and checks still come through.")}<p style="margin: 5px 3px 0; padding: 9px 6px 5px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; {MUT}">It counts for this Mac and your phones. Without a choice of its own, an issue goes by its project.</p></div>'
+    html = issue14(p)
+    dots = '<span style="position: relative; margin-left: auto">'
+    assert html.count(dots) == 1
+    bell = f'<span style="position: relative; margin-left: auto"><button aria-label="Tell me about it" aria-haspopup="menu" aria-expanded="true" style="width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--sel)">{BELL()}</button>{menu}</span>'
+    return page("One issue: how much you hear of it", p, html.replace(dots, bell + '<span style="position: relative">'))
+
 # name: (title on the canvas, how it is drawn, how big)
-SIZE = (390, 844)
+SIZE, TINY = (390, 844), (320, 568)
 MAC = False
 P = [
  [("PhoneAdd", "Pairing, 1: put it on your Home Screen", PhoneAdd, SIZE), ("PhoneScan", "Pairing, 2: scan the picture on the Mac", PhoneScan, SIZE), ("PhoneDigits", "Pairing, 3: the same number on both", PhoneDigits, SIZE), ("PhoneTell", "Paired, and may it tell you", PhoneTell, SIZE)],
@@ -370,4 +463,7 @@ P = [
   ("PhoneBoth", "Two changed the same thing", PhoneBoth, SIZE), ("PhoneGone", "A phone that was canceled", PhoneGone, SIZE)],
  [("Phones", "On the Mac: your phones", Phones, MAC), ("PhonesAdd", "On the Mac: adding one, 1", PhonesAdd, MAC), ("PhonesPair", "On the Mac: adding one, 2", lambda: PhonesAdd(2), MAC), ("PhonesSame", "On the Mac: adding one, 3", lambda: PhonesAdd(3), MAC)],
  [("PhonesCancel", "On the Mac: canceling a lost phone", PhonesCancel, MAC), ("PhonesGone", "On the Mac: canceled, and not cleared yet", lambda: Phones(True), MAC)],
+ [("PhoneCrew", "Crew: who is at work, and what each one has", PhoneCrew, SIZE), ("PhoneCrewOne", "One of the crew", PhoneCrewOne, SIZE), ("PhoneSaid", "An answer that was passed on", PhoneSaid, SIZE), ("PhoneSaidNot", "“That’s not what I said”", PhoneSaidNot, SIZE), ("PhoneUsedUp", "The free allowance is used up", PhoneUsedUp, SIZE),
+  ("PhoneUsedUpMore", "The free allowance: what works, what waits", lambda: PhoneUsedUp(True), SIZE), ("PhonePaste", "Pasting the code instead", PhonePaste, SIZE), ("PhonePasteOld", "A code that is too old", lambda: PhonePaste(True), SIZE), ("PhoneAskSmall", "A question, smallest phone", lambda: PhoneAsk(small=True), TINY), ("PhoneCheckSmall", "A check, smallest phone", lambda: PhoneCheck(small=True), TINY)],
+ [("IssueBell", "On the Mac: the bell of an issue", IssueBell, MAC), ("PhonesQuiet", "On the Mac: quiet hours", lambda: Phones(picking=True), MAC), ("PhonesUsedUp", "On the Mac: the free allowance is used up", lambda: Phones(used=True), MAC)],
 ]

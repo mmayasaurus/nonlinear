@@ -2946,6 +2946,126 @@
    "page": "phone",
    "expand": "fill",
    "is_interactive": true
+  },
+  "PhoneCrew.dc.html": {
+   "x": 0,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "Crew: who is at work, and what each one has",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCrewOne.dc.html": {
+   "x": 470,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "One of the crew",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneSaid.dc.html": {
+   "x": 940,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "An answer that was passed on",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneSaidNot.dc.html": {
+   "x": 1410,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "\u201cThat\u2019s not what I said\u201d",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneUsedUp.dc.html": {
+   "x": 1880,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "The free allowance is used up",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneUsedUpMore.dc.html": {
+   "x": 2350,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "The free allowance: what works, what waits",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhonePaste.dc.html": {
+   "x": 2820,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "Pasting the code instead",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhonePasteOld.dc.html": {
+   "x": 3290,
+   "y": 8984,
+   "w": 390,
+   "h": 844,
+   "title": "A code that is too old",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneAskSmall.dc.html": {
+   "x": 3760,
+   "y": 8984,
+   "w": 320,
+   "h": 568,
+   "title": "A question, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "PhoneCheckSmall.dc.html": {
+   "x": 4160,
+   "y": 8984,
+   "w": 320,
+   "h": 568,
+   "title": "A check, smallest phone",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "IssueBell.dc.html": {
+   "x": 0,
+   "y": 10114,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: the bell of an issue",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesQuiet.dc.html": {
+   "x": 1520,
+   "y": 10114,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: quiet hours",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "PhonesUsedUp.dc.html": {
+   "x": 3040,
+   "y": 10114,
+   "w": 1440,
+   "h": 900,
+   "title": "On the Mac: the free allowance is used up",
+   "page": "phone",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -3248,7 +3368,20 @@
   "PhonesPair.dc.html",
   "PhonesSame.dc.html",
   "PhonesCancel.dc.html",
-  "PhonesGone.dc.html"
+  "PhonesGone.dc.html",
+  "PhoneCrew.dc.html",
+  "PhoneCrewOne.dc.html",
+  "PhoneSaid.dc.html",
+  "PhoneSaidNot.dc.html",
+  "PhoneUsedUp.dc.html",
+  "PhoneUsedUpMore.dc.html",
+  "PhonePaste.dc.html",
+  "PhonePasteOld.dc.html",
+  "PhoneAskSmall.dc.html",
+  "PhoneCheckSmall.dc.html",
+  "IssueBell.dc.html",
+  "PhonesQuiet.dc.html",
+  "PhonesUsedUp.dc.html"
  ],
  "notes": {},
  "designSystems": []
