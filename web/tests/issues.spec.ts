@@ -877,6 +877,29 @@ test('Enter in the search leads to the first hit: if an agent has just taken tha
   await typesOn(page)
 })
 
+test('the first hit of a search can be the issue that had the focus before: if an agent has just taken the one before it away, the next Enter opens nothing either', async ({ page }) => {
+  await still(page, {})
+  await looksAt(page, 'TST-17')
+  await page.keyboard.press('Meta+f')
+  await until(page, () => expect(searchFor(page)).toBeFocused({ timeout: 100 }))
+  await page.keyboard.type('claim')
+  await until(page, async () => {
+    expect((await ids(page)).slice(0, 2)).toEqual(['TST-14', 'TST-17'])
+  })
+  await pause(page)
+  await page.evaluate(() => {
+    window.gallery.give({ rows: window.gallery.rows.filter(({ id }) => id !== 'TST-14') })
+  })
+  await until(page, () => expect(row(page, 'TST-14')).toHaveCount(0, { timeout: 100 }))
+  // Enter was for TST-14. It leads to the line that somebody saw a while ago, but not as the first hit.
+  await page.keyboard.press('Enter')
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  await typesOn(page)
+})
+
 // While something is chosen, S, P, L and A are for that, and the bar says so. When the last
 // chosen one goes by itself, they would be for the issue with the focus: another one.
 for (const layout of ['board', 'list']) {

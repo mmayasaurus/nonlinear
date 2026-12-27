@@ -228,6 +228,21 @@ test('an arrow is never held back, also not while the keys rest for another reas
   await rests(page, 'LIN-5')
 })
 
+test('a key that is only held goes through while the keys rest', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', null)
+  await isFocused(page, 'LIN-3')
+  const heard = page.evaluate(() => new Promise((done) => {
+    document.addEventListener('keydown', ({ key }) => {
+      done(key)
+    }, { once: true })
+  }))
+  await page.keyboard.press('Shift')
+  expect(await heard).toBe('Shift')
+  await rests(page, 'LIN-3')
+})
+
 test('an arrow past a line that somebody took away by hand takes the next key at once', async ({ page }) => {
   await openStill(page, { only: 'lines' })
   await line(page, 'LIN-3').focus()
