@@ -219,6 +219,46 @@ fn a_file_that_changed_meanwhile_isnt_written() {
     assert_eq!(fs::read_to_string(b.settings()).unwrap(), "{}");
 }
 
+/// Taking the right to write away, or locking it in the Finder, is how somebody says no.
+#[test]
+fn a_file_that_may_not_be_changed_stays_and_leaves_no_copy() {
+    let b = test();
+    fs::write(b.settings(), MINE).unwrap();
+    let change = b.look("claude", "add");
+    fs::set_permissions(b.settings(), Permissions::from_mode(0o444)).unwrap();
+    let look = json!({ "hook_change": { "place": "claude", "does": "add" } });
+    for got in [b.s.asks(&look), b.yes("claude", "add", &change.seen)] {
+        let why = got.refused(409);
+        assert!(why.contains("aren't allowed to change"), "{why}");
+    }
+    assert_eq!(fs::read_to_string(b.settings()).unwrap(), MINE);
+    assert_eq!(b.in_folder(&b.home.join(".claude")), ["settings.json"]);
+    // It can still be read, so it is still known how it is with it.
+    let place = b.place("claude");
+    assert_eq!((place.added, place.trouble), (false, None));
+}
+
+/// Two windows can say yes at once. Each change is worked out from the file as it is, so the
+/// second one waits its turn.
+#[test]
+fn one_change_is_made_at_a_time() {
+    let b = test();
+    let long = "x".repeat(3 * 1024 * 1024);
+    fs::write(b.settings(), json!({ "note": long }).to_string()).unwrap();
+    let is_busy = (0..20).any(|_| {
+        let seen = b.look("claude", "add").seen;
+        let answers: Vec<u16> = std::thread::scope(|scope| {
+            let all: Vec<_> = (0..6)
+                .map(|_| scope.spawn(|| b.yes("claude", "add", &seen).status))
+                .collect();
+            all.into_iter().map(|one| one.join().unwrap()).collect()
+        });
+        b.does("claude", "take_away");
+        answers.contains(&429)
+    });
+    assert!(is_busy);
+}
+
 #[test]
 fn a_file_that_isnt_json_is_left_alone_with_a_word() {
     let b = test();

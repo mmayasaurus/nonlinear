@@ -22,6 +22,7 @@ mod pages;
 mod program;
 mod programs;
 mod refusal;
+mod settings_file;
 mod splice;
 mod turns;
 mod watch;

@@ -5,13 +5,9 @@
 //! Those files hold other things of the owner's. So only the lines of Nonlinear ever leave
 //! this file, and a file that changed since the owner looked isn't written.
 
-use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use axum::http::StatusCode;
-use jiff::Timestamp;
 use nonlinear_core::{Account, CoreError, Ctx, Ms, Store};
 use nonlinear_wire::{
     AiProgram, HookChange, HookDoes, HookPlace, HookedPart, SettingsOf, hex, hook_groups,
@@ -22,16 +18,11 @@ use sha2::{Digest, Sha256};
 
 use crate::programs::{GONE, Places, is_same, name_of, stays};
 use crate::refusal::Refusal;
+use crate::settings_file::{self, NotWritten, Seen, Unread};
 use crate::splice::{self, Changed, Odd};
-
-/// How large a file of settings is that anybody looks into.
-const MOST: u64 = 4 * 1024 * 1024;
 
 /// What stands for a file that isn't there, where otherwise its mark is.
 const NO_FILE: &str = "no file";
-
-/// What the name of a copy ends with, before its time.
-const COPY: &str = "before-nonlinear";
 
 /// One file that hooks can be in.
 #[derive(Debug, Clone)]
@@ -50,14 +41,6 @@ struct Place {
 struct Hooks<'a> {
     places: &'a Places,
     data: Option<&'a str>,
-}
-
-/// A file as it was read.
-struct Seen {
-    /// Where it really is, if there is one: it can be a link.
-    file: PathBuf,
-    /// Nothing if there is no file yet.
-    text: Option<String>,
 }
 
 /// The files that hooks can be in, and how it is with each.
@@ -158,8 +141,14 @@ pub(crate) fn change(
     if changed.lines.is_empty() {
         return Ok(());
     }
-    write(&read, &changed.text, seen).map_err(|why| match why {
+    read.replace(&changed.text).map_err(|why| match why {
         NotWritten::Changed => changed_meanwhile(),
+        NotWritten::KeptBeside => Refusal::new(
+            StatusCode::CONFLICT,
+            "Its program wrote into the file at the same moment, so it isn't sure what is in it \
+             now. Nothing is lost: the other text is beside it, in the newest file with \
+             \"before-nonlinear\" in its name. Look at both.",
+        ),
         // Its words can have the path of the file in them, and nothing of what is in it.
         NotWritten::Failed(error) => Refusal::new(
             StatusCode::BAD_GATEWAY,
@@ -356,6 +345,13 @@ impl Hooks<'_> {
                 changed
             }
         };
+        if !changed.lines.is_empty() && !read.may_change() {
+            return Err(no(Odd(
+                "You aren't allowed to change this file, or it is locked, or its folder is. If \
+                 that isn't on purpose, change it in the Finder (Get Info), then look again."
+                    .into(),
+            )));
+        }
         Ok((read, changed))
     }
 }
@@ -402,140 +398,24 @@ fn mark(text: Option<&str>) -> String {
     )
 }
 
-/// Reads a file of settings, wherever a link leads. No error of the system's is passed on
-/// with a path in it.
 fn read(place: &Place) -> Result<Seen, Odd> {
-    let odd = |why: String| Odd(why);
-    let name = name_of(place.program);
-    let folder = place.file.parent().unwrap_or(&place.file);
-    if !folder.is_dir() && place.of_an_account {
-        return Err(odd(GONE.into()));
-    }
-    if !folder.is_dir() {
-        return Err(odd(format!(
-            "The folder for its settings isn't there yet. Start {name} once, then look again."
-        )));
-    }
-    match fs::symlink_metadata(&place.file) {
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok(Seen {
-                file: place.file.clone(),
-                text: None,
-            });
-        }
-        _ => {}
-    }
-    let unreadable = || {
-        odd(
-            "It can't be opened. Check that it is there and that you're allowed to read it, then \
-             look again."
+    settings_file::read(&place.file).map_err(|why| {
+        Odd(match why {
+            Unread::NoFolder if place.of_an_account => GONE.into(),
+            Unread::NoFolder => format!(
+                "The folder for its settings isn't there yet. Start {} once, then look again.",
+                name_of(place.program)
+            ),
+            Unread::CantOpen => "It can't be opened. Check that it is there and that you're \
+                                 allowed to read it, then look again."
                 .into(),
-        )
-    };
-    let file = place.file.canonicalize().map_err(|_| unreadable())?;
-    let about = file.metadata().map_err(|_| unreadable())?;
-    if !about.is_file() {
-        return Err(odd("It isn't an ordinary file.".into()));
-    }
-    if about.len() > MOST {
-        return Err(odd("It is too large for a file of settings.".into()));
-    }
-    let mut text = String::new();
-    let opened = File::open(&file).map_err(|_| unreadable())?;
-    match opened.take(MOST).read_to_string(&mut text) {
-        Ok(_) => Ok(Seen {
-            file,
-            text: Some(text),
-        }),
-        Err(error) if error.kind() == ErrorKind::InvalidData => {
-            Err(odd("It isn't valid JSON: it isn't text at all.".into()))
-        }
-        Err(_) => Err(unreadable()),
-    }
+            Unread::NotAFile => "It isn't an ordinary file.".into(),
+            Unread::TooLarge => "It is too large for a file of settings.".into(),
+            Unread::NoText => "It isn't valid JSON: it isn't text at all.".into(),
+        })
+    })
 }
 
-enum NotWritten {
-    Changed,
-    Failed(io::Error),
-}
-
-impl From<io::Error> for NotWritten {
-    fn from(error: io::Error) -> Self {
-        NotWritten::Failed(error)
-    }
-}
-
-/// Puts the new text in the place of the old one, all of it or nothing, and keeps the old
-/// one beside it. Whoever may read the file stays the same.
-fn write(read: &Seen, text: &str, seen: &str) -> Result<(), NotWritten> {
-    let folder = read
-        .file
-        .parent()
-        .ok_or(ErrorKind::NotFound)
-        .map_err(io::Error::from)?;
-    let mode = match &read.text {
-        Some(_) => read.file.metadata()?.permissions().mode() & 0o777,
-        None => 0o600,
-    };
-    let mut new = tempfile::Builder::new()
-        .prefix(".nonlinear-")
-        .permissions(Permissions::from_mode(0o600))
-        .tempfile_in(folder)?;
-    new.write_all(text.as_bytes())?;
-    new.as_file()
-        .set_permissions(Permissions::from_mode(mode))?;
-    new.as_file().sync_all()?;
-    if let Some(before) = &read.text {
-        keep(&read.file, before, mode)?;
-    }
-    // As late as it can be: its program may write into it whenever it likes.
-    let now = match fs::read(&read.file) {
-        Ok(bytes) => hex(&Sha256::digest(bytes)),
-        Err(error) if error.kind() == ErrorKind::NotFound => NO_FILE.into(),
-        Err(error) => return Err(error.into()),
-    };
-    if now != seen {
-        return Err(NotWritten::Changed);
-    }
-    match read.text {
-        Some(_) => new.persist(&read.file),
-        // Never over one that somebody has made just now.
-        None => new.persist_noclobber(&read.file),
-    }
-    .map_err(|error| match error.error.kind() {
-        ErrorKind::AlreadyExists => NotWritten::Changed,
-        _ => NotWritten::Failed(error.error),
-    })?;
-    // It is in place. Only a power cut right now could still undo it.
-    let _ = File::open(folder).and_then(|folder| folder.sync_all());
-    Ok(())
-}
-
-/// Keeps a file as it was, under a name that nothing has yet.
-fn keep(file: &Path, text: &str, mode: u32) -> io::Result<()> {
-    let time = Timestamp::now().strftime("%Y-%m-%dT%H-%M-%SZ").to_string();
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    for nth in 1..100 {
-        let more = if nth == 1 {
-            String::new()
-        } else {
-            format!("-{nth}")
-        };
-        let copy = file.with_file_name(format!("{name}.{COPY}-{time}{more}"));
-        let new = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&copy);
-        match new {
-            Ok(mut new) => {
-                new.write_all(text.as_bytes())?;
-                new.set_permissions(Permissions::from_mode(mode))?;
-                return new.sync_all();
-            }
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(ErrorKind::AlreadyExists.into())
-}
+#[cfg(test)]
+#[path = "hooks_tests.rs"]
+mod hooks_tests;
