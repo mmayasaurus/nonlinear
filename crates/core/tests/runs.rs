@@ -633,6 +633,49 @@ fn an_agent_gets_its_place_back_from_a_helper_that_went_silent() {
     }
 }
 
+/// Two windows of one agent in one folder. The second took the first one's place while
+/// that one was idle, and is then in one long command of its own, in which only files
+/// change. The first is used once and has the place back, because by then the second
+/// counts as gone. But it isn't, so it gets the place back in the same way: once nothing
+/// was heard from the first for as long as its limit is. What it claimed is still there.
+#[test]
+fn a_second_window_that_lost_its_place_to_the_first_gets_it_back_too() {
+    let b = Bench::quick();
+    let (crew, here) = (agent(&b, "agent-a"), folder(&b, "here"));
+    let first = Run::plain(&b, crew, &here, "run-1").of_claude();
+    let second = first.named("run-2");
+    assert!(first.known(START));
+    let one = b.issue("One");
+    first.claims(&one);
+    let session = holder(&b, &one).unwrap();
+    files_change(&b, &session, 30);
+    assert_eq!(ids(&second.says(START).unwrap()), [one.as_str()]);
+    let two = b.issue("Two");
+    second.claims(&two);
+    // Its long command. Then somebody types something in the first window.
+    files_change(&b, &session, 30);
+    assert!(first.known(Report::Working));
+    assert_eq!(first.session().unwrap().as_ref(), Some(&session));
+    for minutes in [5, 10, 15, 20, 25] {
+        files_change(&b, &session, 5);
+        assert!(!second.known(Report::Working), "after {minutes}");
+    }
+    files_change(&b, &session, 5);
+    assert!(second.known(Report::Working));
+    assert_eq!(second.session().unwrap().as_ref(), Some(&session));
+    for _ in 0..24 {
+        b.pass(10 * MINUTE);
+        assert!(second.known(Report::Working));
+    }
+    for id in [&one, &two] {
+        assert_eq!(holder(&b, id).as_ref(), Some(&session), "{id}");
+    }
+    // And the first one in the same way again, if it is the one that goes on.
+    files_change(&b, &session, 30);
+    assert!(first.known(Report::Working));
+    assert_eq!(holder(&b, &two), Some(session));
+}
+
 /// Somebody types a command by hand where an agent waits for its place, after its helper
 /// has ended. The command names no run, so it goes on with what is there, as the agent's
 /// own could. The agent still has its place back with its next hook, also if it is

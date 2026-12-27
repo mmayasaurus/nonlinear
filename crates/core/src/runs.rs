@@ -435,11 +435,14 @@ fn goes_on_with_hooks(tx: &Tx, session: &str) -> Result<(), CoreError> {
 
 /// Gives a session back to the run that had it, whatever the one that took its place has
 /// left there. That nobody waits for it any more is noted where the program is tied to
-/// it, which comes next.
+/// it, which comes next. If the one that took its place never said that it ended, it only
+/// counts as gone, and may be in one long command of its own. So that one waits for the
+/// place from now on, and gets it back in the same way.
 fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE sessions SET external_id = ?1, run_ended_at = NULL, program_run = NULL,
-             program_heard = NULL
+        "UPDATE sessions SET external_id = ?1, program_run = NULL, program_heard = NULL,
+             run_before = iif(run_ended_at IS NULL, coalesce(program_run, external_id), run_before),
+             run_ended_at = NULL
          WHERE id = ?2",
         params![at.run, session.id],
     )?;
