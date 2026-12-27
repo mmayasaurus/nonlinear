@@ -350,7 +350,7 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 
 **Files:** Create: `docs/guide/signing.md`, `docs/notes/signing-trial.md`. Trial code goes into the scratch folder and isn't committed.
 
-- [ ] **Step 1: Write `docs/guide/signing.md`,** for the owner, one small step after the other, with where to click and what one should see. No name in it, and no picture with one.
+- [ ] **Step 1: Write `docs/guide/signing.md`,** for the owner, one small step after the other, with where to click and what one should see. No name in it, and no picture with one. It also has the second key, which Task 4 needs, and the second user account of Task 3.
 - [ ] **Step 2 (owner): Look up whose name it is.** On Apple's page of your membership: "Individual" or "Organization", and the name beside it. That name is what others can read. Answer question 1. **Don't tell an agent the name, and don't write it anywhere here.** "It is mine" or "it is the organization's" is enough.
 - [ ] **Step 3 (owner): Make the certificate** "Developer ID Application". Only the "Account Holder" of the membership can. There can be five, so a mistake isn't bad. Then save a copy of it with its key and a password where your passwords are. Whoever loses it makes a new one. Whoever leaks it has to call it back, and then no app that was signed with it opens any more.
 - [ ] **Step 4 (owner): Let the Mac remember the sign-in for Apple's check.** `xcrun notarytool store-credentials` asks for it and keeps it in the Keychain under a name of ours. The guide has the line to paste. No agent sees what you type.
@@ -385,7 +385,7 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 
 **Waits for:** Task 2, and an answer to question 1.
 
-**Files:** Create: `.github/workflows/release.yml`, `scripts/release/{sign,latest,test-release}.sh`. Modify: `crates/app/tauri.conf.json` (the version, and nothing about signing), `scripts/build-app.sh` (`--unsigned-for-release`), `AGENTS.md`. Test: `scripts/release/test-release.sh`, with small stand-ins for `codesign`, `xcrun`, `gh` and `hdiutil` that say what they were asked and print `SIGNER-MARK`
+**Files:** Create: `.github/workflows/release.yml`, `scripts/release/{sign,latest,test-release}.sh`. Modify: `crates/app/tauri.conf.json` (the version, and the public half of the second key; nothing about Apple's signature), `scripts/build-app.sh` (`--unsigned-for-release`), `AGENTS.md`. Test: `scripts/release/test-release.sh`, with small stand-ins for `codesign`, `xcrun`, `gh` and `hdiutil` that say what they were asked and print `SIGNER-MARK`
 
 **How it goes:**
 
@@ -394,10 +394,11 @@ It can come any time after 1b's Task 20. It has to be there before anybody but t
 3. It signs `non` first and then the app, each with the hardened runtime and Apple's time. It sends the app to Apple's check, waits, and attaches the answer.
 4. It makes the disk image from that app, signs it, sends it too, and attaches the answer there as well. Tauri's own bundler signs the image but sends only the app, so this is our step.
 5. It makes the file for updates, signs it with the second key, and writes `latest.json` and the list of checksums.
-6. It puts all of it into a **draft** on GitHub. Only the owner publishes it, on GitHub's page, by hand.
+6. It puts all of it into a **draft** on GitHub. Only the owner publishes it, on GitHub's page, by hand. The first one that is published has Task 5 in it. An app without that can't look for the next one.
 
 - [ ] **Step 1 (owner, once):** switch on "immutable releases" for the repository. GitHub's page on them says what they do and points to another page for how. Read that first. Then nobody can swap a file after it was published. That is why everything has to be in the draft before.
-- [ ] **Step 2: Write the failing tests:**
+- [ ] **Step 2 (owner): Make the second key,** with `cargo tauri signer generate`, as the guide says, with a password. Keep it where the certificate is, and once more somewhere else. **If it is lost, nobody who has the app can ever get an update from it.** They would have to download the app anew. It is needed here already, because the first release has to be signed for updates, too. The program that makes it is Tauri's command line, which we have, and not the plugin of Task 5. The public half goes into `tauri.conf.json`.
+- [ ] **Step 3: Write the failing tests:**
 
 ```sh
 the_name_is_nowhere                     # SIGNER-MARK: not on the screen, in a file that stays, in latest.json, in the draft's text, also when each tool fails
@@ -409,24 +410,25 @@ no_time_of_apples_no_release            # "Signed Time" in the answer
 apples_no_is_shown_in_words             # its log is read, also after a yes: it can hold warnings
 it_never_publishes                      # no call that would
 a_version_is_never_used_twice
+without_the_second_key_nothing_begins   # asked for before the build is fetched, and never printed; its password neither
+the_file_for_updates_fits_the_public_half   # the one in tauri.conf.json; with another key it stops, and there is no draft
 the_workflow_has_no_secret              # reads release.yml: only contents: read, id-token: write, attestations: write
 ```
 
-- [ ] **Step 3: Run, implement, run.** Tools that others have made come first: `cargo tauri bundle` for the disk image if the trial shows that it leaves a signed app as it is, otherwise the Mac's own `hdiutil`. On GitHub's machines the places of the icons in the window aren't kept, as Tauri's page says. That is one more reason to make the image on the owner's Mac.
-- [ ] **Step 4: Look at a finished draft as somebody else would.** In the second user account: download with Safari, open, drag, open. Then once more with the internet off before the first start. `spctl -vvv --assess --type exec` says yes. The Mac's question names Apple's check. The licenses are all inside.
-- [ ] **Step 5: Commit.** `git commit -m "scripts: build the app in the open and sign it on the owner's Mac"`
+- [ ] **Step 4: Run, implement, run.** Tools that others have made come first: `cargo tauri bundle` for the disk image if the trial shows that it leaves a signed app as it is, otherwise the Mac's own `hdiutil`. On GitHub's machines the places of the icons in the window aren't kept, as Tauri's page says. That is one more reason to make the image on the owner's Mac.
+- [ ] **Step 5: Look at a finished draft as somebody else would.** In the second user account: download with Safari, open, drag, open. Then once more with the internet off before the first start. `spctl -vvv --assess --type exec` says yes. The Mac's question names Apple's check. The licenses are all inside.
+- [ ] **Step 6: Commit.** `git commit -m "scripts: build the app in the open and sign it on the owner's Mac"`
 
 ### Task 5: New versions
 
-**Waits for:** Task 4, and 1b's going back to a backup.
+**Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
 **Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
 
 **Interfaces, produces:** `WindowOp::{Version, LookForVersion, GetVersion, PutInVersion}`; `Desk::version(&self, step: VersionStep) -> Result<VersionState, String>`; `enum VersionState { Newest { at: Ms }, There { version, news: String }, Getting { of: u64, have: u64 }, Ready { version }, CantHere(Place), Trouble(String) }`; a setting `version.look_by_itself` (`YesNo`, first: no, in sight, `OnlyOwner(Rights)`).
 
 - [ ] **Step 0: Look at the release that gets pinned, before anything else.** This plan read `tauri-plugin-updater` at the newest state of its branch. Pick the release, and read these two in *its* source, as cargo keeps it: that the version is signed along and checked (`requireSignedVersion`), and that the app is put in by one step where the disk can, else by two renames with a way back. Write into this plan which release it is and what was found. **If one of them isn't in it, no test is written yet:** take a newer release that has it. If there is none, Nonlinear does it itself (compares the version in the signed file with its own before anything is put in; puts the app in by one rename and keeps the old one until the new one has started), and that comes to the owner first. The tests `an_older_version_is_never_put_in` and `a_stop_at_any_moment_leaves_one_whole_app` run against the pinned release and never against a stand-in.
-- [ ] **Step 1 (owner): Make the second key,** with `cargo tauri signer generate`, as the guide says, with a password. Keep it where the certificate is, and once more somewhere else. **If it is lost, nobody who has the app can ever get an update from it.** They would have to download the app anew. The public half goes into `tauri.conf.json`.
-- [ ] **Step 2: Write the failing tests:**
+- [ ] **Step 1: Write the failing tests:**
 
 ```rust
 nothing_is_asked_before_somebody_wants_it()        // no request to anybody, with the setting off, for a day of the test clock
@@ -445,9 +447,9 @@ an_update_that_changes_the_database_goes_through_the_safe_start()   // its copy 
 going_back_is_told_in_words()                      // the older app refuses a newer database, and says: the older app and the backup from before
 ```
 
-- [ ] **Step 3: Run, implement, run.** The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. What is new comes as `Markdown` with `outside`, because it comes from the internet.
-- [ ] **Step 4: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". Three settings and two parts come into sight on General, so hold it against the rule of five, and give "Version" a page of its own if it needs one.
-- [ ] **Step 5: Try it for real** in the second user account, from one signed version to the next, with notices allowed, the login item on, an agent's stand-in at work, and once with the internet cut in the middle. Does the Mac ask anything again? **Commit:** `git commit -m "app: look for a new version, and put it in after a yes"`
+- [ ] **Step 2: Run, implement, run.** The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. What is new comes as `Markdown` with `outside`, because it comes from the internet.
+- [ ] **Step 3: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". Three settings and two parts come into sight on General, so hold it against the rule of five, and give "Version" a page of its own if it needs one.
+- [ ] **Step 4: Try it for real** in the second user account, from one signed version to the next, with notices allowed, the login item on, an agent's stand-in at work, and once with the internet cut in the middle. Does the Mac ask anything again? **Commit:** `git commit -m "app: look for a new version, and put it in after a yes"`
 
 ### Task 6: Words for beginners, and how to leave
 
