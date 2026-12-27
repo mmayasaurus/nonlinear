@@ -137,6 +137,7 @@ fn a_whole_issue_reads_like_this() {
     let expected = r#"TST-1: In progress. High priority. "agent-b" has it, since Dec 24, 5:30 PM, last heard from 5:25 PM. It is blocked until this is finished: TST-2, TST-3. It waits for the owner's answer to a question. It is stuck.
 > A title
 Filed by the owner, Dec 24, 5:30 PM. Last changed 5:30 PM.
+The number of its title and description: 1151132069
 Why it is stuck, as "agent-b" said, 5:30 PM:
 > No key
 Type:
@@ -236,10 +237,31 @@ With file number 3, version 1, and version 2 is newer. It is called:
     assert_eq!(view, expected);
 }
 
+/// Or it would seem that nobody showed anything.
+#[test]
+fn a_file_in_the_trash_is_said_to_be_there() {
+    let mut issue = full();
+    for (at, removed) in [("/done_means/0", false), ("/comments/3", true)] {
+        let one = issue.pointer_mut(at).unwrap();
+        one["attachment"] = json!(null);
+        one["gone_file"] = json!({ "id": 3, "removed": removed });
+    }
+    issue["done_means"][0]["proof"] = json!(null);
+    let view = view_of(issue);
+    for expected in [
+        "1. Met, as shown by you, 5:30 PM. It says:\n> It is quick\nIt came with file number 3, \
+         which is in the trash now.\n",
+        "> It works\nIt came with file number 3, which was removed for good.",
+    ] {
+        assert!(view.contains(expected), "{view}");
+    }
+}
+
 #[test]
 fn an_issue_with_nothing_in_it_says_so() {
     let expected = "TST-1: To do. Nobody has it.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \
-                    Last changed 5:30 PM.\nA git branch for it could be called:\n\
+                    Last changed 5:30 PM.\n\
+                    The number of its title and description: 3550847268\nA git branch for it could be called:\n\
                     > tst-1-a-title\n\n## Done means\nNo lines are written. Another agent has to \
                     check the work before it is done.\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);

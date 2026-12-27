@@ -7,10 +7,12 @@
 use std::cmp::Reverse;
 
 use nonlinear_wire::{
-    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, Handoff, Hit,
-    IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, ProjectLine, name_key, quoted,
+    quoted_from,
 };
 
+use crate::edit::number_of;
 use crate::time::Times;
 
 /// How many comments and answers `view` shows.
@@ -136,6 +138,21 @@ impl Show {
         apart(areas.iter().map(one).collect())
     }
 
+    pub(crate) fn projects(&self, projects: &[ProjectLine]) -> String {
+        let one = |project: &ProjectLine| {
+            let open = usize::try_from(project.open).unwrap_or(usize::MAX);
+            let label = format!(
+                "Project {} of {}, {}, {}. It is called",
+                project.id,
+                project.team,
+                project.state,
+                counted(open, "open issue")
+            );
+            field(&label, &project.name, false)
+        };
+        apart(projects.iter().map(one).collect())
+    }
+
     /// Where an issue stands, in one line of ours.
     fn state(&self, issue: &IssueView) -> String {
         let priority = match issue.priority {
@@ -256,6 +273,11 @@ impl Show {
                 self.at(issue.updated_at)
             ),
         ];
+        // An edit of the two has to say it.
+        lines.push(format!(
+            "The number of its title and description: {}",
+            number_of(&issue.title, &issue.description)
+        ));
         if let Some(at) = issue.finished_at {
             lines.push(format!("Finished {}.", self.at(at)));
         }
@@ -311,7 +333,8 @@ impl Show {
             issue.done_means.len()
         )];
         for (number, line) in (1..).zip(&issue.done_means) {
-            let shown = line.proof.is_some() || line.attachment.is_some();
+            let file = line.attachment.is_some() || line.gone_file.is_some();
+            let shown = line.proof.is_some() || file;
             let state = match (line.met_at, &line.by) {
                 (Some(at), Some(by)) if !shown => {
                     format!("Met, marked without proof {}", self.by(by, at))
@@ -328,6 +351,7 @@ impl Show {
             if let Some(file) = &line.attachment {
                 lines.push(self.shown_file(file));
             }
+            lines.extend(line.gone_file.as_ref().map(GoneFile::to_string));
         }
         lines.join("\n")
     }
@@ -512,6 +536,7 @@ impl Show {
         if let Some(file) = &comment.attachment {
             lines.push(self.shown_file(file));
         }
+        lines.extend(comment.gone_file.as_ref().map(GoneFile::to_string));
         lines.join("\n")
     }
 

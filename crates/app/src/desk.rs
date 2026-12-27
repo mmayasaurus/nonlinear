@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use nonlinear_core::GoingBack;
-use nonlinear_server::{Desk, MacNotice, Opened};
-use nonlinear_wire::{AiProgram, SignInTo};
+use nonlinear_server::{Desk, MacNotice, Opened, Told};
+use nonlinear_wire::{AiProgram, MacShows, SignInTo};
 use tempfile::TempDir;
 
+use crate::notices::Notices;
 use crate::outside::Outside;
 use crate::saved;
 
@@ -37,6 +38,7 @@ pub trait Front: Send + Sync {
 pub struct Mac {
     pub outside: Arc<dyn Outside>,
     pub front: Arc<dyn Front>,
+    pub notices: Arc<Notices>,
     /// This is what the owner uses every day, and not a copy for tests.
     pub everyday: bool,
     /// The data folder.
@@ -126,8 +128,42 @@ impl Desk for Mac {
         })
     }
 
-    fn tell(&self, _: &MacNotice) -> Result<(), String> {
-        Err("This version of Nonlinear can't show notices on the Mac yet.".into())
+    fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
+        self.notices.tell(notice).map_err(|error| {
+            format!("The Mac couldn't show a notice. Nonlinear itself has it. Details: {error}")
+        })
+    }
+
+    fn notices_there(&self) -> Vec<i64> {
+        self.notices.there()
+    }
+
+    fn notices_over(&self, lines: &[i64]) {
+        self.notices.over(lines);
+    }
+
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        self.notices.look().map_err(|error| {
+            format!("The Mac didn't say whether it shows notices. Try again. Details: {error}")
+        })
+    }
+
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        self.notices.ask().map_err(|error| {
+            format!(
+                "The Mac couldn't ask you. Open System Settings, then Notifications, and turn \
+                 them on for Nonlinear there. Details: {error}"
+            )
+        })
+    }
+
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.notices.open_settings().map_err(|error| {
+            format!(
+                "System Settings couldn't be opened. Open them yourself, choose Notifications, \
+                 and then Nonlinear. Details: {error}"
+            )
+        })
     }
 
     fn badge(&self, waiting: u32) {

@@ -13,9 +13,10 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b). The program takes away
-  only copies that it made itself: old backups, and those in `before-start/`
-  beyond the newest 20.
+  owner empties the trash. By itself the program takes away only copies that it
+  made (old backups, copies of attached files that nobody changed, and those in
+  `before-start/` beyond the newest 20), and files that somebody sent and nobody
+  attached for a day.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -39,11 +40,13 @@ Read these before you change anything. The project owner is "the owner".
   which stops a real process hard that often.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Three exceptions, because they would bury the real history:
+  an `events` row. Four exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), and when the newest second copy of a backup was made.
-  They are saved in such a transaction too. Nobody decides them, so there is
-  nothing to undo.
+  and tokens by day), when the newest second copy of a backup was made, and
+  what the program notes for itself: which files were sent, how far the
+  emptying of the trash has come, and that the name of a folder goes with that
+  once its agent has left. They are saved in such a transaction too. Nobody
+  decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -79,6 +82,20 @@ many times, at other moments than usual:
 
 ```sh
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
+```
+
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
+After a change to undo, the trash, labels or moves, also let the random walk go
+through more worlds than usual. It takes about a minute for each hundred:
+
+```sh
+PROPTEST_CASES=500 cargo test -p nonlinear-core --test undo_walk
 ```
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
@@ -164,7 +181,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
-- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
+  no finished app.
+- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+  stands on a locked screen, so it never says more than what happened and which agent did it, the
+  issue and its title.
+  Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
+  itself), and never start an app of your own to see a real
+  notice: the Mac would ask its owner, and a wrong answer stays. The tries have a made-up Mac.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 
@@ -257,7 +281,8 @@ When you build a screen:
   meanwhile. If the card goes, `onClose` or `onOpenChange` tells you, and `returnTo`
   says who has the focus then. Without it that is the page: its `<main>` needs
   `tabIndex={-1}`. A question names its issue. Its `onClose` says that it is closed, not
-  that nobody answered.
+  that nobody answered. Menus and questions stand beside the list, one for all its rows,
+  and not in each row: one that goes away with its row looks as if it had closed by itself.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
@@ -265,8 +290,10 @@ When you build a screen:
   with.
 - **While somebody types,** a menu or a small window can close by itself. After that all
   keys but Tab and Esc do nothing until there is a pause of 0.4 seconds, or the rest of a
-  word would change the next card. A screen that closes something of its own in such a
-  moment calls `restKeys` from `web/src/parts/hanging.ts` first.
+  word would change the next card. They don't rest if an answer inside of it took its card
+  away in the same moment: a press with the pointer, or Enter or Space on a button. A
+  letter is never an answer. A screen that closes something of its own while somebody may
+  be typing calls `restKeys` from `web/src/parts/hanging.ts` first.
 - **A row that goes to another group** keeps the focus only if it stays the same element.
   So make one flat list, with the ID of the issue as the `key` and the titles of the
   groups as lines in it. In the columns of a board it can't stay. There the screen has to
@@ -285,11 +312,15 @@ When you build a screen:
   wait for the server: the end comes back together with the `from` that it was given.
 - **Links:** `TextLink`, or a `Button` with an `href`. An address on the internet
   opens outside of the window, through `LinksProvider`. Without that one around it, a
-  link in a text is only words. Never set `location`.
+  link in a text is only words. Never set `location`. Its `issue` is asked for the IDs in
+  a text each time that the text is drawn: let it look up what the window has already,
+  and never ask the server. It may be a new function each time.
 - **Texts that somebody wrote:** only through `Markdown`, with `outside` if nobody of
   the crew wrote it. It is made for texts that stay as they are. All texts on the page
   share half a second in three, so one that grows ten times a second takes that from the
-  others.
+  others. A text that only ran out of time gets one more try with half as much again,
+  when nothing else waits and nothing was drawn for three seconds. A text that the parser
+  can't finish takes all of that too, so the second try stays well under a second.
 - **A title that somebody else wrote,** and anything else of theirs that isn't a
   `Markdown`, goes into `Words` from `web/src/parts/long-words.tsx`, or into `Found`.
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
@@ -302,9 +333,37 @@ When you build a screen:
   `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
   so if a new part isn't there. A new place in a part that is there you have to put in
   yourself.
+- **Whoever adds something to `Markdown`:** a text may show four times what was written,
+  and 20,000 on top. One place holds that: `countAll` in `web/src/parts/markdown.tsx`
+  counts every piece and every letter right before the text is drawn. So whatever a text
+  shows has to be a part of it by then, as the title of an issue is. A part that gets words
+  from the page or from anywhere else while it is drawn is never counted, and one comment
+  can hold the window up with it. The test "whatever a text refers to" in
+  `markdown.test.tsx` holds what is really drawn against the count. It lists every thing
+  that may be in a text: put a new one there, and into the texts that it draws. What the
+  window knows is asked in `useKnown`, before the text is read. `check` refuses `useLinks`
+  anywhere else in `markdown.tsx`. It can't see a part that asks in another way.
+- **Letters that WebKit takes long for:** `common` in `web/src/parts/long-words.tsx` lists
+  the letters in which people write long words. Only a word of those stays whole up to
+  forty letters. A word with any other costly letter gets places to break after twenty,
+  and all of it counts as the worst that was measured for any letter. So a letter that
+  nobody thought of is slow to get its format, but never slow to show. That has a price
+  for whoever writes in such letters: a text that waits for its turn, or gets no format,
+  shows only its beginning at first, as much as takes ten milliseconds by that count.
+  That is 150 to 300 of these letters. The rest comes with a button. So a script that
+  people write whole comments in belongs on the list, if it is fast enough. Whoever puts a
+  range into the list measures it first, in whole words of 38 and of 20 by chance, in
+  four shapes: 48,000 letters in a column of 186 pixels and in one of 100, a title of
+  46,400 letters that four links show inside of 32 quotes, and a page of twenty comments
+  of 5,000. The test "the letters of no block of Unicode" in `web/tests/texts.spec.ts`
+  has these shapes.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
-  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
+  `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more. Measure in the
+  fonts of the window, as `gallery.html?only=texts` has them: in a browser's own font
+  some letters take less than half as long. And put something that can be pressed on
+  the page before the text. With the first such thing React Aria adds a style sheet, and
+  WebKit lays out everything a second time.
 - **Marks beside words** get `silent`, or VoiceOver says it twice. The part `Flag` is in
   `web/src/icons/marks.tsx`. `web/src/wire/Flag.ts` is only its type.
 - **Styles of a screen** go into `@layer screens`. What has a ground of its own sets

@@ -420,7 +420,9 @@ fn a_call_that_holds_too_much_is_still_a_sign_of_life() {
             store.claim(ctx, id, false, &different(101)).map(drop)
         }),
         ("100,000", &|ctx| store.handoff(ctx, id, handoff.clone())),
-        ("100,000", &|ctx| store.stuck(ctx, id, Some(over))),
+        ("100,000", &|ctx| {
+            store.stuck(ctx, id, Some(over)).map(|_| ())
+        }),
         ("100,000", &|ctx| store.prove(ctx, id, Some(1), over, None)),
         ("100,000", &|ctx| store.check(ctx, id, true, over).map(drop)),
         ("100,000", &|ctx| store.unclaim(ctx, id, Some(over))),

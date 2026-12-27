@@ -14,7 +14,8 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::auth::Caller;
-use crate::door::{App, blocking};
+use crate::copies::Copies;
+use crate::door::{App, blocking, without_folder};
 use crate::listen::Link;
 use crate::refusal::Refusal;
 use crate::{jobs, window};
@@ -67,6 +68,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::List(_) => ("list", Looks),
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
+        Op::Projects => ("projects", Looks),
         Op::View { .. } => ("view", Looks),
         Op::Comments { .. } => ("comments", Looks),
         Op::File { .. } => ("file", Looks),
@@ -90,6 +92,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Stuck { .. } => ("stuck", Works),
         Op::Create { .. } => ("create", Works),
         Op::Edit(_) => ("edit", Works),
+        Op::EditIssue { .. } => ("edit issue", Works),
         Op::Relate { .. } => ("relate", Works),
         Op::Unrelate { .. } => ("unrelate", Works),
         Op::Resolve { .. } => ("resolve", Works),
@@ -107,12 +110,18 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::RejectReport { .. }) => ("reject report", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
+        Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
+        Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
+        Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
+        Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
+        Op::Window(WindowOp::Trash) => ("list the trash", Shows),
+        Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Sets),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
@@ -137,6 +146,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::TakeAwayLeftover) => ("take away leftover", Sets),
         Op::Window(WindowOp::BeforeGoingBack { .. }) => ("before going back", Shows),
         Op::Window(WindowOp::GoBack { .. }) => ("go back", Sets),
+        Op::Window(WindowOp::MacShows) => ("mac shows", Shows),
+        Op::Window(WindowOp::AskForNotices) => ("ask for notices", Sets),
+        Op::Window(WindowOp::OpenNoticeSettings) => ("open notice settings", Shows),
     }
 }
 
@@ -271,8 +283,10 @@ fn work_on(
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
     let answer = || {
-        // Again, because it may have waited.
+        // Again, because it may have waited. So may the agent have been retired since its key
+        // was looked at, and then it doesn't get to look at anything either.
         app.in_place()?;
+        app.store.still_here(caller.actor())?;
         let mut asked = Asked {
             app,
             caller,
@@ -535,6 +549,7 @@ impl Asked<'_> {
             Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
+            Op::Projects => value(store.projects(ctx)),
             Op::Mine => {
                 let mine = ListFilter {
                     mine: true,
@@ -565,8 +580,18 @@ impl Asked<'_> {
                 value(store.report_answer(ctx, &issue, answer.as_deref()))
             }
             Op::Stuck { id, why } => value(store.stuck(ctx, &id, why.as_deref())),
-            Op::Create { issue, anyway } => value(store.create_issue(ctx, issue, anyway)),
+            Op::Create {
+                issue,
+                anyway,
+                blocked_by,
+            } => value(store.file_issue(ctx, issue, anyway, &blocked_by)),
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
+            Op::EditIssue {
+                id,
+                changes,
+                blocked_by,
+                not_blocked_by,
+            } => value(store.edit_issue(ctx, &id, &changes, &blocked_by, &not_blocked_by)),
             Op::Relate { from, kind, to } => value(store.relate(ctx, &from, &kind, &to)),
             Op::Unrelate { from, kind, to } => value(store.unrelate(ctx, &from, &kind, &to)),
             Op::Resolve { id, text } => value(store.resolve(ctx, &id, &text)),
@@ -627,6 +652,25 @@ impl Asked<'_> {
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
             OwnerOp::EndClaim { id, move_to } => value(store.end_claim(ctx, &id, move_to)),
             OwnerOp::MarkDone { id, text } => value(store.done(ctx, &id, &text)),
+            OwnerOp::Undo { event, anyway } => {
+                value(keys.undo(store, ctx, event, anyway.as_deref()))
+            }
+            OwnerOp::Trash(these) => value(keys.trash(store, ctx, &these)),
+            OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
+            OwnerOp::EmptyTrash(these) => {
+                let copies = Copies::of_what_is_attached(store)?;
+                let mut emptied = store.empty_trash(ctx, &these)?;
+                // It is done, whatever comes of these. What stays goes when the server stops.
+                match self.app.copies.take_away_removed(store, &copies) {
+                    Ok(changed) => emptied.changed_copies = changed,
+                    Err(error) => {
+                        let why = without_folder(store, &error.to_string());
+                        let log = &self.app.settings.log;
+                        log.line(format!("taking away copies of removed files failed: {why}"));
+                    }
+                }
+                value(Ok(emptied))
+            }
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))
             }

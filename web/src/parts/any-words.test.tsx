@@ -4,12 +4,13 @@ import { renderToStaticMarkup as drawn } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import { AnyWords } from './any-words.tsx'
 
-const long = 'ب'.repeat(40)
+/** One letter more than a word of one script may have. */
+const long = 'ب'.repeat(41)
 
 test('only text goes into `Words`, also in pieces', () => {
   expect(drawn(<AnyWords>{long}</AnyWords>).match(/<wbr\/>/g)).toHaveLength(2)
-  // One word, although JSX has it in three pieces.
-  expect(drawn(<AnyWords>{'ب'.repeat(15)}{'ب'.repeat(15)}{1}</AnyWords>).match(/<wbr\/>/g)).toHaveLength(1)
+  // One word, although JSX has it in three pieces. None of them would be too long by itself.
+  expect(drawn(<AnyWords>{'ب'.repeat(21)}{'ب'.repeat(21)}{1}</AnyWords>).match(/<wbr\/>/g)).toHaveLength(2)
   expect(drawn(<AnyWords>{3} of {4}</AnyWords>)).toBe('3 of 4')
   expect(drawn(<AnyWords inRow>{3} of {4}</AnyWords>)).toBe('<span>3 of 4</span>')
 })

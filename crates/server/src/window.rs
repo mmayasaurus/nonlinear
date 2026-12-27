@@ -82,6 +82,13 @@ pub(crate) async fn answer(
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }
+        WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
+        WindowOp::BeforeTrash(one) => {
+            at_the_store(app, move |app| {
+                value(app.store.before_trash(one.kind, &one.id))
+            })
+            .await
+        }
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }
@@ -263,6 +270,28 @@ pub(crate) async fn answer(
             // the answer first.
             task::spawn_blocking(move || desk.close_copy(port));
             Ok(Value::Null)
+        }
+        WindowOp::MacShows => {
+            let turn = app.busy.soon_with("look at notices").await?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.mac_shows().map(|says| json!(says))
+            })
+            .await
+        }
+        WindowOp::AskForNotices => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("ask for notices")?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.ask_for_notices().map(|says| json!(says))
+            })
+            .await
+        }
+        WindowOp::OpenNoticeSettings => {
+            let turn = app.busy.with("open notice settings")?;
+            ask(&app, window, turn, nothing_first, |desk, ()| {
+                desk.open_notice_settings().map(|()| Value::Null)
+            })
+            .await
         }
     }
 }

@@ -14,18 +14,20 @@ use uuid::Uuid;
 
 use crate::claims::{self, Ending, awake_until, refresh};
 use crate::clock::{ago, how_long};
-use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths};
+use crate::crew_settings::{fits_account, fits_family, fits_portrait, fits_strengths, teams};
 use crate::edit_events::Said;
 use crate::error::about_path;
 use crate::issues::{issue_name, no_hidden_words};
 use crate::keys::{key_hash, new_key, same_hash};
 use crate::left_out::is_in_the_crew_again;
 use crate::sizes::TEAMS;
-use crate::store::SYSTEM;
+use crate::store::{SYSTEM, newest_event};
 use crate::teams::team_id;
+use crate::things::Thing;
+use crate::undo_rules::events_of_step;
 use crate::{
     Actor, CoreError, Ctx, Field, Limits, Me, Ms, NewCrew, Role, Shift, Sign, StandDownCode, Store,
-    Tx,
+    Tx, What,
 };
 
 const KEY_PREFIX: &str = "nlc_";
@@ -245,13 +247,23 @@ impl Store {
         Ok((id, key))
     }
 
-    pub fn rename_crew(&self, ctx: &Ctx, id: i64, name: &str) -> Result<(), CoreError> {
+    pub fn rename_crew(&self, ctx: &Ctx, id: i64, name: &str) -> Result<Vec<i64>, CoreError> {
         owner(ctx)?;
         let asked = name;
         let name = clean_name(name)?;
         self.write(ctx, "rename_crew", &(id, asked), |tx| {
-            set_name(tx, id, &name)
+            // As an edit does, so that it can be taken back.
+            Thing::find(tx.conn, &What::Crew(id))?;
+            let since = newest_event(tx.conn)?;
+            set_name(tx, id, &name)?;
+            events_of_step(tx.conn, since)
         })
+    }
+
+    /// Refuses whoever isn't in the crew any more. A key is looked at when a request comes in,
+    /// and what it asks for may have to wait after that.
+    pub fn still_here(&self, actor: Actor) -> Result<(), CoreError> {
+        self.read(|conn| still_here(conn, actor))
     }
 
     /// Whose key this is, if it still works. Every key that does is looked at, so
@@ -307,6 +319,7 @@ impl Store {
             name: None,
             family: None,
             teams: Vec::new(),
+            teams_in_trash: Vec::new(),
             session: None,
         };
         let id = match ctx.actor {
@@ -319,14 +332,6 @@ impl Store {
                 conn.query_row("SELECT name, family FROM crew WHERE id = ?1", [id], |r| {
                     Ok((r.get(0)?, r.get(1)?))
                 })?;
-            let mut statement = conn.prepare(
-                "SELECT teams.prefix FROM crew_teams JOIN teams ON teams.id = crew_teams.team_id
-                 WHERE crew_teams.crew_id = ?1 AND teams.trashed_at IS NULL
-                 ORDER BY teams.prefix",
-            )?;
-            let teams = statement
-                .query_map([id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
             let session = conn
                 .query_row(
                     "SELECT id, program, folder, worktree, started_at FROM sessions
@@ -348,7 +353,8 @@ impl Store {
                 crew: Some(id),
                 name: Some(name),
                 family: Some(family),
-                teams,
+                teams: teams(conn, id, false)?,
+                teams_in_trash: teams(conn, id, true)?,
                 session,
             })
         })
@@ -668,8 +674,8 @@ pub(crate) fn set_name(tx: &Tx, id: i64, name: &str) -> Result<(), CoreError> {
         .save(tx, "crew.rename")
 }
 
-/// The form names are compared in, refused if someone else has it. Crew in the
-/// trash keep their names.
+/// The form names are compared in, refused if someone else has it. Those who are
+/// retired keep their names.
 fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<String, CoreError> {
     let key = name_key(name);
     let holder: Option<(i64, String, bool)> = conn
@@ -682,11 +688,7 @@ fn free_name_key(conn: &Connection, name: &str, own: Option<i64>) -> Result<Stri
     match holder {
         Some((id, held, trashed)) if Some(id) != own => {
             let mut message = format!("The name \"{name}\" is already used by \"{held}\"");
-            message.push_str(if trashed {
-                ", who is in the trash."
-            } else {
-                "."
-            });
+            message.push_str(if trashed { ", who is retired." } else { "." });
             // Unless capitals play no part in why they are the same.
             if as_seen(&held) != as_seen(name) {
                 message.push_str(" Capital letters don't make a name different.");
@@ -899,13 +901,7 @@ pub(crate) fn come_on_shift(
 ) -> Result<String, CoreError> {
     let name: String = tx
         .conn
-        .query_row(
-            "SELECT name FROM crew WHERE id = ?1 AND trashed_at IS NULL",
-            [crew],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| CoreError::Forbidden("This crew member can't sign on any more.".into()))?;
+        .query_row("SELECT name FROM crew WHERE id = ?1", [crew], |r| r.get(0))?;
     let sessions = live_sessions(tx.conn, crew)?;
     // Whoever takes over without a name can't be the run that has one. It would go
     // on in that one's place, and that one would share its claims.
@@ -1060,6 +1056,19 @@ pub(crate) fn end_with_last_claim(tx: &Tx, id: &str) -> Result<(), CoreError> {
     )?;
     if over && claims::held_by(tx.conn, id)?.is_empty() {
         end(tx, id, "session.end", Ending::SignedOff)?;
+    }
+    Ok(())
+}
+
+/// Ends all sessions of somebody who is retired.
+pub(crate) fn end_all(tx: &Tx, crew: i64) -> Result<(), CoreError> {
+    let sql = "SELECT id FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL";
+    let mut statement = tx.conn.prepare(sql)?;
+    let sessions = statement
+        .query_map([crew], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    for session in sessions {
+        end(tx, &session, "session.end", Ending::Retired)?;
     }
     Ok(())
 }
@@ -1249,5 +1258,18 @@ fn in_use(session: &Session, message: &str, whose: Whose, issues: &[String]) -> 
             // What taking over lets go of.
             "issues": issues,
         }),
+    }
+}
+
+/// Refuses whoever isn't in the crew any more. They asked while they still were, and had to
+/// wait for their turn.
+pub(crate) fn still_here(conn: &Connection, actor: Actor) -> Result<(), CoreError> {
+    let Actor::Crew(id) = actor else {
+        return Ok(());
+    };
+    let sql = "SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?1 AND trashed_at IS NULL)";
+    match conn.query_row(sql, [id], |r| r.get(0))? {
+        true => Ok(()),
+        false => Err(CoreError::UnknownKey),
     }
 }

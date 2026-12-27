@@ -19,6 +19,8 @@ pub enum Now {
         ended: Option<Problem>,
         /// A window comes into sight when it runs.
         in_sight: bool,
+        /// The page that somebody wants to see meanwhile, by a menu or a click on a notice.
+        wanted: Option<String>,
         /// It no longer waits for the last server.
         has_folder: bool,
     },
@@ -43,6 +45,7 @@ impl Life {
         self.now = Now::Starting {
             ended: None,
             in_sight,
+            wanted: None,
             has_folder: false,
         };
         Some(self.number)
@@ -75,6 +78,14 @@ impl Life {
         };
         *has_folder = true;
         true
+    }
+
+    /// The page that somebody has asked for while it started, if anybody has.
+    pub fn take_wanted(&mut self) -> Option<String> {
+        match &mut self.now {
+            Now::Starting { wanted, .. } => wanted.take(),
+            _ => None,
+        }
     }
 
     /// The start has come to something. Gives back whether a window comes into sight for it. A

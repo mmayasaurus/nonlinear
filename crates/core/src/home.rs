@@ -9,12 +9,11 @@ use std::path::{self, Component, Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{EVERYDAY_FOLDER as REAL, name_key};
+use nonlinear_wire::{EVERYDAY_FOLDER as REAL, name_key, plain};
 
 use crate::backup_make::DATABASE;
 use crate::error::{ToGoBackTo, about_path, disk_words, go_on_from};
 use crate::moved::Moved;
-use crate::overlaps::plain;
 use crate::sizes::{DATA_FOLDER, PATH, at_most, leaves_room};
 use crate::{CantUse, CoreError, Lacking, Odd};
 

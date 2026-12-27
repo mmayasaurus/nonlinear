@@ -113,3 +113,22 @@ fn only_the_server_that_runs_and_counts_is_taken_out_to_start_again() {
     assert!(matches!(life.now, Now::NotYet));
     assert_eq!(life.start(true), Some(number + 1));
 }
+
+/// A click on a notice can be what starts the app.
+#[test]
+fn a_page_that_is_wanted_while_it_starts_is_kept() {
+    let mut life = Life::new();
+    assert_eq!(life.take_wanted(), None);
+    life.start(false).unwrap();
+    assert_eq!(life.take_wanted(), None);
+    let Now::Starting { wanted, .. } = &mut life.now else {
+        panic!("it starts");
+    };
+    *wanted = Some("/waiting".into());
+    assert_eq!(life.take_wanted().as_deref(), Some("/waiting"));
+    assert_eq!(life.take_wanted(), None);
+    // The next start begins without one.
+    life.began(Err(problem("no")));
+    life.start(true).unwrap();
+    assert_eq!(life.take_wanted(), None);
+}

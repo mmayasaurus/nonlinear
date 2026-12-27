@@ -24,12 +24,17 @@ const kinds: Record<string, readonly string[]> = {
 
 /** Too long to get a format, so it is shown as it was written. */
 const LONGER = ' '
+/** Shown more often than written. The signs are the title of an issue, and the text names that
+    issue again and again. Or they are the title that a link takes from elsewhere. */
+const TITLE = 'the title of an issue'
+const TAKEN = 'the title of a link'
 /** Where they stand. */
 const places: readonly (readonly [string, string])[] = [
   ['', ''], ['`', '`'], ['```\n', '\n```'], ['[', '](https://a.com/)'], ['[a](https://a.com/', ')'], ['[a](https://a.com/ "', '")'],
   ['![', '](https://a.com/)'], ['# ', ''], ['- ', ''], ['> > > - - ', ''], ['|a|b|c|d|e|f|\n|-|-|-|-|-|-|\n|', '|b|c|d|e|f|'],
   ['|', '|\n|-|\n|a|'], ['**', '**'], ['~~', '~~'], ['https://a.com/', ' '], ['www.a.com/', 'a'], ['a[^1]\n\n[^1]: ', ''], ['[^1]: ', ''],
   ['[//]: # (', ')'], ['```js ', '\na\n```'], ['a@b.', 'c'], ['<!--', '-->'], ['[a][', ']\n\n[b]: c'], [LONGER, ''],
+  [TITLE, ''], [TAKEN, ''],
 ]
 
 /** Always the same numbers, so that the test finds today what it found yesterday. */
@@ -61,6 +66,16 @@ function text(any: (below: number) => number, from: readonly (readonly string[])
   return all
 }
 
+/** The letters and marks in these parts of Unicode, as this Node knows them. */
+export function lettersIn(...parts: readonly (readonly [from: number, to: number])[]): string[] {
+  return parts.flatMap(([from, to]) => range(from, to - from + 1)).filter((sign) => /[\p{L}\p{M}]/u.test(sign))
+}
+
+/** So many of these letters by chance, in words of that size. */
+export function words(from: readonly string[], size: number, length: number, seed = 1): string {
+  return text(numbers(seed), [from], size, length)
+}
+
 /** For each of a few pairs of scripts, words in which they change with each letter. In a long
     text most of these change too often to get a format. A short one can be just below that. */
 export function letters(size: number, length = 49_000, seed = size): Record<string, string> {
@@ -69,7 +84,7 @@ export function letters(size: number, length = 49_000, seed = size): Record<stri
     ['tamil', 'latin'], ['hebrew', 'arabic'], ['devanagari', 'latin'], ['bengali', 'tamil'], ['thai', 'latin'], ['latin', 'picks a form'],
     ['latin', 'tags'], ['jamo', 'accents'], ['arabic'], ['mongolian'], ['latin', 'accents'],
     ['vowel signs', 'bengali'], ['line separators', 'skin'], ['tibetan'], ['bengali'], ['arabic', 'thai'], ['digits', 'syriac'], ['latin', 'armenian'], ['syriac', 'burmese'],
-    ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'],
+    ['vowel signs', 'dots'], ['skin', 'stays together'], ['flags', 'stays together'], ['syriac'], ['devanagari'], ['tamil'],
   ]
   return Object.fromEntries(
     pairs.map((pair) => [pair.join(' and '), text(any, pair.map((kind) => kinds[kind] ?? []), size, length)]),
@@ -91,12 +106,22 @@ export function* oddTexts(many: number) {
     const width = one(many > 1 ? [700, 300, 186] : [700, 300, 100])
     // The longest is not always the worst: it may be refused at a glance.
     const length = open === LONGER ? 60_000 : one([49_000, 49_000, 15_000, 5_000, 1_700])
+    // A short title that is shown often is worse than a long one, which nobody formats.
+    const [often, much] = [one([20, 300, 3_000]), one([30, 60, 250, 1_700])]
+    let title: string | undefined
     const texts = Array.from({ length: many }, (_, i) => {
       const inside = text(any, from.map((kind) => kinds[kind] ?? []), size, length, isSame)
-      return open + inside + (many > 1 ? ` ${String(i)}` : '') + close
+      const nth = many > 1 ? ` ${String(i)}` : ''
+      if (open === TITLE) {
+        title = inside.slice(0, much)
+        return 'TST-14 '.repeat(often) + nth
+      }
+      if (open === TAKEN) return `${'[a guide] '.repeat(often)}${nth}\n\n[a guide]: https://a.com/ "${inside.slice(0, much).replaceAll('"', '')}"`
+      return open + inside + nth + close
     })
     const signs = `${from.join(' and ')}${isSame ? ', always the same' : ''}`
-    const name = `${String(many)} of ${String(length)}, ${JSON.stringify(open)}, ${signs}, words of ${String(size)}, ${String(width)} pixels`
-    yield { name, texts, width }
+    const shown = open === TITLE || open === TAKEN ? `, ${String(much)} of them ${String(often)} times` : ''
+    const name = `${String(many)} of ${String(length)}, ${JSON.stringify(open)}${shown}, ${signs}, words of ${String(size)}, ${String(width)} pixels`
+    yield { name, texts, width, title }
   }
 }

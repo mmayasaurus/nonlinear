@@ -1,21 +1,101 @@
 //! Text from standard input, for whatever a shell would change on its way.
 
+use std::fs::File;
 use std::io::{self, IsTerminal, Read};
+use std::path::PathBuf;
 
-use nonlinear_wire::MAX_CALL;
+use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
 use crate::args::{Asks, Command};
 use crate::output::{To, What, print};
+use crate::words::{for_a_shell, id_of};
 
 /// The one place where `-` stands for the text on standard input.
 const DASH: &str = "-";
 
-/// Puts what is on standard input in the place of a `-`, if there is one.
-/// `dash_is_text` says that one among the words stands for itself.
+/// Puts what is on standard input in the place of a `-`, if there is one, and what is in
+/// a file where its path was named. `dash_is_text` says that one among the words stands
+/// for itself.
 pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> Result<(), String> {
+    let written = from_file(command)?;
+    let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
+    let describes = description(command).is_some_and(|(_, desc)| is_dash(desc));
+    let read = from_input(command, dash_is_text, quietly)?;
+    // A program that failed leaves nothing too, and a pipe that somebody forgot. Then a text
+    // that is there would be gone.
+    let nothing = |text: &String| text.trim().is_empty();
+    let (no_file, no_input) = (
+        written.as_ref().is_some_and(nothing),
+        read.as_ref().is_some_and(nothing),
+    );
+    if no_file || no_input {
+        let mut why = "There was no text to read, so nothing was done.".to_owned();
+        if (no_file || describes) && matches!(command, Command::Edit { .. }) {
+            why.push_str(" To leave the description empty: --desc \"\"");
+        }
+        return Err(why);
+    }
+    // Only now: a file with nothing but a - in it says just that.
+    if let (Some(text), Some((_, desc))) = (written, description(command)) {
+        *desc = Some(text);
+    }
+    Ok(())
+}
+
+/// The path of a file and the text that a command can take for a description.
+fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Option<String>)> {
+    match command {
+        Command::Edit { edits, .. } => Some((&mut edits.description_file, &mut edits.desc)),
+        Command::Create {
+            description_file,
+            desc,
+            ..
+        } => Some((description_file, desc)),
+        _ => None,
+    }
+}
+
+/// The text of the file that the command names for a description, if it names one. As
+/// elsewhere, a path that is only a - is standard input.
+fn from_file(command: &mut Command) -> Result<Option<String>, String> {
+    let Some((file, desc)) = description(command) else {
+        return Ok(None);
+    };
+    let Some(path) = file.take() else {
+        return Ok(None);
+    };
+    if path.as_os_str() == DASH {
+        *desc = Some(DASH.into());
+        return Ok(None);
+    }
+    let name = quoted("", &path.to_string_lossy());
+    let file = File::open(&path).map_err(|error| {
+        format!("This file can't be opened, so nothing was done. Details: {error}\n{name}")
+    })?;
+    let place = "this file";
+    let text = all_of(file, place)
+        .and_then(|all| all.map(|all| as_text(all, place)).transpose())
+        .map_err(|why| format!("{why}\n{name}"))?;
+    if let Some(text) = text.filter(|text| text.chars().count() <= MAX_TEXT) {
+        return Ok(Some(text));
+    }
+    // A new one has no ID yet.
+    let id = id_of(command).unwrap_or("ABC-12");
+    Err(format!(
+        "It is too long for a description, so nothing was done. Attach it: non attach {id} {}",
+        for_a_shell(&path.to_string_lossy())
+    ))
+}
+
+/// Gives back what was read, if there was a place for it.
+fn from_input(
+    command: &mut Command,
+    dash_is_text: bool,
+    quietly: bool,
+) -> Result<Option<String>, String> {
     let mut dashes = dashes(command, dash_is_text);
     let Some(text) = dashes.pop() else {
-        return Ok(());
+        return Ok(None);
     };
     if !dashes.is_empty() {
         return Err(
@@ -29,7 +109,7 @@ pub(crate) fn fill(command: &mut Command, dash_is_text: bool, quietly: bool) -> 
         print(To::Errors, What::Text(hint));
     }
     *text = read(stdin.lock())?;
-    Ok(())
+    Ok(Some(text.clone()))
 }
 
 /// What somebody has to know who types the text by hand. Otherwise it looks as if
@@ -69,6 +149,10 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
             done_means,
             ..
         } => (Some(title), done_means.iter_mut().chain(desc).collect()),
+        Command::Edit { edits, .. } => {
+            let given = [&mut edits.title, &mut edits.desc];
+            (None, given.into_iter().flatten().collect())
+        }
         Command::Learn { fact, source, .. } => (Some(fact), vec![source]),
         Command::Handoff {
             tried, works, next, ..
@@ -82,10 +166,12 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
         | Command::Run { .. }
         | Command::Hooks { .. }
         | Command::Hook { .. }
+        | Command::Mcp
         | Command::Whoami
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Projects
         | Command::Mine
         | Command::View { .. }
         | Command::Comments { .. }
@@ -101,25 +187,37 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     words.chain(options).filter(|text| *text == DASH).collect()
 }
 
-/// Everything that comes, byte for byte, but for one line break at the end.
 fn read(from: impl Read) -> Result<String, String> {
+    let place = "standard input";
+    let all = all_of(from, place)?.ok_or_else(|| {
+        format!(
+            "There is more than {} MB on {place}, so nothing was done. Put a long text in a file, \
+             and attach that: non attach ABC-12 PATH",
+            MAX_CALL / (1024 * 1024)
+        )
+    })?;
+    as_text(all, place)
+}
+
+/// All bytes, or nothing if it is more than fits into a call. `place` is what a sentence
+/// calls where they come from.
+fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
     let mut all = Vec::new();
     // One more than fits, to know whether there is more.
     from.take(MAX_CALL as u64 + 1)
         .read_to_end(&mut all)
         .map_err(|error| {
-            format!("Standard input can't be read, so nothing was done. Details: {error}")
+            format!("What is in {place} can't be read, so nothing was done. Details: {error}")
         })?;
-    if all.len() > MAX_CALL {
-        return Err(format!(
-            "There is more than {} MB on standard input, so nothing was done. Put a long text in \
-             a file, and attach that: non attach ABC-12 PATH",
-            MAX_CALL / (1024 * 1024)
-        ));
-    }
+    Ok((all.len() <= MAX_CALL).then_some(all))
+}
+
+fn as_text(all: Vec<u8>, place: &str) -> Result<String, String> {
     let mut text = String::from_utf8(all).map_err(|_| {
-        "What is on standard input isn't text in UTF-8, so nothing was done. Convert it first, or \
-         attach it as a file: non attach ABC-12 PATH"
+        format!(
+            "What is in {place} isn't text in UTF-8, so nothing was done. Convert it first, or \
+             attach it as a file: non attach ABC-12 PATH"
+        )
     })?;
     if text.ends_with('\n') {
         text.pop();

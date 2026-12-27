@@ -1,10 +1,11 @@
 //! One of each call that only the window makes.
 
-use nonlinear_wire::{AiProgram, Rows, SignInTo, WindowOp};
+use nonlinear_wire::{AiProgram, Rows, SignInTo, TrashId, TrashKind, WindowOp};
 use serde_json::json;
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
-/// Everything about a file is about the attachment with the number 1.
+/// Everything about a file is about the attachment with the number 1, and what could go to the
+/// trash is `TST-1`.
 pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
@@ -49,6 +50,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         },
+        WindowOp::Trash,
+        WindowOp::BeforeTrash(TrashId {
+            kind: TrashKind::Issue,
+            id: "TST-1".into(),
+        }),
+        WindowOp::MacShows,
+        WindowOp::AskForNotices,
+        WindowOp::OpenNoticeSettings,
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
         },
@@ -96,16 +105,21 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::SignIn {
             to: SignInTo::GitHub,
         } => 14,
-        WindowOp::LookInside { .. } => 15,
-        WindowOp::KeptInCopies => 16,
-        WindowOp::CloseCopy => 17,
-        WindowOp::AskToGoBack => 18,
-        WindowOp::Backups => 19,
-        WindowOp::LookAtFolder { .. } => 20,
-        WindowOp::ShowBackups => 21,
-        WindowOp::ShowFromBefore { .. } => 22,
-        WindowOp::TakeAwayLeftover => 23,
-        WindowOp::BeforeGoingBack { .. } => 24,
-        WindowOp::GoBack { .. } => 25,
+        WindowOp::Trash => 15,
+        WindowOp::BeforeTrash(_) => 16,
+        WindowOp::MacShows => 17,
+        WindowOp::AskForNotices => 18,
+        WindowOp::OpenNoticeSettings => 19,
+        WindowOp::LookInside { .. } => 20,
+        WindowOp::KeptInCopies => 21,
+        WindowOp::CloseCopy => 22,
+        WindowOp::AskToGoBack => 23,
+        WindowOp::Backups => 24,
+        WindowOp::LookAtFolder { .. } => 25,
+        WindowOp::ShowBackups => 26,
+        WindowOp::ShowFromBefore { .. } => 27,
+        WindowOp::TakeAwayLeftover => 28,
+        WindowOp::BeforeGoingBack { .. } => 29,
+        WindowOp::GoBack { .. } => 30,
     }
 }

@@ -42,14 +42,14 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, Opened, StandIn};
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, Opened, StandIn, Told};
 pub use door::{App, Settings};
 // A second server in this program, for a copy that is only looked into. The practice copy
 // will use the same.
 pub use downloaded::mark_as_downloaded;
 pub use inside::{Looked, open as look_into};
 pub use jobs::{Folder, Jobs};
-pub use listen::listen;
+pub use listen::{STRANGE, listen};
 pub use log::{Log, quiet_crashes};
 pub use program::run;
 pub use watch::{Watches, Watching};

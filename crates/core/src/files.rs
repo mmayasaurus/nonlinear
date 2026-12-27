@@ -1,10 +1,12 @@
 //! Attachments. What is in a file is kept once, under the hash of it, and an
 //! issue's attachments are names for such files, with their versions.
 
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -13,8 +15,11 @@ use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::access::find_to_change;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::sent::is_attached;
+use crate::store::sync_folder;
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, Store, Tx};
 
 /// In bytes, which is what disks count in.
@@ -26,14 +31,15 @@ const UNFINISHED: &str = "save-";
 
 impl Store {
     /// Keeps a copy of what `from` gives, and gives back its hash and size. The
-    /// database isn't held meanwhile, so a large file holds nobody up, and
-    /// nothing in it changes. Only those who may attach may save.
+    /// database isn't held meanwhile, so a large file holds nobody up. It only
+    /// notes at the end that the file was sent. Only those who may attach may save.
     pub fn save_blob(&self, ctx: &Ctx, from: impl Read) -> Result<(String, u64), CoreError> {
         // Here, before anything is written: there is no change to refuse it.
         may_attach(ctx)?;
         // It would be in the folder from before alone.
         self.takes_changes()?;
-        save(self.dir(), from, MAX_FILE)
+        let note = |sha: &str, written| self.note_sent(ctx, sha, written);
+        save(self.dir(), from, MAX_FILE, &self.naming, note)
     }
 
     /// Puts a saved file on an issue under a name. A name the issue already
@@ -49,8 +55,8 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         let named = file_name(name);
-        self.write(ctx, "attach", &(issue, name, sha), |tx| {
-            let issue = find_issue(tx.conn, issue)?;
+        let attached = self.write(ctx, "attach", &(issue, name, sha), |tx| {
+            let issue = find_to_change(tx, issue)?;
             let name = named?;
             let saved = saved(self.dir(), sha)?;
             // Versions are never edited, so a wrong size would stay for good.
@@ -62,7 +68,10 @@ impl Store {
                 ));
             }
             add_version(tx, issue.id, &name, &saved)
-        })
+        })?;
+        // Whoever attaches the newest version once more changes nothing, but has sent it again.
+        self.without_history(|tx| is_attached(tx, sha))?;
+        Ok(attached)
     }
 
     /// Unless what was written down before already bears out a stored file's
@@ -81,23 +90,45 @@ impl Store {
         Ok((sha == saved.sha).then_some(size))
     }
 
+    /// The hash of every file that is attached somewhere, with each name that it has there.
+    /// What is in the trash counts, and what was removed for good doesn't.
+    pub fn attached_names(&self) -> Result<Vec<(String, String)>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT DISTINCT sha, name FROM attachments
+                 JOIN attachment_versions ON attachment_id = attachments.id
+                 WHERE emptied_at IS NULL",
+            )?;
+            let names = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(names)
+        })
+    }
+
     /// Which file a version of an attachment is, by the attachment's number.
     /// Without a version it is the newest one. What is in the trash is as good as
     /// not there, as when an issue is looked at.
     pub fn attached_file(&self, id: i64, version: Option<u32>) -> Result<AttachedFile, CoreError> {
         self.read(|conn| {
             let unknown = || CoreError::NotFound(format!("There is no file number {id}."));
-            let (issue, name, trashed): (Option<i64>, String, bool) = conn
+            let (issue, name, trashed, removed): (Option<i64>, String, bool, bool) = conn
                 .query_row(
-                    "SELECT issue_id, name, trashed_at IS NOT NULL FROM attachments WHERE id = ?1",
+                    "SELECT issue_id, name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+                     FROM attachments WHERE id = ?1",
                     [id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?
                 .ok_or_else(unknown)?;
             let issue = issue_name(conn, issue.ok_or_else(unknown)?)?;
             // Refuses an issue in the trash in its own words.
             find_issue(conn, &issue)?;
+            if removed {
+                return Err(CoreError::NotFound(format!(
+                    "File number {id} was removed for good."
+                )));
+            }
             if trashed {
                 return Err(CoreError::NotFound(format!(
                     "File number {id} is in the trash."
@@ -241,9 +272,27 @@ pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(
 }
 
 /// Copies into a new file beside the others, and gives it its final name only
-/// once all of it is safely on the disk.
-fn save(dir: &Path, from: impl Read, limit: u64) -> Result<(String, u64), CoreError> {
+/// once all of it is safely on the disk. Right before that `note` gets its hash and when it
+/// was written.
+///
+/// With `naming`, only one is between the two at a time. Whoever sends the same file at the
+/// same moment could note theirs in between otherwise, and then the note would be about a
+/// file that isn't there. Nobody waits for the copying of somebody else.
+///
+/// `naming` comes first, then the store's writer, which `note` takes and lets go of again. So
+/// whoever has the writer, as in `while_nobody_writes`, must not save a file.
+fn save(
+    dir: &Path,
+    from: impl Read,
+    limit: u64,
+    naming: &Mutex<()>,
+    note: impl FnOnce(&str, i64) -> Result<(), CoreError>,
+) -> Result<(String, u64), CoreError> {
     let (copy, sha, size) = unfinished(dir, from, limit)?;
+    let found = copy.as_file().metadata();
+    // A crash in an earlier one left nothing in here to be wrong.
+    let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
+    note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))?;
     finish(dir, copy, &sha)?;
     Ok((sha, size))
 }
@@ -468,6 +517,80 @@ pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
     removed
 }
 
+/// When a file was written, in nanoseconds. It tells a file from a later one with the same
+/// content, also after the folder was copied to another disk.
+fn written(found: &Metadata) -> i64 {
+    const SECOND: i64 = 1_000_000_000;
+    found.mtime() * SECOND + found.mtime_nsec()
+}
+
+/// The same of the file that is kept in a folder with this hash, if there is one.
+pub(crate) fn written_at(dir: &Path, sha: &str) -> Option<i64> {
+    let found = fs::symlink_metadata(kept_at(dir, sha)?).ok()?;
+    Some(written(&found))
+}
+
+/// Takes these files away, each only if it is still the one that was written then. Only for
+/// while nobody can attach one. If one of them can't go, the others go all the same, and the
+/// error comes at the end.
+pub(crate) fn take_away<'a>(
+    store: &Store,
+    files: impl Iterator<Item = (&'a str, i64)>,
+) -> Result<(), CoreError> {
+    let dir = store.dir();
+    let failed = |error| write_failed(dir, error);
+    let mut folders = BTreeSet::new();
+    let mut done = Ok(());
+    for (sha, written) in files {
+        // Asked before each: somebody may have just put another folder in the place of this
+        // one, and its files are of a database that isn't open here.
+        if written_at(dir, sha) != Some(written) || !store.is_in_place() {
+            continue;
+        }
+        let Some(path) = kept_at(dir, sha) else {
+            continue;
+        };
+        match fs::remove_file(&path) {
+            Ok(()) => folders.extend(path.parent().map(Path::to_owned)),
+            Err(error) => done = done.and(Err(failed(error))),
+        }
+    }
+    // Or a power cut could bring one back.
+    for folder in folders {
+        done = done.and(sync_folder(&folder).map_err(failed));
+    }
+    done
+}
+
+/// One version of an attachment, as a database has it.
+pub(crate) struct StoredFile {
+    /// The attachment's number.
+    pub attachment: i64,
+    pub name: String,
+    pub sha: String,
+    pub size: u64,
+}
+
+/// Every version of every attachment, in the trash or not. A backup needs exactly these. For
+/// what may go there is `sent::needed`.
+pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
+    conn.prepare(
+        "SELECT a.id, a.name, v.sha, v.size
+         FROM attachment_versions v JOIN attachments a ON a.id = v.attachment_id
+         WHERE a.emptied_at IS NULL ORDER BY a.id, v.version",
+    )?
+    .query_map([], |row| {
+        Ok(StoredFile {
+            attachment: row.get(0)?,
+            name: row.get(1)?,
+            sha: row.get(2)?,
+            // No file has a size below nothing, so this fits none.
+            size: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(u64::MAX),
+        })
+    })?
+    .collect()
+}
+
 /// The name a file gets: the last part of what was given, so that it can never
 /// say where to put anything.
 fn file_name(given: &str) -> Result<String, CoreError> {
@@ -568,6 +691,7 @@ fn add_version(tx: &Tx, issue: i64, name: &str, saved: &Saved) -> Result<Attache
         Value::Null,
         json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha }),
     )?;
+    is_attached(tx, &saved.sha)?;
     Ok(Attached { id, version, name })
 }
 

@@ -25,18 +25,22 @@ export function spend(much: number) {
 }
 
 const waiting = new Set<() => void>()
+/** Those that wait for a second try. */
+const again = new Set<() => void>()
 /** The one whose turn it is. It hasn't been drawn yet. */
 let told: (() => void) | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 
 /** For a text for which nothing is left. It is told when its turn comes: one at a time, and
-    after one that took long the page has the next seconds for itself. Gives back what ends
-    the waiting. */
-export function waitForTurn(tell: () => void): () => void {
-  waiting.add(tell)
+    after one that took long the page has the next seconds for itself. A second try can take
+    longer than a first one, so it waits until no first one is left and nothing was drawn for
+    a while. Gives back what ends the waiting. */
+export function waitForTurn(tell: () => void, isSecondTry = false): () => void {
+  const line = isSecondTry ? again : waiting
+  line.add(tell)
   plan()
   return () => {
-    waiting.delete(tell)
+    line.delete(tell)
     if (told === tell) told = undefined
   }
 }
@@ -45,15 +49,17 @@ export function waitForTurn(tell: () => void): () => void {
 const LITTLE = 50
 
 function plan() {
-  if (waiting.size > 0) timer ??= setTimeout(next, LITTLE)
+  if (waiting.size + again.size > 0) timer ??= setTimeout(next, LITTLE)
 }
 
 function next() {
   timer = undefined
-  const isRested = spent < LITTLE || performance.now() - began >= WITHIN
-  const [tell] = waiting
+  const isQuiet = performance.now() - began >= WITHIN
+  const line = waiting.size > 0 ? waiting : again
+  const isRested = line === again ? isQuiet : spent < LITTLE || isQuiet
+  const [tell] = line
   if (isRested && tell && !told) {
-    waiting.delete(tell)
+    line.delete(tell)
     told = tell
     renew()
     tell()

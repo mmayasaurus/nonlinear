@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::Rows;
+use crate::{Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -33,6 +33,10 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
+    /// Answers `Trash`.
+    Trash,
+    /// Answers `BeforeTrash`, for something that isn't in the trash.
+    BeforeTrash(TrashId),
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
@@ -56,6 +60,14 @@ pub enum WindowOp {
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
+    /// Whether the Mac shows notices of Nonlinear. Answers `MacShows`, and asks nobody. The
+    /// app says it by itself whenever it changes, with the event `nonlinear:notices`.
+    MacShows,
+    /// Has the Mac ask the owner whether it may show them. Answers `MacShows` once the owner
+    /// has answered, and at once if the Mac wouldn't ask any more. It asks only once ever.
+    AskForNotices,
+    /// Opens the Mac's own settings, at the page of Nonlinear.
+    OpenNoticeSettings,
     /// Opens a copy of one of the backups in a window of its own, to look into. `backup` is
     /// the folder of the backup, exactly as `Snapshot.dir` says it. The backup itself is only
     /// read. One at a time. Answers `null` once the window is there, which takes a moment for
@@ -244,6 +256,38 @@ pub struct KeptCopies {
     /// How many other things the owner put into the folder of the copy, beside `copies`.
     /// They keep the folder too.
     pub others: u32,
+}
+
+/// What the Mac says about notices of Nonlinear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MacShows {
+    /// They are shown.
+    Allowed,
+    /// The Mac hasn't asked the owner yet.
+    Unasked,
+    /// The owner said no, or turned them off later. The Mac doesn't ask again.
+    Off,
+    /// This copy of Nonlinear can't have any, whatever the owner says. Only a build that
+    /// isn't a whole, signed app says so.
+    Unable,
+}
+
+/// Something that happened while the owner has this window in front, in the words that a notice
+/// on the Mac would have. It comes with the event `nonlinear:told`, in `detail`.
+///
+/// The page shows a toast, and a press on it leads to `address`. It has to call
+/// `preventDefault` on the event, or nobody has told the owner as far as the app knows. Then
+/// the Mac shows a notice too, so every toast would come with a banner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ToldInPage {
+    /// Anybody may have written some of this, and of `text`.
+    pub title: String,
+    pub text: String,
+    /// One of our own page, from the first `/` on.
+    pub address: String,
 }
 
 /// Which sign-in the Mac opens.

@@ -22,10 +22,9 @@ jiff = { workspace = true }
 rand = { workspace = true }
 sha2 = { workspace = true }
 unicode-normalization = { workspace = true }
-# Puts one folder in the place of another in one step, which the standard library can't.
-rustix = { workspace = true }
 rusqlite = { workspace = true, features = ["hooks"] }
 rusqlite_migration = { workspace = true }
+rustix = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
