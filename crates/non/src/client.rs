@@ -144,6 +144,11 @@ pub(crate) fn home() -> Result<PathBuf, String> {
     }
 }
 
+/// Whether `non` needs `NONLINEAR_HOME` to find the data folder.
+pub(crate) fn needs_a_named_home() -> bool {
+    usual_home().is_err()
+}
+
 /// The copy that comes with the app talks to the app.
 #[cfg(all(feature = "everyday", not(debug_assertions)))]
 fn usual_home() -> Result<PathBuf, String> {

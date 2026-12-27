@@ -9,6 +9,7 @@ use clap::ValueEnum;
 use nonlinear_wire::is_readable_line;
 use serde_json::{Value, json};
 
+use crate::client::needs_a_named_home;
 use crate::hook;
 use crate::place::{CLAUDE_RUN, PROGRAM, RUN};
 use crate::word::HOOK;
@@ -206,6 +207,10 @@ impl Program {
                  and says nothing about it. If the text changes, it has to be approved again."
             ),
         };
+        let home = match needs_a_named_home() {
+            true => " The program needs the variable NONLINEAR_HOME.",
+            false => "",
+        };
         let text = format!(
             "With this in its settings, {} tells Nonlinear by itself when an agent is at work, and \
              an agent has the commands as tools. Nothing was changed: put it in yourself. The two \
@@ -213,7 +218,7 @@ impl Program {
              {where_to}\n\nIf there are \"hooks\" in it already, add these to them, and replace \
              none. The one for \"Bash\" runs beside the agent's commands, so none of them waits for \
              it. They run the `non` that shows this, where it is now. If you put it somewhere \
-             else, show this again. The program needs the variable NONLINEAR_HOME. Where nobody \
+             else, show this again.{home} Where nobody \
              has said which agent works in a folder, the hooks do nothing.\n\n2. The commands as \
              tools (MCP).\n\n{for_the_tools}\n\nThe hooks:\n{settings:#}",
             match self {
