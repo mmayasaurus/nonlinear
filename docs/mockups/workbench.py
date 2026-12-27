@@ -151,14 +151,16 @@ def beside(ls):
 SIGNS = {"terminal": '<path d="M4.300 5.200c5-.3 10.200-.3 15.400 0 .2 4.500.2 9.100 0 13.600-5.200.3-10.400.3-15.400 0-.3-4.500-.3-9.100 0-13.600z"></path><path d="M7.800 9.300l2.900 2.700-2.900 2.700M12.800 15h3.500"></path>',
          "code": '<path d="M8.700 7.200L4 12l4.700 4.800M15.300 7.200L20 12l-4.700 4.800"></path>', "again": '<path d="M19 12a7 7 0 1 1-2.200-5.100M17.300 3.600l-.2 3.600-3.600-.2"></path>'}
 def sign(n, size=16, c=""): return f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; {c}">{fixnum(SIGNS[n])}</svg>'
-def opens(inner, t, on=False): return f'<button aria-pressed="{"true" if on else "false"}" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel); font-weight: 600" if on else "none; font-weight: 500; " + MUT}; {SMALL}; white-space: nowrap">{inner}{t}</button>'
+def opens(inner, t, on=False, bare=False):
+    """What can be opened beside the code. `bare`: only its mark, in the small window."""
+    return f'<button aria-pressed="{"true" if on else "false"}"{f" aria-label=\"{t}\" title=\"{t}\"" if bare else ""} style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: {"var(--sel); --ko: var(--sel); font-weight: 600" if on else "none; font-weight: 500; " + MUT}; {SMALL}; white-space: nowrap">{inner}{"" if bare else t}</button>'
 def head(p, on=(), small=False, words=False, n=14):
     """The head of an issue, with its two pages, and what can be opened beside the code."""
     tab = lambda t, here, href: f'<a href="{href}.dc.html" {"aria-current=\"page\"" if here else ""} style="display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 7px; {"background: var(--sel); font-weight: 600" if here else MUT + "; font-weight: 500"}">{t}</a>'
     where = "" if small else f'<a href="FlagsBoard.dc.html" style="{MUT}">Claims and status</a><span style="display: flex; {MUT}">{p.ic("chevron", 14)}</span>'
     name = "" if small else f'<span style="font-weight: 600; white-space: nowrap">{ISS[n][2]}</span>'
     show = f'<a href="{"Code" if words else "ShowMe"}.dc.html" style="{SEC}; height: 30px; {SMALL}">{sign("code", 16) + "Show the code" if words else p.ic("proof", 16) + "Show me what changed"}</a>'
-    acts = "" if words else opens(p.ic("comment", 16), "" if small else "Chat", "chat" in on) + opens(p.ic("start", 16), "" if small else "App", "app" in on) + opens(p.ic("todo", 16), "" if small else "Tests", "tests" in on) + opens(sign("terminal"), "" if small else "Terminal", "pane" in on)
+    acts = "" if words else opens(p.ic("comment", 16), "Chat", "chat" in on, small) + opens(p.ic("start", 16), "App", "app" in on, small) + opens(p.ic("todo", 16), "Tests", "tests" in on, small) + opens(sign("terminal"), "Terminal", "pane" in on, small)
     return f'<header style="flex: none; display: flex; align-items: center; gap: 8px; height: 48px; box-sizing: border-box; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line)">{where}<span style="flex: none; {MUT if name else "font-weight: 600"}">NON-{n}</span>{name}<nav aria-label="Pages of the issue" style="display: flex; gap: 2px; margin-left: {6 if small else 10}px">{tab("Issue", False, "IssuePage")}{tab("Code", True, "Code")}</nav><span style="flex: 1"></span>{acts}{show}</header>'
 
 # Its files: (name, folder, who, when, new lines, lines that are gone, what is said instead)
