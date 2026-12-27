@@ -138,7 +138,7 @@ function Question({ ends, count, known, on, off, returnTo, onAnswer }: Pick<Ques
         </>
       }
     >
-      {whyEnds(first, known)}, so {claims}. What {names.length === 1 ? names[0] : 'they'} found out stays with the {ends.length === 1 ? 'issue' : 'issues'}.
+      {whyEnds(first, known, ends.length === 1 ? 'it' : 'them')}, so {claims}. What {names.length === 1 ? names[0] : 'they'} found out stays with the {ends.length === 1 ? 'issue' : 'issues'}.
     </Ask>
   )
 }
@@ -155,11 +155,11 @@ export function few(ids: readonly string[]): string {
 }
 
 /** Why it ends, as `endsClaim` has it. */
-function whyEnds({ row, to }: Ending, known: Known): string {
+function whyEnds({ row, to }: Ending, known: Known, them: string): string {
   // A status can be called "In progress", and "In In progress" would be odd.
   const there = /^in /i.test(to.name) ? to.name : `In ${to.name}`
-  if (finishes(to.kind)) return `${there} the work on it is over`
-  if (to.kind === 'needs_check') return `${there} somebody else has to look at it`
-  if (['triage', 'backlog', 'todo'].includes(to.kind)) return `${there} nobody works on it`
-  return `Out of ${statusOf(row, known)} nobody checks it any more`
+  if (finishes(to.kind)) return `${there} the work on ${them} is over`
+  if (to.kind === 'needs_check') return `${there} somebody else has to look at ${them}`
+  if (['triage', 'backlog', 'todo'].includes(to.kind)) return `${there} nobody works on ${them}`
+  return `Out of ${statusOf(row, known)} nobody checks ${them} any more`
 }

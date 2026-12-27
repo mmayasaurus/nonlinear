@@ -442,7 +442,7 @@ test('claims of two agents, and of more than two', async ({ page }) => {
   await open(page)
   await moveAll(page, 'To do', 'TST-14', 'TST-15', 'TST-9', 'TST-6')
   await expect(question(page, /^agent-a and agent-b have 2 of these 4/)).toContainText('TST-14 and TST-15')
-  await expect(question(page, /^agent-a and agent-b/)).toContainText('so the claims of agent-a and agent-b end')
+  await expect(question(page, /^agent-a and agent-b/)).toContainText('In To do nobody works on them, so the claims of agent-a and agent-b end.')
   await expect(page.getByRole('button', { name: 'Move all 4, end the claims' })).toBeVisible()
   await page.keyboard.press('Escape')
   // Three and more are only counted, and of the issues the first three have their number.
@@ -765,6 +765,13 @@ test('if everything is finished, the page says so and shows it on request', asyn
       window.gallery.give({ rows, view: { groupBy: by } })
     }, groupBy)
     await expect(page.getByRole('heading', { name: 'Everything here is finished' })).toBeVisible()
+    await expect(page.locator('.empty')).toBeInViewport()
+    // In the middle of the page, as all pages with nothing on them.
+    const { left, right } = await page.locator('.empty').evaluate((one) => {
+      const [me, around] = [one.getBoundingClientRect(), document.documentElement]
+      return { left: me.left, right: around.clientWidth - me.right }
+    })
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(1)
     await press(page, 'Show what is finished')
     await expect(row(page, 'TST-40')).toBeVisible()
     // And without any issue it is something else.

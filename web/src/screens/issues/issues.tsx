@@ -159,6 +159,23 @@ export function Issues(props: IssuesProps) {
   const searchEverything = () => {
     props.onSearchEverything(word)
   }
+  /** What the page says if there is nothing to show, and why. */
+  let instead: ReactNode = null
+  if (rows.length === 0) {
+    instead = empty
+  } else if (found === 0 && word !== '') {
+    instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
+  } else if (found === 0 && view.filter.length > 0) {
+    const showAll = () => {
+      onView({ ...view, filter: [] })
+    }
+    instead = <Empty title="No issue fits these filters" icon="filter" actions={<Button onPress={showAll}>Show all</Button>} />
+  } else if (found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status')) {
+    const showFinished = () => {
+      onView({ ...view, finished: 'all' })
+    }
+    instead = <Empty title="Everything here is finished" icon="check" actions={<Button onPress={showFinished}>Show what is finished</Button>} />
+  }
   return (
     <ClaimQuestion {...{ rows, known, returnTo, off }} onEdit={send}>
       <div className="issues">
@@ -193,36 +210,8 @@ export function Issues(props: IssuesProps) {
         {typed !== null && <SearchNote typed={typed} found={found} of={inView} onEverything={searchEverything} />}
         <div className="issues-beside">
           <div className="issues-place" ref={place}>
-            {rows.length === 0 ? empty : found === 0 && word !== '' ? (
-              <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
-            ) : found === 0 && view.filter.length > 0 ? (
-              <Empty
-                title="No issue fits these filters"
-                icon="filter"
-                actions={
-                  <Button
-                    onPress={() => {
-                      onView({ ...view, filter: [] })
-                    }}
-                  >
-                    Show all
-                  </Button>
-                }
-              />
-            ) : found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status') ? (
-              <Empty
-                title="Everything here is finished"
-                icon="check"
-                actions={
-                  <Button
-                    onPress={() => {
-                      onView({ ...view, finished: 'all' })
-                    }}
-                  >
-                    Show what is finished
-                  </Button>
-                }
-              />
+            {instead ? (
+              <div className="issues-empty">{instead}</div>
             ) : isBoard ? (
               <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} {...{ focusOn, hidden }} />
             ) : (

@@ -440,6 +440,18 @@
     min-width: 0;
     container: issues / inline-size;
   }
+  .issues-empty {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 150px 40px 0;
+    overflow: auto;
+
+    @container issues (max-width: 1000px) {
+      padding-top: 84px;
+    }
+  }
   .issues-strip {
     flex: 0 0 320px;
     border-left: 1px solid var(--line);
