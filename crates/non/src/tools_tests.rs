@@ -58,14 +58,14 @@ fn no_tool_takes_a_path() {
 #[test]
 fn a_text_is_never_taken_for_an_option() {
     for text in ["--json", "-", "--", "help", "--clear", "-h", ""] {
-        let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": text })));
+        let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": text })), None);
         match typed.unwrap().command {
             Command::Comment { id, text: words } => {
                 assert_eq!((id.as_str(), words.join(" ").as_str()), ("TST-1", text));
             }
             other => panic!("{other:?}"),
         }
-        let typed = tool("create").typed(given(json!({ "title": "One", "desc": text })));
+        let typed = tool("create").typed(given(json!({ "title": "One", "desc": text })), None);
         match typed.unwrap().command {
             Command::Create { desc, .. } => assert_eq!(desc.as_deref(), Some(text)),
             other => panic!("{other:?}"),
@@ -75,9 +75,12 @@ fn a_text_is_never_taken_for_an_option() {
 
 #[test]
 fn the_line_is_what_a_shell_would_need() {
-    let typed = tool("ask").typed(given(json!({
-        "id": "TST-1", "question": "What's next?", "choice": ["A b", "C"], "pick": "C",
-    })));
+    let typed = tool("ask").typed(
+        given(json!({
+            "id": "TST-1", "question": "What's next?", "choice": ["A b", "C"], "pick": "C",
+        })),
+        None,
+    );
     assert_eq!(
         typed.unwrap().line,
         "non ask '--choice=A b' '--choice=C' '--pick=C' TST-1 'What'\\''s next?'"
@@ -86,7 +89,7 @@ fn the_line_is_what_a_shell_would_need() {
 
 #[test]
 fn a_text_that_looks_like_an_option_goes_behind_dashes_in_the_line() {
-    let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": "--json" })));
+    let typed = tool("comment").typed(given(json!({ "id": "TST-1", "text": "--json" })), None);
     assert_eq!(typed.unwrap().line, "non comment -- TST-1 --json");
 }
 
@@ -117,7 +120,7 @@ fn what_doesnt_fit_is_said_in_words() {
         ),
         ("check", json!({ "id": "TST-1" }), "can't be used like that"),
     ] {
-        let Err(why) = tool(name).typed(given(value)) else {
+        let Err(why) = tool(name).typed(given(value), None) else {
             panic!("{name} works");
         };
         assert!(

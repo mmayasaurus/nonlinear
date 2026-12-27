@@ -111,14 +111,22 @@ fn why_none(command: &str) -> Option<&'static str> {
 }
 
 /// What to say to whoever asks for a tool that isn't there.
-pub(crate) fn unknown(name: &str) -> String {
+pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
     let command = NONE.iter().find(|(command, _)| tool_name(command) == name);
     match command {
         Some((command, why)) => {
-            format!("There is no tool for that. {why}. As a command it is: non {command}")
+            let start = shown(&start(agent), &[]);
+            format!("There is no tool for that. {why}. As a command it is: {start} {command}")
         }
         None => "There is no tool by that name. Look at the list of tools again.".into(),
     }
+}
+
+/// How a command begins that somebody types instead of using a tool. `agent` is the name that
+/// `non mcp` was started with: without it the command would be somebody else's, or nobody's.
+fn start(agent: Option<&str>) -> Vec<String> {
+    let name = agent.into_iter().flat_map(|name| ["--agent", name]);
+    ["non"].into_iter().chain(name).map(str::to_owned).collect()
 }
 
 fn tool_name(command: &str) -> String {
@@ -189,12 +197,17 @@ impl Tool {
             };
             least.insert(input.name.clone(), value);
         }
-        self.typed(least)
+        self.typed(least, None)
             .is_ok_and(|typed| !changes(&typed.command))
     }
 
-    /// The command that somebody would have typed to get the same.
-    pub(crate) fn typed(&self, mut given: Map<String, Value>) -> Result<Typed, String> {
+    /// The command that somebody would have typed to get the same, as `agent`, if that name
+    /// came with the start.
+    pub(crate) fn typed(
+        &self,
+        mut given: Map<String, Value>,
+        agent: Option<&str>,
+    ) -> Result<Typed, String> {
         let name = &self.name;
         let (mut options, mut plain) = (Vec::new(), Vec::new());
         for input in &self.inputs {
@@ -234,8 +247,9 @@ impl Tool {
                 "`{name}` takes no `{other}`. It takes {own}. Nothing was done."
             ));
         }
-        let mut words = [&["non".to_owned()], self.path.as_slice(), &options].concat();
-        let shown = shown(&words, &plain);
+        let own = [self.path.as_slice(), &options].concat();
+        let line = shown(&[start(agent), own.clone()].concat(), &plain);
+        let mut words = [start(None), own].concat();
         if !plain.is_empty() {
             words.push("--".into());
             words.append(&mut plain);
@@ -243,7 +257,7 @@ impl Tool {
         match Cli::try_parse_from(words) {
             Ok(cli) => Ok(Typed {
                 command: cli.command,
-                line: shown,
+                line,
             }),
             Err(error) => {
                 let why = error.render().to_string();

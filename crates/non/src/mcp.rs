@@ -315,7 +315,7 @@ fn asked(
     until: Instant,
 ) -> Result<Came, Failed> {
     let tool = all.iter().find(|tool| tool.name == name);
-    let tool = tool.ok_or_else(|| tools::unknown(name))?;
+    let tool = tool.ok_or_else(|| tools::unknown(name, agent))?;
     let folder = match given.remove(FOLDER) {
         None | Some(Value::Null) => None,
         Some(Value::String(folder)) if folder.starts_with('/') => Some(PathBuf::from(folder)),
@@ -331,7 +331,7 @@ fn asked(
              done."
         )));
     }
-    let typed = tool.typed(given)?;
+    let typed = tool.typed(given, agent)?;
     let command = &typed.command;
     let changes = changes(command);
     let (place, run) = match said {

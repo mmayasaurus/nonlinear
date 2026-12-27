@@ -124,6 +124,39 @@ fn the_name_can_come_with_the_command_that_starts_it() {
     assert_eq!(who_has(&team, &id), "agent-a");
 }
 
+/// Without it, whoever types the command would be somebody else, or nobody.
+#[test]
+fn a_command_to_type_has_the_name_that_came_with_the_start() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    let nobody = Agent {
+        name: None,
+        ..a.clone()
+    }
+    .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let start = |name: &str| {
+        let mut mcp = Mcp::of(&team, nobody.command(&["--agent", name, "mcp"]));
+        mcp.begin("2025-11-25");
+        mcp
+    };
+    let mut mcp = start("agent-a");
+    let said = mcp.fails("claim", json!({ "ids": [id] }));
+    let line = "non --agent agent-a claim TST-1";
+    assert!(said.contains(&format!("\n{line}\n")), "{said}");
+    // It works as it stands there.
+    nobody.types(line);
+    assert_eq!(who_has(&team, &id), "agent-a");
+    let said = mcp.fails("save", json!({}));
+    assert!(said.ends_with("non --agent agent-a save"), "{said}");
+    // The name is quoted like the rest of the line.
+    let said = start("it's $me").fails("mine", json!({}));
+    assert!(
+        said.contains("\nnon --agent 'it'\\''s $me' mine\n"),
+        "{said}"
+    );
+}
+
 #[test]
 fn a_name_that_the_crew_doesnt_have_only_reads_and_hears_so() {
     let team = Team::new();
