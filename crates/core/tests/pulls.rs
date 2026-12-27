@@ -533,7 +533,7 @@ fn one_from_a_copy_moves_nothing_until_it_is_merged() {
 #[test]
 fn what_is_written_into_a_merged_one_moves_nothing() {
     let b = bench();
-    let ids = [1, 2, 3, 4].map(|_| with_lines(&b, "chore", 0, 0));
+    let ids = [1, 2, 3, 4, 5].map(|_| with_lines(&b, "chore", 0, 0));
     let named = |one: &SeenPull, id: &str, at: Ms| SeenPull {
         title: format!("Fix a typo {id}"),
         ..now(one, Merged, at)
@@ -563,9 +563,15 @@ fn what_is_written_into_a_merged_one_moves_nothing() {
     look(&b, slice::from_ref(&two));
     assert_eq!(look(&b, &[named(&two, &ids[1], 3)]), []);
     is_only_shown(&ids[1], 2);
-    // Nobody has ever seen it open.
+    // Nobody has ever seen it open. The same for a program.
     assert_eq!(look(&b, &[named(&from_a_copy(3), &ids[2], 3)]), []);
     is_only_shown(&ids[2], 3);
+    let a_programs = SeenPull {
+        by_a_person: false,
+        ..pull(6, "a-branch", 1)
+    };
+    assert_eq!(look(&b, &[named(&a_programs, &ids[4], 3)]), []);
+    is_only_shown(&ids[4], 6);
     // One of the repository itself, and one that went into another branch.
     let four = pull(4, "a-branch", 1);
     let mut five = pull(5, "a-branch", 1);
@@ -599,6 +605,28 @@ fn what_is_written_into_a_merged_one_never_counts() {
         look(&b, &[now(&own, Draft, 6)]);
         look(&b, &[now(&own, Closed, 7)]);
         assert_eq!(status(&b, &id), "todo", "{first:?}");
+    }
+}
+
+/// Whoever merged it has seen a title without the ID.
+#[test]
+fn an_id_that_goes_before_the_merge_finishes_nothing() {
+    for from in [REPO, "stranger/something"] {
+        let b = bench();
+        let id = with_lines(&b, "chore", 0, 0);
+        let mut one = pull(1, "a-branch", 1);
+        one.from = Some(from.into());
+        one.title = format!("Fix a typo {id}");
+        look(&b, slice::from_ref(&one));
+        // Both in the time between two looks.
+        one.title = "Fix a typo".into();
+        look(&b, &[now(&one, Merged, 2)]);
+        assert_eq!((status(&b, &id), shown(&b, &id)), ("todo".into(), vec![]));
+        // If it comes back, that is after the merge.
+        one.title = format!("Fix a typo {id}");
+        look(&b, &[now(&one, Merged, 3)]);
+        assert_eq!(status(&b, &id), "todo", "{from}");
+        assert_eq!(shown(&b, &id), [(1, Merged)]);
     }
 }
 

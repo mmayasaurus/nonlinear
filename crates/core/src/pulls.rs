@@ -324,8 +324,7 @@ impl<'a> Look<'a> {
         }
         let from = seen.from.as_deref();
         let from_outside = from.is_none_or(|from| !from.eq_ignore_ascii_case(&facts.name));
-        let pull = was.as_ref().map(|was| was.id);
-        let ties = self.ties(conn, seen, from_outside, pull, counts_for)?;
+        let ties = self.ties(conn, seen, from_outside, was.as_ref(), counts_for)?;
         let is_tied = !ties.new.is_empty() || !ties.stay.is_empty();
         let text = |text: &str| match is_tied {
             true => clean(text),
@@ -356,13 +355,15 @@ impl<'a> Look<'a> {
         conn: &Connection,
         seen: &SeenPull,
         from_outside: bool,
-        pull: Option<i64>,
+        was: Option<&PullRow>,
         counts_for: impl Fn(&Linked) -> bool,
     ) -> Result<Ties, CoreError> {
         let sql = "SELECT issue_id, kind, by IS NULL FROM issue_pulls WHERE pull_id = ?1";
         let mut before = conn.prepare(sql)?;
         let before: Vec<(i64, String, bool)> = before
-            .query_map([pull], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([was.map(|was| was.id)], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
             .collect::<Result<_, _>>()?;
         let mut ties = Ties::default();
         let mut named = BTreeSet::new();
@@ -383,11 +384,13 @@ impl<'a> Look<'a> {
                 ties.new.push(issue.id);
             }
         }
+        let was_merged = was.is_some_and(|was| was.now.state == PullState::Merged);
         for (issue, kind, by_a_look) in before {
             let finishes = kind == "finishes";
-            let may_go = finishes && by_a_look && seen.state != PullState::Merged;
+            let may_go = finishes && by_a_look && !was_merged;
             // What was merged stays with what it was merged for, and what somebody has tied
-            // isn't for a look to take away.
+            // isn't for a look to take away. If the ID went before anybody here saw the merge,
+            // whoever merged it may not have seen it either.
             if may_go && !named.contains(&issue) {
                 ties.gone.push(issue);
             } else if kind != "not" {
@@ -714,15 +717,15 @@ impl Pull<'_> {
     }
 
     /// Whoever opened it can write into it for ever, also after it was merged. Whoever merged
-    /// it hasn't said yes to that. If it is from a copy, that holds as well for what was never
-    /// seen before the merge.
+    /// it hasn't said yes to that. If it is from a copy or a program's, that holds as well for
+    /// what was never seen before the merge.
     fn is_late(&self) -> bool {
         let is_merged = |state: PullState| state == PullState::Merged;
         let was_merged = self
             .was
             .as_ref()
             .is_some_and(|was| is_merged(was.now.state));
-        is_merged(self.now.state) && (was_merged || self.now.from_outside)
+        is_merged(self.now.state) && (was_merged || self.now.from_outside || !self.seen.by_a_person)
     }
 
     /// For the first time that it is told, which can be long after it was opened.
