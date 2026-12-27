@@ -4,6 +4,7 @@
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
+use nonlinear_core::testing::{FIRST_START_ENDS_HERE, first_start};
 use tempfile::TempDir;
 
 use super::*;
@@ -46,8 +47,10 @@ impl Bench {
 
     fn script(&self, name: &str, lines: &str) -> PathBuf {
         let path = self.dir.path().join(name);
-        fs::write(&path, format!("#!/bin/sh\n{lines}\n")).unwrap();
+        let text = format!("#!/bin/sh\n{FIRST_START_ENDS_HERE}\n{lines}\n");
+        fs::write(&path, text).unwrap();
         fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+        first_start(&path);
         path
     }
 

@@ -3,9 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nonlinear_wire::Place;
 use tempfile::TempDir;
@@ -41,6 +44,38 @@ impl Clock for TestClock {
     fn now(&self) -> Ms {
         self.0.load(Ordering::SeqCst)
     }
+}
+
+/// The line that a shell script of a test has right under `#!/bin/sh`, before it does
+/// anything. It ends the script when [`first_start`] starts it.
+pub const FIRST_START_ENDS_HERE: &str = r#"[ -z "$NONLINEAR_FIRST_START" ] || exit 0"#;
+
+/// macOS looks at a new script when it is started for the first time. On a busy Mac that
+/// takes seconds, sometimes more than the server waits for an answer. So whoever writes a
+/// script that a test or the server starts calls this once, before anything is measured.
+/// The script has [`FIRST_START_ENDS_HERE`] at its top, so this start does nothing.
+pub fn first_start(script: &Path) {
+    let mut child = Command::new(script)
+        .env("NONLINEAR_FIRST_START", "1")
+        .stdin(Stdio::null())
+        .spawn()
+        .expect("the script starts");
+    let since = Instant::now();
+    let ended = loop {
+        if let Some(ended) = child.try_wait().expect("how the script is doing") {
+            break ended;
+        }
+        if since.elapsed() >= Duration::from_secs(2 * 60) {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!(
+                "waited two minutes for the first start of {}, which should end at once",
+                script.display()
+            );
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert!(ended.success(), "{}: {ended}", script.display());
 }
 
 pub struct Bench {
