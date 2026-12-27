@@ -63,6 +63,8 @@ impl Shows {
             Shows::Problem { problem, .. } => problem.script(),
             Shows::Licenses => String::new(),
         };
+        #[cfg(feature = "trial")]
+        let own = format!("{own}\n{}", crate::trial::WHAT_THE_PAGE_TAKES);
         format!("{NO_WAY_BACK}{own}")
     }
 
@@ -164,10 +166,8 @@ pub fn build(
         // Without an answer of ours, the camera and the microphone are allowed.
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .on_download(|_, _| false)
-        .on_navigation(move |url| shows.may_go(url));
-    #[cfg(feature = "trial")]
-    let window = window.initialization_script(crate::trial::WHAT_THE_PAGE_TAKES);
-    let window = window.build()?;
+        .on_navigation(move |url| shows.may_go(url))
+        .build()?;
     mac::close_off(&window, log.clone())?;
     Ok(window)
 }
