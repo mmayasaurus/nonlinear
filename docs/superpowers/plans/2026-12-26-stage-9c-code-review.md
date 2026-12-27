@@ -43,7 +43,7 @@
 | Chains | Agents build faster than work gets merged, and a chain lets them go on without mixing three things into one | second |
 | A review of every pull request by itself | Saves a press, and costs a part of your plan each time, so it is off until you want it | second |
 | Merging from the phone | Agents merge by themselves, so this is only for the evening when none of them is there | late |
-| Approving by itself | GitHub lets nobody approve their own pull request, and all your agents use your account; "Checks are enough" (design 2.7) does the same job | not built |
+| Approving by itself | GitHub lets nobody approve their own pull request, and all your agents use your account; "Checks are enough" (design 2.7) does the same job | last, and off |
 | Reviews asked of a GitHub team, badges for them, mentions that find a colleague | One person has no colleagues here | last, with 9f |
 
 ### How it works
@@ -77,7 +77,7 @@ A guess can't be made honestly before the trial (Task 1), so no number stands he
 
 ### What it won't do
 
-Approve on GitHub. Mend code by itself: it writes a note, and an agent mends. Say "this is correct": it says what it looked at and what it didn't. Send on a file that usually holds passwords: its name is said, its words go to no model. Build, reorder or bring chains up to date. Review on GitHub's machines.
+Approve on GitHub (Task 11 says why). Mend code by itself: it writes a note, and an agent mends. Say "this is correct": it says what it looked at and what it didn't. Send on a file that usually holds passwords: its name is said, its words go to no model. Build, reorder or bring chains up to date. Review on GitHub's machines.
 
 ## What only the owner can decide
 
@@ -221,7 +221,7 @@ a_stopped_review_keeps_what_came()               // 100 hard stops: never half a
 
 ### Task 4: `non` and MCP: an agent reviews
 
-**Files:** Create: `crates/non/src/review.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`, `next.rs`, `brief_parts.rs`. Test: `crates/non/tests/review.rs`
+**Files:** Create: `crates/non/src/review.rs`. Modify: `crates/wire/src/call.rs`, `crates/server/src/call.rs`, `args.rs`, `mcp.rs`, `help.txt`, `next.rs`, `brief_parts.rs`. Test: `crates/non/tests/review.rs`
 **Interfaces. Produces:** `Op::{BeginReview, HandIn}`; `non review TST-12` (or `--pull 33`) prints what to review and how to answer; `non review TST-12 --file answer.json` hands it in; `non review --stop`. MCP: one tool `review` with the same two uses.
 
 What it prints: the goal and "Done means", decisions that fit, the owner's rules, the files by sort with their numbers of lines, the first estimate of risk with its reasons, what is open on GitHub, the folder or the git command that shows the change, and the form of the answer with a short example. Under 1,500 words, as a brief. The code itself isn't printed: the agent has the repository.
@@ -231,7 +231,7 @@ What it prints: the goal and "Done means", decisions that fit, the owner's rules
 
 ### Task 5: Server: the quick read
 
-**Files:** Create: `crates/server/src/review/{gather,quick}.rs`. Test: `crates/server/tests/quick_read.rs`, with 12a's stand-in
+**Files:** Create: `crates/server/src/review/{gather,quick}.rs`. Modify: `crates/wire/src/window.rs`, `crates/server/src/window.rs`. Test: `crates/server/tests/quick_read.rs`, with 12a's stand-in
 **Interfaces. Consumes:** `Talk`, `Place` (12a), `code/git.rs` (11a), `begin_review`, `hand_in`. **Produces:** `WindowOp::{ReviewCost { pull }, ReviewStart { pull, place }, ReviewStop { review }}`;
 ```rust
 pub struct Gathered { pub message: String, pub files: u32, pub pages: u32, pub left_out: Vec<(String, LeftOut)> }     // LeftOut: Password, Generated, Picture, TooBig
@@ -272,7 +272,7 @@ two_presses_are_one_review()
 
 ### Task 7: Chains: core, GitHub and `non`
 
-**Files:** Create: `crates/core/src/review/chains.rs`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `crates/non/src/{start,pull}.rs`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/chains.rs`
+**Files:** Create: `crates/core/src/review/chains.rs`, `NNNN_chains.sql`. Modify: `look.graphql`, `pulls.rs`, `ready.rs`, `crates/non/src/{start,pull}.rs`. Test: `crates/core/tests/chains.rs`, `crates/non/tests/chains.rs`
 **Interfaces. Produces:** columns `pull_requests.stack_number`, `pull_requests.stack_place`; `chain_of(&self, pull: PullRef) -> Result<Vec<InChain>, CoreError>`, the lowest first, with `InChain { pull, place, how: Native | ByBranch, ready }`; `Why::Below(Vec<u32>)`; `non start TST-13 --on TST-12`.
 
 - [ ] **Step 1: Write the failing tests for the core:**
@@ -297,8 +297,8 @@ the_question_still_costs_one_point()             // `stack { number size }` and 
 
 ### Task 8: Reviews by themselves, where the owner wants them
 
-**Files:** Create: `crates/server/src/review/turn.rs`. Modify: `ReviewRules.tsx`, `Usage` (1b). Test: `crates/server/tests/review_turn.rs`
-**Interfaces. Produces:** for each repository `reviews: { when: Never | WhenReady | EachPush, account, a_day: u32, only_from: Option<Risk> }`, `Never` at first. Only the owner sets it.
+**Files:** Create: `crates/server/src/review/turn.rs`, `NNNN_review_turns.sql`. Modify: `crates/wire/src/call.rs` (`OwnerOp::SetReviews`), `jobs.rs`, `ReviewRules.tsx`, 1b's "Usage and stats". Test: `crates/server/tests/review_turn.rs`
+**Interfaces. Produces:** columns on stage 3's `repos`: `review_when CHECK(review_when IN ('never','ready','push'))`, `review_account`, `review_a_day`, `review_from_risk`; `never` at first. Only the owner sets it.
 
 - [ ] **Step 1: Write the failing tests:** nothing starts with `Never`; "when ready" is once for each pull request, after its checks passed, and never for a draft; "each push" waits until 10 minutes were quiet and reads only what changed; the eleventh of a day waits for tomorrow and says so; at 80% of the plan it waits for the reset; one at a time; a pull request by a stranger (not the owner's account) never starts one by itself; the Mac slept through twenty pushes: one review; switched off in the middle: the running one ends, nothing is lost; "Usage and stats" shows them as a line of their own.
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "server: review pull requests by itself where the owner asked for it"`
@@ -314,7 +314,7 @@ the_question_still_costs_one_point()             // `stack { number size }` and 
 
 Waits for stage 2, 11a's Task 8, and decision 4.
 
-**Files:** Create: `web/src/phone/Guide.tsx`. Modify: `crates/wire/src/phone.rs`, `phone_copy.rs`, `phone_mail.rs`, `code/review.rs`. Test: `crates/core/tests/phone_guide.rs`, `crates/server/tests/merge.rs`, `web/tests/phone-guide.spec.ts`
+**Files:** Create: `web/src/phone/Guide.tsx`. Modify: `crates/wire/src/{phone,call}.rs`, `phone_copy.rs`, `phone_mail.rs`, `code/review.rs`, `Review.tsx`. Test: `crates/core/tests/phone_guide.rs`, `crates/server/tests/merge.rs`, `web/tests/phone-guide.spec.ts`
 **Interfaces. Produces:** guides, risk, findings and verdicts in the phone's copy, by 11a's yes for each repository (without it only risk and verdict); `PhoneOp::{WaveThrough, AskToMerge { pull }}`; and after its own yes `PhoneOp::Merge { pull, commit }`, `OwnerOp::Merge { pull, commit }`, through GitHub's `mergePullRequest` with `expectedHeadOid`, so GitHub itself refuses if somebody pushed meanwhile.
 
 - [ ] **Step 1: Write the failing tests:** without the yes there is no `Merge`, neither in the list of the phone nor in the window; "Ask agent-a to merge it" is a comment of the owner's to whoever has the issue; with the yes: only `Clean`, looked at again at that moment; another commit than the one on the screen: refused, and says what is new; pressed twice, or sent again after a break: once; pressed in the evening, taken by the Mac in the morning: only if it still is the same commit and clean, else the phone says why not; the way of merging is one that the repository allows and the owner picked for it; the middle of a chain says how many go with it; nothing passes a rule of the repository (no "bypass"); then stage 3's `merged.rs` judges as for every merge.
@@ -322,9 +322,18 @@ Waits for stage 2, 11a's Task 8, and decision 4.
 
 ### Task 11: What Linear has for teams (last)
 
-None of this helps one person. It is here so that nothing of Linear is missing, and it waits for 9f.
+None of this helps one person. It is here so that nothing of Linear is missing. One builder can take the rows one by one, each with a pull request of its own.
 
-- [ ] Reviews asked of a person and of a GitHub team, and whether those count in the badge. Labels of GitHub on a pull request: show, filter, change. A draft becomes ready when a review is asked for. A pull request that belongs to no issue gets one, or a suggestion (stage 3 finds links; "Make an issue of this" is one press). A comment's hidden mark that says for which person an agent spoke (Linear's page describes one; we read it, and write none). An address that opens a pull request of GitHub here (`nonlinear://pull/…`), and colors for code of your own (4). How many findings were mended, for each reviewer and each rule: a report in 9b. **Tests:** one for each, by the behavior in this list. **Commit.** One for each.
+| What | Files | Test | Waits for |
+|---|---|---|---|
+| Reviews asked of a person or of a GitHub team, and whether those count in the badge | `look.graphql`, `pulls.rs`, `Review.tsx` | `a_team_request_counts_only_if_switched_on` | 9f |
+| Labels of GitHub on a pull request: show, filter, change | `github/`, `code/review.rs`, `Review.tsx` | `a_label_changes_there_after_the_question` | 11d |
+| A draft becomes ready when a review is asked for | `code/review.rs` | `only_the_owners_own_drafts_and_only_if_switched_on` | 11d |
+| "Make an issue of this" for a pull request that belongs to none, with likely ones first | `pulls.rs`, `Review.tsx` | `an_unlinked_one_is_offered_and_never_linked_by_itself` | 3 |
+| An address that opens a pull request of GitHub here | `crates/app/src/link.rs` | `only_repositories_that_were_added_open` | 11d |
+| Which findings were mended, for each reviewer and each rule | `review/reviews.rs`, 9b's reports | `waved_through_and_mended_are_counted_apart` | 9b |
+| For whom an agent spoke, from the hidden mark that Linear's page describes. We read it and write none | `github/`, `quote.rs` | `a_false_mark_changes_no_right_and_is_shown_as_said` | 11d |
+| **Approving by itself.** It stays off and says why: GitHub lets nobody approve their own pull request, and all agents use the owner's account. It makes sense once an agent has a GitHub account of its own. Then: only "small" risk, only without open findings, first a time in which it only says what it would have approved | `review/turn.rs` | `off_as_long_as_the_author_has_the_same_account` | 9f, and a yes of its own |
 
 ## What this plan leaves for later
 

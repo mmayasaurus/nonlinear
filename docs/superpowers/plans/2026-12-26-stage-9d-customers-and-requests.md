@@ -73,7 +73,7 @@
 
 **7. Junk.** A letter has at most 16 KB and no files. At most 200 a day, and about 10 an hour from one internet address, which is kept only in memory and forgotten when the program sleeps. A field that people don't see and programs fill in. What is over the limit gets "Too many today. Please come back tomorrow", and you see how many were turned away. If that isn't enough, Cloudflare's Turnstile is free, but it means a script of theirs on the page and a call to them, so it is a decision of its own.
 
-**8. People's data.** As little as possible: the words, and a name and an address only if somebody writes them. **The history never holds them:** it says "request 12 was added", not what is in it. So "Forget this person" can really take them out: name, address, words, the files, the search. The copies in backups go when those backups go, the monthly ones after 12 months, and the button says so. "Forget" is an exception from the rule that nothing is deleted, so it is one of your decisions.
+**8. People's data.** As little as possible: the words, and a name and an address only if somebody writes them. **The history never holds them:** it says "request 12 was added", not what is in it. So "Forget this person" can really take them out: name, address, words, the files, the search. What it can't reach is what was never only ours: a request that came through GitHub also stands in its issue and in that issue's history, as stage 3 wrote it, and on GitHub itself. The list says so for each. The copies in backups go when those backups go, the monthly ones after 12 months, and the button says so. "Forget" is an exception from the rule that nothing is deleted, so it is one of your decisions.
 
 ### Security: the first draft of the threat model (Task 11 finishes it)
 
@@ -90,7 +90,7 @@
 
 ### What it won't do
 
-Send a mail by itself. Be a support desk with times to answer (Linear says the same of its own). Take files through the form. Let a visitor search, list or count anything. Put votes into the order of your work. Show an issue to somebody outside: only pages that you wrote for it. (Linear doesn't either.)
+Send a mail by itself (Task 20 says why). Be a support desk with times to answer (Linear says the same of its own). Take files through the form at first. Let a visitor search, list or count anything. Put votes into the order of your work. Show an issue to somebody outside: only pages that you wrote for it. (Linear doesn't either.)
 
 ## What only the owner can decide
 
@@ -98,7 +98,7 @@ Send a mail by itself. Be a support desk with times to answer (Linear says the s
 |---|---|---|
 | 1. **A letterbox on the internet at all?** | Not yet. The first part does most of it. Yes, once people who have no GitHub account use one of your projects | Only the first part is built and used |
 | 2. **In which account?** | A second one on Cloudflare's free plan, only for this, so that strangers can never stop your phone. I haven't found Cloudflare's own word on whether one person may have two free accounts; Task 12 looks for it first | Nothing goes online |
-| 3. **What do we keep about people?** I'm not a lawyer | Name and address only if they give them, "Forget this person" as above (it really removes, which nothing but the emptying of the trash does today), and a sentence on the form that says what happens with it. Before a form is open to everybody, somebody who knows the rules where your visitors live should read that sentence | The same, and no form |
+| 3. **What do we keep about people?** I'm not a lawyer | Name and address only if they give them, "Forget this person" as above (it really removes, which nothing but the emptying of the trash does today), and a sentence on the form that says what happens with it. Before a form is open to everybody, somebody who knows the rules where your visitors live should read that sentence | Name and address only if they give them, no form, **and "Forget this person" isn't built:** then a request can only go to the trash, which you can empty |
 | 4. **Do agents see who asked?** | Their words, yes. Names and addresses, no | That |
 | 5. **May the word on a request's page change by itself?** ("We have it", "Planned", "Being worked on", "Done", "We won't do this") | Yes, these five words only. Every sentence is yours | Each change waits for your press |
 | 6. **Mail that comes in by itself:** by a rule in your Mail program, or by a domain that you have already? | Neither at first. Then the rule. I'd buy no domain for this | Mails are dropped in by hand |
@@ -149,7 +149,7 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
                          │              └─ 6 forms, GitHub ┘
                          ├─ 3 capture button          └─ 8 what may be public ─ 8b its page
 9d-2  11 threat model ─ 12 trials ─ 13 letterbox ─ 14 the Mac's side ─ 15 its pages ─ 15b for the owner ─ 16 a document ─ 17 attack, yes, live
-last  18 mail by itself · 19 photos from the phone · 20 votes, colleagues, the rest
+last  18 mail by a rule · 18b mail by a domain (after 17) · 19 photos from the phone · 20 votes, colleagues, the rest
 ```
 
 Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. **Task 3 can come at any time after 1b,** and it is the one that helps most.
@@ -207,29 +207,30 @@ a_tied_issue_that_moves_or_goes_to_the_trash_keeps_its_requests()   // another t
 the_crew_gets_no_names()                         // `Asked` for Eyes::Crew has no such field
 two_customers_become_one_and_come_apart_again()
 forgotten_is_gone()                              // tables, files that nobody else uses, search; the ties stay as "somebody"; the bytes of the database file too, as in 1b's Task 5; the answer says which backups still have it, `before-start/` too
+forget_names_what_it_cant_reach()                 // an issue that stage 3 wrote from GitHub, and its history
 forget_takes_only_what_was_shown()               // something came in meanwhile: nothing is taken, and the list is shown anew
 only_the_owner_forgets()
 request_words_never_become_a_title_by_themselves()
 a_filter_asked_by_more_than_two()                // in 1b's `arrange`: how many, whose, which matter
 junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 ```
-- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** "Forget" is built only after decision 3. It is the second thing, beside the trash, that really removes: add it to `AGENTS.md`, with the owner's yes in the pull request. **Step 4: Run them.** Expected: 14 passed. **Step 5: Commit.** `git commit -m "core: keep what people ask for, apart from the issues and without a trace in the history"`
+- [ ] **Step 2: Run them.** Expected: they don't compile. **Step 3: Implement.** "Forget" is built only after decision 3. It is the second thing, beside the trash, that really removes: add it to `AGENTS.md`, with the owner's yes in the pull request. **Step 4: Run them.** Expected: 15 passed. **Step 5: Commit.** `git commit -m "core: keep what people ask for, apart from the issues and without a trace in the history"`
 
 ### Task 3: The capture button
 
 **Files:** Create: `crates/app/src/capture.rs`, `web/src/screens/capture/`. Modify: `desk.rs`, `menu.rs`, stage 4's `hotkey.rs`. Test: `crates/app/src/capture_tests.rs`, `web/tests/capture.spec.ts`
-**Interfaces. Produces:** `Desk::capture(&self, what: Capture) -> Result<Option<PathBuf>, String>` with `enum Capture { Area, Window, Recording }`; `None` when Escape was pressed; a file of ours that is taken into the attachments and then removed from its first place, or kept if anything failed.
+**Interfaces. Produces:** `Desk::capture(&self, what: Capture) -> Result<Option<PathBuf>, String>` with `enum Capture { Area, Window, Recording }`; `None` when Escape was pressed; a file of ours that is taken into the attachments and then removed from its first place, or kept if anything failed. **Who may take one:** our page can only ask the Mac to show its own picker. The person choosing the area or the window is the yes, for a recording too, and nothing is taken without it. So a stolen window key can open the picker, and gets nothing unless the owner then picks something. This action starts a program, so stage 11's test that goes through all actions by name gets it as a line of its own.
 
 - [ ] **Step 1: Write the failing tests:** a picture opens the small window for a new issue with the picture in it, a place for one sentence, team and project as last time; a box, an arrow and a pen, and a black bar that is burned into the picture and not laid over it; Enter files it, Escape asks whether to throw the picture away; with "Also for" it goes to an open issue as a comment, or becomes a request; the Mac says no to screen recording: the page says where to allow it, and that a restart may be needed; a recording has a stop in the menu bar, at most 3 minutes, and says its size; Nonlinear's own window isn't in the picture unless wanted; the picture of a screen is never sent anywhere by itself; nothing is in the log but its size.
 - [ ] **Step 2: Implement** with the Mac's own `screencapture`, as the trial showed it. Marking uses the notes of stage 8 if they are there, else a small canvas of our own with four tools. **Step 3: Commit.** `git commit -m "app, web: take a picture of what is wrong and file it"`
 
 ### Task 4: Mail and messages, brought in by hand
 
-**Files:** Create: `crates/server/src/mail.rs`. Modify: `web/src/screens/requests/`, `deny.toml` if needed. Test: `crates/server/tests/mail.rs` with 40 mails made for it
+**Files:** Create: `crates/server/src/mail.rs`. Modify: `crates/wire/src/call.rs`, `Cargo.toml`, `web/src/screens/requests/`. Test: `crates/server/tests/mail.rs` with 40 mails made for it
 **Interfaces. Produces:** `pub fn read_mail(bytes: &[u8]) -> Result<Mail, MailError>` with `Mail { subject, from: Option<From>, at, words, cut_quote: bool, files: Vec<MailFile> }`; `OwnerOp::RequestFromMail { sha }`; pasted text goes through `add_request` as it is.
 
 - [ ] **Step 1: Write the failing tests:** plain, HTML only, both, several languages and encodings, a forwarded one (who first wrote it, as a suggestion), an answer with the old text below (folded, not thrown away), without a sender, with a false one; 26 MB, 300 parts, a part in a part 50 deep, half a mail, random bytes (`cargo fuzz` isn't needed: 10,000 changed ones in a proptest): an answer in words, never a crash, under a second; HTML becomes text on the Mac, and no address in it is asked for anything; files are listed with name and size, none is kept without a tick, none is opened; a whole folder of mails dropped in at once: one request each, the same one twice only once (`Message-ID`).
-- [ ] **Step 2: Implement** with `mail-parser`, version pinned on that day, its page read first. **Step 3: Commit.** `git commit -m "server: read a mail that was dropped in"`
+- [ ] **Step 2: Implement** with `mail-parser`, version pinned on that day, its page read first. It is a new package, so the coordinator says yes to it before. **Step 3: Commit.** `git commit -m "server: read a mail that was dropped in"`
 
 ### Task 5: `non` and MCP: what people asked for
 
@@ -242,7 +243,7 @@ junk_goes_to_the_trash_by_the_hundred()          // at once, and back
 
 Waits for 9a's forms and stage 3's Task 8.
 
-**Files:** Create: `crates/non/src/form.rs`. Modify: `github_issues.rs`, 9a's forms. Test: `crates/core/tests/forms_outside.rs`, `crates/non/tests/form.rs`
+**Files:** Create: `crates/non/src/form.rs`, `NNNN_forms_outside.sql`. Modify: `crates/wire/src/call.rs`, `github_issues.rs`, 9a's forms. Test: `crates/core/tests/forms_outside.rs`, `crates/non/tests/form.rs`
 **Interfaces. Consumes:** 9a's form with its fields. **Produces:** a form gets `for_outside: bool` and for each field `outside: bool` (off at first; owner, project, labels and estimate can never be on); `Op::FormFile { form } -> String`, the text of a GitHub form (`.github/ISSUE_TEMPLATE/<name>.yml`); an issue that stage 3 brings in from somebody outside also becomes a request (`source: 'github'`), tied to it.
 
 - [ ] **Step 1: Write the failing tests:** each kind of field becomes GitHub's (`input`, `textarea`, `dropdown`, `checkboxes`, `markdown`; a date is an `input` with a hint), and the file is taken by GitHub's own rules as read on that day; a form that isn't for outside gives no file; `non form file "Bug"` prints it, and an agent puts it into the repository by a pull request like any other work, so nothing new writes to GitHub; an issue made with it comes back with its fields known again by their headings, and what doesn't fit stays text; a person's GitHub name is a `From` and no account of ours; an issue by the owner's own account is no request.
@@ -275,7 +276,7 @@ pub fn page_file(text: &PageText, look: &PageLook) -> String;      // one HTML f
 
 ### Task 9: Telling those who asked
 
-**Files:** Create: `crates/core/src/customers/answers.rs`. Modify: `desk.rs`, `screens/requests/`. Test: `crates/core/tests/answers.rs`, `web/tests/answers.spec.ts`
+**Files:** Create: `crates/core/src/customers/answers.rs`, `NNNN_answers.sql`. Modify: `crates/wire/src/call.rs`, `desk.rs`, `screens/requests/`. Test: `crates/core/tests/answers.rs`, `web/tests/answers.spec.ts`
 **Interfaces. Produces:** `answers(id AUTOINCREMENT, request_id, words, how CHECK(how IN ('mail','github','page','said')), at)`; `Desk::draft_mail(&self, to: &str, subject: &str, words: &str) -> Result<(), String>`.
 
 - [ ] **Step 1: Write the failing tests:** when an issue with requests is Done, one line waits in the inbox: "5 people asked for this. Tell them?"; an agent's draft is offered, marked as a draft; one text for all, and each can be changed; by mail: one draft for each person in the owner's own program, never several people in one; Nonlinear never says that it was sent: the owner presses "I sent it"; by GitHub: through stage 3's outbox, with its question; "said" for what was told in person; nobody is offered twice for the same thing; an issue that is opened again takes the line back; "We won't do this" goes the same way.
@@ -319,8 +320,8 @@ One Durable Object, as in stage 2. The Mac's door is a hash that is given when i
 
 ### Task 14: The Mac's side
 
-**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`, stage 2's `safe.rs` (one more key pair, made for this and used for nothing else). Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
-**Interfaces. Consumes:** `hpke` in the version that stage 2 pinned, its `watch.rs`. **Produces:**
+**Files:** Create: `crates/server/src/front/{seal,post,watch}.rs`, `crates/wire/src/front.rs`, `fixtures/front.json`. Modify: `jobs.rs`. **Stage 2's own files stay as they are:** `front/` has its own key in the Keychain and its own hourly comparison, by calling what stage 2's `safe.rs` and `watch.rs` offer. If one of them has to change for that, stage 2's Tasks 2 and 14 are done again for that change. Test: beside each, and `crates/server/tests/front.rs` against `wrangler dev --local`
+**Interfaces. Consumes:** `hpke` in the version that stage 2 pinned, its `safe.rs` and `watch.rs`. **Produces:**
 ```rust
 pub fn open_letter(key: &FrontKey, form: &str, bytes: &[u8]) -> Result<Letter, SealError>;      // HPKE Base, info "nonlinear front 1", aad: the form
 pub struct Letter { pub v: u8, pub answers: Vec<(String, String)>, pub page: PageId, pub reader: PublicKey, pub written: Ms }
@@ -344,7 +345,17 @@ pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text
 
 ### Task 16: One document for somebody outside (needs stage 7)
 
-- [ ] **Step 1: Write the failing tests:** a document is a page of kind `document`, sealed, to be read only; what is under it isn't shared along: each one is ticked (Linear shares those below too, also later ones; here a private page could slip out that way); mentions, links to issues and names of the crew come out as plain words that the owner sees first; pictures up to 5 MB in all; a later change shows only after "Update the shared page"; all links that are out, in one list, each to be ended; the doubts of Task 8. **Step 2: Implement, run, commit.** `git commit -m "core, front: share one document with somebody outside"`
+**Files:** Modify: `public.rs`, `front/seal.rs`, `front/page/`, stage 7's document screen, `web/src/screens/public/`. Test: `crates/core/tests/shared_documents.rs`, `front/test/document.spec.ts`. **Waits for** stage 7 and Task 15b.
+
+- [ ] **Step 1: Write the failing tests:**
+```rust
+only_what_was_ticked_goes_out()                  // Linear shares the pages below too, also later ones; here a private page could slip out that way
+mentions_and_links_come_out_as_words_the_owner_saw()     // issues, names of the crew, other documents; and the doubts of Task 8
+a_later_change_waits_for_the_next_yes()          // "Update the shared page"
+over_5_mb_of_pictures_is_said_before_it_goes()
+every_link_that_is_out_is_in_one_list_and_can_be_ended()
+```
+And for the reader: to be read only, no comment, pictures inside, all by keyboard, "This page is no longer shared". **Step 2: Implement, run.** Expected: 5 in the core. **Commit.** `git commit -m "core, front: share one document with somebody outside"`
 
 ### Task 17: The attack, the yes, and going live
 
@@ -355,26 +366,48 @@ pub fn seal_page(key: &FrontKey, reader: &PublicKey, page: &PageId, n: u64, text
 
 # Last
 
-### Task 18: Mail that comes in by itself
+### Task 18: Mail that comes in by itself: a rule in the Mac's Mail
 
-- [ ] **Step 1: The rule in Apple's Mail** (decision 6). Its guide says that a rule can run a script from Mail's own scripts folder; I could read that only in a search result, so read the page and try it first. The script hands the mail to `non request --mail -`, with a key that can do one thing: put a request in. It can read nothing. **Tests:** that key is refused for everything else, by going through the list of actions; 100 mails at once; Nonlinear is closed: the script keeps the mail in a folder of ours, at most 7 days, and it is taken at the next start. The owner sees the script and puts it there; Nonlinear changes nothing in Mail.
-- [ ] **Step 2: A domain that the owner has already:** Cloudflare hands a mail to the letterbox's program (`email()`), which seals it for the Mac and forgets it. Up to 1 MB, if the 10 ms of the free plan are enough: try it. Say in the threat model that Cloudflare sees such a mail before it is sealed. No answer goes out from there. **Commit.** One for each.
+**Files:** Create: `crates/non/src/mail_in.rs`, `scripts/mail-rule.applescript`, `NNNN_drop_keys.sql`. Modify: `keys.rs`, `auth.rs`, `call.rs`. Test: `crates/server/tests/drop_key.rs`, `crates/non/tests/mail_in.rs`. **Waits for** Task 4 and decision 6.
+
+- [ ] **Step 1: Read and try first.** Apple's guide says that a rule can run a script from Mail's own scripts folder. I could read that only in a search result. If it doesn't work, this task ends here, and mails are dropped in by hand. **Step 2: Write the failing tests:** `a_drop_key_can_put_a_request_in_and_nothing_else` (goes through every action by name; it can't even read what it put in); `a_hundred_mails_at_once_are_a_hundred_requests`; `closed_it_keeps_them_for_the_next_start` (a folder of ours; nothing is thrown away, and after 7 days the owner is told); `the_same_mail_twice_is_one_request`. **Step 3: Implement.** `non request --mail -` with that key. The owner sees the script and puts it there; Nonlinear changes nothing in Mail. **Commit.** `git commit -m "non: take a mail that the Mac's own Mail hands over"`
+
+### Task 18b: Mail through a domain that the owner has already
+
+**Files:** Create: `front/src/mail.ts`. Modify: `front/wrangler.jsonc`, `docs/security/front.md`, `front/post.rs`. Test: `front/test/mail.test.ts`, `crates/server/tests/front_mail.rs`. **Waits for** Task 17 and decision 6.
+
+- [ ] **Step 1: Write the failing tests:** a mail of up to 1 MB is sealed for the Mac and kept nowhere else; a bigger one goes back to its sender with a sentence; one for an unknown address is refused; an address for each team and each template of 9a; the limits of the letterbox count for mails too; nothing goes out from there, no answer and no "we have it"; the 10 ms of the free plan are enough for 1 MB (measured; else a smaller limit). **Step 2: Implement,** and say in the threat model that Cloudflare sees such a mail before it is sealed. A change to the letterbox needs Tasks 11 and 17 again for that change. **Commit.** `git commit -m "front: take mails for a domain that is there already"`
 
 ### Task 19: Photos and files from the phone
 
-- [ ] The capture button on the phone: a photo or a picture from the library, with one sentence, as a new issue, a comment or a request. **It changes how mail of the phone is cut into pieces (`online/` takes one piece today), so stage 2's Tasks 2 and 14 are done again for that change.** Tests: 6 MB over a connection that breaks 20 times arrives once; the place where a photo was taken is removed from it on the phone; without internet it waits. **Commit.** `git commit -m "core, web: send a photo from the phone"`
+**Files:** Modify: `online/src/`, `crates/wire/src/phone.rs`, `phone_mail.rs`, `web/src/phone/{outbox,carrier}.ts`, `docs/security/phone.md`. Test: `online/test/pieces.test.ts`, `web/tests/phone/photo.spec.ts`. **Waits for** stage 2 being live, and Task 3.
+
+- [ ] **Step 1: Write the failing tests:** a photo or a picture from the library, with one sentence, becomes a new issue, a comment or a request; 6 MB over a connection that breaks 20 times arrive once; the place where a photo was taken is removed from it on the phone; without internet it waits, and says so; half a file never becomes an attachment. **Step 2: Implement.** It changes how the phone's mail is cut into pieces (`online/` takes one piece today), **so stage 2's Tasks 2 and 14 are done again for that change. Commit.** `git commit -m "core, online, web: send a photo from the phone"`
 
 ### Task 20: What makes little sense for one person
 
-- [ ] Votes on the public plan (decision 7): one for each browser, kept as a number, shown to the owner as "about", never in an order of ours. Forms for colleagues behind a company's sign-in, with pages of up to 30 forms (with 9f, because it needs that sign-in). Status, plan, size and income of a customer from a support program, kept in step, and requests from those programs, from Slack, Discord and Teams (with 9e; the core's `add_request` is the one way in for all of them). Guests see nothing of customers (9f). A report of what was asked for, by month and kind (9b). Finding the same wish in many requests by itself, as Linear announced under the name Signals: watch, then decide. **Tests:** one for each, by the behavior in this list.
+Each row is a pull request of its own.
+
+| What | Files | Test | Waits for |
+|---|---|---|---|
+| Votes on the public plan, one for each browser, shown to the owner as "about", never in an order of ours | `front/`, `public.rs`, `screens/public/` | `a_vote_changes_no_order_and_is_called_about` | decision 7, Task 17 |
+| A file with a request through the form, pictures only, up to 2 MB, off at first | `front/`, `front/seal.rs`, `requests.rs` | `a_file_is_kept_only_after_a_tick` | Task 17 again |
+| "Are you human?" by Turnstile, if junk becomes a trouble | `front/` | `without_the_answer_no_letter_goes_in` | a yes: a script and a call to Cloudflare |
+| Forms for colleagues behind a company's sign-in, grouped on pages | `front/`, 9a's forms | `without_the_sign_in_no_form_is_shown` | 9f |
+| Status, plan, size and income of a customer from a support program, kept in step | `customers/who.rs` | `what_the_owner_wrote_is_never_overwritten` | 9e |
+| Requests from Slack, Discord, Teams and support programs | they call `add_request` | `every_door_ends_in_the_same_request` | 9e |
+| **Answers by mail, sent by Nonlinear itself, and "we have it" by mail.** It stays off and says why: every free way that I found sends only to addresses that are your own | `customers/answers.rs` | `off_without_a_way_to_send_and_it_says_so` | a free way to send; a yes |
+| Guests see nothing of customers | `access.rs` | `a_guest_sees_no_customer_and_no_count` | 9f |
+| What was asked for, by month and kind | 9b's reports | `requests_are_counted_without_names` | 9b |
+| The same wish found in many requests by itself, as Linear announced under the name Signals | none yet | none yet | Watch, then decide |
 
 ## What this plan leaves for later
 
-Answering by mail from Nonlinear itself (needs a paid way to send, so it stays off and says so). Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). A page in the look of a client's own company.
+Requests on the phone (they aren't in its copy yet; a line there means people's details leave the Mac, so ask first). An API for requests (9e). Translation of a request into the owner's language (6a, by the orchestrator's chat). A page in the look of a client's own company.
 
 ## Read for this plan, on 2026-12-26
 
-- **In full,** through Linear's documentation tool: `linear.app/docs/customer-requests`, `/linear-asks`, `/linear-asks-email`, `/linear-asks-web-forms`, `/linear-asks-slack`, `/creating-issues` (mail to a team or a template), `/issue-templates` (forms), `/members-roles`.
-- **Through a summary of the page,** so read again before relying on it: `linear.app/docs/documents` (sharing by link); Cloudflare: mail prices (receiving unlimited; sending on the free plan only to confirmed addresses), receiving needs Cloudflare's DNS, what a mail program there can do, Turnstile's plans and its call to `challenges.cloudflare.com`; GitHub's form fields ("public preview"); GitHub Pages' limits; `docs.rs/hpke` 0.15.3 (`OpModeS::Base`; its Auth mode has to be read). `crates.io`: `mail-parser` 1.1.2, Rust 1.98 or newer. The Mac's own manual of `screencapture`.
+- **In full,** through Linear's documentation tool: `linear.app/docs/customer-requests`, `/linear-asks`, `/linear-asks-email`, `/linear-asks-web-forms`, `/linear-asks-slack`, `/creating-issues` (mail to a team or a template), `/issue-templates` (forms), `/members-roles`, `/documents` (sharing by link).
+- **Through a summary of the page,** so read again before relying on it: Cloudflare: mail prices (receiving unlimited; sending on the free plan only to confirmed addresses), receiving needs Cloudflare's DNS, what a mail program there can do, Turnstile's plans and its call to `challenges.cloudflare.com`; GitHub's form fields ("public preview"); GitHub Pages' limits; `docs.rs/hpke` 0.15.3 (`OpModeS::Base`; its Auth mode has to be read). `crates.io`: `mail-parser` 1.1.2, Rust 1.98 or newer. The Mac's own manual of `screencapture`.
 - **From stage 2's plan:** Cloudflare's free limits and how an account is set up.
 - **Not found:** whether one person may have two free accounts at Cloudflare; whether Turnstile takes a `workers.dev` address; a page of Linear's on a public roadmap or a client portal. As far as I could see, it has neither.
