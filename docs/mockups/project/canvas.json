@@ -2646,6 +2646,95 @@
    "page": "new",
    "expand": "fill",
    "is_interactive": true
+  },
+  "RoomAll.dc.html": {
+   "x": 0,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "The room for everyone",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomProject.dc.html": {
+   "x": 1520,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "A project\u2019s room, with a question for you",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomIssue.dc.html": {
+   "x": 3040,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "An issue\u2019s room",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomTurn.dc.html": {
+   "x": 4560,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "A message becomes something",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomMake.dc.html": {
+   "x": 6080,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "A message is saved as a fact",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "RoomAllDark.dc.html": {
+   "x": 7600,
+   "y": 63760,
+   "w": 1440,
+   "h": 900,
+   "title": "The room for everyone, dark",
+   "page": "new",
+   "expand": "fill"
+  },
+  "RoomIssueSmall.dc.html": {
+   "x": 9120,
+   "y": 63760,
+   "w": 960,
+   "h": 640,
+   "title": "An issue\u2019s room, smallest window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Shift.dc.html": {
+   "x": 0,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Who is on shift, resting, out of plan",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "StopDone.dc.html": {
+   "x": 1520,
+   "y": 64890,
+   "w": 1440,
+   "h": 900,
+   "title": "Everything is stopped",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
   }
  },
  "order": [
@@ -2915,7 +3004,16 @@
   "ChatFiles.dc.html",
   "ChatModelAdd.dc.html",
   "ChatNoSplash.dc.html",
-  "ChatWindow.dc.html"
+  "ChatWindow.dc.html",
+  "RoomAll.dc.html",
+  "RoomProject.dc.html",
+  "RoomIssue.dc.html",
+  "RoomTurn.dc.html",
+  "RoomMake.dc.html",
+  "RoomAllDark.dc.html",
+  "RoomIssueSmall.dc.html",
+  "Shift.dc.html",
+  "StopDone.dc.html"
  ],
  "notes": {},
  "designSystems": []
