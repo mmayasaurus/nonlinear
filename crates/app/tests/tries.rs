@@ -1744,6 +1744,13 @@ fn a_folder_that_goes_away_stops_it_and_says_so() {
     assert!(!mac.data().exists());
     // What was written in the old window can still be read there.
     assert_eq!(app.windows()[&page]["visible"], true);
+    // The step names the button that leads there, and what has to be put there.
+    let step = "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+                name has to be “data”";
+    assert!(shown.contains(step), "{shown}");
+    app.click(&problem, "Show where it was in the Finder");
+    let above = mac.data().parent().unwrap().to_owned();
+    assert_eq!(app.asked("show_inside"), above.to_str().unwrap());
     fs::rename(&away, mac.data()).unwrap();
     app.js(&problem, "document.querySelector('button').click()");
     let new = until("a new page", || {

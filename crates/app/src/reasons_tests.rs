@@ -668,6 +668,30 @@ fn every_other_reason_has_words_of_its_own() {
     let moved = CantUse::FolderMoved.because(String::new());
     let moved = why(&moved, &at(folder, &remains), When::WhileItRan);
     says(&moved, &["Next time, quit Nonlinear before"]);
+    // The step names the button that leads there, whichever of the two the page has.
+    let (dir, there) = place();
+    fs::create_dir(&there).unwrap();
+    let moved = CantUse::FolderMoved.because(String::new());
+    for (folder, button) in [
+        (
+            &there,
+            "press “Show the folder in the Finder”, and put back",
+        ),
+        (
+            &dir.path().join("away"),
+            "press “Show where it was in the Finder”, and move it into the folder that opens. Its \
+             name has to be “away”",
+        ),
+    ] {
+        let page = why(&moved, &at(folder, &remains), When::WhileItRan);
+        assert!(page.steps[1].contains(button), "{:?}", page.steps);
+        assert!(
+            page.steps[0].contains("Look in the Trash"),
+            "{:?}",
+            page.steps
+        );
+        holds(&page);
+    }
     // Whoever is told that everything is saved must not put an old log back.
     let saved = CantUse::LogMoved { all_is_saved: true }.because(String::new());
     let saved = why(&saved, &at(folder, &remains), When::WhileItRan).all_words();

@@ -160,6 +160,20 @@ fn from_there(at: &Place) -> (String, bool) {
     (path.display().to_string(), is_right_above)
 }
 
+/// For a folder that somebody has moved.
+fn steps_to_put_it_back(at: &Place) -> Vec<String> {
+    vec![
+        // "Delete files and folders on Mac" in the Mac User Guide.
+        "Look in the Trash. If the folder is there, select it, and choose File > Put Back.".into(),
+        format!(
+            "If you moved it somewhere else, press “{}”, and move it into the folder that opens. {}",
+            WayOut::ShowPlace.label(),
+            where_it_belongs(at)
+        ),
+        TRY_AGAIN.into(),
+    ]
+}
+
 fn where_it_belongs(at: &Place) -> String {
     match from_there(at) {
         (name, true) => format!("Its name has to be “{name}”."),
@@ -231,18 +245,7 @@ pub fn gone(gone: &Gone, at: &Place, when: When) -> Problem {
                 "The folder with your issues isn’t there any more:\n{}\n{CHANGED_NOTHING}",
                 at.folder.display()
             );
-            let todo = vec![
-                // "Delete files and folders on Mac" in the Mac User Guide.
-                "Look in the Trash. If the folder is there, select it, and choose File > Put Back."
-                    .into(),
-                format!(
-                    "If you moved it somewhere else, press “{}”, and move it into the folder that \
-                     opens. {}",
-                    WayOut::ShowPlace.label(),
-                    where_it_belongs(at)
-                ),
-                TRY_AGAIN.into(),
-            ];
+            let todo = steps_to_put_it_back(at);
             let mut problem = page_with_the_place(NOT_WHERE_THEY_WERE, words, todo, at);
             // The folder has to be made first.
             problem.small.push(line_to_try_again(
@@ -586,7 +589,22 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
         CantUse::FolderMoved => {
             let words = "Its folder, or the database in it, was moved or replaced while Nonlinear \
                          was running. So it stopped.";
-            let todo = steps(["Put back what was there. Look in the Trash too.", TRY_AGAIN]);
+            let todo = if at.is_there {
+                // Then it was the database.
+                vec![
+                    "Look in the Trash. If nonlinear.db is there, select it, and choose File > Put \
+                     Back."
+                        .into(),
+                    format!(
+                        "If you moved or replaced it yourself, press “{}”, and put back what was \
+                         there.",
+                        WayOut::ShowFolder.label()
+                    ),
+                    TRY_AGAIN.into(),
+                ]
+            } else {
+                steps_to_put_it_back(at)
+            };
             quit_first(page_with_the_place(title(when), words.into(), todo, at))
         }
         CantUse::LogMoved { all_is_saved } => log_moved(*all_is_saved, at, when),
