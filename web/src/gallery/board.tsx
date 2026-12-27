@@ -261,7 +261,7 @@ function Inside({
               >
                 Move it, end the claim
               </Button>
-              <Button onPress={onTrash}>Put it in the trash</Button>
+              <Button look="danger" onPress={onTrash}>Put it in the trash</Button>
             </>
           }
         >
