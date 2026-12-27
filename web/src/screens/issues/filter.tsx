@@ -4,7 +4,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, SubMenu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { choicesFor, conditionBy, counted, filterKinds, filters, TickSections, withCondition, type Choice } from './choices.tsx'
+import { choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
 import type { Condition, FilterBy, Known, View } from './view.ts'
 import { issues, listed } from './words.tsx'
 
@@ -18,9 +18,6 @@ export interface FilterProps {
   /** Where the issues of several projects are together. */
   showsProject?: boolean | undefined
 }
-
-/** So many lines and more get one to search with. */
-const MANY = 9
 
 /** The button "Filter" with its menu: one line for each kind, and behind it what it can be. */
 export function FilterMenu({ view, onView, rows, known, today, showsProject = false }: FilterProps) {
@@ -50,7 +47,8 @@ function useKind({ by, view, onView, rows, known, today }: FilterProps & { by: F
   }
   return {
     width: 246,
-    ...(choices.length > MANY + 1 && { search: `Find: ${filters[by].name.toLowerCase()}` }),
+    // The flags are always the same few.
+    ...(by !== 'flag' && choices.length >= MANY && { search: `Find: ${filters[by].name.toLowerCase()}` }),
     head: (
       <>
         {filters[by].name}

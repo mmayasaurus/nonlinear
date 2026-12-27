@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
+import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Issues as Screen } from '../screens/issues/issues.tsx'
@@ -92,8 +93,12 @@ export function Issues() {
           onView={setView}
           usual={usualView}
           showsProject={from.has('all')}
-          words={from.get('words') ?? ''}
           {...(off !== null && { off })}
+          empty={<Empty title="There is nothing here yet" icon="list" />}
+          onSearchEverything={(typed) => {
+            tests.searched.push(typed)
+            say(`This would search everything for ${typed}`)
+          }}
           whoIsOpen={who}
           onWho={(crew) => {
             setWho(who === crew ? null : crew)

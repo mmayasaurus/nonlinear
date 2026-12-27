@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { View } from '../src/screens/issues/view.ts'
+import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
 import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
@@ -12,7 +12,7 @@ declare global {
     opened: string[]
     searched: string[]
     rows: readonly IssueRow[]
-    give: (given: { rows?: readonly IssueRow[]; view?: Partial<View>; off?: string | null }) => void
+    give: (given: { rows?: readonly IssueRow[]; known?: Partial<Known>; view?: Partial<View>; off?: string | null }) => void
   }
 }
 
@@ -603,10 +603,225 @@ test('while the server is away everything can be read, and nothing changed', asy
   await expect(page.locator('.toasts')).not.toContainText('changed')
 })
 
-test('what was searched for inside the view is marked', async ({ page }) => {
-  await open(page, { words: 'claim' })
-  await expect(row(page, 'TST-14').locator('mark')).toHaveText('claim')
-  await expect(row(page, 'TST-15').locator('mark')).toHaveCount(0)
+const searchFor = (page: Page) => page.getByRole('searchbox', { name: 'Search in this view' })
+/** What the page says of a search or of what is hidden. */
+const says = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text })
+
+for (const layout of ['list', 'board']) {
+  test(`searching inside a ${layout} leaves only the hits, marks them, and Esc goes back in two steps`, async ({ page }) => {
+    await open(page, { layout })
+    const all = await ids(page)
+    for (const id of ['TST-9', 'TST-14']) await row(page, id).click({ modifiers: ['Meta'] })
+    await press(page, 'Search in this view')
+    await expect(searchFor(page)).toBeFocused()
+    await page.keyboard.type('CLAIM')
+    await expect(says(page, 'of 22 issues')).toContainText('5 of 22 issues have “CLAIM” in them.')
+    await expect(row(page, 'TST-14').locator('mark')).toHaveText('claim')
+    await expect(row(page, 'TST-9')).toHaveCount(0)
+    // What went out of sight isn't chosen any more, also when it is back.
+    await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+    await page.keyboard.press('Escape')
+    await expect(searchFor(page)).toHaveValue('')
+    await expect(searchFor(page)).toBeFocused()
+    await expect.poll(() => ids(page)).toEqual(all)
+    await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+    await page.keyboard.press('Escape')
+    await expect(searchFor(page)).toHaveCount(0)
+    // Back to where the keyboard was before.
+    await expect(row(page, 'TST-14')).toBeFocused()
+  })
+}
+
+test('⌘F opens the search, and the arrow down leads to the first hit', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('Meta+f')
+  await expect(searchFor(page)).toBeFocused()
+  await page.keyboard.type('tst-14')
+  await expect.poll(() => ids(page)).toEqual(['TST-14'])
+  await expect(says(page, '1 of 22 issues has “tst-14” in it.')).toBeVisible()
+  await expect(row(page, 'TST-14').locator('.issue-number mark').first()).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(row(page, 'TST-14')).toBeFocused()
+  await page.keyboard.press('Meta+f')
+  await expect(searchFor(page)).toBeFocused()
+  await expect(searchFor(page)).toHaveValue('tst-14')
+  await press(page, 'Close the search')
+  await expect(searchFor(page)).toHaveCount(0)
+  expect((await ids(page)).length).toBe(22)
+})
+
+test('a search without a hit doesn’t look like a place without issues, and leads to the big search', async ({ page }) => {
+  for (const layout of ['list', 'board']) {
+    await open(page, { layout })
+    await press(page, 'Search in this view')
+    await expect(page.getByRole('button', { name: 'Search in this view' })).toHaveCount(0)
+    await page.keyboard.type('zebra (')
+    await expect(page.getByRole('heading', { name: 'No issue here has “zebra (” in it' })).toBeVisible()
+    await expect(page.getByText('There is nothing here yet')).toHaveCount(0)
+    await page.locator('.empty').getByRole('button', { name: 'Search everything' }).click()
+    expect(await page.evaluate(() => window.gallery.searched)).toEqual(['zebra ('])
+    // With a hit it stands beside what was found.
+    await searchFor(page).fill('claim')
+    await page.getByRole('button', { name: 'Search everything' }).click()
+    expect(await page.evaluate(() => window.gallery.searched)).toEqual(['zebra (', 'claim'])
+  }
+})
+
+test('if everything is finished, the page says so and shows it on request', async ({ page }) => {
+  for (const [layout, groupBy] of [['list', 'status'], ['list', 'who'], ['board', 'who']] as const) {
+    await open(page, { layout })
+    await page.evaluate((by) => {
+      const rows = window.gallery.rows.filter(({ status_kind }) => status_kind === 'done').map((one) => ({ ...one, finished_at: 1 }))
+      window.gallery.give({ rows, view: { groupBy: by } })
+    }, groupBy)
+    await expect(page.getByRole('heading', { name: 'Everything here is finished' })).toBeVisible()
+    await press(page, 'Show what is finished')
+    await expect(row(page, 'TST-40')).toBeVisible()
+    // And without any issue it is something else.
+    await page.evaluate(() => {
+      window.gallery.give({ rows: [] })
+    })
+    await expect(page.getByRole('heading', { name: 'There is nothing here yet' })).toBeVisible()
+  }
+})
+
+test('the bar for several covers no row, and the one with the focus stays in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 1194, height: 826 })
+  for (const layout of ['list', 'board']) {
+    await open(page, { layout, rows: '200' })
+    const list = page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+    // One that stands where the bar comes.
+    const last = await list.evaluate((one) => {
+      const { bottom } = one.getBoundingClientRect()
+      return [...one.querySelectorAll<HTMLElement>('[data-issue]')].filter((it) => it.getBoundingClientRect().bottom < bottom).at(-1)?.dataset['issue'] ?? ''
+    })
+    await row(page, last).focus()
+    await page.keyboard.press('x')
+    const isClear = async () => {
+      const [its, over] = [await page.locator('[data-issue]:focus').boundingBox(), await bar(page).boundingBox()]
+      return its !== null && over !== null && its.y + its.height <= over.y
+    }
+    await expect.poll(isClear, layout).toBe(true)
+    for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowDown')
+    await expect.poll(() => focused(page), layout).not.toBe(last)
+    await expect.poll(isClear, layout).toBe(true)
+    const end = await list.evaluate((one) => one.getBoundingClientRect().bottom)
+    expect(end, layout).toBeLessThanOrEqual((await bar(page).boundingBox())?.y ?? 0)
+  }
+})
+
+test('Shift begins where the keyboard is, and Esc forgets the place', async ({ page }) => {
+  await open(page)
+  const order = await ids(page)
+  const chosen = async () => (await page.locator('[data-issue][aria-selected=true]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue'))))
+  const at = (i: number) => row(page, order[i] ?? '')
+  // The arrow keys went on from the one that was pressed last.
+  await at(1).click({ modifiers: ['Meta'] })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await at(5).click({ modifiers: ['Shift'] })
+  expect(await chosen()).toEqual([order[1], order[3], order[4], order[5]])
+  // After Esc nothing is left of it.
+  await page.keyboard.press('Escape')
+  await expect(bar(page)).toHaveCount(0)
+  await at(8).click({ modifiers: ['Shift'] })
+  expect(await chosen()).toEqual([order[8]])
+  await page.keyboard.press('Escape')
+
+  // With the arrow keys the row where it began is in it, and going back lets go again.
+  await at(2).focus()
+  for (const [key, are] of [['ArrowDown', [2, 3]], ['ArrowDown', [2, 3, 4]], ['ArrowUp', [2, 3]], ['ArrowUp', [2]], ['ArrowUp', [1, 2]]] as const) {
+    await page.keyboard.press(`Shift+${key}`)
+    await expect.poll(chosen, `${key} ${are.join()}`).toEqual(are.map((i) => order[i]))
+  }
+  // Without Shift it only walks on, and the next time it begins from there.
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Shift+ArrowDown')
+  await expect.poll(chosen).toEqual([1, 2, 4, 5].map((i) => order[i]))
+})
+
+test('an agent who takes away the row where Shift began doesn’t make it choose others', async ({ page }) => {
+  await open(page)
+  const order = await ids(page)
+  await row(page, order[1] ?? '').click({ modifiers: ['Meta'] })
+  await others(page, order[1] ?? '', 'status', 2)
+  // It is far below now, and the focus with it.
+  await expect.poll(async () => (await ids(page)).indexOf(order[1] ?? '')).toBeGreaterThan(8)
+  await press(page, 'Select none')
+  await row(page, order[3] ?? '').click({ modifiers: ['Shift'] })
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+})
+
+test('Enter opens the issue with the focus, also while others are chosen', async ({ page }) => {
+  await open(page)
+  await row(page, 'TST-14').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('ArrowDown')
+  await expect(row(page, 'TST-15')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.gallery.opened)).toEqual(['TST-15'])
+  await expect(bar(page)).toHaveAccessibleName('1 issue selected')
+  await page.keyboard.press('x')
+  await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+})
+
+test('while the server is away a key says why, also with several chosen, and Esc closes only that', async ({ page }) => {
+  await open(page, { off: '' })
+  for (const id of ['TST-14', 'TST-9']) await row(page, id).click({ modifiers: ['Meta'] })
+  for (const [key, name] of [['s', 'Status'], ['p', 'Priority'], ['l', 'Labels'], ['a', 'Owners']] as const) {
+    await page.keyboard.press(key)
+    const menu = page.getByRole('menu', { name: `${name} of 2 issues` })
+    await expect(menu).toContainText('Not while Nonlinear doesn’t answer')
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(bar(page)).toHaveAccessibleName('2 issues selected')
+    await expect(row(page, 'TST-9')).toBeFocused()
+  }
+  expect(await sent(page)).toEqual([])
+})
+
+test('a board says how many issues are in a hidden column, and shows them on request', async ({ page }) => {
+  await open(page, { layout: 'board' })
+  await expect(page.getByText('on this board')).toHaveCount(0)
+  await others(page, 'TST-19', 'status', 1)
+  await others(page, 'TST-19', 'status_kind', 'triage')
+  await expect(row(page, 'TST-19')).toHaveCount(0)
+  const says = page.locator('.issue-board-hidden')
+  await expect(says).toHaveText(/^1 issue isn’t on this board, because its column is hidden\. ?Show it$/)
+  await enter(page, 'Show it')
+  await expect(column(page, 'Triage').locator('[data-issue="TST-19"]')).toBeFocused()
+  await expect(says).toHaveCount(0)
+  await enter(page, 'Fold Triage')
+  await expect(says).toContainText('1 issue isn’t')
+  await expect(page.getByRole('button', { name: 'Show it' })).toBeFocused()
+})
+
+test('a long title is cut after two lines, or three on a card, and many labels are counted', async ({ page }) => {
+  const title = 'Nobody can say in one line what this is about, so they went on and on. '.repeat(8).trim()
+  await open(page)
+  await page.evaluate((long) => {
+    const rows = window.gallery.rows.map((one) => (one.id === 'TST-14' ? { ...one, title: long, labels: Array.from({ length: 39 }, (_, i) => i + 1) } : one))
+    const labels = Array.from({ length: 39 }, (_, i) => ({ id: i + 1, team: null, group: null, pick_one: false, name: `Label ${String(i + 1)}`, color: 'done' }))
+    window.gallery.give({ rows, known: { labels }, view: { show: ['number', 'priority', 'who', 'labels'] } })
+  }, title)
+  for (const [layout, lines] of [['list', 2], ['board', 3]] as const) {
+    await give(page, { layout })
+    const words = row(page, 'TST-14').locator('.issue-title')
+    // Of 560 letters, which are many more lines.
+    const tall = await words.evaluate((one) => one.clientHeight / parseFloat(getComputedStyle(one).lineHeight))
+    expect(Math.round(tall), layout).toBe(lines)
+    // The whole of it for VoiceOver, and for whoever points at it.
+    await expect(row(page, 'TST-14')).toHaveAccessibleName(new RegExp(`^TST-14, ${title.slice(0, 60)}.*${title.slice(-40).replace('.', '\\.')}`))
+    await words.hover()
+    await expect(words).toHaveAttribute('title', title)
+    await expect(row(page, 'TST-14')).toContainText('Label 2')
+    await expect(row(page, 'TST-14')).not.toContainText('Label 3')
+    await expect(row(page, 'TST-14').getByText('+37')).toBeVisible()
+    await row(page, 'TST-15').locator('.issue-title').hover()
+    await expect(row(page, 'TST-15').locator('.issue-title')).not.toHaveAttribute('title')
+  }
 })
 
 test('a filter narrows what shows, says so, and one press takes it off', async ({ page }) => {
@@ -684,7 +899,9 @@ for (const layout of ['list', 'board']) {
       for (const one of document.querySelectorAll('main button')) {
         if (!one.checkVisibility()) continue
         const { x, y, width, height } = one.getBoundingClientRect()
-        // Only what is in sight: the others are under the bar, or below.
+        // Only what is in sight, and not cut in two by the end of its list.
+        const list = one.closest('.issue-list, .issue-cards')?.getBoundingClientRect()
+        if (list && (y - 4 < list.top || y + height + 4 > list.bottom)) continue
         const middle = document.elementFromPoint(x + width / 2, y + height / 2)
         if (!middle || !one.contains(middle)) continue
         const hits = [[-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]].every(([dx = 0, dy = 0]) => {

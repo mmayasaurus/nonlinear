@@ -4,7 +4,7 @@ import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useAsked } from './claim-question.tsx'
-import { choicesFor, labelChoices, lines, NONE, projectChoices, TickSections } from './choices.tsx'
+import { choicesFor, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
 import { toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
 import type { Changing } from './rows.ts'
 import type { Known } from './view.ts'
@@ -29,9 +29,6 @@ type ChangeMenuProps = {
 )
 
 const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owners' }
-
-/** So many lines and more get one to search with. */
-const MANY = 8
 
 /** What all of them have, or `null` if they differ. */
 function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | null {

@@ -1,0 +1,86 @@
+import { useEffect, useEffectEvent, useRef } from 'react'
+import { Button as Pressed } from 'react-aria-components/Button'
+import { Input, SearchField } from 'react-aria-components/SearchField'
+import { Icon } from '../../icons/icon.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { issues } from './words.tsx'
+
+const NAME = 'Search in this view'
+
+/** Searching inside a view, in its bar: a button, or the field once it is open. `null` is
+    closed. ⌘F opens it from anywhere on the screen. Esc empties the field, and then it
+    closes it. */
+export function ViewSearch({ typed, onType, onClose, onFirst }: {
+  typed: string | null
+  onType: (typed: string) => void
+  onClose: () => void
+  /** To the first hit: by the arrow down, or Enter. */
+  onFirst: () => void
+}) {
+  const field = useRef<HTMLInputElement>(null)
+  const open = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key.toLowerCase() !== 'f' || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return
+    // What lies over the screen has the keys.
+    if (event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog], [role=menu], .pop')) return
+    event.preventDefault()
+    if (typed === null) onType('')
+    field.current?.select()
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', open)
+    return () => {
+      window.removeEventListener('keydown', open)
+    }
+  }, [])
+
+  if (typed === null) {
+    return (
+      <IconButton
+        icon="search"
+        label={NAME}
+        onPress={() => {
+          onType('')
+        }}
+      />
+    )
+  }
+  return (
+    <div
+      className="issue-search"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && typed === '') onClose()
+        else if (event.key === 'ArrowDown' || (event.key === 'Enter' && event.target === field.current)) {
+          event.preventDefault()
+          onFirst()
+        }
+      }}
+    >
+      <SearchField aria-label={NAME} className="issue-search-field" autoFocus value={typed} onChange={onType}>
+        <Icon name="search" size={16} />
+        <Input ref={field} />
+      </SearchField>
+      {/* Not in the field: there it would be the one that only empties it. */}
+      <Pressed className="issue-search-close" aria-label="Close the search" onPress={onClose}>
+        <Icon name="close" size={14} />
+      </Pressed>
+    </div>
+  )
+}
+
+/** How many have it, below the bar. The big search looks at all issues, and at their texts. */
+export function SearchNote({ typed, found, of, onEverything }: { typed: string; found: number; of: number; onEverything: () => void }) {
+  const word = typed.trim()
+  return (
+    <div className="issue-search-note">
+      <span role="status">
+        {word !== '' && (
+          <>
+            {found === 0 ? 'None' : found} of {issues(of)} {found > 1 ? 'have' : 'has'} “<Words>{word}</Words>” in {found > 1 ? 'them' : 'it'}.
+          </>
+        )}
+      </span>{' '}
+      {word !== '' && found > 0 && <Button look="text" onPress={onEverything}>Search everything</Button>}
+    </div>
+  )
+}

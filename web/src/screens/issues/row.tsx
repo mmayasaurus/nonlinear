@@ -11,7 +11,9 @@ import { Popup } from '../../parts/popup.tsx'
 import { TickBox } from '../../parts/tick.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { toFlagged } from './edits.ts'
 import { flagsOf } from './flags.ts'
+import { marksIn } from './search.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
 import { Face, FlagWords, flagWhy, statusOf, whoName } from './words.tsx'
 
@@ -55,7 +57,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
     <>
       {isChoosing && <TickBox on={isChosen} />}
       {show.includes('priority') && <PriorityMark level={row.priority} />}
-      {show.includes('number') && <span className="issue-number">{row.id}</span>}
+      {show.includes('number') && <span className="issue-number"><Key row={row} /></span>}
       <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
       <span className="issue-row-title">
         <Title row={row} />
@@ -90,7 +92,7 @@ export function CardInside({ row, isChosen }: InsideProps) {
       {(isChoosing || show.includes('number') || show.includes('priority')) && (
         <span className="issue-card-top">
           {isChoosing && <TickBox on={isChosen} />}
-          <span className="issue-card-number">{show.includes('number') && row.id}</span>
+          <span className="issue-card-number">{show.includes('number') && <Key row={row} />}</span>
           {show.includes('priority') && <PriorityMark level={row.priority} />}
         </span>
       )}
@@ -113,9 +115,37 @@ export function CardInside({ row, isChosen }: InsideProps) {
   )
 }
 
+/** At most two lines, or three on a card. VoiceOver reads all of it, with the row, and a small
+    label shows it to whoever points at it. */
 function Title({ row: { title } }: { row: IssueRow }) {
   const { words = '' } = use(Look)
-  return <Found words={words}>{title}</Found>
+  return (
+    <span
+      className="issue-title"
+      onPointerEnter={({ currentTarget: one }) => {
+        if (isCut(one)) one.title = title
+        else one.removeAttribute('title')
+      }}
+    >
+      <Found words={marksIn(title, words)}>{title}</Found>
+    </span>
+  )
+}
+
+/** WebKit says the same height for all of it and for what shows. So this asks without the limit,
+    and nothing of that is ever drawn. */
+function isCut(one: HTMLElement): boolean {
+  const { clientHeight } = one
+  one.style.webkitLineClamp = 'none'
+  const isMore = one.clientHeight > clientHeight
+  one.style.webkitLineClamp = ''
+  return isMore
+}
+
+/** The key, with what was searched for in it. */
+function Key({ row: { id } }: { row: IssueRow }) {
+  const { words = '' } = use(Look)
+  return <Found words={marksIn(id, words)}>{id}</Found>
 }
 
 /** The portrait of whoever has it. A press opens what that agent is working on. */
@@ -153,6 +183,9 @@ function Does({ row }: { row: IssueRow }) {
   )
 }
 
+/** As many labels show as flags do. The others are counted. */
+const LABELS = 2
+
 /** What the Display menu can add. */
 function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
   const { show, known } = use(Look)
@@ -163,13 +196,18 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
     </span>
   )
   const [met, of] = row.done_means
+  const labels = show.includes('labels') ? row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? []) : []
+  const others = labels.slice(LABELS)
   const facts = [
-    ...(show.includes('labels')
-      ? row.labels.flatMap((id) => {
-          const label = known.labels.find((one) => one.id === id)
-          return label ? [<span key={`label ${String(id)}`} className="issue-fact"><LabelDot color={label.color} /><span><Words>{label.name}</Words></span></span>] : []
-        })
-      : []),
+    ...labels.slice(0, LABELS).map(({ id, name, color }) => (
+      <span key={`label ${String(id)}`} className="issue-fact"><LabelDot color={color} /><span><Words>{name}</Words></span></span>
+    )),
+    others.length > 0 && (
+      <span key="labels" className="issue-fact" title={others.map(({ name }) => name).join(', ')}>
+        <span aria-hidden="true">+{others.length}</span>
+        <span className="unseen">{others.length === 1 ? 'and 1 more label' : `and ${String(others.length)} more labels`}</span>
+      </span>
+    ),
     show.includes('due') && row.due_on !== null && (
       <span key="due" className="issue-fact"><Icon name="calendar" size={15} label="Due" /><Day on={row.due_on} /></span>
     ),
@@ -253,7 +291,7 @@ function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly Flag
                   look="text"
                   off={off}
                   onPress={() => {
-                    onEdit([{ what: { issue: row.id }, changes: [{ field: 'flagged', from: true, to: false }] }])
+                    onEdit(toFlagged([row], false))
                   }}
                 >
                   Take it off

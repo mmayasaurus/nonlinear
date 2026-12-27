@@ -3,13 +3,16 @@ import type { IconName } from '../../icons/icons.ts'
 import { FlagMark, flagKinds, flagName, LabelDot, PriorityMark, priorities, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { isRecent, statusesOf, valuesOf } from './arrange.ts'
+import { isRecent, statusesOf, valuesOf, words } from './arrange.ts'
 import { finishes } from './flags.ts'
 import type { Condition, Filter, FilterBy, Known, Value, View } from './view.ts'
 import { Face, groupHead, OWNER, whoName } from './words.tsx'
 
 /** Names are never only a space, so this can't be one of them. */
 export const NONE = ' '
+
+/** So many lines and more get one to search with. */
+export const MANY = 8
 
 /** A line of a menu. It can stand for several values: a status of two teams, for example. */
 export interface Choice {
@@ -41,7 +44,6 @@ const one = (value: string | number, name: string, icon: Choice['icon'], group?:
 /** The line for "has none". Its place for a mark stays empty. */
 const none = (name: string): Choice => ({ id: NONE, values: [null], name, icon: <span style={{ width: 17 }} /> })
 
-const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 const sorted = (names: Iterable<string>) => [...new Set(names)].sort((a, b) => words.compare(a, b))
 
 /** What an issue can be filtered by, one line for each. What has no list of its own, such as

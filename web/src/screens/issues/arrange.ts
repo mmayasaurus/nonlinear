@@ -115,7 +115,8 @@ type Ranked = Place & { rows: IssueRow[] }
 
 /** After everything that has a name. */
 const LAST = Number.MAX_SAFE_INTEGER
-const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+/** Names in their order: "Agent 2" is before "agent 10". */
+export const words = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 function byRank(one: Rank, other: Rank): number {
   for (let i = 0; i < Math.max(one.length, other.length); i++) {
@@ -143,6 +144,21 @@ const usual = ['todo', 'progress', 'review', 'needs_check', 'done']
 
 export type OfStatus = Extract<GroupOf, { by: 'status' }>
 
+function columnOf(kind: string, name: string): string {
+  return `status ${kind} ${name.toLowerCase()}`
+}
+
+/** A team can hide a status, and then no board has its issues. With this they are there, for
+    the columns that `isShown` says, by the ID of the group. */
+export function withHidden(known: Known, isShown: (column: string) => boolean): Known {
+  if (!known.teams.some(({ statuses }) => statuses.some(({ hidden }) => hidden))) return known
+  const teams = known.teams.map((team) => ({
+    ...team,
+    statuses: team.statuses.map((status) => (status.hidden && isShown(columnOf(status.kind, status.name)) ? { ...status, hidden: false } : status)),
+  }))
+  return { ...known, teams }
+}
+
 function statusGroups({ teams }: Known, layout: View['layout']) {
   const order = kindOrder[layout]
   const kindRank = (kind: string) => (order.includes(kind) ? order.indexOf(kind) : order.length)
@@ -153,7 +169,7 @@ function statusGroups({ teams }: Known, layout: View['layout']) {
     for (const { id, name, kind, hidden: isHidden } of statuses) {
       // Its place among those of its own kind. A team may have more of another kind.
       const at = statuses.filter((one) => one.kind === kind).findIndex((one) => one.id === id)
-      const key = `status ${kind} ${name.toLowerCase()}`
+      const key = columnOf(kind, name)
       const group = groups.get(key) ?? { id: key, of: { by: 'status', kind, name, statuses: [] }, rank: [kindRank(kind), at, name] }
       group.of.statuses.push(id)
       groups.set(key, group)

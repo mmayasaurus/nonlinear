@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
-import { IconButton } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import type { Group } from './arrange.ts'
 import { finishes } from './flags.ts'
 import { GroupHead } from './list.tsx'
@@ -19,6 +19,8 @@ interface BoardProps extends RowsProps {
   onOpenColumns: (open: OpenColumns) => void
   /** Gives the focus to a card, once it is there. */
   focusOn: (id: string) => void
+  /** The issues that would be here if their team didn't hide the status, in their columns. */
+  hidden: readonly Group[]
 }
 
 export type OpenColumns = Readonly<Record<string, boolean>>
@@ -30,9 +32,10 @@ export function isColumnOpen({ id, of }: Group, open: OpenColumns, isNarrow: boo
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, ...props }: BoardProps) {
+export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
   const { groups, chosen } = props
-  const { around, list } = useRows(props, true)
+  // What is folded can't be chosen.
+  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, isNarrow)) }, true)
   const board = useRef<HTMLDivElement>(null)
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
@@ -42,9 +45,12 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, ...props }:
     if (!group) return
     turned.current = null
     const [first] = group.rows
+    const buttons = [...(board.current?.parentElement?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])]
     if (first && isColumnOpen(group, open, isNarrow)) focusOn(first.id)
-    else [...(board.current?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])].find((one) => one.dataset['turns'] === group.id)?.focus()
+    // One that a team hides has no strip. It is only counted, at the end.
+    else (buttons.find((one) => one.dataset['turns'] === group.id) ?? buttons.find((one) => one.dataset['turns'] === ''))?.focus()
   })
+  const away = hidden.reduce((sum, { rows }) => sum + rows.length, 0)
   return (
     <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
       <div
@@ -71,6 +77,21 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, ...props }:
           />
         ))}
       </div>
+      {away > 0 && (
+        <p className="issue-board-hidden">
+          {issues(away)} {away === 1 ? 'isn’t' : 'aren’t'} on this board, because {away === 1 ? 'its' : 'their'} {hidden.length === 1 ? 'column is' : 'columns are'} hidden.{' '}
+          <Button
+            look="text"
+            data-turns=""
+            onPress={() => {
+              turned.current = hidden[0] ?? null
+              onOpenColumns({ ...open, ...Object.fromEntries(hidden.map(({ id }) => [id, true])) })
+            }}
+          >
+            Show {away === 1 ? 'it' : 'them'}
+          </Button>
+        </p>
+      )}
     </Look>
   )
 }

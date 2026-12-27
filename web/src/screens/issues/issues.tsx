@@ -5,7 +5,7 @@ import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { arrange } from './arrange.ts'
+import { arrange, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
@@ -15,11 +15,13 @@ import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
 import type { RowsLook } from './row.tsx'
 import type { Changing } from './rows.ts'
+import { search } from './search.ts'
 import { SeveralBar } from './several.tsx'
 import type { View } from './view.ts'
+import { SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
-interface IssuesProps extends Omit<RowsLook, 'show'> {
+interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
   /** What these are, for VoiceOver: "Issues of Claims and status". */
   label: string
   /** All that the place has. The view decides which of them show. */
@@ -42,8 +44,10 @@ interface IssuesProps extends Omit<RowsLook, 'show'> {
   onOpenColumns?: ((open: OpenColumns) => void) | undefined
   /** At the right edge, beside the issues: the strip with an agent's work. */
   beside?: ReactNode
-  /** Instead of the list or the board, if the place has no issue at all. */
-  empty?: ReactNode
+  /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
+  empty: ReactNode
+  /** Opens the big search, with what was typed in the one inside this view. */
+  onSearchEverything: (typed: string) => void
 }
 
 /** Less than this, in pixels, and only the columns where the work is are open. */
@@ -64,16 +68,33 @@ export function Issues(props: IssuesProps) {
   const columns = props.open ?? ownColumns
   const isNarrow = useNarrow(place)
 
-  const groups = useMemo(() => arrange(rows, view, today, known), [rows, view, today, known])
-  const of = useMemo(() => {
-    const all = arrange(rows, { ...view, filter: [], groupBy: 'nothing' }, today, known)
-    return all.reduce((sum, group) => sum + group.rows.length, 0)
+  /** What is searched for inside this view. `null`: the search is closed. */
+  const [typed, setTyped] = useState<string | null>(null)
+  const word = (typed ?? '').trim()
+  const isBoard = view.layout === 'board'
+
+  const hits = useMemo(() => search(rows, word), [rows, word])
+  const groups = useMemo(
+    () => arrange(hits, view, today, withHidden(known, (column) => columns[column] === true)),
+    [hits, view, today, known, columns],
+  )
+  const count = (all: readonly Group[]) => all.reduce((sum, group) => sum + group.rows.length, 0)
+  const found = count(groups)
+  /** What the view has without the search, and what the place has without the filter too. */
+  const [inView, inPlace] = useMemo(() => {
+    const so = { ...view, groupBy: 'nothing' } as const
+    return [count(arrange(rows, so, today, known)), count(arrange(rows, { ...so, filter: [] }, today, known))]
   }, [rows, view, today, known])
-  const found = groups.reduce((sum, group) => sum + group.rows.length, 0)
+  /** What a team keeps off its boards. Only of what the view would show. */
+  const hidden = useMemo(() => {
+    if (!isBoard) return []
+    const isThere = new Set(groups.flatMap((group) => group.rows))
+    const all = arrange(hits, { ...view, groupBy: 'status' }, today, withHidden(known, () => true))
+    return all.map((group) => ({ ...group, rows: group.rows.filter((row) => !isThere.has(row)) })).filter((group) => group.rows.length > 0)
+  }, [isBoard, groups, hits, view, today, known])
 
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
-  const isBoard = view.layout === 'board'
   const seen = useMemo(
     () => (isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups),
     [groups, isBoard, columns, isNarrow],
@@ -105,13 +126,24 @@ export function Issues(props: IssuesProps) {
     props.onEdit(edits)
   }
 
+  // The bar takes some of the room. What was chosen last may not be in sight then.
+  const wasChosen = useRef(false)
+  useEffect(() => {
+    if (wasChosen.current) line.bring?.()
+    wasChosen.current = false
+  })
+
   const filtering = { view, onView, rows, known, today, showsProject }
   const showing = {
     ...props,
     show: view.show,
+    words: word,
     groups,
     chosen,
-    onChoose: setChosen,
+    onChoose: (ids: ReadonlySet<string>) => {
+      wasChosen.current = true
+      setChosen(ids)
+    },
     onChange: (what: Changing, row: IssueRow) => {
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
@@ -119,6 +151,9 @@ export function Issues(props: IssuesProps) {
   const single = open?.on === undefined || open.on === null ? undefined : shown.find(({ id }) => id === open.on)
   // Its row is gone. The menu doesn't come back with it.
   if (open && open.on !== null && !single) setOpen(null)
+  const searchEverything = () => {
+    props.onSearchEverything(word)
+  }
   return (
     <ClaimQuestion {...{ rows, known, returnTo, off }} onEdit={send}>
     <div className="issues">
@@ -133,14 +168,28 @@ export function Issues(props: IssuesProps) {
           choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }]}
         />
         <span className="issues-bar-end">
+          <ViewSearch
+            typed={typed}
+            onType={setTyped}
+            onClose={() => {
+              setTyped(null)
+              focusBack()
+            }}
+            onFirst={() => {
+              if (shown[0]) focusOn(shown[0].id)
+            }}
+          />
           <FilterMenu {...filtering} />
           <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
         </span>
       </div>
-      <FilterBar {...filtering} found={found} of={of} />
+      <FilterBar {...filtering} found={inView} of={inPlace} />
+      {typed !== null && <SearchNote typed={typed} found={found} of={inView} onEverything={searchEverything} />}
       <div className="issues-beside">
         <div className="issues-place" ref={place}>
-          {rows.length === 0 && empty !== undefined ? empty : found === 0 && view.filter.length > 0 ? (
+          {rows.length === 0 ? empty : found === 0 && word !== '' ? (
+            <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
+          ) : found === 0 && view.filter.length > 0 ? (
             <Empty
               title="No issue fits these filters"
               icon="filter"
@@ -154,8 +203,22 @@ export function Issues(props: IssuesProps) {
                 </Button>
               }
             />
+          ) : found === 0 && hidden.length === 0 && !(isBoard && view.groupBy === 'status') ? (
+            <Empty
+              title="Everything here is finished"
+              icon="check"
+              actions={
+                <Button
+                  onPress={() => {
+                    onView({ ...view, finished: 'all' })
+                  }}
+                >
+                  Show what is finished
+                </Button>
+              }
+            />
           ) : isBoard ? (
-            <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} focusOn={focusOn} />
+            <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={props.onOpenColumns ?? setOwnColumns} {...{ focusOn, hidden }} />
           ) : (
             <IssueList {...showing} label={label} />
           )}

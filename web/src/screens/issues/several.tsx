@@ -107,7 +107,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
               rows={rows}
               known={known}
               asksOn={bar}
-              isOpen={open === what}
+              isOpen={open === what && off === undefined}
               onOpenChange={(isOpen) => {
                 onOpen(isOpen ? what : null)
               }}
@@ -178,6 +178,19 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
           </Button>
         </div>
       </Toolbar>
+      {/* The button can't open it now. A key does, and each line says why nothing can be
+          changed, as on a single row. */}
+      {open && off !== undefined && (
+        <ChangeMenu
+          what={open}
+          {...{ rows, known, off, returnTo }}
+          anchor={bar}
+          isOpen
+          onOpenChange={() => {
+            onOpen(null)
+          }}
+        />
+      )}
       <Ask
         title={`Put ${issues(ids.length)} in the trash?`}
         about={few(ids)}
