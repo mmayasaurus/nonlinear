@@ -3626,6 +3626,36 @@ fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {
     assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
 }
 
+/// The owner saves what held the first Quit up, and changes something else. That is on its
+/// way at the second Quit, and gets the same moment as at any Quit.
+#[test]
+fn a_second_quit_right_after_asks_once_more_and_waits_for_what_is_on_its_way() {
+    let mac = Mac::new();
+    let mut app = mac.start();
+    let page = app.page();
+    answers(&app, &page, "needs_you");
+    app.tell(&json!({ "do": "quit" }));
+    until("the page to be asked", || {
+        (hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(app.is_running());
+    // Half a second after it is asked the next time, all of it is there.
+    answers(&app, &page, "saving");
+    app.js(&page, "window.soon = 500; 1");
+    app.tell(&json!({ "do": "quit" }));
+    assert!(app.ended().success());
+    // The page was never told to keep what it can in a hurry: nothing was left to keep.
+    let app = mac.start();
+    let page = app.page();
+    let basics = app.call(&page, &json!({ "window": "basics" }));
+    assert_eq!(
+        basics["body"]["ok"]["prefs"].get("at the end"),
+        None,
+        "{basics}"
+    );
+}
+
 #[test]
 fn quitting_waits_a_moment_for_what_a_page_still_saves() {
     let mac = Mac::new();

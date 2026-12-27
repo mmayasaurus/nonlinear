@@ -169,7 +169,7 @@ as `window.keptKey` and `window.keptRegion`, because by then nobody else can get
 runs a small script in the page (`crates/app/src/leaving.js`). The store answers it: `done`,
 `saving` or `needs_you`. Only a window that is `done` closes. One that needs somebody stays, in
 front. So does one that isn't done after two seconds. A second Quit within a minute goes through
-in any case, and the pages put what isn't saved into drafts first. `crates/app/src/leaving.rs`
+in any case: the pages are asked once more, and then put what still isn't saved into drafts. `crates/app/src/leaving.rs`
 says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.

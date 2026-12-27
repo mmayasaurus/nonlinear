@@ -477,12 +477,17 @@ impl Nonlinear {
     /// each page whether everything in it is saved. Only on the main thread.
     ///
     /// A second Quit right after one that the windows held up goes through, whatever they say:
-    /// the Mac must be able to shut down, and the owner to get out. Every text that isn't saved
-    /// is put into its draft first, as far as the server still takes it.
+    /// the Mac must be able to shut down, and the owner to get out. The pages are asked once
+    /// more first, as at any Quit: what held the first one up may be saved by now, and
+    /// something else may be on its way. If they aren't all done after that, every text that
+    /// isn't saved is put into its draft, as far as the server still takes it.
     fn may_end(&self) -> bool {
         let now = Instant::now();
         if lock(&self.held_up).was_right_before(now) {
-            self.pages_say(How::Last, leaving::LAST);
+            let said = self.pages_say(How::Begin, leaving::LONGEST);
+            if leaving::all(said.values().copied()) != All::Done {
+                self.pages_say(How::Last, leaving::LAST);
+            }
             return true;
         }
         let may = match quit::before_quitting(self.at_work(), self.is_everyday()) {
