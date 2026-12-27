@@ -455,7 +455,18 @@ fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
     assert_eq!(edit(&b, mine).code, Some(2));
     // Whoever said that it is done doesn't have it any more, and that is to stand down.
     a.does(&["done", &id, "It is there"]);
-    assert_eq!(edit(&a, &id).code, Some(2));
+    let said = edit(&a, &id);
+    assert_eq!(said.code, Some(2));
+    let what_next = "Nobody has it now. It needs a check.\nTo say what should change: non comment \
+                     TST-1 TEXT\nWhat else there is: non next\n";
+    assert!(said.err.ends_with(what_next), "{said:?}");
+    // Whoever only let go of one can claim it again.
+    let let_go = team.issue("Let go");
+    a.does(&["claim", &let_go]);
+    a.does(&["unclaim", &let_go]);
+    let said = edit(&a, &let_go);
+    let what_next = format!("To claim it: non claim {let_go}\nWhat else there is: non next\n");
+    assert!(said.err.ends_with(&what_next), "{said:?}");
     // Whoever filed it has nothing to stand down from, but it stays as it was done.
     let filed = b.ok(&["create", "Filed and done"]);
     let filed = filed.as_str().unwrap();
@@ -529,6 +540,14 @@ fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
         (
             &["--priority", "5"],
             "error: invalid value '5' for '--priority <0-4>': it is one of 1 ",
+        ),
+        (
+            &["--estimate", "nan"],
+            "error: invalid value 'nan' for '--estimate <NUMBER>': it is a ",
+        ),
+        (
+            &["--estimate", "inf"],
+            "error: invalid value 'inf' for '--estimate <NUMBER>': it is a ",
         ),
         (
             &["--title", "Two", "words"],

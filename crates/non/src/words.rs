@@ -354,6 +354,13 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
+        // The server says so if claiming it again helps. It doesn't for work that is done,
+        // which nobody checks for themselves.
+        ("claim_ended", Command::Edit { id, .. })
+            if !failed.message.contains("claim it again first") =>
+        {
+            format!("To say what should change: non comment {id} TEXT\n{others}")
+        }
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),

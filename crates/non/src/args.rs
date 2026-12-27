@@ -350,7 +350,7 @@ pub(crate) enum Command {
         /// The platform. It becomes the label "Platform › PLATFORM"
         #[arg(long, value_name = "PLATFORM")]
         platform: Option<String>,
-        /// 1 is urgent, 2 high, 3 medium and 4 low. The words do as well
+        /// 1 is urgent, 2 high, 3 medium and 4 low
         #[arg(long, value_name = "1-4", value_parser = priority)]
         priority: Option<u8>,
         /// A label. Repeat it for each
@@ -419,7 +419,7 @@ pub(crate) struct Edits {
     /// The number of the title and description that you read, as non view shows it
     #[arg(long, value_name = "NUMBER")]
     pub seen: Option<u32>,
-    /// 1 is urgent, 2 high, 3 medium, 4 low and 0 none. The words do as well
+    /// 1 is urgent, 2 high, 3 medium, 4 low and 0 none
     #[arg(long, value_name = "0-4", value_parser = priority)]
     pub priority: Option<u8>,
     /// A label to put on. In a group that allows one, it replaces the other. Repeat it for each
@@ -432,7 +432,7 @@ pub(crate) struct Edits {
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
     /// How big it is, a number from 0 up
-    #[arg(long, value_name = "NUMBER")]
+    #[arg(long, value_name = "NUMBER", value_parser = estimate)]
     pub estimate: Option<f64>,
     /// The part of the product that it is about
     #[arg(long, value_name = "AREA")]
@@ -455,8 +455,8 @@ pub(crate) struct Edits {
     /// One that it won't change after all. Repeat it for each
     #[arg(long = "no-touches", value_name = "PATH")]
     pub no_touches: Vec<String>,
-    /// Something to leave empty from now on. Repeat it for each
-    #[arg(long, value_enum, value_name = "WHAT")]
+    /// Leave this empty: area, due, estimate, parent or project. Repeat it for each
+    #[arg(long, value_enum, value_name = "WHAT", hide_possible_values = true)]
     pub clear: Vec<Clear>,
     #[command(flatten)]
     pub owners: ForTheOwner,
@@ -504,6 +504,13 @@ fn priority(text: &str) -> Result<u8, String> {
          a word"
             .into()
     })
+}
+
+/// Reads an estimate. Words such as `nan` are numbers for Rust, and JSON has none for them:
+/// they would arrive as nothing, and take away what is there.
+fn estimate(text: &str) -> Result<f64, String> {
+    let number = text.parse().ok().filter(|number: &f64| number.is_finite());
+    number.ok_or_else(|| "it is a number, such as 3 or 0.5".into())
 }
 
 #[derive(Debug, Subcommand)]
@@ -572,6 +579,8 @@ The type, the status, the owners, what \"done\" means and how much proof is need
 owner to change. Say it in a comment if one of them should be another: non comment ABC-12 TEXT
 
 Put each text of more than one word in quotes. A single - reads it from standard input.
+A priority can also be a word: urgent, high, medium, low or none. A label of a group is
+written with it, such as \"Size › Small\", and one that isn't there yet is made.
 
 ";
 
