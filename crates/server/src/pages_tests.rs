@@ -64,3 +64,22 @@ async fn the_page_says_first_how_it_looks() {
          data-font=\"atkinson\" lang=\"en\">\n<p>&lt;html</p></html>"
     );
 }
+
+/// The addresses that the window's own list of screens can make, of every form that a line
+/// has. They are made from that list: web/src/screens/shell/screen.test.ts says how.
+const OF_THE_WINDOW: &str = include_str!("../../../web/src/screens/addresses.txt");
+
+#[test]
+fn every_address_that_the_window_has_for_a_screen_gets_the_page() {
+    let all: Vec<&str> = OF_THE_WINDOW.lines().collect();
+    // Without these the test would hold whatever the file says.
+    for one in ["/waiting", "/issue/T-1", "/preferences/look"] {
+        assert!(all.contains(&one), "{one} is missing in addresses.txt");
+    }
+    for address in all {
+        assert!(super::is_a_screen(address), "{address} isn't a screen");
+        // Not only by its letters: nothing else of the server is at that address.
+        let found = crate::auth::Address::of(address, true);
+        assert_eq!(found, crate::auth::Address::Page, "{address}");
+    }
+}

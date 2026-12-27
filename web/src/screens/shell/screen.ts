@@ -1,0 +1,249 @@
+import type { ComponentType } from 'react'
+import type { IconName } from '../../icons/icons.ts'
+import type { Does } from '../../keys.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+
+// What a line of the list of screens says, see ../all.ts, and how an address finds its screen.
+// Nothing in here knows the router or the store, so it can be tried without either.
+
+/** Where the entry of a screen stands in the sidebar.
+    - `head`: a small button beside the team's name, such as "New issue".
+    - `news`: at the top, with a number: what needs the owner, and what happened.
+    - `team`: a place of the team that the window shows.
+    - `project`: one entry for each project of that team.
+    - `foot`: at the bottom. */
+export type Place = 'head' | 'news' | 'team' | 'project' | 'foot'
+
+/** What an address says, looked up: this is what a screen is given.
+    - `team`, `project`, `issue`: what `:team`, `:project` and `:issue` in its address stand for.
+      They are there if the address has that part. An issue comes by the ID that it has now.
+    - `page`: one of the screen's `pages`, the first one if the address names none.
+    - `words`: any other part with a colon, such as `:file`, as it stands in the address. */
+export interface At {
+  team?: TeamView
+  project?: ProjectView
+  issue?: string
+  page?: string
+  words: Readonly<Record<string, string>>
+}
+
+/** A screen over another one also gets what closes it. */
+export interface ScreenProps extends At {
+  /** Only for a screen that is `over` another: goes back to the one below. */
+  close: () => void
+}
+
+export interface Screen {
+  /** Where it is, beginning with a slash: `/waiting`, `/issue/:issue`, `/team/:team/issues`,
+      `/preferences/:page?`. A part with a colon stands for something: `:team` for a team's
+      prefix, `:project` for a project's number, `:issue` for an issue's ID, `:page` for one of
+      `pages`, and anything else for a plain word. Only letters, digits, `-` and `_`: the server
+      takes nothing else for the address of a screen. */
+  address: string
+  /** What it is called: in the title of the window, in what VoiceOver says when it comes up,
+      and in its entry in the sidebar. A function, for one that is named after what it shows. */
+  name: string | ((at: At & { row?: IssueRow | undefined }) => string)
+  place?: Place
+  icon?: IconName
+  /** The key that leads here, by what it does in `keys.ts`. */
+  key?: Does
+  /** The pages that it has under `:page`, each with its name. */
+  pages?: Readonly<Record<string, string>>
+  /** It stands over the screen that was there before, as a dialog does: "New issue". */
+  over?: true
+  /** It stands alone in the window, without the sidebar: the first start. */
+  alone?: true
+  /** The number beside its entry: how many things wait. A hook. Nothing or 0 shows none. */
+  useCount?: () => number | undefined
+  /** The screen itself. A line without one is a screen that isn't built yet: it has no entry,
+      no key and no address. */
+  screen?: ComponentType<ScreenProps>
+}
+
+/** Something that is always in the window and has no address: the command menu, the list of
+    shortcuts. It opens and closes by itself. */
+export interface Always {
+  name: string
+  always: ComponentType
+}
+
+export type Line = Screen | Always
+
+/** A screen that is there. */
+export type Built = Screen & { screen: ComponentType<ScreenProps> }
+
+export const isBuilt = (line: Line): line is Built => 'screen' in line && line.screen !== undefined
+export const isAlways = (line: Line): line is Always => 'always' in line
+
+/** What the server takes for the address of a screen: `is_a_screen` in
+    crates/server/src/pages.rs. A sign in percent form is left out here, because no address of
+    ours needs one. */
+const plainPart = /^[A-Za-z0-9_-]+$/
+const partOfAnAddress = /^(?:[a-z][a-z0-9-]*|:[a-z]+\??)$/
+
+/** What is wrong with a list of screens, in sentences. Nothing if it is fine. A test asks this
+    of the real list, so that a wrong line is found before anybody opens the window. */
+export function faults(lines: readonly Line[]): string[] {
+  const said: string[] = []
+  const seen = new Map<string, string>()
+  const keys = new Map<string, string>()
+  for (const line of lines) {
+    if (isAlways(line)) continue
+    const { address, pages, key, place } = line
+    const parts = address.split('/').slice(1)
+    // These belong to the server: what programs ask, and the files of the page.
+    if (address === '/' || parts[0] === 'v1' || parts[0] === 'assets') {
+      said.push(`${address}: no screen is at "/", under "/v1" or under "/assets".`)
+      continue
+    }
+    if (!address.startsWith('/') || parts.some((part) => !partOfAnAddress.test(part))) {
+      said.push(`${address}: an address is made of small letters, digits and "-", and of parts with a colon such as ":team".`)
+      continue
+    }
+    if (parts.some((part, at) => part.endsWith('?') && at !== parts.length - 1)) {
+      said.push(`${address}: only the last part can be left out.`)
+    }
+    if (parts.includes(':page') || parts.includes(':page?')) {
+      if (!pages || Object.keys(pages).length === 0) said.push(`${address}: it has ":page", so it needs "pages".`)
+      else if (Object.keys(pages).some((page) => !plainPart.test(page))) said.push(`${address}: the name of a page is a plain word.`)
+    } else if (pages) {
+      said.push(`${address}: it has "pages", so its address needs ":page".`)
+    }
+    // Two addresses are the same one if only the names of their parts differ.
+    const shape = parts.map((part) => (part.startsWith(':') ? ':' : part)).join('/')
+    const other = seen.get(shape)
+    if (other !== undefined) said.push(`${address}: ${other} is the same address.`)
+    seen.set(shape, address)
+    if (key !== undefined) {
+      const taken = keys.get(key)
+      if (taken !== undefined) said.push(`${address}: the key for "${key}" leads to ${taken} already.`)
+      keys.set(key, address)
+    }
+    if (place === 'team' && !parts.includes(':team')) said.push(`${address}: a place of a team needs ":team" in its address.`)
+    if (place === 'project' && !parts.includes(':project')) said.push(`${address}: the entry of a project needs ":project" in its address.`)
+    if ((place === 'head' || place === 'news' || place === 'foot') && parts.some((part) => part.startsWith(':') && part !== ':page?')) {
+      said.push(`${address}: an entry that is always in the sidebar can't need a team, a project or an issue.`)
+    }
+  }
+  return said
+}
+
+/** What is known of the data, to look up what an address names. */
+export interface Known {
+  teams: readonly TeamView[]
+  projects: readonly ProjectView[]
+}
+
+/** What an address leads to.
+    - `screen`: this one, with what it is given.
+    - `elsewhere`: the same thing has another address, and that one is the right one.
+    - `nowhere`: nothing is there. `why` says what is missing, and `named` what the address
+      called it. */
+export type Leads =
+  | { to: 'screen'; screen: Built; at: At }
+  | { to: 'elsewhere'; address: string }
+  | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'page'; named?: string }
+
+/** The address of a screen: `addressOf('/issue/:issue', { issue: 'TST-14' })`. A part that can
+    be left out, and isn't named, is left out. */
+export function addressOf(address: string, parts: Readonly<Record<string, string | number>> = {}): string {
+  const made = address
+    .split('/')
+    .slice(1)
+    .flatMap((part) => {
+      if (!part.startsWith(':')) return [part]
+      const name = part.replace(/^:|\?$/g, '')
+      const value = parts[name]
+      if (value === undefined) {
+        if (part.endsWith('?')) return []
+        throw new Error(`The address ${address} needs "${name}".`)
+      }
+      if (!plainPart.test(String(value))) throw new Error(`"${String(value)}" can't be a part of an address.`)
+      return [String(value)]
+    })
+  return `/${made.join('/')}`
+}
+
+/** Looks up what the parts of an address stand for. `parts` is what the address `asked` has for
+    each part with a colon, as the router found them. If the same thing is written in another
+    way there, such as in small letters, the right address comes back. */
+export function lookUp(screen: Built, parts: Readonly<Record<string, string | undefined>>, { teams, projects }: Known, asked: string): Leads {
+  const at: { -readonly [K in keyof At]: At[K] } = { words: {} }
+  const words: Record<string, string> = {}
+  /** The parts as they should stand in the address. */
+  const right: Record<string, string> = {}
+  for (const [name, value] of Object.entries(parts)) {
+    if (value === undefined) continue
+    right[name] = value
+    if (name === 'team') {
+      const team = teams.find(({ prefix }) => prefix.toLowerCase() === value.toLowerCase())
+      if (!team) return { to: 'nowhere', why: 'team', named: value }
+      at.team = team
+      right[name] = team.prefix
+    } else if (name === 'project') {
+      const project = /^[1-9]\d{0,15}$/.test(value) ? projects.find(({ id }) => id === Number(value)) : undefined
+      if (!project) return { to: 'nowhere', why: 'project', named: value }
+      at.project = project
+      at.team = teams.find(({ prefix }) => prefix === project.team)
+    } else if (name === 'issue') {
+      // Whether there is such an issue, and what it is called now, only the server knows.
+      at.issue = value
+    } else if (name === 'page') {
+      if (!screen.pages || !Object.hasOwn(screen.pages, value)) return { to: 'nowhere', why: 'page', named: value }
+      at.page = value
+    } else {
+      words[name] = value
+    }
+  }
+  const [first] = Object.keys(screen.pages ?? {})
+  if (screen.pages && at.page === undefined) at.page = first
+  // The first page has two addresses, with its name and without. The short one counts.
+  if (at.page === first) delete right['page']
+  if (Object.values(right).some((part) => !plainPart.test(part))) return { to: 'nowhere', why: 'address' }
+  const address = addressOf(screen.address, right)
+  if (address !== asked) return { to: 'elsewhere', address }
+  return { to: 'screen', screen, at: { ...at, words } }
+}
+
+/** What a screen is called, with what it shows. */
+export function nameOf({ name, pages }: Screen, at: At, row?: IssueRow): string {
+  const own = typeof name === 'string' ? name : name({ ...at, row })
+  const page = at.page !== undefined && pages && at.page !== Object.keys(pages)[0] ? pages[at.page] : undefined
+  return page === undefined ? own : `${own}: ${page}`
+}
+
+/** What can stand for a part with a colon, for `samples`: the shortest and the longest. */
+const sampleParts: Readonly<Record<string, readonly [string, string]>> = {
+  team: ['T', 'A1B2C3D'],
+  project: ['1', '9007199254740991'],
+  issue: ['T-1', 'A1B2C3D-9007199254740991'],
+}
+
+/** Addresses that the lines of a list can make, of every form that each has. The server has
+    to take every one of them for the address of a screen, also of a line that isn't built yet.
+    They are written into ../addresses.txt, where a test of the server reads them. */
+export function samples(lines: readonly Line[]): string[] {
+  const made = new Set<string>()
+  for (const line of lines) {
+    if (isAlways(line)) continue
+    const names = line.address.split('/').flatMap((part) => (part.startsWith(':') ? [part.replace(/^:|\?$/g, '')] : []))
+    const pages = Object.keys(line.pages ?? {})
+    for (const which of [0, 1] as const) {
+      for (const page of pages.length > 0 ? [undefined, ...pages] : [undefined]) {
+        const parts: Record<string, string> = {}
+        for (const name of names) {
+          if (name === 'page') {
+            if (page !== undefined) parts[name] = page
+          } else {
+            parts[name] = (sampleParts[name] ?? ['a', 'A-b_9'])[which]
+          }
+        }
+        if (names.includes('page') && page === undefined && !line.address.endsWith('?')) continue
+        made.add(addressOf(line.address, parts))
+      }
+    }
+  }
+  return [...made].sort()
+}
