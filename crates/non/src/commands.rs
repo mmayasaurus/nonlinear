@@ -846,9 +846,7 @@ impl Ready {
                 ));
             }
         };
-        let sent = self
-            .client
-            .send_file(&self.place, (&file.file, &file.path), WAIT);
+        let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok)?;
         let op = Op::Attach {

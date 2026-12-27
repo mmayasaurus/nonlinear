@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{Client, ClientError, SignedIn};
+use crate::from_where::{Attachable, look};
 use fake::{Answer, Fake, Seen};
 
 #[path = "../tests/common/fake.rs"]
@@ -391,6 +392,30 @@ fn what_was_told_is_said_once_and_briefly() {
     }
 }
 
+/// A file that may be attached.
+fn judged(path: &Path) -> Attachable {
+    let (works, nowhere) = (path.parent().unwrap(), Path::new("/nowhere"));
+    look(path, works, nowhere, false, String::new).unwrap()
+}
+
+/// Whatever has its name by then.
+#[test]
+fn the_file_that_was_judged_is_the_one_that_is_sent() {
+    let home = home();
+    let fake = Fake::on(home.path(), |_| {
+        Answer::ok(json!({ "sha": "00", "size": 0 }))
+    });
+    let (path, secret) = (home.path().join("a.txt"), home.path().join("b.txt"));
+    fs::write(&path, "harmless").unwrap();
+    fs::write(&secret, "a secret").unwrap();
+    let file = judged(&path);
+    fs::rename(&path, home.path().join("c.txt")).unwrap();
+    fs::rename(&secret, &path).unwrap();
+    let sent = client(home.path()).send_file(&place(), &file, LONG);
+    assert!(sent.is_ok(), "{sent:?}");
+    assert_eq!(fake.asked().last().unwrap().body, b"harmless");
+}
+
 #[test]
 fn a_file_is_sent_whole_with_its_place() {
     let home = home();
@@ -401,10 +426,7 @@ fn a_file_is_sent_whole_with_its_place() {
     let path = home.path().join("a file");
     for content in [&b"what is in it"[..], b"", &[7; 300_000]] {
         fs::write(&path, content).unwrap();
-        let reply = {
-            let file = File::open(&path).unwrap();
-            client.send_file(&place(), (&file, &path), LONG).unwrap()
-        };
+        let reply = client.send_file(&place(), &judged(&path), LONG).unwrap();
         assert_eq!(reply.ok["size"], content.len());
         let asked = fake.asked();
         let last = asked.last().unwrap();
@@ -555,8 +577,7 @@ fn a_file_that_was_only_sent_leaves_nothing_unsure() {
     });
     let path = home.path().join("a file");
     fs::write(&path, "what is in it").unwrap();
-    let file = File::open(&path).unwrap();
-    let refused = client(home.path()).send_file(&place(), (&file, &path), LONG);
+    let refused = client(home.path()).send_file(&place(), &judged(&path), LONG);
     // Which issue it is for is only said in the next call.
     let refused = refused.unwrap_err();
     assert!(matches!(refused, ClientError::Refused(_)), "{refused:?}");

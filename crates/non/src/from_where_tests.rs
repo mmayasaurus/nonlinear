@@ -67,7 +67,7 @@ fn a_folder_that_is_swapped_after_the_look_changes_nothing() {
     let file = folders.look().unwrap();
     folders.swap(true);
     assert_eq!(fs::read(&folders.given).unwrap(), b"the keys");
-    assert_eq!(words(&file.file), "harmless");
+    assert_eq!(words(file.file()), "harmless");
     assert_eq!(file.from, None);
     assert!(folders.look().is_err());
 }
@@ -85,7 +85,7 @@ fn a_folder_that_is_swapped_all_the_time_never_lets_the_keys_out() {
         });
         let looks: Vec<String> = (0..60_000)
             .filter_map(|_| folders.look().ok())
-            .map(|file| words(&file.file))
+            .map(|file| words(file.file()))
             .collect();
         over.store(true, Ordering::Relaxed);
         assert!(!looks.is_empty());

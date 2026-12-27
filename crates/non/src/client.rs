@@ -19,6 +19,7 @@ use ureq::http::Response;
 use ureq::{Agent, Body, Error, SendBody};
 use uuid::Uuid;
 
+use crate::from_where::Attachable;
 use crate::output::ascii;
 
 /// How long is waited for a server that isn't there.
@@ -285,17 +286,19 @@ impl Client {
             .send(&call[..]);
     }
 
-    /// Sends what is in an open file, for as long as it moves. Its path is only for words.
+    /// Sends what is in a file that was judged, for as long as it moves. Its path is only for
+    /// words.
     /// The server keeps it by what it holds, so sending it again changes nothing.
     pub(crate) fn send_file(
         &mut self,
         place: &Place,
-        (file, path): (&File, &Path),
+        given: &Attachable,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
         let place = header(place)?;
+        let path = &given.path;
         let sent = self.again(wait, |agent, open, patience| {
-            let mut file = Sending::begin(file)
+            let mut file = Sending::begin(given.file())
                 .map_err(|_| about(path, "The file below can't be read, so nothing was sent."))?;
             let answer = agent
                 .put(open.at("/v1/blobs"))

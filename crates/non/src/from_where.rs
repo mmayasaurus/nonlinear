@@ -17,12 +17,18 @@ use nonlinear_wire::{EVERYDAY_FOLDER, quoted};
 /// A file that may be attached.
 pub(crate) struct Attachable {
     /// Open since before it was judged, and never opened by its name again: another file can
-    /// have that by then.
-    pub file: File,
+    /// have that by then. Only `look` puts one here.
+    file: File,
     /// Without any link in it.
     pub path: PathBuf,
     /// Where it is, if that isn't below the folder where the agent works.
     pub from: Option<String>,
+}
+
+impl Attachable {
+    pub(crate) fn file(&self) -> &File {
+        &self.file
+    }
 }
 
 /// `here` is the folder where the agent works. `all_the_same` is the command that attaches one
