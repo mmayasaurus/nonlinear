@@ -1256,6 +1256,13 @@ fn no_word_and_no_name_of_a_folder_gets_out_and_nothing_is_changed() {
 
 // ---- Much of it ----
 
+const MANY_CLAIMS: &str = "
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+    INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard, last_moved,
+                       expires_at, ended_at, end_reason)
+    SELECT issues.id, 'work', crew_id, sessions.id, i, i, i, i, i + 1, 'unclaimed'
+    FROM n, sessions, issues";
+
 /// How long it takes, and how long somebody waits meanwhile who saves or looks. For 2 GB:
 ///
 /// ```sh
@@ -1285,6 +1292,14 @@ fn much_of_it_is_counted_while_others_go_on() {
         }
         to.flush().unwrap();
     }
+    // 10,000 claims that have ended, as they pile up in months. Whose an answer is goes by those.
+    w.b.agent("agent-a", "one");
+    w.b.issue("one");
+    let made = w.b.store.write(&owner_ctx(), "seed", &(), |tx| {
+        tx.event("seed", None, Value::Null, Value::Null)?;
+        Ok(tx.conn.execute(MANY_CLAIMS, [])?)
+    });
+    assert_eq!(made.unwrap(), 10_000);
     let is_over = AtomicBool::new(false);
     let (store, over, sources) = (&w.b.store, &is_over, w.sources());
     let longest = thread::scope(|scope| {

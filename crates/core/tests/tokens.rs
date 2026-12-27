@@ -460,6 +460,24 @@ fn adds_up(all: &Tokens) {
 }
 
 #[test]
+fn whose_an_answer_is_doesnt_take_a_look_at_every_claim() {
+    let b = counting();
+    let agent = agent_in(&b, "agent-a", "run-a");
+    claim(&b, &agent, &b.issue("one"));
+    let asked = common::listen_to_writing(&b);
+    save(&b, "f", &[answer(1, "run-a", b.clock.now())]);
+    let asked = asked.lock().unwrap().clone();
+    let whose = asked.iter().filter(|sql| sql.contains("FROM session_runs"));
+    let mut seen = 0;
+    for sql in whose {
+        let plan = common::plan(&b, sql, None).join("\n");
+        assert!(!plan.contains("SCAN"), "{sql}\n{plan}");
+        seen += 1;
+    }
+    assert!(seen >= 1, "{asked:?}");
+}
+
+#[test]
 fn with_two_issues_at_once_it_is_the_one_that_was_taken_last() {
     let b = counting();
     let agent = agent_in(&b, "agent-a", "run-a");
