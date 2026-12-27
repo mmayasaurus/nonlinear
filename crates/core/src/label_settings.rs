@@ -19,7 +19,7 @@ use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
 use crate::labels::{Labels, On, note_swap, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
-use crate::things::Thing;
+use crate::things::{Thing, begin};
 use crate::undo::Event;
 use crate::{Actor, Change, CoreError, Ctx, Field, NewLabel, Store, Tx};
 
@@ -691,6 +691,35 @@ fn set_pick_one(
     }
     said.field(Field::PickOne, before, json!(to))
         .save(tx, rule.event)
+}
+
+/// Refuses to take back what a group allows, by this event, once the label at which it was set
+/// is in another one. Else that other group would be changed, or nothing, and the owner would
+/// hear that all is as it was.
+pub(crate) fn is_in_that_group(
+    conn: &Connection,
+    label: &Thing,
+    event: i64,
+) -> Result<(), CoreError> {
+    // Where it was then says the first event after that in which it went elsewhere.
+    let sql = "SELECT before -> 'fields' ->> 'group' FROM events
+               WHERE id > ?1 AND kind = 'label.group' AND after ->> 'label' = ?2
+               ORDER BY id LIMIT 1";
+    let then: Option<Option<String>> = conn
+        .query_row(sql, [event, label.id], |r| r.get(0))
+        .optional()?;
+    let Some(then) = then.flatten() else {
+        return Ok(());
+    };
+    let now = label.column(conn, "grp")?;
+    if now.as_str().map(name_key) == Some(name_key(&then)) {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(format!(
+        "{} isn't in the group \"{then}\" any more, so this can't be taken back. What that group \
+         allows is set at any label that is in it.",
+        begin(&label.name)
+    )))
 }
 
 /// The labels that had the setting of their group themselves before this event.

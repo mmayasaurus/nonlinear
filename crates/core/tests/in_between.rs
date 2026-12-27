@@ -2079,6 +2079,61 @@ fn a_move_goes_back_to_its_place_in_a_column_that_was_numbered_anew() {
     assert_eq!(now.last(), before.last());
 }
 
+/// How many labels a group allows is about that group, and not about the label at which it was
+/// set. If that one is in another group by now, the other group stays as it is, and the owner
+/// hears that nothing was taken back. Once it is back, all is as usual.
+#[test]
+fn what_a_group_allows_goes_back_only_while_the_label_is_in_it() {
+    // Into a group that begins with it, into one that is there already, and into none.
+    for to in [Some("New"), Some("Mood"), None] {
+        let b = two_teams();
+        let add = |group: &str, name: &str| {
+            let label = NewLabel {
+                team: Some("TST".into()),
+                group: Some(group.into()),
+                name: name.into(),
+                color: None,
+            };
+            let id = b.store.add_label_to_team(&owner_ctx(), label).unwrap();
+            What::Label(id)
+        };
+        let [big, _, good] = [("Size", "Big"), ("Size", "Small"), ("Mood", "Good")]
+            .map(|(group, name)| add(group, name));
+        let any = |what: &What| {
+            let what = what.clone();
+            change_it(&b, what, Field::PickOne, json!(true), json!(false)).unwrap()[0]
+        };
+        let event = any(&big);
+        any(&good);
+        let moves = |from: Value, to: Value| {
+            change_it(&b, big.clone(), Field::Group, from, to).unwrap();
+        };
+        moves(json!("Size"), json!(to));
+
+        let why = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, event, None));
+        let called = to.map_or("Big".into(), |to| format!("{to} › Big"));
+        assert_eq!(
+            why.to_string(),
+            format!(
+                "The label \"{called}\" isn't in the group \"Size\" any more, so this can't be \
+                 taken back. What that group allows is set at any label that is in it."
+            )
+        );
+        // In other capitals it is the same group.
+        moves(json!(to), json!("size"));
+        assert_eq!(undo(&b, event).unwrap().over, []);
+        let labels = basics(&b).labels.into_iter();
+        let allow_one = labels.map(|label| (label.name, label.pick_one));
+        let allow_one: Vec<_> = allow_one.collect();
+        for (name, one) in [("Big", true), ("Small", true), ("Good", false)] {
+            assert!(
+                allow_one.contains(&(name.into(), one)),
+                "{to:?} {allow_one:?}"
+            );
+        }
+    }
+}
+
 /// An issue that is canceled goes to another team, is opened again there and gets stuck. Taking
 /// the move back cancels it again, so it isn't stuck any more, and the owner has said yes to
 /// that. Whoever takes that back as well has the reason again, and who said it. If somebody has
