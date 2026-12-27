@@ -247,9 +247,9 @@ impl Race {
              them were not let in within the 5 seconds that `non` waits at the server's door, \
              where 100 get in at a time. {unsure} had got in, and their connection ended before \
              there was an answer: while others wait, whoever has shown no key yet has to make way \
-             after 0.1 seconds of silence, or after one second in all. The last of all ended after {:.1} s, and a quiet \
-             Mac needs about 2. So if it was much more, this Mac is too slow just now: run it \
-             again when it has less to do. One of them said: {}",
+             after 0.1 seconds of silence, or after one second in all. The last of all ended \
+             after {:.1} s, and a quiet Mac needs about 2. So if it was much more, this Mac is too \
+             slow just now: run it again when it has less to do. One of them said: {}",
             never_there.len(),
             ran.last.as_secs_f64(),
             never_there[0],
