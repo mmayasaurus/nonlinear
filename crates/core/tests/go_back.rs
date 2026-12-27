@@ -360,6 +360,12 @@ fn what_was_cut_off_in_its_first_moment_goes_at_the_next_start() {
 
     assert_eq!(p.store.left_by_going_back(), []);
     assert_eq!(p.store.after_going_back().unwrap(), None);
+    // Nothing of it is worth a notice, and so nobody is told that it was stopped.
+    let told = notices(&p.store);
+    assert!(
+        told.iter().all(|text| !text.starts_with(NOT_GONE_BACK)),
+        "{told:?}"
+    );
     assert_eq!(beside(p.top.path()), [".restoring-33333333"]);
     assert_eq!(fs::read_dir(&somebodys).unwrap().count(), 2);
     assert_eq!(
