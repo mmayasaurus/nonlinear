@@ -28,7 +28,7 @@ pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, Wh
 pub use inbox::{
     InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
 };
-pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
+pub use quote::{OUTSIDE, breaks_line, quoted, quoted_choice, quoted_from};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
     Rows, RowsPage, StatusView, TeamView,

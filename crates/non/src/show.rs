@@ -8,7 +8,8 @@ use std::cmp::Reverse;
 
 use nonlinear_wire::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
-    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_choice,
+    quoted_from,
 };
 
 use crate::time::Times;
@@ -419,7 +420,7 @@ impl Show {
         };
         let mut lines = vec![field(&label, &ask.question, false)];
         for choice in &ask.choices {
-            lines.push(quoted("- ", choice));
+            lines.push(quoted_choice(choice));
         }
         let asker = ask.crew.as_deref().unwrap_or("Nonlinear");
         for (label, text) in [

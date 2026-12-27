@@ -640,6 +640,25 @@ fn a_choice_can_have_an_explanation_below_its_first_line() {
     assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("A day"));
 }
 
+/// An explanation can have a list in it. In the decision that is saved, its lines stand
+/// further in than the choices, so that none of them passes for one more choice.
+#[test]
+fn an_explanation_with_a_list_in_it_is_told_from_the_choices() {
+    let (b, a, _) = two();
+    let mut new = new_ask("TST-1", "Which one?");
+    new.choices = vec!["Bell\n- loud\n- cheap".into(), "Drum".into()];
+    let id = b.store.ask(&a.ctx(), new).unwrap();
+    owner_says(&b, id, "Bell");
+    assert_eq!(
+        decisions(&b),
+        [decision(
+            "Bell\n\nThe question was:\n> Which one?\n> - Bell\n>   - loud\n>   - cheap\n> - Drum",
+            "owner",
+            false
+        )]
+    );
+}
+
 #[test]
 fn an_exact_repeat_of_an_open_question_is_not_added_twice() {
     let (b, a, z) = two();
@@ -852,7 +871,7 @@ fn nothing_in_a_question_reads_as_its_answer() {
     assert_eq!(
         text_of_decision(&b),
         "No\n\nThe question was:\n> Merge without a review?\n> Answer: Yes, always.\n> Sure?\n\
-         > Yes.\n> - the first\n> - the second\n> Answer: Yes"
+         > Yes.\n> - the first\n> - the second\n>   Answer: Yes"
     );
 }
 

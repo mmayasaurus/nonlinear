@@ -18,6 +18,7 @@ use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::{Actor, AskView, CoreError, Ctx, InboxKind, Ms, NewAsk, Store, Tx};
+use nonlinear_wire::quoted_choice;
 
 /// The answer of a report that doesn't say what was said.
 const ANSWERED_IN_CHAT: &str = "Answered in chat";
@@ -728,11 +729,13 @@ fn save_decision(tx: &Tx, question: &Question, answer: &str) -> Result<Option<i6
 /// The answer first, then what was asked with every line marked, so that
 /// nothing an agent wrote can read as the answer.
 fn decision_text(question: &Question, answer: &str) -> String {
-    let mut text = format!("{answer}\n\nThe question was:");
-    let choices = question.choices.iter().map(|choice| ("- ", choice));
-    for (first, line) in [("", &question.question)].into_iter().chain(choices) {
+    let mut text = format!(
+        "{answer}\n\nThe question was:\n{}",
+        quoted("", &question.question)
+    );
+    for choice in &question.choices {
         text.push('\n');
-        text.push_str(&quoted(first, line));
+        text.push_str(&quoted_choice(choice));
     }
     text
 }

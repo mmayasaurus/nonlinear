@@ -522,6 +522,19 @@ fn an_answer_says_who_gave_it() {
     assert_eq!(own, expected);
 }
 
+/// What explains a choice stands further in than the choices, also when it is a list
+/// itself. So `non view` and `non ask list` never show more choices than there are.
+#[test]
+fn an_explanation_stands_further_in_than_the_choices() {
+    let choices = json!({ "choices": ["Bell\n- loud\n- cheap", "Drum"], "pick": "Bell" });
+    let ask: AskView = serde_json::from_value(ask(choices)).unwrap();
+    assert_eq!(
+        show().question(&ask),
+        "Question 7 on TST-1, asked by you, 5:30 PM:\n> Which?\n> - Bell\n>   - loud\n\
+         >   - cheap\n> - Drum\nWhat you would choose:\n> Bell"
+    );
+}
+
 #[test]
 fn many_answers_are_cut_short_with_a_way_to_the_rest() {
     let answered = |number: i64| {
