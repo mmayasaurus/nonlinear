@@ -381,12 +381,23 @@ pub fn the_last_word_counts(look: &Look) {
     );
 }
 
-/// Holds two lists against each other, in whatever order they are.
+/// Holds two lists against each other, in whatever order they are, and says what only one of
+/// them has. What only makes a text long is left out of that.
 fn same(look: &Look, what: &str, records: &str, events: &str) {
-    let (mut records, mut events) = (look.texts(records), look.texts(events));
-    records.sort();
-    events.sort();
-    assert_eq!(records, events, "{what}, and what the history says of them");
+    let (records, mut events) = (look.texts(records), look.texts(events));
+    let mut only_there = Vec::new();
+    for one in records {
+        match events.iter().position(|other| *other == one) {
+            Some(at) => drop(events.swap_remove(at)),
+            None => only_there.push(in_short(&one)),
+        }
+    }
+    let only_told: Vec<_> = events.iter().map(|one| in_short(one)).collect();
+    assert!(
+        only_there.is_empty() && only_told.is_empty(),
+        "{what} and what the history says of them: only there {only_there:?}, and only in the \
+         history {only_told:?}"
+    );
 }
 
 /// Where a file with this in it is kept.
