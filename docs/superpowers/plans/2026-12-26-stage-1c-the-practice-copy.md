@@ -167,15 +167,15 @@ stopping_stops_within_two_seconds()
 ```
 
 - [ ] **Step 2: Run them.** `cargo test -p nonlinear-linear`. Expected: they don't compile.
-- [ ] **Step 3: Implement.** One request at a time. Sums by the documented rule, to be corrected by `X-Complexity`:
+- [ ] **Step 3: Implement.** One request at a time. The queries were written out on 2026-12-26 and held against Linear's public schema: each field is there. Their sums by the documented rule, to be corrected by `X-Complexity`:
 
 | Query | Page | Points |
 |---|---|---|
-| Issues with what hangs on them: `relations(first: 10)`, `inverseRelations(first: 10)`, `attachments(first: 10)`; labels as `labelIds`, reactions as `reactionData` | 50 | about 6,800 |
-| History, which has no list of its own: `issues { id history(first: 30) }` | 25 | about 9,300, so begin with 20 |
-| Comments: `comments(filter: { issue: { team: … } })`, with `parentId` and `issueId` | 250 | about 1,700 |
+| Issues with what hangs on them: `relations(first: 10)`, `inverseRelations(first: 10)`, `attachments(first: 10)`; labels as `labelIds`, reactions as `reactionData` | 50 | 7,377 |
+| History, which has no list of its own: `issues { id history(first: 15) }` | 35 | 7,275 |
+| Comments: `comments(filter: { issue: { team: … } })`, with `parentId` and `issueId` | 250 | 2,177 |
 
-A list that has more is followed for that issue alone. 5,000 issues are about 100, 250 and a few dozen requests and close to an hour's points, so a big team can take longer than an hour, and the window says so before it starts. `attachments` has no filter for a team, and `issueRelations` has none at all, so both hang on the issue. `templates` comes whole, without pages. Answers come newest first, and what is made meanwhile comes before the first page, so no page moves. The key is sent as `Authorization: <key>`, without `Bearer`. An address other than Linear's own can only be given with the feature `testing`, which no finished app has.
+A list that has more is followed for that issue alone, 100 at a time. 5,000 issues with 20,000 comments are about 320 requests and 2,000,000 points, before the longer lists, and counting them again (Task 6) is about 100 requests and 600,000 points. Together that is nearly all that Linear gives in an hour. So a big team can take longer than an hour, and the window says so before it starts. `attachments` has no filter for a team, and `issueRelations` has none at all, so both hang on the issue. `templates` comes whole, without pages. Answers come newest first, and what is made meanwhile comes before the first page, so no page moves. The key is sent as `Authorization: <key>`, without `Bearer`. An address other than Linear's own can only be given with the feature `testing`, which no finished app has.
 - [ ] **Step 4: Run the tests.** Expected: 13 passed.
 - [ ] **Step 5: Commit.** `git commit -m "linear: fetch every record of a team, whole"`
 
@@ -283,7 +283,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 **Interfaces — Produces:** `report::compare(&Linear, raw, &Store) -> Result<Report, Error>`; `Report { lines: Vec<Line { kind, linear, fetched, here, kept_only }>, missing: Vec<Missing { kind, id, name, why }>, changed_meanwhile: Vec<String>, odd: Vec<Odd>, files: (u32, u64), took: Duration }`; as Markdown too.
 
-- [ ] **Step 1: Write the failing tests:** Linear's side is counted anew after the copy, by going through IDs only, and never taken from what was fetched; comments are counted on another way than they were fetched, through `Issue.comments` (30 issues with 250 each are about 8,300 points), so that a list that leaves some out is found; for issues it is also compared with `Team.issueCount(includeArchived: true)`; one comment taken out of the raw store is found and named; one that was made in Linear during the run is in `changed_meanwhile`; one that Nonlinear refused is in `missing` with its reason; the trash is counted apart; a kind that isn't shown yet has its number under "kept"; two runs without a change give the same report.
+- [ ] **Step 1: Write the failing tests:** Linear's side is counted anew after the copy, by going through IDs only, and never taken from what was fetched; comments are counted on another way than they were fetched, through `Issue.comments` (130 issues with 50 each are 7,451 points; whoever has more is followed), so that a list that leaves some out is found; for issues it is also compared with `Team.issueCount(includeArchived: true)`; one comment taken out of the raw store is found and named; one that was made in Linear during the run is in `changed_meanwhile`; one that Nonlinear refused is in `missing` with its reason; the trash is counted apart; a kind that isn't shown yet has its number under "kept"; two runs without a change give the same report.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Commit.** `git commit -m "linear: count both sides and name what is missing"`
 
