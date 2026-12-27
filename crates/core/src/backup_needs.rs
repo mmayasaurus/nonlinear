@@ -22,7 +22,7 @@ use rusqlite::{Connection, OpenFlags};
 use crate::backup_keep::{OF_THE_MAC, PARTIAL, holds_only, take_away_copy};
 use crate::backup_let_go::{ASIDE, Meddle};
 use crate::backup_make::{DATABASE, is_sound, new_file, open_as_it_is};
-use crate::before_start::{COPIES, unfinished_folder};
+use crate::before_start::{COPIES, is_unfinished, unfinished_folder};
 use crate::remains::BEFORE_UPGRADE;
 use crate::store::newest_version;
 use crate::{CoreError, Store};
@@ -294,7 +294,7 @@ impl Reader<'_> {
         };
         let needs = read();
         // By the names of what was put there. If something else is in it by now, it stays, and
-        // the next start that keeps a copy tries again.
+        // the next start tries again.
         let _ = take_away_copy(&scratch);
         needs
     }
@@ -367,6 +367,12 @@ fn before_a_start(dir: &Path) -> Result<Vec<PathBuf>, Doubt> {
         }
         if !kind.is_dir() {
             return Err(Doubt::NotABackup);
+        }
+        // What a start or a look left unfinished there, or is just writing: `through_a_copy`
+        // makes such a folder, and another look can meet it half made. It is never a copy,
+        // and the next start clears it.
+        if entry.file_name().to_str().is_some_and(is_unfinished) {
+            continue;
         }
         let db = entry.path().join(DATABASE);
         match fs::symlink_metadata(&db) {

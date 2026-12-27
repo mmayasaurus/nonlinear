@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use common::bin::{attach, empty, trash};
+use common::bin::{attach, empty, open, trash};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
@@ -426,6 +426,37 @@ fn a_copy_from_before_a_start_is_read_with_its_log_and_stays_as_it_was() {
         Some(Doubt::CantRead(CopyOf::BeforeAStart))
     );
     assert_eq!(place(&backups(&b), &sha), "kept");
+}
+
+/// A look copies a copy that has a log into a folder of its own beside the copies, to read it
+/// there. Whoever quits in that moment leaves the folder, with half a database in it.
+#[test]
+fn what_a_look_left_behind_is_no_copy_and_goes_at_the_next_start() {
+    let b = Bench::new();
+    let (sha, first) = only_the_first_backup_needs(&b, b"a look was cut off before");
+    let copies = b.dir.path().join("before-start");
+    let left = copies.join(".nonlinear-unfinished-0123456789abcdefghijklmnopqrstuv");
+    // And one that somebody has put something into since. That one is theirs.
+    let theirs = copies.join(".nonlinear-unfinished-vutsrqponmlkjihgfedcba9876543210");
+    for folder in [&left, &theirs] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("nonlinear.db"), b"half a database").unwrap();
+        fs::write(folder.join("nonlinear.db-wal"), b"half a log").unwrap();
+    }
+    fs::write(theirs.join("notes.txt"), b"somebody's").unwrap();
+
+    let all = the_first_backup_goes(&b, &first);
+    assert_eq!(doubt(&all, BackupFolder::First), None);
+    assert_eq!(place(&backups(&b), &sha), "aside");
+
+    // Every start clears it, also one after an ordinary quit.
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let store = open(dir.path());
+    assert!(!left.exists(), "it is still there after a start");
+    assert_eq!(fs::read(theirs.join("notes.txt")).unwrap(), b"somebody's");
+    assert!(theirs.join("nonlinear.db").exists());
+    drop(store);
 }
 
 // ---- In doubt, nothing goes ----
