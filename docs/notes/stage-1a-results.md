@@ -15,9 +15,11 @@ Stage 1a is the part of Nonlinear that keeps the work: the database, the server,
 | 7 | With the app closed, an agent's work goes on and the message is clear | **Not tried yet** with a real agent |
 | 8 | A backup is put back, and everything is there | **Holds** |
 
-**How it was tried.** For points 1, 2, 4 and 8 the finished programs ran as an agent meets them: a real server, a real data folder on the disk, and `non` started as a program of its own each time. The tests are in `crates/proof/tests/`. A shorter form of each runs with every check on GitHub. The long form was run on 2026-12-27 on a Mac with an M5 Pro, with the programs built as for a release.
+**How it was tried.** For points 1, 2, 4 and 8 the finished programs ran as an agent meets them: a real server, a real data folder on the disk, and `non` started as a program of its own each time. The tests are in `crates/proof/tests/`. A shorter form of each runs with every check on GitHub. The long form was run on 2026-12-27 on a Mac with an M5 Pro, with the programs built as for a release. Undo and the trash came into Nonlinear after the first long runs. So there are two sets of numbers: a short set with the code of today (commit 5b545c4), and a longer one from the same morning with the code before undo and the trash (commit f6d08e2). Each number below says which it is.
 
-Each test was also tried on code that was broken on purpose, in 14 ways: 200 agents get the issue, a yes is said without saving, the server stands still, the same request is done twice, the window isn't told of something, the backup lacks a file, and so on. Every time the test noticed.
+The `non` that was tried is the same code as in the finished app, but built without the one switch that lets the app's own copy open the owner's everyday data. The tools for agents (`non mcp`) say the same to the server in another way. They have tests of their own and weren't part of this.
+
+**What the tests notice, and what they don't.** Each was also tried on code that was broken on purpose, in about 30 ways: two agents get the issue, a yes is said without saving, a comment lands on another issue or under another name, an attachment has somebody else's file, an issue is said to be done and isn't, a stop costs an agent its issue, the server hangs for 50 seconds, an undo brings back something else, the window isn't told of a question, the backup lacks the newest work, and so on. The tests as they are now notice all of these. Nine of them went unnoticed at first, until the tests were mended. They still don't notice if `non` takes half an answer for a yes: a test of `non` itself does. And they aren't made to measure speed: they fail only if one command takes more than 30 seconds, or a whole run far too long.
 
 ## 1. 200 programs claim one issue at once
 
@@ -26,32 +28,49 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 - *Let go together.* 200 programs were started and waited. Once all 200 had said that they were ready, one signal let all of them go. This is closest to real life. But the Mac can't run 200 programs in the same instant, so they arrive over a short time.
 - *All at the door.* All 200 programs were running and had already asked for the issue. The questions were held back until the last one was there, and then all went to the server.
 
-**How often:** 50 rounds of each, so 100 races and 20,000 claims.
+**How often:** 5 rounds of each with the code of today, so 10 races and 2,000 claims. Before that 50 rounds of each with the earlier code, so 100 races and 20,000 claims.
 
-**Result: holds.** In each of the 100 races exactly one agent got the issue. The other 199 were told to stand down, and each of them was told who has it. The history has one claim for each race, by the agent that was told so.
+**Result: holds.** In each of these 110 races exactly one agent got the issue. The other 199 were told to stand down, and each of them was told who has it. The history has one claim for each race, by the agent that was told so.
 
 **Not tried:** more than 200 at once, and agents on more than one Mac.
 
-**What could still go wrong.** The server talks with 100 programs at a time. The others wait at its door, and `non` waits there for up to 5 seconds. The server takes the claims one after the other and saves each, and nearly all of the time is the server's. On a quiet Mac the last of the 200 had its answer after 1.4 to 2 seconds. In three rounds while other people's tests kept the Mac very busy it took up to 7.1 seconds, and still everybody got in: the last ones have to be inside after 5 seconds, not finished. On a Mac that is a good deal slower than that, some agents would be told that Nonlinear isn't running. They wouldn't get the issue by mistake, but they would have to try again.
+**What could still go wrong.** A Mac that is too slow for 200 at once. The server talks with 100 programs at a time. The others wait at its door, and `non` waits there for up to 5 seconds. The server takes the claims one after the other and saves each, and nearly all of the time is the server's. On a quiet Mac the last of the 200 had its answer after 1.4 to 2 seconds (earlier code). In the 10 races of today other people's work kept the Mac busy, and it took 4.4 to 7.1 seconds. Still everybody got in: the last ones have to be inside after 5 seconds, not finished.
+
+On a Mac that is slower than that, two things happen to some of the agents. None of them gets the issue by mistake, but they have to look or try again:
+
+- Most of them aren't let in, and are told that Nonlinear isn't running, although it is.
+- A few got in and lost their connection again before there was an answer. They are told that it isn't known whether it was done, and that they should look first. While others wait, the server makes room by ending connections that haven't shown a key yet. It did that also to some who had said everything, only because it was slow itself. That was a fault of Nonlinear, and it is mended. Whether it was the reason each time isn't known, because this can't be seen from outside. The server still ends a connection that says nothing for a tenth of a second, and a very slow Mac can make `non` that slow. That rule stays: without it, a page in a browser could keep all agents out.
+
+The short form of this test has failed twice because agents didn't get an answer, once on a Mac that was slowed down on purpose and once on a busy one. Its message says now which of the two it was for how many.
 
 ## 2. The server is killed at random moments
 
-**What was tried.** Eight agents worked at once, and the owner beside them. They filed issues, claimed them, let them go, commented, wrote handoffs, attached files, gave them as proof, said that they were stuck, finished work, checked the work of others and asked questions. The owner answered, and wrote descriptions. Meanwhile the server was killed 20 times, the hard way, as when the power of a program is cut. About half of the kills came at any moment. The others came right after the server had saved something and before anybody heard of it, which is the worst moment there is.
+**What was tried.** Eight agents worked at once, and the owner beside them. They filed issues, claimed them, let them go, commented, wrote handoffs, attached files, gave them as proof, said that they were stuck, finished work, checked the work of others and asked questions. The owner answered, wrote descriptions and took some of them back, and put issues into the trash and got them out again. Meanwhile the server was ended 20 times at once, without a chance to finish anything. About half of the kills came at any moment. The others came right after the server had saved something and before anybody heard of it, which is the worst moment there is.
 
-**How often:** 10 runs, each with other choices. Each run made at least 1,000 changes. Together that was 11,251 requests for a change and 200 kills. 10,070 of them were answered with yes and 1,157 with no, mostly because somebody else had the issue already. For the other 24 the agent was told that it isn't known.
+**How often:** One run with the code of today: 1,167 requests for a change and 20 kills. 1,007 of them were answered with yes and 158 with no, nearly all because somebody else had the issue already. For the other 2 the agent was told that it isn't known. Among the changes were 29 undos, 14 issues that went into the trash and 14 that came back out.
+
+Before that 10 runs with the earlier code, each with other choices, and without undo and the trash. Together that was 11,251 requests and 200 kills, with 10,070 yes, 1,157 no and 24 not known.
 
 **Result: holds.** After each run all of this was looked at:
 
-- Everything that an agent was told is done was there, exactly once.
-- Nothing was there that an agent was told isn't done. Each of the 24 that nobody could be sure of was there whole, or not at all.
+- Everything that somebody was told is done was there, exactly once.
+- Nothing was there that somebody was told isn't done. What nobody could be sure of was there whole, or not at all.
 - Each issue, comment, claim, handoff, question and file had its line in the history, and each such line had what it speaks of.
-- Every attached file was whole, byte for byte.
-- The window follows what changes by a number. It was told of every change, with no gap, also across the kills.
 - The database's own two checks found nothing.
+- The window follows what changes by a number. It was told of every issue that changed, with no gap, also across the kills.
 
-**Not tried:** a power cut, or a Mac that crashes. Then what the disk hasn't written yet can be lost too, and killing a program doesn't show that. A full disk and a disk with faults are tried in smaller tests only. Things in the trash aren't in this test yet, because the trash is being built just now. The place for them is marked.
+These were looked at only in the run of today, because the tests didn't do it before:
 
-**What could still go wrong.** The test chooses its moments by chance. 200 kills make a hole unlikely, and don't rule one out. And a very busy Mac makes Nonlinear slow: while somebody else's whole test run was going, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the changes until the next kill, which were up to 98, and most likely the busy Mac needed longer just then. Now the test gives up only when nothing at all gets done for a minute. The same run then passed seven times.
+- Each change was on the issue that it was meant for, and by the one who had asked for it.
+- What each attachment names is the file that was sent, byte for byte. Before that only the files themselves were compared.
+- The status of each issue, and whether it is in the trash, were as the history says. An undo brought back what was there before.
+- No agent lost its issue because the server was stopped.
+- The window was also told of questions, decisions, the crew and the trash.
+- No command of an agent took longer than 30 seconds.
+
+**Not tried:** Other kinds of change: moving an issue to another team, relations, facts, projects, changes to the crew, signing off, and the trash for anything but issues. Removing something from the trash for good isn't part of it either: only the owner does that, by hand. Also not tried: a power cut, or a Mac that crashes. Then what the disk hasn't written yet can be lost too, and killing a program doesn't show that. A full disk and a disk with faults are tried in smaller tests only.
+
+**What could still go wrong.** The test chooses its moments by chance. 220 kills make a hole unlikely, and don't rule one out. And a very busy Mac makes Nonlinear slow: while somebody else's whole test run was going, 28 changes once took 17 seconds. Nothing got lost by that. One earlier long run was even given up by the test itself. It allowed one minute for the changes until the next kill, which were up to 98, and most likely the busy Mac needed longer just then. The same run passed six times while the cause was looked for, and once with the test as it was then. Now the test gives up when nothing at all gets done for a minute, when one command takes longer than 30 seconds, or when the whole run takes longer than two hours.
 
 ## 3. A claim ends after 30 quiet minutes, and never too early
 
@@ -72,13 +91,15 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 
 **What was tried.** This happens when the server has done something, and is gone before its answer is out. `non` can't know then whether it was done. So it sends the same request again as soon as there is a server. It was part of the runs of point 2, with the real `non` and the real server.
 
-**How often:** In the 10 runs `non` sent 1,118 requests again after a kill, and then got an answer. 146 of them had been done already before the kill. For 96 of those the test itself had the answer lost, right after the server gave it. For the other 50 that happened by chance.
+**How often:** In the run of today `non` sent 104 requests again after a kill, and then got an answer. 14 of them had been done already before the kill. For 8 of those the test itself had the answer lost, right after the server gave it. For the other 6 that happened by chance. In the 10 earlier runs it was 1,118 requests, of which 146 had been done, 96 and 50.
+
+That a change had been saved before the kill was compared for all 14 of today. In the earlier runs that was compared only for the 50.
 
 **Result: holds.** Each of these changes was there once. Whoever had asked got the very answer that had been lost.
 
 **Not tried:** the same request again after more than seven days. By then Nonlinear has forgotten the answer. `non` gives up after 5 seconds, so it never does that.
 
-**What could still go wrong.** In these runs there was a server again within 0.3 seconds each time. On a very busy Mac it took up to 2.5 seconds in other runs, and once 8.4. If the server stays away for longer than those 5 seconds, `non` says that it isn't known whether the change was done, and that the agent should look first. An agent that doesn't look and repeats the command makes a second change.
+**What could still go wrong.** In the run of today there was a server again within 1.8 seconds each time, and in the 10 earlier ones, on a quieter Mac, within 0.3. In other earlier runs on a very busy Mac it took up to 2.5 seconds, and once 8.4. If the server stays away for longer than those 5 seconds, `non` says that it isn't known whether the change was done, and that the agent should look first. An agent that doesn't look and repeats the command makes a second change.
 
 ## 5. A real Claude session
 
@@ -100,18 +121,19 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 
 ## 8. A backup is put back
 
-**What was tried.** A data folder got some of everything: two teams, a project, labels, issues that belong together or block each other, a finished one, one that waits for a check, one that was sent back, one that moved to another team, comments, handoffs, questions with and without an answer, a fact, and files, one of them with two versions and one of 3 MB. An agent was still working on one of the issues. The server made a backup by itself. Then the backup was put into a new folder by hand, with the steps that the text for people gives, and a server was started there.
+**What was tried.** A data folder got some of everything: two teams, a project, labels, issues that belong together or block each other, a finished one, one that waits for a check, one that was sent back, one that moved to another team, comments, handoffs, questions with and without an answer, a fact, and files, one of them with two versions and one of 3 MB. There was an issue in the trash, with a comment and a file that had gone there before it, one that had come back out, and a description that was taken back. An agent was still working on one of the issues. Then the server was ended at once, without a chance to finish anything, so that the newest work was only in the log beside the database. The next one made a backup by itself. Then the backup was put into a new folder by hand, with the steps that the text for people gives, and a server was started there.
 
-**How often:** once with every check, and five times in a row for this page.
+**How often:** once with every check. For this page: three times in a row with the code of today, and five times in a row with the earlier code, without the trash and without the hard end.
 
 **Result: holds.**
 
 - `non list` and `non view` said the same on both servers for every issue, and so did its comments, the open questions, the areas and the search.
 - Every version of every file was the same, byte for byte.
-- Every row of the database was there. Only what a start makes was new: a new key for each agent, because no backup has the keys.
+- Every row of the old database was in the new one, except when Nonlinear was last there. Only what a start makes was new: a new key for each agent, because no backup has the keys.
 - The agent that had an issue still had it, and went on. Another one was told who has it, claimed a free one, and filed a new issue, which got the next free number.
+- The issue that was in the trash came back out of it as it had been.
 
-**Not tried:** a backup on another Mac or from a second backup folder on another disk, and a very large one. Things in the trash aren't in this test yet either. The settings of the window aren't, because only the window can make them.
+**Not tried:** a backup on another Mac or from a second backup folder on another disk, and a very large one. The settings of the window aren't in it, because only the window can make them.
 
 **What could still go wrong.** Nobody but a person can put a backup back so far, by copying files. The text for people says how, and is about going back in the same folder. For a new folder nobody has written the steps down yet.
 
@@ -121,4 +143,4 @@ Each test was also tried on code that was broken on purpose, in 14 ways: 200 age
 cargo test --release -p nonlinear-proof --locked -- --ignored
 ```
 
-This runs the 50 rounds of point 1, and one run of points 2 and 4. `CHANCE=7` in front of it gives a run the choices of number 7 again. The moments are never quite the same, because the Mac shares its time in another way each time.
+This runs the 50 rounds of point 1, and one run of points 2 and 4. `ROUNDS=5` in front of it makes it 5 rounds. `CHANCE=7` in front of it gives a run the choices of number 7 again. The moments are never quite the same, because the Mac shares its time in another way each time. How long each test took is in `tmp/proof-times.txt` in the build folder afterwards.
