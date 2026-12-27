@@ -28,8 +28,9 @@ impl Note {
     }
 
     /// Whether there was a database. No only if there is no note. One that can't be read says yes,
-    /// whatever is wrong with it: to ask once too often is better than an empty Nonlinear in the
-    /// place of the owner's.
+    /// whatever is wrong with it. It is also yes if nobody knows where the settings are, so a new
+    /// owner is asked once too often then. That is on purpose: it is better than an empty Nonlinear
+    /// in the place of the owner's.
     pub fn says_so(&self) -> bool {
         let looked = self.path.as_ref().map(fs::symlink_metadata);
         !matches!(looked, Some(Err(error)) if error.kind() == ErrorKind::NotFound)
