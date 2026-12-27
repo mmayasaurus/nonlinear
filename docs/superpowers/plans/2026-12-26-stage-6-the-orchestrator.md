@@ -33,7 +33,7 @@ So a model that is wrong, or was talked into something by a text it read, can wa
 
 1. You write the goal in the chat or on the Plan page. The orchestrator reads the project through Nonlinear's tools and proposes a plan of at most 20 pieces. A bigger goal comes in stages, each with a yes.
 2. **Before the yes nothing exists but the plan.** Its pieces are no issues yet, so no other agent can pick one up, and a plan that you don't want leaves nothing behind. The yes makes the issues and lets the driver go, in one transaction.
-3. The driver starts what isn't blocked. Each piece has one worktree of its own, which stays with the piece when somebody else takes it over.
+3. The driver starts what isn't blocked. Each piece has one worktree of its own, which stays with the piece when somebody else takes it over. **Each run is a chat of 12b:** you can open it, watch, and write to that agent. What you write there is your word, to that agent only.
 4. A finished piece is looked at by the orchestrator (is it what was asked for?) and proven by the rules of 2.7 (does it work?). These are two different things. **The orchestrator's look is never a proof,** because it wrote the task.
 5. Proven and clean is merged. The next pieces start.
 6. At the end each line of the goal's own "Done means" is shown with its proof. You close the goal.
@@ -42,7 +42,7 @@ So a model that is wrong, or was talked into something by a text it read, can wa
 
 | | By itself | Asks you | Never |
 |---|---|---|---|
-| **Start agents** | Those named in the yes, at most 4 at once on this Mac, all goals together, checks and second opinions counted | Another agent or account, more at once | An account that isn't on a plan; an agent that starts agents |
+| **Start agents** | Those named in the yes, at most 4 at once on this Mac, all goals together, checks and second opinions counted | Another agent, account or model, more at once | An account that isn't on a plan; an agent that starts agents |
 | **The plan** | Order, who does what, splitting one piece into at most 3 parts | A piece that isn't part of an approved one, another "Done means" | Changing the goal |
 | **Results** | Send back, hand to somebody else, get a second opinion | After three failed tries | Accept proof in its own goal |
 | **Merge** | Clean and proven, in repositories named in the yes | Files that start programs by themselves (`.github/workflows`, hooks, settings and rules for agents) | Force, skipping a rule of GitHub, removing a branch |
@@ -74,7 +74,7 @@ Claude Code draws the same line between its own sessions: a message from another
 | **The Mac sleeps** | No clock runs. After waking it looks at everything first, and only then starts something | No |
 | **You quit Nonlinear** | It asks: "3 agents are working. If you quit, they stop, and go on when you open Nonlinear again." | No |
 | **Nonlinear or the Mac crashes** | At the next start: what still runs is ended, then each piece goes on by its conversation. If that happens twice within an hour, it waits for a press, because the work may be the cause | No |
-| **An agent hangs** | Nothing at all for 10 minutes: it is asked "Where are you?". No answer in 2 minutes: ended, and gone on with once. The second time the try is over | Yes, the second time |
+| **An agent hangs, or its program crashes** | Nothing at all for 10 minutes: it is asked "Where are you?". No answer in 2 minutes: ended. After a hang or a crash it is gone on with once. The second time the try is over | Yes, the second time |
 | **A command hangs** | 30 minutes without output or a changed file: that command is ended, and the agent is told | No |
 | **An agent goes in circles** | 3 hours of work without a new commit, a ticked line or a note: the orchestrator takes a look | It decides |
 | **An agent waits for "Allow"** | It waits in the pane and holds nobody else up. It doesn't count as hanging | No |
@@ -90,15 +90,15 @@ A try fails when the work is sent back, when the agent gives up, when it hangs t
 ### Second opinions
 
 - **From another family, or not at all.** If only one family is signed in, it says "No second opinion: only one kind of model is signed in". It never uses the same family and calls it a second opinion.
-- **One, not a vote.** Nine judges from seven families gave only about two votes' worth of information, because they make the same mistakes, and the best single judge was as good as all nine ("Nine Judges, Two Effective Votes", arXiv 2605.29800). Another study of eight found the same, and that taking different families helps little (arXiv 2612.05742).
+- **One, not a vote.** Nine judges from seven families gave only about two votes' worth of information, because they make the same mistakes, and the best single judge was as good as all nine ("Nine Judges, Two Effective Votes", arXiv 2605.29800). Another study of eight found much the same, and that taking different families didn't bring back independent judgment (arXiv 2612.05742). I read only their summaries, and both are about texts, not about code.
 - **So it has to bring something that can be checked:** a test that fails, a line that is wrong, a case that nobody thought of. What our tests show counts more than what a second model thinks.
 - **It is asked blind:** the question and the facts, not what the first one thinks. It can read and change nothing.
 - **When:** before the third try of a piece; when the orchestrator asks for one, at most once for each piece; and for the plan itself, if you turn that on.
 
 ### Nobody pays
 
-1. Only accounts whose own program says "signed in with a plan" (1b). The paid keys are taken out of the environment, and the first line of each run must say so too (12b).
-2. **Money beyond the plan is stopped before it can begin.** Claude's stream says on a warning whether usage credits are on (`overageEnabled`), and then the run ends at the warning. Codex can draw on credits that somebody has bought, and I found no switch against it, so at 95 % its runs end.
+1. Only accounts whose own program says "signed in with a plan" (1b). The paid keys are taken out of the environment, and the first line of each run must say so too (12b). One exception: a plan that works with a key of its own (GLM), if you marked it so in 1b, and only if its use can be read.
+2. **Money beyond the plan is stopped before it can begin.** Claude's stream says on a warning whether usage credits are on (`overageEnabled`), and then the run ends at the warning. Codex can draw on credits that somebody has bought (`help.openai.com`, article 12642688), and I found no switch against it, so at 95 % its runs end.
 3. Unknown isn't fine. If an account doesn't say how much is used, nothing new starts there.
 4. **A share for you.** A goal starts nothing once 80 % of a week is used. The rest is for your own work.
 5. Before the yes the page says what similar pieces used so far, as a share of the week. Agents that work in groups use about 15 times what a chat uses (`anthropic.com/engineering/multi-agent-research-system`).
@@ -109,7 +109,7 @@ A try fails when the work is sent back, when the agent gives up, when it hangs t
 
 It ends everything that Nonlinear started. Sessions that you opened yourself in the Claude app or in Terminal go on, and the page names them. A merge that GitHub already has can't be called back, and it says so too.
 
-"Pause" is the quiet one: what runs may finish its piece, nothing new starts.
+"Pause" is the quiet one: what runs may finish its piece, nothing new starts. A pause of stage 5 (for all, a project, an account, one agent) holds for goals too.
 
 ### A model of this Mac
 
@@ -124,7 +124,7 @@ Read on 2026-12-26.
 | **Claude's agent teams** (`code.claude.com/docs/en/agent-teams`) | One lead, 3 to 5 teammates, a shared list, messages. An experiment, off by default. They don't start in `claude -p`, and don't come back when a session is resumed. "Task status can lag." The lead can stop too early. A teammate's plan is usually approved by itself, as soon as it asks | No teams inside teams. The size. **Not:** a plan that approves itself, and a list that only lives as long as a session |
 | **Claude's workflows** (`/workflows`) | A script holds the plan, not a model. Up to 16 at once. Finished parts keep their results. A run that stalls starts over, at most 5 times. Waiting for a reset works in a window, not in `claude -p` | **The plan in code** is the main idea here. Time spent on tools isn't stalling. The waiting we do ourselves |
 | **Codex's helpers** (`developers.openai.com/codex/subagents`) | They have the sandbox and the permissions of whoever started them. What would need a new yes fails when nobody can be asked. `agents.enabled = false` turns them off | Workers get helpers turned off |
-| **OpenAI's Symphony** (`github.com/openai/symphony`, `SPEC.md`, Apache-2.0) | A service that reads an issue tracker and starts one Codex for each issue, 10 at once. Each round it first looks at what runs, then starts something. Stalled after 5 minutes. After a failure 10 seconds, doubled up to 5 minutes. It says that each user must decide about permissions | **Look first, then start.** One place that decides, so that nothing starts twice. **Not:** trying for ever, without a person |
+| **OpenAI's Symphony** (`github.com/openai/symphony`, `SPEC.md`, Apache-2.0) | A service that reads an issue tracker and starts one Codex for each issue, 10 at once. Each round it first looks at what runs, then starts something. Stalled after 5 minutes. After a failure 10 seconds, doubled up to 5 minutes. It says that each user must decide about permissions | **Look first, then start.** One place that decides, so that nothing starts twice. **Not:** I found no number of tries after which it asks a person |
 | **Gas Town** (`github.com/steveyegge/gastown`, MIT) | A coordinator, a watcher in each project for stuck agents, and one queue that merges after checks | One merge at a time in each repository. A watcher, but in code instead of one more agent |
 | **Agent Orchestrator** (`github.com/ComposioHQ/agent-orchestrator`, Apache-2.0) | Failed checks, review comments and conflicts go back to the agent that has the branch | The same, without asking the orchestrator each time |
 | **Anthropic's research system** (`anthropic.com/engineering/multi-agent-research-system`) | Each helper needs a goal, the form of the answer, its tools and its borders. Early versions started 50 helpers for simple questions. Most coding has fewer parts that can go beside each other | Those four in every piece. A hard limit in code. "One piece is enough" is a good plan |
@@ -173,8 +173,8 @@ Start work that nobody approved, also not "small things". Watch your issues and 
 | 12b | **What a typed message may set off:** words, and changes to issues that can be undone. Never a program with files or commands, and never a yes |
 | 12b | **Where conversations are kept:** in 12a's `chats`. The orchestrator's chat is one of them, with a project. There is no second store |
 | 11c, 12b | **A real usage reset, and `--bare`.** Tried in Task 1. `--bare` "will become the default for `-p`" and doesn't use a plan. No page names a switch against it. So a program whose first line doesn't show the plan isn't used, the page says why, and Codex can take the orchestrator's place |
-| 5 | "Resting" (2.6) and "Pause new claims" are used here. If stage 5 isn't built by then, Task 15 builds "Resting" first, as the design describes it, in a pull request of its own |
-| README | **6a doesn't need stage 5.** It needs 12a. So it can come right after the chats |
+| 5 | "Resting" and pausing are used here, as its plan has them (its Tasks 8 and 9, which don't need rooms). If they aren't built by then, they come first, as pull requests of their own. Rooms aren't needed. If they are there, workers may ask in them, and a message there still starts nothing |
+| README, 5 | **6a doesn't need stage 5.** It needs 12a. So it can come right after the chats. (The plan of stage 5 says that 6a waits for its Tasks 3 and 6. The chat doesn't: "the owner and one agent" is a chat, by that plan's own section 5) |
 
 ## Global Constraints
 
@@ -209,7 +209,7 @@ crates/server/src/talk/ours.rs    a program with our tools and no others
 crates/non/src/mcp_sets.rs        which tools each kind of run gets
 crates/app/src/                   awake.rs, and pane.rs, quit.rs, menu.rs grow
 web/src/screens/plan/             Plan.tsx Talk.tsx Goal.tsx Pieces.tsx Log.tsx May.tsx Offer.tsx Notes.tsx;   web/pane/ Yes.tsx
-crates/server/tests/              orchestrator.rs goals.rs driver.rs limits.rs stop.rs merges.rs   with 12's stand-in programs
+crates/server/tests/              orchestrator.rs goals.rs driver.rs limits.rs thinks.rs opinions.rs merges.rs stop.rs   with 12's stand-in programs
 docs/notes/                       stage-6-trial.md stage-6-threats.md stage-6-results.md
 ```
 
@@ -217,17 +217,17 @@ docs/notes/                       stage-6-trial.md stage-6-threats.md stage-6-re
 
 ```
 6a (after 12a, and 1a's `non mcp`):
-1 drawings, trial ─ 2 who it is ─ 3 only our tools ─┬─ 4 buttons ─┬─ 5 the page ─ 6 notes into issues ─ 7 prove 6a, first use
-                                                    └─────────────┘                                    8 the phone (after stage 2)
+1 drawings, trial ─ 2 who it is ─ 3 only our tools ─ 4 buttons ─ 5 the page ─ 6 notes into issues ─ 7 prove 6a, first use ─ 8 the phone (after stage 2)
 6b (after all of 12b with its yes, and stage 3's Tasks 2 to 5):
-9 threats ─ 10 plans ─ 11 the yes ─┬─ 12 the yes in the pane ────────────────────┐
-                                   ├─ 13 starting a worker ─ 14 the driver ─┬─ 15 limits, money ───────────┤
-                                   │                                        ├─ 16 hanging, three tries ────┤
-                                   │                                        ├─ 17 thinking ─ 18 checks, second opinions ─┤
-                                   │                                        ├─ 19 merging ─────────────────┼─ 22 the page ─ 23 attack, prove, yes
-                                   │                                        ├─ 20 stop, pause ─────────────┤
-                                   │                                        └─ 21 a model of this Mac ─────┘
+9 threats ─ 10 plans ─ 11 the yes ─┬─ 12 the yes in the pane ──────────────────────────────────┐
+                                   └─ 13 a worker ─ 14 the driver ─┬─ 15 limits, money ─────────┤
+                                                                   ├─ 16 hanging, three tries ──┤
+                                                                   ├─ 20 stop, pause ───────────┼─ 22 the page ─┬─ 23 attack, prove, yes
+                                                                   └─ 17 thinking ─ 18 checks ─┬─ 19 merging ───┘               │
+                                                                                               └─ 21 a model of this Mac ───────┘
 ```
+
+**No real agent works for a goal before Task 20 is merged:** the stop comes before the first start. Until then there are stand-ins only.
 
 One builder for the core (2, 10, 11, 16), one for the server (3, 13 to 15, 17 to 21), one for the page and the pane (4 to 6, 12, 22).
 
@@ -250,6 +250,7 @@ One builder for the core (2, 10, 11, 16), one for the server (3, 13 to 15, 17 to
 |---|---|
 | Claude Code with `--tools ""`, `--strict-mcp-config`, `--mcp-config` with only `non mcp`, `--restricted` | The first line lists our tools and nothing else. `--tools` "doesn't affect MCP tools" (`/cli-reference`). `--strict-mcp-config` can still load the company's own server for artifacts, so that is turned off as well. *If another tool stays:* it is named in `--disallowedTools`, and the first line is checked each time |
 | Codex with the switches of 12a and only our tool server | The same. *Else:* the orchestrator can run on Claude only, and the form says so |
+| 6b: GLM through Claude Code: does a run count toward its plan, and can how much is used be read? (The design leaves this trial to stage 6) | Both. *Else:* no goal uses it |
 | A usage reset, pressed in the Claude app, when one is due anyway | A program that rested goes on. *Else:* 1.6 of the design stays as it is, and the page says "after 3:45 PM" only |
 | `-p` in the newest version | It still uses the plan without `--bare`. *Else:* as in "What this settles" |
 | 6b: a worker inside the Mac's own sandbox (`sandbox-exec`) around the whole program, and inside Claude Code's own (`sandbox.enabled`, `failIfUnavailable`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands: false`), and Codex with `workspaceWrite` | It builds and tests this repository, `non` works, and it reads neither GitHub's sign-in nor another agent's key. *If only the inner one works:* that one, and the threat page says what stays open. *If builds fail in both:* decision 1 goes back to the owner |
@@ -391,7 +392,7 @@ offers::words(&Offered, conn) -> OfferWords { button: String, says: String }    
 ```rust
 pub struct NewPlan { pub goal: i64, pub from: Option<u32>, pub why: String, pub pieces: Vec<NewPiece> }                    // `from`: the version it changes
 pub struct NewPiece { pub key: String, pub issue: Option<String>, pub title: String, pub about: String, pub kind: String, pub done_means: Vec<String>,
-                      pub touches: Vec<String>, pub after: Vec<String>, pub who: i64, pub checked_by: Option<i64>, pub why_them: String }
+                      pub touches: Vec<String>, pub after: Vec<String>, pub who: i64, pub with: ModelPick, pub checked_by: Option<i64>, pub why_them: String }   // `with`: model and effort, from 12a's list for that account
 pub struct Plan { pub goal: i64, pub version: u32, pub seal: Seal, pub pieces: Vec<Piece>, pub proof: Vec<ProofLevel>, pub changed: Vec<Change> }
 Store::{goal_new, goal_edit /* owner */, plan_propose(&Ctx, NewPlan) -> Result<Plan, Vec<PlanProblem>>, plan(goal) -> Option<Plan>, goal_log(goal, before) -> Vec<LogLine>}
 Op::{Propose(NewPlan), Wish { goal: i64, said: i64 }}                  // `said` must be a message by the owner in a chat of this project
@@ -420,12 +421,13 @@ the_log_says_who_decided_and_why()                    // the driver by which rul
 
 **Interfaces — Produces:** table `yeses(id AUTOINCREMENT, goal_id, version, seal, covers, at, until, ended_at, ended_why)`; its rows never change but for the end.
 ```rust
-pub struct Covers { pub crew: Vec<i64>, pub at_once: u8, pub free: Free, pub repos: Vec<RepoYes>, pub until: Ms }          // Free: AsksAll, InItsCopy
-pub struct RepoYes { pub repo: String, pub merge: Merge, pub addresses: Vec<String> }                                      // Merge: OwnerPresses, ByItself
+pub struct Covers { pub crew: Vec<CrewYes>, pub at_once: u8, pub free: Free, pub hours: Option<Hours>, pub repos: Vec<RepoYes>, pub until: Ms }   // Free: AsksAll, InItsCopy
+pub struct CrewYes { pub crew: i64, pub models: Vec<ModelPick> }
+pub struct RepoYes { pub repo: String, pub merge: Merge, pub addresses: Vec<String>, pub ready: Option<String> }           // Merge: OwnerPresses, ByItself. `ready`: the command that gets a fresh copy ready
 Store::say_yes(&Ctx, by: Pressed, goal: i64, seal: Seal, covers: Covers) -> Result<i64, NoYes>                             // `Pressed` can only be made by `Inside`
 pub enum Step { Start { piece, crew, kind: RunKind }, HandOver { piece, to }, Split { piece, into: Vec<NewPiece> }, Merge { piece, repo, number, commit }, GoOn { run } }
 goals::covered(tx: &Tx, step: &Step) -> Result<(), NotCovered>                                                            // the only place; says which rule
-Store::shall_wait() -> Option<Why>                                                                                         // stopped, paused, ended, outside the hours
+Store::shall_wait(&Step) -> Option<Why>                                                                                    // stopped, paused (stage 5's `pauses()` too), ended, outside the hours
 ```
 
 - [ ] **Step 1: Write the failing tests:**
@@ -436,7 +438,7 @@ no_call_can_say_yes()                                 // goes through Op, OwnerO
 every_step_is_refused_without_a_yes()                 // each `Step`, each way that it can be wrong, each with its own reason
 the_fifth_at_once_is_refused()                        // over two goals; checks and second opinions count, thinking turns and chats don't
 splitting_stays_under_the_piece()                     // at most 3 parts, once; its lines of "Done means" can't get fewer; its tries go along
-a_new_piece_or_another_agent_needs_a_new_yes()
+a_new_piece_another_agent_or_another_model_needs_a_new_yes()
 a_new_version_that_only_reorders_needs_none()
 stricter_counts_at_once_and_freer_needs_a_press()
 after_seven_days_nothing_starts()                     // what runs may finish its turn
@@ -453,7 +455,7 @@ a_change_of_the_goals_words_ends_the_yes()
 
 **Interfaces — Produces, for the pane only:** `Inside::{plan_shown(goal) -> PlanShown, plan_yes(goal, seal, covers), goal_go_on(goal, seen: Seal), merge_yes(piece, commit), loosen(goal, covers)}`. `Desk::show_pane` gets the area `Yes { goal }`: our page can bring it up, no more.
 
-- [ ] **Step 1: Write the failing tests:** the pane reads the plan from `Inside`, not from our page; it shows the goal, each piece with who does and who checks it and on which account, how much proof each needs, how many at once, how free they are, where is merged and by whom, what similar pieces used, and until when; everything that a model wrote is plain text with unseen letters made visible; after a change, what is new stands first and is marked; a plan longer than the pane has to be scrolled to its end before "Start" can be pressed; 600 ms again after each change; "Start" with a plan that changed in that second says so and starts nothing; a merge shows the pull request, its commit, its proof and any file that starts programs by itself; keyboard and VoiceOver; closing it is no yes.
+- [ ] **Step 1: Write the failing tests:** the pane reads the plan from `Inside`, not from our page; it shows the goal, each piece with who does and who checks it and on which account, how much proof each needs, how many at once, how free they are, where is merged and by whom, what similar pieces used, and until when; the command that gets a fresh copy of a repository ready (`npm ci`, say) is written here and nowhere else, and is shown in full; everything that a model wrote is plain text with unseen letters made visible; after a change, what is new stands first and is marked; a plan longer than the pane has to be scrolled to its end before "Start" can be pressed; 600 ms again after each change; "Start" with a plan that changed in that second says so and starts nothing; a merge shows the pull request, its commit, its proof and any file that starts programs by itself; keyboard and VoiceOver; closing it is no yes.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "app: show the whole plan in the pane, and take the yes there"`
 
 ### Task 13: Server: starting a worker
@@ -475,13 +477,14 @@ Op::OpenPull { title: String, about: String }                          // for Ru
   - **it can't start anybody:** Claude's `Agent` and `Workflow` tools are gone, teams are off, messages between sessions are refused; Codex has `agents.enabled = false`; `for_run(Works, ..)` has nothing that starts, plans, claims another issue or checks;
   - how free it is goes by the yes: `AsksAll` is 12b's asking mode; `InItsCopy` is the fence that Task 1 found, with the yes's addresses and nothing else. The "skip all permissions" switch is in no command line;
   - `gh`'s sign-in, `GH_TOKEN`, the crew's key files and everything that begins with `NONLINEAR_`, but its own run's, aren't in reach of its commands, as far as Task 1 showed that they can be kept away. What can't is in the threats;
+  - before the first run in a new worktree the repository's `ready` command runs, inside the same fence. If it fails, the owner is told, and no try is counted. Files that git ignores (`.env`) aren't copied; the page names them, so that nobody wonders;
+  - the run is a chat of 12b, with its issue; what the owner writes there reaches this worker at its next step, is in the log, and changes no plan and no yes;
   - `OpenPull` pushes only this run's branch, never with force, to the repository of its worktree; a second call changes the same pull request;
   - a crew member who is on shift elsewhere isn't started a second time; the piece waits and says for whom;
   - it can't start: tried again after 1, 5 and 15 minutes, then the owner is told. It is no failed try;
   - cut off at each of the four steps of `start`: at the next start nothing is there twice, no claim hangs, and a worktree that was made is used;
   - the run goes on by `their_id`, and from the piece's own story if that number is gone.
-- [ ] **Step 2: Run, implement, run. Step 3: One real piece** in a throwaway repository, by the owner's yes.
-- [ ] **Step 4: Commit.** `git commit -m "server: start an agent on one piece, with what it needs and no more"`
+- [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: start an agent on one piece, with what it needs and no more"`
 
 ### Task 14: The driver
 
@@ -506,16 +509,17 @@ A round runs when something happened, and every 10 seconds. There is one driver,
   - quitting asks and counts the agents of goals, and 1b's question for the others stays as it is;
   - after `clock.gap` nobody is taken for hanging; the internet is gone: nobody is ended for it;
   - the Mac is kept awake only while a run works, only by the owner's choice, only plugged in, and never after the last one ended;
+  - outside the hours of the yes nothing starts, and what runs then finishes its piece; a pause of stage 5 for a project, an account or an agent holds;
   - an issue that a stranger has claimed waits; one that the owner finished by hand counts as done.
 - [ ] **Step 3: Run, implement, run. Step 4: Commit.** `git commit -m "server: carry out an approved plan, one look before each step"`
 
 ### Task 15: Limits, and nobody pays
 
-**Files:** Create: `crates/server/src/goals/limits.rs`. Modify: `usage/limits.rs`, `claims.rs` ("Resting", if stage 5 hasn't built it), `talk/{claude,codex}.rs`. Test: `crates/server/tests/limits.rs`
+**Files:** Create: `crates/server/src/goals/limits.rs`. Modify: `usage/limits.rs`, `talk/{claude,codex}.rs`. Test: `crates/server/tests/limits.rs`
 
-**Waits for:** Task 14. **Consumes:** 1b's `limits::ask`, `SignedIn::Plan`; Claude's `rate_limit_event` (`status`, `utilization`, `resetsAt`, `overageEnabled`; `/agent-sdk/typescript`); Codex's `account/rateLimits/updated` and `usageLimitExceeded` (`/codex/app-server`).
+**Waits for:** Task 14, and stage 5's Task 8. **Consumes:** its `plan_left`, `rest_claims` and `Shift::Resting`; 1b's `limits::ask`, `SignedIn::Plan`; Claude's `rate_limit_event` (`status`, `utilization`, `resetsAt`, `overageEnabled`; `/agent-sdk/typescript`); Codex's `account/rateLimits/updated` and `usageLimitExceeded` (`/codex/app-server`).
 
-**Interfaces — Produces:** `room(account, now) -> Room` with `enum Room { Yes, Close { used: f64 }, Full { until: Option<Ms> }, NotKnown, NoPlan(String), WouldCost }`.
+**Interfaces — Produces:** `room(account, now) -> Room` with `enum Room { Yes, Close { used: f64 }, Full { until: Option<Ms> }, NotKnown, NoPlan(String), WouldCost }`. Stage 5 warns at 90 %, for everybody. The lines at 80 and 95 % are for goals only.
 
 - [ ] **Step 1: Write the failing tests:**
   - 79, 80, 94, 95 and 100 percent, for the short window and for the week, each account by itself;
@@ -581,7 +585,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - at most 10 an hour for each goal. After that it waits, and the page says so;
   - the chat of 6a knows what happened, because it reads `goal_log`; a wish typed there is in the next brief, and running workers hear it at their next step;
   - "One piece is enough" is a plan, and for a small goal the brief says so.
-- [ ] **Step 2: Run, implement, run. Step 3: Five real goals of different size** on a throwaway repository: is the plan sensible, is "Done means" checkable, do pieces overlap? The words of the brief are mended until they are. Written into the results.
+- [ ] **Step 2: Run, implement, run. Step 3: Plans for five real goals of different size** on a throwaway repository, by the real orchestrator, without starting anybody: is the plan sensible, is "Done means" checkable, do pieces overlap? The words of the brief are mended until they are. Written into the results.
 - [ ] **Step 4: Commit.** `git commit -m "server: ask the orchestrator where judgment is needed, and nowhere else"`
 
 ### Task 18: Checks and second opinions
@@ -590,11 +594,12 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Task 17.
 
-**Interfaces — Produces:** `checks(issue_id, commit, crew_id, pass, text, at)`: a verdict belongs to a commit; `pick_checker(piece) -> Checker` with `enum Checker { Crew(i64), SameFamily(i64), Owner, Nobody(String) }`; `Op::Opinion { text: String, shows: Shown }` with `enum Shown { FailingTest(String), Line { path, line }, Case(String), NothingFound }`; `Store::opinion(piece) -> Option<OpinionView>`.
+**Interfaces — Produces:** `checks(issue_id, commit, crew_id, pass, text, comments_read_until, at)`: a verdict belongs to a commit; `pick_checker(piece) -> Checker` with `enum Checker { Crew(i64), SameFamily(i64), Owner, Nobody(String) }`; `Op::Opinion { text: String, shows: Shown }` with `enum Shown { FailingTest(String), Line { path, line }, Case(String), NothingFound }`; `Store::opinion(piece) -> Option<OpinionView>`.
 
 - [ ] **Step 1: Write the failing tests:**
   - somebody who never worked on the piece checks it, from another family if the yes has one; else from the same, and the check says so; nobody: the owner. The orchestrator never, nor who planned, helped or gave the opinion;
-  - the check happens **before** the merge, at the pull request's commit; a new commit makes the verdict old; stage 3's check after a merge isn't asked for a second time;
+  - the check happens **before** the merge, at the pull request's commit; a new commit makes the verdict old. A passed check with an open pull request isn't "Done" yet: it waits for the merge (stage 3's `WaitsForMerge`, so far only for "checks are enough"). After the merge that verdict counts, and nobody checks the same commit twice;
+  - comments that aren't in a thread, which stage 3 can't judge, have to be read by whoever checks; the verdict keeps up to which one;
   - whoever checks has a worktree of its own at that commit, gets the "Done means" and which tests were changed or removed, and doesn't get what the worker says about its own work until it has given its verdict;
   - a check that doesn't pass is a `SentBack` with its reasons;
   - design 2.7 says that Nonlinear never starts an agent just to check. In a goal it does, because the yes names the checks. Outside of goals it stays as it is, and a test holds that;
@@ -613,7 +618,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 **Interfaces — Consumes:** `Store::ready(repo, number) -> Ready` of stage 3. **Produces:** table `merges(piece_id, repo, number, commit, asked_at, how)`; `may_merge(piece) -> Result<Commit, NotYet>`; `gh pr merge <number> --repo <repo> --merge --match-head-commit <commit>`, and no other form.
 
 - [ ] **Step 1: Write the failing tests:**
-  - each of these alone holds it back, with its reason: not `Clean`, not known, a verdict for another commit, a line of "Done means" without proof, level "owner" without the owner, another pull request that this piece needs, a repository that isn't in the yes, a branch that this run didn't push, a file that starts programs by itself, a stop or a pause;
+  - each of these alone holds it back, with its reason: not `Clean`, not known, a verdict for another commit, a newer comment that nobody has read, a line of "Done means" without proof, level "owner" without the owner, another pull request that this piece needs, a repository that isn't in the yes, a branch that this run didn't push, a file that starts programs by itself, a stop or a pause;
   - `OwnerPresses`: it waits in "Waiting on you" and in the pane, and other pieces go on;
   - one at a time in each repository; after each merge the others are asked for anew, and one that no longer fits goes back to its worker;
   - a push between the check and the merge: GitHub refuses, and nothing is merged;
@@ -643,6 +648,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - pause: what runs finishes its piece, checks included, nothing new starts, nothing is merged; it goes on where it was;
   - stopping twice, or when nothing runs, is fine and says so.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server, app: stop every agent with one press"`
+- [ ] **Step 4: The first real piece,** by the owner's yes, in a throwaway repository, with a real agent: started, stopped in the middle, gone on with, finished. Written into the results.
 
 ### Task 21: A model of this Mac in a goal
 
@@ -659,7 +665,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Tasks 12 and 15 to 20.
 
-- [ ] **Step 1: Write the failing tests:** as drawn: the goal at the top, "Working now", "Next", "Done", each piece with who, why them, and one line that says what it does or waits for; every state of a run and a goal in words and a mark, never by color alone; "Rests until 3:45 PM", "Tried twice", "Waits for your merge", "Your orchestrator's plan is used up. What you approved goes on."; what the goal has used so far; a plan that waits shows "Look at it and start", which brings up the pane; "Change the plan" writes into the chat; the Log says when, what, who decided and why, and each line opens what it is about; Permissions as in the table above; stricter at once, freer in the pane; "Pause" and "Stop all agents" are always in the same place, also while the page loads, and stopping asks nothing first; a crew that is too small says how many can work at once and offers to add somebody; one goal's end shows each line of its "Done means" with its proof, and "Close the goal" is the owner's; the Inbox gets one line for a finished goal and not one for each step; two windows show the same within a second; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 1: Write the failing tests:** as drawn: the goal at the top, "Working now", "Next", "Done", each piece with who, on which model, why them, and one line that says what it does or waits for; a press on a running piece opens its chat; every state of a run and a goal in words and a mark, never by color alone; "Rests until 3:45 PM", "Tried twice", "Waits for your merge", "Your orchestrator's plan is used up. What you approved goes on."; what the goal has used so far; a plan that waits shows "Look at it and start", which brings up the pane; "Change the plan" writes into the chat; the Log says when, what, who decided and why, and each line opens what it is about; Permissions as in the table above; stricter at once, freer in the pane; "Pause" and "Stop all agents" are always in the same place, also while the page loads, and stopping asks nothing first; a crew that is too small says how many can work at once and offers to add somebody; one goal's end shows each line of its "Done means" with its proof, and "Close the goal" is the owner's; the Inbox gets one line for a finished goal and not one for each step; two windows show the same within a second; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: see a goal being worked on, and why"`
 
 ### Task 23: Attack it, prove it, and ask
@@ -671,6 +677,36 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 - [ ] **Step 3: A real goal with real agents,** of about five pieces, on a throwaway repository, then a small one in Nonlinear's own. Written down: what it used, how often the owner was needed, what was sent back rightly and wrongly, and whether two agents were quicker than one.
 - [ ] **Step 4 (owner):** read one page of what was tried, what was mended and what stays open. **Then decision 8.** Only a yes turns goals on. **Step 5: Commit.** `git commit -m "docs: record the attack on goals and what they proved"`
 
+---
+
+## Checked against the design
+
+| The design says | Where |
+|---|---|
+| Every project can have one; the owner picks name, portrait and model (2.13) | 2, 5 |
+| A panel on the Plan page, reachable from every page and from the phone | 5, 8 |
+| Replies appear as they are written; kept, searchable, in backups; nothing used between messages; a limit is said and what was typed is kept | 12a, held by 3 |
+| Live data through `non`, files, links to issues, buttons; a press is the owner's, words never are | 3, 4, 5 |
+| A goal becomes issues with owners and order, and the owner approves before anything starts | 10, 11, 12 |
+| Starts workers through the runner, checks, sends back, reassigns, logs each step | 13, 14, 17, 18, and `goal_log` in 10 |
+| Up to 4 at once, may reassign, may merge when clean and proven, asks before changing the goal or deleting | 11, 19, 4 |
+| Workers can't start workers | 13 |
+| Three failures bring in the owner | 16 |
+| Second opinions from a different model family | 18 |
+| Nonlinear stops starting agents when a limit is close (1.4) | 15 |
+| Accept proof, empty the trash, change settings, add crew: owner only (2.9) | 2, 3, 11 |
+| A model of this Mac never works alone (12b) | 2, 21 |
+| Costs nothing (2.1) | 15 |
+| Never block an agent, never lose work (2.1) | 14, 16, 20 |
+| "Choosing the model for each job" (`docs/linear-parity.md`) | 10, 11 |
+
+**Where it differs from the design, and why:**
+
+- *"Agents merge; Nonlinear reports"* (stage 3) stays true for everybody but goals. In a goal Nonlinear merges, so that a worker doesn't need GitHub's sign-in.
+- *"Nonlinear never starts an agent just to check something"* (2.7) stays true outside of goals. In a goal the yes names the checks.
+- *`claude -p --resume` or `codex exec resume`* is now 12a's `Talk`, one way for all chats.
+- *"Runs other agents":* the orchestrator doesn't start them. It proposes, and the driver starts.
+
 ## What this plan leaves for later
 
-Goals that begin at a set time or when something happens (9b). Workers in the cloud (10). Goals over several projects, and orchestrators that talk with each other. An agent that uses the running app and brings pictures of it as proof (after 11b). Questions about the code in the chat: with 11a, through its fence, as one more tool to look with. A plan that learns from how long earlier pieces took. Gemini, as soon as Google's answer is plain.
+Goals that begin at a set time or when something happens (9b). Workers in the cloud (10). Goals over several projects, and orchestrators that talk with each other. An agent that uses the running app and brings pictures of it as proof (after 11b; "browser testing" in the parity list). Secrets that a project needs for its tests: until then its `.env` stays where it is. Questions about the code in the chat: with 11a, through its fence, as one more tool to look with. A plan that learns from how long earlier pieces took. Gemini, as soon as Google's answer is plain.
