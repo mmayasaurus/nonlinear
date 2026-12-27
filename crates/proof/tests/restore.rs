@@ -4,14 +4,17 @@
 //! The text is about going back in the same folder. Here the folder is a new one, as on another
 //! Mac. So there is nothing to move away first, and nothing there but what the backup has.
 //!
-//! What is in the trash belongs into `some_of_everything`, once something can be put there. So
-//! does the way back out of it, on the restored side.
+//! If this is itself stopped hard, its servers stay and have to be stopped by hand: they are called
+//! `proof-server`. So do their folders, in the folder for temporary files, a few MB each with a
+//! name that begins with `.tmp`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Row;
@@ -42,8 +45,28 @@ struct Made {
     whole: String,
     /// One that nobody has.
     free: String,
+    /// One that is in the trash, and how it looked before that.
+    trashed: (String, Value),
     /// The attached files, by the attachment's number and the version.
     files: BTreeMap<(i64, i64), Vec<u8>>,
+}
+
+/// Sends a file and attaches it nowhere, as an agent whose `non` is stopped in between.
+fn sends_a_file(server: &Running, content: &str) {
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    write!(
+        stream,
+        "PUT /v1/blobs HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\
+         Authorization: Bearer {}\r\nNonlinear-Place: {{\"program\":\"test\",\"folder\":\"/\"}}\r\n\
+         Content-Length: {}\r\n\r\n{content}",
+        server.port,
+        server.key,
+        content.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
 }
 
 /// Makes some of everything that Nonlinear keeps.
@@ -149,6 +172,33 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     b.ok(&["unclaim", &stuck, "Somebody else has to try"]);
     b.ok(&["resolve", &free, "How it could be done"]);
 
+    // The trash, with a whole issue in it, a comment and a file. One came back out of it. And a
+    // description that was taken back.
+    let in_the_trash = |kind: &str, id: &str| json!([{ "kind": kind, "id": id }]);
+    let trashed = new("In the trash", &plain);
+    let comment = a.ok(&["comment", &trashed, "It goes along"]).to_string();
+    let file_there = a.ok(&["attach", &trashed, "notes.txt"])["id"].to_string();
+    owner(
+        server,
+        json!({ "owner": { "trash": in_the_trash("comment", &comment) } }),
+    );
+    owner(
+        server,
+        json!({ "owner": { "trash": in_the_trash("file", &file_there) } }),
+    );
+    let shows = Agent::at(place, None).ok(&["view", &trashed]);
+    for (op, id) in [("trash", &trashed), ("trash", &part), ("put_back", &part)] {
+        owner(
+            server,
+            json!({ "owner": { op: in_the_trash("issue", id) } }),
+        );
+    }
+    let change = json!({ "field": "description", "from": "", "to": "Not like this" });
+    let edit = json!([{ "what": { "issue": free }, "changes": [change] }]);
+    let event = owner(server, json!({ "edit": edit }))[0].clone();
+    owner(server, json!({ "owner": { "undo": { "event": event } } }));
+    sends_a_file(server, "nobody has attached this yet");
+
     // Last, because this one is still being worked on when the backup is made.
     let file = file.to_string();
     #[rustfmt::skip]
@@ -168,7 +218,12 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let answered = a.ok(&["ask", &whole, "Is this answered?"]);
     let answer = json!({ "ask": answered, "answer": "Yes, it is" });
     owner(server, json!({ "owner": { "answer": answer } }));
-    Made { whole, free, files }
+    Made {
+        whole,
+        free,
+        trashed: (trashed, shows),
+        files,
+    }
 }
 
 /// Everything that `non` shows somebody who only looks, by the command.
@@ -182,7 +237,12 @@ fn all_that_shows(place: &Place) -> BTreeMap<String, Value> {
             let id = format!("{team}-{number}");
             let (code, view) = reader.json(&["view", &id]);
             if code != Some(0) {
-                assert_eq!(view["error"]["message"], format!("There is no issue {id}."));
+                let said = view["error"]["message"].clone();
+                if said == format!("{id} is in the trash.") {
+                    all.insert(format!("view {id}"), said);
+                    continue;
+                }
+                assert_eq!(said, format!("There is no issue {id}."));
                 break;
             }
             all.insert(format!("view {id}"), view["ok"].clone());
@@ -219,8 +279,11 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let old = Place::new();
     let mut server = Running::start(&old.top);
     server.is_quiet();
-    let Made { whole, free, files } = some_of_everything(&server, &old);
-    server.stops();
+    let made = some_of_everything(&server, &old);
+    let (whole, free, files) = (&made.whole, &made.free, &made.files);
+    // Hard, so that the newest work is only in the log of the database when the backup is made.
+    // While agents work it always is like that.
+    drop(server);
     // Nonlinear makes the next one by itself after an hour, or at a start if there is none.
     old.takes_away("backups");
     let mut server = Running::start(&old.top);
@@ -249,7 +312,7 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
         assert_eq!(was, &is[command], "non {command}");
     }
     let reader = Agent::at(&new, None);
-    for ((file, version), bytes) in &files {
+    for ((file, version), bytes) in files {
         let [file, version] = [file, version].map(i64::to_string);
         let to = reader.folder.join(format!("{file}, version {version}"));
         let words = [
@@ -266,23 +329,32 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     }
     server.stops();
     restored.stops();
-    is_the_same(&Look::at(&backup), &Look::at(&new.data));
+    is_the_same(&Look::at(&old.data), &Look::at(&new.data));
 
     // The agents are where they were, and only Nonlinear's data folder is another one.
     let restored = Running::start(&new.top);
     let [a, b] = ["agent-a", "agent-b"].map(|name| Agent::at(&old, Some(name)).with_data_in(&new));
     assert_eq!(is[&format!("view {whole}")]["claim"]["crew"], "agent-a");
     let mine = a.ok(&["mine"]);
-    assert_eq!(mine[0]["id"], whole, "{mine}");
-    a.ok(&["comment", &whole, "Going on where the backup was made"]);
+    assert_eq!(mine[0]["id"], **whole, "{mine}");
+    a.ok(&["comment", whole, "Going on where the backup was made"]);
     b.ok(&["sign-on"]);
-    let said = b.says(&["claim", &whole]);
+    let said = b.says(&["claim", whole]);
     assert_eq!(said.code, Some(2), "{said:?}");
     assert!(
         said.err.starts_with(&format!("\"agent-a\" has {whole}, ")),
         "{said:?}"
     );
-    let claim = b.ok(&["claim", &free]);
+    // What was in the trash comes back out of it as it was.
+    let (trashed, shows) = &made.trashed;
+    let trash = json!([{ "kind": "issue", "id": trashed }]);
+    owner(&restored, json!({ "owner": { "put_back": trash } }));
+    let reader = Agent::at(&new, None);
+    let shown = reader.ok(&["view", trashed]);
+    for (field, was) in shows.as_object().unwrap() {
+        assert_eq!(was, &shown[field], "{trashed}: {field}");
+    }
+    let claim = b.ok(&["claim", free]);
     assert_eq!(claim["already_yours"], false);
     // No number is given out a second time, also not the one of the issue that was moved away.
     let next = b.ok(&["create", "The next one", "--team", "TST"]);
@@ -294,9 +366,9 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     files_are_whole(&look);
 }
 
-/// Every row of the backup is there, also of what `non` doesn't show, and nothing else but what
+/// Every row of the old data is there, also of what `non` doesn't show, and nothing else but what
 /// a start in a new folder makes: new keys for the agents, because no backup has the old ones.
-fn is_the_same(backup: &Look, new: &Look) {
+fn is_the_same(old: &Look, new: &Look) {
     let rows = |look: &Look, table: &str| {
         let sql = match table {
             // The old key of each agent has ended, and it has a new one.
@@ -313,8 +385,8 @@ fn is_the_same(backup: &Look, new: &Look) {
     };
     let tables = "SELECT name FROM sqlite_schema
                   WHERE type = 'table' AND name NOT LIKE 'search_%' AND name NOT LIKE 'sqlite_%'";
-    for table in backup.texts(tables) {
-        let (was, is) = (rows(backup, &table), rows(new, &table));
+    for table in old.texts(tables) {
+        let (was, is) = (rows(old, &table), rows(new, &table));
         // The settings of the window can only be made in it.
         let is_empty = was.is_empty() && !["prefs", "settings"].contains(&&*table);
         assert!(
