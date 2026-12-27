@@ -60,6 +60,9 @@ export type GoesBy = Partial<AllGoesBy> & (Pick<AllGoesBy, 'issues'> | Pick<AllG
 
 export interface Answered<T> {
   answer: T | undefined
+  /** The newest event that the data had when this was answered. Two answers with the same
+      number are of one moment. */
+  at?: number
   /** Why there is no answer. */
   problem: string | undefined
   /** There is no such thing, or not any more. */
@@ -709,7 +712,8 @@ export class Store {
     const number = (asked.asked = ++this.#asks)
     let said: Answered<JsonValue>
     try {
-      said = { ...nothingYet, answer: (await this.#look(asked.op)).ok }
+      const { ok, newest } = await this.#look(asked.op)
+      said = { ...nothingYet, answer: ok, ...(newest && { at: newest.event }) }
     } catch (why) {
       if (!(why instanceof Refused) || why.status === 401 || why.status === 503) throw why
       said = { answer: undefined, problem: why.message, isGone: why.status === 404 }
@@ -772,6 +776,10 @@ export class Store {
 
   /** Only where a row has it as an edit names it. Of the lines of "done means" it has two
       numbers, and of the owners their names. */
+  /** What a field of a row is now, in the form in which an edit names it. Nothing for what a row
+      doesn't have, such as the description. */
+  readonly valueNow = (what: What, field: Field): JsonValue | undefined => this.#valueNow(what, field)
+
   readonly #valueNow = (what: What, field: Field): JsonValue | undefined => {
     const row = 'issue' in what ? this.#rows.get(what.issue) : undefined
     if (!row) return undefined

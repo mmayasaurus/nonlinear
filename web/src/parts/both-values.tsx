@@ -40,7 +40,11 @@ type BothValuesProps = {
   | {
       /** Two texts, side by side: what is there, and the other one. */
       texts: readonly [LongValue, LongValue]
+      /** Instead of the usual sentence. */
       sub?: ReactNode
+      /** What this is about, such as the issue. It stands before the usual sentence, with a
+          full stop of its own. */
+      about?: ReactNode
       /** The third way: both in one, to be tidied up by hand. */
       onBoth?: () => void
     }
@@ -70,12 +74,12 @@ export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValue
       </Dialog>
     )
   }
-  const { texts, onBoth } = values
+  const { texts, onBoth, about } = values
   const usual =
     'Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.' +
     (pieces ? ' What differs is underlined.' : '')
   return (
-    <Dialog {...window} sub={sub ?? usual} width={860}>
+    <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
         {texts.map(({ title: name, face, note, text, press, onPress }, side) => (
           <section key={press} className="both-text" aria-label={name}>

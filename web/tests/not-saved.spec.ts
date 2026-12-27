@@ -30,6 +30,14 @@ async function issue(asks: Asks) {
   return asks.call({ view: { id: free } })
 }
 
+/** An agent changes a field of the free issue, and lets the issue go again. */
+async function changedBy(nonlinear: Asks & { asAgent: (name: string) => Promise<Asks> }, name: string, field: 'title' | 'description', from: string, to: string) {
+  const agent = await nonlinear.asAgent(name)
+  await agent.call({ claim: { id: free, anyway: true, with: [] } })
+  await agent.call({ edit: change(field, from, to) })
+  await nonlinear.call({ owner: { end_claim: { id: free, move_to: null } } })
+}
+
 test('something short that is refused is said once, with the server’s own sentence', async ({ nonlinear, openWindow }) => {
   // The browser writes down each answer that is a no.
   const page = await openWindow({ shows: 'dev', mayComplain: true })
@@ -118,8 +126,18 @@ test('two texts: both are shown with who it was, and either can win, or both', a
   // Nobody is typing, so it is asked at once.
   await edit(page, change('description', description, 'By me.'))
   const both = page.getByRole('alertdialog', { name: 'agent-a changed the description before you' })
-  await expect(both.getByRole('region', { name: 'There now' })).toContainText('By the agent.')
-  await expect(both.getByRole('region', { name: 'Yours' })).toContainText('By me.')
+  const [there, mine] = [both.getByRole('region', { name: 'There now' }), both.getByRole('region', { name: 'Yours' })]
+  await expect(there).toContainText('By the agent.')
+  await expect(mine).toContainText('By me.')
+  // It names its issue, and says what becomes of the two.
+  await expect(both).toContainText(`TST-3, ${(await issue(nonlinear)).title}`)
+  await expect(both).toContainText('Both are safe. Pick the one that stays. What was there is kept in the history, and yours is kept as a draft.')
+  // Each side says whose it is, by its note and by its face.
+  await expect(there.locator('h3 small')).toContainText('agent-a')
+  await expect(there.locator('h3 small')).not.toContainText('Not saved yet')
+  await expect(mine.locator('h3 small')).toHaveText('Not saved yet')
+  await expect(mine.locator('.portrait')).toHaveText('Y')
+  await expect(there.locator('.portrait')).not.toHaveText('Y')
   // Without an answer nothing is lost.
   await page.keyboard.press('Escape')
   await expect(both).toHaveCount(0)
@@ -144,9 +162,129 @@ test('two short values are two buttons, and one press decides', async ({ nonline
   await edit(page, change('priority', priority, 3))
   const both = page.getByRole('alertdialog', { name: 'You changed the priority in another window' })
   await expect(both.getByRole('button', { name: /^Keep Urgent/ })).toBeVisible()
+  // It names its issue, and each answer says what it is.
+  await expect(both).toContainText(`TST-3, ${(await issue(nonlinear)).title}`)
+  await expect(both.getByRole('button', { name: /^Keep Urgent/ })).toContainText('You set it')
+  await expect(both.getByRole('button', { name: /^Change it to Medium/ })).toContainText('That’s what you wanted.')
   await both.getByRole('button', { name: /^Change it to Medium/ }).click()
   await expect(both).toHaveCount(0)
   await expect.poll(async () => (await issue(nonlinear)).priority).toBe(3)
+})
+
+for (const field of ['description', 'title'] as const) {
+  test(`a question that is looked at later shows the ${field} that is there by then, and the answer is for that`, async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ shows: 'dev', mayComplain: true })
+    await here(page)
+    const was = (await issue(nonlinear))[field]
+    await changedBy(nonlinear, 'agent-a', field, was, 'Written by agent-a.')
+    await edit(page, change(field, was, 'Mine.'))
+    const first = page.getByRole('alertdialog', { name: `agent-a changed the ${field} before you` })
+    await expect(first.getByRole('region', { name: 'There now' })).toContainText('Written by agent-a.')
+    await page.keyboard.press('Escape')
+    // Somebody else changes it once more, and the owner looks only then.
+    await changedBy(nonlinear, 'agent-b', field, 'Written by agent-a.', 'Written by agent-b.')
+    await expect(page.getByRole('row', { name: free })).toContainText(field === 'title' ? 'Written by agent-b.' : '')
+    await bar(page).getByRole('button', { name: 'Look at it' }).click()
+    // The text, the name and the time are of one moment, and that is now. Not the name of the
+    // first one who changed it, and not the text of the refusal.
+    const both = page.getByRole('alertdialog', { name: `agent-b changed the ${field} before you` })
+    const there = both.getByRole('region', { name: 'There now' })
+    await expect(there).toContainText('Written by agent-b.')
+    await expect(there).not.toContainText('Written by agent-a.')
+    await expect(there.locator('h3 small')).toContainText('agent-b')
+    // And once more while they look at it: it shows that too, and says so.
+    await nonlinear.call({ edit: change(field, 'Written by agent-b.', 'Written elsewhere.') })
+    const then = page.getByRole('alertdialog', { name: `You changed the ${field} in another window` })
+    await expect(then.getByRole('region', { name: 'There now' })).toContainText('Written elsewhere.')
+    await expect(then).toContainText('It was changed again while you were looking.')
+    // The two sides are both the owner's then, and don't look the same.
+    await expect(then.getByRole('region', { name: 'Yours' }).locator('.portrait')).toHaveText('Y')
+    await expect(then.getByRole('region', { name: 'There now' }).locator('.portrait')).not.toHaveText('Y')
+    await expect(then.getByRole('region', { name: 'There now' }).locator('h3 small')).toContainText('You, in another window')
+    // The answer is for what was shown, and for nothing else.
+    await then.getByRole('button', { name: 'Keep what’s there' }).click()
+    await expect
+      .poll(() => nonlinear.call({ window: 'drafts' }))
+      .toMatchObject([{ key: `draft.TST-3.${field}`, value: { from: 'Written elsewhere.', text: 'Mine.' } }])
+    expect((await issue(nonlinear))[field]).toBe('Written elsewhere.')
+  })
+}
+
+test('both in one is made of the text that was shown, also if the question was opened late', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'description', description, 'Written by agent-a.')
+  await edit(page, change('description', description, 'Mine.'))
+  await expect(page.getByRole('alertdialog')).toContainText('Written by agent-a.')
+  await page.keyboard.press('Escape')
+  await changedBy(nonlinear, 'agent-b', 'description', 'Written by agent-a.', 'Written by agent-b.')
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  const both = page.getByRole('alertdialog', { name: 'agent-b changed the description before you' })
+  await both.getByRole('button', { name: /Put both in/ }).click()
+  await expect(both).toHaveCount(0)
+  await expect.poll(async () => (await issue(nonlinear)).description).toBe('Written by agent-b.\n\nMine.')
+  // It was saved at once: nobody was asked a second time.
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('a short question that is looked at later offers what is there by then', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { priority } = await issue(nonlinear)
+  await nonlinear.call({ edit: change('priority', priority, 1) })
+  await edit(page, change('priority', priority, 3))
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: /^Keep Urgent/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await nonlinear.call({ edit: change('priority', 1, 2) })
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  const both = page.getByRole('alertdialog', { name: 'You changed the priority in another window' })
+  await expect(both.getByRole('button', { name: /^Keep High/ })).toBeVisible()
+  await expect(both.getByRole('button', { name: /^Keep Urgent/ })).toHaveCount(0)
+  // And the answer is for that: it isn't refused once more.
+  await both.getByRole('button', { name: /^Change it to Medium/ }).click()
+  await expect.poll(async () => (await issue(nonlinear)).priority).toBe(3)
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('a question waits until it can say who it was, and the bar is there meanwhile', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { description } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'description', description, 'By the agent.')
+  // The history doesn't come for a while.
+  let letGo: () => void = () => undefined
+  const held = new Promise<void>((resolve) => { letGo = resolve })
+  await page.route('**/v1/call', async (route) => {
+    if (JSON.stringify(route.request().postDataJSON()).includes('"history"')) await held
+    await route.fallback()
+  })
+  await edit(page, change('description', description, 'By me.'))
+  await expect(bar(page)).toContainText('1 change isn’t saved')
+  // No question without a name, which VoiceOver would read first.
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  letGo()
+  await expect(page.getByRole('alertdialog', { name: 'agent-a changed the description before you' })).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title, description } = await issue(nonlinear)
+  await edit(page, change('title', title, 'Much too long. '.repeat(100)))
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page)).toBeVisible()
+  // The list is open, and now somebody else has been first with something.
+  await nonlinear.call({ edit: change('description', description, 'By somebody else.') })
+  await edit(page, change('description', description, 'By me.'))
+  await expect(list(page).getByRole('heading', { name: 'The description of TST-3' })).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  // From the list it is one press away.
+  await list(page).getByRole('button', { name: 'Look at both' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'You changed the description in another window' })).toBeVisible()
 })
 
 test('whoever is typing isn’t interrupted by a question', async ({ nonlinear, openWindow }) => {
@@ -174,6 +312,12 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await edit(page, change('title', title, 'Typed meanwhile'))
   await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
+  // What only waits can't be let go or sent again: it goes by itself.
+  await bar(page).getByRole('button', { name: 'Look at it' }).click()
+  await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
+  await expect(list(page).getByRole('button', { name: 'Let it go' })).toHaveCount(0)
+  await expect(list(page).getByRole('button', { name: 'Save it again' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
   // Now it is on its way.

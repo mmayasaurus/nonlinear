@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { OurPortrait, Portrait } from './icons/portraits.tsx'
+import { ElsewherePortrait, OurPortrait, Portrait } from './icons/portraits.tsx'
 import { PriorityMark } from './icons/marks.tsx'
 import { Ago, useClock } from './parts/ago.tsx'
 import { BothValues } from './parts/both-values.tsx'
@@ -9,10 +9,13 @@ import { toast } from './parts/toast.tsx'
 import { useAnswer, useBasics, useRow, useStore, useUnshown } from './store/hooks.tsx'
 import { nameOfChange, nameOfField, nameOfKey, nameOfValue } from './store/named.ts'
 import { changesOf, isTyped, writtenIn } from './store/ops.ts'
+import { same } from './store/shown.ts'
 import type { Unsaved } from './store/store.ts'
 import { words } from './store/words.ts'
 import type { Field } from './wire/Field.ts'
 import type { HistoryLine } from './wire/HistoryLine.ts'
+import type { IssueView } from './wire/IssueView.ts'
+import type { JsonValue } from './wire/serde_json/JsonValue.ts'
 
 // "Not saved" is never quiet. Whatever a screen doesn't show by itself comes up here, wherever
 // somebody is in the window: once in it, inside `Toasts`.
@@ -84,17 +87,18 @@ export function NotSaved() {
   const [first] = deciding
   // What it was opened for may have been saved meanwhile. Then the next one doesn't open it.
   if (open === 'list' ? deciding.length + waiting.length === 0 : open !== undefined && !clashing) close()
+  const bar = (
+    <NotSavedBar
+      count={deciding.length}
+      waiting={waiting.length}
+      onLook={() => {
+        setOpen(deciding.length === 1 && waiting.length === 0 && isClashing(first) ? first.key : 'list')
+      }}
+    />
+  )
   return (
     <>
-      {open === undefined && (
-        <NotSavedBar
-          count={deciding.length}
-          waiting={waiting.length}
-          onLook={() => {
-            setOpen(deciding.length === 1 && waiting.length === 0 && isClashing(first) ? first.key : 'list')
-          }}
-        />
-      )}
+      {open === undefined && bar}
       <NotSavedList
         isOpen={open === 'list'}
         onClose={close}
@@ -118,25 +122,60 @@ export function NotSaved() {
           }),
         }))}
       />
-      {clashing && <Clash key={clashing.key} one={clashing} onClose={close} />}
+      {clashing && <Clash key={clashing.key} one={clashing} onClose={close} until={bar} />}
     </>
   )
 }
 
-function Clash({ one, onClose }: { one: Clashing; onClose: () => void }) {
+/** `until`: what stands there until the question can be asked. */
+function Clash({ one, onClose, until }: { one: Clashing; onClose: () => void; until: React.ReactNode }) {
   const what = changesOf(one.op).find(({ change }) => change.field === one.both.field)?.what
   return what && 'issue' in what ? (
-    <ClashOnIssue one={one} id={what.issue} onClose={onClose} />
+    <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} />
   ) : (
-    <BothOf one={one} sub={one.both.about} onClose={onClose} />
+    <BothOf one={one} now={one.both.now} sub={`${one.both.about}.`} onClose={onClose} />
   )
 }
 
-/** Of an issue the history says who it was. */
-function ClashOnIssue({ one, id, onClose }: { one: Clashing; id: string; onClose: () => void }) {
-  const title = useRow(id)?.title
-  const { answer } = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
-  const last = answer?.find(({ what }) => what === `issue.${one.both.field}`)
+/** What is there, who put it there and when, all as one load brought them. */
+interface Moment {
+  now: JsonValue
+  last: HistoryLine | undefined
+}
+
+/** What a field of an issue is now, in the form in which an edit names it. Nothing if neither
+    the issue's page nor its row has it. */
+function valueOf(field: Field, view: IssueView, ofRow: JsonValue | undefined): JsonValue | undefined {
+  if (field === 'title' || field === 'description') return view[field]
+  if (field === 'done_means') return view.done_means.map(({ id, text }) => ({ id, text }))
+  if (field === 'touches') return view.touches
+  return ofRow
+}
+
+/** Of an issue the window loads anew what is there, and the history says who it was. The
+    refusal is from an earlier moment: somebody may have changed the field again since, and the
+    question may be looked at much later. So nothing of the refusal is shown but the owner's own
+    value. If the issue can't be loaded, the refusal is all there is. */
+function ClashOnIssue({ one, id, onClose, until }: { one: Clashing; id: string; onClose: () => void; until: React.ReactNode }) {
+  const store = useStore()
+  const { field } = one.both
+  const row = useRow(id)
+  const view = useAnswer({ view: { id } }, { issues: [id] })
+  const lines = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
+  // The first one that was shown, and the one that is shown now.
+  const [shown, setShown] = useState<{ first: Moment; now: Moment }>()
+  const cantLoad = view.isGone || view.problem !== undefined || lines.isGone || lines.problem !== undefined
+  // Only what the two answers say of the same moment. Between them nothing may have happened:
+  // else the name could be of one change and the text of another.
+  const isOneMoment = view.answer !== undefined && lines.answer !== undefined && view.at === lines.at
+  if (isOneMoment && view.answer && lines.answer) {
+    const now = valueOf(field, view.answer, row && store.valueNow({ issue: id }, field)) ?? one.both.now
+    const last = lines.answer.find(({ what }) => what === `issue.${field}`)
+    if (!shown || !same(shown.now.now, now) || shown.now.last?.event !== last?.event) {
+      setShown({ first: shown?.first ?? { now, last }, now: { now, last } })
+    }
+  }
+  const title = view.answer?.title ?? row?.title
   const sub = (
     <>
       {id}
@@ -145,40 +184,49 @@ function ClashOnIssue({ one, id, onClose }: { one: Clashing; id: string; onClose
           , <Words>{title}</Words>
         </>
       )}
+      .{shown && !same(shown.first.now, shown.now.now) && <> {words.changedAgain}</>}
     </>
   )
-  return <BothOf one={one} last={last} sub={sub} onClose={onClose} />
+  if (shown) return <BothOf one={one} now={shown.now.now} last={shown.now.last} sub={sub} onClose={onClose} />
+  if (cantLoad) return <BothOf one={one} now={one.both.now} sub={sub} onClose={onClose} />
+  return until
 }
 
 function BothOf({
   one: { both, says, answer },
+  now,
   last,
   sub,
   onClose,
 }: {
   one: Clashing
+  /** What is shown as being there. The answer is for this value. */
+  now: JsonValue
   last?: HistoryLine | undefined
+  /** What it is about, with its full stop. */
   sub: React.ReactNode
   onClose: () => void
 }) {
   const basics = useBasics()
   const today = useClock((now) => new Date(now).toLocaleDateString('sv'))
-  const { field, now, mine } = both
+  const { field, mine } = both
   const name = nameOfField(field)
   const decide = (which: 'mine' | 'theirs' | 'both') => () => {
-    answer(which)
+    answer(which, now)
     onClose()
   }
   const usual = { isOpen: true, onClose, title: titleOf(name, last) }
+  const whoAndWhen = last ? <>{last.by === 'owner' ? words.youElsewhere : whoOf(last)}, <Ago at={last.at} /></> : words.savedThere
   if (isTyped(field) && typeof now === 'string' && typeof mine === 'string') {
     return (
       <BothValues
         {...usual}
+        about={sub}
         texts={[
           {
             title: words.thereNow,
             face: faceOf(last, basics.crew),
-            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : words.savedThere,
+            note: whoAndWhen,
             text: now,
             press: words.keepTheirs,
             onPress: decide('theirs'),
@@ -202,11 +250,12 @@ function BothOf({
     return (
       <BothValues
         {...usual}
+        about={sub}
         texts={[
           {
             title: words.thereNow,
             face: faceOf(last, basics.crew),
-            note: last ? <>{whoOf(last)}, <Ago at={last.at} /></> : words.savedThere,
+            note: whoAndWhen,
             text: linesNow,
             press: words.keepTheirs,
             onPress: decide('theirs'),
@@ -265,7 +314,8 @@ const whoOf = ({ by }: HistoryLine) => (by === 'owner' ? words.you : by === 'sys
 
 function faceOf(last: HistoryLine | undefined, crew: readonly { name: string; portrait: string | null }[]) {
   if (!last || last.by === 'system') return <OurPortrait size={32} silent />
-  if (last.by === 'owner') return <Portrait name="You" owner size={32} silent />
+  // Their own portrait stands on the other side, for what they wrote in this window.
+  if (last.by === 'owner') return <ElsewherePortrait size={32} />
   return <Portrait name={last.by} face={crew.find(({ name }) => name === last.by)?.portrait} size={32} silent />
 }
 

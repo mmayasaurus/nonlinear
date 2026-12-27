@@ -36,8 +36,11 @@ export interface Unsaved {
       what takes that back, for an "Undo". */
   drop: () => () => void
   /** Ends `changed`. A text that loses becomes a draft. `both` is for two texts only: what is
-      there now, and mine below it, to be tidied up by hand. */
-  answer: (which: Winner) => void
+      there now, and mine below it, to be tidied up by hand. `shown` is what the question showed
+      as being there: the answer is for that value and for no other. If it is another one by
+      now, "mine" and "both" are refused and asked again. Without it, it is what the refusal
+      said. */
+  answer: (which: Winner, shown?: JsonValue) => void
 }
 
 interface Waiting {
@@ -373,10 +376,11 @@ export class Line {
     }
   }
 
-  #answer(one: Waiting, which: Winner) {
+  #answer(one: Waiting, which: Winner, shown?: JsonValue) {
     const { clash } = one
     if (one.state !== 'changed' || !clash) return
-    const { field, now } = clash
+    const { field } = clash
+    const now = shown === undefined ? clash.now : shown
     const mine = changesOf(one.op).find(({ change }) => change.field === field)
     const texts =
       isTyped(field) && typeof now === 'string' && typeof mine?.change.to === 'string' ? { now, mine: mine.change.to } : undefined
@@ -508,8 +512,8 @@ export class Line {
         else Promise.all(lists.map((list) => list ?? Promise.resolve(undefined))).then(send, () => undefined)
       },
       drop: () => this.#drop(one),
-      answer: (which) => {
-        this.#answer(one, which)
+      answer: (which, shown) => {
+        this.#answer(one, which, shown)
       },
     }
   }

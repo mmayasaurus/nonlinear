@@ -25,8 +25,8 @@ test('everything else stays as it is', () => {
 /** The parts with no place for a text that somebody may have written. */
 const without: Record<string, readonly string[]> = {
   'They are pictures, and their names are only for VoiceOver': [
-    'Chosen', 'FlagMark', 'Grip', 'Icon', 'IconButton', 'LabelDot', 'Lead', 'Logo', 'OurPortrait', 'PriorityMark', 'ProjectMark',
-    'StatusMark', 'TickBox',
+    'Chosen', 'ElsewherePortrait', 'FlagMark', 'Grip', 'Icon', 'IconButton', 'LabelDot', 'Lead', 'Logo', 'OurPortrait', 'PriorityMark',
+    'ProjectMark', 'StatusMark', 'TickBox',
   ],
   'It shows one letter of a name': ['Portrait'],
   'They say times and days in our own words': ['Ago', 'Day', 'DayPick', 'DayRange', 'Lasting', 'Month', 'Overdue', 'When'],

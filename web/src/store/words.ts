@@ -44,6 +44,8 @@ export const words = {
   anotherByNow: (name: string) => `The ${name} is another one by now`,
   inAnotherWindow: (name: string) => `You changed the ${name} in another window`,
   beforeYou: (who: string, name: string) => `${who} changed the ${name} before you`,
+  changedAgain: 'It was changed again while you were looking.',
+  youElsewhere: 'You, in another window',
   thereNow: 'There now',
   yours: 'Yours',
   savedThere: 'Saved',

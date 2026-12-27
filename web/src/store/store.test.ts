@@ -864,6 +864,45 @@ test('a dragged card: the second drag expects what the first one found, and eith
   expect(places.at(-1)).toEqual([2, 1])
 })
 
+test('an answer is for the value that the question showed, and for no other', async () => {
+  const server = one()
+  const store = await open(server)
+  const sent = () => server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit[0]?.changes[0]] : []))
+  const clash = async (mine: string, id = 'TST-1') => {
+    // Somebody else was first, and the window hasn't loaded that yet when it sends.
+    server.isSilent = true
+    const there = server.rows.get(id)?.title ?? ''
+    server.change(id, { title: 'Of the refusal' })
+    await outcome(store.edit(edit(id, 'title', there, mine)))
+    server.isSilent = false
+    const [changed] = store.unsaved()
+    expect(changed).toMatchObject({ state: 'changed', both: { field: 'title', now: 'Of the refusal', mine } })
+    // And once more, before anybody looks at the question.
+    server.change(id, { title: 'Shown' })
+    await until('the row to be there', () => store.row(id)?.title === 'Shown')
+    return changed
+  }
+  // Mine: it is saved over what was shown, and not asked a second time.
+  ;(await clash('Mine'))?.answer('mine', 'Shown')
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(sent().at(-1)).toEqual({ field: 'title', from: 'Shown', to: 'Mine' })
+  expect(server.rows.get('TST-1')?.title).toBe('Mine')
+  // Both: made of what was shown.
+  ;(await clash('Mine too'))?.answer('both', 'Shown')
+  await until('it to be saved', () => store.unsaved().length === 0)
+  expect(sent().at(-1)).toMatchObject({ from: 'Shown' })
+  expect(server.rows.get('TST-1')?.title).toContain('Shown')
+  expect(server.rows.get('TST-1')?.title).not.toContain('Of the refusal')
+  // Theirs: the draft says over what it was written.
+  ;(await clash('Mine again'))?.answer('theirs', 'Shown')
+  await until('the draft', () => store.drafts('TST-1').drafts['title'] !== undefined)
+  expect(store.drafts('TST-1').drafts['title']).toEqual({ from: 'Shown', text: 'Mine again' })
+  // Without it, it is what the refusal said.
+  ;(await clash('The last one', 'TST-2'))?.answer('theirs')
+  await until('the other draft', () => store.drafts('TST-2').drafts['title'] !== undefined)
+  expect(store.drafts('TST-2').drafts['title']).toEqual({ from: 'Of the refusal', text: 'The last one' })
+})
+
 test('nothing is sent while it isn’t known whether the server has other data', async () => {
   const server = one()
   const store = await open(server, { first: 1, longest: 1 })
