@@ -227,12 +227,13 @@ fn clicked(app: &AppHandle) -> impl Fn(Option<String>) + Send + Sync + 'static {
             let click = me.clicks.fetch_add(1, Ordering::SeqCst) + 1;
             // The disk may take long.
             thread::spawn(move || {
-                me.notices.was_clicked();
                 let address = me.still_there(address.as_deref().unwrap_or(WAITING_ON_YOU));
                 // Of several clicks the last one counts, however long the disk took for each.
                 if me.clicks.load(Ordering::SeqCst) == click {
                     me.go(&address);
                 }
+                // Last, because it waits for the Mac if another notice is just on its way.
+                me.notices.was_clicked();
             });
         });
     }

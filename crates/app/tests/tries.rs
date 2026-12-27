@@ -3140,6 +3140,23 @@ fn of_two_clicks_the_last_one_counts() {
     }
 }
 
+/// Another notice may be on its way just then, and the Mac takes its time with it.
+#[test]
+fn a_click_doesnt_wait_for_a_mac_that_hangs() {
+    let (_mac, app) = with_notices(true);
+    let page = unseen_page(&app);
+    listen(&app, &page);
+    mac_says(&app, "allowed", "allowed");
+    app.send(json!({ "mac_hangs": true }));
+    app.send(json!({ "tell": notice(1, "stuck"), "dont_wait": true }));
+    app.asked("a_mac_that_hangs");
+    app.send(json!({ "click_notice": "/issues/TST-2" }));
+    hears(&app, &page, &json!(["go", "/issues/TST-2"]));
+    assert!(app.asked_nothing("notice"));
+    app.send(json!({ "mac_hangs": false }));
+    assert_eq!(app.asked("notice")["lines"], json!([1]));
+}
+
 /// The Mac starts the app for a click, and says so before the server runs.
 #[test]
 fn a_click_that_starts_the_app_opens_that_place_too() {

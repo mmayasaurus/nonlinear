@@ -116,6 +116,18 @@ pub fn last_input() -> Duration {
     Duration::from_secs(LAST_INPUT.load(Ordering::Relaxed))
 }
 
+/// While this is so, the Mac answers nothing about notices.
+static MAC_HANGS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn wait_for_the_mac() {
+    let (hangs, told) = &MAC_HANGS;
+    let hangs = hangs.lock().unwrap_or_else(PoisonError::into_inner);
+    if *hangs {
+        say(&json!({ "asked": { "a_mac_that_hangs": null } }));
+        drop(told.wait_while(hangs, |hangs| *hangs));
+    }
+}
+
 /// What takes long comes so many times sooner, if `NONLINEAR_TRIAL_SOONER` says so.
 pub fn sooner(long: Duration) -> Duration {
     let named = env::var("NONLINEAR_TRIAL_SOONER").ok();
@@ -204,6 +216,7 @@ impl Outside for Told {
 /// `mac_shows`, and what the owner answers when they are asked as `owner_says`.
 impl Center for Told {
     fn says(&self) -> Result<MacShows, String> {
+        wait_for_the_mac();
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
         let says = serde_json::from_value(answers["mac_shows"].clone());
         Ok(says.unwrap_or(MacShows::Unable))
@@ -269,7 +282,18 @@ pub fn listen(
             } else if let Some(notice) = order.get("tell") {
                 // As the server does it.
                 let notice = serde_json::from_value(notice.clone()).map_err(|e| e.to_string());
-                json!(notice.and_then(|notice| notices.tell(&notice)))
+                let notices = Arc::clone(&notices);
+                let tell = move || notice.and_then(|notice| notices.tell(&notice));
+                if order["dont_wait"] == json!(true) {
+                    thread::spawn(tell);
+                    json!(true)
+                } else {
+                    json!(tell())
+                }
+            } else if let Some(hangs) = order["mac_hangs"].as_bool() {
+                *MAC_HANGS.0.lock().unwrap_or_else(PoisonError::into_inner) = hangs;
+                MAC_HANGS.1.notify_all();
+                json!(true)
             } else if let Some(lines) = order.get("over") {
                 notices
                     .over(&serde_json::from_value::<Vec<i64>>(lines.clone()).unwrap_or_default());
