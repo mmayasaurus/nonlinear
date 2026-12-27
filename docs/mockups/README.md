@@ -28,6 +28,7 @@ The approved look, and the scripts that draw it.
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
+- `company.py`: a company's rule, said beside the choice that it is about: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and at a key
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
 - `icon.py`: the app's icon, three proposals on one sheet (`AppIcon`, on the canvas page "Themes and icons"): at 512, 128, 32 and 16 pixels, in the Dock, and as the sign in the menu bar. **C, needle and thread, is the one**
@@ -290,6 +291,23 @@ The owner hasn't said yes to these yet.
 - How many skills a run gets at most is a setting (8, 20 or all), folded, with the reason beside it.
 - A skill that 20 runs got and none opened is offered for "Only when I say so". "Only when I say so" means that the owner adds it at an issue ("Give it one more…" in `IssueSkills`).
 - The accounts are the six of the page AI accounts. The services and their makers are samples, written as plain words.
+
+### A company's rule (for every stage that has a choice with one)
+
+The owner hasn't said yes to these yet.
+
+| What | Drawings |
+|---|---|
+| While an account is added: the rule, what can happen, where to read it, then the choice | `RuleKimi`, `RuleKimiDark` |
+| At the switch for changing the account by itself, on the page of the accounts | `RuleSwitch` |
+| At a key: public projects only, or private ones too | `RulePrivate`, `RulePrivateSmall` |
+
+- Nonlinear takes nothing away because of a company's rule. It says the rule and what can happen, and the owner chooses, for each account or key.
+- The part is `companyrule` in `company.py`, and it looks the same everywhere. It begins in one of three ways: "Kimi's rule:", "Not clear at Anthropic:", "What Moonshot does:". Then what can happen, a link to the company's page, and the day on which it was read.
+- It always stands beside the choice, also while an account is added. Never behind a press or the little i, never in red, and it never says "you may not".
+- The choice that keeps the rule is set at first. One press changes it, and no second question comes.
+- `RuleSwitch` takes the place of the two choices in `AccountsSuggest` and `AccountsAuto` when it is built: a switch, off at first, at every company where the owner has two accounts.
+- The words of each rule are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
 
 ### Stage 8: the canvas
 
