@@ -99,6 +99,7 @@ Those of 3, 11 and 12a, and:
 - **The core checks each guide and each finding against the commit.** Lines that don't exist are refused with their number. Nothing is shown "roughly".
 - **The commit is always named.** Whatever belongs to an older one says so.
 - **No file that 11a's fence hides goes to a model,** whole or in part.
+- **To GitHub goes only what 11d sends,** and the merge of Task 10 once it has its yes. Stage 3 holds every request against a list; that list gets one line for it then, and not before.
 - **No text of a review in the logs.** 1a's rule, and code is more than a message.
 
 ## Review Focus
@@ -129,7 +130,7 @@ docs/notes/               stage-9c-trial.md stage-9c-results.md
                    └─ 7 chains: core and `non` need only stage 3, the window 11d ┘
 ```
 
-Up to three builders. **What it waits for:** Task 2 for 11a's Task 4. Tasks 3 and 6 for 11d's Task 20. Task 5 for 12a. Task 7: its core and `non` need only stage 3, so they can come first; its window needs 11d. Tasks 4 and 7 don't need 12a, so guides and reviews by the crew work without it.
+Up to three builders. **What it waits for:** Task 2 for 11a's Task 4. Task 3 for stage 8's notes and 11a's notes on lines. Task 6 for 11a's Task 6; what it shows of GitHub's threads and of the queue comes with 11d's Task 20, and the guide doesn't wait for that. Task 5 for 12a. Task 7: its core and `non` need only stage 3, so they can come first; its window needs 11d. Tasks 4 and 7 don't need 12a, so guides and reviews by the crew work without it.
 
 ### Task 1: Read, draw, try
 
@@ -256,7 +257,7 @@ two_presses_are_one_review()
 ### Task 6: Web: the guide, the findings, the rules
 
 **Files:** Create: `web/src/screens/code/{Guide,Findings}.tsx`, `web/src/screens/settings/ReviewRules.tsx`. Modify: `Review.tsx`, `screens/issue/`. Test: `web/tests/guide.spec.ts`
-**Interfaces. Consumes:** `openText` (11a), `<Review>` and its queue (11d), `ReviewCost`, `guide`.
+**Interfaces. Consumes:** `openText` (11a), `ReviewCost`, `guide`; `<Review>` and its queue (11d). If 11d isn't there yet, the guide stands on the issue's Code tab, and the tests about the queue and GitHub's review wait for it.
 
 - [ ] **Step 1: Write the failing tests:** a pull request with a guide opens on the guide, one without on "Changes", with "Explain this to me"; before the press it says what goes out, to which account; a part shows notice, why, what could go wrong and how to see it, with its code folded, and "Show the code" opens exactly those lines; "Done means" stands beside it, and a line that nobody claims is said in words, not only by color; files that nobody explains are listed; an old part says so; who wrote the guide and for which commit is always in sight; findings: must, should, think, each with its lines, "Send to agent-a", "Wave through" with a reason, "Put into the review on GitHub" (11d's collection); the queue is sorted by what holds up the most, then by risk, and an item can be put aside until a time or until something new comes; files grouped by sort, tests and generated ones folded, and the number of lines says what it leaves out; one commit alone; pictures and Markdown show how they look, both versions; HTML, links and scripts in a guide are plain text; all by keyboard, and VoiceOver reads the parts as headings.
 - [ ] **Step 2: Implement** as drawn. **Step 3: Commit.** `git commit -m "web: explain a pull request to somebody who doesn't read code"`
