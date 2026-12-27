@@ -17,6 +17,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use block2::RcBlock;
+use nonlinear_core::Ms;
 use nonlinear_server::Log;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
@@ -26,13 +27,17 @@ use objc2_app_kit::{
     NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes};
-use objc2_foundation::{NSArray, NSError, NSNotificationCenter, NSObject, NSString, NSURL};
+use objc2_foundation::{
+    NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSLocale,
+    NSNotificationCenter, NSObject, NSString, NSURL,
+};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
 };
 use tauri::WebviewWindow;
 
 use crate::quit::{Answer, Question};
+use crate::region::Region;
 
 /// What a page may load: from the server, which is on this Mac, and from no other address. With
 /// `https` it is never the server, and nothing of ours calls over a WebSocket. WebKit asks this
@@ -204,6 +209,33 @@ pub fn once_out_of_full_screen(
         )
     }));
     Ok(())
+}
+
+/// Shows how many things wait for the owner on the icon in the Dock, and nothing if none does. Only
+/// on the main thread. Tauri asks a window for this, and there may be none.
+pub fn show_on_the_icon(waiting: u32) {
+    if let Some(main) = MainThreadMarker::new() {
+        let label = (waiting > 0).then(|| NSString::from_str(&waiting.to_string()));
+        let icon = NSApplication::sharedApplication(main).dockTile();
+        icon.setBadgeLabel(label.as_deref());
+    }
+}
+
+/// The region that is set on this Mac, also if somebody chose one that doesn't go with the
+/// language. Nothing if there is none.
+pub fn region() -> Option<Region> {
+    let region = NSLocale::currentLocale().regionCode()?;
+    Region::of(&region.to_string())
+}
+
+/// A time of the day as the clock of this Mac shows it: with 12 or 24 hours, as the owner has set it.
+pub fn clock_time(at: Ms) -> String {
+    let date = NSDate::dateWithTimeIntervalSince1970(at as f64 / 1000.0);
+    let (no_day, short) = (
+        NSDateFormatterStyle::NoStyle,
+        NSDateFormatterStyle::ShortStyle,
+    );
+    NSDateFormatter::localizedStringFromDate_dateStyle_timeStyle(&date, no_day, short).to_string()
 }
 
 /// Always, except in a try that wants to see what another wall holds alone.

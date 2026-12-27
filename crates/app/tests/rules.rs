@@ -480,9 +480,12 @@ fn only_two_files_talk_to_the_mac_itself() {
 fn nothing_ends_the_app_without_asking() {
     only_in("exit", &[("app.rs", 1)]);
     assert_eq!(with("app.exit(0)")["app.rs"], 1);
-    for other in ["abort", "restart", "request_restart", "cleanup_before_exit"] {
+    for other in ["abort", "request_restart", "cleanup_before_exit"] {
         only_in(other, &[]);
     }
+    // The owner may have to do that with the Mac.
+    only_in("restart", &[("reasons.rs", 1)]);
+    assert_eq!(with("restart the Mac.").len(), 1);
     let calls = with(".terminate(");
     let names: Vec<&str> = calls.keys().map(String::as_str).collect();
     assert_eq!(names, ["mac.rs"]);
@@ -523,6 +526,41 @@ fn the_text_about_the_copies_has_the_words_of_the_menu() {
     }
 }
 
+/// The owner reads what the core and the server say, in the app's window and on its page about a
+/// problem. Nobody who has never seen a Terminal can set anything there.
+#[test]
+fn what_gets_into_the_window_names_no_setting_for_a_terminal() {
+    let mut found = BTreeMap::new();
+    for part in ["core", "server"] {
+        for entry in fs::read_dir(here().join("..").join(part).join("src")).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            let code = text.lines().map(str::trim_start);
+            let lines = code.filter(|line| !line.starts_with("//"));
+            let many: usize = lines
+                .map(|line| line.matches("NONLINEAR_HOME").count())
+                .sum();
+            if many > 0 {
+                found.insert(format!("{part}/{name}"), many);
+            }
+        }
+    }
+    // The first two are about reasons that have a page of their own: see `not_for_tests` and
+    // `CantUse::FolderMoved` in src/reasons.rs. The others are only in the program for a Terminal.
+    let expected = [
+        ("core/home.rs", 1),
+        ("server/keyring.rs", 1),
+        ("server/owner.rs", 1),
+        ("server/program.rs", 2),
+    ];
+    let expected = expected.map(|(name, many)| (name.to_owned(), many));
+    assert_eq!(found, BTreeMap::from(expected));
+}
+
 /// The driver takes orders from whoever started the app.
 #[test]
 fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
@@ -547,6 +585,25 @@ fn the_driver_for_tries_is_in_no_app_that_anybody_uses() {
             }
         }
     }
+}
+
+/// The tries know a build that takes orders by its words, and never start another one: its windows
+/// would stay on the screen of whoever sits there.
+#[test]
+fn the_tries_start_only_a_build_that_is_for_them() {
+    let tries = fs::read_to_string(here().join("tests/tries.rs")).unwrap();
+    let words = "const FOR_TRIES: &str = \"This copy of Nonlinear takes orders from tries.\";";
+    assert_eq!(with(words), BTreeMap::from([("trial.rs".to_owned(), 1)]));
+    assert_eq!(tries.matches(words).count(), 1);
+    assert_eq!(with("takes orders from tries").len(), 1);
+    // What is said is in the program, whatever a compiler leaves out.
+    assert_eq!(with("say(&json!({ \"told\": FOR_TRIES }));")["trial.rs"], 1);
+    // One place names the program, and it looks first.
+    assert_eq!(tries.matches("CARGO_BIN_EXE").count(), 1);
+    let looks = "let program = Path::new(env!(\"CARGO_BIN_EXE_nonlinear-app\"));
+    assert!(
+        is_for_tries(program),";
+    assert!(tries.contains(looks));
 }
 
 /// What the script says to install when a tool is missing is what CI installs, word for word.
@@ -613,12 +670,15 @@ fn ci_runs_the_tries_about_what_a_page_can_reach() {
             "a_page_has_no_entrance_to_the_app",
             "a_page_opens_no_window_by_itself",
             "a_window_goes_to_no_other_address_whoever_wants_it",
+            "beginning_anew_takes_a_second_yes",
+            "data_that_has_gone_since_the_last_start_is_never_begun_anew",
             "no_frame_gets_the_key",
             "the_first_window_waits_for_the_list_and_not_for_ever",
             "the_list_alone_keeps_a_page_from_calling_over_a_web_socket",
             "the_list_alone_keeps_a_page_from_connecting_ahead",
             "the_page_about_a_problem_can_call_nothing_either",
             "the_page_gets_the_key_once_for_each_load_and_it_works",
+            "the_page_gets_the_region_as_it_gets_the_key",
             "trying_again_while_the_data_is_away_begins_nothing_new",
             "without_the_list_a_window_comes_all_the_same",
         ]

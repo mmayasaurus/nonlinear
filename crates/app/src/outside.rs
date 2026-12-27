@@ -16,6 +16,8 @@ pub trait Outside: Send + Sync {
     /// In the program that the Mac chooses.
     fn open_file(&self, path: &Path) -> Result<(), String>;
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
+    /// Shows in the Finder what is in a folder.
+    fn show_inside(&self, folder: &Path) -> Result<(), String>;
     /// Has Terminal run a small program. It is a file, so that no words are ever put together
     /// for a shell.
     fn run_in_terminal(&self, program: &Path) -> Result<(), String>;
@@ -51,6 +53,11 @@ impl Outside for TheMac {
 
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         reveal_item_in_dir(path).map_err(|error| error.to_string())
+    }
+
+    fn show_inside(&self, folder: &Path) -> Result<(), String> {
+        // By its name, because a folder can also be one that the Mac would start as a program.
+        open_path(folder, Some("Finder")).map_err(|error| error.to_string())
     }
 
     fn run_in_terminal(&self, program: &Path) -> Result<(), String> {

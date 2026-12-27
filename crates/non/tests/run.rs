@@ -1,0 +1,1113 @@
+//! `non run`: a program that is started on an agent's shift, and what is left of it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::events::claude;
+use common::fake::{Answer, Fake, Seen};
+use common::{Agent, Said, Team, again, in_time, non, run, to_start, until_read};
+use nix::sys::signal::{Signal, kill, killpg};
+use nix::unistd::{Pid, getsid};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// A program that doesn't outlive its test, whatever becomes of that.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// How long something may take that is waited for. Only a broken test waits so long.
+const LONG: Duration = Duration::from_secs(60);
+
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let since = Instant::now();
+    while !is_so() {
+        assert!(since.elapsed() < LONG, "still not: {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// An agent whose programs find the usual ones. What is tried here isn't how long
+/// something takes, and many tests ask the same server at once.
+fn agent<'a>(team: &'a Team, name: &str) -> Agent<'a> {
+    let agent = team
+        .agent(name)
+        .with("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    let agent = agent.with("NON_TEST_LONGEST", "60");
+    agent.with("NON_TEST_BEFORE", "60")
+}
+
+/// The command for `non run -- /bin/sh -c SCRIPT`.
+fn script(agent: &Agent, options: &[&str], script: &str) -> Command {
+    let words = [&["run"], options, &["--", "/bin/sh", "-c", script]].concat();
+    on_its_own(&agent.command(&words))
+}
+
+/// How long something may run that a test has started. If the test is stopped hard,
+/// nobody else ends it.
+const LONGEST: u32 = 600;
+
+/// The same command as if somebody had typed it, whatever these tests were started with.
+/// A shell that has no terminal lets what it starts behind an `&` ignore Ctrl-C, and that
+/// is handed down to everything. It stays one process, which ends after a while.
+fn on_its_own(real: &Command) -> Command {
+    let start = "alarm shift; $SIG{$_} = 'DEFAULT' for qw(ALRM HUP INT QUIT TERM); \
+                 exec { $ARGV[0] } @ARGV or die $!";
+    let mut command = Command::new("/usr/bin/perl");
+    command.args(["-e", start, &LONGEST.to_string()]);
+    command.arg(real.get_program()).args(real.get_args());
+    like(&mut command, real);
+    command
+}
+
+/// Gives a command the folder and the variables of another one, and what `non` has in
+/// every test: nothing to read, and somebody who reads what it says.
+fn like(command: &mut Command, real: &Command) {
+    command.env_clear();
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    for (name, value) in real.get_envs() {
+        if let Some(value) = value {
+            command.env(name, value);
+        }
+    }
+    command.current_dir(real.get_current_dir().unwrap());
+}
+
+fn says(agent: &Agent, options: &[&str], text: &str) -> Said {
+    let said = run(script(agent, options, text), None);
+    Said {
+        code: said.code,
+        out: agent.team.plain(&said.out),
+        err: agent.team.plain(&said.err),
+    }
+}
+
+/// A list of values about an agent's sessions, the oldest first.
+fn sessions(agent: &Agent, columns: &str) -> Vec<Value> {
+    let name = agent.team.real(agent.name.as_deref().unwrap());
+    let sql = format!(
+        "SELECT json_array({columns}) FROM sessions JOIN crew ON crew.id = sessions.crew_id
+         WHERE crew.name = ?1 ORDER BY sessions.rowid"
+    );
+    let store = &agent.team.server.store;
+    store
+        .read(|c| {
+            let mut statement = c.prepare(&sql)?;
+            let rows = statement.query_map([&name], |r| r.get::<_, String>(0))?;
+            Ok(rows
+                .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+                .collect())
+        })
+        .unwrap()
+}
+
+/// Waits until the companion of each run has said that it is over.
+fn all_over(agent: &Agent) {
+    until("the end is known", || {
+        let open = "external_id IS NOT NULL AND ended_at IS NULL";
+        sessions(agent, open).iter().all(|open| open[0] == 0)
+    });
+}
+
+fn who_has(agent: &Agent, id: &str) -> Value {
+    agent.ok(&["view", id])["claim"].clone()
+}
+
+/// Waits for a file that a script writes as its last word on something.
+fn written(path: &Path) -> String {
+    until("the file is there", || {
+        fs::read_to_string(path).is_ok_and(|text| text.ends_with('\n'))
+    });
+    fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn the_exit_code_is_the_programs_own() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    for code in [0, 1, 2, 7, 126, 127, 255] {
+        let said = says(&a, &[], &format!("echo out; echo err >&2; exit {code}"));
+        let whole = Said {
+            code: Some(code),
+            out: "out\n".into(),
+            err: "err\n".into(),
+        };
+        assert_eq!(said, whole);
+    }
+    // One that a signal ended ends that way here too, and not with a number that only
+    // stands for it.
+    for signal in [
+        Signal::SIGINT,
+        Signal::SIGTERM,
+        Signal::SIGKILL,
+        Signal::SIGSEGV,
+    ] {
+        let mut command = script(&a, &[], &format!("ulimit -c 0; kill -{} $$", signal as i32));
+        let status = command.status().unwrap();
+        assert_eq!(
+            (status.code(), status.signal()),
+            (None, Some(signal as i32))
+        );
+    }
+    all_over(&a);
+}
+
+/// What a program does at Ctrl-C is up to it and to whoever started all of this. A shell
+/// lets what it starts behind an `&` go on, and with `non run` in between it does too.
+#[test]
+fn a_signal_that_was_to_be_ignored_still_is() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let text = "for name in INT QUIT HUP; do kill -$name $$; done; echo still here";
+    let real = a.command(&["run", "--", "/bin/sh", "-c", text]);
+    let said = run(in_a_shell("trap '' INT QUIT HUP", &real), None);
+    let whole = Said {
+        code: Some(0),
+        out: "still here\n".into(),
+        err: String::new(),
+    };
+    assert_eq!(said, whole);
+    all_over(&a);
+    // And it is, whatever these tests were started with.
+    let said = run(
+        in_a_shell("trap '' INT QUIT HUP", &script(&a, &[], text)),
+        None,
+    );
+    assert_eq!((said.code, said.out.as_str()), (None, ""));
+    all_over(&a);
+}
+
+#[test]
+fn keys_that_cost_money_stay_behind_unless_one_is_kept() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    // All of them, written out: one that got lost on the way would cost money.
+    let taken = [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_AWS_API_KEY",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CONFIG_DIR",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_FEDERATION_RULE_ID",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "ANTHROPIC_PROFILE",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CODEX_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_FEDERATION_RULE_ID",
+        "AGY_ADC_AUTH",
+        "CODE_ASSIST_ENDPOINT",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_GENAI_USE_ENTERPRISE",
+        "GOOGLE_GENAI_USE_VERTEXAI",
+    ];
+    let kept = [
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CODEX_ACCESS_TOKEN",
+        // Which of several sign-ins of the plan it is.
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "ANYTHING_ELSE",
+    ];
+    let mut rich = a.clone();
+    for name in taken.iter().chain(&kept) {
+        rich = rich.with(name, "worth-money");
+    }
+    let names = |options: &[&str]| {
+        let said = says(&rich, options, "env");
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+        let mut names: Vec<String> = said
+            .out
+            .lines()
+            .filter_map(|line| line.strip_suffix("=worth-money"))
+            .map(str::to_owned)
+            .collect();
+        names.sort();
+        names
+    };
+    let mut left = kept.to_vec();
+    left.sort_unstable();
+    assert_eq!(names(&[]), left);
+    left.extend(["GEMINI_API_KEY", "OPENAI_API_KEY"]);
+    left.sort_unstable();
+    let options = ["--keep-env", "OPENAI_API_KEY", "--keep-env=GEMINI_API_KEY"];
+    assert_eq!(names(&options), left);
+    // A slip of the finger would leave somebody without the key, and none the wiser.
+    let why = rich.fails(1, &["run", "--keep-env", "OPENAI_API_KY", "--", "env"]);
+    assert!(why.contains("\n> OPENAI_API_KY\n"), "{why}");
+    assert!(why.contains("non run --help"), "{why}");
+    // Not one of the values is ever said.
+    assert!(!why.contains("worth-money"), "{why}");
+}
+
+#[test]
+fn the_program_knows_who_it_is_and_which_run() {
+    let team = Team::new();
+    let (a, _b) = (agent(&team, "agent-a"), team.agent("agent-b"));
+    // Started by a run that is somebody else's.
+    let inside = a
+        .with("NONLINEAR_SESSION", "around-1")
+        .with("CLAUDE_CODE_SESSION_ID", "around-2")
+        .with("CODEX_SESSION_ID", "around-3")
+        .with("CODEX_THREAD_ID", "around-4");
+    let show = r#"echo "$NONLINEAR_AGENT|$NONLINEAR_PROGRAM|$CLAUDE_CODE_SESSION_ID$CODEX_SESSION_ID$CODEX_THREAD_ID|$NONLINEAR_SESSION""#;
+    let mut runs = Vec::new();
+    for (options, name) in [(&[][..], "agent-a"), (&["--agent", "agent-b"], "agent-b")] {
+        let said = says(&inside, options, show);
+        let words: Vec<&str> = said.out.trim_end().split('|').collect();
+        assert_eq!(words[..3], [name, "sh", ""], "{said:?}");
+        runs.push(words[3].to_owned());
+    }
+    // Each run has a new name.
+    assert!(runs.iter().all(|run| run.len() == 36), "{runs:?}");
+    assert_ne!(runs[0], runs[1]);
+    let started = sessions(&a, "program, json(iif(wrapped, 'true', 'false'))");
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0][0], "sh");
+}
+
+#[test]
+fn everything_finds_a_data_folder_that_was_named_by_a_part_of_its_path() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    // From the agent's folder, as somebody may have typed it.
+    let folders = a.with("NONLINEAR_HOME", "../../data");
+    let non = env!("CARGO_BIN_EXE_non");
+    let text = team.real(&format!(
+        r#"echo "$NONLINEAR_HOME"; cd / && '{non}' claim {id} > /dev/null"#
+    ));
+    let said = says(&folders, &[], &text);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    let home = team.real(said.out.trim_end());
+    let home = Path::new(&home);
+    assert!(home.is_absolute(), "{said:?}");
+    assert_eq!(home.canonicalize().unwrap(), team.server.home);
+    // Its companion is somewhere else as well, and says that all of it is over.
+    assert_eq!(sessions(&a, "sessions.id").len(), 1);
+    all_over(&a);
+}
+
+#[test]
+fn what_the_program_claims_stays_for_the_next_run() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let id = team.issue("One");
+    let non = env!("CARGO_BIN_EXE_non");
+    let claims = team.real(&format!("'{non}' claim {id} && '{non}' whoami"));
+    let said = says(&a, &[], &claims);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(said.out.contains("You're on shift since"), "{said:?}");
+    all_over(&a);
+    assert_ne!(who_has(&a, &id), Value::Null);
+    // It isn't refused, and goes on with the same claim, however soon it starts.
+    let comments = team.real(&format!("'{non}' comment {id} Hello"));
+    for _ in 0..5 {
+        let said = says(&a, &[], &comments);
+        assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    }
+    all_over(&a);
+    assert_eq!(sessions(&a, "sessions.id").len(), 1);
+    assert_eq!(a.ok(&["comments", &id]).as_array().unwrap().len(), 5);
+}
+
+/// Starts a program that writes down each signal it gets, and waits until it can. It
+/// isn't a shell: the one of macOS does a trap a second time if the next signal comes
+/// while it is still at it.
+fn notes_signals(agent: &Agent) -> (Running, String) {
+    let log = agent.folder.join("signals");
+    let text = format!(
+        r#"exec perl -e '
+             my $log = shift;
+             sub note {{ open(my $f, ">>", $log) or die; print $f "$_[0]\n"; close $f }}
+             $SIG{{$_}} = \&note for qw(INT TERM HUP);
+             note("ready");
+             select(undef, undef, undef, 0.02) until -e "$log.stop";
+             exit 9' '{}'"#,
+        log.display()
+    );
+    let child = Running(script(agent, &[], &text).process_group(0).spawn().unwrap());
+    assert_eq!(written(&log), "ready\n");
+    (child, log.to_str().unwrap().to_owned())
+}
+
+#[test]
+fn each_signal_reaches_the_program_once() {
+    let team = Team::new();
+    // To the one process that was started, or to its whole group, as a terminal does it
+    // and whatever else stops a command.
+    for (name, whole_group) in [("agent-a", false), ("agent-b", true)] {
+        let a = agent(&team, name);
+        let (mut child, log) = notes_signals(&a);
+        let pid = Pid::from_raw(child.0.id().try_into().unwrap());
+        let mut expected = String::from("ready\n");
+        for (signal, word) in [
+            (Signal::SIGINT, "INT"),
+            (Signal::SIGTERM, "TERM"),
+            (Signal::SIGHUP, "HUP"),
+        ] {
+            if whole_group {
+                killpg(pid, signal).unwrap();
+            } else {
+                kill(pid, signal).unwrap();
+            }
+            expected.push_str(&format!("{word}\n"));
+            until(word, || fs::read_to_string(&log).unwrap() == expected);
+        }
+        fs::write(format!("{log}.stop"), "").unwrap();
+        // It was there to the end, and nothing came twice.
+        assert_eq!(child.0.wait().unwrap().code(), Some(9));
+        assert_eq!(fs::read_to_string(&log).unwrap(), expected);
+        all_over(&a);
+    }
+}
+
+#[test]
+fn whatever_ends_the_program_nothing_is_left_that_lies() {
+    let team = Team::new();
+    for (name, signal, whole_group) in [
+        ("agent-a", Signal::SIGINT, false),
+        ("agent-b", Signal::SIGKILL, false),
+        // Its companion isn't in the group, or nobody would say that it is over.
+        ("agent-c", Signal::SIGKILL, true),
+    ] {
+        let a = agent(&team, name);
+        let id = team.issue("One");
+        let ready = a.folder.join("ready");
+        let text = format!(
+            "'{}' claim {} >/dev/null && echo yes > '{}'; exec sleep 600",
+            env!("CARGO_BIN_EXE_non"),
+            team.real(&id),
+            ready.display()
+        );
+        let mut child = Running(script(&a, &[], &text).process_group(0).spawn().unwrap());
+        written(&ready);
+        let open = sessions(&a, "external_id IS NOT NULL, ended_at");
+        assert_eq!(open, [json!([1, null])]);
+        // Killing `non run` is killing the program: there is only one process.
+        let pid = Pid::from_raw(child.0.id().try_into().unwrap());
+        if whole_group {
+            killpg(pid, signal).unwrap();
+        } else {
+            kill(pid, signal).unwrap();
+        }
+        assert_eq!(child.0.wait().unwrap().signal(), Some(signal as i32));
+        all_over(&a);
+        assert_ne!(who_has(&a, &id), Value::Null);
+        // It is open only for the claim, and nobody takes it for a run.
+        let left = sessions(&a, "by_itself, hooked, wrapped, program_run");
+        assert_eq!(left, [json!([1, 0, 0, null])]);
+    }
+}
+
+/// The help tells people who write such a script to do it like this.
+#[test]
+fn a_script_starts_its_agent_again_after_a_crash_and_it_goes_on() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let a = a.with("TMPDIR", a.folder.to_str().unwrap());
+    let id = team.issue("One");
+    for name in ["run-1", "run-2"] {
+        let start = claude(name).starts(&a.folder, "startup").to_string();
+        fs::write(a.folder.join(name), start).unwrap();
+    }
+    let non = env!("CARGO_BIN_EXE_non");
+    let hook = format!("'{non}' hook --program claude");
+    // The first one is ended hard, right after it has claimed something.
+    fs::write(
+        a.folder.join("crashes"),
+        team.real(&format!(
+            "{hook} < run-1 && '{non}' claim {id} && kill -9 $$"
+        )),
+    )
+    .unwrap();
+    let crashes = format!("'{non}' run -- /bin/sh crashes; echo code $?");
+    let goes_on = format!("{hook} < run-2 && '{non}' comment {id} Hello");
+    let said = run(in_a_shell(&crashes, &script(&a, &[], &goes_on)), None);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert!(said.out.contains("\ncode 137\n"), "{said:?}");
+    let last = said.out.lines().rev().find(|line| line.starts_with('{'));
+    let answer: Value = serde_json::from_str(last.unwrap()).unwrap();
+    let context = answer["hookSpecificOutput"]["additionalContext"].as_str();
+    let context = team.plain(context.unwrap());
+    assert!(context.contains("You have:\nTST-1:\n"), "{said:?}");
+    assert_eq!(a.ok(&["comments", &id]).as_array().unwrap().len(), 1);
+    all_over(&a);
+}
+
+#[test]
+fn a_program_that_isnt_there_is_said_in_words() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let folder = a.folder.join("folder");
+    fs::create_dir(&folder).unwrap();
+    for program in ["clam", "./clam", folder.to_str().unwrap()] {
+        let why = a.fails(127, &["run", "--", program, "--help"]);
+        let first = "The program below isn't there, so nothing was started. Check how it is \
+                     spelled. Without a \"/\" in it, it has to be in one of the folders of PATH.";
+        let name = team.plain(program);
+        assert_eq!(why, format!("{first}\n> {name}\n"));
+    }
+    // Nobody was told that it runs.
+    assert_eq!(sessions(&a, "sessions.id"), Vec::<Value>::new());
+    let (code, document) = a.json(&["run", "--", "clam"]);
+    assert_eq!(code, 127);
+    let message = document["error"]["message"].as_str().unwrap();
+    assert!(message.contains("isn't there"), "{document}");
+
+    // One that is there and can't be run.
+    let plain = a.folder.join("plain.txt");
+    fs::write(&plain, "words").unwrap();
+    fs::set_permissions(&plain, fs::Permissions::from_mode(0o600)).unwrap();
+    let why = a.fails(126, &["run", "--", "./plain.txt"]);
+    assert!(
+        why.starts_with("The program below can't be started. Details: "),
+        "{why}"
+    );
+    all_over(&a);
+}
+
+#[test]
+fn whoever_isnt_known_or_is_at_work_already_starts_nothing() {
+    let team = Team::new();
+    // How long it waits for the other one to be over is what it is in earnest.
+    let path = "/usr/bin:/bin";
+    let a = team.agent("agent-a").with("PATH", path);
+    let a = a.with("NON_TEST_LONGEST", "60");
+    let mark = a.folder.join("started");
+    let touch = ["run", "--", "touch", mark.to_str().unwrap()];
+    let nobody = team.nobody().with("PATH", path);
+    let why = nobody.fails(1, &touch);
+    assert!(
+        why.starts_with("I don't know which agent you are.\n"),
+        "{why}"
+    );
+    let why = nobody.fails(1, &[&["--agent", "agent-x"], &touch[..]].concat());
+    assert!(why.contains("\n> agent-x\n"), "{why}");
+    assert!(why.ends_with("\nNothing was started.\n"), "{why}");
+
+    // A program that is at work here under this name.
+    let id = team.issue("One");
+    let there = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    there.does(&["claim", &id]);
+    let why = a.fails(2, &touch);
+    assert!(why.contains("in this same place"), "{why}");
+    assert!(why.contains("\nNothing was started.\n"), "{why}");
+    let last = ": non sign-on --take-over\nThat lets go of TST-1. To go on with it, claim it \
+                again: non claim TST-1\n";
+    assert!(why.ends_with(last), "{why}");
+    assert!(!mark.exists());
+    there.does(&["comment", &id, "Still mine"]);
+    // What it was told to type works.
+    a.does(&["sign-on", "--take-over"]);
+    a.does(&touch);
+    assert!(mark.exists());
+    all_over(&a);
+}
+
+/// A data folder with a key for `agent-a`, and one to work in.
+fn stand_in() -> (TempDir, Command) {
+    let dir = TempDir::new().unwrap();
+    let (home, folder) = (dir.path().join("home"), dir.path().join("work"));
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        home.join("keys.json"),
+        json!({ "AGENT-A": "key" }).to_string(),
+    )
+    .unwrap();
+    let mut command = non(&home, &folder);
+    command
+        .env("PATH", "/usr/bin:/bin")
+        .env("NONLINEAR_AGENT", "agent-a");
+    (dir, command)
+}
+
+#[test]
+fn a_server_that_is_closed_keeps_nobody_from_working() {
+    let (_dir, mut command) = stand_in();
+    command.args(["run", "--", "/bin/sh", "-c", "echo out; exit 7"]);
+    let words = "Nonlinear isn't running. Carry on with your work and try again later.\nThe \
+                 program starts all the same.\n";
+    let whole = Said {
+        code: Some(7),
+        out: "out\n".into(),
+        err: words.into(),
+    };
+    in_time(Duration::from_secs(3), "with nobody there", || {
+        assert_eq!(run(again(&command), None), whole);
+    });
+    // The same with one that takes every question and never answers.
+    let (silent, mut command) = stand_in();
+    let _fake = Fake::on(&silent.path().join("home"), |_| Answer::Silence);
+    command.args(["run", "--", "/bin/sh", "-c", "exit 8"]);
+    in_time(Duration::from_secs(5), "with one that is silent", || {
+        let said = run(again(&command), None);
+        assert_eq!((said.code, said.err.as_str()), (Some(8), words));
+    });
+}
+
+#[test]
+fn a_run_that_is_only_just_over_is_waited_for() {
+    let (dir, mut command) = stand_in();
+    let signs_on = |seen: &Seen| seen.json()["op"].get("sign_on").is_some();
+    let mut times = 0;
+    let fake = Fake::on(&dir.path().join("home"), move |seen| {
+        times += i32::from(signs_on(seen));
+        if !signs_on(seen) || times > 2 {
+            return Answer::ok(json!("session-1"));
+        }
+        // The companion of the last one hasn't said yet that it is over.
+        let detail = json!({ "same_place": true, "started_this": false });
+        let no = json!({ "stand_down": "name_in_use", "message": "In use.", "detail": detail,
+                         "notice": null });
+        Answer::Json(409, no)
+    });
+    command
+        .env("NON_TEST_LONGEST", "60")
+        .env("NON_TEST_BEFORE", "60")
+        .args(["run", "--", "/bin/sh", "-c", "exit 6"]);
+    let said = run(command, None);
+    assert_eq!((said.code, said.err.as_str()), (Some(6), ""), "{said:?}");
+    let asked = fake.asked();
+    assert_eq!(asked.iter().filter(|seen| signs_on(seen)).count(), 3);
+}
+
+/// The same command in a shell that does something first.
+fn in_a_shell(before: &str, real: &Command) -> Command {
+    let mut shell = Command::new("/bin/sh");
+    like(&mut shell, real);
+    shell
+        .args(["-c", &format!(r#"{before}; exec "$0" "$@""#)])
+        .arg(real.get_program())
+        .args(real.get_args());
+    shell
+}
+
+#[test]
+fn a_companion_holds_on_to_nothing_that_was_open() {
+    let (dir, mut command) = stand_in();
+    let stop = dir.path().join("stop");
+    // The program lets go of a third handle and goes on, for a minute at most.
+    let text = format!(
+        r#"exec 3>&-; exec perl -e 'alarm 60; select(undef, undef, undef, 0.02) until -e "{}"'"#,
+        stop.display()
+    );
+    command.args(["run", "--", "/bin/sh", "-c", &text]);
+    let shell = in_a_shell("exec 3>&1 >/dev/null", &command)
+        .stderr(Stdio::null())
+        .spawn();
+    let mut running = Running(shell.unwrap());
+    // Whoever reads there gets to the end of it once nobody has it any more.
+    let mut all = Vec::new();
+    let mut third = running.0.stdout.take().unwrap();
+    third.read_to_end(&mut all).unwrap();
+    assert!(all.is_empty());
+    assert!(running.0.try_wait().unwrap().is_none(), "it has ended");
+    fs::write(&stop, "").unwrap();
+    assert!(running.0.wait().unwrap().success());
+}
+
+/// Starts the companion of a process by hand, so that it says something more often.
+fn follows(mut command: Command, pid: u32, follow: &Value) -> Running {
+    let child = command
+        .args(["_follow", &pid.to_string()])
+        .stdin(Stdio::piped())
+        .spawn();
+    let mut child = Running(child.unwrap());
+    let mut stdin = child.0.stdin.take().unwrap();
+    stdin.write_all(follow.to_string().as_bytes()).unwrap();
+    drop(stdin);
+    let mut ready = [0; 6];
+    child
+        .0
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut ready)
+        .unwrap();
+    assert_eq!(&ready, b"ready\n");
+    child
+}
+
+#[test]
+fn a_companion_says_that_it_is_ready_only_once_it_follows_somebody() {
+    // Or nobody would ever hear of the end of a program that was very quick.
+    let mut over = Command::new("/usr/bin/true").spawn().unwrap();
+    let pid = over.id().to_string();
+    over.wait().unwrap();
+    let (dir, mut command) = stand_in();
+    let place = json!({ "program": "true", "folder": dir.path(), "session": "run-1" });
+    let follow = json!({ "name": "agent-a", "place": place, "signed_on": true, "every": 1000 });
+    command.args(["_follow", &pid]);
+    let said = run(command, Some(follow.to_string().as_bytes()));
+    assert_eq!((said.code, said.out.as_str()), (Some(1), ""), "{said:?}");
+}
+
+/// Its surroundings are empty, so it finds no data folder by itself. And it mustn't look
+/// for one: the copy that comes with the app would take the usual folder of the account,
+/// whatever `non run` used. So each of the two processes is told, and one that isn't
+/// follows nobody.
+#[test]
+fn a_companion_that_is_told_no_data_folder_follows_nobody() {
+    let program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let pid = program.0.id().to_string();
+    // A computer can hold up the first start of a program that was just built for a long
+    // time, most of all when many new programs start at once. Nothing here is about that.
+    to_start();
+    for words in [&["_follow", &pid][..], &["_follow", "apart", &pid]] {
+        let (dir, mut command) = stand_in();
+        let place = json!({ "program": "sleep", "folder": dir.path(), "session": "run-1" });
+        let follow = json!({ "name": "agent-a", "place": place, "signed_on": true, "every": 1000 });
+        command.env_remove("NONLINEAR_HOME").args(words);
+        let mut child = Running(command.stdin(Stdio::piped()).spawn().unwrap());
+        let mut stdin = child.0.stdin.take().unwrap();
+        // It may have ended before it could be told anything.
+        let _ = stdin.write_all(follow.to_string().as_bytes());
+        drop(stdin);
+        // The program goes on, and this has ended all the same. One that followed it would
+        // go on for as long as the program does, which is ten minutes.
+        let since = Instant::now();
+        let code = loop {
+            if let Some(status) = child.0.try_wait().unwrap() {
+                break status.code();
+            }
+            assert!(since.elapsed() < LONG, "{words:?}: it goes on");
+            thread::sleep(Duration::from_millis(5));
+        };
+        let mut said = String::new();
+        let mut out = child.0.stdout.take().unwrap();
+        out.read_to_string(&mut said).unwrap();
+        assert_eq!((code, said.as_str()), (Some(1), ""), "{words:?}");
+        // Nobody was left behind who follows it.
+        let followers = Command::new("/usr/bin/pgrep")
+            .args(["-f", &format!("_follow {pid}$")])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&followers.stdout), "", "{words:?}");
+    }
+}
+
+#[test]
+fn a_sign_goes_out_for_as_long_as_the_program_runs() {
+    let (dir, command) = stand_in();
+    let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+    // Closed at first, so nobody could sign on.
+    let mut program = Running(Command::new("sleep").arg("600").spawn().unwrap());
+    let place = json!({ "program": "sleep", "folder": work, "session": "run-1" });
+    let follow = json!({
+        "name": "agent-a", "place": place, "signed_on": false, "every": 20,
+    });
+    let mut companion = follows(command, program.0.id(), &follow);
+    // It has no terminal, and so can't keep one open or be asked about there.
+    let its = Pid::from_raw(companion.0.id().try_into().unwrap());
+    assert_eq!(getsid(Some(its)).unwrap(), its);
+    thread::sleep(Duration::from_millis(100));
+    let fake = Fake::on(&home, |_| {
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let ops = || -> Vec<Value> {
+        let asked = fake.asked();
+        asked.iter().map(|seen| seen.json()["op"].clone()).collect()
+    };
+    until("it says so again and again", || ops().len() >= 4);
+    program.0.kill().unwrap();
+    program.0.wait().unwrap();
+    assert!(companion.0.wait().unwrap().success());
+    let ops = ops();
+    // It signs on as soon as it can, says that it runs, and says once that it is over.
+    let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
+    assert_eq!(ops[0], json!({ "sign_on": on }));
+    let (last, between) = ops[1..].split_last().unwrap();
+    assert!(
+        between.iter().all(|op| *op == json!({ "run": "running" })),
+        "{ops:?}"
+    );
+    assert_eq!(*last, json!({ "run": "ended" }));
+    for seen in fake.asked() {
+        assert_eq!(seen.json()["place"]["session"], "run-1");
+        assert_eq!(seen.header("authorization"), Some("Bearer key"));
+    }
+}
+
+#[test]
+fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
+    // Then `non run` says itself that the run is over, and has about a second for that. On
+    // a busy computer the second can run out, so it is tried again then, with a new run
+    // each time. One that never says it is found out every time.
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        // No new process can be started, and a shell needs none to become another program.
+        let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
+        let said = run(shell, None);
+        assert_eq!(said.code, Some(7), "{said:?}");
+        let first = "Nonlinear won't notice when this program ends";
+        assert!(said.err.starts_with(first), "{said:?}");
+        let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
+        if left == [json!([1, 0])] {
+            return;
+        }
+        tried.push(left);
+    }
+    panic!("nobody was told that the run is over: {tried:?}");
+}
+
+/// Then `non run` says itself that the run is over, and the program waits until that is
+/// said. A server that takes the call and never answers holds the program up for about a
+/// second, and not for as long as the companion would wait, which nobody waits for.
+#[test]
+fn without_its_companion_a_server_that_never_answers_holds_the_program_up_only_briefly() {
+    let (dir, mut command) = stand_in();
+    // Signing on is answered. That the run is over is taken, and no answer ever comes.
+    let fake = Fake::on(
+        &dir.path().join("home"),
+        |seen| match seen.json()["op"]["run"].is_null() {
+            true => Answer::ok(json!({ "known": true, "issues": [] })),
+            false => Answer::Silence,
+        },
+    );
+    command.args(["run", "--", "/bin/sh", "-c", "exit 7"]);
+    let shell = in_a_shell("ulimit -u 1", &command);
+    // Starting `non` at all takes a while on a busy computer, and far longer the first time
+    // after it was built. That is no waiting for an answer.
+    let most = Duration::from_secs(5) + 2 * to_start();
+    let since = Instant::now();
+    let said = run(shell, None);
+    let took = since.elapsed();
+    assert_eq!(said.code, Some(7), "{said:?}");
+    let first = "Nonlinear won't notice when this program ends";
+    assert!(said.err.starts_with(first), "{said:?}");
+    let asked = fake.asked();
+    let ops: Vec<Value> = asked.iter().map(|seen| seen.json()["op"].clone()).collect();
+    let on = json!({ "hooked": false, "wrapped": true, "take_over": false });
+    assert_eq!(ops, [json!({ "sign_on": on }), json!({ "run": "ended" })]);
+    assert!(took < most, "it was held up for {took:?}");
+}
+
+#[test]
+fn a_program_that_waits_for_all_its_children_comes_to_an_end() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    // If it waited for ever, it would be ended after a minute.
+    let waits = "alarm 60; my $kid = fork; exit 3 if !$kid; 1 while wait != -1; \
+                 print qq(all gone\\n);";
+    let said = a.non(&["run", "--", "/usr/bin/perl", "-e", waits]);
+    let whole = Said {
+        code: Some(0),
+        out: "all gone\n".into(),
+        err: String::new(),
+    };
+    assert_eq!(said, whole);
+    all_over(&a);
+}
+
+#[test]
+fn standard_input_is_empty_unless_it_is_asked_for() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    // One that stays open would keep some programs waiting for ever. This one is ended
+    // after a minute then.
+    let mut child = script(
+        &a,
+        &[],
+        "exec perl -e 'alarm 60; print <STDIN>, qq(done\\n)'",
+    )
+    .stdin(Stdio::piped())
+    .spawn()
+    .unwrap();
+    let open = child.stdin.take();
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    assert_eq!(out, "done\n");
+    assert!(child.wait().unwrap().success());
+    drop(open);
+    let said = run(script(&a, &["--stdin"], "cat; echo done"), Some(b"hello\n"));
+    assert_eq!((said.code, said.out.as_str()), (Some(0), "hello\ndone\n"));
+    all_over(&a);
+}
+
+#[test]
+fn a_pipe_that_nobody_reads_ends_what_the_program_starts() {
+    // `non` itself isn't stopped by that, and a program must not inherit it.
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let said = says(&a, &[], "yes | head -n 1");
+    let whole = Said {
+        code: Some(0),
+        out: "y\n".into(),
+        err: String::new(),
+    };
+    assert_eq!(said, whole);
+    all_over(&a);
+}
+
+/// Whether a test can have a terminal. A sandbox may refuse it, and then there is
+/// nothing to try. Where the checks are run, there has to be one.
+fn there_are_terminals() -> bool {
+    let tried = Command::new("/usr/bin/script")
+        .args(["-q", "/dev/null", "/usr/bin/true"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let why = String::from_utf8_lossy(&tried.stderr).into_owned();
+    let refused = why.contains("openpty: Operation not permitted");
+    assert!(!refused || std::env::var_os("CI").is_none(), "{why}");
+    if refused {
+        eprintln!("SKIPPED: nothing gets a terminal here. Run this outside of the sandbox.");
+    }
+    !refused
+}
+
+/// Runs a command in a terminal of its own. What is typed goes in as it is. If the test
+/// ends, the terminal is closed, and that ends what runs in it.
+fn in_a_terminal(agent: &Agent, text: &str) -> (Running, std::process::ChildStdin) {
+    let real = script(agent, &[], text);
+    let mut terminal = Command::new("/usr/bin/script");
+    like(&mut terminal, &real);
+    terminal.args(["-q", "/dev/null"]).arg(real.get_program());
+    let child = terminal.args(real.get_args()).stdin(Stdio::piped()).spawn();
+    let mut child = Running(child.unwrap());
+    let keys = child.0.stdin.take().unwrap();
+    (child, keys)
+}
+
+fn is_gone(pid: i32) -> bool {
+    kill(Pid::from_raw(pid), None).is_err()
+}
+
+/// Whatever a test starts goes with it, also if the test fails.
+#[test]
+fn a_test_that_fails_leaves_nothing_running() {
+    if !there_are_terminals() {
+        return;
+    }
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let ready = a.folder.join("ready");
+    let text = format!(
+        "echo $$ > '{}'; while true; do sleep 0.02; done",
+        ready.display()
+    );
+    let failed = catch_unwind(AssertUnwindSafe(|| {
+        let _running = in_a_terminal(&a, &text);
+        written(&ready);
+        panic!("This one is meant to fail.");
+    }));
+    assert!(failed.is_err());
+    let pid = written(&ready).trim().parse().unwrap();
+    until("it is gone", || is_gone(pid));
+    all_over(&a);
+    // If it is stopped hard, what it has started ends by itself.
+    let said = says(&a, &[], "exec perl -e 'print alarm 0'");
+    let left: u32 = said.out.parse().unwrap();
+    assert!((1..=LONGEST).contains(&left), "{said:?}");
+    all_over(&a);
+}
+
+#[test]
+fn a_program_has_the_terminal_to_itself() {
+    if !there_are_terminals() {
+        return;
+    }
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let (log, ready) = (a.folder.join("log"), a.folder.join("ready"));
+    // It asks for something without showing it, straight from the terminal, as programs
+    // do for a password. Then it reads single keys, as one does that fills the screen.
+    let text = format!(
+        r#"test -t 0 && test -t 1 && test -t 2 && echo terminal > '{log}'
+           stty -echo < /dev/tty; echo one > '{ready}'
+           read -r word < /dev/tty; echo "word $word" >> '{log}'
+           stty raw < /dev/tty; echo two > '{ready}'
+           key=$(dd bs=1 count=1 2>/dev/null); echo "key $key" >> '{log}'
+           stty sane < /dev/tty
+           trap 'echo INT >> "{log}"' INT; echo three > '{ready}'
+           while ! test -e '{log}.stop'; do sleep 0.02; done
+           echo end >> '{log}'; exit 5"#,
+        log = log.display(),
+        ready = ready.display()
+    );
+    let (mut child, mut keys) = in_a_terminal(&a, &text);
+    let is_at = |step: &str| {
+        until(step, || {
+            fs::read_to_string(&ready).is_ok_and(|at| at == step)
+        })
+    };
+    is_at("one\n");
+    keys.write_all(b"open sesame\n").unwrap();
+    is_at("two\n");
+    keys.write_all(b"q").unwrap();
+    is_at("three\n");
+    // Ctrl-C, which a terminal sends to everything in front of it.
+    keys.write_all(b"\x03").unwrap();
+    let so_far = "terminal\nword open sesame\nkey q\nINT\n";
+    until("Ctrl-C", || fs::read_to_string(&log).unwrap() == so_far);
+    fs::write(a.folder.join("log.stop"), "").unwrap();
+    let status = child.0.wait().unwrap();
+    assert_eq!(fs::read_to_string(&log).unwrap(), format!("{so_far}end\n"));
+    assert_eq!(status.code(), Some(5));
+    all_over(&a);
+}
+
+#[test]
+fn a_terminal_that_is_closed_takes_the_program_with_it() {
+    if !there_are_terminals() {
+        return;
+    }
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let ready = a.folder.join("ready");
+    let text = format!("echo $$ > '{}'; exec sleep 600", ready.display());
+    let (mut child, _keys) = in_a_terminal(&a, &text);
+    let pid = written(&ready).trim().parse().unwrap();
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    until("it is gone", || is_gone(pid));
+    // Its companion wasn't in front of the terminal, and could still say so.
+    all_over(&a);
+}
+
+#[test]
+fn a_hook_inside_goes_with_the_run_around_it() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let start = claude("run-1").starts(&a.folder, "startup").to_string();
+    fs::write(a.folder.join("start.json"), start).unwrap();
+    let text = format!(
+        "'{}' hook --program claude < start.json",
+        env!("CARGO_BIN_EXE_non")
+    );
+    let said = says(&a.with("TMPDIR", a.folder.to_str().unwrap()), &[], &text);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    let answer: Value = serde_json::from_str(&said.out).unwrap();
+    let context = &answer["hookSpecificOutput"]["additionalContext"];
+    assert!(
+        context.as_str().unwrap().contains("on shift there"),
+        "{said:?}"
+    );
+    all_over(&a);
+    let started = "SELECT count(*) FROM events WHERE kind = 'session.start' AND actor =
+                   (SELECT 'crew:' || id FROM crew WHERE name = ?1)";
+    let name = team.real("agent-a");
+    let count: i64 = team
+        .server
+        .store
+        .read(|c| Ok(c.query_row(started, [&name], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+/// A script of the test's own, which is only called like a program whose commands name
+/// their run. It writes a file when it was started.
+fn called_claude(agent: &Agent) -> (String, std::path::PathBuf) {
+    let bin = agent.folder.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let (script, mark) = (bin.join("claude"), agent.folder.join("started.txt"));
+    let text = format!("#!/bin/sh\nprintf started > '{}'\n", mark.display());
+    fs::write(&script, text).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    (script.to_str().unwrap().to_owned(), mark)
+}
+
+/// What a hook of Claude Code says, as the agent that it is a hook of.
+fn hook_of(agent: &Agent, event: &Value) {
+    let agent = agent.with("TMPDIR", agent.folder.to_str().unwrap());
+    let words = ["hook", "--program", "claude"];
+    let said = agent.non_with(&words, Some(event.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{event}");
+}
+
+/// A run has ended and left an issue for the next one here. Then somebody looks at it by
+/// hand. That command doesn't say which run it came from, and it only looks, so it
+/// changes nothing: nobody is on shift by it, and the next program is started and goes on
+/// with the issue. Also one whose own commands always name their run.
+#[test]
+fn a_look_by_hand_keeps_nobody_from_starting_where_a_run_has_ended() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
+    first.does(&["claim", &id]);
+    hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
+    // Who it is, that its run has ended and when it was last heard from stay as they are.
+    let as_it_is = "external_id, run_ended_at IS NULL, last_heard, hooked, wrapped, by_itself";
+    let before = sessions(&a, as_it_is);
+    for words in [&["view", &id][..], &["mine"], &["whoami"], &["brief", &id]] {
+        a.does(words);
+    }
+    assert_eq!(sessions(&a, as_it_is), before);
+    let (script, mark) = called_claude(&a);
+    let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(mark.exists());
+    all_over(&a);
+    // It is the same session all along, and it still has the issue for whoever is next.
+    assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
+    assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}
+
+/// The same with something unread: the owner has answered the agent's question since its
+/// run ended. A look by hand prints that, and `non` then says by itself that it was read.
+/// That says as little about who is there as the look that it came with, so the next
+/// program still starts.
+#[test]
+fn a_look_that_prints_something_unread_keeps_nobody_from_starting_either() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a").with("NON_TEST_BEFORE", "1");
+    let id = team.issue("One");
+    let first = a.with("CLAUDE_CODE_SESSION_ID", "run-1");
+    hook_of(&first, &claude("run-1").starts(&a.folder, "startup"));
+    first.does(&["claim", &id]);
+    let ask = first.ok(&["ask", &id, "Which?"]);
+    hook_of(&first, &claude("run-1").ends(&a.folder, "other"));
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let as_it_is = "external_id, run_ended_at IS NULL, last_heard, hooked, wrapped, by_itself";
+    let before = sessions(&a, as_it_is);
+    // The answer is told with the first look, and no more once it was said that it was
+    // read.
+    let answered = format!("Answered: {id}.");
+    assert!(a.does(&["view", &id]).contains(&answered));
+    until_read(|| a.does(&["mine"]).contains(&answered));
+    assert_eq!(sessions(&a, as_it_is), before);
+    let (script, mark) = called_claude(&a);
+    let said = a.non(&["run", "--", &script, "-p", "Take the next issue"]);
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""), "{said:?}");
+    assert!(mark.exists());
+    all_over(&a);
+    assert_eq!(sessions(&a, "run_ended_at IS NULL").len(), 1);
+    assert_eq!(who_has(&a, &id)["crew"], "agent-a");
+}

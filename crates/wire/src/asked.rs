@@ -129,3 +129,36 @@ pub enum Sign {
     /// Its program is still running, which says nothing about progress.
     Running,
 }
+
+/// What is said about a run without its agent doing anything: by a hook of its
+/// program, or by `non run`, which started the program. Only a start is ever about a
+/// run that Nonlinear doesn't know yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Report {
+    Started(Start),
+    /// The agent is at work.
+    Working,
+    /// The agent is about to stop. Whether it goes on later isn't known.
+    Stopping,
+    /// The conversation was cleared. It goes on under another name in a moment.
+    Cleared,
+    /// The program ended, or left this conversation for another one.
+    Ended,
+    /// The program is still running, which says nothing about progress.
+    Running,
+}
+
+/// What kind of start it is that a program speaks of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Start {
+    /// Somebody has just started it, with a new conversation or an old one.
+    New,
+    /// It was running already. Its conversation was cleared, which gave it another name.
+    Cleared,
+    /// It was running already. Its conversation was made shorter.
+    Compacted,
+}

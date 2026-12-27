@@ -34,15 +34,15 @@ impl Moved {
         }
     }
 
-    /// What to do about it. A new start alone would go on with whatever stands
+    /// What to do about it. The app's window shows this too, so it names no setting for a
+    /// Terminal. A new start alone would go on with whatever stands
     /// there now, or with an empty database. But if only the log is gone, that is
     /// all it takes, because the server saves what is in it before it stops.
     pub fn advice(self) -> &'static str {
         match self {
             Moved::Folder => {
-                "Put back what was there, or set NONLINEAR_HOME to where the folder is now, then \
-                 start it again. Whoever changes something in that folder has to stop Nonlinear \
-                 first."
+                "Put back what was there, then start it again. Whoever changes something in that \
+                 folder has to stop Nonlinear first."
             }
             Moved::Log => {
                 "Start Nonlinear again. Only if the server's log says that it couldn't save \
