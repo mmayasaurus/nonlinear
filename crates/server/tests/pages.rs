@@ -234,22 +234,34 @@ fn the_page_wears_what_the_owner_chose() {
         s.asks(&json!({ "set_pref": { "key": key, "value": value } }))
             .ok();
     };
+    // What the browser paints before our colors are there: by the choice, not by the Mac,
+    // unless the choice is to go by the Mac.
+    let ground = || {
+        let page = String::from_utf8(get(&s, "/issues/TST-1").body).unwrap();
+        let (_, rest) = page
+            .split_once(r#"<meta name="color-scheme" content=""#)
+            .unwrap();
+        rest.split_once('"').unwrap().0.to_owned()
+    };
     choose("look.theme", json!("black-sheep"));
     choose("look.font", json!("lexend"));
     assert_eq!(
         worn(),
         r#"data-theme="black-sheep-light" data-mode="mac" data-font="lexend""#
     );
+    assert_eq!(ground(), "light dark");
     choose("look.mode", json!("dark"));
     assert_eq!(
         worn(),
         r#"data-theme="black-sheep-dark" data-mode="dark" data-font="lexend""#
     );
+    assert_eq!(ground(), "dark");
     choose("look.mode", json!("light"));
     assert_eq!(
         worn(),
         r#"data-theme="black-sheep-light" data-mode="light" data-font="lexend""#
     );
+    assert_eq!(ground(), "light");
     // Whatever isn't one of ours never gets into the page. It wears the usual look then.
     let usual = r#"data-theme="fleece-light" data-mode="mac" data-font="atkinson""#;
     for odd in [

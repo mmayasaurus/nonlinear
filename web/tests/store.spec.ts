@@ -133,6 +133,8 @@ test('the page has the owner’s colors before anything of it runs, and no other
     const html = page.locator('html')
     await expect(html).toHaveAttribute('data-theme', theme)
     await expect(html).toHaveAttribute('data-font', 'lexend')
+    // What the browser paints before our colors are there goes by the choice too.
+    await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', mode === 'mac' ? 'light dark' : mode)
     await page.evaluate(() => {
       const seen: (string | undefined)[] = []
       const { dataset } = document.documentElement

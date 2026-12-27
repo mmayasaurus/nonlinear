@@ -19,6 +19,14 @@ const FONTS: [&str; 7] = [
 /// `mac`: as the Mac is. Only the page can find that out, see `web/public/assets/first-look.js`.
 const MODES: [&str; 3] = ["mac", "light", "dark"];
 
+/// What `web/index.html` says: light on a light Mac, dark on a dark one.
+const BY_THE_MAC: &str = "light dark";
+
+/// The tag that says what the browser paints before any of our colors.
+fn scheme(content: &str) -> String {
+    format!(r#"<meta name="color-scheme" content="{content}""#)
+}
+
 pub(crate) struct Look {
     theme: &'static str,
     mode: &'static str,
@@ -55,12 +63,19 @@ impl Look {
         }
     }
 
-    /// The page with its look in the first tag.
+    /// The page with its look in the first tag. And with what the browser paints before our
+    /// colors are there: by the Mac only if that is the choice. Else a page that is to be
+    /// dark would be white for a moment on a light Mac.
     pub(crate) fn put_on(&self, page: &str) -> String {
         let Look { theme, mode, font } = self;
         let side = if *mode == "dark" { "dark" } else { "light" };
         let tag =
             format!(r#"<html data-theme="{theme}-{side}" data-mode="{mode}" data-font="{font}""#);
+        let ground = match *mode {
+            "mac" => BY_THE_MAC,
+            one => one,
+        };
         page.replacen("<html", &tag, 1)
+            .replacen(&scheme(BY_THE_MAC), &scheme(ground), 1)
     }
 }
