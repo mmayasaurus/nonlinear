@@ -388,7 +388,9 @@ impl All {
         let worked = self.worked_on();
         for issue in finished {
             let last = worked.get(issue).and_then(|claims| claims.last());
-            if let Some(claim) = last.filter(|claim| claim.finished) {
+            if let Some(claim) = last.filter(|claim| claim.finished)
+                && !self.opened_again(conn, claim)?
+            {
                 work.of(claim.crew).finished.insert(*issue);
             }
         }
@@ -426,6 +428,25 @@ impl All {
             }
         }
         Ok(work)
+    }
+
+    /// Whether an issue that was over was opened again since this claim on it ended, and that
+    /// wasn't taken back.
+    fn opened_again(&self, conn: &Connection, claim: &Claim) -> Result<bool, CoreError> {
+        let mut changes = conn.prepare_cached(
+            "SELECT before ->> 'kind', after ->> 'kind' FROM events one
+             WHERE issue_id = ?1 AND kind = 'issue.status' AND id > ?2
+               AND NOT EXISTS(SELECT 1 FROM events WHERE undoes = one.step)",
+        )?;
+        let since = claim.ended_event.unwrap_or(i64::MAX);
+        let mut changes = changes.query([self.issues[claim.issue].id, since])?;
+        while let Some(r) = changes.next()? {
+            let (from, to): (String, String) = (r.get(0)?, r.get(1)?);
+            if finishes(&from) && !finishes(&to) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn agents(&self, conn: &Connection, mut work: Work) -> Result<Vec<AgentStats>, CoreError> {

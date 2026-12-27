@@ -456,6 +456,35 @@ impl ByOwner for nonlinear_core::Store {
 }
 
 #[test]
+fn nobody_gets_what_the_owner_finished_after_opening_it_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut fix = new_issue("one");
+    fix.kind = Some("chore".into());
+    let id = create(&b, fix);
+    go_to(&b, "2024-01-15T10:00");
+    claim(&b, &a, &id);
+    done(&b, &a, &id);
+    let its = |issues: &[&str]| just(&of(&stats(&b), "agent-a").finished, issues);
+    its(&[&id]);
+    go_to(&b, "2024-01-17T10:00");
+    status(&b, &id, "todo");
+    status(&b, &id, "done");
+    just(&stats(&b).finished, &[&id]);
+    its(&[]);
+    // The agent takes it on again.
+    status(&b, &id, "todo");
+    claim(&b, &a, &id);
+    done(&b, &a, &id);
+    its(&[&id]);
+
+    // Opened by mistake, and that was taken back: it is as it was.
+    let again = status(&b, &id, "todo");
+    undo(&b, again).unwrap();
+    its(&[&id]);
+}
+
+#[test]
 fn one_that_was_claimed_only_after_it_was_done_took_no_time() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
