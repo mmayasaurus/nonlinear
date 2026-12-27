@@ -26,14 +26,10 @@
     shape-rendering: crispEdges;
   }
 
-  .day-chart-lines text,
-  .day-chart-dates text {
+  .day-chart-lines text {
     fill: var(--mut);
     font-size: 13px;
     font-variant-numeric: tabular-nums;
-  }
-
-  .day-chart-lines text {
     text-anchor: end;
   }
 
@@ -75,14 +71,16 @@
     shape-rendering: crispEdges;
   }
 
-  .day-chart-names text {
-    fill: var(--ink);
-    stroke: var(--panel);
-    stroke-width: 4px;
-    stroke-linejoin: round;
-    paint-order: stroke;
+  /* With a ground of its own a number can be read over the lines and beside the bars. */
+  .day-chart-names span {
+    position: absolute;
+    padding: 0 1px;
+    background: var(--panel);
+    pointer-events: auto;
     font-size: 13px;
     font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
   }
 
   .day-chart-says {
@@ -109,8 +107,16 @@
   }
 
   .day-chart-dates {
+    position: relative;
     height: 18px;
     margin-top: 6px;
-    overflow: visible;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 18px;
+
+    span {
+      position: absolute;
+      white-space: nowrap;
+    }
   }
 }

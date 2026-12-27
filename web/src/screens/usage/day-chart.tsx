@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { Fragment, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useClock, when } from '../../parts/ago.tsx'
 import { dayNames, middleOf } from './days.ts'
 import './day-chart.css'
@@ -128,21 +128,21 @@ export function DayChart({ label, bars, height, top, lines = [], say, named, up,
             )}
             {down !== undefined && <line className="day-chart-middle" x2="100%" y1={height} y2={height} />}
           </svg>
-          <svg className="day-chart-names" aria-hidden="true">
+          <div className="day-chart-names" aria-hidden="true">
             {at === null && named.map((i) => {
               const bar = bars[i]
-              const middle = share(i + 0.5, bars.length)
-              const y = (n: number) => Math.round(((top - n) / top) * height) - 6
+              if (!bar) return null
+              const place = nameAt(i, bars.length)
               return (
-                <g key={i}>
-                  {bar && bar.up !== null && <Name x={middle} y={y(bar.up)} end={i === last}>{say(bar.up)}</Name>}
-                  {bar && down !== undefined && bar.down !== null && bar.down !== undefined && (
-                    <Name x={middle} y={height + (bar.down / top) * height + 15} end={i === last}>{say(bar.down)}</Name>
+                <Fragment key={i}>
+                  {bar.up !== null && <span style={{ ...place(say(bar.up)), top: Math.round(((top - bar.up) / top) * height) - 19 }}>{say(bar.up)}</span>}
+                  {down !== undefined && bar.down !== null && bar.down !== undefined && (
+                    <span style={{ ...place(say(bar.down)), top: Math.round((1 + bar.down / top) * height) + 3 }}>{say(bar.down)}</span>
                   )}
-                </g>
+                </Fragment>
               )
             })}
-          </svg>
+          </div>
           {looked && at !== null && (
             <div
               className="day-chart-says"
@@ -171,13 +171,10 @@ function Bar({ at, of, y, high = '200%' }: { at: number; of: number; y: string |
   )
 }
 
-/** A number of more than two letters over the last bar would stand out at the right. */
-function Name({ x, y, end, children }: { x: string; y: number; end: boolean; children: string }) {
-  const isWide = end && children.length > 2
-  return (
-    <text x={isWide ? '100%' : x} y={y} textAnchor={isWide ? 'end' : 'middle'}>{children}</text>
-  )
-}
+/** In the middle over its bar. More than two letters over the last one would stand out at the
+    right, so they end there. */
+const nameAt = (i: number, of: number) => (words: string) =>
+  i === of - 1 && words.length > 2 ? { right: 0 } : { left: share(i + 0.5, of), transform: 'translateX(-50%)' }
 
 /** A date under every so many bars, and "Today" under the last. */
 function Dates({ bars }: { bars: readonly DayBar[] }) {
@@ -193,12 +190,12 @@ function Dates({ bars }: { bars: readonly DayBar[] }) {
   const form = new Intl.DateTimeFormat('en-US', { month: 'short', ...(isLong ? { year: 'numeric' } : { day: 'numeric' }), timeZone: 'UTC' })
   const brief = (day: string) => form.format(new Date(`${day}T12:00Z`))
   return (
-    <svg className="day-chart-dates" aria-hidden="true">
+    <div className="day-chart-dates" aria-hidden="true">
       {some.map((i) => {
         const bar = bars[i]
-        return bar && <text key={i} x={share(i + 0.5, bars.length)} y="13" textAnchor="middle">{brief(bar.from)}</text>
+        return bar && <span key={i} style={nameAt(i, bars.length)(brief(bar.from))}>{brief(bar.from)}</span>
       })}
-      {bars[last] && <text x="100%" y="13" textAnchor="end">{isToday ? 'Today' : brief(bars[last].to)}</text>}
-    </svg>
+      {bars[last] && <span style={{ right: 0 }}>{isToday ? 'Today' : brief(bars[last].to)}</span>}
+    </div>
   )
 }

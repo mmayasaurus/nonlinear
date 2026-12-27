@@ -41,6 +41,7 @@ export function Plans({ accounts, askedAt, asking, onAsk, accountsHref, onShowIs
   }
   return (
     <section aria-label="How full your plans are">
+      <h2 className="unseen">How full your plans are</h2>
       <div className="usage-now">
         <Icon name={top.look === 'done' ? 'check' : 'away'} size={20} color={top.look} />
         <p>
@@ -93,7 +94,7 @@ interface AnswerProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues' |
 
 function Answer({ account, isAsking, onAsk, accountsHref, onShowIssues, off }: AnswerProps) {
   const { answer, name, program } = account
-  const again = <Button look="text" off={off} isPending={isAsking} label={`Ask ${name} again`} onPress={onAsk}>Ask again</Button>
+  const again = <Button look="text" off={off} isPending={isAsking} label={`Ask again: ${name}`} onPress={onAsk}>Ask again</Button>
   switch (answer.kind) {
     case 'limits':
       return (

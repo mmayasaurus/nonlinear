@@ -27,7 +27,7 @@ export function ProofInTrash({ line, onPutBack, off }: ProofInTrashProps) {
           <span><Icon name="trash" size={15} /> a file that is in the trash</span>
         </p>
       </div>
-      <Button size="small" icon="undo" off={off} label={`Put back the file that shows: ${line.text}`} onPress={onPutBack}>Put it back</Button>
+      <Button size="small" icon="undo" off={off} label={`Put it back: the file that shows “${line.text}”`} onPress={onPutBack}>Put it back</Button>
     </li>
   )
 }

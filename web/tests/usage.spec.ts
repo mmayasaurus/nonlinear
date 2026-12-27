@@ -65,7 +65,7 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second).toContainText('At 1:50 PM it was: This week 33% used, 5 hours 18% used')
   await expect(second.locator('.limit')).toHaveCount(0)
   await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
-  await button(page, 'Ask Claude, account 2 again').click()
+  await button(page, 'Ask again: Claude, account 2').click()
   await expect(said(page)).toContainText('Asked account 2 again')
   await expect(tokens(page)).toContainText('Only Codex is paid for that way now. The rest is in your plans.')
 
@@ -131,9 +131,9 @@ test('the chart says each day, with the pointer and with the keys', async ({ pag
 
 test('the bars are as high as the numbers', async ({ page }) => {
   await open(page, 'Usage')
-  const heights = await page.locator('.day-chart-up').evaluate((up) => {
-    const bottom = up.getBoundingClientRect().bottom
-    return [...up.querySelectorAll('rect')].map((bar) => bottom - bar.getBoundingClientRect().top)
+  const heights = await page.locator('.day-chart-plot').evaluate((plot) => {
+    const { bottom } = plot.getBoundingClientRect()
+    return [...plot.querySelectorAll('.day-chart-up rect')].map((bar) => bottom - bar.getBoundingClientRect().top)
   })
   expect(heights).toHaveLength(30)
   const [first = 0, , third = 0] = heights
@@ -184,6 +184,8 @@ test('counting is off until the owner turns it on, and the page says what is rea
 })
 
 test('each number of "Work" opens the issues behind it', async ({ page }) => {
+  // All of it is in sight then, so nothing scrolls between the presses.
+  await page.setViewportSize(large)
   await open(page, 'UsageWork')
   const press = async (name: string, says: RegExp) => {
     await button(page, name).click()

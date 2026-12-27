@@ -218,6 +218,6 @@ test('what can’t be played here says so, and offers only what works', async ({
 test('a proof that is in the trash says so, and can be put back', async ({ page }) => {
   await open(page, 'FileTrashed')
   await expect(page.locator('.proof-gone')).toContainText('Shown by agent-b, 6 min ago, with a file that is in the trash')
-  await page.getByRole('button', { name: /^Put back the file/ }).click()
+  await page.getByRole('button', { name: /^Put it back/ }).click()
   await expect(said(page)).toContainText('Put back')
 })
