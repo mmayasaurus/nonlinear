@@ -90,14 +90,14 @@ pub(crate) enum Command {
         /// Only what is in this area
         #[arg(long, value_name = "AREA")]
         area: Option<String>,
-        /// How many to show. 0 shows all of them
+        /// How many to show. 0 shows all
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
     /// The open issues: urgent first, then by priority, then the oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
-        /// Only those of this team, by the letters that its IDs begin with
+        /// Only this team's, by the letters that its IDs begin with
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
         /// Only those in this area
@@ -106,14 +106,14 @@ pub(crate) enum Command {
         /// Only those that you have claimed or own
         #[arg(long)]
         mine: bool,
-        /// How many to show. 0 shows all of them
+        /// How many to show. 0 shows all
         #[arg(long, value_name = "NUMBER", default_value_t = 50)]
         limit: usize,
     },
     /// The areas that open issues are in, and how many each has
     #[command(after_help = "Example:\n  non areas")]
     Areas {
-        /// Only those of this team, by the letters that its IDs begin with
+        /// Only this team's, by the letters that its IDs begin with
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
     },
@@ -143,7 +143,7 @@ pub(crate) enum Command {
         /// Every one of them has to be there
         #[arg(value_name = "WORD", required = true)]
         words: Vec<String>,
-        /// How many to show. 0 shows all of them
+        /// How many to show. 0 shows all
         #[arg(long, value_name = "NUMBER", default_value_t = 20)]
         limit: usize,
     },
@@ -347,7 +347,7 @@ pub(crate) enum Command {
         /// What it is about, in one line
         #[arg(value_name = "TITLE", required = true)]
         title: Vec<String>,
-        /// The team it is for, by the letters that its IDs begin with
+        /// Its team, by the letters that its IDs begin with
         #[arg(long, value_name = "TEAM")]
         team: Option<String>,
         /// The description
@@ -359,7 +359,7 @@ pub(crate) enum Command {
         /// Such as bug, feature, chore or docs
         #[arg(long = "type", value_name = "TYPE")]
         kind: Option<String>,
-        /// The part of the product that it is about
+        /// The part of the product it is about
         #[arg(long, value_name = "AREA")]
         area: Option<String>,
         /// The platform. It becomes the label "Platform › PLATFORM"
@@ -371,10 +371,10 @@ pub(crate) enum Command {
         /// A label. Repeat it for each
         #[arg(long = "label", value_name = "LABEL")]
         labels: Vec<String>,
-        /// The issue that this is a part of
+        /// The issue it is a part of
         #[arg(long, value_name = "ID")]
         parent: Option<String>,
-        /// The number of the project that it goes into
+        /// The number of its project
         #[arg(long, value_name = "NUMBER", value_parser = project)]
         project: Option<i64>,
         /// An issue that has to be finished first. Repeat it for each
@@ -431,7 +431,7 @@ pub(crate) struct Edits {
     /// The same, out of this file. Needs --seen
     #[arg(long, value_name = "PATH", conflicts_with = "desc")]
     pub description_file: Option<PathBuf>,
-    /// The number of the title and description that you read, as non view shows it
+    /// The number that non view shows for the texts you read
     #[arg(long, value_name = "NUMBER")]
     pub seen: Option<u32>,
     /// 1 is urgent, 2 high, 3 medium, 4 low and 0 none
@@ -443,25 +443,25 @@ pub(crate) struct Edits {
     /// A label to take off. Repeat it for each
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
-    /// The day by which it should be done, such as 2027-01-15
+    /// The day it is due, such as 2027-01-15
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
-    /// How big it is, a number from 0 up
+    /// How big it is, from 0 up
     #[arg(long, value_name = "NUMBER", value_parser = estimate)]
     pub estimate: Option<f64>,
-    /// The part of the product that it is about
+    /// The part of the product it is about
     #[arg(long, value_name = "AREA")]
     pub area: Option<String>,
-    /// The number of the project that it goes into
+    /// The number of its project
     #[arg(long, value_name = "NUMBER", value_parser = project)]
     pub project: Option<i64>,
-    /// The issue that this is a part of
+    /// The issue it is a part of
     #[arg(long, value_name = "ID")]
     pub parent: Option<String>,
     /// An issue that has to be finished first. Repeat it for each
     #[arg(long = "blocked-by", value_name = "ID")]
     pub blocked_by: Vec<String>,
-    /// An issue that it doesn't wait for any more. Repeat it for each
+    /// An issue it no longer waits for. Repeat it for each
     #[arg(long = "no-blocked-by", value_name = "ID")]
     pub no_blocked_by: Vec<String>,
     /// A file or folder it will change. Repeat it for each
@@ -602,6 +602,7 @@ owner to change. Say it in a comment if one of them should be another: non comme
 Put each text of more than one word in quotes. A single - reads it from standard input.
 A priority can also be a word: urgent, high, medium, low or none. A label of a group is
 written with it, such as \"Size › Small\", and one that isn't there yet is made.
+The numbers of the projects: non projects
 
 ";
 
