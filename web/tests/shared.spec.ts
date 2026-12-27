@@ -417,6 +417,17 @@ test.describe('words whose place has gone', () => {
     await expect(lines(page).filter({ hasText: 'Only for an hour,' })).toHaveCount(1)
   })
 
+  test('Undo keeps what was written in the same place since, below the words that come back', async ({ page }) => {
+    await open(page, { lost: '1' })
+    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).click()
+    await expect(lines(page)).toHaveCount(1)
+    await agent(page, 'written', 'answer 7')
+    await expect(lines(page).filter({ hasText: 'New words in the same place' })).toHaveCount(1)
+    await button(page, 'Undo that').click()
+    await expect(lines(page)).toHaveCount(2)
+    expect(await lines(page).first().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.\n\nNew words in the same place')
+  })
+
   test('by keyboard the focus goes to the next one, never to its button, and at last to the page', async ({ page }) => {
     await open(page, { lost: '1' })
     await lines(page).first().getByRole('button', { name: 'Throw mine away' }).focus()

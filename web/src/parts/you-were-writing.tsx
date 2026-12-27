@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import type { Draft, Drafting } from './drafts.ts'
@@ -28,6 +29,11 @@ const copyHere = async (text: string) => {
     while every draft still has its place. */
 export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHere }: YouWereWritingProps) {
   const list = useNextLine()
+  /** The drafts as they are when an Undo is pressed, which is later than when it was drawn. */
+  const now = useRef(drafts)
+  useLayoutEffect(() => {
+    now.current = drafts
+  })
   const lost = Object.entries(drafts).flatMap(([name, draft]) => {
     const where = gone(name, draft)
     return where && draft.text.trim() !== '' ? [{ name, draft, where }] : []
@@ -47,7 +53,10 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
         name: 'Undo that',
         icon: 'undo',
         onPress: () => {
-          write(name, draft.text)
+          // Something may have been written under the same name since: a question that is open
+          // again has the name it had. Both stay, the older words first.
+          const since = now.current[name]?.text ?? ''
+          write(name, since.trim() === '' ? draft.text : `${draft.text}\n\n${since}`)
         },
       },
     })

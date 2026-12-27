@@ -96,6 +96,22 @@ function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { 
   }
 }
 
+/** Words whose place has gone: `?lost=1` has two of them, and a draft of nothing but spaces,
+    which is no draft. A number makes that many: `?lost=42`. `?lost=odd` has one with spaces
+    around it, and one in two scripts. */
+function lostDrafts(asked: string | null): Record<string, Draft> {
+  if (asked === null) return {}
+  const draft = (text: string): Draft => ({ from: '', text })
+  const two = {
+    'answer 7': draft('Only for an hour,\nand then for a day.'),
+    'answer 8': draft('  \n '),
+    'check 1766000000000': draft('The undo works on both'),
+  }
+  if (asked === 'odd') return { 'answer 5': draft('  It begins with two spaces,\n\nand ends with one. '), 'answer 6': draft('שלום עולם, זה מה שכתבתי (1) - 2.\nAnd this line is English (2).') }
+  const more = Array.from({ length: Math.max(0, Number(asked) - 2) }, (_, i) => [`answer ${String(100 + i)}`, draft(`Words number ${String(i + 3)}`)] as const)
+  return { ...two, ...Object.fromEntries(more) }
+}
+
 type Server = ReturnType<typeof useMadeUp>
 
 interface BoxProps {
@@ -173,13 +189,8 @@ export function Shared() {
     setDid((now) => [...now, what])
   }
   const given = new URLSearchParams(window.location.search)
-  const lost = given.has('lost')
   const off = given.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(
-    lost
-      ? { 'answer 7': { from: '', text: 'Only for an hour,\nand then for a day.' }, 'check 1766000000000': { from: '', text: 'The undo works on both' } }
-      : {},
-  )
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => lostDrafts(given.get('lost')))
   /** As the store of the window keeps them: `putAway` asks what the draft says at that moment. */
   const keep = (name: string, to: (now: Draft | undefined) => Draft | null) => {
     setDrafts((now) => {
@@ -238,6 +249,9 @@ export function Shared() {
     })
     on('gallery-check-other', () => {
       setChecked('TST-15')
+    })
+    on('gallery-written', (name) => {
+      keep(name, (now) => ({ from: now?.from ?? '', text: 'New words in the same place' }))
     })
     on('gallery-check-over', () => {
       setFinishedAt(null)
