@@ -252,6 +252,27 @@ fn owner_ops() -> Vec<OwnerOp> {
             into: 2,
             seen: None,
         },
+        OwnerOp::FileIssue {
+            issue: NewIssue {
+                team: Some("TST".into()),
+                title: "For the window".into(),
+                description: String::new(),
+                kind: None,
+                area: None,
+                priority: 0,
+                project: None,
+                parent: None,
+                labels: Vec::new(),
+                done_means: Vec::new(),
+                touches: Vec::new(),
+                outside: false,
+                status: None,
+                owners: Vec::new(),
+                due_on: None,
+                files: Vec::new(),
+            },
+            anyway: true,
+        },
     ]
 }
 
@@ -279,6 +300,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::EmptyTrash(_) => 17,
         OwnerOp::CallOwner { .. } => 18,
         OwnerOp::JoinLabels { .. } => 19,
+        OwnerOp::FileIssue { .. } => 20,
     }
 }
 

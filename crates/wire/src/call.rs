@@ -358,6 +358,14 @@ pub enum OwnerOp {
         #[serde(default)]
         seen: Option<Joining>,
     },
+    /// Files an issue as `Op::Create` does, and answers a `Filed`: the ID, and the number
+    /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
+    /// only as long as nothing has happened to the issue since.
+    FileIssue {
+        issue: NewIssue,
+        #[serde(default)]
+        anyway: bool,
+    },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
     /// `null` they have no name for them. Answers what `Op::Edit` does.
     CallOwner {

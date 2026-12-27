@@ -16,11 +16,11 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
     AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
-    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, Had, HeldIssue,
-    HistoryLine, Hit, IssueView, Joining, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewFile,
-    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp,
-    Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo,
-    Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, Filed, Had,
+    HeldIssue, HistoryLine, Hit, IssueView, Joining, ListFilter, Me, MovedToTeam, NewAsk, NewCrew,
+    NewFile, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome,
+    OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign,
+    SignInTo, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -61,6 +61,7 @@ fn seen_by(op: &Op) -> fn() {
                 what_is_added_to_a_team
             }
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
+            OwnerOp::FileIssue { .. } => a_new_issue,
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
@@ -335,6 +336,22 @@ async fn a_new_issue() {
         assert!(why.refused(403).starts_with("Only the owner "));
     }
     assert_eq!(s.one::<i64>("SELECT count(*) FROM issues"), 2);
+    // The window files it with the owner's own call, and hears which event to take back.
+    let op = OwnerOp::FileIssue {
+        issue: NewIssue {
+            title: "For the window".into(),
+            files: Vec::new(),
+            ..whole.clone()
+        },
+        anyway: true,
+    };
+    let filed: Filed = owner(&s, op).await;
+    let event: i64 = s.one("SELECT max(id) FROM events WHERE kind = 'issue.create'");
+    assert_eq!(
+        (filed.id.as_str(), &filed.events[..]),
+        ("OTH-3", &[event][..])
+    );
+    assert_eq!(view(&s, &filed.id).await.status_kind, "review");
     assert_eq!(issue.team, "OTH");
     assert_eq!(issue.title, "The title");
     assert_eq!(issue.description, "The description");

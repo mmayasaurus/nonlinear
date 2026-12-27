@@ -412,6 +412,30 @@ fn what_an_agent_filed_goes_into_the_trash_by_an_undo_too() {
     assert_eq!(trashed(&b).len(), 1);
 }
 
+/// The window says "TST-1 is filed. Undo", so it has to hear which event that is.
+#[test]
+fn whoever_files_for_the_window_hears_the_event_too() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let new = with_everything(&b, &a);
+    let at = newest_event(&b);
+    let ctx = owner_ctx();
+    let filed = b.store.file(&ctx, new.clone(), false).unwrap();
+    let made = events_after(&b, at);
+    assert_eq!(made[0].kind, "issue.create");
+    assert_eq!(
+        (filed.id.as_str(), &filed.events[..]),
+        ("TST-1", &[made[0].id][..])
+    );
+    // The same request once more hears the same, and nothing is there twice.
+    let after = counts(&b);
+    let again = b.store.file(&ctx, new.clone(), false).unwrap();
+    assert_eq!((again, counts(&b)), (filed.clone(), after));
+    // Whoever only asks for the ID gets the same issue for the same request.
+    assert_eq!(b.store.create_issue(&ctx, new, false).unwrap(), filed.id);
+    assert_eq!(counts(&b), after);
+}
+
 /// The same name twice is the same file in two versions, as when files are attached later.
 #[test]
 fn two_files_with_one_name_are_two_versions() {

@@ -78,6 +78,17 @@ pub struct NewFile {
     pub sha: String,
 }
 
+/// A new issue, for whoever may want to take it back at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Filed {
+    /// The ID of the issue.
+    pub id: String,
+    /// The numbers of the events that can be taken back, as `Op::Edit` answers them. There
+    /// are none if this filing can't be taken back.
+    pub events: Vec<i64>,
+}
+
 /// A question to ask.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]

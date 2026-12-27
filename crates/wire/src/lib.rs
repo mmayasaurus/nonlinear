@@ -46,7 +46,7 @@ pub use views::{
 };
 pub use window::{AiProgram, SignInTo, WindowOp};
 // What the screens asked for.
-pub use asked::NewFile;
+pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK};
 

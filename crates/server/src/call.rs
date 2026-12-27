@@ -112,6 +112,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
+        Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
@@ -643,6 +644,7 @@ impl Asked<'_> {
             OwnerOp::JoinLabels { from, into, seen } => {
                 value(store.join_labels(ctx, from, into, seen.as_ref()))
             }
+            OwnerOp::FileIssue { issue, anyway } => value(store.file(ctx, issue, anyway)),
             OwnerOp::CallOwner { name } => value(store.call_owner(ctx, name.as_deref())),
             OwnerOp::SetSecondBackupFolder { folder } => {
                 value(store.set_second_backup_folder(ctx, folder.as_deref()))

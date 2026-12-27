@@ -21,7 +21,7 @@ use crate::projects::in_this_team;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
-use crate::{Actor, Change, CoreError, Ctx, Edit, Field, NewIssue, Store, Tx, What};
+use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
 
 const TITLE_LIMIT: usize = 500;
 
@@ -48,6 +48,22 @@ impl Store {
         self.write(ctx, "create_issue", &(&new, anyway), |tx| {
             insert_issue(tx, &new, given?, anyway)
         })
+    }
+
+    /// The same for whoever may want to take it back at once: with the number of the event
+    /// that says so. The same request once more hears the same.
+    pub fn file(&self, ctx: &Ctx, new: NewIssue, anyway: bool) -> Result<Filed, CoreError> {
+        let id = self.create_issue(ctx, new, anyway)?;
+        // It is looked up afterwards, so that a repeated request hears it too. That an issue
+        // was filed never changes.
+        let events = self.read(|conn| {
+            let issue = find_issue(conn, &id)?.id;
+            let sql = "SELECT id FROM events WHERE issue_id = ?1 AND kind = 'issue.create'";
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([issue], |r| r.get(0))?;
+            Ok(found.collect::<Result<Vec<i64>, _>>()?)
+        })?;
+        Ok(Filed { id, events })
     }
 
     /// Adds a comment, kept exactly as written, and gives back its id.
