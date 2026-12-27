@@ -18,11 +18,14 @@ LINE = 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="rou
 CLASH = f'<path d="M3.500 6.500L9 12l-5.500 5.500M20.500 6.500L15 12l5.500 5.500" {LINE}></path>'  # two that meet head on
 ASKS = f'<circle cx="12" cy="12" r="8.600" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2.800 2.800"></circle><path d="M9.900 9.900c.3-2.300 4.400-2.100 4.300.3-.1 1.500-2.100 1.600-2.200 3.100M12 16.200v.1" {LINE}></path>'
 def ring(ok, runs=0, bad=0, size=17):
-    """A pull request's checks in one ring: a piece for each that passed, runs or failed."""
-    n, r = ok + runs + bad, 8.4
-    whole_, gap, out = 2 * 3.14159 * r, 2.2 if n > 1 else 0, []
-    for i, c in enumerate(["--done"] * ok + ["--prog"] * runs + ["--stuck"] * bad):
-        out.append(f'<circle cx="12" cy="12" r="{r}" fill="none" style="stroke: var({c})" stroke-width="3.4" stroke-dasharray="{whole_ / n - gap:.2f} {whole_:.2f}" stroke-dashoffset="{-i * whole_ / n:.2f}" transform="rotate(-90 12 12)"></circle>')
+    """A pull request's checks in one ring: how many passed, run and failed."""
+    n, r, at, out = ok + runs + bad, 8, 0, []
+    round_ = 2 * 3.14159 * r
+    parts = [(k, c) for k, c in ((ok, "--done"), (runs, "--prog"), (bad, "--stuck")) if k]
+    for k, c in parts:
+        long = round_ * k / n - (3 if len(parts) > 1 else 0)
+        out.append(f'<circle cx="12" cy="12" r="{r}" fill="none" style="stroke: var({c})" stroke-width="4" stroke-dasharray="{long:.2f} {round_:.2f}" stroke-dashoffset="{-at:.2f}" transform="rotate(-90 12 12)"></circle>')
+        at += round_ * k / n
     said_ = f"{ok} of {n} checks passed" + (f", {runs} running" if runs else "") + (f", {bad} failed" if bad else "")
     return draw("".join(out), "--mut", size, said_)
 def word(t):
@@ -32,7 +35,7 @@ def mono(t): return f'<span style="{MONO}; overflow-wrap: anywhere">{t}</span>'
 
 # How a pull request stands. key: (mark, color, what a card says)
 STANDS = {
- "clean": ("check", "--done", "Clean, ready to merge"), "wants": ("person", "--rev", "Fine, but a review is asked for"), "behind": ("undo", "--rev", "Fine, but behind the project"), "rule": ("key", "--rev", "Fine, but held back by a rule"), "merged": ("pr", "--merg", "Merged"), "closed": ("close", "--mut", "Closed, not added"),
+ "clean": ("check", "--done", "Clean, ready to merge"), "wants": ("person", "--rev", "Fine, but a review is asked for"), "behind": ("away", "--rev", "Fine, but behind the project"), "rule": ("key", "--rev", "Fine, but held back by a rule"), "merged": ("pr", "--merg", "Merged"), "closed": ("close", "--mut", "Closed, not merged"),
  "draft": ("write", "--mut", "Draft, not finished yet"), "failed": ("close", "--stuck", "1 check failed"), "talk": ("comment", "--prog", "2 comments to answer"), "changes": ("undo", "--prog", "A reviewer wants changes"), "clash": (CLASH, "--stuck", "Conflict with newer work"),
  "runs": (ASKS, "--mut", "2 checks still running"), "none": (ASKS, "--mut", "No checks have run"), "maybe": (ASKS, "--mut", "Conflicts not known yet"), "once": (ASKS, "--mut", "Fine so far, looking again"), "old": (ASKS, "--mut", "Not known for 6 min"),
 }
@@ -55,9 +58,15 @@ FACE = {**HAS, 37: ("Bobbin", "has it,", "25 min")}
 # ------------------------------------------------ Cards
 def pullline(p, n, small=False, old=False):
     no, ok, runs, bad, _ = PULLS[n]
-    checks = "" if old else f'<span style="display: inline-flex; align-items: center; gap: 5px">{ring(ok, runs, bad)}{ok} of {ok + runs + bad}</span>'
+    checks = "" if old and n not in (3, 6) else f'<span style="display: inline-flex; align-items: center; gap: 5px">{ring(ok, runs, bad)}{ok} of {ok + runs + bad}</span>'
     return f'<span style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; {MUT}"><span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500; white-space: nowrap">{p.ic("pr", 15)}{no if small else f"Pull request {no}"}</span>{checks}</span>'
-def gcard(p, n, small=False, old=False):
+def why28(p):
+    """What a press on "+2" shows: everything that is open, in plain words."""
+    def line(m, t, why, gh=""): return f'<li style="display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line)"><span style="display: flex; padding-top: 1px">{m}</span><span style="flex: 1; line-height: 1.4"><span style="display: flex; align-items: center; gap: 8px; font-weight: 600">{t}{word(gh) if gh else ""}</span><span style="font-size: 13px; {MUT}">{why}</span></span></li>'
+    rows = [line(mark(p, "failed", 18), "1 check failed", "A program tried the work out, and something doesn’t work.", "failing check"), line(mark(p, "clash", 18), "Conflict with newer work", "The project was changed at the same lines meanwhile.", "merge conflict"),
+            line(mark(p, "talk", 18), "2 comments to answer", "Somebody wrote at lines of the code. Madder answers them.", "threads"), line(flagmark(p, "same", 18), "Same files as NON-34", "Niddy changes sync.rs too.")]
+    return f'<div role="dialog" aria-label="Why NON-28 isn’t ready" style="{POP}; position: absolute; z-index: 2; left: calc(100% + 10px); top: 172px; width: 336px; padding: 12px 14px 5px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Why NON-28 isn’t ready</h3><p style="margin: 2px 0 9px; font-size: 13px; line-height: 1.4; {MUT}">Its pull request is finished work that waits to become part of the project.</p><ul style="list-style: none; margin: 0; padding: 0">{"".join(rows)}</ul></div>'
+def gcard(p, n, small=False, old=False, opened=False):
     _, pr, t = ISS[n]
     rows = []
     if n in FACE:
@@ -68,16 +77,19 @@ def gcard(p, n, small=False, old=False):
         rows.append(pullline(p, n, small, old))
         says = [stand(p, "old", "Not known now" if small else "Was clean, not known now" if n == 12 else "")] if old and n not in (3, 6) else [stand(p, k, x) for k, x in PULLS[n][4]]
     says += [flag(p, k, x) for k, x in SAYS.get(n, []) if not (n == 9 and k == "waiting")]
-    more = f'<span aria-label="{len(says) - 2} more" style="box-sizing: border-box; height: 20px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 18px; {MUT}">+{len(says) - 2}</span>' if len(says) > 2 else ""
+    more = moreflags(len(says) - 2, opened) if len(says) > 2 else ""
     if says: rows.append('<span style="display: flex; flex-direction: column; gap: 5px">' + "".join(f'<span style="display: flex; align-items: center; justify-content: space-between; gap: 4px">{x}{more if i == 1 else ""}</span>' for i, x in enumerate(says[:2])) + "</span>")
     edge = "--done" if n == 12 and not old else "--stuck" if n == 21 else "--line"
-    return f'<a {goes(n)} style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; border: 1px solid var({edge}); border-radius: 8px; background: var(--card)"><span style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; {MUT}">NON-{n}{p.pri(pr)}</span><span style="font-size: 15px; font-weight: 600; line-height: 1.3; text-wrap: pretty">{t}</span>{"".join(rows)}</a>'
-def boardof(p, old=False):
-    c = lambda st, ns: col(p, st, len(ns), [gcard(p, n, old=old) for n in ns]).replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)
+    html = f'<a {goes(n)} style="--ko: var(--card); display: flex; flex-direction: column; gap: 9px; padding: 11px 12px 12px; border: 1px solid var({edge}); border-radius: 8px; background: var(--card)"><span style="display: flex; align-items: center; justify-content: space-between; font-size: 13px; {MUT}">NON-{n}{p.pri(pr)}</span><span style="font-size: 15px; font-weight: 600; line-height: 1.3; text-wrap: pretty">{t}</span>{"".join(rows)}</a>'
+    return f'<div style="position: relative">{html}{why28(p)}</div>' if opened else html
+def boardof(p, old=False, opened=False):
+    def c(st, ns):
+        html = col(p, st, len(ns), [gcard(p, n, old=old, opened=opened and n == 28) for n in ns])
+        return html if opened and st == "review" else html.replace("min-width: 0;", "min-width: 0; overflow: hidden;", 1)  # each column scrolls by itself
     return projhead(p, "issues") + viewbar(p, "board") + f'<div style="flex: 1; min-height: 0; display: flex; gap: 10px; padding: 0 18px 18px">{c("todo", [17, 23, 19, 35])}{c("progress", [14, 34, 15, 21])}{c("review", [12, 28, 9, 37])}{c("merged", [6, 3])}{strip(p, "done", 8)}</div>'
 def PullBoard():
     p = Page()
-    return page("How pull requests stand, on the board", p, sidebar(p, "board") + main(boardof(p)))
+    return page("How pull requests stand, on the board", p, sidebar(p, "board") + main(boardof(p, opened=True)))
 
 # ------------------------------------------------ Rows
 def chips(p, on=""):
@@ -113,12 +125,12 @@ def PullList():
 # ------------------------------------------------ Every state on one sheet
 def PullStates():
     p = Page()
-    def one(k, t, plain, gh, checks=None):
+    def one(k, t, plain, gh="", checks=None):
         lead = f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: 13px; {MUT}">{ring(*checks)}{checks[0]} of {sum(checks)}</span>' if checks else ""
-        return f'<li style="padding: 11px 15px 12px; border-top: 1px solid var(--line)"><div style="display: flex; align-items: center; gap: 10px; min-height: 22px">{stand(p, k, t, 14)}<span style="flex: 1"></span>{lead}</div><p style="margin: 3px 0 6px; line-height: 1.45; text-wrap: pretty">{plain}</p>{word(gh)}</li>'
+        return f'<li style="padding: 11px 15px 12px; border-top: 1px solid var(--line)"><div style="display: flex; align-items: center; gap: 10px; min-height: 22px">{stand(p, k, t, 14)}<span style="flex: 1"></span>{lead}</div><p style="margin: 3px 0 6px; line-height: 1.45; text-wrap: pretty">{plain}</p>{word(gh) if gh else f"<span style=\"font-size: 13px; {MUT}\">GitHub has no word for this.</span>"}</li>'
     def part(t, note, rows): return f'<section style="flex: 1; min-width: 0; --ko: var(--card); border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden"><h2 style="margin: 0; padding: 12px 15px 1px; font-size: 16px; font-weight: 700">{t}</h2><p style="margin: 0; padding: 0 15px 11px; font-size: 13px; {MUT}">{note}</p><ul style="list-style: none; margin: 0; padding: 0">{"".join(rows)}</ul></section>'
     a = part("Fine, or finished", "Nobody has to repair anything.", [
-        one("clean", "", "All checks passed, no comment is open, nobody wants changes, and it fits the project. An agent can add it now.", "mergeable", (6, 0, 0)),
+        one("clean", "", "All checks passed, no comment is open, nobody wants changes, and it fits the project. An agent can make it part of the project now.", "mergeable", (6, 0, 0)),
         one("wants", "", "All is fine. Your rules on GitHub ask that somebody looks at it first.", "review required", (6, 0, 0)),
         one("behind", "", "All is fine. The project has moved on, and GitHub wants the newest state in it first.", "behind", (6, 0, 0)),
         one("rule", "", "All is fine. Another rule on GitHub stops it. The link leads there.", "blocked", (6, 0, 0)),
@@ -128,14 +140,14 @@ def PullStates():
         one("clash", "", "The project was changed at the same lines meanwhile. The agent has to fit the two together.", "merge conflict", (6, 0, 0)),
         one("changes", "", "Somebody looked at it and said: not like this yet.", "changes requested", (6, 0, 0)),
         one("talk", "", "Somebody wrote at a line of the code. It waits until each one is marked as settled.", "unresolved review threads", (6, 0, 0)),
-        one("draft", "", "The agent shows it early and still works on it. It is never added like this.", "draft", (5, 1, 0))])
+        one("draft", "", "The agent shows it early and still works on it. It never becomes part of the project like this.", "draft", (5, 1, 0))])
     c = part("Not known yet", "Never shown as fine. It changes by itself.", [
         one("runs", "", "The programs that try the work out aren’t finished. That takes minutes.", "pending checks", (4, 2, 0)),
         one("maybe", "", "GitHub is still working out whether it fits the project.", "mergeable: unknown", (6, 0, 0)),
-        one("once", "", "All was fine at the first look. Nonlinear looks a second time after 45 seconds, because a slow check can turn up late.", "no word for it", (6, 0, 0)),
+        one("once", "", "All was fine at the first look. Nonlinear looks a second time after 45 seconds, because a slow check can turn up late.", "", (6, 0, 0)),
         one("none", "", "Nothing has tried the work out, so nobody knows whether it works. You can say that this is all right here.", "no checks reported"),
-        one("old", "", "GitHub didn’t answer for more than 5 minutes. What was known before doesn’t count any more.", "no word for it")])
-    top = f'<header style="display: flex; align-items: flex-end; gap: 24px; margin-bottom: 15px"><div style="flex: 1"><h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">How a pull request can stand</h1><p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; max-width: 96ch">A pull request is finished work that waits to become part of the project. This is what a card says about it. If several things are true, the worst comes first.</p></div><span style="display: flex; align-items: center; gap: 8px; font-size: 13px; {MUT}">{word("like this")}GitHub’s own word for it</span></header>'
+        one("old", "", "GitHub didn’t answer for more than 5 minutes. What was known before doesn’t count any more.")])
+    top = f'<header style="display: flex; align-items: flex-end; gap: 24px; margin-bottom: 15px"><div style="flex: 1"><h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">How a pull request can stand</h1><p style="margin: 4px 0 0; font-size: 15px; line-height: 1.5; max-width: 130ch">A pull request is finished work that waits to become part of the project. This is what a card says about it. If several things are true, the worst comes first.</p></div><span style="display: flex; align-items: center; gap: 8px; font-size: 13px; {MUT}">{word("like this")}GitHub’s own word for it</span></header>'
     return wrap("Every state of a pull request", f'<div>{top}<div style="display: flex; align-items: flex-start; gap: 16px">{a}{b}{c}</div></div>', p, W, 900, "box-sizing: border-box; min-height: 100vh; padding: 24px 30px")
 
 # ------------------------------------------------ The pull request on the page of an issue
@@ -149,10 +161,11 @@ CHECKS = [("Window tests", "A program clicks through the window as you would", 0
           ("Secrets", "No password or key got into the code", 1, "9 sec"), ("Format and lint", "The code is written the way that was agreed", 1, "31 sec"), ("Licenses", "", 1, "12 sec")]
 def checklist(p, small):
     def one(name, means_, ok, long):
-        text = f'<span style="font-weight: {500 if ok else 600}">{means_}</span>' if means_ else f'<span style="{MUT}">Nobody has said yet what this one is for.</span> <button style="{LINK}">Say it</button>'
+        under = f'<br><span style="font-size: 13px; {MUT}">{name}</span>' if small else ""
+        text = f'<span style="font-weight: {500 if ok else 600}">{means_}</span>{under}' if means_ else f'<span style="{MUT}">Nobody has said yet what this one is for.</span> <button style="{LINK}">Say it</button>'
         st = p.st("done", 18) if ok else draw(f'<circle cx="12" cy="12" r="9" fill="currentColor"></circle><path d="M9 9l6 6M15 9l-6 6" fill="none" style="stroke: var(--ko)" stroke-width="2.2" stroke-linecap="round"></path>', "--stuck", 18, "Failed")
-        return f'<li style="display: flex; align-items: center; gap: 11px; min-height: 38px; box-sizing: border-box; padding: 5px 0; border-top: 1px solid var(--line)">{st}<span style="flex: 1; min-width: 0; line-height: 1.35">{text}</span>{word(name)}{"" if small else f"<span style=\"flex: none; width: 118px; text-align: right; font-size: 13px; color: var({"--mut" if ok else "--stuck"}); font-weight: {400 if ok else 600}\">{long}</span>"}</li>'
-    return f'<section>{head("What was checked", "5 of 6 passed")}<ul style="list-style: none; margin: 3px 0 0; padding: 0">{"".join(one(*c) for c in CHECKS)}</ul></section>'
+        return f'<li style="display: flex; align-items: center; gap: 11px; min-height: 38px; box-sizing: border-box; padding: 5px 0; border-top: 1px solid var(--line)">{st}<span style="flex: 1; min-width: 0; line-height: 1.35">{text}</span>{"" if small else word(name) + f"<span style=\"flex: none; width: 118px; text-align: right; font-size: 13px; color: var({"--mut" if ok else "--stuck"}); font-weight: {400 if ok else 600}\">{long}</span>"}</li>'
+    return f'<section>{head("What was checked", "5 of 6 passed")}<ul style="list-style: none; margin: 3px 0 0; padding: 0">{"".join(one(*c) for c in CHECKS)}</ul><p style="margin: 0; padding-top: 9px; border-top: 1px solid var(--line); font-size: 13px; {MUT}">In a frame: its name on GitHub. Merino wrote down what each one is for. Press one to change that.</p></section>'
 def pullfacts(p, n, small, status, rows):
     w = 72 if small else 84
     base = [("Status", value(p.st(status) + STAT[status][0])), ("Priority", value(p.pri(ISS[n][1]) + ISS[n][1].capitalize()))] + rows
@@ -166,7 +179,7 @@ def issue28(p, small=False):
     pull_ = f'<section>{head("Pull request 32", "", OUT(p))}<p style="margin: 0; {MUT}">The finished work of this issue. It waits to become part of the project.</p>{box(boxhead(p, "failed", "Not ready: 3 things are open", "Looked 20 sec ago") + "<ul style=\"list-style: none; margin: 0; padding: 0\">" + "".join(rows) + "</ul>")}<p style="margin: 9px 0 0; font-size: 13px; line-height: 1.5; {MUT}">There are 4 other comments, the newest from 10 minutes ago. Nonlinear can’t tell whether they need an answer.</p></section>'
     left = [top_(p, small, 28, text=text, part=False), pull_, checklist(p, small)]
     card_ = has(p, small, p.av("Madder", 38 if small else 44), "Madder has this", "For 6 min,<br>heard from 1 min ago", "Madder takes care of what is open. You don’t have to do anything.", act("End claim"), act("Give it to…"))
-    facts_ = pullfacts(p, 28, small, "review", [("Owner", value(p.av("Madder", 20) + "Madder")), ("Checked by", value("Another agent")), ("Changes", value("7 files" if small else "sync.rs, store.rs<br>and 5 others")), ("Same files", value(p.ic("same", 16) + "NON-34")), ("Branch", value("non-28")), ("Worktree", value(".worktrees/non-28"))])
+    facts_ = pullfacts(p, 28, small, "review", [("Owner", value(p.av("Madder", 20) + "Madder")), ("Checked by", value("Another agent")), ("Changes", value("7 files" if small else "sync.rs, labels.rs<br>and 5 others")), ("Same files", value(p.ic("same", 16) + "NON-34")), ("Branch", value("non-28")), ("Worktree", value(".worktrees/non-28")), ("Preview", OUT(p, "Try it out"))])
     return sidebar(p, "board", small) + main(whole(p, crumb(p, 28), left, [card_, facts_], small))
 def PullIssue(small=False):
     p = Page()
@@ -197,10 +210,10 @@ def PullSame():
     f = lambda name, a, b, out=False: f'<tr style="border-top: 1px solid var(--line){"; " + MUT if out else ""}"><td style="padding: 8px 0">{mono(name)}</td><td style="padding: 8px 12px">{a}</td><td style="padding: 8px 0">{b}</td></tr>'
     th = lambda t, pad="0": f'<th scope="col" style="padding: 0 {pad} 6px; text-align: left; font-size: 13px; font-weight: 500; {MUT}">{t}</th>'
     files_ = f'<table style="width: 100%; border-collapse: collapse; line-height: 1.4"><thead><tr>{th("Both touch")}{th("Madder", "12px")}{th("Niddy")}</tr></thead><tbody>{f("store/sync.rs", "<strong>Has changed it</strong>", "<strong>Has changed it</strong>")}{f("store/labels.rs", "<strong>Has changed it</strong>", "Plans to")}{f("Cargo.lock", "Changed", "Changed. A program writes this one, so it doesn’t count", True)}</tbody></table>'
-    def way(t, d, on=False): return f'<li style="display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px 11px{"" if on else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><span role="radio" aria-checked="{"true" if on else "false"}" style="flex: none; margin-top: 3px; box-sizing: border-box; width: 16px; height: 16px; border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}; border-radius: 8px"></span><span style="line-height: 1.45"><strong>{t}</strong>{" <span style=\"font-size: 13px; " + MUT + "\">Suggested: it is nearly finished</span>" if on else ""}<br>{d}</span></li>'
-    ways = f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{way("Madder goes first", "Niddy takes something else until pull request 32 is merged. NON-34 is marked as blocked by NON-28.", True)}{way("Niddy goes first", "Madder waits for pull request 34 instead.")}{way("Let both go on", "Whoever comes second has to fit the two together. Both know about each other already.")}</ul>'
+    def way(t, d, on=False): return f'<li style="display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px 11px{"" if on else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><span role="radio" aria-checked="{"true" if on else "false"}" style="flex: none; margin-top: 3px; box-sizing: border-box; width: 16px; height: 16px; border: {"5px solid var(--acc)" if on else "1.5px solid var(--mut)"}; border-radius: 8px"></span><span style="line-height: 1.45"><strong>{t}</strong>{" <span style=\"font-size: 13px; " + MUT + "\">Suggested: its pull request is open already</span>" if on else ""}<br>{d}</span></li>'
+    ways = f'<ul style="list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden">{way("Madder goes first", "Niddy takes something else until pull request 32 is merged. NON-28 then blocks NON-34.", True)}{way("Niddy goes first", "Madder waits for pull request 34 instead.")}{way("Let both go on", "Whoever comes second has to fit the two together. Both know about each other already.")}</ul>'
     inner = f'<div style="padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 17px"><div style="display: flex; align-items: stretch; gap: 12px">{side("Madder", 28, "talk", "Pull request 32 is open", "Codex, working for 6 min")}{side("Niddy", 34, "draft", "Pull request 34 is a draft", "Gemini, has it for 3 hr")}</div>{files_}{ways}</div>'
-    d = dialog("Two agents change the same files", 720, title("Two agents change the same files", "Nothing is broken yet. If both go on, the second one gets a conflict: the same lines, changed in two ways.") + inner + footer("Both were told at 2:31 PM.", "Decide later", f'<button style="{PRIM}">Tell them</button>'))
+    d = dialog("Two agents change the same files", 720, title("Two agents change the same files", "Nothing is broken yet. If both go on, the second one may get a conflict: the same lines, changed in two ways.") + inner + footer("Both were told at 2:31 PM.", "Decide later", f'<button style="{PRIM}">Tell them</button>'))
     return page("Two agents change the same files", p, sidebar(p, "board") + main(boardof(p)) + veil(d, 74))
 
 # ------------------------------------------------ Starting an issue
@@ -218,7 +231,7 @@ def StartIssue():
     def step(i, t, gh, d, name=""):
         lead = f'<span style="flex: none; width: 24px; height: 24px; box-sizing: border-box; border-radius: 12px; background: var(--soft); color: var(--acc); font-size: 13px; line-height: 24px; font-weight: 700; text-align: center">{i}</span>'
         return f'<li style="display: flex; gap: 13px; padding: 12px 0{"" if i == 1 else "; border-top: 1px solid var(--line)"}">{lead}<div style="flex: 1; min-width: 0; line-height: 1.5"><span style="display: flex; align-items: center; gap: 8px"><strong>{t}</strong>{word(gh)}</span>{d}{f"<div style=\"margin-top: 6px; padding: 6px 11px; border-radius: 7px; background: var(--well)\">{mono(name)}</div>" if name else ""}</div></li>'
-    steps = f'<ol style="list-style: none; margin: 0; padding: 6px 20px 8px">{step(1, "The issue is Shetland’s", "claim", "Nobody else can take it meanwhile.")}{step(2, "A line of work of its own", "branch", "What Shetland changes stays apart. The project stays as it is until this is merged.", "non-17")}{step(3, "A folder of its own", "worktree", "A second copy of the code on your Mac, so that agents don’t get in each other’s way.", "nonlinear/.worktrees/non-17")}</ol>'
+    steps = f'<ol style="list-style: none; margin: 0; padding: 6px 20px 8px">{step(1, "The issue is Shetland’s", "claim", "Nobody else can take it meanwhile.")}{step(2, "A line of work of its own", "branch", "What Shetland changes stays apart from the project, until it is finished and merged.", "non-17")}{step(3, "A folder of its own", "worktree", "A second copy of the code on your Mac, so that agents don’t get in each other’s way.", "nonlinear/.worktrees/non-17")}</ol>'
     why = f'<p style="margin: 0 20px 16px; padding: 10px 13px; border-radius: 9px; background: var(--well); --ko: var(--well); display: flex; gap: 10px; line-height: 1.5">{p.ic("cloud", 18, "margin-top: 1px; color: var(--mut)")}<span><strong>fred/nonlinear is public.</strong> So only the number is in the names, not what the issue is about.</span></p>'
     d = dialog("Give NON-17 to Shetland", 540, f'<div style="padding: 19px 20px 4px; display: flex; align-items: center; gap: 13px">{p.av("Shetland", 40)}<div style="line-height: 1.35"><h2 style="margin: 0; font-size: 19px; font-weight: 700">Give NON-17 to Shetland</h2><span>These three are there before the first line of code:</span></div></div>' + steps + why + footer("It begins from the newest state of the project.", "Cancel", f'<button style="{PRIM}">Give it to Shetland</button>'))
     return page("Starting an issue: what is made", p, issue17(p, [means17(p)], [card_, facts_]) + veil(d, 130))
@@ -248,12 +261,12 @@ def treespage(p, small=False, done=False):
     can = [one(n, t, w, s, None if done else i < 3) for i, (n, t, w, s) in enumerate(TREES) if not done or i == 3]
     if done: can = [x.replace('<span style="flex: none; width: 16px"></span>', tick(p, False), 1) for x in can]
     stays = [one("non-14", "Two agents can’t claim the same issue", b("Merino works in it."), "3.1 GB"), one("non-28", "Work without the internet, catch up later", b("Not merged yet.") + " Pull request 32 is open.", "3.3 GB"),
-             one("non-29", "End a claim with a handoff", b("2 files aren’t saved yet:") + f' {f("claims.rs")}, {f("handoff.md")} {word("uncommitted")}', "2.2 GB"), one("non-24", "Keep a draft when the window closes", b("3 saved steps came after the merge.") + f' They are nowhere else {word("commits")}', "1.7 GB"),
-             one("non-8", "Show when an agent was last heard from", b("A file in it is nowhere else:") + f' {f(".env")} {word("ignored")}', "0.9 GB")]
-    if done: stays.insert(0, one("non-30", "Keep a claim while files change", b("Somebody wrote in it a minute ago:") + f' {f("notes.md")}', "2.6 GB"))
+             one("non-29", "End a claim with a handoff", b("2 changed files are only here:") + f' {f("claims.rs")}, {f("handoff.md")} {word("uncommitted")}', "2.2 GB"), one("non-24", "Keep a draft when the window closes", b("3 saved steps are only here,") + f' from after the merge {word("commits")}', "1.7 GB"),
+             one("non-8", "Show when an agent was last heard from", b("A file is only here:") + f' {f(".env")} {word("ignored")}', "0.9 GB")]
+    if done: stays.insert(0, one("non-30", "Keep a claim while files change", b("A new file is only here:") + f' {f("notes.md")}, from a minute ago {word("untracked")}', "2.6 GB"))
     odd = [one("non-5", "Say who has it when a claim is refused", b("Its folder can’t be read.") + " It is on a disk that isn’t connected.", "?")]
     green = p.st("done")
-    out = group(green, "Can go", len(can), "All of it is on GitHub." if small else "All of it is on GitHub, and nothing has changed here since yesterday.", can) + group(p.ic("pause", 18, "color: var(--prog)"), "Stays", len(stays), "Something in it could get lost." if small else "Something in it could get lost, or somebody still needs it.", stays) + group(draw(ASKS, "--mut", 18), "Can’t tell", 1, "So it stays.", odd)
+    out = group(green, "Can go", len(can), "All of it is on GitHub." if small else "All of it is on GitHub, and nothing has changed here since yesterday.", can) + group(p.ic("pause", 18, "color: var(--prog)"), "Stays", len(stays), "Something would be lost, or is still needed." if small else "Something is only here and would be lost, or somebody still needs it.", stays) + group(draw(ASKS, "--mut", 18), "Can’t tell", 1, "So it stays.", odd)
     intro = f'<p style="margin: 0; padding: {"12px 18px" if small else "16px 18px"}; font-size: {14 if small else 15}px; line-height: 1.5">A worktree is a folder with a copy of the code, made for one issue. When the work is merged it isn’t needed any more, and only takes room.</p>'
     if done:
         gone = lambda n, t, s: f'<li style="display: flex; align-items: center; gap: 11px; min-height: 38px; border-top: 1px solid var(--line)">{p.ic("check", 17, "color: var(--done)")}<span style="flex: none; width: 74px">{mono(n)}</span><span style="flex: 1"><strong>is gone.</strong> {t}</span><span style="font-size: 13px; {MUT}">{s}</span><button style="{SEC}; height: 30px">{p.ic("undo", 15)}Bring it back</button></li>'
@@ -278,7 +291,7 @@ def WorktreesAsk():
 def over(bar_, inner): return f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">{bar_}<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{inner}</div></div>'
 def GitHubAway():
     p = Page()
-    b = bar(p, "--prog", "cloud", "GitHub can’t be reached", "since 2:38 PM, 6 minutes ago. What cards said about checks and comments doesn’t count now. All else works. It tries again by itself.", f'<button style="{ONBAR}">Try now</button>')
+    b = bar(p, "--prog", "cloud", "GitHub can’t be reached", "since 2:38 PM, 6 minutes ago. What cards said about checks and comments doesn’t count now. Everything else works. It tries again by itself.", f'<button style="{ONBAR}">Try now</button>')
     return page("GitHub can’t be reached", p, over(b, sidebar(p, "board") + main(boardof(p, True))))
 def repos(p, seen, first=True):
     li = lambda n, i: row(f'{p.ic("pr", 18, MUT)}<span style="flex: 1; font-weight: 600">{n}</span><span style="font-size: 13px; {MUT}">{seen}</span>', 44, not i)
@@ -299,7 +312,7 @@ def GitHubEnded():
     b = bar(p, "--stuck", "key", "Your sign-in to GitHub has ended", "since 1:10 PM. How pull requests stand isn’t known until you sign in again.", f'<button style="{ONBAR}">Sign in again…</button>')
     say = lambda ic, c, t: f'<li style="display: flex; gap: 11px; padding: 6px 0; line-height: 1.5"><span style="display: flex; padding-top: 2px">{p.ic(ic, 18, f"color: var({c})")}</span><span>{t}</span></li>'
     inner = f'<ul style="list-style: none; margin: 0; padding: 10px 20px 14px">{say("pause", "--prog", "<strong>Stands still:</strong> checks and comments on the cards. Agents can’t open or merge a pull request.")}{say("check", "--done", "<strong>Goes on:</strong> everything in Nonlinear, and the work on your Mac. Nothing is lost.")}{say("key", "--mut", "<strong>The sign-in is GitHub’s own.</strong> It opens in Terminal and leads you to your browser. Nonlinear never sees your password.")}</ul>'
-    d = dialog("Sign in to GitHub again", 540, title("Sign in to GitHub again", "GitHub ends a sign-in now and then, for example after a new password.") + inner + footer("This goes away by itself when you are done.", "Later", f'<button style="{PRIM}">Open the sign-in</button>'))
+    d = dialog("Sign in to GitHub again", 540, title("Sign in to GitHub again", "GitHub doesn’t accept the sign-in of this Mac any more. It doesn’t say why.") + inner + footer("This goes away by itself when you are done.", "Later", f'<button style="{PRIM}">Open the sign-in</button>'))
     return page("The sign-in to GitHub has ended", p, over(b, sidebar(p, "board") + main(pulllist(p, True))) + veil(d, 210))
 
 # ------------------------------------------------ Merging
@@ -308,17 +321,17 @@ def PullMerge():
     ok = lambda t, gh: f'<li style="display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 15px; border-top: 1px solid var(--line)">{p.ic("check", 17, "color: var(--done)")}<span style="flex: 1">{t}</span>{word(gh)}</li>'
     say = lambda ic, t: f'<li style="display: flex; gap: 11px; padding: 5px 0; line-height: 1.5"><span style="display: flex; padding-top: 2px">{p.ic(ic, 18, MUT)}</span><span>{t}</span></li>'
     ask = f'<div role="dialog" aria-label="Merge pull request 31?" style="{POP}; position: absolute; z-index: 2; left: 14px; top: calc(100% - 8px); width: 590px; padding: 0"><div style="padding: 16px 18px 12px"><h3 style="margin: 0; font-size: 18px; line-height: 1.3; font-weight: 700">Merge pull request 31?</h3><p style="margin: 4px 0 8px; line-height: 1.5">To merge is to make this work a part of the project. Shetland does it for you.</p><ul style="list-style: none; margin: 0; padding: 0">{say("pr", "<strong>3 changed files go into fred/nonlinear.</strong> Whoever gets the project from now on gets them too.")}{say("seal", "<strong>NON-12 isn’t done by that.</strong> Another agent then checks it, as you set for features.")}{say("undo", "<strong>There is no Undo button for this.</strong> To take it back, an agent makes a new pull request that reverses it.")}{say("person", "<strong>On GitHub it will say that you did it,</strong> because your agents use your sign-in.")}</ul></div>{footer("Shetland looks once more right before. If anything has changed, it stops.", "Not yet", f"<button style=\"{PRIM}\">Yes, merge it</button>")}</div>'
-    go = f'<div style="display: flex; align-items: center; gap: 12px; padding: 11px 15px 12px; border-top: 1px solid var(--line)"><button aria-expanded="true" style="{PRIM}">{p.ic("pr", 16)}Let Shetland merge it…</button><span style="font-size: 13px; {MUT}">Shetland waits for your yes, as you set for this team.</span></div>'
+    go = f'<div style="display: flex; align-items: center; gap: 12px; padding: 11px 15px 12px; border-top: 1px solid var(--line)"><button aria-expanded="true" style="{PRIM}">{p.ic("pr", 16)}Let Shetland merge it…</button><span style="font-size: 13px; {MUT}">In this team nothing is merged without your yes.</span></div>'
     fine = f'<ul style="list-style: none; margin: 0; padding: 0">{ok("All 6 checks passed", "checks")}{ok("No comment waits for an answer", "review threads")}{ok("Nobody wants changes", "review decision")}{ok("It fits the project as it is now", "no conflicts")}</ul>'
     pull_ = f'<section>{head("Pull request 31", "", OUT(p))}<div style="position: relative">{box(boxhead(p, "clean", "Clean, ready to merge", "Looked twice, last 20 sec ago") + fine + go, "--done")}{ask}</div></section>'
     text = "Take a card with the mouse and put it in another column. Its status changes with it."
     card_ = has(p, False, p.av("Shetland", 44), "Shetland has this", "For 40 min,<br>heard from 1 min ago", "Shetland is finished and waits for your yes.", act("End claim"), act("Give it to…"))
-    facts_ = pullfacts(p, 12, False, "review", [("Owner", value(p.av("Shetland", 20) + "Shetland")), ("Checked by", value("Another agent")), ("Changes", value("board.tsx, card.tsx<br>and 1 other")), ("Branch", value("non-12")), ("Worktree", value(".worktrees/non-12"))])
+    facts_ = pullfacts(p, 12, False, "review", [("Owner", value(p.av("Shetland", 20) + "Shetland")), ("Checked by", value("Another agent")), ("Changes", value("board.tsx, card.tsx<br>and 1 other")), ("Branch", value("non-12")), ("Worktree", value(".worktrees/non-12")), ("Preview", OUT(p, "Try it out"))])
     return page("Merging: what is said before", p, sidebar(p, "board") + main(whole(p, crumb(p, 12), [top_(p, False, 12, text=text, part=False), pull_], [card_, facts_], False)))
 def MergeWho():
     p = Page()
     part = lambda t, note, inner: f'<section>{H2(t)}<p style="margin: 3px 0 10px; line-height: 1.5; {MUT}">{note}</p>{inner}</section>'
-    a = options([choose("", "The agent that has the issue", "By itself, as soon as it says “Clean, ready to merge”", True, True), choose("", "That agent, after my yes", "It asks you each time, on the page of the issue", False), choose("", "Only me", "On GitHub. Agents stop when it is clean", False)])
+    a = options([choose("", "The agent that has the issue", "By itself, as soon as it says “Clean, ready to merge”", True, True), choose("", "That agent, after my yes", "It asks you each time, under Waiting on you", False), choose("", "Only me", "On GitHub. Agents stop when it is clean", False)])
     b = options([choose("", "Every saved step stays", f'Later you can see how it came about {word("merge commit")}', True, True), choose("", "All steps become one", f'Shorter to read, but the steps are gone {word("squash")}', False)])
     c = options([choose("", "Waits for a look", "Nothing has tried it out, so nobody knows whether it works", True, True), choose("", "Counts as fine", "For texts and pictures, say", False)])
     li = lambda ic, col_, t: f'<li style="display: flex; gap: 11px; padding: 4px 0; line-height: 1.5"><span style="display: flex; padding-top: 2px">{p.ic(ic, 18, f"color: var({col_})")}</span><span>{t}</span></li>'
@@ -332,5 +345,5 @@ G = [
  [("StartIssue", "Starting an issue: what is made", StartIssue, False), ("StartDone", "Starting an issue: afterwards", StartDone, False)],
  [("Worktrees", "Finished worktrees", Worktrees, False), ("WorktreesAsk", "Finished worktrees: the yes", WorktreesAsk, False), ("WorktreesDone", "Finished worktrees: what came of it", lambda: Worktrees(done=True), False), ("WorktreesSmall", "Finished worktrees, smallest window", lambda: Worktrees(True), True)],
  [("GitHubAway", "GitHub can’t be reached", GitHubAway, False), ("GitHubLimit", "GitHub: the limit is used up", GitHubLimit, False), ("GitHubEnded", "GitHub: the sign-in has ended", GitHubEnded, False)],
- [("PullMerge", "Merging: what is said before", PullMerge, False), ("MergeWho", "Merging: who may", MergeWho, False)],
+ [("PullMerge", "Merging: what is said before, if you want to be asked", PullMerge, False), ("MergeWho", "Merging: who may", MergeWho, False)],
 ]
