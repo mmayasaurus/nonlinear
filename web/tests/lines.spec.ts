@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openGallery } from './gallery.ts'
+import { openGallery, openStill, until } from './gallery.ts'
 
 // Lists that draw only what is in sight, and whose lines agents move while somebody uses the
 // keyboard there. The element of a line that goes is used again for another line, so it isn't
@@ -70,46 +70,45 @@ test('a menu on a line that goes to another list closes, and the line gets the f
   expect(await inSight(page, 'LIN-2')).toBe(true)
 })
 
+const isFocused = (page: Page, id: string) => until(page, async () => {
+  expect(await focused(page)).toBe(id)
+})
+/** S does nothing now, and after a pause it opens the menu of this line. */
+async function rests(page: Page, id: string) {
+  for (const key of ['s', 'd', 'n']) await page.keyboard.press(key)
+  await page.clock.runFor(100)
+  await expect(pop(page)).toHaveCount(0)
+  await expect(line(page, id)).toHaveCount(1)
+  await page.clock.runFor(500)
+  await page.keyboard.press('s')
+  await until(page, () => expect(page.getByRole('menu', { name: `For ${id}` })).toBeVisible({ timeout: 100 }))
+}
+
 test('when the line that has the focus goes, the next one has it, and the keys rest', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
-  for (const [id, next] of [['LIN-3', 'LIN-4'], ['LIN-4', 'LIN-5']] as const) {
-    await line(page, id).focus()
-    await agent(page, id, null)
-    await expect.poll(() => focused(page)).toBe(next)
-    await page.keyboard.press('s')
-    await page.clock.runFor(100)
-    await expect(pop(page)).toHaveCount(0)
-    await page.clock.runFor(500)
-    await page.keyboard.press('s')
-    await expect(page.getByRole('menu', { name: `For ${next}` })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(pop(page)).toHaveCount(0)
-  }
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-3').focus()
+  await agent(page, 'LIN-3', null)
+  await isFocused(page, 'LIN-4')
+  await rests(page, 'LIN-4')
 })
 
 test('with a menu open on it, the next one has the focus too, and the keys rest', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
+  await openStill(page, { only: 'lines' })
   await line(page, 'LIN-3').focus()
   await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: 'For LIN-3' })).toBeVisible()
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-3' })).toBeVisible({ timeout: 100 }))
   await agent(page, 'LIN-3', null)
-  await expect(pop(page)).toHaveCount(0)
-  await expect.poll(() => focused(page)).toBe('LIN-4')
-  await page.keyboard.press('s')
-  await page.clock.runFor(100)
-  await expect(pop(page)).toHaveCount(0)
+  await isFocused(page, 'LIN-4')
+  await rests(page, 'LIN-4')
 })
 
 test('whoever takes a line away by hand goes on at once with the next one', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
+  await openStill(page, { only: 'lines' })
   await line(page, 'LIN-3').focus()
   await page.keyboard.press('d')
-  await expect.poll(() => focused(page)).toBe('LIN-4')
+  await isFocused(page, 'LIN-4')
   await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: 'For LIN-4' })).toBeVisible()
+  await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-4' })).toBeVisible({ timeout: 100 }))
 })
 
 test('somebody who is somewhere else isn’t called back', async ({ page }) => {
@@ -133,30 +132,30 @@ test('somebody who is somewhere else isn’t called back', async ({ page }) => {
 })
 
 test('what hangs on a line closes when that line goes out of sight, and the keys rest', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
-  // An agent moves it below everything else in its list.
-  await line(page, 'LIN-2').focus()
-  await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: 'For LIN-2' })).toBeVisible()
-  await agent(page, 'LIN-2', 'open')
-  await expect(pop(page)).toHaveCount(0)
-  await page.keyboard.press('s')
-  await page.clock.runFor(100)
-  await expect(pop(page)).toHaveCount(0)
-  // The line has the focus, and it is in sight.
-  await expect(line(page, 'LIN-2')).toBeFocused()
-  await expect.poll(() => inSight(page, 'LIN-2')).toBe(true)
-  await page.clock.runFor(500)
-
+  await openStill(page, { only: 'lines' })
+  const open = async (id: string) => {
+    await line(page, id).focus()
+    await page.keyboard.press('s')
+    await until(page, () => expect(page.getByRole('menu', { name: `For ${id}` })).toBeVisible({ timeout: 100 }))
+  }
   // Somebody scrolls it away.
-  await line(page, 'LIN-61').focus()
-  await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: 'For LIN-61' })).toBeVisible()
+  await open('LIN-61')
   await list(page, 'Done lines').evaluate((one) => {
     one.scrollTop = 1000
   })
-  await expect(pop(page)).toHaveCount(0)
+  await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  await isFocused(page, 'LIN-61')
+  await rests(page, 'LIN-61')
+  await page.keyboard.press('Escape')
+  await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+
+  // An agent moves it below everything else in its list. It has the focus there, in sight.
+  await open('LIN-2')
+  await agent(page, 'LIN-2', 'open')
+  await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
+  await isFocused(page, 'LIN-2')
+  expect(await inSight(page, 'LIN-2')).toBe(true)
+  await rests(page, 'LIN-2')
 })
 
 test('what somebody has written stays, and its line comes back into sight', async ({ page }) => {

@@ -511,6 +511,10 @@
     color: var(--mut);
     font-size: 13px;
 
+    /* As high as the line, and still easy to press. */
+    .button {
+      margin: -4px 0;
+    }
     &:not(:has(button)):has([role='status']:empty) {
       padding: 0;
     }

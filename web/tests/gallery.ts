@@ -30,6 +30,28 @@ export async function openGallery(page: Page, look: Record<string, string> = {})
   return said
 }
 
+/** The same, and then the clock of the page stands still. It only goes on by `until` and by
+    `page.clock.runFor`. After something has closed by itself, the keys rest for 0.4 seconds, and
+    on a busy Mac a test alone can take that long. */
+export async function openStill(page: Page, look: Record<string, string> = {}) {
+  await page.clock.install()
+  const said = await openGallery(page, look)
+  await page.clock.pauseAt(Date.now() + 60_000)
+  return said
+}
+
+/** Goes on from picture to picture until this is so. That is a moment for the page, and by far
+    not so long that the keys are heard again. */
+export async function until(page: Page, isSo: () => Promise<unknown>) {
+  let took = 0
+  await expect(async () => {
+    await page.clock.runFor(8)
+    took += 8
+    await isSo()
+  }).toPass({ intervals: [5] })
+  expect(took, 'so many milliseconds for the page').toBeLessThan(300)
+}
+
 /** Goes to a button and presses it, as somebody with a keyboard does. */
 export async function enter(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).focus()

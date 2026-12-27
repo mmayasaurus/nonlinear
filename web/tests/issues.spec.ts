@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { enter, expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -17,6 +17,8 @@ declare global {
 }
 
 const open = (page: Page, more: Record<string, string> = {}) => openGallery(page, { only: 'issues', ...more })
+/** With a clock that stands still, for what may not happen until somebody has paused. */
+const still = (page: Page, more: Record<string, string> = {}) => openStill(page, { only: 'issues', ...more })
 const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
 const ids = (page: Page) => page.locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue')))
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
@@ -49,6 +51,11 @@ const bar = (page: Page) => page.getByRole('toolbar')
 const pause = (page: Page) => page.clock.runFor(500)
 /** Where the keyboard is. */
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-issue') ?? null)
+/** For `still`: until this issue has the focus, or this shows. */
+const isFocused = (page: Page, id: string) => until(page, async () => {
+  expect(await focused(page)).toBe(id)
+})
+const isThere = (page: Page, what: Locator) => until(page, () => expect(what).toBeVisible({ timeout: 100 }))
 
 // High enough for all that the tests press. What is out of sight isn't drawn at all.
 test.use({ viewport: { width: 1280, height: 1000 } })
@@ -140,16 +147,15 @@ test('a card that an agent moves to another column takes the focus along', async
 // neighbor. "s", "canceled" and Enter would cancel whatever has the focus.
 for (const [layout, menu] of [['board', true], ['board', false], ['list', true], ['list', false]] as const) {
   test(`an issue that an agent finishes, on a ${layout}${menu ? ' with its menu open' : ''}: the next one isn’t changed`, async ({ page }) => {
-    await page.clock.install()
-    await open(page, { layout })
+    await still(page, { layout })
     if (layout === 'list') await give(page, { finished: 'none' })
     await row(page, 'TST-17').focus()
     if (menu) {
       await page.keyboard.press('s')
-      await expect(page.getByRole('menu', { name: 'Status of TST-17' })).toBeVisible()
+      await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
     }
     await others(page, 'TST-17', 'status', 7)
-    await expect.poll(() => focused(page)).toBe('TST-23')
+    await isFocused(page, 'TST-23')
     await page.keyboard.type('scanceled')
     await page.keyboard.press('Enter')
     await page.keyboard.press('x')
@@ -160,7 +166,7 @@ for (const [layout, menu] of [['board', true], ['board', false], ['list', true],
     // After a pause it is meant for the next one.
     await pause(page)
     await page.keyboard.press('s')
-    await expect(page.getByRole('menu', { name: 'Status of TST-23' })).toBeVisible()
+    await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
   })
 }
 
@@ -196,14 +202,14 @@ test('on a long board, a card that an agent moves keeps the focus, also far down
 })
 
 test('what somebody finishes by hand lets them go on at once', async ({ page }) => {
-  await page.clock.install()
-  await open(page, { layout: 'board' })
+  await still(page, { layout: 'board' })
   await row(page, 'TST-17').focus()
   await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'Done' }))
   await page.getByRole('menuitemradio', { name: 'Done' }).click()
-  await expect.poll(() => focused(page)).toBe('TST-23')
+  await isFocused(page, 'TST-23')
   await page.keyboard.press('s')
-  await expect(page.getByRole('menu', { name: 'Status of TST-23' })).toBeVisible()
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
 })
 
 test('a chosen card that an agent finishes goes into the folded column, and isn’t chosen there', async ({ page }) => {
@@ -465,16 +471,21 @@ test('the question says why the claim ends, and only what is true', async ({ pag
   }
 })
 
-test('if somebody else has it by now, it is asked anew, and the keys rest', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
+/** Asks before TST-14 goes to To do. agent-a has it. */
+async function asks(page: Page) {
+  await still(page)
   await row(page, 'TST-14').focus()
   await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menuitemradio', { name: 'To do', exact: true }))
   await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
-  await expect(question(page, /^agent-a has this/)).toBeFocused()
+  await until(page, () => expect(question(page, /^agent-a has this/)).toBeFocused({ timeout: 100 }))
+}
+
+test('if somebody else has it by now, it is asked anew, and the keys rest', async ({ page }) => {
+  await asks(page)
   await page.keyboard.press('Tab')
   await claims(page, 'TST-14', 'agent-b', 4)
-  await expect(question(page, /^agent-b has this/)).toBeFocused()
+  await until(page, () => expect(question(page, /^agent-b has this/)).toBeFocused({ timeout: 100 }))
   await expect(page.getByRole('dialog')).toHaveCount(1)
   // That was meant for the question before.
   await page.keyboard.press('Tab')
@@ -488,16 +499,11 @@ test('if somebody else has it by now, it is asked anew, and the keys rest', asyn
 })
 
 test('if nobody has it any more, the question goes, says so, and the keys rest', async ({ page }) => {
-  await page.clock.install()
-  await open(page)
-  await row(page, 'TST-14').focus()
-  await page.keyboard.press('s')
-  await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
-  await expect(question(page, /^agent-a has this/)).toBeFocused()
+  await asks(page)
   await others(page, 'TST-14', 'claim', null)
+  await isFocused(page, 'TST-14')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.toasts')).toContainText('Nobody has TST-14 any more, so nothing was changed.')
-  await expect(row(page, 'TST-14')).toBeFocused()
   // Enter would open the issue, and X would choose it.
   await page.keyboard.press('Enter')
   await page.keyboard.press('x')
@@ -505,14 +511,30 @@ test('if nobody has it any more, the question goes, says so, and the keys rest',
   await expect(bar(page)).toHaveCount(0)
   expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
   expect(await sent(page)).toEqual([])
-  await pause(page)
+})
 
+test('if nobody has any of several any more, that is said too', async ({ page }) => {
+  await open(page)
   await moveAll(page, 'To do', 'TST-15', 'TST-21', 'TST-6')
   await expect(question(page, /of these 3/)).toBeVisible()
   for (const id of ['TST-15', 'TST-21']) await others(page, id, 'claim', null)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.toasts')).toContainText('Nobody has these any more, so nothing was changed.')
   expect(await sent(page)).toEqual([])
+})
+
+test('a menu goes with its row, and doesn’t come back with it', async ({ page }) => {
+  await open(page)
+  await row(page, 'TST-9').focus()
+  await page.keyboard.press('p')
+  await expect(page.getByRole('menu', { name: 'Priority of TST-9' })).toBeVisible()
+  // Hidden from the view by its team, and back again.
+  await others(page, 'TST-9', 'finished_at', 1)
+  await others(page, 'TST-9', 'status_kind', 'done')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await others(page, 'TST-9', 'status_kind', 'review')
+  await expect(row(page, 'TST-9')).toBeVisible()
+  await expect(page.getByRole('menu')).toHaveCount(0)
 })
 
 test('an issue can have several owners: a press adds one or takes one off, and nobody else goes', async ({ page }) => {
@@ -557,20 +579,6 @@ test('of several issues an owner or a label can be on some only, and a press giv
   }
 })
 
-test('a menu goes with its row, and doesn’t come back with it', async ({ page }) => {
-  await open(page)
-  await row(page, 'TST-9').focus()
-  await page.keyboard.press('p')
-  await expect(page.getByRole('menu', { name: 'Priority of TST-9' })).toBeVisible()
-  // Hidden from the view by its team, and back again.
-  await others(page, 'TST-9', 'finished_at', 1)
-  await others(page, 'TST-9', 'status_kind', 'done')
-  await expect(page.getByRole('menu')).toHaveCount(0)
-  await others(page, 'TST-9', 'status_kind', 'review')
-  await expect(row(page, 'TST-9')).toBeVisible()
-  await expect(page.getByRole('menu')).toHaveCount(0)
-})
-
 test('in a long list a menu or a question goes when an agent moves its row out of sight', async ({ page }) => {
   for (const asks of [false, true]) {
     await open(page, { rows: '200' })
@@ -602,13 +610,15 @@ test('a menu of the bar goes with the last chosen issue, and isn’t open for th
 })
 
 test('a flag taken off by hand lets one go on at once, also if the issue goes with it', async ({ page }) => {
-  await page.clock.install()
-  await open(page, { layout: 'board' })
+  await still(page, { layout: 'board' })
   await give(page, { filter: [{ by: 'flag', is: true, any: ['flagged'] }] })
-  await expect.poll(() => ids(page)).toEqual(['TST-17', 'TST-21'])
+  await until(page, async () => {
+    expect(await ids(page)).toEqual(['TST-17', 'TST-21'])
+  })
   await press(page, '2 more, show all')
+  await isThere(page, page.getByRole('button', { name: 'Take it off' }))
   await page.getByRole('button', { name: 'Take it off' }).click()
-  await expect.poll(() => focused(page)).toBe('TST-17')
+  await isFocused(page, 'TST-17')
   await page.keyboard.press('x')
   await expect(bar(page)).toHaveAccessibleName('1 issue selected')
 })
@@ -645,10 +655,13 @@ test('all flags of a card open beside it, one can be taken off, and what is type
 
 test('the flags of a card don’t stay open over another one', async ({ page }) => {
   await open(page, { layout: 'board', rows: '200' })
-  const id = await page.locator('[data-issue]', { has: page.getByRole('button', { name: /more, show all/ }) }).first().getAttribute('data-issue') ?? ''
+  // All have many flags, so whichever gets the element of this one could show them too.
+  await page.evaluate(() => {
+    window.gallery.give({ rows: window.gallery.rows.map((one) => ({ ...one, flags: ['waiting_on_you', 'needs_owner', 'flagged'] })) })
+  })
+  const [id = ''] = await column(page, 'To do').locator('[data-issue]').evaluateAll((all) => all.map((one) => one.getAttribute('data-issue') ?? ''))
   await row(page, id).getByRole('button', { name: /more, show all/ }).click()
   await expect(page.getByRole('dialog', { name: `Why ${id} needs a look` })).toBeVisible()
-  // Its element shows another issue then, which has flags too.
   await others(page, id, 'status', 7)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(row(page, id)).toHaveCount(0)
