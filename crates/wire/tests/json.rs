@@ -2,8 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
+    AccountView, AiProgram, Became, Call, CopyKind, CrewMember, ErrorBody, Flag, FolderId, Health,
+    HistoryLine, HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows,
+    ServerFile, Sign, SignedIn, WindowOp, hook_command, is_hook_command,
 };
 use serde_json::{Value, from_value, json, to_value};
 
@@ -247,4 +248,81 @@ fn rows_and_what_they_come_with_look_like_this() {
             "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
         ])
     );
+}
+
+/// The window's page about the crew, its accounts and hooks is written to these.
+#[test]
+fn what_the_page_about_the_crew_gets_looks_like_this() {
+    let work = json!({
+        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "held_by": [["TST-1", "a session"]],
+    });
+    let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
+                       "strengths": "", "account": "Claude", "teams": ["TST"] });
+    let member = json!({ "crew": crew, "on_shift": true, "working": false, "last_heard": 5,
+                         "work": work });
+    let read: CrewMember = from_value(member.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), member);
+    let became = [
+        Became::Done,
+        Became::LetGo,
+        Became::Checked,
+        Became::SentBack,
+    ];
+    let words = json!(["done", "let_go", "checked", "sent_back"]);
+    assert_eq!(to_value(became).unwrap(), words);
+
+    let signed_in = [
+        SignedIn::Plan,
+        SignedIn::PaidKey,
+        SignedIn::No,
+        SignedIn::Unknown("Why.".into()),
+    ];
+    let words = json!(["plan", "paid_key", "no", { "unknown": "Why." }]);
+    assert_eq!(to_value(signed_in).unwrap(), words);
+    let account = json!({
+        "id": null, "label": "Claude", "program": "claude", "family": "Claude",
+        "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
+        "own_key": false, "guide": null,
+    });
+    let read: AccountView = from_value(account.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), account);
+
+    let place = json!({
+        "id": "codex-app", "name": "Codex, the app", "program": "codex", "in": "app",
+        "file": "~/.codex/hooks.json", "added": true, "outdated": false, "last_sign": null,
+        "trouble": null,
+    });
+    let read: HookPlace = from_value(place.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), place);
+    let does = json!({ "change_hooks": { "place": "claude", "does": "take_away", "seen": "x" } });
+    let read: WindowOp = from_value(does.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), does);
+}
+
+/// Whatever `non` and data folder they are of. Nobody else's command may pass for one: it
+/// would be taken out of the owner's settings.
+#[test]
+fn a_hook_of_nonlinear_is_known_by_its_command() {
+    let claude = AiProgram::Claude;
+    for non in ["non", "/a/non", "/a folder/it's/non", "/ü/non"] {
+        for home in [None, Some("/data"), Some("/some data")] {
+            let command = hook_command(claude, non, home);
+            assert!(is_hook_command(claude, &command), "{command}");
+            assert!(!is_hook_command(AiProgram::Codex, &command), "{command}");
+        }
+    }
+    for other in [
+        "",
+        "non hook --program claude",
+        "/a/canon hook --program claude 2>/dev/null || true",
+        "echo hook --program claude 2>/dev/null || true",
+        "echo non hook --program claude 2>/dev/null || true",
+        "say hi; /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data echo /a/non hook --program claude 2>/dev/null || true",
+        "/a/non run --program claude 2>/dev/null || true",
+        "/a/non hook --program claude 2>/dev/null || true; say hi",
+    ] {
+        assert!(!is_hook_command(claude, other), "{other}");
+    }
 }

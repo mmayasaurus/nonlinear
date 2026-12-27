@@ -94,6 +94,8 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
+    /// Which account the agent that asks runs on. Answers `RunsOn`.
+    RunsOn,
     /// Also fine for an agent that is off shift already. Refused for one that is
     /// still on shift somewhere else.
     SignOff,
