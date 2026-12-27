@@ -7,7 +7,7 @@ import { Dialog } from '../parts/dialog.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { Field } from '../parts/field.tsx'
 import { Found } from '../parts/found.tsx'
-import { LinksProvider } from '../parts/link.tsx'
+import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { Menu, MenuItem, MenuLines, MenuSection, SubMenu } from '../parts/menu.tsx'
 import { Picker, type PickerChoice } from '../parts/picker.tsx'
 import { Ask, Popup } from '../parts/popup.tsx'
@@ -177,6 +177,9 @@ export const places: Record<string, Words> = {
   'Ask, note': (text) => ask({ note: text }),
   'Ask, words': (text) => ask({ children: text }),
   'Segments': (text) => <Segments label="View" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />,
+  'TextLink': (text) => <TextLink href="/issue/TST-1">{text}</TextLink>,
+  'TextLink, to the internet': (text) => <TextLink href="https://example.com/">{text}</TextLink>,
+  'TextLink, that can’t lead there': (text) => <TextLink href="nowhere">{text}</TextLink>,
   'Tick': (text) => <Tick label={text} />,
   'Switch': (text) => <Switch label={text} />,
   'Switch, beside it': (text) => <Switch label="Pause">{text}</Switch>,

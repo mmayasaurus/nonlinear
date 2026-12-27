@@ -32,7 +32,6 @@ const without: Record<string, readonly string[]> = {
   'They show nothing of their own': ['AllOff', 'LinksProvider', 'MenuRule', 'Scroller'],
   'They are inside of others that are there': ['Leads', 'MayBeOff', 'Nothing', 'Searched'],
   'They have the names of keys, or always the same words': ['FromOutside', 'Keys'],
-  'Whoever puts a name into it puts `Words` around it': ['TextLink'],
   'It has tests of its own for that': ['Markdown'],
   'This is what the others are about': ['AnyWords', 'Words'],
 }

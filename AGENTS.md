@@ -268,7 +268,7 @@ When you build a screen:
   around that name. Each place in a part where such a text can stand is in `places`, in
   `web/src/gallery/any-parts.tsx`, and `web/tests/places.spec.ts` tries them all. A test says
   so if a new part isn't there. A new place in a part that is there you have to put in
-  yourself. `TextLink` doesn't do it yet, so put `Words` into it.
+  yourself.
 - **Whatever shows a long text in another way** has to be tried in WebKit first, layout
   included. `web/tests/texts.spec.ts` has the texts for that, and
   `TEXTS=5000 npx playwright test tests/texts.spec.ts` looks for more.
