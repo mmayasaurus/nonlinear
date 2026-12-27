@@ -990,6 +990,11 @@ fn repositories_of_nobody(conn: &Connection) -> Result<(), CoreError> {
         .collect::<Result<Vec<i64>, _>>()?;
     let repos = json!(repos).to_string();
     conn.execute(
+        "DELETE FROM pull_commits WHERE pull_id IN (SELECT id FROM pull_requests
+             WHERE repo_id IN (SELECT value FROM json_each(?1)))",
+        [&repos],
+    )?;
+    conn.execute(
         "DELETE FROM pull_requests WHERE repo_id IN (SELECT value FROM json_each(?1))",
         [&repos],
     )?;

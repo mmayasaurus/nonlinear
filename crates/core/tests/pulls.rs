@@ -1111,7 +1111,7 @@ fn a_look_without_news_writes_nothing() {
 // ---- What came first, and what somebody did by hand ----
 
 /// So many seconds after the repository was linked, by the Mac's clock.
-fn second(b: &Bench, at: Ms) {
+fn second_at(b: &Bench, at: Ms) {
     until(b, LINKED + at * 1000 + AHEAD + 500);
 }
 
@@ -1136,10 +1136,10 @@ fn what_is_seen_late_doesnt_undo_what_was_done_by_hand_since() {
         look(&b, slice::from_ref(&one));
         assert_eq!(status(&b, &id), "review");
         // Merged at 10, back to work at 20, and a comment at 25 that says nothing about it.
-        second(&b, base + 20);
+        second_at(&b, base + 20);
         set_status(&b, &id, "progress");
         claim(&b, &a, &id);
-        second(&b, base + 30);
+        second_at(&b, base + 30);
         let mut merged = now(&one, Merged, base + 10);
         merged.updated_at = LINKED + (base + 25) * 1000;
         assert_eq!(look(&b, &[merged.clone()]), [], "{kind}");
@@ -1160,7 +1160,7 @@ fn one_that_was_opened_before_the_last_move_by_hand_moves_nothing() {
     for (number, kind) in (1..).zip(["backlog", "todo", "progress"]) {
         let base = Ms::from(number) * 100;
         let (before, after) = (b.issue("Before"), b.issue("After"));
-        second(&b, base + 20);
+        second_at(&b, base + 20);
         set_status(&b, &before, "canceled");
         set_status(&b, &before, kind);
         set_status(&b, &after, "canceled");
@@ -1169,7 +1169,7 @@ fn one_that_was_opened_before_the_last_move_by_hand_moves_nothing() {
         let mut one = pull(number, &before, base + 10);
         one.updated_at = LINKED + (base + 29) * 1000;
         let two = pull(number + 10, &after, base + 25);
-        second(&b, base + 30);
+        second_at(&b, base + 30);
         let moved = [followed(&after, number + 10, kind, "review")];
         assert_eq!(look(&b, &[one.clone(), two]), moved);
         assert_eq!(
@@ -1202,9 +1202,9 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
             let id = b.issue("One");
             let one = pull(number, &id, base);
             look(&b, &[now(&one, before, base + 5)]);
-            second(&b, base + 20);
+            second_at(&b, base + 20);
             set_status(&b, &id, "progress");
-            second(&b, base + 30);
+            second_at(&b, base + 30);
             // A comment makes it look newer than it is.
             look_after(&b, base + last, &[now(&one, Open, base + 29)]);
             assert_eq!(status(&b, &id), wanted, "{before:?} {last}");
@@ -1214,7 +1214,7 @@ fn what_became_ready_counts_from_the_last_look_that_saw_it_otherwise() {
         number += 1;
         let base = Ms::from(number) * 100;
         let id = b.issue("One");
-        second(&b, base);
+        second_at(&b, base);
         set_status(&b, &id, "progress");
         let one = pull(number, &id, base + 5);
         look(&b, &[now(&one, before, base + 6)]);
@@ -1295,9 +1295,9 @@ fn what_was_merged_while_it_was_unlinked_never_counts() {
 fn several_in_one_look_each_have_their_time() {
     let b = bench();
     let id = with_lines(&b, "chore", 0, 0);
-    second(&b, 20);
+    second_at(&b, 20);
     set_status(&b, &id, "progress");
-    second(&b, 40);
+    second_at(&b, 40);
     let old = now(&pull(1, &id, 5), Merged, 10);
     let draft = now(&pull(2, &id, 5), Closed, 30);
     assert_eq!(look(&b, &[old.clone(), draft]), []);
@@ -1489,6 +1489,107 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     assert!(view.handoffs.iter().any(|one| one.automatic));
     assert!(!may_check(&b, &first, &id));
     assert!(may_check(&b, &second, &id));
+}
+
+/// Nobody knows who pushed them.
+#[test]
+fn whoever_had_it_while_new_commits_came_may_not_check_it() {
+    let pushed = |one: &SeenPull, commit: &str, at: Ms| SeenPull {
+        commit: commit.into(),
+        ..now(one, Open, at)
+    };
+    // When the last look was, when the one that saw the new commit, and whether the claim was
+    // there in between. It begins at 100 and ends with a merge at 200.
+    for (last, seen, may) in [
+        // All of it before the claim.
+        (Some(50), 60, true),
+        // The claim began in between.
+        (Some(90), 110, false),
+        (Some(120), 130, false),
+        // With the merge in one look.
+        (Some(120), 200, false),
+        // Nobody knows of a last look, and what is stored is from before the claim.
+        (None, 130, false),
+    ] {
+        let b = bench();
+        let (id, first, second) = taken_over(&b, 1);
+        let one = pull(1, &id, 1);
+        let what = format!("{last:?} {seen}");
+        let sees = |all: &[SeenPull]| match last {
+            Some(last) => look_after(&b, last, all),
+            None => look(&b, all),
+        };
+        let claims = || {
+            second_at(&b, 100);
+            claim(&b, &second, &id);
+        };
+        let at_the_end = seen == 200;
+        if seen > 100 {
+            claims();
+        }
+        second_at(&b, seen);
+        if !at_the_end {
+            sees(&[pushed(&one, "new", seen)]);
+        }
+        if seen < 100 {
+            claims();
+        }
+        second_at(&b, 200);
+        let merged = SeenPull {
+            commit: "new".into(),
+            ..now(&one, Merged, 200)
+        };
+        sees(&[merged]);
+        assert_eq!(status(&b, &id), "needs_check", "{what}");
+        let checks = b.store.claim(&second.ctx(), &id, false, &[]);
+        if may {
+            checks.unwrap();
+            continue;
+        }
+        let Err(CoreError::StandDown { code, message, .. }) = checks else {
+            panic!("{what}: {checks:?}");
+        };
+        assert_eq!(code, StandDownCode::CantCheckOwnWork);
+        let why = format!(
+            "Pull request 1 got new commits while you had {id}, so somebody else has to check it. \
+             Pick something else."
+        );
+        assert_eq!(message, why, "{what}");
+        // Nor without claiming it. And whoever opened it still hears the usual.
+        let verdict = b
+            .store
+            .check(&second.ctx(), &id, true, "Good.")
+            .unwrap_err();
+        assert_eq!(verdict.to_string(), why);
+        let e = b.store.claim(&first.ctx(), &id, false, &[]).unwrap_err();
+        assert!(e.to_string().starts_with("You worked on"), "{e}");
+        // Its family isn't a fresh pair of eyes either, if there is one.
+        let same = b.agent("agent-s", "two");
+        let other = b.agent("agent-o", "three");
+        assert!(!may_check(&b, &same, &id), "{what}");
+        assert!(may_check(&b, &other, &id), "{what}");
+        // The owner always may.
+        b.store.check(&owner_ctx(), &id, true, "Good.").unwrap();
+        assert_eq!(status(&b, &id), "done");
+    }
+}
+
+/// A commit that came to a pull request before it named the issue is no less somebody's work.
+#[test]
+fn new_commits_count_for_an_issue_that_is_named_later() {
+    let b = bench();
+    let (id, _, second) = taken_over(&b, 1);
+    let mut two = pull(2, "a-branch", later(&b));
+    look(&b, slice::from_ref(&two));
+    claim(&b, &second, &id);
+    let at = later(&b);
+    two.commit = "new".into();
+    look(&b, &[now(&two, Open, at)]);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+    two.title = format!("Say hello {id}");
+    look(&b, &[now(&two, Open, later(&b))]);
+    assert_eq!(status(&b, &id), "needs_check");
+    assert!(!may_check(&b, &second, &id));
 }
 
 /// What it wrote by hand is the worker's then, and stays in sight however much a checker writes.
@@ -2123,6 +2224,10 @@ fn a_removed_team_takes_its_repositories_along() {
     link(&b, "OTH", &[], &["a/b"]);
     let id = b.issue("One");
     look(&b, &[pull(1, &id, 1), pull(2, "no-id", 1)]);
+    let mut pushed = pull(1, &id, 2);
+    pushed.commit = "new".into();
+    look(&b, &[pushed]);
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 1);
     let other = seen_as("a/b", Some(facts(8, "a/b")));
     b.store.saw_pulls(&other, &[pull(1, "no-id", 1)]).unwrap();
     trash(&b, TrashKind::Team, "TST");
@@ -2134,6 +2239,7 @@ fn a_removed_team_takes_its_repositories_along() {
     );
     assert_eq!(count(&b, "SELECT count(*) FROM pull_requests"), 1);
     assert_eq!(count(&b, "SELECT count(*) FROM repo_teams"), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 0);
 }
 
 /// Somebody changes something between the first look and the save. A test can't stop there, so

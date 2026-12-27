@@ -194,7 +194,7 @@ impl Store {
             self.without_history(|tx| {
                 let look = Look::at(tx.conn, repo, seen)?;
                 if !look.tells() {
-                    look.note(tx.conn)?;
+                    look.note(tx)?;
                 }
                 Ok(())
             })?;
@@ -254,6 +254,8 @@ struct Times {
     merged: Option<Ms>,
     /// It was closed, became a draft again, or lost the ID of an issue.
     left: Option<Ms>,
+    /// The last time that everything about it was as it is stored.
+    as_it_was: Option<Ms>,
 }
 
 /// What is stored of a pull request, apart from its number.
@@ -404,6 +406,7 @@ impl<'a> Look<'a> {
                 }
                 _ => since,
             },
+            as_it_was,
         }
     }
 
@@ -489,7 +492,8 @@ impl<'a> Look<'a> {
     }
 
     /// Saves what nobody is shown, and gives back the repository's number here.
-    fn note(&self, conn: &Connection) -> Result<i64, CoreError> {
+    fn note(&self, tx: &Tx) -> Result<i64, CoreError> {
+        let conn = tx.conn;
         let row = RepoRow::from(self.repo, 0, self.row.as_ref());
         let id = match &self.row {
             Some(was) => {
@@ -522,13 +526,13 @@ impl<'a> Look<'a> {
             )?;
         }
         for pull in &self.pulls {
-            pull.store(conn, id)?;
+            pull.store(tx, id)?;
         }
         Ok(id)
     }
 
     fn save(&self, tx: &Tx) -> Result<Vec<Followed>, CoreError> {
-        let repo = self.note(tx.conn)?;
+        let repo = self.note(tx)?;
         if let (Some(row), Some(name)) = (&self.row, self.new_name()) {
             tx.event(
                 "repo.name",
@@ -647,7 +651,8 @@ impl RepoRow {
 
 impl Pull<'_> {
     /// Its row, and what it is tied to. Gives back its number here.
-    fn store(&self, conn: &Connection, repo: i64) -> Result<i64, CoreError> {
+    fn store(&self, tx: &Tx, repo: i64) -> Result<i64, CoreError> {
+        let conn = tx.conn;
         let now = &self.now;
         conn.execute(
             "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
@@ -677,6 +682,18 @@ impl Pull<'_> {
             params![repo, self.seen.number],
             |r| r.get(0),
         )?;
+        if self
+            .was
+            .as_ref()
+            .is_some_and(|was| was.commit != self.seen.commit)
+        {
+            // If nobody can tell since when, it can have been at any time.
+            let after = self.times.as_it_was.unwrap_or_default();
+            conn.execute(
+                "INSERT INTO pull_commits(pull_id, after, seen_at) VALUES(?1, ?2, ?3)",
+                [pull, after, tx.now],
+            )?;
+        }
         // One that comes late is shown, and finishes nothing.
         let kind = if self.is_late() {
             "related"

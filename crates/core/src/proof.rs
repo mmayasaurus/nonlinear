@@ -467,15 +467,44 @@ macro_rules! had_the_work {
 /// Whose note written by hand counts as the worker's.
 pub(crate) const HAD_THE_WORK: &str = had_the_work!();
 
+macro_rules! known_to_have_worked {
+    () => {
+        concat!(
+            "(",
+            had_the_work!(),
+            " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
+                  WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
+                    AND claims.kind IS NOT 'check' AND NOT handoffs.automatic))"
+        )
+    };
+}
+
+/// The pull requests of the issue `?1` that got new commits while the `crew` row had it, until
+/// one was merged. Nobody can tell whose those commits are, so they may be its own.
+macro_rules! new_commits {
+    () => {
+        "FROM claims
+         JOIN issue_pulls ON issue_pulls.issue_id = claims.issue_id AND issue_pulls.kind <> 'not'
+         JOIN pull_requests ON pull_requests.id = issue_pulls.pull_id
+         JOIN pull_commits ON pull_commits.pull_id = pull_requests.id
+         WHERE claims.issue_id = ?1 AND claims.crew_id = crew.id AND claims.kind = 'work'
+           AND claims.end_reason = 'merged'
+           AND seen_at >= claims.started_at AND after <= claims.ended_at"
+    };
+}
+
 /// Who ever worked on an issue: whoever had the work, or left a handoff that
 /// wasn't a checker's. An automatic one says no more than the claim that it is about.
 const WORKED_ON_IT: &str = concat!(
     "(",
-    had_the_work!(),
-    " OR EXISTS(SELECT 1 FROM handoffs LEFT JOIN claims ON claims.id = handoffs.claim_id
-          WHERE handoffs.issue_id = ?1 AND handoffs.author = 'crew:' || crew.id
-            AND claims.kind IS NOT 'check' AND NOT handoffs.automatic))"
+    known_to_have_worked!(),
+    " OR EXISTS(SELECT 1 ",
+    new_commits!(),
+    "))"
 );
+
+/// The same without those of whom it is only possible.
+const SURELY_WORKED_ON_IT: &str = known_to_have_worked!();
 
 /// Whether a crew member ever worked on an issue.
 fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
@@ -491,10 +520,19 @@ fn own_work(message: String) -> CoreError {
     }
 }
 
-fn worked_on_it(issue: &str) -> CoreError {
-    own_work(format!(
-        "You worked on {issue}, so somebody else has to check it. Pick something else."
-    ))
+/// Why a crew member counts as having worked on an issue, for itself.
+fn how_it_worked(conn: &Connection, issue: &Found, crew: i64) -> Result<String, CoreError> {
+    let sql = concat!("SELECT max(pull_requests.number) ", new_commits!());
+    let sql = format!("SELECT {SURELY_WORKED_ON_IT}, ({sql}) FROM crew WHERE id = ?2");
+    let (surely, pull): (bool, Option<i64>) =
+        conn.query_row(&sql, [issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(match pull.filter(|_| !surely) {
+        Some(pull) => format!(
+            "Pull request {pull} got new commits while you had {}",
+            issue.name
+        ),
+        None => format!("You worked on {}", issue.name),
+    })
 }
 
 /// Refuses a claim to check an issue to whoever may not check it. It only
@@ -515,7 +553,10 @@ pub(crate) fn may_take_check(
         )));
     }
     if worked_on(conn, issue.id, crew)? {
-        return Err(worked_on_it(&issue.name));
+        let how = how_it_worked(conn, issue, crew)?;
+        return Err(own_work(format!(
+            "{how}, so somebody else has to check it. Pick something else."
+        )));
     }
     let worked = worked_families(conn, issue.id)?;
     let better = families_on_shift(conn, now, issue, &worked)?;
@@ -654,10 +695,9 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     };
     // Asked again now: it may have worked on the issue since it claimed it.
     if worked_on(tx.conn, issue.id, crew)? {
+        let how = how_it_worked(tx.conn, issue, crew)?;
         return Err(own_work(format!(
-            "You worked on {}, so you can't check it. Let it go, so that somebody else can \
-             check it.",
-            issue.name
+            "{how}, so you can't check it. Let it go, so that somebody else can check it."
         )));
     }
     Ok(claim)

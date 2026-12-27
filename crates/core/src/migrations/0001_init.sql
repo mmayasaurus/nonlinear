@@ -191,3 +191,7 @@ CREATE TABLE issue_pulls(issue_id INTEGER NOT NULL REFERENCES issues, pull_id IN
   by INTEGER REFERENCES crew,                                 -- who said so. Empty if Nonlinear found it in the pull request.
   PRIMARY KEY(issue_id, pull_id)) STRICT;
 CREATE INDEX issues_of_pull ON issue_pulls(pull_id);
+-- When a pull request got new commits, by the Mac's clock: after the one and before the other. Whose they are stands
+-- nowhere, so whoever had the issue then may have pushed them.
+CREATE TABLE pull_commits(pull_id INTEGER NOT NULL REFERENCES pull_requests, after INTEGER NOT NULL, seen_at INTEGER NOT NULL) STRICT;
+CREATE INDEX commits_of_pull ON pull_commits(pull_id);
