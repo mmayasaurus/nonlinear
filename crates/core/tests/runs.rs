@@ -141,6 +141,26 @@ impl<'a> Run<'a> {
         self.b.store.session_for(self.crew, &self.spot())
     }
 
+    /// The session of this run's agent, looked up without a sign of it.
+    fn session_to_look(&self) -> String {
+        let store = &self.b.store;
+        let found = store.session_to_look(self.crew, &self.spot());
+        found.unwrap().unwrap()
+    }
+
+    /// What a sign-on by hand says: no hooks, and no companion.
+    fn by_hand(&self) -> SignOn {
+        SignOn {
+            program: self.program.into(),
+            folder: self.folder.clone(),
+            worktree: None,
+            external_id: self.name.clone(),
+            hooked: false,
+            wrapped: false,
+            take_over: false,
+        }
+    }
+
     /// Claims an issue as this run's agent.
     fn claims(&self, id: &str) {
         let ctx = self.ctx(self.session().unwrap());
@@ -2341,4 +2361,247 @@ fn an_agent_whose_run_gets_a_second_name_has_the_time_of_one_without_hooks() {
     again.named("run-2").signs_on(false, false).unwrap();
     assert_eq!(kinds(before), ["session.start"]);
     assert!(live(&b, &theirs));
+}
+
+/// An agent's program ended in a folder whose file names it, and left an issue. The next
+/// conversation there starts, and its hook goes by the folder: the run is nobody's yet. Then
+/// that conversation is told to be somebody else, and signs on so. Only a hook had said that
+/// the run is the first agent's, so the sign-on takes it away. The first agent's shift goes
+/// on without the run and without the short time of one with hooks, from when it was last
+/// really heard. Otherwise each tool of the new conversation would keep its issue for it.
+#[test]
+fn a_sign_on_by_hand_takes_the_run_from_a_shift_that_only_a_hook_put_into_it() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let id = b.issue("One");
+    let theirs = Run::plain(&b, other, &here, "run-b").of_claude();
+    assert!(theirs.known(START));
+    theirs.claims(&id);
+    let session = theirs.session_to_look();
+    assert!(theirs.known(Report::Ended));
+    let last_real: Ms = row(&b, "last_heard", &session);
+    b.pass(MINUTE);
+    // The start of the next conversation, by the folder's name.
+    let as_theirs = Run::plain(&b, other, &here, "run-a").of_claude();
+    assert_eq!(as_theirs.says(START).unwrap().issues.len(), 1);
+    assert_eq!(
+        b.store.whose_run("run-a", None).unwrap().unwrap(),
+        "agent-b"
+    );
+    for _ in 0..3 {
+        b.pass(10 * MINUTE);
+        assert!(says_by_its_run(&b, &as_theirs, Report::Working).is_some());
+    }
+    assert!(row::<Ms>(&b, "last_heard", &session) > last_real);
+
+    let before = newest(&b);
+    let mine = Run::plain(&b, a, &here, "run-a").of_claude();
+    mine.signs_on(false, false).unwrap();
+    assert_eq!(
+        b.store.whose_run("run-a", None).unwrap().unwrap(),
+        "agent-a"
+    );
+    let stands = "external_id IS NULL AND NOT hooked AND program_heard IS NULL";
+    assert!(row::<bool>(&b, stands, &session));
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), last_real);
+    assert_eq!(
+        row::<Ms>(&b, "expires_at", &session),
+        last_real + QUIET_UNSEEN
+    );
+    let kinds: Vec<String> = said_since(&b, before)
+        .into_iter()
+        .map(|(_, kind, _)| kind)
+        .collect();
+    assert_eq!(kinds, ["session.start", "session.run_end"]);
+    // The new conversation works on, and its tools are its own agent's.
+    let mut held = Vec::new();
+    for _ in 0..12 {
+        b.pass(10 * MINUTE);
+        let said = says_by_its_run(&b, &mine, Report::Working).unwrap();
+        assert!(said.known);
+        held.push(holder(&b, &id).is_some());
+    }
+    // 31 minutes had passed. The issue is free two hours after the last real sign.
+    assert_eq!(held, [[true; 8].as_slice(), &[false; 4]].concat());
+    // Its shift has run out with it, and nothing of the new conversation has reached it.
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), last_real);
+    assert!(row::<Ms>(&b, "expires_at", &session) < b.store.now());
+}
+
+/// The conversation that the hook took for the first agent's was silent for longer than an
+/// agent with hooks may be. So the shift ran out, and what it held is free. A sign-on by
+/// hand from that run still takes the run away, and says when the agent was last really
+/// heard. But what has run out stays so: the longer time isn't given afterwards.
+#[test]
+fn a_shift_that_had_run_out_when_its_run_is_taken_away_stays_so() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let id = b.issue("One");
+    let theirs = Run::plain(&b, other, &here, "run-b").of_claude();
+    assert!(theirs.known(START));
+    theirs.claims(&id);
+    let session = theirs.session_to_look();
+    assert!(theirs.known(Report::Ended));
+    let last_real: Ms = row(&b, "last_heard", &session);
+    b.pass(MINUTE);
+    let as_theirs = Run::plain(&b, other, &here, "run-a").of_claude();
+    assert_eq!(as_theirs.says(START).unwrap().issues.len(), 1);
+    b.pass(40 * MINUTE);
+    assert!(row::<Ms>(&b, "expires_at", &session) < b.store.now());
+
+    Run::plain(&b, a, &here, "run-a")
+        .of_claude()
+        .signs_on(false, false)
+        .unwrap();
+    assert_eq!(holder(&b, &id), None);
+    assert!(row::<bool>(&b, "external_id IS NULL", &session));
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), last_real);
+    assert!(row::<Ms>(&b, "expires_at", &session) < b.store.now());
+}
+
+/// An agent lost its place to a helper that it started, and has it back. How it once came
+/// into its run isn't known any more then. So it counts as there by a command of its own,
+/// and a second name in its run doesn't take the run away from it.
+#[test]
+fn a_run_that_an_agent_got_back_is_not_taken_away_from_it() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (program, _, helper, session) = at_work(&b, How::Named, &id);
+    files_change(&b, &session, 30);
+    assert!(helper.known(START));
+    b.pass(MINUTE);
+    assert!(helper.known(Report::Ended));
+    b.clock.advance(6000);
+    assert!(program.known(Report::Working));
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
+
+    let second = Run::plain(&b, agent(&b, "agent-b"), &program.folder, "run-1");
+    second.signs_on(false, false).unwrap();
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
+    assert!(!row::<bool>(&b, "hooked", &session));
+    assert_eq!(b.store.whose_run("run-1", None).unwrap(), None);
+    assert_eq!(holder(&b, &id), Some(session));
+}
+
+/// The same where the hook began the shift and nothing was ever claimed in it: nothing is
+/// left that it could go on for, so it ends. A shift that its own agent's command has come
+/// from stays as it is, and is one of two in the run then.
+#[test]
+fn a_shift_that_only_a_hook_began_ends_when_somebody_else_signs_on_from_its_run() {
+    for (compacts, own_command) in [
+        (false, ""),
+        (true, ""),
+        (false, "sign-on"),
+        (false, "claim"),
+    ] {
+        let b = Bench::new();
+        let here = folder(&b, "here");
+        let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+        let as_theirs = Run::plain(&b, other, &here, "run-a").of_claude();
+        assert!(as_theirs.known(START));
+        let session = as_theirs.session_to_look();
+        if compacts {
+            assert!(as_theirs.known(Report::Started(Start::Compacted)));
+        }
+        // A word of its own from that run is a sign of the agent itself, whatever it asks.
+        if own_command == "sign-on" {
+            let ctx = as_theirs.ctx(None);
+            b.store
+                .sign_on_at(&ctx, &as_theirs.by_hand(), &as_theirs.spot())
+                .unwrap();
+        }
+        if own_command == "claim" {
+            as_theirs.claims(&b.issue("One"));
+        }
+        let mine = Run::plain(&b, a, &here, "run-a").of_claude();
+        mine.signs_on(false, false).unwrap();
+        let whose = b.store.whose_run("run-a", None).unwrap();
+        match own_command {
+            "" => {
+                assert!(!live(&b, &session), "{compacts}");
+                assert_eq!(whose.as_deref(), Some("agent-a"), "{compacts}");
+            }
+            _ => {
+                assert!(live(&b, &session), "{own_command}");
+                let run: String = row(&b, "external_id", &session);
+                assert_eq!(run, "run-a", "{own_command}");
+                assert!(!row::<bool>(&b, "hooked", &session), "{own_command}");
+                assert_eq!(whose, None, "{own_command}");
+            }
+        }
+    }
+}
+
+/// A hook can bring a run to a shift in other ways than with a start: the shift was begun
+/// by a command that named no run, and the first tool of a conversation there counts for
+/// it. That is the same kind of guess, and a sign-on by hand from that run ends it in the
+/// same way. And it needs no sign-on: a command of somebody whose shift takes the run on
+/// says as much.
+#[test]
+fn a_run_that_a_hook_brought_to_a_shift_some_other_way_is_taken_away_as_well() {
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let nameless = |crew: i64| Run {
+        name: None,
+        ..Run::plain(&b, crew, &here, "none")
+    };
+    let begins = |crew: i64| {
+        let run = nameless(crew);
+        let on = SignOn {
+            external_id: None,
+            ..run.by_hand()
+        };
+        b.store.start_session_at(crew, on, &run.spot()).unwrap()
+    };
+    // A tool of a conversation takes on what a command without a name began.
+    let session = begins(other);
+    let id = b.issue("One");
+    nameless(other).claims(&id);
+    let last_real: Ms = row(&b, "last_heard", &session);
+    let as_theirs = Run::plain(&b, other, &here, "run-1");
+    for _ in 0..3 {
+        b.pass(10 * MINUTE);
+        assert!(as_theirs.known(Report::Working));
+    }
+    assert_eq!(row::<String>(&b, "external_id", &session), "run-1");
+    assert!(row::<Ms>(&b, "last_heard", &session) > last_real);
+    Run::plain(&b, a, &here, "run-1")
+        .signs_on(false, false)
+        .unwrap();
+    let whose = b.store.whose_run("run-1", None).unwrap();
+    assert_eq!(whose.as_deref(), Some("agent-a"));
+    assert!(row::<bool>(
+        &b,
+        "external_id IS NULL AND NOT hooked",
+        &session
+    ));
+    assert_eq!(row::<Ms>(&b, "last_heard", &session), last_real);
+    assert_eq!(holder(&b, &id), Some(session));
+
+    // A command that brings its run to a shift which had none.
+    let b = Bench::new();
+    let here = folder(&b, "here");
+    let (a, other) = (agent(&b, "agent-a"), agent(&b, "agent-b"));
+    let nameless = Run {
+        name: None,
+        ..Run::plain(&b, a, &here, "none")
+    };
+    let on = SignOn {
+        external_id: None,
+        ..nameless.by_hand()
+    };
+    let mine = b.store.start_session_at(a, on, &nameless.spot()).unwrap();
+    let as_theirs = Run::plain(&b, other, &here, "run-2").of_claude();
+    assert!(as_theirs.known(START));
+    let theirs = as_theirs.session_to_look();
+    let whose = b.store.whose_run("run-2", None).unwrap();
+    assert_eq!(whose.as_deref(), Some("agent-b"));
+    let from_it = Run::plain(&b, a, &here, "run-2").of_claude();
+    assert_eq!(from_it.session().unwrap(), Some(mine));
+    assert!(!live(&b, &theirs));
+    let whose = b.store.whose_run("run-2", None).unwrap();
+    assert_eq!(whose.as_deref(), Some("agent-a"));
 }

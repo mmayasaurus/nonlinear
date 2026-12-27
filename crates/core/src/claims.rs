@@ -761,12 +761,41 @@ pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
 }
 
 /// Counts a request as a sign of life, if it comes from a live session of the
-/// crew member's own.
+/// crew member's own. It is the agent itself that asks, so its run isn't one that only a
+/// hook has put it into any more.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
     match own_session(tx.conn, tx.ctx)? {
-        Some(session) => refresh(tx, session, Sign::Command),
+        Some(session) => {
+            its_own_command(tx, session)?;
+            refresh(tx, session, Sign::Command)
+        }
         None => Ok(()),
     }
+}
+
+/// Notes that a command of a session's own agent has come from it.
+pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",
+        [session],
+    )?;
+    Ok(())
+}
+
+/// Sets a session and what it holds back to when its agent was last really heard from,
+/// with the time that goes for it from then. What has run out by that ends with the next
+/// look, as it does for everybody. What had run out before stays so.
+pub(crate) fn heard_last(tx: &Tx, session: &str, heard: Ms) -> Result<(), CoreError> {
+    for (table, owner) in TIMED {
+        tx.conn.execute(
+            &format!(
+                "UPDATE {table} SET last_heard = ?1, expires_at = min(expires_at, ?2)
+                 WHERE {owner} = ?3 AND ended_at IS NULL"
+            ),
+            params![heard, tx.now, session],
+        )?;
+    }
+    lengthen(tx, session)
 }
 
 // ---- Who has what ----

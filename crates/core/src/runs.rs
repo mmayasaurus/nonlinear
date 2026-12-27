@@ -119,6 +119,15 @@ impl Store {
             };
             // The event for it was written with the start.
             tie(tx, &session, at)?;
+            // Only this hook says that the run is this agent's, and it may have gone by the
+            // name of a folder. If it began the shift, 0. If the shift was in this run
+            // already, what is known of that stays.
+            let by_hook = match sessions.iter().find(|before| before.id == session) {
+                None => Some(0),
+                Some(before) if before.external_id == at.run => before.run_by_hook,
+                Some(before) => Some(before.before_a_hook()),
+            };
+            only_a_hook_says(tx, &session, by_hook)?;
             Ok(Some(session))
         })?;
         let Some(session) = session else {
@@ -456,8 +465,17 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
             let after = json!({ "session": session.id, "run": at.program_run });
             tx.event("session.run", None, Value::Null, after)?;
         }
-        Shows::GoesOn | Shows::TakesOn => take_run(tx, &session, at.run.as_deref())?,
-        Shows::TakesBack => take_back(tx, &session, at)?,
+        Shows::GoesOn => take_run(tx, &session, at.run.as_deref())?,
+        Shows::TakesOn => {
+            take_run(tx, &session, at.run.as_deref())?;
+            only_a_hook_says(tx, &session.id, Some(session.before_a_hook()))?;
+        }
+        // How it came into the run that it gets back isn't known any more. So it counts
+        // as there by a command of its own, and nobody takes that run away from it.
+        Shows::TakesBack => {
+            take_back(tx, &session, at)?;
+            only_a_hook_says(tx, &session.id, None)?;
+        }
     }
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
@@ -466,6 +484,17 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     }
     refresh(tx, &session.id, Sign::Hook)?;
     Ok(Some(session))
+}
+
+/// Notes whether only a hook has said that the run of a session is its agent's, and when
+/// the agent was last heard from before that. A sign-on by hand of somebody else from the
+/// same run takes the run away from it then. The next command of its own agent ends that.
+fn only_a_hook_says(tx: &Tx, session: &str, heard_before: Option<Ms>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET run_by_hook = ?1 WHERE id = ?2",
+        params![heard_before, session],
+    )?;
+    Ok(())
 }
 
 /// Whether a hook of the program in this session shows something that isn't known yet:

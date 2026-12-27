@@ -473,6 +473,52 @@ fn a_conversation_that_signed_on_under_another_name_than_the_folders_has_its_own
     }
 }
 
+/// The agent of a folder left an issue there, and its conversation ended. The next one in
+/// that folder starts, and its hook goes by the folder: nobody has signed on from it yet.
+/// Then it is told to be another agent, and signs on with `--agent`. That takes the run away
+/// from the shift of the folder's agent, which only a hook had put into it. From then on
+/// the tools of the conversation are its own agent's, and they don't keep the issue for the
+/// other one any more: that one counts as last heard from when it really was.
+#[test]
+fn a_conversation_that_went_by_the_folder_first_is_its_own_once_it_signs_on() {
+    let team = Team::new();
+    let (a, b) = (agent(&team, "agent-a"), agent(&team, "agent-b"));
+    let id = team.issue("One");
+    fs::write(b.folder.join(".fleet-agent"), team.real("agent-b")).unwrap();
+    let hooks = nameless(&b);
+    let (first, next) = (claude("run-1"), claude("run-2"));
+    assert!(starts(&hooks, first).contains("on shift there as \"agent-b\""));
+    hooks.with(CLAUDE, "run-1").does(&["claim", &id]);
+    assert_eq!(hook(&hooks, first, &first.ends(&b.folder, "other")), None);
+    let last_real: i64 = about(&b, "last_heard");
+
+    let said = starts(&hooks, next);
+    assert!(said.contains("on shift there as \"agent-b\""), "{said}");
+    assert!(said.contains("You have:\nTST-1:\n"), "{said}");
+    assert_eq!(uses_a_tool(&hooks, next), None);
+    assert!(about::<i64>(&b, "last_heard") > last_real);
+    assert_eq!(
+        about::<String>(&b, "json_quote(external_id)"),
+        team.run("run-2")
+    );
+
+    hooks
+        .with(CLAUDE, "run-2")
+        .does(&["--agent", "agent-a", "sign-on"]);
+    let stands = "iif(external_id IS NULL AND NOT hooked AND ended_at IS NULL, 'true', 'false')";
+    assert!(about::<bool>(&b, stands));
+    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+    assert_ne!(who_has(&b, &id), Value::Null);
+    // What the conversation does now is a sign of its own agent, and of nobody else.
+    let heard: i64 = about(&a, "last_heard");
+    assert_eq!(uses_a_tool(&hooks, next), None);
+    assert!(about::<i64>(&a, "last_heard") > heard);
+    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+    let said = context(hook(&hooks, next, &next.starts(&b.folder, "compact")));
+    assert!(said.contains("on shift there as \"agent-a\""), "{said}");
+    assert_eq!(about::<i64>(&b, "last_heard"), last_real);
+}
+
 /// A program can name the folder by a link. The name is looked for above the real folder,
 /// as for a command that is typed there. What is above the link is another place.
 #[test]

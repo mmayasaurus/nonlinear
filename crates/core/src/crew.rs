@@ -92,6 +92,10 @@ pub(crate) struct Session {
     pub took_over: bool,
     /// It holds an issue.
     has_claim: bool,
+    /// Only a hook has said that its run is this agent's, and no command of its own has
+    /// come since. Then: when it was last heard from before that, or 0 if that hook began
+    /// it.
+    pub run_by_hook: Option<Ms>,
 }
 
 /// Where a request comes from, as real paths, and which run it says it is.
@@ -214,6 +218,13 @@ impl Session {
     pub(crate) fn was_cleared_for(&self, spot: &Spot, now: Ms) -> bool {
         let said_there = self.cleared_in.as_deref().map(Path::new) == Some(spot.path());
         self.was_cleared(now) && (said_there || self.is_at(spot))
+    }
+
+    /// What to note when a hook says that a run is this session's which it didn't have: that
+    /// only a hook has said so, and when its agent was last heard from before. If that is
+    /// noted already, it stays, because no command of its own has come since.
+    pub(crate) fn before_a_hook(&self) -> Ms {
+        self.run_by_hook.unwrap_or(self.last_heard)
     }
 
     /// Whether this one keeps the same agent from working anywhere else. One
@@ -454,6 +465,7 @@ impl Store {
                 return another_run(tx.conn, crew, tx.now, tx.limits, session, from);
             }
             take_run(tx, session, run)?;
+            shares_its_run(tx, crew, run)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -846,7 +858,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
              program_run, cleared_at, run_ended_at, program_heard, wrapped, watched, {},
              cleared_in, EXISTS(SELECT 1 FROM claims
                  WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), run_before,
-             took_over
+             took_over, run_by_hook
          FROM sessions WHERE crew_id = ?1 AND ended_at IS NULL",
         claims::SEEN
     ))?;
@@ -871,6 +883,7 @@ pub(crate) fn live_sessions(conn: &Connection, crew: i64) -> Result<Vec<Session>
                 has_claim: r.get(15)?,
                 run_before: r.get(16)?,
                 took_over: r.get(17)?,
+                run_by_hook: r.get(18)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -926,7 +939,10 @@ pub(crate) fn come_on_shift(
             let same_run = session.external_id.is_some();
             resume(tx, session, on, at, same_run)?;
         }
-        shares_its_run(tx, crew, on, at)?;
+        if !on.hooked {
+            claims::its_own_command(tx, &session.id)?;
+            shares_its_run(tx, crew, at.run.as_deref())?;
+        }
         return Ok(session.id.clone());
     }
     for session in in_the_way(tx, &sessions)? {
@@ -937,35 +953,72 @@ pub(crate) fn come_on_shift(
         end(tx, &session.id, "session.take_over", Ending::TakenOver)?;
     }
     let id = start(tx, crew, on, at, by_itself)?;
-    shares_its_run(tx, crew, on, at)?;
+    // A hook doesn't know better than whoever is there. It was asked whose run this is.
+    if !on.hooked {
+        shares_its_run(tx, crew, at.run.as_deref())?;
+    }
     Ok(id)
 }
 
 /// A command of somebody says that it comes from a run in which another agent has a shift
-/// too: a helper with a name of its own in the conversation of whoever started it, or one
-/// conversation under two names. From then on a hook of that run can't tell which of the
-/// two it is for, and counts for nobody. So the other one isn't heard as an agent with
-/// hooks any more, and gets the time of one without. In a run that `non run` named, the
-/// program's own name still tells them apart.
-fn shares_its_run(tx: &Tx, crew: i64, on: &SignOn, at: &Spot) -> Result<(), CoreError> {
-    let Some(run) = at.run.as_deref().filter(|_| !on.hooked) else {
+/// too. Who is in the run by a command of their own is there for good: a helper with a name
+/// of its own in the conversation of whoever started it, or one conversation under two
+/// names. From then on a hook of that run can't tell which of the two it is for, and counts
+/// for nobody. So the other one isn't heard as an agent with hooks any more, and gets the
+/// time of one without.
+///
+/// But if only a hook has said that the run is the other one's, that went by the name of a
+/// folder, and this command knows better: the run is taken away from that shift. It goes on
+/// without the run, with the time of an agent without hooks from when it was last really
+/// heard. If that hook began it and it holds nothing, nothing is left to go on for, and it
+/// ends.
+///
+/// In a run that `non run` named, the program's own name still tells two apart.
+pub(crate) fn shares_its_run(tx: &Tx, crew: i64, run: Option<&str>) -> Result<(), CoreError> {
+    let Some(run) = run else {
         return Ok(());
     };
+    type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
-        "SELECT id FROM sessions
-         WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND hooked AND NOT wrapped
+        "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims
+             WHERE claims.session_id = sessions.id AND claims.ended_at IS NULL), started_at
+         FROM sessions
+         WHERE external_id = ?1 AND crew_id != ?2 AND ended_at IS NULL AND NOT wrapped
          ORDER BY rowid",
     )?;
     let others = others
-        .query_map(params![run, crew], |r| r.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    for other in others {
-        tx.conn
-            .execute("UPDATE sessions SET hooked = 0 WHERE id = ?1", [&other])?;
-        claims::lengthen(tx, &other)?;
-        goes_on_with(tx, &other, "hooked", false)?;
+        .query_map(params![run, crew], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<Result<Vec<Other>, _>>()?;
+    for (other, by_hook, hooked, has_claim, started) in others {
+        match by_hook {
+            Some(0) if !has_claim => end(tx, &other, "session.end", Ending::SignedOff)?,
+            Some(before) => leaves_the_run(tx, &other, run, before.max(started))?,
+            None if hooked => {
+                tx.conn
+                    .execute("UPDATE sessions SET hooked = 0 WHERE id = ?1", [&other])?;
+                claims::lengthen(tx, &other)?;
+                goes_on_with(tx, &other, "hooked", false)?;
+            }
+            None => {}
+        }
     }
     Ok(())
+}
+
+/// Takes a run away from a session that only a hook had put into it. Nothing that was
+/// heard from that run was its agent's, so it counts as last heard from when it really was.
+fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
+             program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
+         WHERE id = ?1",
+        [session],
+    )?;
+    claims::heard_last(tx, session, heard)?;
+    let before = json!({ "session": session, "run": run });
+    tx.event("session.run_end", None, before, Value::Null)
 }
 
 /// Says in the history that a session goes on with a program whose hooks are heard
