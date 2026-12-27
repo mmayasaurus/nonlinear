@@ -122,6 +122,7 @@ struct Passing {
     moved: Condvar,
 }
 
+#[derive(Debug)]
 struct Sent {
     /// The change that it is for.
     number: usize,
@@ -315,12 +316,43 @@ impl Work {
         enough || self.over.load(Ordering::SeqCst)
     }
 
-    /// Waits until so many changes are done, or it is over.
+    /// Waits until so many changes are done, or it is over. On a busy disk that may take long.
+    /// But if nothing at all gets done for a whole minute, something stands still.
     fn waits_for(&self, done: usize) {
-        let known = self.known();
-        let fewer = |known: &mut Known| known.done() < done && !self.is_over_with(known);
-        let waited = self.moved.wait_timeout_while(known, LONG, fewer).unwrap();
-        assert!(!waited.1.timed_out(), "nobody changes anything any more");
+        let since = Instant::now();
+        let mut known = self.known();
+        let first = known.done();
+        while known.done() < done && !self.is_over_with(&known) {
+            let before = known.done();
+            let same = |known: &mut Known| known.done() == before && !self.is_over_with(known);
+            let (now, waited) = self.moved.wait_timeout_while(known, LONG, same).unwrap();
+            if waited.timed_out() {
+                let open = self.still_open(&now);
+                drop(now);
+                panic!("nobody changes anything any more after {before}, and {open}");
+            }
+            known = now;
+        }
+        if since.elapsed() > LONG / 6 {
+            let more = known.done() - first;
+            println!("it took {:?} until {more} more were done", since.elapsed());
+        }
+    }
+
+    /// Which changes somebody has asked for and has no answer to.
+    fn still_open(&self, known: &Known) -> String {
+        let answered: BTreeSet<_> = known.changes.iter().map(|one| one.number).collect();
+        let asking = self.passing.asking.lock().unwrap().clone();
+        let open: BTreeSet<_> = asking
+            .into_values()
+            .filter(|number| !answered.contains(number))
+            .collect();
+        let sent = self.passing.sent.lock().unwrap();
+        let sent: Vec<_> = sent
+            .values()
+            .filter(|sent| open.contains(&sent.number))
+            .collect();
+        format!("without an answer are {open:?}, of which were sent {sent:?}")
     }
 
     fn is_now(&self, issue: &str, stage: Stage) {
