@@ -140,15 +140,7 @@ const RULES: &[Rule] = &[
     rule(Kind::Issue, Field::Priority, "issue.priority", May::Agents),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::DueOn, "issue.due_on", May::Agents),
-    rule(
-        Kind::Issue,
-        Field::Project,
-        "issue.project",
-        May::Owner(
-            "Only the owner puts an issue into another project. Leave a comment if it belongs \
-             there.",
-        ),
-    ),
+    rule(Kind::Issue, Field::Project, "issue.project", May::Agents),
     rule(Kind::Issue, Field::Parent, "issue.parent", May::Agents),
     rule(
         Kind::Issue,
