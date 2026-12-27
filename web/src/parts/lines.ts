@@ -22,6 +22,13 @@ interface LinesProps {
 const TRIES = 40
 /** After so many a list knows how high all lines are that it has just drawn. */
 const SETTLES = 4
+/** Nothing has the focus, or only the page as a whole. */
+function isNowhere(): boolean {
+  const has = document.activeElement
+  return !has || has === document.body || has.tagName === 'MAIN'
+}
+/** Keys that are pressed alone, or that the keys at rest let through. */
+const ALONE = ['Escape', 'Tab', 'Shift', 'Meta', 'Control', 'Alt', 'CapsLock']
 
 /** For the lists of a screen, one or several beside each other, whose lines agents move while
     somebody uses the keyboard in them. React Aria gives the focus to the neighbor when a line
@@ -81,8 +88,7 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
       if (at.current && lineOf(document.activeElement) !== at.current.key) at.current.hasFocus = false
     }
     const look = () => {
-      const has = document.activeElement
-      if (has && has !== document.body && has.tagName !== 'MAIN') {
+      if (!isNowhere()) {
         // Somebody went somewhere else meanwhile.
         leave()
         return
@@ -171,10 +177,18 @@ export function useLines({ around, shown, isOwn }: LinesProps) {
     box?.addEventListener('focusin', onFocus)
     box?.addEventListener('focusout', onBlur)
     box?.addEventListener('wheel', letGo, { passive: true })
+    // While the focus is on its way, nothing has it, and a key is lost. What comes after that
+    // key was meant to follow it: the rest of a word, or Enter after an arrow. So all of it
+    // is lost. Esc, Tab and keys with ⌘ are no part of that, as for all keys that rest.
+    const onKey = ({ key, metaKey, ctrlKey }: KeyboardEvent) => {
+      if (wanted.current && isNowhere() && !metaKey && !ctrlKey && !ALONE.includes(key)) restKeys()
+    }
+    window.addEventListener('keydown', onKey, true)
     return () => {
       box?.removeEventListener('focusin', onFocus)
       box?.removeEventListener('focusout', onBlur)
       box?.removeEventListener('wheel', letGo)
+      window.removeEventListener('keydown', onKey, true)
       letGo()
     }
   }, [around])

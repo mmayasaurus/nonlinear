@@ -114,6 +114,16 @@ test('a line that goes to another list and is gone the next moment makes the key
   await rests(page, await focused(page) ?? '')
 })
 
+test('a key that comes while the focus is on its way is lost, so the keys rest: the rest of a word follows it', async ({ page }) => {
+  await openStill(page, { only: 'lines' })
+  await line(page, 'LIN-2').focus()
+  await agent(page, 'LIN-2', 'done')
+  await expect.poll(() => focused(page)).toBe('BODY')
+  await page.keyboard.press('q')
+  await until(page, () => expect(list(page, 'Done lines').locator('[data-key="LIN-2"]')).toBeFocused({ timeout: 100 }))
+  await rests(page, 'LIN-2')
+})
+
 const chosen = (page: Page) => page.getByRole('status').filter({ hasText: 'chosen' })
 
 test('when an agent takes away the last chosen line, the keys rest: they were for that one', async ({ page }) => {

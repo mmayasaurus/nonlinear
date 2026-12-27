@@ -337,6 +337,53 @@ test('what somebody puts in the trash lets them go on at once', async ({ page })
   await isThere(page, page.getByRole('menu', { name: 'Status of TST-23' }))
 })
 
+/** Nothing has the focus: it is on its way to a card that isn't drawn yet. */
+const isNowhere = (page: Page) => expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+
+test('a key that is lost while the focus follows a card to another column takes the rest of the word with it', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isNowhere(page)
+  // The first letter of "s", "canceled", Enter. Nothing hears it.
+  await page.keyboard.press('s')
+  await isFocused(page, 'TST-17')
+  // Alone, "a" would open the owners, and Enter there would give the issue to somebody.
+  const before = await sent(page)
+  await page.keyboard.type('canceled')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('x')
+  await page.clock.runFor(100)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await sent(page)).toEqual(before)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  await pause(page)
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
+test('an arrow key that is lost on the way counts too: Enter after it would open another issue', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isNowhere(page)
+  await page.keyboard.press('ArrowDown')
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(100)
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+})
+
+test('without a key on the way, the card that an agent moved takes the next key at once', async ({ page }) => {
+  await still(page, { layout: 'board' })
+  await row(page, 'TST-17').focus()
+  await others(page, 'TST-17', 'status', 5)
+  await isFocused(page, 'TST-17')
+  await page.keyboard.press('s')
+  await isThere(page, page.getByRole('menu', { name: 'Status of TST-17' }))
+})
+
 // While something is chosen, S, P, L and A are for that, and the bar says so. When the last
 // chosen one goes by itself, they would be for the issue with the focus: another one.
 for (const layout of ['board', 'list']) {
