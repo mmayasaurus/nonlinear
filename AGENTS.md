@@ -284,7 +284,7 @@ When you build a screen:
   has moved by 10 pixels or 1.5 seconds have gone by, and the second half of a double press
   does nothing, wherever it lands. The keyboard and VoiceOver are never held back. What was
   pressed shows a press that was held back for a moment, with the ring that the focus has.
-  `web/src/parts/press.ts` says how. Six things are left to you:
+  `web/src/parts/press.ts` says how. Seven things are left to you:
   - A button that is meant to be pressed again and again, such as "Show 20 more", gets
     `again`.
   - A button with a number that changes by itself is another thing with each number, and
@@ -298,6 +298,9 @@ When you build a screen:
   - What takes the place of something else is new on the page: a step of several gets
     `key={step}`, and a line of a list gets its `key` and the same as `data-key`. Where the
     same buttons stay and mean something else now, call `restPresses()` at that moment.
+  - Where you draw the ring of the focus inside of something, as a row of a list does
+    (`outline-offset` below zero), name `[data-press-held]` in the same rule, beside
+    `[data-focus-visible]`. Else the ring of a held press stands outside and is cut off.
   - Show what a pointer brings up, such as the buttons of a row, with `opacity`. Then it is
     there all the time, and Tab gets to it.
   - In a test, a press at the same place again is held back like a hand's, also if the
@@ -321,7 +324,9 @@ When you build a screen:
   "Cancel" keeps a draft, and the button that opens it again says "Go on writing". A field
   takes letters while something is on its way.
 - **Words whose place has gone:** put `YouWereWriting` once on every page that has drafts,
-  with all drafts of what the page is about. `gone(name)` says where a draft was written
+  with all drafts of what the page is about. It is always there, never behind a condition
+  of the page: it shows nothing by itself while nothing is lost, and the Undo of "Throw
+  mine away" goes when it leaves. `gone(name)` says where a draft was written
   if that place isn't on the page any more, such as "in a line that was taken away
   since", and nothing otherwise. `askOfDraft` and `checkOfDraft` tell which question or
   check a draft belonged to.

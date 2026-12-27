@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { heldIn, middle, openGallery, openStill, pointAt, press, twice } from './gallery.ts'
 
 // A press on what has just come up under a pointer that hasn't moved, and the second half of
@@ -472,6 +472,59 @@ test('a press that is held back shows on what was pressed, for a moment, without
   await press(page)
   await expect(page.getByRole('alertdialog')).toBeVisible()
   expect(await page.locator('[data-press-held]').count()).toBe(0)
+})
+
+const ringOf = (one: Locator) =>
+  one.evaluate((it) => {
+    const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(it)
+    return `${outlineStyle} ${outlineWidth} ${outlineOffset}`
+  })
+
+test('a press that is held back shows on a row of the list, where the ring is drawn inside', async ({ page }) => {
+  const said = await openStill(page, { only: 'issues' })
+  // The first row that has another one right below it in its group.
+  const first = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[data-issue]')].map((one) => ({ id: one.getAttribute('data-issue') ?? '', ...one.getBoundingClientRect().toJSON() as { top: number; bottom: number } }))
+    return rows.find(({ bottom }) => rows.some(({ top }) => top === bottom))?.id ?? ''
+  })
+  expect(first).not.toBe('')
+  const at = await pointAt(page, page.locator(`[data-issue="${first}"]`))
+  const under = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-issue]')?.getAttribute('data-issue') ?? '', at)
+  // An agent puts the first issue at the end of its group, and the next one moves up.
+  await page.evaluate((issue) => {
+    window.dispatchEvent(new CustomEvent('gallery-edit', { detail: [{ what: { issue }, changes: [{ field: 'order', from: null, to: 100_000 }] }] }))
+  }, first)
+  await expect.poll(under).not.toBe(first)
+  const row = page.locator(`[data-issue="${await under()}"]`)
+  await press(page)
+  expect(heldIn(said)).toHaveLength(1)
+  await expect(row).toHaveAttribute('data-press-held')
+  expect(await ringOf(row)).toBe('solid 2px -2px')
+  await page.clock.runFor(450)
+  await expect(row).not.toHaveAttribute('data-press-held')
+  expect(await ringOf(row)).toMatch(/^none /)
+})
+
+test('a press that is held back shows on a line of a menu', async ({ page }) => {
+  await openStill(page, { only: 'press' })
+  const opens = button(page, 'Open a menu')
+  const line = page.getByRole('menuitem', { name: 'Do it' })
+  await opens.focus()
+  await page.keyboard.press('Enter')
+  const at = await middle(line)
+  await page.keyboard.press('Escape')
+  await expect(line).toBeHidden()
+  // The pointer rests where the line will be, and the menu is opened by a key.
+  await page.mouse.move(at.x, at.y)
+  await page.clock.runFor(2000)
+  await opens.focus()
+  await page.keyboard.press('Enter')
+  await expect(line).toBeVisible()
+  await press(page)
+  await page.clock.runFor(100)
+  await expect(pressed(page)).toHaveCount(0)
+  await expect(line).toHaveAttribute('data-press-held')
+  expect(await ringOf(line)).toBe('solid 2px -2px')
 })
 
 test('a press with ⌘ on the place where a line has just gone is held back like any other', async ({ page }) => {

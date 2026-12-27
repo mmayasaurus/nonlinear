@@ -95,6 +95,13 @@
     outline-offset: 2px;
   }
 
+  /* It shows whatever a part or a screen says about its own outline: many turn it off and draw
+     the ring of the focus by an attribute. Where that ring is drawn inside, the same rule has
+     to name `[data-press-held]` too, or this one stands outside and is cut off. */
+  [data-press-held] {
+    outline: 2px solid var(--acc) !important;
+  }
+
   /* It has the focus only if what had it before is gone. A ring around the whole page would
      say nothing. */
   main:focus-visible {

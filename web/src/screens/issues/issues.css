@@ -54,7 +54,9 @@
     cursor: default;
     user-select: none;
 
-    &[data-focus-visible] {
+    /* And for a moment a press that was held back: see parts/press.ts. */
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: -2px;
     }
