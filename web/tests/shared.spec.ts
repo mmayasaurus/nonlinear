@@ -616,6 +616,17 @@ test.describe('words whose place has gone', () => {
     await expect(messages(page)).toHaveCount(0)
   })
 
+  test('the newest message always comes, also when none of the others can go yet', async ({ page }) => {
+    await open(page, { lost: '1' })
+    for (let i = 0; i < 3; i++) await button(page, 'A change with an Undo').click()
+    await lines(page).first().getByRole('button', { name: 'Copy it' }).click()
+    // Three young ones with something to press, and still it says that the copy worked.
+    await expect(messages(page)).toHaveText([/^Change 1 is done/, /^Change 2 is done/, /^Change 3 is done/, /^Copied/])
+    // Five seconds later the oldest has made room.
+    await page.clock.runFor(5000)
+    await expect(messages(page)).toHaveText([/^Change 2 is done/, /^Change 3 is done/, /^Copied/])
+  })
+
   test('a message that somebody is at stays, and makes room as soon as they leave it', async ({ page }) => {
     await open(page)
     await button(page, 'A change with an Undo').click()
