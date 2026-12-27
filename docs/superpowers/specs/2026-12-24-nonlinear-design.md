@@ -514,6 +514,8 @@ Board, list, issue page, create and edit, projects, labels, relations, sub-issue
 
 One page, "Chats". "New chat" opens one list of all models: those on the owner's AI accounts, with how much of each plan is used, and your own models, on this Mac and on your other computers. Enter starts the one that was used last. Chats stand beside each other; each can be moved by its head or its tab, made bigger or smaller, float over the others, or get a window of its own. The page looks the same the next time. Dockview does this part (MIT, no dependencies of its own; moving by keyboard is in its paid edition only, so Nonlinear brings its own commands for that). Chats are kept, searched and backed up; one can be named, moved to the trash, turned into an issue, or its question asked of another model too.
 
+**Old conversations come along** *(asked for on 2026-12-27)*: from Claude, ChatGPT and Gemini by the file that each of them gives out, from Claude Code and Codex as they lie on this Mac, or from any file or text; one chooses which and into which project, reads and searches them, and goes on from one with any model.
+
 **Tuning** *(asked for the same day: "effort levels and whatever else is available for each provider")*. Each chat has a button for it. It shows what the chosen model has, as its own program says it, so a new step or switch needs no change here:
 
 | Where | What can be set | What it uses |
