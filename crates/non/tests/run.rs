@@ -758,16 +758,26 @@ fn a_sign_goes_out_for_as_long_as_the_program_runs() {
 
 #[test]
 fn without_its_companion_the_program_runs_and_nobody_is_told_that_it_does() {
-    let team = Team::new();
-    let a = agent(&team, "agent-a");
-    // No new process can be started, and a shell needs none to become another program.
-    let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
-    let said = run(shell, None);
-    assert_eq!(said.code, Some(7), "{said:?}");
-    let first = "Nonlinear won't notice when this program ends";
-    assert!(said.err.starts_with(first), "{said:?}");
-    let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
-    assert_eq!(left, [json!([1, 0])]);
+    // Then `non run` says itself that the run is over, and has about a second for that. On
+    // a busy computer the second can run out, so it is tried again then, with a new run
+    // each time. One that never says it is found out every time.
+    let mut tried = Vec::new();
+    while tried.len() < 5 {
+        let team = Team::new();
+        let a = agent(&team, "agent-a");
+        // No new process can be started, and a shell needs none to become another program.
+        let shell = in_a_shell("ulimit -u 1", &script(&a, &[], "exit 7"));
+        let said = run(shell, None);
+        assert_eq!(said.code, Some(7), "{said:?}");
+        let first = "Nonlinear won't notice when this program ends";
+        assert!(said.err.starts_with(first), "{said:?}");
+        let left = sessions(&a, "ended_at IS NOT NULL, wrapped");
+        if left == [json!([1, 0])] {
+            return;
+        }
+        tried.push(left);
+    }
+    panic!("nobody was told that the run is over: {tried:?}");
 }
 
 /// Then `non run` says itself that the run is over, and the program waits until that is

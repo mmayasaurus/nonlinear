@@ -48,7 +48,9 @@ const READY: Duration = Duration::from_secs(3);
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long it may take all in all when `non run` says itself that a run is over: finding
-/// the server, signing in, and the answer. The program waits for that.
+/// the server, signing in, and the answer. The program waits for that. A known limit:
+/// without a companion and with a server that is slower than this just then, nobody says
+/// it, and the run can count as running for up to 30 minutes more.
 const OVER: Duration = Duration::from_secs(1);
 
 /// What it has to know.
