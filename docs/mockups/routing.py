@@ -410,8 +410,8 @@ def RuleNew(all_=False):
     there = f'<span style="flex: none; padding-right: 14px; {SMALL}; {MUT}">There already</span>'
     kind = lambda yes: sure(p, yes).replace("width: 178px", "width: 160px")
     def rule(i, t, yes, about, old=False, on=False):
-        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else f'<span role="radio" aria-label="Take this one" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex">{chats.ring(on)}</span>'
-        return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 0 0 0 13px; border-top: {"1px solid var(--line)" if i else "0"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: 1; min-width: 0; {MUT if old else "font-weight: 500"}">{named(f"<span>{t}</span>", about)}</span>{there if old else kind(yes)}</div>'
+        mark = f'<span style="flex: none; width: 17px; display: flex; {MUT}">{p.ic("check", 17)}</span>' if old else f'<span role="radio" aria-labelledby="rule-{i}" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="display: flex">{chats.ring(on)}</span>'
+        return f'<div style="display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 0 0 0 13px; border-top: {"1px solid var(--line)" if i else "0"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}">{mark}<span style="flex: 1; min-width: 0; {MUT if old else "font-weight: 500"}">{named(f"<span id=\"rule-{i}\">{t}</span>", about)}</span>{there if old else kind(yes)}</div>'
     old = rule(0, RULES[0][0], True, RULES[0][0], True) if all_ else ""
     n = int(all_)
     rules = f'<div role="radiogroup" aria-label="Rule">{old}{rule(n, f"Save the work every {blank("30", 44)} minutes", True, "Save the work", on=True).replace("color: var(--done)", "")}{rule(n + 1, f"Never touch {blank("a folder or file", 122).replace(B, MUT)} without me", True, "Never touch it without me")}{rule(n + 2, "Say what you will do before you do it", False, "Say what you will do before you do it")}{rule(n + 3, "Work on one thing at a time", False, "Work on one thing at a time")}</div>'
@@ -642,10 +642,11 @@ def IssueSteps():
 def IssueRunsOn():
     """What it may cost. At first only the plan is used."""
     p = Page()
-    limit = f'<label style="flex: none; display: flex; align-items: center; gap: 7px; {SMALL}">At most<span role="textbox" aria-label="At most, in dollars" style="box-sizing: border-box; width: 58px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 14px; {B}">$5</span></label>'
-    def one(on, t, d, right="", first=False):
+    limit = lambda t: f'<label style="flex: none; display: flex; align-items: center; gap: 7px; {SMALL}">At most<span role="textbox" aria-label="At most, in dollars: {t}" style="box-sizing: border-box; width: 58px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 14px; {B}">$5</span></label>'
+    def one(on, t, d, key=False, first=False):
+        right = limit(t) if key else ""
         return f'<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px 11px{"" if first else "; border-top: 1px solid var(--line)"}{"; background: var(--soft); --ko: var(--soft)" if on else ""}"><div role="radio" aria-checked="{"true" if on else "false"}" tabindex="{0 if on else -1}" style="flex: 1; min-width: 0; display: flex; gap: 10px">{chats.ring(on)}<span style="line-height: 1.4"><span style="{B}">{t}</span><span style="display: block; {SMALL}; {"" if on else MUT}">{d}</span></span></div>{right}</div>'
-    list_ = f'<div role="radiogroup" aria-label="Runs on" style="border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{one(True, "Only the plan", "When it is used up, the work rests.", first=True)}{one(False, "The plan first, then the API key", "The work goes on when the plan is used up.", limit)}{one(False, "Only the API key", "The plan isn’t touched.", limit)}</div>'
+    list_ = f'<div role="radiogroup" aria-label="Runs on" style="border: 1px solid var(--line); border-radius: 9px; overflow: hidden">{one(True, "Only the plan", "When it is used up, the work rests.", first=True)}{one(False, "The plan first, then the API key", "The work goes on when the plan is used up.", key=True)}{one(False, "Only the API key", "The plan isn’t touched.", key=True)}</div>'
     note = f'<p style="margin: 11px 2px 2px; line-height: 1.5; text-wrap: pretty">With the second and the third, <strong>each request on the key costs money</strong>. Nonlinear stops at your limit and asks you.</p>'
     more = f'<p style="margin: 7px 2px 3px; {SMALL}; line-height: 1.45; {MUT}">The key is {KEY}. Projects have the same three.</p>'
     over = f'<div role="dialog" aria-label="What this issue runs on" style="{POP}; position: absolute; z-index: 4; right: calc(100% + 12px); top: -14px; width: 432px; padding: 15px 16px 13px"><h3 style="margin: 0 0 10px; font-size: 15px; font-weight: 700">What does this issue run on?</h3>{list_}{note}{more}</div>'
