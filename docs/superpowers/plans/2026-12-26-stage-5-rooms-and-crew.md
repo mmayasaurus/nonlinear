@@ -45,7 +45,7 @@ What costs is **how often** an agent hears something, not how long the message i
 | Nobody is started or woken by an agent's message | always | Two agents that have finished can't start a circle at all |
 | An agent hears of other agents' messages | 6 times an hour. Several messages at once are one time | The rest waits, and comes together later. This holds for every shape of circle, also with three or ten agents |
 | Two agents back and forth in one room, while nothing else happens there | 3 rounds | The next message is kept, but the other one isn't told. The writer reads: "Saved. agent-b isn't told any more: you two have gone back and forth 3 times and nothing has changed on TST-12. Decide it yourself, or ask the owner." You find it in your inbox |
-| Names in one message | 3. "Everybody" is only for you | Refused, with a word |
+| Names in one message | 3. "Everybody" is only for you, and in stage 9f for people whom you let work with your agents | Refused, with a word |
 | An agent whose plan is 90 percent used | hears only you | What is left is for the work |
 | Length | 2,000 characters from an agent, more goes in a file | Refused, with a word |
 
@@ -119,8 +119,8 @@ Read on 2026-12-26.
 ### What it won't do
 - No model reads along, sums up or decides who should answer.
 - No votes yet: "Ask for a vote" from the first drawing comes with planning poker (9a). "Ask somebody in…" is the same as naming that agent, because whoever may work there can look anyway.
-- No rooms besides these. A talk about something is about a project or an issue, or it is for everyone. "Room for an issue…" only brings that issue's room into the list.
-- No secret rooms. You can read everything that agents write to each other here.
+- At first there are only these rooms. Rooms with a name of their own, and other people in rooms, come with stage 9f (its Task 7e). "Room for an issue…" only brings that issue's room into the list.
+- No secret rooms between agents. You can read everything that agents write to each other here.
 - It can't see what agents say to each other outside Nonlinear, for example by Claude Code's own messages.
 - What was said isn't taken back by an undo. It can go to the trash.
 
@@ -217,7 +217,7 @@ docs/notes/           stage-5-trial.md stage-5-results.md
 
 **Interfaces (produces):**
 ```rust
-pub enum RoomId { Everyone, Project(i64), Issue(String), One(i64), Pair(i64, i64) }   // One: the owner and that crew member
+pub enum RoomId { Everyone, Project(i64), Issue(String), One(i64), Pair(i64, i64) }   // One: the owner and that crew member. Stage 9f adds `Own(i64)`, a room with a name and a list of people and agents
 pub enum SaidId { Comment(i64), Message(i64) }                       // written c812 and m41
 pub struct Say { pub room: RoomId, pub text: String, pub names: Vec<Name>, pub answers: Option<SaidId>, pub files: Vec<ProofFile> }
 pub enum Name { Crew(i64), Holder, Everybody, Owner }                // Everybody: only from the owner, and only who is on shift right then
@@ -485,9 +485,9 @@ the_hook_reports_it_and_says_nothing()               // StopFailure: no output, 
 | The strip with an agent's work beside a one-to-one | 12, with 1b's `<AgentWork>` |
 | Rooms on the phone | 14 |
 
-**Where it differs from the design or a drawing, and why:** an issue's room is its comments (no second place for the same words). The one-to-one is on "Chats" (approved with those drawings). The first drawing had "New room" and "Ask for a vote"; the newer one has neither, and nor has this plan. "Nonlinear can wake only the agents it started" (1.6) may no longer hold for Claude Code: Task 15, only with a yes.
+**Where it differs from the design or a drawing, and why:** an issue's room is its comments (no second place for the same words). The one-to-one is on "Chats" (approved with those drawings). The first drawing had "New room" and "Ask for a vote"; the newer one has neither, and nor has this plan. "New room" comes back with people in rooms (9f, Task 7e). "Nonlinear can wake only the agents it started" (1.6) may no longer hold for Claude Code: Task 15, only with a yes.
 
 **Not checked:** several of the pages above were read through a tool that sums them up, not word by word; `asyncRewake` in the Claude app; whether a limit really gives `StopFailure` with `rate_limit`; whether Codex has anything like the two; how much a told message costs in tokens on a real plan; whether 6 and 3 are the right numbers. Tasks 1 and 16 look at each of these. If Codex has no sign of its own for a used-up plan, its agents rest by 1b's readings alone.
 
 ## What this plan leaves for later
-A message that points at a spot on a canvas (8, Task 12), or at lines of code (11a). Votes (9a). The orchestrator reading rooms and answering for others (6). Agents in the cloud in the same rooms (10). Slack and other chat programs (9e). Reactions to messages, if 4 has them for comments: one line more there. Quiet hours for agents. Searching rooms on the phone.
+A message that points at a spot on a canvas (8, Task 12), or at lines of code (11a). Votes (9a). The orchestrator reading rooms and answering for others (6). Agents in the cloud in the same rooms (10). Other people in rooms, with their own agents, and rooms of one's own (9f, Task 7e). Slack and other chat programs (9e). Reactions to messages, if 4 has them for comments: one line more there. Quiet hours for agents. Searching rooms on the phone.
