@@ -105,8 +105,14 @@ If you took nonlinear.db from a folder in here, do that only if the folder
 is: it may have newer files that no backup has. What is missing then may still
 be in "backups". Leave that there too: Nonlinear can't put the two together yet.
 
+Don't empty the trash in Nonlinear until you know that you stay with what you
+see there now. The attached files are all in the one folder "files", whichever
+nonlinear.db is beside it. One that you remove for good now can be missing
+later, if you go back to what you moved out.
+
 To try another folder, begin again at 1. Keep what you moved out, each time. To
-undo this, do the same steps with the files that you moved out first.
+undo this, do the same steps with the files that you moved out first. If you
+moved out the folder "files" too, change it back in the same way.
 
 Apart from that, leave everything else in the data folder where it is. If an
 agent is turned away after that, its new key is in keys.json there.

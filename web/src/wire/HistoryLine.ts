@@ -7,7 +7,12 @@ export type HistoryLine = {
 /**
  * The event's number.
  */
-event: number, at: number, 
+event: number, 
+/**
+ * The number of the first event of the same call. All that one call did has the same, and
+ * goes back as a whole. `null` if nobody asked for it.
+ */
+step: number | null, at: number, 
 /**
  * `owner`, `system` or a crew member's name of today.
  */
@@ -30,6 +35,10 @@ before: string | null,
  * What is there since.
  */
 after: string | null, can_undo: boolean, 
+/**
+ * It was taken back, and that still holds.
+ */
+undone: boolean, 
 /**
  * Some of what is in `before` or `after` may be from somebody outside.
  */

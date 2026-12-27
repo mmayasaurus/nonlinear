@@ -9,9 +9,10 @@ use std::collections::HashSet;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::brain;
 use crate::error::given_back;
-use crate::issues::{Found, find_issue, issue_name, optional, quoted, touch};
+use crate::issues::{Found, issue_name, optional, quoted, touch};
 use crate::notices::open_again;
 use crate::sizes::{ATTACH, CHOICES, LINE, LONG, NAME, SHORTER, at_most, at_most_if_any};
 use crate::store::SYSTEM;
@@ -79,7 +80,7 @@ impl Store {
         let choices = fits(&new).and_then(|()| clean_choices(&new.choices));
         self.write(ctx, "ask", &new, |tx| {
             let choices = choices?;
-            let issue = find_issue(tx.conn, &new.issue)?;
+            let issue = find_to_change(tx, &new.issue)?;
             if new.question.trim().is_empty() {
                 return Err(CoreError::Invalid("A question can't be empty.".into()));
             }
@@ -160,7 +161,7 @@ impl Store {
             if answer.trim().is_empty() {
                 return Err(CoreError::Invalid("An answer can't be empty.".into()));
             }
-            let question = find(tx.conn, ask)?;
+            let question = find(tx, ask)?;
             if !question.open
                 && question.reported_by.is_none()
                 && question.answer.as_deref() == Some(answer)
@@ -186,8 +187,9 @@ impl Store {
                     "ask": ask,
                     "answer": question.answer,
                     "reported_by": question.reported_by,
+                    "decision": question.decision,
                 }),
-                json!({ "ask": ask, "answer": answer }),
+                json!({ "ask": ask, "answer": answer, "decision": decision }),
             )
         })
     }
@@ -217,7 +219,7 @@ impl Store {
         };
         self.write(ctx, "report_answer", &(issue, answer), |tx| {
             at_most_if_any(LONG, answer, "An answer", SHORTER)?;
-            let question = meant(tx.conn, issue, crew)?;
+            let question = meant(tx, issue, crew)?;
             let ask = question.id;
             let Some(issue) = &question.issue else {
                 return Err(CoreError::Invalid(format!(
@@ -259,7 +261,12 @@ impl Store {
                 "ask.report",
                 &question,
                 Value::Null,
-                json!({ "ask": ask, "answer": answer, "reported_by": crew }),
+                json!({
+                    "ask": ask,
+                    "answer": answer,
+                    "reported_by": crew,
+                    "decision": decision,
+                }),
             )?;
             let found = views(tx.conn, "a.id = ?1", [ask])?.pop();
             found.map(|(view, _)| view).ok_or_else(|| no_question(ask))
@@ -275,7 +282,7 @@ impl Store {
             ));
         }
         self.write(ctx, "reject_report", &ask, |tx| {
-            let question = find(tx.conn, ask)?;
+            let question = find(tx, ask)?;
             let Some(reporter) = question.reported_by else {
                 return Err(CoreError::Invalid(format!(
                     "Question {ask} has no answer that was passed on by an agent, so there's \
@@ -295,7 +302,12 @@ impl Store {
                 tx,
                 "ask.reopen",
                 &question,
-                json!({ "ask": ask, "answer": question.answer, "reported_by": reporter }),
+                json!({
+                    "ask": ask,
+                    "answer": question.answer,
+                    "reported_by": reporter,
+                    "decision": question.decision,
+                }),
                 json!({ "ask": ask }),
             )
         })
@@ -502,7 +514,8 @@ fn views(
 }
 
 /// A question by its number. One about an issue in the trash is out of reach.
-fn find(conn: &Connection, ask: i64) -> Result<Question, CoreError> {
+fn find(tx: &Tx, ask: i64) -> Result<Question, CoreError> {
+    let conn = tx.conn;
     let (mut question, issue, choices) = conn
         .query_row(
             "SELECT issue_id, crew_id, question, answer, reported_by, decision_id,
@@ -536,7 +549,7 @@ fn find(conn: &Connection, ask: i64) -> Result<Question, CoreError> {
         .ok_or_else(|| no_question(ask))?;
     question.choices = serde_json::from_str(&choices)?;
     if let Some(issue) = issue {
-        question.issue = Some(find_issue(conn, &issue_name(conn, issue)?)?);
+        question.issue = Some(find_to_change(tx, &issue_name(conn, issue)?)?);
     }
     Ok(question)
 }
@@ -548,16 +561,16 @@ fn no_question(number: impl std::fmt::Display) -> CoreError {
 /// The question that a report is about. An issue's ID stands for the one
 /// question the crew member ever asked there, so that a repeated or late report
 /// can't land on another.
-fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreError> {
+fn meant(tx: &Tx, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
     let instead = "Give a question's number or an issue's ID.";
     at_most(NAME, given, "The number of a question", instead)?;
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
-        return find(conn, given.parse().map_err(|_| no_question(given))?);
+        return find(tx, given.parse().map_err(|_| no_question(given))?);
     }
-    let issue = find_issue(conn, given)?;
+    let issue = find_to_change(tx, given)?;
     let name = &issue.name;
-    let mut statement = conn.prepare(
+    let mut statement = tx.conn.prepare(
         "SELECT id, closed_at IS NULL FROM asks
          WHERE issue_id = ?1 AND crew_id = ?2 ORDER BY id",
     )?;
@@ -565,14 +578,14 @@ fn meant(conn: &Connection, given: &str, crew: i64) -> Result<Question, CoreErro
         .query_map([issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let why = match own.as_slice() {
-        [(only, true)] => return find(conn, *only),
+        [(only, true)] => return find(tx, *only),
         [] => format!("You haven't asked a question on {name}."),
         [(only, false)] => {
             format!("Your question on {name}, number {only}, is already answered.")
         }
         _ => format!("You've asked more than one question on {name}."),
     };
-    let open = open_lines(conn, issue.id)?;
+    let open = open_lines(tx.conn, issue.id)?;
     Err(CoreError::Invalid(if open.is_empty() {
         format!("{why} {name} has no open question.")
     } else {

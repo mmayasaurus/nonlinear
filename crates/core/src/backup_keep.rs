@@ -133,6 +133,29 @@ pub fn no_longer_needed(all: &[Ms], now: Ms) -> Vec<Ms> {
     gone
 }
 
+/// When the last of these snapshots goes, by the rule above, if one is made every hour from
+/// the start of next month on. Until then none, because a snapshot stays longest if it is the
+/// last one of its month, and nobody knows whether there will be another. So this is never
+/// too early, apart from months in which none is made at all.
+///
+/// Nothing if there are none, or if one of them stays for good.
+pub(crate) fn all_gone_by(all: &[Ms], now: Ms) -> Option<Ms> {
+    let newest = all.iter().copied().max()?.max(now);
+    let first = (0..=31).map(|days| (newest.div_euclid(DAY) + days) * DAY);
+    let first = first.into_iter().find(|day| month(*day) > month(newest))?;
+    // It takes 12 months and 30 days, and more only if a clock was wrong.
+    (0..3 * 366).map(|days| first + days * DAY).find(|then| {
+        // The last one of each day, and all of the last two days: what the rule leaves of
+        // the others makes no difference to it.
+        let days = (first / DAY..then / DAY).map(|day| day * DAY + 23 * HOUR);
+        let hours = (0..48).map(|hours| then - hours * HOUR);
+        let later = days.chain(hours).filter(|at| *at >= first);
+        let there: Vec<Ms> = all.iter().copied().chain(later).collect();
+        let gone = no_longer_needed(&there, *then);
+        all.iter().all(|at| gone.contains(at))
+    })
+}
+
 /// Counted from the year 0. Nothing for a time that no calendar has.
 fn month(at: Ms) -> Option<i64> {
     let at = Offset::UTC.to_datetime(Timestamp::from_millisecond(at).ok()?);

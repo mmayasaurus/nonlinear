@@ -15,11 +15,12 @@ use common::{Agent, Server, request};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView, ListFilter, Me,
-    Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, Sign,
-    SignInTo, Start, What, WindowOp,
+    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, Edit, Emptied, Field, HeldIssue,
+    HistoryLine, Hit, IssueView, ListFilter, Me, MovedToTeam, NewAsk, NewCrew, NewHandoff,
+    NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProofFile, Report, Reported, Role, Rows, RowsPage, Saved, ShownInTrash, Sign, SignInTo, Start,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -64,6 +65,8 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
+            OwnerOp::Undo { .. } => what_is_taken_back,
+            OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
             WindowOp::Rows(_)
@@ -71,6 +74,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::History { .. }
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. } => what_the_window_shows,
+            WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -581,7 +585,7 @@ async fn what_is_said_on_an_issue() {
         id: id.clone(),
         why: why.map(Into::into),
     };
-    let () = ask(&s, &a, stuck(Some("No ladder"))).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(Some("No ladder"))).await;
     let issue = view(&s, &id).await;
     assert_eq!(issue.stuck.as_deref(), Some("No ladder"));
     let said: Vec<_> = issue
@@ -598,7 +602,7 @@ async fn what_is_said_on_an_issue() {
     assert_eq!(left.works, "The socket");
     assert_eq!(left.next, "The wire");
     assert_eq!(left.branch.as_deref(), Some("lamp"));
-    let () = ask(&s, &a, stuck(None)).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(None)).await;
     assert_eq!(view(&s, &id).await.stuck, None);
 }
 
@@ -737,6 +741,7 @@ async fn what_is_said_about_a_run() {
         id: id.into(),
         title: title.into(),
         outside,
+        crew: "agent-a".into(),
         check,
     };
     let to_check = held(&checked, "To check", false, true);
@@ -962,11 +967,26 @@ async fn how_issues_are_tied() {
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
     let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
+    let tied: Vec<i64> = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
+    let freed: Vec<i64> = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+    // The numbers are what `Undo` takes.
+    take_back(&s, &freed).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
+    take_back(&s, &tied).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+}
+
+/// Takes back a call by what it answered.
+async fn take_back(s: &Server, events: &[i64]) {
+    let undo = OwnerOp::Undo {
+        event: events[0],
+        anyway: None,
+    };
+    let undone: Undone = owner(s, undo).await;
+    assert_eq!(undone.events.len(), events.len());
 }
 
 #[tokio::test]
@@ -1059,15 +1079,23 @@ async fn issues_for_another_team() {
         ids: ids.clone(),
         team: "OTH".into(),
     };
-    let moved: Vec<Moved> = owner(&s, to).await;
-    let went = moved.iter().map(|one| (one.from.as_str(), one.to.as_str()));
+    let moved: MovedToTeam = owner(&s, to).await;
+    let went = moved
+        .issues
+        .iter()
+        .map(|one| (one.from.as_str(), one.to.as_str()));
     let went: Vec<_> = went.collect();
     assert_eq!(went, [(&*ids[0], "OTH-1"), (&*ids[1], "OTH-2")]);
     assert_eq!(
-        (&moved[0].left_project, moved[0].left_labels.len()),
+        (
+            &moved.issues[0].left_project,
+            moved.issues[0].left_labels.len()
+        ),
         (&None, 0)
     );
     assert_eq!(view(&s, &ids[1]).await.id, "OTH-2");
+    take_back(&s, &moved.events).await;
+    assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
 }
 
 #[tokio::test]
@@ -1101,7 +1129,9 @@ async fn who_works_here() {
         id: number,
         name: "agent-c".into(),
     };
-    let () = owner(&s, rename).await;
+    let renamed: Vec<i64> = owner(&s, rename.clone()).await;
+    take_back(&s, &renamed).await;
+    let _: Vec<i64> = owner(&s, rename).await;
     let names: String = s.one("SELECT group_concat(name) FROM (SELECT name FROM crew ORDER BY id)");
     assert_eq!(names, "agent-c,agent-b");
     let key = s.key_of("agent-c");
@@ -1116,6 +1146,131 @@ async fn who_works_here() {
     let _: Vec<i64> = ask(&s, &s.owner(), edit).await;
     assert_eq!(s.key_of("agent-d"), key);
     assert_eq!(s.keys().len(), 2);
+}
+
+#[tokio::test]
+async fn what_is_taken_back() {
+    let s = Server::new();
+    let id = create(&s, plain("As it was")).await;
+    let change = async |from: &str, to: &str| -> i64 {
+        let what = What::Issue(id.clone());
+        let edit = one_change(what, Field::Title, json!(from), json!(to));
+        let events: Vec<i64> = ask(&s, &s.owner(), edit).await;
+        events[0]
+    };
+    let undo = |event, anyway| OwnerOp::Undo { event, anyway };
+    let first = change("As it was", "Better").await;
+    let undone: Undone = owner(&s, undo(first, None)).await;
+    let title = async || view(&s, &id).await.title;
+    assert_eq!(title().await, "As it was");
+    assert_eq!(
+        undone.message,
+        "Took back the change to the title of TST-1."
+    );
+    assert_eq!(undone.over, []);
+
+    // Something came after it, and that is only written over if somebody insists.
+    let first = change("As it was", "Better").await;
+    change("Better", "Best").await;
+    let refused = Op::Owner(undo(first, None));
+    let refused = s
+        .call(&s.owner(), serde_json::to_value(refused).unwrap())
+        .await;
+    assert_eq!(refused.status, 409);
+    let detail = refused.body["detail"].clone();
+    let changed: Vec<ChangedSince> = serde_json::from_value(detail["changed"].clone()).unwrap();
+    let words = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
+    assert_eq!(words(&changed[0]), ("Best".into(), "As it was".into()));
+    assert_eq!(title().await, "Best");
+
+    // A yes brings back the mark of what was shown. One without it, or with the mark of
+    // something else, is asked again.
+    let shown = detail["shown"].as_str().unwrap();
+    let say = async |yes: Value| {
+        let undo = json!({ "owner": { "undo": { "event": first, "anyway": yes } } });
+        s.call(&s.owner(), undo).await
+    };
+    for no_yes in [json!(true), json!("0a1b2c3d4e5f6071")] {
+        let again = say(no_yes).await;
+        assert_eq!((again.status, &again.body["detail"]), (409, &detail));
+    }
+    change("Best", "Best of all").await;
+    let late = say(json!(shown)).await;
+    assert_eq!(late.status, 409);
+    assert_eq!(late.body["detail"]["changed"][0]["now"], "Best of all");
+    change("Best of all", "Best").await;
+    let undone: Undone = owner(&s, undo(first, Some(shown.into()))).await;
+    let words_of = |over: &[ChangedSince]| over.iter().map(words).collect::<Vec<_>>();
+    assert_eq!(words_of(&undone.over), words_of(&changed));
+    assert_eq!(title().await, "As it was");
+}
+
+#[tokio::test]
+async fn what_goes_away() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let these = |ids: &[&str]| -> Vec<TrashId> {
+        let one = |id: &&str| TrashId {
+            kind: TrashKind::Issue,
+            id: (*id).into(),
+        };
+        ids.iter().map(one).collect()
+    };
+    let (one, two) = (&*s.issue("The first").await, &*s.issue("The second").await);
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(two)).await;
+    let before = async |id: &str| -> BeforeTrash {
+        let asked = WindowOp::BeforeTrash(these(&[id]).remove(0));
+        ask(&s, &window, Op::Window(asked)).await
+    };
+    assert_eq!(before(one).await.title, "The first");
+    let held = before(two).await.held;
+    assert_eq!((&*held[0].id, &*held[0].crew), (two, "agent-a"));
+
+    // Both or none, and the refusal says the same as the question did.
+    let to_trash = |held_by: Option<&str>| {
+        let mut both: Vec<ToTrash> = these(&[one, two]).into_iter().map(Into::into).collect();
+        both[1].held_by = held_by.map(Into::into);
+        Op::Owner(OwnerOp::Trash(both))
+    };
+    let op = to_trash(None);
+    let refused = s.call(&window, serde_json::to_value(op).unwrap()).await;
+    assert_eq!(refused.status, 409);
+    let said: Vec<HeldIssue> =
+        serde_json::from_value(refused.body["detail"]["held"].clone()).unwrap();
+    assert_eq!(said, held);
+
+    let there = async || -> Vec<String> {
+        let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+        trash.items.into_iter().map(|item| item.id).collect()
+    };
+    // With the name from there the claim ends, and the agent is told at its next step.
+    let events: Vec<i64> = ask(&s, &window, to_trash(Some(&held[0].crew))).await;
+    // The status that the second one lost with its claim can be taken back too.
+    assert_eq!(events.len(), 3);
+    assert_eq!(there().await.len(), 2);
+    let next = Op::Unclaim {
+        id: two.into(),
+        reason: None,
+    };
+    let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
+    assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
+    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(there().await, [two]);
+    // Exactly as the list has it.
+    let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+    let shown = |at| {
+        let TrashItem { kind, id, .. } = trash.items[0].clone();
+        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash { kind, id, at }]))
+    };
+    let at = trash.items[0].at;
+    let another_time = serde_json::to_value(shown(at - 1)).unwrap();
+    assert_eq!(s.call(&window, another_time).await.status, 400);
+    let emptied: Emptied = ask(&s, &window, shown(at)).await;
+    assert!(emptied.finished);
+    assert_eq!(emptied.removed, 1);
+    assert_eq!(there().await, [""; 0]);
+    assert_eq!(before(one).await.title, "The first");
 }
 
 #[tokio::test]
@@ -1141,9 +1296,8 @@ async fn where_backups_go() {
 }
 
 /// A server with a window, whoever sits at it, and the Mac that it asks.
-fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
+fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
-    let of = CopyKind::Practice { since: 1234 };
     let window = Window::new(desk.clone(), of).unwrap();
     let key = window.key.clone();
     let s = Server::with(|settings| settings.window = Some(window));
@@ -1158,7 +1312,7 @@ fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
 
 #[tokio::test]
 async fn what_the_window_shows() {
-    let (s, window, _) = with_a_window();
+    let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),
@@ -1235,7 +1389,7 @@ async fn what_the_window_shows() {
 
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
-    let (s, window, desk) = with_a_window();
+    let (s, window, desk) = with_a_window(CopyKind::Practice { since: 1234 });
     let chooses = |folder: &Path| {
         desk.prepare(Answers {
             folder: Some(folder.into()),

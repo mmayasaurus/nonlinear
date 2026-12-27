@@ -1,6 +1,6 @@
 //! What the owner sets for a crew member.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -10,13 +10,14 @@ use crate::crew::{clean_name, set_name, teams_once};
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_forms::texts;
 use crate::edit_rules::Rule;
+use crate::history_fields::field_words;
 use crate::sizes::{LONG, NAME, PATH, SHORTER, at_most, at_most_if_any};
 use crate::teams::team_id;
 use crate::things::Thing;
 use crate::{Change, CoreError, Field, Tx};
 
 /// Beside an agent's teams in the history: those of them that were in the trash then.
-const IN_THE_TRASH: &str = "in_the_trash";
+pub(crate) const IN_THE_TRASH: &str = "in_the_trash";
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, crew: &Thing, field: Field) -> Result<Value, CoreError> {
@@ -32,7 +33,11 @@ pub(crate) fn now(conn: &Connection, crew: &Thing, field: Field) -> Result<Value
 }
 
 /// The prefixes of the teams it is limited to: those that show, or those in the trash.
-fn teams(conn: &Connection, crew: i64, in_the_trash: bool) -> Result<Vec<String>, CoreError> {
+pub(crate) fn teams(
+    conn: &Connection,
+    crew: i64,
+    in_the_trash: bool,
+) -> Result<Vec<String>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT prefix FROM crew_teams JOIN teams ON teams.id = team_id
          WHERE crew_id = ?1 AND (trashed_at IS NOT NULL) = ?2 ORDER BY prefix",
@@ -124,13 +129,11 @@ fn set_teams(
     let shown = teams(tx.conn, crew.id, false)?;
     let unseen = teams(tx.conn, crew.id, true)?;
     let stay = match purpose {
-        Purpose::TakeBack(event) => were_in_the_trash(tx.conn, event)?,
-        Purpose::Change => None,
+        // As it was then. One that this change has given goes, although nobody sees it there.
+        Purpose::TakeBack { event, .. } => were_in_the_trash(tx.conn, event)?.unwrap_or_default(),
+        Purpose::Change if wanted.is_empty() => Vec::new(),
+        Purpose::Change => unseen.clone(),
     };
-    let stay = stay.unwrap_or_else(|| match wanted.is_empty() {
-        true => Vec::new(),
-        false => unseen.clone(),
-    });
     if shown.iter().eq(wanted.keys()) && stay == unseen {
         return Ok(());
     }
@@ -153,11 +156,46 @@ fn set_teams(
     said.save(tx, rule.event)
 }
 
+/// Whether it is limited to the same teams as on this side of an event, `before` or `after`,
+/// where these are the ones that showed. One that went into the trash since then doesn't show,
+/// and nobody has changed anything about the crew member. One that was in the trash then can
+/// have been taken away since, and nothing that shows says so.
+pub(crate) fn has_the_same_teams(
+    conn: &Connection,
+    crew: &Thing,
+    shown: &Value,
+    event: i64,
+    side: &str,
+) -> Result<bool, CoreError> {
+    let mut then = texts(shown).unwrap_or_default();
+    then.extend(in_the_trash(conn, event, side)?.unwrap_or_default());
+    let mut now = teams(conn, crew.id, false)?;
+    now.extend(teams(conn, crew.id, true)?);
+    Ok(BTreeSet::from_iter(then) == BTreeSet::from_iter(now))
+}
+
+/// All teams that it is limited to, for whoever has to see those in the trash too.
+pub(crate) fn teams_in_words(conn: &Connection, crew: &Thing) -> Result<String, CoreError> {
+    let mut all = teams(conn, crew.id, false)?;
+    let unseen = teams(conn, crew.id, true)?;
+    all.extend(unseen.iter().map(|team| format!("{team} (in the trash)")));
+    let words = field_words(conn, Field::Teams, &json!(all))?;
+    Ok(words.unwrap_or_default())
+}
+
 /// Which teams it was limited to that were in the trash when an event changed that.
 /// Nothing if there were none.
 fn were_in_the_trash(conn: &Connection, event: i64) -> Result<Option<Vec<String>>, CoreError> {
-    let sql = "SELECT before -> ?2 FROM events WHERE id = ?1";
-    let teams: Option<String> = conn.query_row(sql, params![event, IN_THE_TRASH], |r| r.get(0))?;
+    in_the_trash(conn, event, "before")
+}
+
+fn in_the_trash(
+    conn: &Connection,
+    event: i64,
+    side: &str,
+) -> Result<Option<Vec<String>>, CoreError> {
+    let sql = format!("SELECT {side} -> ?2 FROM events WHERE id = ?1");
+    let teams: Option<String> = conn.query_row(&sql, params![event, IN_THE_TRASH], |r| r.get(0))?;
     Ok(teams
         .map(|teams| serde_json::from_str(&teams))
         .transpose()?)

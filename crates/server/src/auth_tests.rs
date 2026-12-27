@@ -2,8 +2,11 @@
 
 use axum::http::Method;
 
-use super::{Address, Caller, No, Source, judge};
+use nonlinear_core::CoreError;
+
+use super::{Address, Caller, No, Source, judge, unknown_key};
 use crate::call::{Needs, allowed};
+use crate::refusal::Refusal;
 
 const ADDRESSES: [Address; 9] = [
     Address::Health,
@@ -139,4 +142,16 @@ fn an_address_is_what_it_says_letter_by_letter() {
         };
         assert_eq!(Address::of(path, false), expected, "{path}");
     }
+}
+
+/// Somebody can be retired while a call of theirs waits for its turn. It is refused as the
+/// next one is.
+#[test]
+fn a_key_that_stops_working_meanwhile_is_refused_as_at_the_door() {
+    let (door, later) = (
+        unknown_key(Source::Program),
+        Refusal::from(CoreError::UnknownKey),
+    );
+    assert_eq!(later.status, door.status);
+    assert_eq!(later.message, door.message);
 }

@@ -7,8 +7,8 @@
 use std::cmp::Reverse;
 
 use nonlinear_wire::{
-    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, Handoff, Hit,
-    IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
+    AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
+    Handoff, Hit, IssueView, LET_GO, NextItem, NextKind, name_key, quoted, quoted_from,
 };
 
 use crate::time::Times;
@@ -311,7 +311,8 @@ impl Show {
             issue.done_means.len()
         )];
         for (number, line) in (1..).zip(&issue.done_means) {
-            let shown = line.proof.is_some() || line.attachment.is_some();
+            let file = line.attachment.is_some() || line.gone_file.is_some();
+            let shown = line.proof.is_some() || file;
             let state = match (line.met_at, &line.by) {
                 (Some(at), Some(by)) if !shown => {
                     format!("Met, marked without proof {}", self.by(by, at))
@@ -328,6 +329,7 @@ impl Show {
             if let Some(file) = &line.attachment {
                 lines.push(self.shown_file(file));
             }
+            lines.extend(line.gone_file.as_ref().map(GoneFile::to_string));
         }
         lines.join("\n")
     }
@@ -512,6 +514,7 @@ impl Show {
         if let Some(file) = &comment.attachment {
             lines.push(self.shown_file(file));
         }
+        lines.extend(comment.gone_file.as_ref().map(GoneFile::to_string));
         lines.join("\n")
     }
 

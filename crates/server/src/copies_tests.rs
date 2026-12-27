@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use tempfile::TempDir;
 
 use super::{
     Copies, FOLDER, Left, PIECE, UNFINISHED, When, as_made, folder_name, hash_of, hex, is_the_same,
-    take_away,
+    take_away, take_away_others,
 };
 
 /// A data folder with a copy in it, as a hard end leaves it.
@@ -92,6 +93,11 @@ fn in_a_folder_that_came_in_the_place_of_the_data_folder_nothing_is_taken_away()
         // So nothing is said about what stays there.
         assert!(!left.all_seen);
     }
+    // Nor when something was removed for good, also if it was still in its place when somebody
+    // looked up what is attached.
+    let nothing = BTreeSet::new();
+    take_away_others(&store, &mut copies.given(), &nothing, &nothing);
+    assert!(copy.exists() && unfinished.join("a.txt").exists());
     fs::rename(&top, dir.path().join("aside")).unwrap();
     fs::create_dir(&top).unwrap();
     copies.clear(&store, at_leisure());

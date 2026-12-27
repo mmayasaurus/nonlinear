@@ -1,16 +1,17 @@
 //! Changing the fields of an issue.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::board::{by_hand, place_before, set_order, stands_there};
+use crate::claims::status_kind;
 use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, lines, object, status, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
-    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, issue_name,
-    proof_level, same_issue, touch,
+    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
+    issue_name, proof_level, same_issue, touch,
 };
 use crate::labels::{Labels, On, shown_now};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
@@ -42,8 +43,9 @@ pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Valu
             |r| Ok(status_value(r.get(0)?, r.get(1)?)),
         )?,
         Field::Parent => match column("parent_id")?.as_i64() {
-            Some(parent) => json!(issue_name(conn, parent)?),
-            None => Value::Null,
+            // One in the trash doesn't show, and is there again once it comes back.
+            Some(parent) if is_there(conn, parent)? => json!(issue_name(conn, parent)?),
+            _ => Value::Null,
         },
         Field::Touches => serde_json::from_str(column("touches")?.as_str().unwrap_or("[]"))?,
         Field::Owners => {
@@ -99,12 +101,21 @@ pub(crate) fn as_seen(
         })
     };
     match change.field {
-        Field::Order if let Purpose::TakeBack(event) = purpose => {
+        Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
+        }
+        // Whoever has finished it again since has done what this would do, at another time.
+        Field::Status if matches!(purpose, Purpose::TakeBack { .. }) => {
+            let number = |value: &Value| status(value).map(|then| then.status);
+            Ok(there(from)? || number(to) == number(&now(conn, issue, change.field)?))
+        }
+        // One that went into the trash since doesn't show, and nobody has changed the parent.
+        Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {
+            Ok(is_below_it_still(conn, issue.id, event)? || there(to)?)
         }
         // Two who change different ones don't undo each other.
         Field::Owners => Ok(true),
-        Field::Labels => labels(tx, issue)?.as_seen(change),
+        Field::Labels => labels(tx, issue)?.as_seen(change, purpose),
         Field::DoneMeans => Ok(
             lines_as_seen(conn, issue.id, &lines(from).unwrap_or_default())?
                 || lines_as_wanted(tx, &issue.as_issue(), &lines(to).unwrap_or_default())?,
@@ -126,7 +137,7 @@ pub(crate) fn place(
     to: Option<&Value>,
     purpose: Purpose,
 ) -> Result<f64, CoreError> {
-    let Purpose::TakeBack(event) = purpose else {
+    let Purpose::TakeBack { event, .. } = purpose else {
         return Ok(order);
     };
     let column = match to.and_then(status) {
@@ -181,8 +192,8 @@ pub(crate) fn set(
         Field::Status => return set_status(tx, issue, to, place, purpose),
         // One that comes with a status was put there already.
         Field::Order => return place.map_or(Ok(()), |place| set_order(tx, issue.id, place)),
-        Field::Parent => return set_parent(tx, issue, rule, text),
-        Field::Owners => return set_owners(tx, issue, rule, to),
+        Field::Parent => return set_parent(tx, issue, rule, text, purpose),
+        Field::Owners => return set_owners(tx, issue, rule, to, purpose),
         Field::Labels => {
             let diff: Diff = object(to).unwrap_or_default();
             let mut labels = labels(tx, issue)?;
@@ -240,31 +251,66 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
-        back: matches!(purpose, Purpose::TakeBack(_)),
+        back: matches!(purpose, Purpose::TakeBack { .. }),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)
 }
 
-fn set_parent(tx: &Tx, issue: &Thing, rule: &Rule, to: Option<&str>) -> Result<(), CoreError> {
-    let parent = to.map(|id| find_issue(tx.conn, id)).transpose()?;
-    let before = issue.column(tx.conn, "parent_id")?;
-    let after = json!(parent.as_ref().map(|parent| parent.id));
+fn set_parent(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: Option<&str>,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    let shows = now(tx.conn, issue, Field::Parent)?;
+    // There may be one in the trash. Whoever says that there should be none doesn't see it, so
+    // they only mean that one if it is what they take back.
+    let means_it = match purpose {
+        _ if !shows.is_null() => true,
+        Purpose::TakeBack { event, .. } => is_below_it_still(tx.conn, issue.id, event)?,
+        Purpose::Change => false,
+    };
+    let parent = match (to, purpose) {
+        (Some(id), _) => Some(find_issue(tx.conn, id)?.id),
+        (None, _) if !means_it => return Ok(()),
+        (None, Purpose::TakeBack { event, .. }) => hidden_parent(tx.conn, event)?,
+        (None, Purpose::Change) => None,
+    };
+    let (before, after) = (issue.column(tx.conn, "parent_id")?, json!(parent));
     if before == after {
         return Ok(());
     }
-    if let Some(parent) = &parent {
-        not_below(tx, issue, parent.id)?;
+    if let Some(parent) = parent {
+        not_below(tx, issue, parent)?;
     }
-    let name = now(tx.conn, issue, Field::Parent)?;
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;
     issue
         .said()
         // Both of them count what is below them.
         .note("parent", before, after)
-        .field(Field::Parent, name, json!(parent.map(|parent| parent.name)))
+        .field(Field::Parent, shows, now(tx.conn, issue, Field::Parent)?)
         .save(tx, rule.event)
+}
+
+/// Whether an issue still has the parent that an event left it with, also if that is in the
+/// trash by now or was removed for good.
+fn is_below_it_still(conn: &Connection, issue: i64, event: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT parent_id IS after ->> 'parent' OR parent_id IS NULL AND EXISTS(
+                   SELECT 1 FROM issues gone
+                   WHERE gone.id = after ->> 'parent' AND gone.emptied_at IS NOT NULL)
+               FROM issues, events WHERE issues.id = ?1 AND events.id = ?2";
+    Ok(conn.query_row(sql, [issue, event], |r| r.get(0))?)
+}
+
+/// The parent that an issue had before an event and that was in the trash by then. It isn't in
+/// the field, because it didn't show.
+fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError> {
+    let sql = "SELECT issues.id FROM events JOIN issues ON issues.id = before ->> 'parent'
+               WHERE events.id = ?1 AND issues.emptied_at IS NULL";
+    Ok(conn.query_row(sql, [event], |r| r.get(0)).optional()?)
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.
@@ -315,7 +361,17 @@ fn owners(conn: &Connection, issue: i64) -> Result<Vec<Person>, CoreError> {
     Ok(owners)
 }
 
-fn set_owners(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+fn set_owners(
+    tx: &Tx,
+    issue: &Thing,
+    rule: &Rule,
+    to: &Value,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
+    // One that is finished goes on saying whose it was, also if that is somebody who is
+    // retired by now.
+    let anybody =
+        matches!(purpose, Purpose::TakeBack { .. }) && finishes(&status_kind(tx.conn, issue.id)?);
     let diff: Diff = object(to).unwrap_or_default();
     let there = owners(tx.conn, issue.id)?;
     let mut off: Vec<Person> = Vec::new();
@@ -330,7 +386,18 @@ fn set_owners(tx: &Tx, issue: &Thing, rule: &Rule, to: &Value) -> Result<(), Cor
         let person = person(tx.conn, named)?;
         let is_there = there.contains(&person) && !off.contains(&person);
         if !is_there && !on.contains(&person) {
-            on.push(person.can_be_chosen()?);
+            on.push(match purpose {
+                _ if anybody => person,
+                // Nobody chooses anybody here.
+                Purpose::TakeBack { .. } if person.retired => {
+                    return Err(CoreError::Invalid(format!(
+                        "\"{}\" isn't in the crew any more, so {} can't go back to it. Bring it \
+                         back first.",
+                        person.name, issue.name
+                    )));
+                }
+                _ => person.can_be_chosen()?,
+            });
         }
     }
     if on.is_empty() && off.is_empty() {
