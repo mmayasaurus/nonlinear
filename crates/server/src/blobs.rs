@@ -160,7 +160,12 @@ pub(crate) async fn fetch(
 ) -> Result<Good, Refusal> {
     seen_at(app, caller, Needs::Looks, headers).await?;
     let (store, sha) = (Arc::clone(&app.store), sha.to_owned());
-    let (file, size) = blocking(move || open(&store.blob_path(&sha)?)).await??;
+    let find = move || {
+        // It may have waited since its key was looked at.
+        store.still_here(caller.actor())?;
+        open(&store.blob_path(&sha)?)
+    };
+    let (file, size) = blocking(find).await??;
     let pieces = stream::try_unfold(file, |mut file| async move {
         let read = move || {
             let mut piece = vec![0; PIECE];

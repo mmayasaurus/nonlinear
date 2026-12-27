@@ -47,6 +47,17 @@ pub fn change_it(
     b.store.edit(&owner_ctx(), &[edit(what, field, from, to)])
 }
 
+/// One change by the owner, who says yes on hearing how many would lose a label by it. A
+/// refusal is fine too.
+pub fn edit_and_say_yes(b: &Bench, edit: Edit) {
+    let first = b.store.edit(&owner_ctx(), std::slice::from_ref(&edit));
+    if let Err(CoreError::Changed { now, .. }) = first {
+        let mut again = edit;
+        again.changes[0].from = now;
+        let _ = b.store.edit(&owner_ctx(), &[again]);
+    }
+}
+
 pub fn basics(b: &Bench) -> Basics {
     b.store.basics(CopyKind::Test).unwrap()
 }
@@ -350,6 +361,8 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("labels", &[], "id"),
         ("relations", &[], "from_id, to_id, kind"),
         ("comments", &[], "id"),
+        ("attachments", &[], "id"),
+        ("attachment_versions", &[], "id"),
         ("brain", &[], "id"),
         ("search", &[], "rowid"),
     ] {

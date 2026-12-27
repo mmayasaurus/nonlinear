@@ -80,6 +80,13 @@ pub(crate) async fn answer(
         WindowOp::ChangesSince { at } => {
             at_the_store(app, move |app| value(app.live.since(&app.store, at))).await
         }
+        WindowOp::Trash => at_the_store(app, move |app| value(app.store.trashed())).await,
+        WindowOp::BeforeTrash(one) => {
+            at_the_store(app, move |app| {
+                value(app.store.before_trash(one.kind, &one.id))
+            })
+            .await
+        }
         WindowOp::SetPref { key, value: to } => {
             at_the_store(app, move |app| value(app.store.set_pref(&ctx, &key, to))).await
         }

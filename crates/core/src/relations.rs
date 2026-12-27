@@ -6,8 +6,11 @@ use std::collections::{HashMap, VecDeque};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
+use crate::access::find_to_change;
 use crate::access::{in_the_team, may_change_one_of};
-use crate::issues::{Found, find_issue, issue_name, touch};
+use crate::issues::{Found, issue_name, touch};
+use crate::store::newest_event;
+use crate::undo_rules::events_of_step;
 use crate::{CoreError, Ctx, Store, Tx};
 
 const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
@@ -15,22 +18,39 @@ const RELATIONS: [&str; 3] = ["blocks", "related", "duplicate"];
 impl Store {
     /// Records that `from` blocks, is related to, or is a duplicate of `to`. An agent may
     /// say so if one of the two is an issue that it may change. If that does something to
-    /// the other one, it has to be in a team where the agent works.
-    pub fn relate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+    /// the other one, it has to be in a team where the agent works. Gives back the numbers of
+    /// the events that the owner can take back.
+    pub fn relate(
+        &self,
+        ctx: &Ctx,
+        from: &str,
+        kind: &str,
+        to: &str,
+    ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "relate", &(from, kind, to), |tx| {
+            let since = newest_event(tx.conn)?;
             let tie = Tie::find(tx, from, kind, to)?;
             if let Some(issue) = tie.acts_on() {
                 in_the_team(tx, issue)?;
             }
-            insert_relation(tx, &tie)
+            insert_relation(tx, &tie)?;
+            events_of_step(tx.conn, since)
         })
     }
 
     /// Takes that back. If it isn't so, nothing changes. An agent may if it may change one
-    /// of the two.
-    pub fn unrelate(&self, ctx: &Ctx, from: &str, kind: &str, to: &str) -> Result<(), CoreError> {
+    /// of the two. Gives back what `relate` does.
+    pub fn unrelate(
+        &self,
+        ctx: &Ctx,
+        from: &str,
+        kind: &str,
+        to: &str,
+    ) -> Result<Vec<i64>, CoreError> {
         self.write(ctx, "unrelate", &(from, kind, to), |tx| {
-            remove_relation(tx, &Tie::find(tx, from, kind, to)?)
+            let since = newest_event(tx.conn)?;
+            remove_relation(tx, &Tie::find(tx, from, kind, to)?)?;
+            events_of_step(tx.conn, since)
         })
     }
 }
@@ -54,8 +74,8 @@ impl<'a> Tie<'a> {
                 RELATIONS.join(", ")
             )));
         }
-        let from = find_issue(tx.conn, from)?;
-        let to = find_issue(tx.conn, to)?;
+        let from = find_to_change(tx, from)?;
+        let to = find_to_change(tx, to)?;
         may_change_one_of(tx, &from, &to)?;
         if from.id == to.id {
             return Err(CoreError::Invalid(format!(
@@ -89,6 +109,18 @@ impl<'a> Tie<'a> {
             tx.event(event, Some(issue), before, after)?;
         }
         Ok(())
+    }
+}
+
+/// Ties two issues as one side of an event says, or takes that tie away. If it is so
+/// already, nothing changes.
+pub(crate) fn tie_again(tx: &Tx, side: &Value, is_so: bool) -> Result<(), CoreError> {
+    let part = |name: &str| side[name].as_str().unwrap_or_default();
+    let tie = Tie::find(tx, part("from"), part("kind"), part("to"))?;
+    if is_so {
+        insert_relation(tx, &tie)
+    } else {
+        remove_relation(tx, &tie)
     }
 }
 

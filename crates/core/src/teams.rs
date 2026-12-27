@@ -8,6 +8,7 @@ use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
 use crate::issues::Found;
+use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
 use crate::things::{Thing, begin};
@@ -90,13 +91,20 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
         "A team's prefix",
         "It is what an issue's ID begins with.",
     )?;
-    conn.query_row(
-        "SELECT id FROM teams WHERE prefix = ?1 AND trashed_at IS NULL",
-        [prefix],
-        |r| r.get(0),
-    )
-    .optional()?
-    .ok_or_else(|| CoreError::NotFound(format!("There is no team with the prefix \"{prefix}\".")))
+    let found: Option<(i64, String, bool, bool)> = conn
+        .query_row(
+            "SELECT id, prefix, trashed_at IS NOT NULL, emptied_at IS NOT NULL FROM teams
+             WHERE prefix = ?1",
+            [prefix],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    Err(CoreError::NotFound(match found {
+        Some((id, _, false, _)) => return Ok(id),
+        Some((_, prefix, true, false)) => format!("The team {prefix} is in the trash."),
+        Some((_, prefix, ..)) => format!("The team {prefix} was removed for good."),
+        None => format!("There is no team with the prefix \"{prefix}\"."),
+    }))
 }
 
 /// The one team that whoever asks can work in. With several nobody can tell
@@ -194,6 +202,12 @@ fn status_where(
         .optional()?)
 }
 
+/// The status with this number, whatever it is.
+pub(crate) fn status_numbered(conn: &Connection, status: i64) -> Result<Status, CoreError> {
+    status_where(conn, "id = ?1", [status])?
+        .ok_or_else(|| CoreError::NotFound(format!("There is no status number {status}.")))
+}
+
 /// The status with this number, if somebody can choose it for an issue: it is one of
 /// its team's, and it shows. One that the issue is in already is fine too.
 pub(crate) fn status_to_choose(
@@ -205,9 +219,7 @@ pub(crate) fn status_to_choose(
     if of_a_team.team != Some(issue.team) {
         return Err(of_another_team(&of_a_team, &issue.name));
     }
-    let found = status_where(conn, "id = ?1", [status])?;
-    let status =
-        found.ok_or_else(|| CoreError::NotFound(format!("There is no status number {status}.")))?;
+    let status = status_numbered(conn, status)?;
     let there: bool = conn.query_row(
         "SELECT status_id = ?1 FROM issues WHERE id = ?2",
         params![status.id, issue.id],
@@ -290,6 +302,9 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    if finishes(&from_kind) && !finishes(&to.kind) {
+        owned_by_somebody_here(tx, issue)?;
+    }
     let finished = finishes(&to.kind).then(|| way.finished_at.unwrap_or(tx.now));
     let order = match way.order {
         Some(order) => order,
@@ -351,19 +366,20 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
     }
     let prefix = prefix.to_ascii_uppercase();
     let name = readable_name(name)?;
-    let holder: Option<bool> = tx
+    let holder: Option<(bool, bool)> = tx
         .conn
         .query_row(
-            "SELECT trashed_at IS NOT NULL FROM teams WHERE prefix = ?1",
+            "SELECT trashed_at IS NOT NULL, emptied_at IS NOT NULL FROM teams WHERE prefix = ?1",
             [&prefix],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if let Some(trashed) = holder {
-        let place = if trashed {
-            ", which is in the trash"
-        } else {
-            ""
+    if let Some(holder) = holder {
+        let place = match holder {
+            // The history still has the IDs of its issues.
+            (_, true) => ", which was removed for good",
+            (true, _) => ", which is in the trash",
+            _ => "",
         };
         return Err(CoreError::Invalid(format!(
             "The prefix \"{prefix}\" is already used by a team{place}."

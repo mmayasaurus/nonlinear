@@ -1,0 +1,268 @@
+//! The trash: what is in it, what goes along, and what stands in the way.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{HeldIssue, Ms};
+
+/// What can go into the trash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum TrashKind {
+    Issue,
+    Comment,
+    File,
+    /// Its issues go along.
+    Project,
+    Label,
+    /// An entry of the shared brain.
+    Fact,
+    /// It is retired then. It never stands in the list of the trash and can't be removed for
+    /// good, because its name stays on everything that it did.
+    Crew,
+    /// Everything in it goes along.
+    Team,
+}
+
+impl TrashKind {
+    pub const ALL: [TrashKind; 8] = [
+        TrashKind::Issue,
+        TrashKind::Comment,
+        TrashKind::File,
+        TrashKind::Project,
+        TrashKind::Label,
+        TrashKind::Fact,
+        TrashKind::Crew,
+        TrashKind::Team,
+    ];
+}
+
+/// One thing that is in the trash, or that could go there: an issue by its ID, a team by its
+/// prefix, anything else by its number.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct TrashId {
+    pub kind: TrashKind,
+    pub id: String,
+}
+
+/// One thing that is to go into the trash.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ToTrash {
+    pub kind: TrashKind,
+    /// As in `TrashId`.
+    pub id: String,
+    /// For an issue that somebody works on: the name that the owner was shown, from
+    /// `BeforeTrash::held`. The claim ends, if it is still that one's. Without a name, or if
+    /// somebody else has the issue by now, nothing goes into the trash. It counts for nothing
+    /// else: a project or a team goes only when nobody works there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_by: Option<String>,
+}
+
+impl From<TrashId> for ToTrash {
+    fn from(TrashId { kind, id }: TrashId) -> ToTrash {
+        ToTrash {
+            kind,
+            id,
+            held_by: None,
+        }
+    }
+}
+
+/// One thing in the trash as the list showed it, for removing it for good. If it was put back
+/// and went there again since then, there can be more on it than anybody has seen.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ShownInTrash {
+    pub kind: TrashKind,
+    pub id: String,
+    /// `TrashItem::at`
+    pub at: Ms,
+}
+
+/// How many things of each kind go along with something, or have a label.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Holds {
+    pub open_issues: u32,
+    pub finished_issues: u32,
+    pub projects: u32,
+    pub labels: u32,
+    pub files: u32,
+    /// Of one file. For everything else it is 0.
+    pub versions: u32,
+    pub comments: u32,
+    /// Decisions, rules and what agents learned.
+    pub facts: u32,
+}
+
+/// Something in the trash. What only went along with it isn't a row of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TrashItem {
+    pub kind: TrashKind,
+    pub id: String,
+    /// An issue's title, a name, or how a text begins.
+    pub title: String,
+    /// Who put it there, as in `HistoryLine::by`, and when.
+    pub by: String,
+    pub at: Ms,
+    pub holds: Holds,
+    /// The ID of the issue that a comment or a file is on.
+    pub on: Option<String>,
+    /// Who wrote a comment or a fact.
+    pub author: Option<String>,
+    /// What kind of fact it is: `decision`, `learned` or `rule`.
+    pub fact: Option<String>,
+    /// The name of a fact's project. Without one it is in the shared brain of all of them.
+    pub project: Option<String>,
+    /// The title may be from somebody outside.
+    pub outside: bool,
+}
+
+/// The trash, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Trash {
+    pub items: Vec<TrashItem>,
+    /// Until when some backup that is there now still has what is removed for good today.
+    /// `null` if there is no backup. No event tells that this is another day by now.
+    ///
+    /// That goes for words. The contents of files stay in a backup folder for as long as
+    /// the folder is there.
+    pub in_backups_until: Option<Ms>,
+    /// How many other copies of the database there are by now, from before a start or an
+    /// upgrade. They have those words too, and nobody can say until when: they go by how many
+    /// there are and not by the day. The first ones are in `before-start` in the data folder,
+    /// beside a text that says what they are for. The others are beside the database, and are
+    /// called `before-upgrade-1.db` and so on.
+    pub other_copies: u32,
+    /// Something was removed for good, and traces of it can still be in Nonlinear's files,
+    /// because something else was reading them, or because a file stays. It is tried again by
+    /// itself. The name of a folder in which an agent is still at work doesn't count: see
+    /// `Emptied::finished`. While there is one, the folder of another agent that has left
+    /// since doesn't count either.
+    pub unfinished: bool,
+    /// The files of it that are still there, although nothing that is left has them.
+    pub files_that_stay: FilesThatStay,
+}
+
+/// How many files of what was removed for good are still there, by what keeps them. One that
+/// can't be removed, because somebody has locked it, isn't among them: a notice tells of that.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct FilesThatStay {
+    /// Somebody has sent the same file again and hasn't attached it yet. If nobody does, it
+    /// goes by itself, a day or two later.
+    pub sent_again: u32,
+    /// It may belong to a newer copy of the owner's data: it was written anew since it was
+    /// removed, and this database doesn't know by whom. That is so after an older database was
+    /// put back, or if the data folder was copied by something that doesn't keep times. It
+    /// never goes by itself.
+    pub maybe_of_a_newer_copy: u32,
+}
+
+/// What somebody should know before something goes into the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct BeforeTrash {
+    pub kind: TrashKind,
+    pub id: String,
+    pub title: String,
+    /// What goes along, or for a label who has it.
+    pub holds: Holds,
+    /// Who works there. For a crew member these are the issues that go back to "To do". An
+    /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
+    /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+    /// stand in the way: it can't go to the trash while there are some.
+    ///
+    /// If such an issue is removed for good while the agent is still at work in a folder that
+    /// is called like it, the name of that folder goes once the agent has signed off.
+    pub held: Vec<HeldIssue>,
+    /// The names of agents that could work nowhere any more, because they are limited to
+    /// this team, or to it and others that are in the trash.
+    pub nowhere: Vec<String>,
+    /// What the owner decided when an agent asked on one of the issues that go. It stays in
+    /// the shared brain, also when they are removed for good, because others go by it. It has
+    /// the words of the question too.
+    pub decisions: Vec<DecisionStays>,
+    /// For such a decision itself: the ID of the issue on which the question is. The answer
+    /// stays there.
+    pub answer_on: Option<String>,
+}
+
+/// A decision that is still there when the issue that it was made on is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct DecisionStays {
+    /// Its number in the shared brain, as `TrashId::id` takes it.
+    pub id: i64,
+    /// How it begins.
+    pub text: String,
+}
+
+/// What became of emptying the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Emptied {
+    /// How many of the things that were chosen are gone.
+    pub removed: u32,
+    /// Nothing of them is left in the database, or in the files of what was attached. If not,
+    /// see `Trash::unfinished` and `Trash::files_that_stay`.
+    ///
+    /// Backups and older copies of the database still have them: see `Trash`. And some words
+    /// belong to what is still there, so they stay with that:
+    /// - An answer stays with its question, if only the decision goes that it made. An answer
+    ///   that the owner has rejected goes.
+    /// - A decision stays in the shared brain, if only the issue goes on which the question was.
+    /// - The names of a team's statuses stay in the history and the handoffs of an issue that
+    ///   went to another team.
+    /// - Whatever somebody wrote by hand about it somewhere else.
+    ///
+    /// The name of a folder that is called like the issue, and in which an agent is still at
+    /// work, goes by itself once that agent has signed off.
+    pub finished: bool,
+    /// How many copies of the removed files stay in the folder `copies` in the data folder,
+    /// because somebody has changed them. Each is somebody's own work by now.
+    pub changed_copies: u32,
+}
+
+/// Somebody who isn't in the crew any more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct RetiredView {
+    pub id: i64,
+    pub name: String,
+    pub family: String,
+    pub portrait: Option<String>,
+    pub since: Ms,
+    /// How many issues it finished in the last 30 days.
+    pub finished: u32,
+}
+
+/// A file that a proof or a comment came with and that isn't there to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct GoneFile {
+    pub id: i64,
+    /// It was removed for good. If not, it is in the trash.
+    pub removed: bool,
+}
+
+/// What stands where the file would.
+impl fmt::Display for GoneFile {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let now = match self.removed {
+            false => "is in the trash now",
+            true => "was removed for good",
+        };
+        write!(f, "It came with file number {}, which {now}.", self.id)
+    }
+}

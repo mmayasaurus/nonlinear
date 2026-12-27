@@ -76,9 +76,14 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
     if let Some(family) = me.family {
         lines.push(format!("Your model family:\n{}", quoted("", &family)));
     }
-    lines.push(match me.teams.as_slice() {
-        [] => "You can work in every team.".into(),
-        teams => format!("You can work in: {}.", teams.join(", ")),
+    lines.push(match (me.teams.as_slice(), me.teams_in_trash.as_slice()) {
+        ([], []) => "You can work in every team.".into(),
+        ([], gone) => format!(
+            "You can't work anywhere now: {} is in the trash, and you are in no other team. Ask \
+             the owner for one.",
+            gone.join(", ")
+        ),
+        (teams, _) => format!("You can work in: {}.", teams.join(", ")),
     });
     lines.push(match me.session {
         None => "You aren't on shift. To start: non sign-on".into(),
@@ -354,6 +359,8 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
+        // Nobody can claim it there.
+        ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),

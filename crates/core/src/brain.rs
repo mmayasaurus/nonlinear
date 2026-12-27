@@ -90,19 +90,30 @@ fn filed_under(tx: &Tx, project: Option<i64>) -> Result<Option<i64>, CoreError> 
 }
 
 /// The one team an agent is limited to. None for the owner and for an agent that
-/// isn't limited. One with several teams has to say which project it means.
+/// isn't limited. One with several teams has to say which project it means. A team in the
+/// trash gets nothing more: whoever removes it for good has seen all that is in it.
 fn only_team(tx: &Tx) -> Result<Option<i64>, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(None);
     };
-    let mut statement = tx
-        .conn
-        .prepare("SELECT team_id FROM crew_teams WHERE crew_id = ?1")?;
-    let teams: Vec<i64> = statement
-        .query_map([crew], |r| r.get(0))?
+    let mut statement = tx.conn.prepare(
+        "SELECT team_id, trashed_at IS NOT NULL FROM crew_teams
+         JOIN teams ON teams.id = team_id WHERE crew_id = ?1",
+    )?;
+    let limited: Vec<(i64, bool)> = statement
+        .query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    match teams.as_slice() {
-        [] => Ok(None),
+    let there: Vec<i64> = limited
+        .iter()
+        .filter_map(|(team, trashed)| (!trashed).then_some(*team))
+        .collect();
+    match there.as_slice() {
+        [] if limited.is_empty() => Ok(None),
+        [] => Err(CoreError::Invalid(
+            "The team that you work in is in the trash, so nothing can be saved for it. Ask the \
+             owner where you should work."
+                .into(),
+        )),
         [team] => Ok(Some(*team)),
         _ => Err(CoreError::Invalid(
             "You work in more than one team, so say which project this fact belongs to.".into(),

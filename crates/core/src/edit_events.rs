@@ -5,7 +5,6 @@
 //! says, for each of them, `from` what is after and `to` what is before.
 
 use nonlinear_wire::Field;
-use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
 
 use crate::{CoreError, Tx};
@@ -68,15 +67,4 @@ pub(crate) fn name_of(field: Field) -> String {
         Value::String(name) => name,
         other => other.to_string(),
     }
-}
-
-/// The events after this one that can be taken back, in their order.
-pub(crate) fn can_be_taken_back(conn: &Connection, after: i64) -> Result<Vec<i64>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT id FROM events WHERE id > ?1 AND after -> 'fields' IS NOT NULL ORDER BY id",
-    )?;
-    let events = statement
-        .query_map(params![after], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    Ok(events)
 }

@@ -2,19 +2,22 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use nonlinear_core::testing::Bench;
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_wire::TrashKind;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
-use crate::auth::Caller;
-use crate::call::{Arrived, answer};
+use crate::auth::{Caller, Source, unknown_key};
+use crate::call::{Answered, Arrived, answer};
+use crate::refusal::Refusal;
 use crate::{App, Log, Settings};
 
 const LONG: Duration = Duration::from_secs(60);
@@ -50,15 +53,25 @@ impl Inside {
         }
     }
 
-    /// Asks for something in a task of its own, which ends with the status.
-    fn ask(&self, crew: i64, op: Value) -> JoinHandle<u16> {
+    /// What comes back for something that an agent asks for, whose key has been looked at.
+    fn call(
+        &self,
+        crew: i64,
+        op: Value,
+    ) -> impl Future<Output = Result<Answered, Refusal>> + use<> {
         let folder = self.folder.join(format!("crew-{crew}"));
         let place = json!({ "program": "test", "folder": folder });
         let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
         let call = Arrived::read(&serde_json::to_vec(&call).unwrap()).unwrap();
         let app = Arc::clone(&self.app);
+        async move { answer(&app, Caller::Crew(crew), call, None).await }
+    }
+
+    /// Asks for something in a task of its own, which ends with the status.
+    fn ask(&self, crew: i64, op: Value) -> JoinHandle<u16> {
+        let answer = self.call(crew, op);
         tokio::spawn(async move {
-            let answer = answer(&app, Caller::Crew(crew), call, None).await;
+            let answer = answer.await;
             answer.map_or_else(|refusal| refusal.status.as_u16(), |_| 200)
         })
     }
@@ -136,6 +149,34 @@ async fn no_more_than_a_hundred_calls_are_worked_on_at_once() {
     }
     drop(taken);
     assert_eq!(places.available_permits(), 100);
+}
+
+/// A place can be long in coming, and by then the agent may not be in the crew any more.
+#[tokio::test]
+async fn whoever_is_retired_while_a_call_waits_for_a_place_is_refused() {
+    let s = Inside::new();
+    let places = Arc::clone(&s.app.at_once);
+    let taken = places.acquire_many_owned(100).await.unwrap();
+    let look = json!({ "view": { "id": "TST-1" } });
+    let calls = [look.clone(), comment()].map(|op| tokio::spawn(s.call(s.a, op)));
+    let other = s.ask(s.z, look);
+    a_while().await;
+    assert!(calls.iter().all(|call| !call.is_finished()) && !other.is_finished());
+    let retired = s.a.to_string();
+    let store = &s.app.store;
+    store
+        .trash(&owner_ctx(), TrashKind::Crew, &retired)
+        .unwrap();
+    drop(taken);
+    for call in calls {
+        let answer = timeout(LONG, call).await.expect("an answer").unwrap();
+        let refusal = answer.expect_err("nothing for whoever is retired");
+        let at_the_door = unknown_key(Source::Program);
+        assert_eq!(refusal.status, at_the_door.status);
+        assert_eq!(refusal.message, at_the_door.message);
+    }
+    assert_eq!(soon(other).await, 200);
+    assert_eq!(s.comments(), 0);
 }
 
 #[tokio::test]

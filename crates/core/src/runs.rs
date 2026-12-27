@@ -204,7 +204,7 @@ impl Store {
                 )?;
                 let asked = json!({ "claim": claim });
                 tx.event("claim.ask_handoff", Some(issue), Value::Null, asked)?;
-                issues.push(held_issue(tx.conn, issue, false)?);
+                issues.push(held_issue(tx.conn, crew, issue, false)?);
             }
             Ok(Reported { known, issues })
         })
@@ -487,20 +487,26 @@ fn without_handoff(conn: &Connection, session: &str) -> Result<Vec<(i64, i64)>, 
 fn held_issues(conn: &Connection, session: &str) -> Result<Vec<HeldIssue>, CoreError> {
     let held = held_by(conn, session)?;
     held.iter()
-        .map(|claim| held_issue(conn, claim.issue, claim.check))
+        .map(|claim| held_issue(conn, claim.crew, claim.issue, claim.check))
         .collect()
 }
 
-fn held_issue(conn: &Connection, issue: i64, check: bool) -> Result<HeldIssue, CoreError> {
-    let (title, outside) = conn.query_row(
-        "SELECT title, outside FROM issues WHERE id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+fn held_issue(
+    conn: &Connection,
+    crew: i64,
+    issue: i64,
+    check: bool,
+) -> Result<HeldIssue, CoreError> {
+    let (title, outside, crew) = conn.query_row(
+        "SELECT title, outside, crew.name FROM issues, crew WHERE issues.id = ?1 AND crew.id = ?2",
+        [issue, crew],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     Ok(HeldIssue {
         id: issue_name(conn, issue)?,
         title,
         outside,
+        crew,
         check,
     })
 }

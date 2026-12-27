@@ -394,6 +394,22 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
     }
 }
 
+/// SQLite says that in other words than for the rest of the database.
+#[test]
+fn an_index_for_searching_without_its_own_notes_is_damage_too() {
+    let b = Bench::new();
+    b.issue("Before");
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let conn = Connection::open(dir.path().join("nonlinear.db")).unwrap();
+    let sql = "UPDATE search_config SET v = 0 WHERE k = 'version'";
+    assert_eq!(conn.execute(sql, []).unwrap(), 1);
+    drop(conn);
+    let store = open(dir.path()).unwrap();
+    let e = store.search("Before", 10).unwrap_err().to_string();
+    assert!(e.contains("The database file is damaged"), "{e}");
+}
+
 /// An edit that was made before somebody swapped the database is there again once the right
 /// one is back, with what searches go by. And it is made once, even if it is asked for again.
 #[test]
@@ -935,6 +951,17 @@ fn a_big_change_makes_no_temporary_file() {
     assert!(makes_a_file(), "this test sees nothing");
 }
 
+/// Somebody in the crew, without the line in the history that they would have.
+fn crew_member(b: &Bench, id: i64) {
+    Connection::open(b.dir.path().join("nonlinear.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO crew(id, name, name_key, family) VALUES(?1, 'agent-a', 'agent-a', 'one')",
+            [id],
+        )
+        .unwrap();
+}
+
 #[test]
 fn the_same_request_twice_makes_one_change() {
     let b = Bench::empty();
@@ -973,6 +1000,7 @@ fn a_request_id_belongs_to_whoever_used_it() {
     let b = Bench::empty();
     let ctx = owner_ctx();
     b.store.write(&ctx, "note", &(), add_note).unwrap();
+    crew_member(&b, 1);
     let other = Ctx {
         actor: Actor::Crew(1),
         ..ctx
@@ -1032,6 +1060,7 @@ fn history_says_who_did_it() {
     let b = Bench::empty();
     let owner = owner_ctx();
     b.store.write(&owner, "note", &(), add_note).unwrap();
+    crew_member(&b, 7);
     let crew = Ctx {
         actor: Actor::Crew(7),
         session: Some("s1".into()),

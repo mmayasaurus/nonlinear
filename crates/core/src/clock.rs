@@ -66,11 +66,16 @@ pub const QUIET_UNSEEN: Ms = 120 * 60_000;
 /// Longer than this between ticks means the computer slept.
 pub const GAP: Ms = 2 * 60_000;
 
+const KEEP_FREE: u64 = 100_000_000;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub quiet: Ms,
     pub unseen: Ms,
     pub gap: Ms,
+    /// How much of a disk always stays free for other programs, in bytes. Only what needs
+    /// much of it and can wait asks for this.
+    pub keep_free: u64,
 }
 
 impl Limits {
@@ -87,6 +92,7 @@ impl Default for Limits {
             quiet: QUIET,
             unseen: QUIET_UNSEEN,
             gap: GAP,
+            keep_free: KEEP_FREE,
         }
     }
 }

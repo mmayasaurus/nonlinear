@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
-    Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, What, key_hash, new_key,
-    same_hash,
+    Actor, CantUse, CoreError, Ctx, Edit, Field, Moved, NewCrew, Store, ToTrash, TrashId,
+    TrashKind, Undone, What, key_hash, new_key, same_hash,
 };
 use nonlinear_wire::{CREW_FILE, CopyKind, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile};
 
@@ -157,7 +157,7 @@ impl KeyRing {
         ctx: &Ctx,
         id: i64,
         name: &str,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<i64>, CoreError> {
         const DONE: &str = "The agent has its new name, but it couldn't be saved in keys.json.";
         self.change(store, DONE, |_| store.rename_crew(ctx, id, name))
     }
@@ -183,6 +183,66 @@ impl KeyRing {
             self.change(store, DONE, |_| store.edit(ctx, edits))
         } else {
             store.edit(ctx, edits)
+        }
+    }
+
+    /// Takes back what a call changed. That can be somebody's name, or that they were retired.
+    pub(crate) fn undo(
+        &self,
+        store: &Store,
+        ctx: &Ctx,
+        event: i64,
+        anyway: Option<&str>,
+    ) -> Result<Undone, CoreError> {
+        const DONE: &str = "It was taken back, but what that means for the agents' keys couldn't \
+                            be saved in keys.json.";
+        let undo = || store.undo(ctx, event, anyway);
+        // As above. The core refuses everybody else.
+        if ctx.actor == Actor::Owner && store.undo_changes_the_crew(event)? {
+            self.change(store, DONE, |_| undo())
+        } else {
+            undo()
+        }
+    }
+
+    /// Puts things into the trash. The key of whoever is retired goes out of the file too.
+    pub(crate) fn trash(
+        &self,
+        store: &Store,
+        ctx: &Ctx,
+        these: &[ToTrash],
+    ) -> Result<Vec<i64>, CoreError> {
+        const DONE: &str = "The agent is retired and its key opens nothing any more, but it \
+                            couldn't be taken out of keys.json.";
+        let kinds = these.iter().map(|one| one.kind);
+        self.with_the_crew(store, ctx, kinds, DONE, || store.trash_all(ctx, these))
+    }
+
+    /// Puts things back. Whoever comes back to the crew gets a new key.
+    pub(crate) fn put_back(
+        &self,
+        store: &Store,
+        ctx: &Ctx,
+        these: &[TrashId],
+    ) -> Result<Vec<i64>, CoreError> {
+        const DONE: &str = "The agent is back in the crew, but its new key couldn't be saved in \
+                            keys.json.";
+        let kinds = these.iter().map(|one| one.kind);
+        self.with_the_crew(store, ctx, kinds, DONE, || store.put_all_back(ctx, these))
+    }
+
+    fn with_the_crew<T>(
+        &self,
+        store: &Store,
+        ctx: &Ctx,
+        mut kinds: impl Iterator<Item = TrashKind>,
+        done: &str,
+        change: impl FnOnce() -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        if ctx.actor == Actor::Owner && kinds.any(|kind| kind == TrashKind::Crew) {
+            self.change(store, done, |_| change())
+        } else {
+            change()
         }
     }
 
@@ -232,10 +292,19 @@ impl KeyRing {
     }
 }
 
-/// Writes `keys.json` as the crew is now.
+/// Writes `keys.json` as the crew is now. Whoever is in it and has no key gets one, and the
+/// key of whoever isn't is forgotten.
 fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
+    let names = store.crew_keys_by_name()?;
+    crew.keys
+        .retain(|id, _| names.iter().any(|(one, _)| one == id));
+    let ids = names.iter().map(|(id, _)| *id);
+    let missing: Vec<i64> = ids.filter(|id| !crew.keys.contains_key(id)).collect();
+    if !missing.is_empty() {
+        crew.keys.extend(store.issue_keys(&missing)?);
+    }
     let mut file: BTreeMap<String, &str> = BTreeMap::new();
-    for (id, name) in store.crew_keys_by_name()? {
+    for (id, name) in names {
         if let Some(key) = crew.keys.get(&id) {
             file.insert(name, key);
         }

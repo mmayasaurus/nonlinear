@@ -2,9 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
+    BeforeTrash, Call, CopyKind, Emptied, ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine,
+    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, ShownInTrash, Sign,
+    ToTrash, Trash, TrashId, TrashKind, Undone,
 };
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, from_value, json, to_value};
 
 fn call(op: Value) -> Value {
@@ -35,6 +38,8 @@ fn a_call_reads_as_it_is_written() {
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
         json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
         json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
+        json!({ "owner": { "undo": { "event": 5 } } }),
+        json!({ "owner": { "undo": { "event": 5, "anyway": "0a1b2c3d4e5f6071" } } }),
     ] {
         let read: Call = from_value(call(op.clone())).unwrap();
         assert_eq!(to_value(&read).unwrap(), call(op));
@@ -55,6 +60,23 @@ fn what_can_be_left_out_means_no() {
     assert!(!anyway && !issue.outside && issue.team.is_none());
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
+    // A yes that doesn't say to what is no yes. Then the owner is asked, as if there were none.
+    for undo in [
+        json!({ "event": 5 }),
+        json!({ "event": 5, "anyway": null }),
+        json!({ "event": 5, "anyway": false }),
+        json!({ "event": 5, "anyway": true }),
+    ] {
+        let read = from_value(json!({ "undo": undo })).unwrap();
+        assert!(matches!(
+            read,
+            OwnerOp::Undo {
+                event: 5,
+                anyway: None
+            }
+        ));
+    }
+    assert!(from_value::<OwnerOp>(json!({ "undo": { "event": 5, "anyway": 1 } })).is_err());
     // How much to give back is never guessed.
     assert!(from_value::<Op>(json!({ "search": { "words": "x" } })).is_err());
 }
@@ -77,6 +99,9 @@ fn what_the_server_does_not_know_is_never_ignored() {
             { "field": "colour", "from": null, "to": null }
         ] }] }),
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
+        json!({ "owner": { "undo": { "event": 5, "force": true } } }),
+        json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "at": 1 }] } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -225,8 +250,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert!(from_value::<Rows>(unknown).is_err());
 
     let line = json!({
-        "event": 9, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "outside": true,
+        "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
+        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
@@ -244,7 +269,84 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
+            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
+            "trash"
         ])
+    );
+}
+
+#[test]
+fn the_trash_and_an_undo_look_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(all: Value) {
+        for one in all.as_array().unwrap() {
+            let read: T = from_value(one.clone()).unwrap();
+            assert_eq!(&to_value(&read).unwrap(), one);
+        }
+    }
+    assert_eq!(
+        to_value(TrashKind::ALL).unwrap(),
+        json!([
+            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+        ])
+    );
+    let holds = json!({
+        "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
+        "versions": 6, "comments": 7, "facts": 8,
+    });
+    same::<Trash>(json!([
+        {
+            "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
+            "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
+        },
+        {
+            "items": [{
+                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
+                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "project": null, "outside": true,
+            }],
+            "in_backups_until": 5, "other_copies": 3, "unfinished": true,
+            "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
+        },
+    ]));
+    same::<BeforeTrash>(json!([{
+        "kind": "team", "id": "TST", "title": "Test", "holds": holds,
+        "held": [{
+            "id": "TST-1", "title": "An issue", "outside": true, "crew": "agent-a", "check": false,
+        }],
+        "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
+    }]));
+    same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
+    let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
+    assert!(from_value::<TrashId>(unknown.clone()).is_err());
+    // Who has it only stands there if the owner was shown that somebody does.
+    same::<ToTrash>(json!([
+        { "kind": "issue", "id": "TST-1" },
+        { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
+    ]));
+    assert!(from_value::<ToTrash>(unknown).is_err());
+    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    // Whoever doesn't say what they saw removes nothing.
+    let unseen = json!({ "kind": "file", "id": "4" });
+    assert!(from_value::<ShownInTrash>(unseen).is_err());
+
+    same::<Undone>(json!([{
+        "events": [7, 8],
+        "message": "TST-1 is back in In progress.",
+        "over": [{
+            "what": "TST-1", "field": "status", "called": "status", "now": "Done",
+            "back": "In progress", "by": "agent-a", "at": 1, "also": null,
+        }],
+        "had": [{ "issue": "TST-1", "status": "In progress", "crew": "agent-a" }],
+        "moved": [{ "from": "OTH-1", "to": "TST-1", "left_project": null, "left_labels": [],
+                    "hidden_status": null }],
+    }]));
+    let file = |removed| GoneFile { id: 3, removed };
+    assert_eq!(
+        file(false).to_string(),
+        "It came with file number 3, which is in the trash now."
+    );
+    assert_eq!(
+        file(true).to_string(),
+        "It came with file number 3, which was removed for good."
     );
 }

@@ -48,13 +48,17 @@ impl Tx<'_> {
         after: Value,
     ) -> Result<(), CoreError> {
         self.conn.execute(
-            "INSERT INTO events(at, actor, session_id, request_id, kind, issue_id, before, after)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO events(at, actor, session_id, request_id, op, step, undoes, kind, issue_id,
+                 before, after)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 self.now,
                 self.ctx.actor.author()?,
                 self.ctx.session,
                 self.ctx.request_id.map(|id| id.to_string()),
+                self.call.map(|call| call.op),
+                self.call.map(|call| call.step),
+                self.call.and_then(|call| call.undoes),
                 kind,
                 issue,
                 before.to_string(),
