@@ -271,7 +271,12 @@ impl Notices {
         match self.look() {
             Ok(MacShows::Allowed) => {}
             // Turned off meanwhile. Then nobody would see it.
-            Ok(_) => return,
+            Ok(_) => {
+                return self.log.line(format!(
+                    "notices were turned off meanwhile, so {} only in Nonlinear itself",
+                    stand(last.since.len())
+                ));
+            }
             Err(why) => return self.once_more(&mut coming, last, &why),
         }
         let there = self.standing(Some(&last));

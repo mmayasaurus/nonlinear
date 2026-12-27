@@ -736,6 +736,20 @@ fn what_is_over_before_it_stands_there_is_taken_away_too() {
 }
 
 #[test]
+fn what_waited_when_notices_were_turned_off_is_in_the_log() {
+    let b = bench();
+    b.tell(1, NoticeKind::Asked);
+    b.tell(2, NoticeKind::Asked);
+    b.tell(3, NoticeKind::Asked);
+    b.mac_says(MacShows::Off);
+    b.time_goes_by();
+    let said = b.said.lock().unwrap().clone();
+    let line = "notices were turned off meanwhile, so 2 things stand only in Nonlinear itself";
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].ends_with(line), "{said:?}");
+}
+
+#[test]
 fn it_isnt_tried_for_ever() {
     let b = bench();
     b.tell(1, NoticeKind::Asked);
