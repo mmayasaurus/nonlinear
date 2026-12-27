@@ -501,13 +501,20 @@ test.describe('words whose place has gone', () => {
 
   test('what comes back is what was thrown away, letter for letter', async ({ page }) => {
     await open(page, { lost: 'odd' })
-    const words = () => lines(page).last().locator('.were-writing-words').evaluate((one) => one.textContent)
-    const before = await lines(page).first().locator('.were-writing-words').evaluate((one) => one.textContent)
+    // As somebody gets it who marks the words by hand, with every space and every empty line.
+    const words = () => lines(page).last().locator('.were-writing-words').innerText()
+    const before = await lines(page).first().locator('.were-writing-words').innerText()
     expect(before).toBe('  It begins with two spaces,\n\nand ends with one. ')
     await throwAway(page, 'It begins with two spaces,')
     await button(page, 'Undo that').click()
     await expect(lines(page)).toHaveCount(2)
     expect(await words()).toBe(before)
+  })
+
+  test('each line of the words runs the way it was written', async ({ page }) => {
+    await open(page, { lost: 'odd' })
+    const runs = await lines(page).filter({ hasText: 'And this line is English' }).locator('.were-writing-words > *').evaluateAll((all) => all.map((one) => `${getComputedStyle(one).direction} ${getComputedStyle(one).display}`))
+    expect(runs).toEqual(['rtl block', 'ltr block'])
   })
 
   test('without a clipboard the message says how to copy by hand', async ({ page }) => {

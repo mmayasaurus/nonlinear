@@ -4,6 +4,7 @@ import { Button } from './button.tsx'
 import type { Draft, Drafting } from './drafts.ts'
 import { useNextLine } from './lines.ts'
 import { Words } from './long-words.tsx'
+import { runsOf } from './markdown.tsx'
 import { toast } from './toast.tsx'
 import './you-were-writing.css'
 
@@ -98,9 +99,16 @@ export function YouWereWriting({ drafts, write, throwAway, gone, onCopy = copyHe
             <p className="were-writing-where">
               <AnyWords>{where}</AnyWords>
             </p>
-            <p className="were-writing-words">
-              <Words>{draft.text}</Words>
-            </p>
+            <div className="were-writing-words">
+              {draft.text.split('\n').map((line, i) => (
+                // Each line runs the way it was written: Hebrew from the right, and the
+                // English line below it from the left. A line is never moved, so its place
+                // is its key.
+                <div key={i} dir={runsOf(line)}>
+                  {line === '' ? <br /> : <Words>{line}</Words>}
+                </div>
+              ))}
+            </div>
             <div className="were-writing-acts">
               <Button
                 size="small"
