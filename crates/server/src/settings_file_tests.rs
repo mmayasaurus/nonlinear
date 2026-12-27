@@ -61,6 +61,14 @@ fn no_swap(_: &Path, _: &Path) -> io::Result<()> {
     Err(Errno::NOTSUP.into())
 }
 
+/// The same disk, and somebody writes after the first look.
+fn no_swap_after(text: &str) -> impl Fn(&Path, &Path) -> io::Result<()> {
+    move |_, file| {
+        writes(file, text);
+        no_swap(file, file)
+    }
+}
+
 #[test]
 fn what_came_out_is_the_copy() {
     for can_swap in [true, false] {
@@ -79,29 +87,27 @@ fn what_came_out_is_the_copy() {
     }
 }
 
-/// The last look, on a disk that can let two files change places and on one that can't.
+/// Nothing is even swapped then: its program could read our text for a moment.
 #[test]
 fn a_file_that_has_changed_since_stays_and_leaves_no_copy() {
-    for can_swap in [true, false] {
-        let b = bench("old");
-        let seen = read(&b.file).unwrap();
-        writes(&b.file, "theirs");
-        let done = match can_swap {
-            true => seen.replace("new"),
-            false => seen.replace_with("new", &no_swap),
-        };
-        assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
-        assert_eq!((b.text().as_str(), b.others()), ("theirs", vec![]));
-        // Gone altogether is another one too.
-        let seen = read(&b.file).unwrap();
-        fs::rename(&b.file, b.dir.path().join("away")).unwrap();
-        let done = match can_swap {
-            true => seen.replace("new"),
-            false => seen.replace_with("new", &no_swap),
-        };
-        assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
-        assert!(!b.file.exists());
-    }
+    let never = |_: &Path, _: &Path| -> io::Result<()> { panic!("swapped") };
+    let b = bench("old");
+    let seen = read(&b.file).unwrap();
+    writes(&b.file, "theirs");
+    let done = seen.replace_with("new", &never);
+    assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
+    assert_eq!((b.text().as_str(), b.others()), ("theirs", vec![]));
+    // Where nothing can be swapped there is another look, after the copy was made.
+    let seen = read(&b.file).unwrap();
+    let done = seen.replace_with("new", &no_swap_after("theirs again"));
+    assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
+    assert_eq!((b.text().as_str(), b.others()), ("theirs again", vec![]));
+    // Gone altogether is another one too.
+    let seen = read(&b.file).unwrap();
+    fs::rename(&b.file, b.dir.path().join("away")).unwrap();
+    let done = seen.replace("new");
+    assert!(matches!(done, Err(NotWritten::Changed)), "{done:?}");
+    assert!(!b.file.exists());
 }
 
 /// Its program writes at the worst moments: whatever is the newest is what stays.

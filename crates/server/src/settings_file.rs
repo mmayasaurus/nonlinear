@@ -136,6 +136,9 @@ impl Seen {
             self.settle();
             return Ok(());
         };
+        // Until something goes back, its program could read ours, and write that again without
+        // its own last change. So nothing is swapped that has changed already.
+        self.last_look(before)?;
         match swap(new.path(), &self.file) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Err(NotWritten::Changed),
@@ -160,6 +163,15 @@ impl Seen {
         let is_back = self.put_back(old, text.as_bytes(), came_out.ok(), swap);
         self.settle();
         Err(if is_back { why } else { NotWritten::KeptBeside })
+    }
+
+    /// As late as it can be.
+    fn last_look(&self, before: &str) -> Result<(), NotWritten> {
+        match fs::read(&self.file) {
+            Ok(now) if now == before.as_bytes() => Ok(()),
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+            _ => Err(NotWritten::Changed),
+        }
     }
 
     /// Who may read and write it now.
@@ -201,18 +213,14 @@ impl Seen {
         false
     }
 
-    /// For a disk that can't let two files change places. The last look is as late as it can
-    /// be, and what is written between that and the next step is lost.
+    /// For a disk that can't let two files change places. What is written between the last look
+    /// and the next step is lost there.
     fn write_over(&self, new: NamedTempFile, before: &str) -> Result<(), NotWritten> {
         let old = beside(&self.name)?;
         old.as_file().write_all(before.as_bytes())?;
         old.as_file().set_permissions(self.who_may()?)?;
         old.as_file().sync_all()?;
-        match fs::read(&self.file) {
-            Ok(now) if now == before.as_bytes() => {}
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-            _ => return Err(NotWritten::Changed),
-        }
+        self.last_look(before)?;
         new.persist(&self.file).map_err(|error| error.error)?;
         // It is done by now. If the copy can't have its name, it keeps the one that it has.
         let _ = self.keep(old).map_err(|(old, _)| old.keep());
