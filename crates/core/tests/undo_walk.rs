@@ -46,7 +46,7 @@ enum Call {
     /// Two labels become one.
     Join(Index, Index),
     /// What the agents call the owner.
-    CallOwner(usize),
+    OwnerNamed(usize),
 }
 
 fn call() -> impl Strategy<Value = Call> {
@@ -80,7 +80,7 @@ fn call() -> impl Strategy<Value = Call> {
         2 => (0..18_usize, prop::option::of(0..4_usize), any::<bool>(), 0..3_usize)
             .prop_map(|(status, owner, day, files)| Call::File(status, owner, day, files)),
         2 => (one(), one()).prop_map(|(from, into)| Call::Join(from, into)),
-        1 => (0..3_usize).prop_map(Call::CallOwner),
+        1 => (0..3_usize).prop_map(Call::OwnerNamed),
     ]
 }
 
@@ -425,7 +425,7 @@ impl Walk {
                 let seen = b.store.before_join(from.id, into.id).ok();
                 let _ = b.store.join_labels(&owner, from.id, into.id, seen.as_ref());
             }
-            Call::CallOwner(name) => {
+            Call::OwnerNamed(name) => {
                 let name = [None, Some("Skipper"), Some("Captain")][*name];
                 let _ = b.store.call_owner(&owner, name);
             }
