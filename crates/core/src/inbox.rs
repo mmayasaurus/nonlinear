@@ -146,17 +146,24 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
 /// Nonlinear closed its own notice.
 pub(crate) fn question_is_over(tx: &Tx, ask: i64) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE inbox SET done_at = ?1 WHERE ask_id = ?2 AND done_at IS NULL",
-        params![tx.now, ask],
+        "UPDATE inbox SET done_at = ?1, done_step = ?3 WHERE ask_id = ?2 AND done_at IS NULL",
+        params![tx.now, ask, this_step(tx)],
     )?;
     Ok(())
+}
+
+/// The step of this change, which a line keeps if the change ends its wait: if the owner
+/// takes that step back, the wait is as it was before. Nothing for the housekeeping, which
+/// nobody can take back.
+fn this_step(tx: &Tx) -> Option<i64> {
+    tx.call.as_ref().map(|call| call.step)
 }
 
 /// A question waits again, because the owner never said what an agent passed on.
 pub(crate) fn question_waits_again(tx: &Tx, ask: i64) -> Result<(), CoreError> {
     question_is_over(tx, ask)?;
     tx.conn.execute(
-        "UPDATE inbox SET done_at = NULL WHERE ask_id = ?1 AND kind = 'asked'",
+        "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE ask_id = ?1 AND kind = 'asked'",
         [ask],
     )?;
     Ok(())
@@ -165,9 +172,9 @@ pub(crate) fn question_waits_again(tx: &Tx, ask: i64) -> Result<(), CoreError> {
 /// An issue doesn't wait for a check any more.
 pub(crate) fn check_is_over(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     tx.conn.execute(
-        "UPDATE inbox SET done_at = ?1
+        "UPDATE inbox SET done_at = ?1, done_step = ?3
          WHERE issue_id = ?2 AND kind = 'needs_your_check' AND done_at IS NULL",
-        params![tx.now, issue],
+        params![tx.now, issue, this_step(tx)],
     )?;
     Ok(())
 }
@@ -187,7 +194,8 @@ pub(crate) fn said_in_this_change(tx: &Tx, issue: i64) -> Result<Option<i64>, Co
 
 /// Counts the lines anew that are about something of this step, or of a step that it took
 /// back, and so on down to what somebody did first. A line about what was taken back
-/// isn't shown, and comes back when that is done again.
+/// isn't shown, and comes back when that is done again. A wait that one of these steps
+/// ended is open again while that step is taken back.
 pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
     let (mut events, mut issues) = (BTreeSet::new(), BTreeSet::new());
     let mut next = Some(step);
@@ -244,6 +252,23 @@ pub(crate) fn count_anew(tx: &Tx, step: i64) -> Result<(), CoreError> {
                 .conn
                 .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [line])?,
         };
+    }
+    // What is done again ends the wait by itself, like the first time.
+    for step in seen {
+        if !is_undone(tx.conn, step)? {
+            continue;
+        }
+        // Not if the same thing waits in a newer line already: that one is the wait of
+        // today, and the old one stays what it was.
+        tx.conn.execute(
+            "UPDATE inbox SET done_at = NULL, done_step = NULL
+             WHERE done_step = ?1 AND NOT EXISTS(
+                 SELECT 1 FROM inbox newer
+                 WHERE newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
+                   AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
+                   AND newer.done_at IS NULL)",
+            [step],
+        )?;
     }
     Ok(())
 }

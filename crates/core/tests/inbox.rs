@@ -6,7 +6,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::bin::{empty, put_back, trash};
-use common::edits::{drag, invalid, new_project, row};
+use common::edits::{drag, invalid, new_project, row, status};
 use common::{MINUTE, create, new_issue, newest_event, question, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
@@ -713,6 +713,50 @@ fn a_line_goes_with_an_undo_and_comes_back_when_that_is_taken_back() {
     );
     assert_eq!(numbers(&b).1, 1);
     assert_eq!(row(&b, &id).flags, [Flag::Stuck]);
+}
+
+/// The owner drags work that waits for their check somewhere else, and takes that back. It
+/// waits again as before, so its line is open again, and a notice that wasn't shown yet
+/// comes after all.
+#[test]
+fn a_wait_that_an_undo_brings_back_has_its_line_open_again() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    the_owner_checks(&b);
+    finishes(&b, &a, &id, "Ready.");
+    let over = |b: &Bench| -> Vec<bool> {
+        let all = lines(b, EVERYTHING);
+        all.iter().map(|line| line.done_at.is_some()).collect()
+    };
+    let todo = status(&b, "TST", "todo");
+    let moved = drag(&b, &id, todo, None).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), []);
+
+    let back = b.store.undo(&owner_ctx(), moved[0], false).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![false], 1));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+    // Dragged away once more by taking that back, it is over again, and waits again when
+    // that is taken back too.
+    let again = b.store.undo(&owner_ctx(), back.events[0], false).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
+    let back = b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![false], 1));
+    let again = b.store.undo(&owner_ctx(), back.events[0], false).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![true], 0));
+
+    // If the same wait has a newer line that is open, an undo leaves the old one alone.
+    // That line is put here by hand: a drag that the work has come back from since is as
+    // it was before already, and taking it back changes nothing.
+    seed(
+        &b,
+        "seed",
+        "INSERT INTO inbox(at, first_at, kind, issue_id, event_id, events)
+         SELECT at, at, kind, issue_id, event_id, events FROM inbox",
+    );
+    b.store.undo(&owner_ctx(), again.events[0], false).unwrap();
+    assert_eq!((over(&b), numbers(&b).0), (vec![true, false], 1));
 }
 
 /// A line that stands for several things loses only what was taken back.

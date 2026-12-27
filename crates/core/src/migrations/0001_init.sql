@@ -184,7 +184,8 @@ CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
   events TEXT NOT NULL,                                       -- all the events that it is about, as a list of numbers
   count INTEGER NOT NULL DEFAULT 1,                           -- how many of them weren't taken back. None: not shown.
   read_at INTEGER,
-  done_at INTEGER) STRICT;                                    -- since when it doesn't wait for the owner any more
+  done_at INTEGER,                                            -- since when it doesn't wait for the owner any more
+  done_step INTEGER) STRICT;                                  -- the step that ended the wait: taken back, it waits again
 CREATE INDEX inbox_by_issue ON inbox(issue_id);               -- what an undo, an emptying and a new line look up
 CREATE INDEX inbox_by_ask ON inbox(ask_id) WHERE ask_id IS NOT NULL;  -- the line of a question that was answered
 -- The number beside "Inbox", without reading a line that was read.
