@@ -705,6 +705,8 @@ struct Heard {
     from: i64,
     to: i64,
     issues: BTreeSet<String>,
+    /// What else changed, such as `asks`.
+    parts: BTreeSet<String>,
     too_many: bool,
     life: String,
 }
@@ -730,11 +732,15 @@ fn window_listens(work: &Work) {
             };
             let changes = &message["ok"];
             let to = changes["at"].as_i64().unwrap();
-            let issues = changes["issues"].as_array().unwrap().iter();
+            let all = |of: &str| {
+                let all = changes[of].as_array().unwrap().iter();
+                all.map(|one| one.as_str().unwrap().into()).collect()
+            };
             work.heard.lock().unwrap().push(Heard {
                 from,
                 to,
-                issues: issues.map(|id| id.as_str().unwrap().into()).collect(),
+                issues: all("issues"),
+                parts: all("parts"),
                 too_many: changes["too_many"] == true,
                 life: message["life"].as_str().unwrap().into(),
             });
@@ -1014,16 +1020,25 @@ fn nothing_was_done_twice(changes: &[Change], passing: &Passing, look: &Look) {
     );
 }
 
+/// Which part of what the window shows changes with an event, besides its issue. Everything that
+/// this test does changes only these.
+const PARTS: &str = "CASE
+        WHEN kind LIKE 'ask.%' THEN 'asks'
+        WHEN kind LIKE 'brain.%' THEN 'brain'
+        WHEN kind LIKE 'session.%' AND kind <> 'session.watch' OR kind LIKE 'crew.%' THEN 'crew'
+        WHEN kind LIKE 'team.%' THEN 'teams'
+    END";
+
 /// Whatever is in the history, the window was told of it, or that it has to load everything.
 fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
-    let mut statement = look
-        .conn
-        .prepare(
-            "SELECT events.id, 'TST-' || number FROM events JOIN issues ON issues.id = issue_id",
-        )
-        .unwrap();
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
-    let events: BTreeMap<i64, String> = rows.unwrap().collect::<Result<_, _>>().unwrap();
+    let sql = format!(
+        "SELECT events.id, 'TST-' || number, {PARTS} FROM events
+         LEFT JOIN issues ON issues.id = issue_id"
+    );
+    let mut statement = look.conn.prepare(&sql).unwrap();
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))));
+    let events: BTreeMap<i64, (Option<String>, Option<String>)> =
+        rows.unwrap().collect::<Result<_, _>>().unwrap();
     let mut at = 0;
     for one in heard {
         // It goes on where the last message ended. A number that is lower or a server that says
@@ -1038,7 +1053,10 @@ fn the_window_missed_nothing(heard: &[Heard], look: &Look) {
         at = one.to;
         let missed: Vec<_> = events
             .range((Excluded(one.from), Included(one.to)))
-            .filter(|(_, issue)| !one.issues.contains(*issue))
+            .filter(|(_, (issue, part))| {
+                issue.as_ref().is_some_and(|it| !one.issues.contains(it))
+                    || part.as_ref().is_some_and(|it| !one.parts.contains(it))
+            })
             .collect();
         assert!(
             missed.is_empty(),
