@@ -12,8 +12,9 @@ export interface Anchor extends RefObject<Element | null> {
   bring?: () => boolean
 }
 
-/** In milliseconds. Whoever is in the middle of a word doesn't pause for that long. */
-const PAUSE = 400
+/** In milliseconds. Whoever is in the middle of a word doesn't pause for that long, and
+    whoever had the focus on a line for that long has seen it. */
+export const PAUSE = 400
 let resting: ReturnType<typeof setTimeout> | undefined
 
 /** The line of a list that this is, or that it stands in. React Aria writes it there. */
@@ -29,9 +30,9 @@ function asItIs(one: Element | null | undefined): () => HTMLElement | null {
   return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && lineOf(one) === line ? one : null)
 }
 
-/** To call when something closes by itself, or when the focus moves on by itself. Somebody may be typing into it, and the rest of the
+/** To call when something closes by itself. Somebody may be typing into it, and the rest of the
     word would go to whatever has the focus then: it could give an issue to somebody else. So
-    all keys rest until there is a pause. */
+    the keys that do something rest until there is a pause. `keepBack` says which ones those are. */
 export function restKeys() {
   if (resting === undefined) window.addEventListener('keydown', keepBack, true)
   clearTimeout(resting)
@@ -41,9 +42,14 @@ export function restKeys() {
   }, PAUSE)
 }
 
-function keepBack(event: KeyboardEvent) {
+/** Holds this key back if it does something, and the keys rest from then on. For a key that
+    comes in a moment in which nobody can have seen what it is for: `restKeys` alone would
+    only hear the next one. */
+export function keepBack(event: KeyboardEvent) {
   // These are no part of a word, and are meant for what is on the screen now.
   if (event.key === 'Escape' || event.key === 'Tab' || event.metaKey || event.ctrlKey) return
+  // A key that is only held does nothing by itself.
+  if (['Shift', 'Alt', 'CapsLock'].includes(event.key)) return
   // Whoever went to a field meanwhile writes there, and changes nothing else.
   if (isWrittenIn(event.target, event.key)) return
   // Neither does a key that only goes along the lines of a list. Whoever goes through one
