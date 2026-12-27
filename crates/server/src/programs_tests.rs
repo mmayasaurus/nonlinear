@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
@@ -125,40 +125,97 @@ fn only_what_says_so_is_a_plan() {
 /// What this changes is looked at, and not what a program sees: most who run the tests have
 /// no key that could be missing there.
 #[test]
-fn a_program_is_started_without_paid_keys_and_with_one_folder_at_most() {
+fn a_program_is_started_without_paid_keys_and_with_its_own_folder() {
     let folder = Path::new("/accounts/one");
-    let none: &[&str] = &[];
+    let (claude, codex) = ("CLAUDE_CONFIG_DIR", "CODEX_HOME");
     let of_claude = ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"];
-    for (program, given, sets, more) in [
-        (AiProgram::Claude, None, None, none),
-        (AiProgram::Codex, None, None, none),
+    let of_codex = ["CODEX_ACCESS_TOKEN"];
+    let all = [&of_claude[..], &of_codex].concat();
+    // As the owner's own shell has it, where only Claude's settings are somewhere else.
+    let theirs = Places {
+        claude: Some("/theirs".into()),
+        tokens: true,
+        ..Places::under(Path::new("/h"))
+    };
+    let for_tests = Places::under(Path::new("/tests"));
+    type Case<'a> = (
+        &'a Places,
+        AiProgram,
+        Option<&'a Path>,
+        &'a [(&'a str, &'a str)],
+        Vec<&'a str>,
+    );
+    let usual = [(claude, "/theirs"), ("HOME", "/h")];
+    let cases: [Case; 9] = [
+        (&theirs, AiProgram::Claude, None, &usual, vec![codex]),
+        (&theirs, AiProgram::Codex, None, &usual, vec![codex]),
+        (&theirs, AiProgram::Antigravity, None, &usual, vec![codex]),
         (
+            &theirs,
             AiProgram::Claude,
             Some(folder),
-            Some("CLAUDE_CONFIG_DIR"),
-            &of_claude,
+            &[(claude, "/accounts/one"), ("HOME", "/h")],
+            [&[codex], &of_claude[..]].concat(),
         ),
         (
+            &theirs,
             AiProgram::Codex,
             Some(folder),
-            Some("CODEX_HOME"),
-            &["CODEX_ACCESS_TOKEN"],
+            &[
+                (claude, "/theirs"),
+                (codex, "/accounts/one"),
+                ("HOME", "/h"),
+            ],
+            of_codex.to_vec(),
         ),
-        (AiProgram::Antigravity, Some(folder), None, none),
-    ] {
-        let command = starts(Path::new("/x"), &["a", "b"], program, given);
+        // It has no variable for such a folder.
+        (
+            &theirs,
+            AiProgram::Antigravity,
+            Some(folder),
+            &usual,
+            vec![codex],
+        ),
+        // A home folder for tests is all that there is.
+        (
+            &for_tests,
+            AiProgram::Claude,
+            None,
+            &[("HOME", "/tests")],
+            [&[claude, codex], &all[..]].concat(),
+        ),
+        (
+            &for_tests,
+            AiProgram::Antigravity,
+            None,
+            &[("HOME", "/tests")],
+            [&[claude, codex], &all[..]].concat(),
+        ),
+        (
+            &for_tests,
+            AiProgram::Codex,
+            Some(folder),
+            &[(codex, "/accounts/one"), ("HOME", "/tests")],
+            [&[claude], &all[..]].concat(),
+        ),
+    ];
+    for (places, program, given, sets, more) in cases {
+        let command = starts(places, Path::new("/x"), &["a", "b"], program, given);
+        let text = |word: &OsStr| word.to_str().unwrap().to_owned();
         let (set, taken): (Vec<_>, Vec<_>) = command.get_envs().partition(|(_, to)| to.is_some());
-        let set: Vec<_> = set
+        let mut set: Vec<(String, String)> = set
             .into_iter()
-            .map(|(name, to)| (name.to_str(), to))
+            .map(|(name, to)| (text(name), text(to.unwrap())))
             .collect();
-        let expected = sets.map(|name| (Some(name), Some(folder.as_os_str())));
-        assert_eq!(set, Vec::from_iter(expected), "{program:?}");
-        let mut taken: Vec<&str> = taken.iter().filter_map(|(name, _)| name.to_str()).collect();
-        let mut keys: Vec<&str> = paid().chain(more.iter().copied()).collect();
+        set.sort_unstable();
+        let expected = sets.iter().map(|(name, to)| ((*name).into(), (*to).into()));
+        assert_eq!(set, expected.collect::<Vec<_>>(), "{program:?} {given:?}");
+        let mut taken: Vec<String> = taken.iter().map(|(name, _)| text(name)).collect();
+        let mut keys = more;
+        keys.extend(paid());
         taken.sort_unstable();
         keys.sort_unstable();
-        assert_eq!(taken, keys);
+        assert_eq!(taken, keys, "{program:?} {given:?}");
         assert_eq!(command.get_current_dir(), Some(Path::new("/")));
     }
 }
@@ -232,6 +289,7 @@ fn the_real_places_are_made_from_the_environment() {
     let non = "/Apps/Nonlinear.app/Contents/MacOS/non";
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));
     assert_eq!((places.claude, places.codex), (None, None));
+    assert!(places.tokens);
 
     // As a terminal does. What isn't a whole path could be anywhere, and nothing comes twice.
     let places = found(&[
@@ -255,6 +313,7 @@ fn the_real_places_are_made_from_the_environment() {
     .unwrap();
     assert_eq!(places.search, [PathBuf::from("/tried/.local/bin")]);
     assert_eq!(places.claude, None);
+    assert!(!places.tokens);
     assert_eq!(places.non.as_deref(), Some(Path::new(non)));
 
     assert!(found(&[("PATH", "/bin")]).is_none());
