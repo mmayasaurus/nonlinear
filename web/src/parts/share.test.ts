@@ -60,6 +60,26 @@ test('short ones follow each other soon, but never two at once', () => {
   expect(said).toEqual(['a', 'b', 'c'])
 })
 
+test('a second try waits until no first one is left, and until nothing was drawn for three seconds', () => {
+  const said: string[] = []
+  const again = waitForTurn(() => said.push('again'), true)
+  for (const name of ['a', 'b']) text(name, 10, said)
+  // The short ones first, although it came before them.
+  vi.advanceTimersByTime(400)
+  expect(said).toEqual(['a', 'b'])
+  // Then the page is at rest, and it still waits: its try can take long.
+  vi.advanceTimersByTime(2_500)
+  expect(said).toEqual(['a', 'b'])
+  vi.advanceTimersByTime(400)
+  expect(said).toEqual(['a', 'b', 'again'])
+  // One that goes away waits no longer.
+  const other = waitForTurn(() => said.push('other'), true)
+  other()
+  again()
+  vi.advanceTimersByTime(100)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 test('whoever goes away waits no longer, and holds up nobody', () => {
   const said: string[] = []
   const leave = ['a', 'b', 'c'].map((name) => waitForTurn(() => said.push(name)))

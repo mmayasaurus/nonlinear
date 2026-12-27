@@ -5,22 +5,26 @@ mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::slice;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use common::bin::{empty, put_back, trash};
 use common::edited::{
-    an_issue_goes_to_another_team, issues_are_edited, projects_are_edited, the_rest_is_edited,
+    all_goes_into_the_trash, an_issue_goes_to_another_team, issues_are_edited, projects_are_edited,
+    the_rest_is_edited,
 };
+use common::edits::basics;
+use common::kinds::all_kinds;
 use common::{
     DAY, Step, World, create, led_by, new_issue, newest_event, parts, question, row_id, seed, step,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     Actor, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow, NewCrew, NewHandoff, Part,
-    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, Trouble,
+    ProofFile, QUIET, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -330,7 +334,13 @@ fn changes_name_each_issue_once() {
         b.store.rename_crew(&owner_ctx(), z.id, "agent-z").unwrap();
     });
     let (names, _) = only(&[&theirs, &nobodys]);
-    let parts = vec![Part::Projects, Part::Crew, Part::Brain, Part::Asks];
+    let parts = vec![
+        Part::Projects,
+        Part::Crew,
+        Part::Brain,
+        Part::Asks,
+        Part::Trash,
+    ];
     assert_eq!(renamed, (names, parts));
 
     // One in the trash is named too, or nobody would take it off their list.
@@ -461,50 +471,49 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
     assert_eq!(everything(since(&b, newest_event(&b) - 1)), Part::ALL);
 }
 
-/// What looks like a kind of event in the core's sources and isn't one: the names of
-/// three requests, a column, and a file's name in a test.
-const NO_KINDS: [&str; 6] = [
-    "backup.failed",
-    "backup.made",
-    "backup.told",
-    "a.b",
-    "s.kind",
-    "cs.kind",
-];
-
-/// Everything between quotes that is two words with a dot between them, apart from the
-/// names of files.
-fn kinds_in(source: &str) -> BTreeSet<String> {
-    let word =
-        |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c == '_');
-    let kind = |text: &&str| {
-        text.split_once('.').is_some_and(|(first, second)| {
-            word(first) && word(second) && !["db", "rs", "lock", "txt"].contains(&second)
-        })
-    };
-    let quoted = source.split('"').filter(kind);
-    quoted.map(Into::into).collect()
+/// What was tied to it, and what had it on, can't be found any more.
+#[test]
+fn whoever_missed_that_the_trash_was_emptied_loads_everything() {
+    let b = Bench::quick();
+    let above = b.issue("Above");
+    let mut new = new_issue("Goes");
+    new.parent = Some(above.clone());
+    let goes = create(&b, new);
+    let at = newest_event(&b);
+    trash(&b, TrashKind::Issue, &goes);
+    assert_eq!(since(&b, at).issues, [above, goes.clone()]);
+    empty(&b, &[(TrashKind::Issue, &goes)]);
+    let everything = since(&b, at);
+    assert!(everything.too_many);
+    assert_eq!(everything.parts, Part::ALL);
+    // Nothing more is told of it later.
+    assert!(!since(&b, newest_event(&b)).too_many);
 }
 
-/// Every kind of event that the core writes, by its sources.
-fn all_kinds() -> BTreeSet<String> {
-    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut kinds = BTreeSet::new();
-    for file in fs::read_dir(sources).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        // These two only read events, and the tests are no part of the core.
-        let skipped = ["changes.rs", "history.rs"].contains(&name) || name.ends_with("_tests.rs");
-        if path.is_file() && !skipped {
-            kinds.extend(kinds_in(&fs::read_to_string(&path).unwrap()));
-        }
-    }
-    for no_kind in NO_KINDS {
-        assert!(kinds.remove(no_kind), "{no_kind} isn't there any more");
-    }
-    // As many as there were when this was written.
-    assert!(kinds.len() >= 39, "{}: {kinds:?}", kinds.len());
-    kinds
+/// The list of those who are retired says how much each of them finished.
+#[test]
+fn what_a_retired_one_finished_is_told_anew() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mut new = new_issue("Theirs");
+    new.kind = Some("docs".into());
+    let id = create(&b, new);
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "It works.").unwrap();
+    let other = b.issue("Nobody's");
+    trash(&b, TrashKind::Crew, a.id);
+    let finished = || basics(&b).retired[0].finished;
+    let told = |change: &dyn Fn()| after(&b, change).1.contains(&Part::Crew);
+    assert_eq!(finished(), 1);
+    assert!(told(&|| trash(&b, TrashKind::Issue, &id)));
+    assert_eq!(finished(), 0);
+    assert!(told(&|| put_back(&b, TrashKind::Issue, &id)));
+    assert_eq!(finished(), 1);
+    let open = || b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert!(told(&open));
+    assert_eq!(finished(), 0);
+    // Nothing of theirs is another one then.
+    assert!(!told(&|| trash(&b, TrashKind::Issue, &other)));
 }
 
 /// A new kind that nobody thought of here would make every window load everything
@@ -515,7 +524,8 @@ fn every_kind_of_event_that_the_core_writes_is_known() {
     for kind in &all_kinds() {
         let at = newest_event(&b);
         seed(&b, kind, "");
-        assert!(!since(&b, at).too_many, "nobody knows {kind}");
+        let everything = kind == "trash.empty";
+        assert_eq!(since(&b, at).too_many, everything, "{kind}");
     }
 }
 
@@ -601,10 +611,11 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let mut says = |change: &dyn Fn(), wanted: &[(&str, &str, &str, &str)]| {
         let lines = each(change);
         // Whoever reads all of it should find no line that says nothing. A place in a
-        // column is all that has no words: the line says that it changed, and a number of
-        // the database is nothing to read.
-        let only_a_place = |line: &&Line| ["board.renumber", "issue.order"].contains(&&*line.1);
-        for line in lines.iter().filter(|line| !only_a_place(line)) {
+        // column has no words: the line says that it changed, and a number of the database
+        // is nothing to read. And what a comment says isn't told while it is in the trash.
+        let has_no_words =
+            |line: &&Line| ["board.renumber", "comment.trash", "issue.order"].contains(&&*line.1);
+        for line in lines.iter().filter(|line| !has_no_words(line)) {
             assert!(line.2.is_some() || line.3.is_some(), "no words: {line:?}");
         }
         seen.extend(lines.iter().map(|line| line.1.clone()));
@@ -642,7 +653,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(&|| add("agent-a"), &[("owner", "crew.add", "", "agent-a")]);
     says(&|| add("agent-x"), &[("owner", "crew.add", "", "agent-x")]);
     says(
-        &|| b.store.rename_crew(&owner(), id(1), "agent-b").unwrap(),
+        &|| done(b.store.rename_crew(&owner(), id(1), "agent-b").unwrap()),
         &[("owner", "crew.rename", "agent-x", "agent-b")],
     );
     says(
@@ -758,12 +769,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     ] {
         let both = ("owner", "issue.relate", "", words);
         says(
-            &|| b.store.relate(&owner(), one, kind, two).unwrap(),
+            &|| done(b.store.relate(&owner(), one, kind, two).unwrap()),
             &[both, both],
         );
     }
     says(
-        &|| b.store.stuck(&owner(), one, Some("No idea.")).unwrap(),
+        &|| done(b.store.stuck(&owner(), one, Some("No idea.")).unwrap()),
         &[("owner", "issue.stuck", "", "No idea.")],
     );
     says(
@@ -778,7 +789,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     says(
-        &|| b.store.stuck(&owner(), one, None).unwrap(),
+        &|| done(b.store.stuck(&owner(), one, None).unwrap()),
         &[("owner", "issue.stuck", "No idea.", "")],
     );
     let long = "word ".repeat(100);
@@ -843,7 +854,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     led_by(b, id(0));
     for (old, new) in [("agent-a", "agent-z"), ("agent-z", "agent-a")] {
         says(
-            &|| b.store.rename_crew(&owner(), id(0), new).unwrap(),
+            &|| done(b.store.rename_crew(&owner(), id(0), new).unwrap()),
             &[("owner", "crew.rename", old, new)],
         );
     }
@@ -1008,6 +1019,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     projects_are_edited(b, &mut says);
     the_rest_is_edited(b, id(0), &mut says);
     an_issue_goes_to_another_team(b, [&ctx(0), &ctx(1)], &mut says);
+    all_goes_into_the_trash(b, &ctx(0), &mut says);
 
     // What the owner chose, and what Nonlinear does by itself.
     let elsewhere = TempDir::new().unwrap();
@@ -1377,7 +1389,7 @@ fn the_history_comes_in_pieces_newest_first() {
     assert!(
         first
             .iter()
-            .all(|line| !line.can_undo && line.by == "owner")
+            .all(|line| !line.can_undo && !line.undone && line.by == "owner")
     );
     let next = read(Some(&id), Some(first[1].event), 3);
     assert_eq!(text(&next), ["2", "1", "0"]);
@@ -1458,6 +1470,10 @@ fn why_a_claim_ended_is_said_in_words() {
         "finished",
         "waiting",
         "checked",
+        "new status",
+        "another team",
+        "retired",
+        "trash",
     ];
     b.store
         .write(&owner_ctx(), "seed", &(), |tx| {
@@ -1468,7 +1484,9 @@ fn why_a_claim_ended_is_said_in_words() {
             Ok(())
         })
         .unwrap();
-    let lines = b.store.history(Some(&id), None, 10).unwrap();
+    let mut lines = b.store.history(Some(&id), None, 50).unwrap();
+    lines.retain(|line| line.what == "claim.end");
+    assert_eq!(lines.len(), reasons.len());
     for (line, reason) in lines.iter().rev().zip(reasons) {
         let words = line.after.as_deref().unwrap();
         // One that has no words of its own is given as it is stored.

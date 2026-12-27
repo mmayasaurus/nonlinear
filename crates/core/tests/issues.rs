@@ -1785,12 +1785,18 @@ fn a_group_with_all_its_labels_in_the_trash_is_new_again() {
     let b = Bench::new();
     let issue = labelled(&b, &["Stage › Old", "loose"]);
     seed(&b, "UPDATE labels SET trashed_at = 1 WHERE name = 'Old'");
-    b.store
-        .add_label(&owner_ctx(), &issue.id, "Stage › New")
-        .unwrap();
-    // Taken away, so that it isn't there again when the trash gives it back.
-    seed(&b, "UPDATE labels SET trashed_at = NULL");
-    assert_eq!(view(&b, &issue.id).labels, ["loose", "Stage › New"]);
+    // One at most, as in every new group. The one in the trash stays on: nobody sees it, and
+    // whoever wants it back while there is another one is told so.
+    for name in ["New", "Newer"] {
+        b.store
+            .add_label(&owner_ctx(), &issue.id, &format!("Stage › {name}"))
+            .unwrap();
+        let shown = view(&b, &issue.id).labels;
+        assert_eq!(shown, ["loose".to_owned(), format!("Stage › {name}")]);
+    }
+    let old = "SELECT count(*) FROM issue_labels JOIN labels ON labels.id = label_id
+               WHERE name = 'Old'";
+    assert_eq!(number(&b, old), 1);
 }
 
 /// An outside issue of team TST with these labels and this area.

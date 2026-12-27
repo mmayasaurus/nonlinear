@@ -3,10 +3,25 @@
 
 use serde_json::json;
 
-use crate::claims::{NEEDS_CHECK, free_or_mine, holder, may_work_in, status_kind, wrong_team};
-use crate::issues::Found;
+use crate::claims::{
+    NEEDS_CHECK, ended_in_the_trash, free_or_mine, holder, may_work_in, status_kind, wrong_team,
+};
+use crate::issues::{Found, find_issue, known_issue};
 use crate::teams::finishes;
 use crate::{Actor, CoreError, StandDownCode, Tx};
+
+/// Looks up an issue for whoever wants to do something with it. If the owner put it in the
+/// trash while this agent had it, the refusal says so.
+pub(crate) fn find_to_change(tx: &Tx, id: &str) -> Result<Found, CoreError> {
+    let refused = match find_issue(tx.conn, id) {
+        Err(refused @ CoreError::NotFound(_)) => refused,
+        found => return found,
+    };
+    match known_issue(tx.conn, id) {
+        Ok((issue, _)) => Err(ended_in_the_trash(tx, &issue)?.unwrap_or(refused)),
+        Err(_) => Err(refused),
+    }
+}
 
 /// Refuses an agent that may not change this issue. `edit_rules.rs` says which of its
 /// fields an agent may change at all.

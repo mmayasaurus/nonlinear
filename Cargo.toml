@@ -31,6 +31,9 @@ clap = { version = "4.6", default-features = false, features = [
 # Only ever talks to this Mac, so without TLS.
 ureq = { version = "3.6", default-features = false }
 notify = "9.0"
+# The official kit for MCP. Only what a server over standard input and output needs: the
+# tools are made from the list of commands, so its macros stay out.
+rmcp = { version = "3.17", default-features = false, features = ["server"] }
 # To hear from the system when another program ends.
 nix = { version = "0.31", default-features = false, features = ["event", "signal"] }
 # Comes with tempfile. Marks a file as downloaded, and says how many files a program may
@@ -90,3 +93,8 @@ dbg_macro = "deny"
 [profile.release]
 # Else the finished programs name the folders of whoever built them, hundreds of times.
 trim-paths = "object"
+
+# The names of its functions are a quarter of it, and nobody would read them: it says by
+# itself where a crash was. The app keeps its own, for the reports that the Mac makes.
+[profile.release.package.non]
+strip = "symbols"

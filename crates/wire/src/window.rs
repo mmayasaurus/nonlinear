@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::Rows;
+use crate::{Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -31,6 +31,10 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
+    /// Answers `Trash`.
+    Trash,
+    /// Answers `BeforeTrash`, for something that isn't in the trash.
+    BeforeTrash(TrashId),
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`

@@ -1,0 +1,97 @@
+//! How much room is asked for, in words, and where SQLite's own files go.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::os::unix::fs::MetadataExt;
+
+use rusqlite::Connection;
+
+use super::{about, free_space, in_megabytes, needed_on_each, temporary_folder};
+
+#[test]
+fn sizes_are_rounded_up_as_the_mac_counts() {
+    let rounded = [
+        (0, "1 MB"),
+        (1, "1 MB"),
+        (1_000_001, "2 MB"),
+        (99_000_000, "100 MB"),
+        (100_000_000, "100 MB"),
+        (100_000_001, "200 MB"),
+        (900_000_001, "1 GB"),
+        (2_000_000_001, "3 GB"),
+        (91_000_000_000, "100 GB"),
+        (1_200_000_000_000, "2 TB"),
+    ];
+    for (bytes, said) in rounded {
+        assert_eq!(about(bytes), said, "{bytes}");
+    }
+    assert_eq!(in_megabytes(999_999_999), "999 MB");
+    assert_eq!(in_megabytes(63_900_000_000), "63 GB");
+    // However large the number is.
+    about(u64::MAX);
+    in_megabytes(u64::MAX);
+}
+
+/// The new database is there twice on the way: among the temporary files, and in the log.
+#[test]
+fn one_disk_needs_room_for_both_of_them() {
+    assert_eq!(
+        [1, 2].map(|disks| needed_on_each(1000, disks)),
+        [2500, 1250]
+    );
+    needed_on_each(u64::MAX, 1);
+}
+
+/// As the system's own tool says it. Others write to the disk meanwhile.
+#[test]
+fn the_free_space_is_what_the_mac_says() {
+    let folder = temporary_folder().unwrap();
+    let said = std::process::Command::new("df")
+        .arg("-k")
+        .arg(&folder)
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    let free: u64 = said
+        .lines()
+        .nth(1)
+        .and_then(|line| line.split_whitespace().nth(3))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let (free, counted) = (free * 1024, free_space(&folder).unwrap());
+    let apart = free.abs_diff(counted);
+    assert!(apart < 5_000_000_000, "{free} and {counted}");
+}
+
+/// SQLite has the file open, and no name of it is left. Its disk still says where it is.
+#[test]
+fn temporary_files_are_looked_for_where_sqlite_puts_them() {
+    let conn = Connection::open_in_memory().unwrap();
+    let folder = temporary_folder().unwrap();
+    // By the disk and the number: other tests open and close some at the same time.
+    let open = || -> BTreeSet<(u64, u64)> {
+        let all = fs::read_dir("/dev/fd").unwrap().flatten();
+        let all = all.filter_map(|one| one.file_name().to_str()?.parse::<u32>().ok());
+        // Opened once more, because the name itself is on a disk of its own.
+        let files = all.filter_map(|n| File::open(format!("/dev/fd/{n}")).ok()?.metadata().ok());
+        files
+            .filter(|it| it.is_file() && it.nlink() == 0)
+            .map(|it| (it.dev(), it.ino()))
+            .collect()
+    };
+    let before = open();
+    conn.execute_batch(
+        "PRAGMA temp_store = FILE;
+         PRAGMA temp.cache_size = 1;
+         CREATE TEMP TABLE large AS
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500)
+             SELECT randomblob(4000) AS some FROM n;",
+    )
+    .unwrap();
+    let now = open();
+    let mut new = now.difference(&before);
+    let disk = fs::metadata(folder).unwrap().dev();
+    assert!(new.any(|(its, _)| *its == disk), "{before:?} {now:?}");
+}
