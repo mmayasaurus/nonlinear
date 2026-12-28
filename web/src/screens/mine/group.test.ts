@@ -32,3 +32,9 @@ test('what got done in the last 2 weeks stands apart, the newest first', () => {
   expect(ids(mine.done)).toEqual(['TST-2', 'TST-1'])
   expect(mine.own).toEqual([])
 })
+
+test('what the owner filed and somebody else got done is among what got done', () => {
+  const rows = [row('TST-5', { status_kind: 'done', finished_at: now - DAY, owners: ['agent-a'] }), row('TST-6', { status_kind: 'done', finished_at: now - DAY, owners: [] })]
+  const mine = groupMine(rows, { you: 'Fred', isFiled: (id) => id === 'TST-5', now })
+  expect(ids(mine.done)).toEqual(['TST-5'])
+})
