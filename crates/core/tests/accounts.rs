@@ -1067,6 +1067,12 @@ fn the_history_says_what_became_of_an_account_that_went() {
         missing.contains("may still be in the Mac's Keychain"),
         "{missing}"
     );
+    let signed_out = became(false, false);
+    assert!(signed_out.contains("its folder isn't there any more"));
+    assert!(
+        !signed_out.contains("Keychain") && !signed_out.contains("Trash"),
+        "{signed_out}"
+    );
 }
 
 /// As for every change of many things at once.

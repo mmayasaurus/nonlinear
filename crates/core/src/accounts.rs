@@ -867,6 +867,10 @@ pub(crate) fn why_it_stays(conn: &Connection, id: Option<i64>) -> Result<&'stati
             "The end of an account can't be taken back, because nobody is signed in to it any more, \
              and its folder is in the Mac's Trash. Add the account again, and sign in."
         }
+        Some(it) if !it.signed_in => {
+            "The end of an account can't be taken back, because its folder isn't there any more. \
+             Add the account again, and sign in."
+        }
         _ => {
             "The end of an account can't be taken back, because its folder isn't there any more. Its \
              sign-in may still be in the Mac's Keychain. Add the account again, and sign in."

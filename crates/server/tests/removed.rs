@@ -9,6 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use common::ai::{EMAIL, PLAN, accounts, add, is_gone, places, program};
@@ -364,6 +365,70 @@ fn a_folder_that_cant_go_to_the_trash_is_never_deleted() {
     let (third, _) = add_used(&s, "Third");
     assert_eq!(left_of(&s, third), None);
     assert_eq!(asked_the_mac(&s), 1);
+}
+
+// The next start can see that the folder has gone, but can't tell where it went.
+fn history_after_the_folder_went(s: Open, folder: &Path) {
+    assert!(is_in_the_trash(&s, folder));
+    let s = again(s, true);
+    until("the missing folder to be noticed", || nothing_is_left(&s));
+    let it = s.store.removed_accounts().unwrap().remove(0);
+    assert!(!it.signed_in && !it.in_the_trash);
+    assert_eq!((logouts(&s).len(), asked_the_mac(&s)), (1, 0));
+    let event = s.store.history(None, None, 1).unwrap()[0].event;
+    let undo = json!({ "owner": { "undo": { "event": event, "anyway": null } } });
+    let why = s.window(&undo).refused(400);
+    assert!(why.contains("its folder isn't there any more"), "{why}");
+    assert!(!why.contains("Keychain") && !why.contains("Trash"), "{why}");
+}
+
+#[test]
+fn history_after_the_owner_moved_the_signed_out_folder() {
+    let s = on(TempDir::new().unwrap(), CopyKind::Test, false, |_| ());
+    signs_out(&s, WORKS);
+    let (second, folder) = add_used(&s, "Second");
+    let left = left_of(&s, second).unwrap();
+    assert!(left.contains("put it into the Trash yourself"), "{left}");
+    let trash = s.dir.path().join("Trash");
+    fs::create_dir(&trash).unwrap();
+    fs::rename(&folder, trash.join(folder.file_name().unwrap())).unwrap();
+    history_after_the_folder_went(s, &folder);
+}
+
+#[test]
+fn history_after_the_mac_moved_the_signed_out_folder_late() {
+    let dir = TempDir::new().unwrap();
+    let places = places(dir.path());
+    fs::create_dir_all(&places.search[0]).unwrap();
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let wait = Arc::clone(&timed_out);
+    let desk = Arc::new(StandIn::heard_by(move |asked| {
+        if matches!(asked, AskedOfMac::ToTheTrash { .. }) {
+            until("the server to give up waiting", || {
+                wait.load(Ordering::Relaxed)
+            });
+        }
+    }));
+    desk.prepare(Answers {
+        trash: Some(dir.path().join("Trash")),
+        ..Answers::default()
+    });
+    let s = Open::at(
+        dir,
+        "data",
+        CopyKind::Test,
+        desk.clone(),
+        desk,
+        |settings| settings.places = Some(places),
+    );
+    signs_out(&s, WORKS);
+    let (second, folder) = add_used(&s, "Second");
+    let left = left_of(&s, second).unwrap();
+    assert!(left.contains("The Mac didn't answer in time"), "{left}");
+    assert!(folder.join("signed-out").exists());
+    timed_out.store(true, Ordering::Relaxed);
+    until("the late move", || is_in_the_trash(&s, &folder));
+    history_after_the_folder_went(s, &folder);
 }
 
 /// A link of the owner's leads to another place. Neither of the two is Nonlinear's to move.
