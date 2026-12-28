@@ -10,6 +10,7 @@
 //! issue, and nothing of that may be left once the issue was removed for good.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, PoisonError};
 
 use nonlinear_wire::{PullMark, PullState, PullView, as_seen};
 use rusqlite::{Connection, OptionalExtension, Rows, params};
@@ -38,6 +39,34 @@ const IN_A_ROW: usize = 10;
 /// shown there, and never counts for the issue: its tie is "related", as if somebody had said so.
 const LATE: &str = "merged before";
 
+/// Only a look made by this running store can tell the time at an exchange.
+pub(crate) struct GitHubTime {
+    clock: Arc<dyn crate::Clock>,
+    at: Ms,
+    awake: Ms,
+    elapsed: Ms,
+    ahead: Ms,
+}
+
+impl std::fmt::Debug for GitHubTime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubTime")
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GitHubTime {
+    pub(crate) fn now(&self) -> Option<Ms> {
+        let now = self.clock.now();
+        let (awake, elapsed) = self.clock.elapsed();
+        // Sleep ages neither the measurement nor the difference between the clocks.
+        // Allow for reading the clocks one after the other.
+        let changed = now.saturating_sub(self.at).abs_diff(elapsed - self.elapsed) > 10;
+        (awake - self.awake < 3_600_000 && !changed).then(|| now.saturating_sub(self.ahead))
+    }
+}
+
 /// What GitHub said about a linked repository in one look.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoSeen {
@@ -48,9 +77,8 @@ pub struct RepoSeen {
     /// How far the Mac's clock is ahead of GitHub's, at least. Nothing if the answers didn't
     /// say. Then nobody can tell what came first, and nothing is moved.
     pub ahead: Option<Ms>,
-    /// When the last look began that found out everything until then, by the Mac's clock.
-    /// Whatever is another by now changed after that.
-    pub last_look: Option<Ms>,
+    /// The last complete look, by the Mac's clock and by GitHub's if known.
+    pub last_look: Option<(Ms, Option<Ms>)>,
     /// All that are open were asked for, and not only what changed. A team that has linked the
     /// repository while somebody looked waits for such a look.
     pub whole: bool,
@@ -164,6 +192,23 @@ impl Store {
         })
     }
 
+    /// Even an unchanged answer can tell the time.
+    fn measured_github_time(&self, ahead: Ms) {
+        let clock = self.clock();
+        let (awake, elapsed) = clock.elapsed();
+        let reading = GitHubTime {
+            clock,
+            at: self.now(),
+            awake,
+            elapsed,
+            ahead,
+        };
+        *self
+            .github_time
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(reading);
+    }
+
     /// Notes what GitHub said about a repository and its pull requests, ties each to the
     /// issues that it names, and moves those along. Whatever is known already changes nothing,
     /// so the same can come as often as it likes and in any order.
@@ -178,6 +223,9 @@ impl Store {
         repo: &RepoSeen,
         seen: &[SeenPull],
     ) -> Result<Vec<Followed>, CoreError> {
+        if let Some(ahead) = repo.ahead {
+            self.measured_github_time(ahead);
+        }
         loop {
             // Nearly always there is nothing new, and then nothing is written.
             let look = self.read(|conn| Look::at(conn, repo, seen))?;
@@ -237,6 +285,7 @@ struct Look<'a> {
     teams: Vec<Linked>,
     row: Option<RepoRow>,
     pulls: Vec<Pull<'a>>,
+    first_time: bool,
 }
 
 /// One pull request that isn't as it was, or that is new.
@@ -251,15 +300,32 @@ struct Pull<'a> {
     times: Times,
 }
 
-/// When something happened to a pull request, by the Mac's clock. Where GitHub doesn't say, it
+/// A move by hand has a local time. Going back has a GitHub time.
+/// Keep both readings, since one pull can name issues of both kinds.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct When {
+    pub mac: Option<Ms>,
+    pub github: Option<Ms>,
+}
+
+impl When {
+    fn latest(self, other: Self) -> Self {
+        Self {
+            mac: self.mac.max(other.mac),
+            github: self.github.max(other.github),
+        }
+    }
+}
+
+/// When something happened to a pull request. Where GitHub doesn't say, it
 /// is the last moment at which it surely hadn't happened yet. Nothing if nobody can tell.
 #[derive(Clone, Copy, Default)]
 struct Times {
     /// It became ready to be looked at.
-    ready: Option<Ms>,
-    merged: Option<Ms>,
+    ready: When,
+    merged: When,
     /// It was closed, became a draft again, or lost the ID of an issue.
-    left: Option<Ms>,
+    left: When,
     /// The last time that everything about it was as it is stored.
     as_it_was: Option<Ms>,
 }
@@ -290,9 +356,8 @@ struct PullRow {
     commit: String,
     /// By GitHub's clock.
     updated_at: Ms,
-    /// By that of the Mac, as in `Times`.
-    ready_at: Option<Ms>,
-    merged_at: Option<Ms>,
+    ready_at: When,
+    merged_at: When,
 }
 
 #[derive(Default)]
@@ -346,6 +411,12 @@ impl<'a> Look<'a> {
             teams,
             row,
             pulls: Vec::new(),
+            first_time: repo.ahead.is_some()
+                && conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM settings WHERE key = 'pulls.github' AND value = '')",
+                    [],
+                    |r| r.get(0),
+                )?,
         };
         let mut numbers = BTreeSet::new();
         for pull in seen {
@@ -413,10 +484,19 @@ impl<'a> Look<'a> {
     }
 
     fn times(&self, seen: &SeenPull, was: Option<&PullRow>, is_old: bool) -> Times {
-        let here = |at: Ms| self.repo.ahead.map(|ahead| at + ahead);
+        let both = |at: Ms| When {
+            mac: self.repo.ahead.map(|ahead| at + ahead),
+            github: self.repo.ahead.map(|_| at),
+        };
         // It was as it is stored when that was written, and also at the last look.
-        let as_it_was = was.and_then(|was| here(was.updated_at).max(self.repo.last_look));
-        let since = here(seen.created_at).max(as_it_was);
+        let last = self.repo.last_look.map(|(mac, github)| When {
+            mac: Some(mac),
+            github,
+        });
+        let as_it_was = was
+            .map(|was| both(was.updated_at).latest(last.unwrap_or_default()))
+            .unwrap_or_default();
+        let since = both(seen.created_at).latest(as_it_was);
         let before = was.map(|was| was.now.state);
         Times {
             ready: match (before, was) {
@@ -426,16 +506,16 @@ impl<'a> Look<'a> {
             merged: match (before, was) {
                 (Some(PullState::Merged), Some(was)) => was.merged_at,
                 // What happened while nobody had it linked never counts.
-                _ if is_old => None,
-                _ => seen.merged_at.and_then(here),
+                _ if is_old => When::default(),
+                _ => seen.merged_at.map(both).unwrap_or_default(),
             },
             left: match seen.state {
                 PullState::Closed if before != Some(PullState::Closed) => {
-                    seen.closed_at.and_then(here)
+                    seen.closed_at.map(both).unwrap_or_default()
                 }
                 _ => since,
             },
-            as_it_was,
+            as_it_was: as_it_was.mac,
         }
     }
 
@@ -515,7 +595,8 @@ impl<'a> Look<'a> {
     fn notes(&self, repo: &RepoSeen) -> bool {
         let as_it_is = |row: &RepoRow| *row == RepoRow::from(repo, row.id, Some(row));
         !self.teams.is_empty()
-            && (!self.pulls.is_empty()
+            && (self.first_time
+                || !self.pulls.is_empty()
                 || self.teams.iter().any(|team| !team.is_known)
                 || !self.row.as_ref().is_some_and(as_it_is))
     }
@@ -523,24 +604,10 @@ impl<'a> Look<'a> {
     /// Saves what nobody is shown, and gives back the repository's number here.
     fn note(&self, tx: &Tx) -> Result<i64, CoreError> {
         let conn = tx.conn;
-        if let Some(ahead) = self.repo.ahead {
-            // A jump forward on this Mac also moves the times we get from GitHub.
-            // Move the boundary by the same amount, only if the jump fits since
-            // going back. A small difference can just be how long the answer took.
-            let previous = crate::claims::kept_time(conn, "pulls.ahead")?;
-            if let Some(previous) = previous {
-                let jump = ahead.saturating_sub(previous);
-                if jump > tx.limits.gap {
-                    conn.execute(
-                        "UPDATE settings SET value = value + ?1 WHERE key = 'pulls.after_restore'
-                             AND value + ?1 <= ?2",
-                        [jump, tx.now],
-                    )?;
-                }
-            }
+        if self.first_time {
             conn.execute(
-                "INSERT OR REPLACE INTO settings VALUES('pulls.ahead', ?1)",
-                [ahead],
+                "UPDATE settings SET value = ?1 WHERE key = 'pulls.github' AND value = ''",
+                [self.repo.answered_at],
             )?;
         }
         let row = RepoRow::from(self.repo, 0, self.row.as_ref());
@@ -617,7 +684,7 @@ impl<'a> Look<'a> {
         // Only now, because all pull requests of an issue count together.
         let mut followed = Vec::new();
         for one in &changed {
-            followed.extend(follow(tx, one)?);
+            followed.extend(follow(tx, one, self.first_time)?);
         }
         Ok(followed)
     }
@@ -706,14 +773,16 @@ impl Pull<'_> {
         let now = &self.now;
         conn.execute(
             "INSERT INTO pull_requests(repo_id, number, title, branch, state, into_default,
-                 from_outside, by_a_person, commit_id, updated_at, ready_at, merged_at)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 from_outside, by_a_person, commit_id, updated_at, ready_at, merged_at,
+                 github_ready, github_merged)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(repo_id, number) DO UPDATE SET title = excluded.title,
                  branch = excluded.branch, state = excluded.state,
                  into_default = excluded.into_default, from_outside = excluded.from_outside,
                  by_a_person = excluded.by_a_person,
                  commit_id = excluded.commit_id, updated_at = excluded.updated_at,
-                 ready_at = excluded.ready_at, merged_at = excluded.merged_at",
+                 ready_at = excluded.ready_at, merged_at = excluded.merged_at,
+                 github_ready = excluded.github_ready, github_merged = excluded.github_merged",
             params![
                 repo,
                 self.seen.number,
@@ -725,8 +794,10 @@ impl Pull<'_> {
                 now.by_a_person,
                 self.seen.commit,
                 self.seen.updated_at,
-                self.times.ready,
-                self.times.merged,
+                self.times.ready.mac,
+                self.times.merged.mac,
+                self.times.ready.github,
+                self.times.merged.github,
             ],
         )?;
         let pull: i64 = conn.query_row(
@@ -852,19 +923,19 @@ impl Pull<'_> {
             let ready = Some(Counts::Ready);
             // A merge is no reason to take anything back, whatever its times say.
             let is_away = is != ready && is != Some(Counts::Merged);
-            let ready_at = self.times.ready.filter(|_| is == ready);
-            let left_at = self.times.left.filter(|_| was == ready && is_away);
-            match changed.iter_mut().find(|one| one.issue == issue) {
-                Some(there) => {
-                    there.ready_at = there.ready_at.max(ready_at);
-                    there.left_at = there.left_at.max(left_at);
-                }
-                None => changed.push(Changed {
+            let one = match changed.iter_mut().find(|one| one.issue == issue) {
+                Some(there) => there,
+                None => changed.push_mut(Changed {
                     issue,
                     pull: number,
-                    ready_at,
-                    left_at,
+                    ..Changed::default()
                 }),
+            };
+            if is == ready {
+                one.ready_at = one.ready_at.latest(self.times.ready);
+            }
+            if was == ready && is_away {
+                one.left_at = one.left_at.latest(self.times.left);
             }
         }
         Ok(())
@@ -1021,7 +1092,7 @@ fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>
     let row = conn
         .query_row(
             "SELECT id, title, branch, state, into_default, from_outside, by_a_person,
-                 commit_id, updated_at, ready_at, merged_at
+                 commit_id, updated_at, ready_at, merged_at, github_ready, github_merged
              FROM pull_requests WHERE repo_id = ?1 AND number = ?2",
             params![repo, number],
             |r| {
@@ -1039,8 +1110,14 @@ fn pull_row(conn: &Connection, repo: i64, number: u32) -> Result<Option<PullRow>
                     },
                     commit: r.get(7)?,
                     updated_at: r.get(8)?,
-                    ready_at: r.get(9)?,
-                    merged_at: r.get(10)?,
+                    ready_at: When {
+                        mac: r.get(9)?,
+                        github: r.get(11)?,
+                    },
+                    merged_at: When {
+                        mac: r.get(10)?,
+                        github: r.get(12)?,
+                    },
                 };
                 Ok((row, state))
             },

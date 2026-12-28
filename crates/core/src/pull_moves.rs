@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
 use crate::issues::{is_there, issue_name, known_issue, proof_level};
 use crate::pull_ids::begins_with;
+use crate::pulls::When;
 use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
 use crate::{CoreError, Followed, Ms, Tx};
 
@@ -70,20 +71,22 @@ pub(crate) fn moves_issues_of(conn: &Connection, repo: i64, issue: i64) -> Resul
 }
 
 /// What changed about the pull requests of one issue since the last look.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Changed {
     /// The issue's number in the database.
     pub issue: i64,
     /// The pull request that the history names, by its number on GitHub.
     pub pull: u32,
-    /// When one of them became ready, by the Mac's clock. Nothing also if nobody can tell.
-    pub ready_at: Option<Ms>,
-    /// When one of them stopped being ready. The same.
-    pub left_at: Option<Ms>,
+    pub ready_at: When,
+    pub left_at: When,
 }
 
 /// Moves an issue along, if what changed is a reason to.
-pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, CoreError> {
+pub(crate) fn follow(
+    tx: &Tx,
+    changed: &Changed,
+    first_time: bool,
+) -> Result<Option<Followed>, CoreError> {
     let issue = changed.issue;
     if !is_there(tx.conn, issue)? {
         return Ok(None);
@@ -93,9 +96,15 @@ pub(crate) fn follow(tx: &Tx, changed: &Changed) -> Result<Option<Followed>, Cor
     if !is_early && from != "review" {
         return Ok(None);
     }
-    let by_hand = moved_by_hand(tx.conn, issue)?;
-    let is_newer = |at: Option<Ms>| at.is_some_and(|at| by_hand.is_none_or(|then| at > then));
-    let all = those_that_count(tx.conn, issue, by_hand)?;
+    let (by_hand, restored) = moved_by_hand(tx.conn, issue)?;
+    if restored && first_time {
+        return Ok(None);
+    }
+    let is_newer = |when: When| {
+        let at = if restored { when.github } else { when.mac };
+        at.is_some_and(|at| by_hand.is_none_or(|then| at > then))
+    };
+    let all = those_that_count(tx.conn, issue, by_hand, restored)?;
     let has = |what: Counts| all.iter().any(|(counts, _)| *counts == what);
     let way = Way {
         pull: Some(changed.pull),
@@ -185,23 +194,23 @@ pub(crate) const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = '
 /// isn't by hand. Neither is the way back to To do when a claim ends, whoever ended it: most
 /// agents are gone right after they opened their pull request, and that says nothing about the
 /// work.
-fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError> {
+fn moved_by_hand(conn: &Connection, issue: i64) -> Result<(Option<Ms>, bool), CoreError> {
     // Going back chooses the status of every issue then in the backup. History
     // numbers keep their order even when the clock is set back. Until the first
     // start has recorded the exchange, no news can move an issue.
     let sql = format!(
-        "SELECT CASE WHEN kind <> 'issue.create' THEN at END, id FROM events
+        "SELECT CASE WHEN kind <> 'issue.create' THEN at END, id, 0 FROM events
          WHERE issue_id = ?1 AND actor <> 'system'
              AND ({MOVED} AND after ->> 'let_go' IS NULL OR kind = 'issue.create')
          UNION ALL
-         SELECT CASE WHEN value = '-1' THEN ?2 ELSE
-             (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'pulls.after_restore') END,
-             CASE WHEN value = '-1' THEN ?2 ELSE CAST(value AS INTEGER) END
+         SELECT coalesce((SELECT CAST(value AS INTEGER) FROM settings
+                          WHERE key = 'pulls.github' AND value <> ''), ?2),
+             CASE WHEN value = '-1' THEN ?2 ELSE CAST(value AS INTEGER) END, 1
              FROM settings WHERE key = 'pulls.restore_event'
          ORDER BY id DESC LIMIT 1"
     );
-    let at = conn.query_row(&sql, [issue, Ms::MAX], |r| r.get(0));
-    Ok(at.optional()?.flatten())
+    let at = conn.query_row(&sql, [issue, Ms::MAX], |r| Ok((r.get(0)?, r.get(2)?)));
+    Ok(at.optional()?.unwrap_or_default())
 }
 
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
@@ -215,6 +224,7 @@ fn those_that_count(
     conn: &Connection,
     issue: i64,
     by_hand: Option<Ms>,
+    restored: bool,
 ) -> Result<Vec<(Counts, u32)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT pull_requests.state, into_default, pull_requests.number, from_outside, by_a_person,
@@ -222,10 +232,10 @@ fn those_that_count(
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
              AND (pull_requests.state <> 'merged' OR NOT into_default
-                 OR merged_at > coalesce(?2,
+                 OR CASE WHEN ?3 THEN github_merged ELSE merged_at END > coalesce(?2,
                      (SELECT created_at FROM issues WHERE issues.id = ?1)))",
     )?;
-    let mut rows = statement.query(params![issue, by_hand])?;
+    let mut rows = statement.query(params![issue, by_hand, restored])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
         if !moves_issues_of(conn, row.get(6)?, issue)? {

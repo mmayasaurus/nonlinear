@@ -1724,3 +1724,69 @@ fn daily_cleanup_rechecks_the_pause_before_removing_a_file() {
     store.forget_unattached().unwrap();
     assert!(!path.exists());
 }
+
+fn pause_after_reading_what_is_left(b: Bench, backup: &Path) {
+    let (tell, wait) = std::sync::mpsc::channel();
+    let store = Arc::new(b.store);
+    let weak = Arc::downgrade(&store);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "SELECT value FROM settings WHERE key = ?1"
+        {
+            let store = weak.upgrade().unwrap();
+            if store.is_going_back() || tell.send(()).is_err() {
+                return;
+            }
+            let since = std::time::Instant::now();
+            while !store.is_going_back() && since.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        }
+    };
+    store
+        .with_reader(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    let other = store.clone();
+    let finish = std::thread::spawn(move || other.finish_emptying());
+    wait.recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
+    let ready = store.get_ready_to_go_back(backup).unwrap();
+    let result = finish.join().unwrap();
+    assert!(matches!(result, Ok(false)), "{result:?}");
+    assert!(store.has_traces().unwrap());
+    ready.give_up();
+    drop(wait);
+    assert!(store.finish_emptying().unwrap());
+}
+
+#[test]
+fn a_pause_before_forgetting_a_folder_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+    b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    pause_after_reading_what_is_left(b, &backup.dir);
+}
+
+#[test]
+fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
+    let b = Bench::quick();
+    let backup = b.store.back_up().unwrap();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"Stays");
+    let at = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let folder = at.parent().unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    fs::set_permissions(folder, Permissions::from_mode(0o500)).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &one);
+    fs::set_permissions(folder, Permissions::from_mode(0o700)).unwrap();
+    assert!(!emptied.unwrap().finished);
+    pause_after_reading_what_is_left(b, &backup.dir);
+    assert!(!at.exists());
+}

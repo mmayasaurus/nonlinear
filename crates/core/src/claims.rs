@@ -511,14 +511,6 @@ pub(crate) fn catch_up(tx: &Tx) -> Result<(), CoreError> {
         return Ok(());
     };
     let passed = tx.now - last;
-    // The first tick on the corrected clock puts an end to the wait for newer news.
-    if passed < 0 {
-        tx.conn.execute(
-            "UPDATE settings SET value = ?1 WHERE key = 'pulls.after_restore'
-                 AND CAST(value AS INTEGER) > ?1",
-            [tx.now],
-        )?;
-    }
     // Up to `gap` either way is a late tick, or a small correction of the clock.
     if passed.abs() <= tx.limits.gap {
         return Ok(());
@@ -587,7 +579,7 @@ fn keep_time(tx: &Tx, name: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-pub(crate) fn kept_time(conn: &Connection, name: &str) -> Result<Option<Ms>, CoreError> {
+fn kept_time(conn: &Connection, name: &str) -> Result<Option<Ms>, CoreError> {
     Ok(conn
         .query_row(
             "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1",

@@ -3519,6 +3519,9 @@ fn github_waits_for_the_exchange_even_the_second_time() {
     p.clock.advance(61_000);
     goes_back(&mut p, &old);
     p.clock.advance(61_000);
+    // The backup has the first mark. The live store has a fresh measurement.
+    repo.answered_at = p.clock.now();
+    p.store.saw_pulls(&repo, &[]).unwrap();
     let next = p.store.back_up().unwrap();
     let ready = p.store.get_ready_to_go_back(&next.dir).unwrap();
     p.clock.advance(2000);
@@ -3648,10 +3651,209 @@ fn github_can_finish_an_issue_filed_while_the_clock_was_ahead() {
     goes_back(&mut p, &old);
     p.clock.advance(-86_390_000);
     p.store.tick().unwrap();
+    // The look from a day ago is too old to tell when the exchange was.
+    repo.answered_at = p.clock.now();
+    p.store.saw_pulls(&repo, &[]).unwrap();
     p.clock.advance(2000);
     repo.answered_at = p.clock.now();
     pull.state = nonlinear_core::PullState::Merged;
     pull.merged_at = Some(p.clock.now());
     pull.updated_at = p.clock.now();
+    assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+}
+
+const MINUTE: i64 = 60_000;
+
+fn merge_at(pull: &mut nonlinear_core::SeenPull, at: i64) {
+    pull.state = nonlinear_core::PullState::Merged;
+    pull.updated_at = at;
+    pull.merged_at = Some(at);
+}
+
+#[test]
+fn github_uses_the_live_look_even_when_nothing_changed() {
+    let mut actual = Vec::new();
+    for (before, after, merged) in [(-10, 0, 5), (60, 60, -5)] {
+        let mut p = place();
+        let (mut repo, mut pull) = linked(&p);
+        let noon = p.clock.now() + 90 * MINUTE;
+        repo.ahead = Some(before * MINUTE);
+        repo.answered_at = noon - 80 * MINUTE;
+        p.clock
+            .advance(repo.answered_at + before * MINUTE - p.clock.now());
+        // A change puts the old measurement in the backup on older versions.
+        let mut other = pull.clone();
+        other.number = 3;
+        other.branch = "other".into();
+        p.store.saw_pulls(&repo, &[other]).unwrap();
+        let old = p.store.back_up().unwrap();
+        p.clock.advance(noon - p.clock.now());
+        repo.ahead = Some(0);
+        repo.answered_at = noon;
+        p.store.saw_pulls(&repo, &[]).unwrap();
+        goes_back(&mut p, &old);
+        p.clock.advance((11 + after) * MINUTE);
+        repo.answered_at = noon + 11 * MINUTE;
+        repo.ahead = Some(after * MINUTE);
+        merge_at(&mut pull, noon + merged * MINUTE);
+        let got = p.store.saw_pulls(&repo, &[pull]).unwrap();
+        actual.push(got.len());
+        assert_eq!(p.store.view_issue("TST-1").unwrap().pulls.len(), 1);
+    }
+    assert_eq!(actual, [1, 0]);
+}
+
+#[test]
+fn github_never_counts_a_merge_again_when_another_pull_closes() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let noon = p.clock.now();
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(70 * MINUTE);
+    repo.ahead = Some(60 * MINUTE - 1000);
+    repo.answered_at = noon + 10 * MINUTE;
+    p.store.saw_pulls(&repo, &[]).unwrap();
+    goes_back(&mut p, &old);
+    merge_at(&mut pull, noon + 5 * MINUTE);
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    p.clock.advance(-55 * MINUTE);
+    p.store.tick().unwrap();
+    repo.ahead = Some(-1000);
+    pull.number = 2;
+    pull.merged_at = None;
+    for state in [
+        nonlinear_core::PullState::Open,
+        nonlinear_core::PullState::Closed,
+    ] {
+        p.clock.advance(MINUTE);
+        repo.answered_at = p.clock.now();
+        pull.state = state;
+        pull.updated_at = repo.answered_at;
+        if state == nonlinear_core::PullState::Open {
+            pull.created_at = pull.updated_at;
+        } else {
+            pull.closed_at = Some(pull.updated_at);
+        }
+        assert_eq!(p.store.saw_pulls(&repo, &[pull.clone()]).unwrap().len(), 1);
+    }
+    assert_eq!(p.store.view_issue("TST-1").unwrap().status_kind, "todo");
+}
+
+#[test]
+fn github_ignores_a_temporary_dip_in_the_clock() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let noon = p.clock.now();
+    let old = p.store.back_up().unwrap();
+    p.clock.advance(5 * MINUTE);
+    goes_back(&mut p, &old);
+    p.clock.advance(-9 * MINUTE);
+    p.store.tick().unwrap();
+    p.clock.advance(11 * MINUTE);
+    repo.answered_at = p.clock.now();
+    merge_at(&mut pull, noon + MINUTE);
+    assert!(p.store.saw_pulls(&repo, &[pull]).unwrap().is_empty());
+    assert_eq!(p.store.view_issue("TST-1").unwrap().pulls.len(), 1);
+}
+
+#[test]
+fn github_uses_the_exchange_or_the_first_dated_answer() {
+    // Minutes ahead at the last look, minutes awake, when the clock is corrected,
+    // and whether a merge between the exchange and the first look should count.
+    let cases = [
+        (0, 59, "never", true),
+        (60, 5, "never", true),
+        (-10, 5, "never", true),
+        (60, 5, "before", false),
+        (60, 5, "during", false),
+        (-10, 5, "during", false),
+        (0, 59, "sleep", true),
+        (60, 5, "after", true),
+        (-10, 5, "after", true),
+        (0, 61, "never", false),
+        (0, 61, "late look", true),
+    ];
+    for (ahead, age, set, should_move) in cases {
+        let mut p = place();
+        let (mut repo, mut pull) = linked(&p);
+        let old = p.store.back_up().unwrap();
+        let noon = p.clock.now() + 90 * MINUTE;
+        repo.ahead = Some(ahead * MINUTE);
+        repo.answered_at = noon;
+        p.clock.advance(noon + ahead * MINUTE - p.clock.now());
+        p.store.saw_pulls(&repo, &[]).unwrap();
+        p.clock.advance(age * MINUTE);
+        let sleep = if set == "sleep" { 120 * MINUTE } else { 0 };
+        p.clock.sleep(sleep);
+        let correct = |when| {
+            if set == when {
+                p.clock.set(p.clock.now() - ahead * MINUTE);
+            }
+        };
+        correct("before");
+        let ready = p.store.get_ready_to_go_back(&old.dir).unwrap();
+        correct("during");
+        if set == "late look" {
+            repo.answered_at = p.clock.now();
+            p.store.saw_pulls(&repo, &[]).unwrap();
+        }
+        p.close();
+        go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+        if set == "after" {
+            p.clock.set(p.clock.now() - ahead * MINUTE);
+        }
+        p.again();
+        p.store.after_going_back().unwrap();
+        p.clock.advance(3 * MINUTE);
+        repo.answered_at = noon + (age + 3) * MINUTE + sleep;
+        repo.ahead = Some(p.clock.now() - repo.answered_at);
+        merge_at(&mut pull, repo.answered_at - MINUTE);
+        let moved = p.store.saw_pulls(&repo, &[pull.clone()]).unwrap();
+        assert_eq!(moved.len(), usize::from(should_move), "{ahead} {age} {set}");
+        assert_eq!(p.store.view_issue("TST-1").unwrap().pulls.len(), 1);
+        if !should_move {
+            p.clock.advance(MINUTE);
+            repo.answered_at += MINUTE;
+            pull.number = 2;
+            merge_at(&mut pull, repo.answered_at);
+            assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn an_undated_github_look_cannot_set_the_mark_and_an_empty_one_can() {
+    let mut p = place();
+    let (mut repo, mut pull) = linked(&p);
+    let old = p.store.back_up().unwrap();
+    p.close();
+    p.again();
+    goes_back(&mut p, &old);
+    repo.ahead = None;
+    p.clock.advance(MINUTE);
+    repo.answered_at = p.clock.now();
+    p.store.saw_pulls(&repo, &[]).unwrap();
+    p.clock.advance(MINUTE);
+    repo.answered_at = p.clock.now();
+    repo.ahead = Some(0);
+    p.store.saw_pulls(&repo, &[]).unwrap();
+    p.close();
+    p.again();
+    p.clock.advance(MINUTE);
+    merge_at(&mut pull, repo.answered_at);
+    repo.answered_at += MINUTE;
+    assert!(
+        p.store
+            .saw_pulls(&repo, &[pull.clone()])
+            .unwrap()
+            .is_empty()
+    );
+    pull.number = 2;
+    merge_at(&mut pull, repo.answered_at);
     assert_eq!(p.store.saw_pulls(&repo, &[pull]).unwrap().len(), 1);
 }

@@ -81,3 +81,39 @@ fn no_answer_can_ask_for_more_than_a_day() {
         assert_eq!(limits.until(NOW + DAY), None);
     }
 }
+
+#[tokio::test]
+async fn an_unchanged_answer_still_gives_the_time_on_github() {
+    use crate::door::{App, Settings};
+    use nonlinear_core::testing::Bench;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+
+    let b = Bench::quick();
+    let program = b.dir.path().join("answer");
+    fs::write(&program, "#!/bin/sh\nprintf 'HTTP/2.0 304 Not Modified\\r\\nDate: Sun, 27 Dec 2026 01:00:00 GMT\\r\\n\\r\\n'\nexit 1\n").unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let github = super::GitHub::new(
+        super::Asking {
+            gh: vec![program],
+            ..Default::default()
+        },
+        None,
+    );
+    let app = App::new(Arc::new(b.store), 0, Settings::default()).unwrap();
+    let mut answer = super::Pulls::default();
+    let changed = github
+        .read(
+            &app,
+            "repos/somebody/something/pulls?state=all&sort=updated&direction=desc&per_page=50"
+                .into(),
+            Some("\"one\"".into()),
+            None,
+            &mut answer,
+        )
+        .await;
+    assert!(matches!(changed, Ok(false)));
+    assert_eq!(answer.answered_at, Some(1_798_333_200_000));
+    assert_eq!(answer.ahead.len(), 1);
+}

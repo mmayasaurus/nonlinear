@@ -48,6 +48,7 @@ const TEMPORARY: &str = "MEMORY";
 const MIGRATIONS: &[M] = &[
     M::up(include_str!("migrations/0001_init.sql")),
     M::up(include_str!("migrations/0002_chats.sql")),
+    M::up(include_str!("migrations/0003_pull_times.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -87,6 +88,7 @@ pub struct Store {
     /// The owner has been told of that.
     pub(crate) told: AtomicBool,
     pub(crate) home: Home,
+    pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
     clock: Arc<dyn Clock>,
     limits: Limits,
 }
@@ -213,6 +215,7 @@ impl Store {
             may_commit,
             stopping: AtomicBool::new(false),
             no_changes: Arc::default(),
+            github_time: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
             chat_words: Mutex::default(),

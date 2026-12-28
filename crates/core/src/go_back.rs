@@ -9,11 +9,12 @@
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
 //!    is copied. Each file gets a line in that note as it is made. The data folder is as it was.
 //! 3. Every claim in that copy is ended, with a handoff that says why. Unfinished answers
-//!    are stopped and chats let go of the program's copies. The database keeps the time
-//!    before which news from GitHub can no longer move an issue. Only the copy changes.
+//!    are stopped and chats let go of the program's copies. An earlier mark for GitHub
+//!    goes. Only the copy changes.
 //! 4. The server stops, and the copy and the data folder change places in one step, which the
 //!    disk does at once or not at all. From here on the data folder is the one from the
 //!    backup. The one from before has the other name for a moment, and no note in it.
+//!    The note gets the time on GitHub if known. Without it the first dated look sets it.
 //! 5. The folder from before gets its name, "Nonlinear before" and the day.
 //! 6. The next start tells the owner what happened. Once the folder from before has its
 //!    name, the note goes. Otherwise the next start tries to name the folder again.
@@ -29,7 +30,7 @@
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -99,6 +100,8 @@ struct Note {
     to: Ms,
     /// When this began.
     at: Ms,
+    /// The exchange, by GitHub's clock if known.
+    github: Option<Ms>,
     /// What the folder with everything from before is to be called.
     aside: String,
     /// Who was at work on what the backup doesn't have, for the owner's notice. Five at
@@ -228,6 +231,7 @@ pub struct GoingBack {
     ending: String,
     /// Until this is gone, the store that it came from takes no changes.
     _no_changes: NoChanges,
+    github: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
 }
 
 impl GoingBack {
@@ -416,6 +420,7 @@ impl Store {
             ending: ending.clone(),
             original: which_folder(self.dir()),
             heard: false,
+            github: None,
             from: self.dir().to_string_lossy().into_owned(),
             to: found.at,
             at: now,
@@ -502,6 +507,7 @@ impl Store {
             data: self.dir().to_owned(),
             ending,
             _no_changes: no_changes,
+            github: Arc::clone(&self.github_time),
         })
     }
 
@@ -582,6 +588,8 @@ impl Store {
                 "INSERT OR REPLACE INTO settings VALUES('pulls.restore_event', -1)",
                 [],
             )?;
+            tx.conn
+                .execute("DELETE FROM settings WHERE key = 'pulls.github'", [])?;
             // Only the new start can leave a mark for this copy.
             Lacking::set_pending(tx, None)
         })?;
@@ -666,8 +674,8 @@ impl Store {
                     [crate::store::newest_event(tx.conn)?],
                 )? != 0 {
                     tx.conn.execute(
-                        "INSERT OR REPLACE INTO settings VALUES('pulls.after_restore', ?1)",
-                        [tx.now],
+                        "INSERT INTO settings VALUES('pulls.github', coalesce(?1, ''))",
+                        [note.github],
                     )?;
                 }
             }
@@ -855,7 +863,7 @@ fn go_back_in_steps(
     // made for it.
     let is_the_one = is_same(&home.dir, &ready.data) && home.is_the_folder_at(&ready.data);
     let note = own_note(&ready.copy).filter(|note| note.ending == ready.ending);
-    let (true, Some(note)) = (is_the_one, note) else {
+    let (true, Some(mut note)) = (is_the_one, note) else {
         return Err(unchanged(
             "The data folder, or the copy of the backup beside it, isn't where it was any more.",
         ));
@@ -873,6 +881,13 @@ fn go_back_in_steps(
             ),
         };
         return Err(unchanged(&why));
+    }
+    // A stop before this is saved leaves the first dated look to set the time.
+    if let Ok(last) = ready.github.lock()
+        && let Some(time) = last.as_ref().and_then(crate::pulls::GitHubTime::now)
+    {
+        note.github = Some(time);
+        let _ = write_note(&ready.data, &note);
     }
     // From here on the data folder is the one from the backup. Whatever fails now, the next
     // start goes on with it.

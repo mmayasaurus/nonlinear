@@ -210,14 +210,20 @@ impl Store {
         if !self.is_in_place() {
             return Ok(false);
         }
-        let Some(todo) = self.forget_folders(todo)? else {
-            return Ok(true);
+        let todo = match self.forget_folders(todo) {
+            Err(CoreError::GoingBack) => return Ok(false),
+            Ok(None) => return Ok(true),
+            Ok(Some(todo)) => todo,
+            Err(error) => return Err(error),
         };
         if todo.only_folders {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
         let files = self.take_files_away(&todo);
+        if matches!(files, Err(CoreError::GoingBack)) {
+            return Ok(false);
+        }
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo)? {
                 return Ok(false);

@@ -215,7 +215,7 @@ fn try_it<T>(app: &App, name: &str, work: impl FnOnce(&App) -> Result<T, CoreErr
     let log = &app.settings.log;
     match catch_unwind(AssertUnwindSafe(|| work(app))) {
         Ok(Ok(value)) => Went::Well(value),
-        Ok(Err(CoreError::Stopping)) => Went::Nowhere,
+        Ok(Err(CoreError::Stopping | CoreError::GoingBack)) => Went::Nowhere,
         Ok(Err(error)) => {
             write_down(&app.store, log, name, &error);
             Went::Wrong
@@ -402,7 +402,7 @@ fn line_about(found: &Found) -> Option<String> {
 
 fn telling(store: &Store, log: &Log, tell: impl FnOnce() -> Result<(), CoreError>) {
     match catch_unwind(AssertUnwindSafe(tell)) {
-        Ok(Ok(())) => {}
+        Ok(Ok(()) | Err(CoreError::GoingBack)) => {}
         Ok(Err(error)) => write_down(store, log, "telling the owner", &error),
         Err(_) => log.line("telling the owner crashed"),
     }
@@ -422,7 +422,7 @@ fn attempt(
     }
     let done = catch_unwind(AssertUnwindSafe(|| work(store)));
     match &done {
-        Ok(Ok(())) => return true,
+        Ok(Ok(()) | Err(CoreError::GoingBack)) => return true,
         _ if !say_so => {}
         Ok(Err(error)) => write_down(store, log, name, error),
         Err(_) => log.line(format!("{name} crashed")),
@@ -469,6 +469,7 @@ fn backup_job(
             });
             match &made {
                 Ok(_) => log.line("backup made"),
+                Err(CoreError::GoingBack) => {}
                 // It has told the owner itself, unless it crashed.
                 Err(error) => write_down(&store, &log, "backup", error),
             }
