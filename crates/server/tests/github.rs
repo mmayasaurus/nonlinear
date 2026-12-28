@@ -1310,7 +1310,6 @@ fn a_backup_that_is_looked_into_asks_nobody() {
     }
 }
 
-/// Whoever starts a server without saying where the program is, such as every other test here.
 /// With the times of the finished app.
 #[test]
 fn nobody_is_asked_before_somebody_wants_to_know() {
@@ -1341,6 +1340,7 @@ fn nobody_is_asked_before_somebody_wants_to_know() {
     until("it to be asked for", || gh.asked("repos/") > 0);
 }
 
+/// Whoever starts a server without saying where the program is, such as every other test here.
 #[test]
 fn nobody_is_asked_unless_somebody_says_so() {
     assert!(Settings::default().github.gh.is_empty());
