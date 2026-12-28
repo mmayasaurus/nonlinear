@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, pointAt } from './gallery.ts'
+import { expectNoBarriers, palettes, paste, pointAt } from './gallery.ts'
 
 // The page of an issue, with made-up issues and without a server. What it asks for stands in
 // a list that nobody sees: `calls`.
@@ -2032,6 +2032,21 @@ test.describe('words whose place goes away', () => {
     expect(await reached(page)).toEqual([])
     await expectCalls(page)
   })
+})
+
+test('a paste with words and a picture leaves the words for the field', async ({ page }) => {
+  await open(page)
+  for (const [start, name] of [[old, 'Title'], ['Change the description', 'Description']] as const) {
+    await button(page, start).press('Enter')
+    await expect(field(page, name)).toBeFocused()
+    expect(await paste(page, ['image.png'], ':focus', 'a\tb')).toBe(true)
+    await page.keyboard.press('Escape')
+  }
+  await field(page, 'Comment').focus()
+  expect(await paste(page, ['image.png'], ':focus', 'a\tb')).toBe(true)
+  await expectCalls(page)
+  expect(await paste(page, ['image.png'], ':focus')).toBe(false)
+  await expectCalls(page, ['attach', ['image.png']])
 })
 
 test('the menu of the issue, and files that are dropped on the page', async ({ page }) => {

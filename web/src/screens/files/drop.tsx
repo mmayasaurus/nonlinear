@@ -18,6 +18,11 @@ interface DropFilesProps {
     pasted there isn't for the issue behind it. */
 const inSmallWindow = (at: EventTarget | null) => at instanceof Element && at.closest('[role=dialog], [role=alertdialog], .veil') !== null
 
+/** A text copied together with its picture, as from a spreadsheet, belongs in the field. */
+export function isTextPaste(at: EventTarget | null, data: DataTransfer) {
+  return at instanceof Element && at.closest('input, textarea, [contenteditable]') !== null && data.types.includes('text/plain')
+}
+
 /** The files in what was dropped or pasted, and how many folders were among them. */
 function taken(data: DataTransfer): { files: File[]; folders: number } {
   const items = [...data.items].filter(({ kind }) => kind === 'file')
@@ -48,11 +53,7 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
   const paste = useEffectEvent((event: ClipboardEvent) => {
     const data = event.clipboardData
     if (!data || event.defaultPrevented) return
-    const at = event.target instanceof Element ? event.target : null
-    // A text that was copied together with its picture, as from a spreadsheet, belongs into
-    // the field.
-    if (inSmallWindow(at)) return
-    if (at?.closest('input, textarea, [contenteditable]') && data.types.includes('text/plain')) return
+    if (inSmallWindow(event.target) || isTextPaste(event.target, data)) return
     const pasted = taken(data)
     if (pasted.files.length === 0 && pasted.folders === 0) return
     event.preventDefault()

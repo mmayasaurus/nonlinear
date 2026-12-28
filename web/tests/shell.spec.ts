@@ -603,6 +603,32 @@ test('a choice of a view is in the address, and is no step of its own on the way
   await expect(third.getByText('Shown as a list.')).toBeVisible()
 })
 
+test('two visits to the same screen keep their own marked lines without starting the screen anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  const marked = page.getByRole('status', { name: 'Marked' })
+  await page.getByRole('row', { name: /^TST-2 / }).focus()
+  await keys(page, 'x')
+  await expect(marked).toHaveText('TST-2 is marked')
+  // Choosing the board replaces this entry. Following the link makes a new one.
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(page.getByText('Shown as a board.')).toBeVisible()
+  await expect(marked).toHaveText('TST-2 is marked')
+  await entry(page, 'All issues').click()
+  await expect(page.getByText('Shown as a list.')).toBeVisible()
+  await expect(marked).toHaveText('Nothing is marked')
+  const row = page.getByRole('row', { name: /^TST-3 / })
+  await row.focus()
+  await keys(page, 'x', 's')
+  await expect(marked).toHaveText('TST-3 is marked')
+  await page.goBack()
+  await expect(marked).toHaveText('TST-2 is marked')
+  await expect(row).toBeFocused()
+  await expect(page.getByRole('status', { name: 'Changing' })).toHaveText('status of TST-3')
+  await page.goForward()
+  await expect(marked).toHaveText('TST-3 is marked')
+  await expect(row).toBeFocused()
+})
+
 test('what a screen keeps for its place in the history is there again, and a new visit begins anew', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues' })
   await page.getByRole('row', { name: /^TST-2 / }).focus()

@@ -218,9 +218,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       if (keys.current === mine) keys.current = undefined
     }
   }, [])
-  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, takeKeys }), [below.entry, takeKeys])
+  const instead = address.came === 'instead'
+  const around = useMemo<AroundAScreen>(() => ({ entry: below.entry, instead, takeKeys }), [below.entry, instead, takeKeys])
   /** For a screen that stands over another: it has no keys of the list, and its own entry. */
-  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, takeKeys: () => () => undefined }), [address.entry])
+  const aroundOver = useMemo<AroundAScreen>(() => ({ entry: address.entry, instead, takeKeys: () => () => undefined }), [address.entry, instead])
   /** What had the focus is gone. Without this one would begin at the top of the window again. */
   const onTurned = () => {
     if (document.activeElement === document.body) main.current?.focus()
