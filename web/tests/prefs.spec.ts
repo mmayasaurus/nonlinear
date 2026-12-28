@@ -643,9 +643,14 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
 
   // While it works on it, it can't be pressed again, and Esc doesn't close it. A no from
   // the server is said in its words, and the question stays.
-  await openStill(page, 'HistoryChangedMany', { wait: '200', refuses: '' })
+  await page.setViewportSize(sizes.smallest)
+  await openStill(page, 'HistoryChangedMany', { wait: '200', refuses: '', many: '', closed: '' })
+  await button(page, 'Open it').focus()
+  await page.keyboard.press('Enter')
   const many = page.getByRole('alertdialog')
   const anyway = many.getByRole('button', { name: 'Put it back anyway' })
+  // Whoever has read all of the list is at its end.
+  await many.getByRole('listitem').last().scrollIntoViewIfNeeded()
   await anyway.focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
@@ -656,6 +661,7 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   expect(await asked(page)).toEqual(['put back mark-1'])
   await page.clock.runFor(210)
   await expect(many.getByRole('alert')).toHaveText('It wasn’t taken back. TST-14 is in the trash by now. Put it back first.')
+  await expectInSight(many.getByRole('alert'))
   await expect(anyway).toBeFocused()
 
   // The list is another one by now: it is a new question, and Enter is no answer to it.
@@ -667,6 +673,25 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   expect(await asked(page)).toEqual(['put back mark-1'])
   await anyway.click()
   expect(await asked(page)).toEqual(['put back mark-1', 'put back mark-2'])
+  await page.clock.runFor(210)
+  // Closing it leads back to where it came from, although it was another question then. So
+  // does the form with two answers.
+  await page.keyboard.press('Escape')
+  await expect(many).toHaveCount(0)
+  await page.clock.runFor(50)
+  await expect(button(page, 'Open it')).toBeFocused()
+  await openStill(page, 'HistoryChanged', { closed: '' })
+  await button(page, 'Open it').focus()
+  await page.keyboard.press('Enter')
+  await many.getByRole('button', { name: /^Put back Urgent/ }).focus()
+  await page.evaluate(() => window.dispatchEvent(new Event('changed-again')))
+  await expect(many.getByRole('button', { name: /^Keep Low/ })).toBeVisible()
+  await page.clock.runFor(50)
+  await expect(many).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(many).toHaveCount(0)
+  await page.clock.runFor(50)
+  await expect(button(page, 'Open it')).toBeFocused()
 })
 
 test('what is put back is the line that was pressed, the next line has the focus then, and a no is said', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { Button } from '../parts/button.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
@@ -303,6 +304,10 @@ const screens: Record<string, () => ReactElement> = {
   HistoryChangedMany: () => (
     <Changed
       since={[
+        // With `&many`, more than fits into the question.
+        ...Array.from({ length: asked.has('many') ? 11 : 0 }, (_, i): ChangedSince => (
+          { what: `TST-${String(i + 1)}`, field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner', at: now, also: null }
+        )),
         { what: 'TST-14', field: 'priority', called: 'priority', now: 'Medium', back: 'Urgent', by: 'owner', at: now, also: null },
         { what: 'TST-21', field: 'due_on', called: 'due date', now: null, back: '2026-12-31', by: 'agent-b', at: now, also: null },
         { what: 'TST-23', field: null, called: 'claim', now: null, back: null, by: null, at: null, also: 'agent-a would lose the issue that it works on.' },
@@ -406,12 +411,15 @@ function Around({ children }: { children?: ReactNode }) {
   )
 }
 
-/** Something that opens over the page. */
+/** Something that opens over the page. With `&closed` a button there opens it. */
 function Over({ page, children }: { page?: ReactNode; children: (isOpen: boolean, close: () => void) => ReactNode }) {
-  const [isOpen, setIsOpen] = useState(true)
+  const [isOpen, setIsOpen] = useState(!asked.has('closed'))
   return (
     <>
-      <Around>{page}</Around>
+      <Around>
+        {page}
+        {asked.has('closed') && <Button onPress={() => { setIsOpen(true) }}>Open it</Button>}
+      </Around>
       {children(isOpen, () => {
         setIsOpen(false)
       })}

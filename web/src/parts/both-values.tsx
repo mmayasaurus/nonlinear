@@ -5,6 +5,7 @@ import { AnyWords } from './any-words.tsx'
 import { Button } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { Dialog } from './dialog.tsx'
+import type { ReturnTo } from './hanging.ts'
 import { endOfPart } from './in-parts.ts'
 import { Words } from './long-words.tsx'
 import './both-values.css'
@@ -42,6 +43,8 @@ type BothValuesProps = {
   isOpen: boolean
   /** Closed without an answer. Nothing may be lost then. */
   onClose: () => void
+  /** Where the focus goes if what had it before is gone. Without it: the page itself. */
+  returnTo?: ReturnTo | undefined
 } & (
   | {
       /** Two texts, side by side: what is there, and the other one. */
@@ -59,8 +62,8 @@ type BothValuesProps = {
 
 /** Somebody changed what the owner is changing, or is undoing. Both values are shown, and
     neither goes without a word. No answer has the focus at first, so Enter picks none. */
-export function BothValues({ title, sub, isOpen, onClose, ...values }: BothValuesProps) {
-  const window = { title, isOpen, onClose, close: null, role: 'alertdialog', stays: true } as const
+export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }: BothValuesProps) {
+  const window = { title, isOpen, onClose, close: null, role: 'alertdialog', stays: true, ...(returnTo && { returnTo }) } as const
   const both = isOpen && 'texts' in values ? values.texts : undefined
   const pieces = useDiffering(both?.[0].text ?? '', both?.[1].text ?? '')
   if ('answers' in values) {

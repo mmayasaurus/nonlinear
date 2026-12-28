@@ -5,6 +5,7 @@ import { useClock, when } from '../../parts/ago.tsx'
 import { BothValues } from '../../parts/both-values.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { useFocusBack, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import type { Field } from '../../wire/Field.ts'
 import { Refused } from '../said/refused.tsx'
@@ -53,12 +54,16 @@ export interface UndoChangedProps {
 
 /** It has moved on since. Both values are shown, and nothing is written over by itself. */
 export function UndoChanged(props: UndoChangedProps) {
+  // Where it came from. The questions below can't know: the second one opens out of the first.
+  const back = useFocusBack(props.isOpen, undefined)
   // Another list is another question: no answer of the old one has the focus then, so Enter
   // can't say yes to what nobody has read.
-  return <Asked key={props.shown} {...props} />
+  return <Asked key={props.shown} {...props} returnTo={() => back({ defaultTarget: null })} />
 }
 
-function Asked({ since, ownerName, faceOf, ...rest }: UndoChangedProps) {
+type AskedProps = UndoChangedProps & { returnTo: ReturnTo }
+
+function Asked({ since, ownerName, faceOf, ...rest }: AskedProps) {
   const one = since.length === 1 ? since[0] : undefined
   // One value that somebody set has two answers. A claim that would end, "stuck" and what
   // only goes along have no value to go back to, and are said as a list.
@@ -69,11 +74,11 @@ function Asked({ since, ownerName, faceOf, ...rest }: UndoChangedProps) {
   )
 }
 
-type OneProps = Omit<UndoChangedProps, 'since'> & { one: ChangedSince; by: string }
+type OneProps = Omit<AskedProps, 'since'> & { one: ChangedSince; by: string }
 
 function One({
   one: { what, field, called, now, back, at, also }, by, ownerName, faceOf, isOpen, shown, onKeep, onPutBack,
-  isGoing = false, refused = null, off,
+  isGoing = false, refused = null, off, returnTo,
 }: OneProps) {
   const time = useClock((clock) => (at === null ? '' : ` ${when(at, clock, 'at')}`))
   const who = whoDid(by)
@@ -83,6 +88,7 @@ function One({
     // A question names what it is about: it also comes from the history of everything.
     title: `The ${called} of ${what} has changed since then`,
     isOpen,
+    returnTo,
     onClose: () => {
       if (!isGoing) onKeep()
     },
@@ -185,8 +191,8 @@ function valuesOf(one: ChangedSince): string | undefined {
 
 /** Several things, a claim that would end, or only something that would go with it. */
 function Several({
-  isOpen, since, shown, onKeep, onPutBack, isGoing = false, refused = null, off,
-}: Omit<UndoChangedProps, 'ownerName' | 'faceOf'>) {
+  isOpen, since, shown, onKeep, onPutBack, isGoing = false, refused = null, off, returnTo,
+}: Omit<AskedProps, 'ownerName' | 'faceOf'>) {
   const changed = since.filter(({ by, also }) => by !== null || also === null)
   const title =
     changed.length === 0
@@ -205,8 +211,15 @@ function Several({
   return (
     <Dialog
       title={title}
-      sub={`Nothing was taken back yet. If you go on, ${then}. All of it stays in the history.`}
+      sub={
+        // Above the list, which scrolls.
+        <>
+          {`Nothing was taken back yet. If you go on, ${then}. All of it stays in the history.`}
+          {refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>}
+        </>
+      }
       isOpen={isOpen}
+      returnTo={returnTo}
       onClose={() => {
         if (!isGoing) onKeep()
       }}
@@ -251,7 +264,6 @@ function Several({
           )
         })}
       </ul>
-      {refused !== null && <Refused what="It wasn’t taken back.">{refused}</Refused>}
     </Dialog>
   )
 }
