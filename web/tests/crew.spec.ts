@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, twice } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, twice, until } from './gallery.ts'
 
 // "Crew and accounts" with made-up agents and no server: `gallery.html?only=crew`. Everything
 // is done with the keys alone, unless a test is about the pointer.
@@ -76,7 +76,7 @@ const places: [hash: string, more: Record<string, string>][] = [
   ['accounts', { paid: '1', asking: '1' }], ['accounts', { unknown: '1', missing: '1' }], ['hooks', { trouble: '1', oldsign: '1' }],
 ]
 /** What opens each small window. */
-const windows: [name: string, hash: string, open: (page: Page) => Promise<void>][] = [
+const windows: [name: string, hash: string, open: (page: Page) => Promise<void>, more?: Record<string, string>][] = [
   ['adding an agent', 'crew', (page) => press(page, 'Add an agent')],
   ['the menu', 'crew', (page) => press(page, 'More about agent-c')],
   ['retiring', 'crew', (page) => choose(page, 'agent-c', 'Retire…')],
@@ -85,6 +85,12 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>]
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
   ['adding hooks', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal')],
   ['taking hooks away', 'hooks', (page) => press(page, 'Take away GLM')],
+  ['a no of the server', 'accounts', async (page) => {
+    await press(page, 'Add an account')
+    await press(page, 'Add and sign in…')
+    await answer(page, 'Its folder couldn’t be made: the disk is full.')
+    await expect(dialog(page).getByRole('alert')).toBeVisible()
+  }, { wait: '1' }],
 ]
 
 // One light and one dark palette. `PALETTES=all` looks at every one.
@@ -101,9 +107,9 @@ for (const { theme, mode } of looked) {
         await expectNoBarriers(page)
       })
     }
-    for (const [name, hash, show] of windows) {
+    for (const [name, hash, show, more] of windows) {
       await test.step(name, async () => {
-        await open(page, hash, { theme, mode })
+        await open(page, hash, { theme, mode, ...more })
         await show(page)
         await expectNoBarriers(page, '.dialog-frame, .pop')
       })
@@ -503,8 +509,7 @@ test('retiring asks first and says what becomes of its issues, and it can come b
     await answer(page)
     await expect(row(page, 'agent-g')).toHaveCount(0)
     // A moment for the focus to arrive, and by far not so long that the keys are heard again.
-    await page.clock.runFor(100)
-    await expect(row(page, 'agent-h').getByRole('link')).toBeFocused()
+    await until(page, () => expect(row(page, 'agent-h').getByRole('link')).toBeFocused({ timeout: 100 }))
     await page.keyboard.press('Enter')
   })
   await expect(row(page, 'agent-h').getByRole('link')).toBeFocused()
@@ -604,6 +609,8 @@ test('an account counts as signed in only once its program says so', async ({ pa
     await page.keyboard.press('Enter')
   })
   await expect(codex).toContainText('OpenAI’s own sign-in is open in Terminal')
+  // The focus stays on the button that was pressed, and not on the one that came in beside it.
+  await expect(button(page, 'Open it again Codex')).toBeFocused()
   await expect(codex).toContainText('Until then each request still costs money.')
   await expect(codex).not.toContainText('Signed in with a plan')
   expect(await did(page)).toEqual([['sign in', 'Codex']])
@@ -779,9 +786,9 @@ test('in the smallest window nothing is cut off, also with the longest names', a
       expect(await tooSmall(page)).toEqual([])
     })
   }
-  for (const [name, hash, show] of windows) {
+  for (const [name, hash, show, more] of windows) {
     await test.step(name, async () => {
-      await open(page, hash)
+      await open(page, hash, more)
       await show(page)
       expect(await cutOff(page)).toEqual([])
     })

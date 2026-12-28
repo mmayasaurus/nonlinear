@@ -13,6 +13,7 @@ import type { Change } from '../../wire/Change.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { No } from './no.tsx'
 import { HowItRuns, stateOf } from './account-state.tsx'
 import { agentDraft, NO_ACCOUNT, shownOf, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { Account } from './types.ts'
@@ -133,9 +134,9 @@ function Form(props: AgentFormProps) {
     if (!isSaving || off !== undefined) onClose()
   }
   const says = isGone ? (
-    <span role="alert">{was.name} was retired meanwhile. What you wrote is kept.</span>
+    <No>{`${was.name} was retired meanwhile. What you wrote is kept.`}</No>
   ) : refused !== undefined && !isSaving ? (
-    <span role="alert">{refused}</span>
+    <No>{refused}</No>
   ) : was ? undefined : (
     'You can change all of this later.'
   )

@@ -115,9 +115,10 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
   }
   const again = <Button onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>
   // The words before it name the account for whoever can't see the line.
-  const signIn = (look: 'primary' | 'secondary', said: string) => (
-    <Button look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>
-  )
+  // Always the same button, by its key: it keeps the focus when "Never mind" comes in beside it.
+  const signIn = (look: 'primary' | 'secondary', said: string) => [
+    <Button key="sign-in" look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>,
+  ]
 
   if (isOpen) {
     return (
@@ -127,12 +128,10 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
         mark={is === 'paid' ? <KeyMark isPaid /> : <StatusMark kind="progress" silent />}
         state={`${maker}’s own sign-in is open in Terminal`}
         tone="ink"
-        action={
-          <>
-            <Button look="quiet" onPress={onNeverMind} label={`Never mind ${label}`}>Never mind</Button>
-            {signIn('secondary', 'Open it again')}
-          </>
-        }
+        action={[
+          <Button key="never-mind" look="quiet" onPress={onNeverMind} label={`Never mind ${label}`}>Never mind</Button>,
+          ...signIn('secondary', 'Open it again'),
+        ]}
       >
         <p>
           Follow it there. It may send you to your browser. When you are done, this line changes by itself.

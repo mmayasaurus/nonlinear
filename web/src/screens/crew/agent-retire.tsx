@@ -6,6 +6,7 @@ import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { restPresses } from '../../parts/press.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { No } from './no.tsx'
 import type { AgentWork } from './types.ts'
 import { someOf, whenRetired } from './words.ts'
 import './agent.css'
@@ -64,7 +65,7 @@ export function AgentRetire({ crew, work, refused, isSaving = false, off, onReti
       label={`Retire ${name}?`}
       onClose={close}
       note={refused !== undefined && !isSaving
-        ? <span role="alert">{refused}</span>
+        ? <No>{refused}</No>
         : 'You can bring it back at any time. Its issues don’t come back with it.'}
       actions={
         <>

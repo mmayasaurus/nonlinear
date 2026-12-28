@@ -10,6 +10,16 @@
     --ko: var(--panel);
   }
 
+  /* The server's no, at the foot of a small window. */
+  .crew-no {
+    color: var(--stuck);
+    font-weight: 500;
+  }
+
+  .crew-inside > .were-writing {
+    margin-bottom: 14px;
+  }
+
   .crew-paid {
     flex: none;
     display: flex;

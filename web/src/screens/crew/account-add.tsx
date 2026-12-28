@@ -6,6 +6,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import type { Draft, Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import type { AiProgram } from '../../wire/AiProgram.ts'
+import { No } from './no.tsx'
 import type { Account } from './types.ts'
 import { inWords } from './words.ts'
 import './settings.css'
@@ -96,7 +97,7 @@ export function AccountAdd({ accounts, writing, isSaving = false, off, refused, 
       title="Add an account"
       sub="Another account for the same program stays signed in beside the first."
       note={refused !== undefined && !isSaving
-        ? <span role="alert">{refused}</span>
+        ? <No>{refused}</No>
         : 'It gets a folder of its own, which isn’t in your backups.'}
       actions={
         <>

@@ -4,6 +4,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { No } from './no.tsx'
 import type { HookChange, HookPlace } from './types.ts'
 import { inWords, programs } from './words.ts'
 import './settings.css'
@@ -58,7 +59,7 @@ export function HooksChange({ does, place, change: given, refused, isSaving = fa
       sub={isAdd
         ? `${where} will then run one small command of Nonlinear at these moments:`
         : `${where} then doesn’t tell Nonlinear any more that an agent is busy. After a while without a sign, somebody else may be given its issue.`}
-      note={hasNo ? <span role="alert"><Words>{refused}</Words></span> : 'A copy of the file as it is now is kept beside it.'}
+      note={hasNo ? <No>{refused}</No> : 'A copy of the file as it is now is kept beside it.'}
       actions={
         <>
           <Button onPress={close}>Not now</Button>

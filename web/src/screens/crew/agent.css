@@ -37,7 +37,7 @@
 
     .agent-costs {
       display: inline;
-      margin: 0 6px;
+      margin-right: 6px;
     }
   }
   .agent-faceless {
