@@ -322,6 +322,10 @@ fn a_clock_that_once_ran_ahead_keeps_nothing_out() {
     b.clock.advance(-400 * DAY);
     save(&b, "f", &[answer(1, "run", b.clock.now())]);
     assert_eq!(all(&b), 11);
+    // Neither in this folder nor in another one, where the same run goes on.
+    let other = folder_of(CLAUDE, None, "folder-2");
+    keep_in(&b, &other, &[answer(2, "run", b.clock.now())]);
+    assert_eq!(all(&b), 22);
 }
 
 // ---- Days ----
