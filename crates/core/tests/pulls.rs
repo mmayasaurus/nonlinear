@@ -2482,6 +2482,54 @@ fn an_issue_in_a_team_that_never_had_the_repository_still_goes_by_its_pull_reque
     assert_eq!(look(&b, &[now(&one, Merged, later(&b))]), done);
 }
 
+/// One that is still open there holds up nothing: nobody of this team waits for it any more. The
+/// same in a team that never had the repository, if nobody at all has it now.
+#[test]
+fn what_is_open_in_a_repository_that_was_taken_off_holds_up_nothing() {
+    for moves in [false, true] {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let mut id = with_lines(&b, "chore", 0, 0);
+        link(&b, "TST", &[REPO], &[REPO, "a/b"]);
+        let other = seen_as("a/b", Some(facts(8, "a/b")));
+        let mut two = pull(1, &id, 2);
+        two.from = Some("a/b".into());
+        b.store.saw_pulls(&other, slice::from_ref(&two)).unwrap();
+        look(&b, &[pull(1, &id, 2)]);
+        if moves {
+            let ids = slice::from_ref(&id);
+            let moved = b.store.move_to_team(&owner_ctx(), ids, "OTH").unwrap();
+            id = moved.issues[0].to.clone();
+        } else {
+            link(&b, "OTH", &[], &[REPO]);
+            look(&b, &[pull(1, &id, 2)]);
+        }
+        link(&b, "TST", &[REPO, "a/b"], &["a/b"]);
+        let done = [followed(&id, 1, "review", "done")];
+        let merged = now(&two, Merged, later(&b));
+        assert_eq!(
+            b.store.saw_pulls(&other, &[merged]).unwrap(),
+            done,
+            "{moves}"
+        );
+    }
+}
+
+/// Somebody else has the name now, and the team links that one. The old one says nothing about it.
+#[test]
+fn another_repository_under_the_name_of_one_that_was_taken_off_is_known_after_a_look() {
+    let b = bench();
+    look(&b, &[pull(1, "no-id", 1)]);
+    link(&b, "TST", &[REPO], &[]);
+    link(&b, "TST", &[], &[REPO]);
+    assert!(b.store.repos_to_ask().unwrap()[0].whole);
+    let another = seen_as(REPO, Some(facts(6, REPO)));
+    b.store.saw_pulls(&another, &[pull(1, "no-id", 2)]).unwrap();
+    assert_eq!(count(&b, "SELECT count(*) FROM repo_teams"), 2);
+    let ask = b.store.repos_to_ask().unwrap();
+    assert_eq!((ask.len(), ask[0].whole), (1, false));
+}
+
 /// GitHub makes no difference, so neither does the time since which it is linked.
 #[test]
 fn another_spelling_in_the_list_is_the_same_repository() {
