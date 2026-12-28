@@ -76,7 +76,9 @@ describe('the sentence at the top', () => {
     // No pace is known yet, and it is all but full.
     expect(said(has('A', { used: 99.6 }))).toBe('prog: A: “Week” is 99% used.')
     expect(said(has('A', { used: 90 }))).toBe('prog: A: “Week” is 90% used.')
-    expect(said(has('A', { used: 89.9 }))).toBe('done: Your plan has room.')
+    // By the number that is shown: nobody reads "90% used" beside "Your plan has room."
+    expect(said(has('A', { used: 89.5 }))).toBe('prog: A: “Week” is 90% used.')
+    expect(said(has('A', { used: 89.4 }))).toBe('done: Your plan has room.')
     // Its only limit has begun again: the line says "Not known", and so does this.
     expect(said(has('A', { full_again: at(26, 14) }))).toBe('prog: Of A nothing is known now.')
     expect(said(has('A', { used: 99.6 }), has('B'))).toBe('prog: A: “Week” is 99% used. The others have room.')

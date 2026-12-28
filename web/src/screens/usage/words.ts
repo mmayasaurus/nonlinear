@@ -23,9 +23,11 @@ export function bigInWords(n: number): string {
 export function percent(used: number): string {
   if (!isNumber(used)) return 'Not known'
   if (used > 0 && used < 1) return 'Under 1%'
-  if (used > 99 && used < 100) return '99%'
-  return `${String(Math.round(used))}%`
+  return `${String(shown(used))}%`
 }
+
+/** The whole number that stands there. */
+const shown = (used: number) => (used > 99 && used < 100 ? 99 : Math.round(used))
 
 /** A program can send anything. Only this is a number of percent. */
 const isNumber = (used: unknown): used is number => typeof used === 'number' && Number.isFinite(used) && used >= 0
@@ -125,7 +127,7 @@ function ofLimits(name: string, limits: readonly Limit[], now: Ms): { look: 'stu
     return { look: 'stuck', says: `${which} runs out ${around(first.at, now)}.` }
   }
   const known = limits.filter((limit) => isKnown(limit, now))
-  const [fullest] = known.filter(({ used: much }) => much >= NEARLY_FULL).sort((a, b) => b.used - a.used)
+  const [fullest] = known.filter(({ used: much }) => shown(much) >= NEARLY_FULL).sort((a, b) => b.used - a.used)
   if (fullest) return { look: 'prog', says: `${name}: ${quoted(fullest.name)} is ${percent(fullest.used)} used.` }
   // It has limits, and none of them is known now. Without any, the program says that there is none.
   return limits.length > 0 && known.length === 0 ? { look: 'prog', says: `Of ${name} nothing is known now.` } : 'room'
