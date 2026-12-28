@@ -188,6 +188,13 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     another: () => {
       setAll((before) => [ask(50, { issue: 'TST-3', crew: 'agent-e', question: 'Every night, or every hour?', asked_at: Date.now() }), ...before])
     },
+    'long-ask': () => {
+      const long = 'I found two ways to do it, and each of them has something for it that I can say in many words. '.repeat(4).trim()
+      change(15, { question: `${long}\n\n1. Keep them.\n2. Remove them.\n\nWhich one do you want?` })
+    },
+    'files-notice': () => {
+      setAll((before) => [ask(41, { question: 'Three files couldn’t be copied. Look at each of them:\n\n- notes.md\n- board.png\n- film.mov', asked_at: Date.now() }), ...before])
+    },
     'ask-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 15))
     },
@@ -198,7 +205,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, body: 'Now with the claims too.' }
       // One of its lines was changed since, so nobody has shown that one.
       const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
-      setChecks([{ ...check, done_means: lines, comments: [...check.comments, again] }])
+      setChecks([{ ...check, outside: true, done_means: lines, comments: [...check.comments, again] }])
     },
   })
   if (isElsewhere) return elsewhere

@@ -214,12 +214,45 @@ test('a new question at the top leaves what is open where it is, and one that go
   await expect(page.locator('body')).not.toBeFocused()
 })
 
+test('a question of several lines is a heading and a text, and takes two lines in the list', async ({ page }) => {
+  await open(page, 'WaitingAsk')
+  await meanwhile(page, 'long-ask')
+  const line = page.locator('.pane-item').filter({ hasText: 'I found two ways' })
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(/^I found two ways to do it, and .* many words\.$/)
+  await expect(page.locator('.opened ol > li')).toHaveText(['Keep them.', 'Remove them.'])
+  await expect(page.locator('.opened')).toContainText('Which one do you want?')
+  // In the list it is its first paragraph, cut after two lines, however long it is.
+  await expect(line).not.toContainText('Which one do you want?')
+  expect((await line.boundingBox())?.height).toBeLessThan(90)
+  // A notice of Nonlinear's own names each file on a line of its own.
+  await meanwhile(page, 'files-notice')
+  await option(page, /Three files couldn’t be copied/).click()
+  await expect(page.locator('.opened .advice li')).toHaveText(['notes.md', 'board.png', 'film.mov'])
+})
+
+test('an own answer can be given again, and nothing says that it can’t be undone', async ({ page }) => {
+  await open(page, 'WaitingAsk')
+  await expect(page.locator('.opened')).not.toContainText('undone')
+  await button(page, /^Keep them for a day/).click()
+  await expect(page.locator('.passed-on')).toContainText('Keep them for a day')
+  await button(page, 'Answer it again').click()
+  await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and your answer so far')
+  await expect(page.getByText('It takes the place of your answer so far')).toBeVisible()
+  await button(page, /^Remove them right away/).click()
+  await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day'), answer(15, 'Remove them right away')])
+  await expect(page.locator('.passed-on')).toContainText('Remove them right away')
+  // How a notice ended, or what an agent passed on, is no answer of the owner's to give again.
+  await option(page, /last backup/).click()
+  await expect(button(page, 'Answer it again')).toHaveCount(0)
+})
+
 test('accepting needs no words, takes the owner’s along, and says what it does', async ({ page }) => {
   await open(page, 'WaitingCheck')
   await expect(page.getByText('agent-a finished this')).toBeVisible()
   await expect(page.locator('.opened')).toContainText('Every change in the history has an Undo now.')
   await expect(page.getByText('Accept puts it in Done, with or without words from you.')).toBeVisible()
   await expect(page.getByText('Only you can accept it: that was chosen for this issue')).toBeVisible()
+  await expect(page.locator('.opened-main .outside-mark')).toHaveCount(0)
   await button(page, 'Accept').click()
   await expect(sent(page)).toHaveText([verdict(true, 'Accepted.')])
   await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
@@ -230,6 +263,8 @@ test('accepting needs no words, takes the owner’s along, and says what it does
   await meanwhile(page, 'check-anew')
   await option(page, /Undo anything/).click()
   await expect(page.locator('.opened')).toContainText('Now with the claims too.')
+  // It came in from outside this time: its words are somebody else's, and the page says so.
+  await expect(page.locator('.opened-main .outside-mark')).toHaveText('From outside')
   await expect(page.getByText('2 of 3 lines were shown. Accepting counts the other one too.')).toBeVisible()
   await field(page, 'What you saw').fill('The undo works on both')
   await button(page, 'Accept').click()

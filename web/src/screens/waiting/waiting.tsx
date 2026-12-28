@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { StatusMark } from '../../icons/marks.tsx'
+import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
@@ -8,6 +8,7 @@ import type { Draft } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { TextLink } from '../../parts/link.tsx'
+import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { askKey, askOfDraft, Question, questionOf } from '../../parts/question.tsx'
@@ -192,7 +193,8 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
   const [who, issue, what] =
     thing.kind === 'check'
       ? [finished(thing.issue).by, thing.issue.id, thing.issue.title]
-      : [thing.ask.crew, thing.ask.issue, thing.ask.issue === null ? noticeOf(thing.ask.question).what : thing.ask.question]
+      // Of a question its first paragraph: the rest is text, and stands where it is open.
+      : [thing.ask.crew, thing.ask.issue, thing.ask.issue === null ? noticeOf(thing.ask.question).what : questionOf(thing.ask.question).asked]
   const from = who ?? (issue === null ? 'Nonlinear' : 'Somebody')
   // Of an answer that was passed on without its words, the line says just that.
   const isUnsaid = thing.kind === 'said' && saidNothing(thing.ask)
@@ -212,7 +214,7 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
             <span><Words>{issue === null ? from : `${from}, ${issue}`}</Words></span>
             <span className="waits-when"><Since thing={thing} /></span>
           </span>
-          <span className={isOver ? 'waits-what waits-what-over' : 'waits-what'}><Words>{what}</Words></span>
+          <span className={isOver ? 'waits-what waits-what-over' : 'waits-what'}><Title>{what}</Title></span>
           {ended !== null && <span className="waits-ended"><Words>{ended}</Words></span>}
         </span>
       </>
@@ -332,6 +334,7 @@ function Check(props: WaitingProps & { issue: IssueView; returnTo: ReturnTo }) {
     >
       <div className="opened-main">
         <h2><Words>{issue.title}</Words></h2>
+        {issue.outside && <FromOutside />}
         <OnlyYou issue={issue} />
         {said && <Quote text={said} outside={outside} />}
       </div>
@@ -521,12 +524,32 @@ function Notice({ ask, helpWith, off, useSend }: WaitingProps & { ask: AskView }
   )
 }
 
-/** It doesn't wait any more: how it ended. */
-function Over({ ask, crew, about }: WaitingProps & { ask: AskView }) {
+/** It doesn't wait any more: how it ended. An answer of the owner's own can be given again:
+    the server takes another one at any time, and tells the agent anew. */
+function Over(props: WaitingProps & { ask: AskView; returnTo: ReturnTo }) {
+  const { ask, crew, about } = props
   const isNotice = ask.issue === null
   const who = ask.crew ?? 'An agent'
   const { what } = noticeOf(ask.question)
   const { asked, more } = questionOf(ask.question)
+  const [isAgain, setAgain] = useState(false)
+  if (isAgain) {
+    return (
+      <Opened>
+        <Asking {...props} was={ask.answer} />
+        <div className="opened-acts">
+          <Button
+            look="quiet"
+            onPress={() => {
+              setAgain(false)
+            }}
+          >
+            Leave it as it is
+          </Button>
+        </div>
+      </Opened>
+    )
+  }
   return (
     <Opened
       face={isNotice ? <OurFace /> : <Face crew={crew} name={who} />}
@@ -542,6 +565,20 @@ function Over({ ask, crew, about }: WaitingProps & { ask: AskView }) {
         <div className="passed-on">
           <p className="opened-note">You answered{ask.answered_at !== null && <> <When at={ask.answered_at} form="at" /></>}</p>
           <div className="passed-on-words"><Quote text={ask.answer ?? ''} /></div>
+        </div>
+      )}
+      {!isNotice && (
+        <div className="opened-acts">
+          <Button
+            look="quiet"
+            icon="undo"
+            off={props.off}
+            onPress={() => {
+              setAgain(true)
+            }}
+          >
+            Answer it again
+          </Button>
         </div>
       )}
     </Opened>
