@@ -313,10 +313,8 @@ def MainAgent():
 # account, where what you write goes, may get work, private projects too
 MAY = [(ONE, "Goes to Anthropic", True, True), (TWO, "Goes to Anthropic", True, True), (CODEX, "Goes to OpenAI", True, True), (KEY, "Goes to OpenAI. Each request costs money", False, False),
        (GEMINI, "Goes to Google", False, False), (GLM, "Goes to Z.ai", False, False), ("Your own models", "Go to where you run them", True, True)]
-# What a company says about work that a program hands to its plan: said beside the tick, and the owner chooses
-GOOGLE = ("unclear", "Google", "it doesn’t say plainly whether another program may hand work to its plan.", "If Google sees it as against its rules, it can limit or close your account.")
 def JobsTurnOn():
-    from company import CLAUDE, companyrule  # here, because that file draws on this one
+    """Nothing is ticked or turned on here that puts an account at risk, so no rule of a company is said."""
     p = Page()
     n = sum(m[2] for m in MAY)
     cols = "display: grid; grid-template-columns: minmax(0, 1fr) 126px 168px; align-items: center"
@@ -325,13 +323,12 @@ def JobsTurnOn():
         second = realtick(p, private, f"{a}: private projects too", 18)
         if not on: second = f'<span title="First it has to be allowed to get work" style="opacity: .4; display: flex">{second.replace("<input ", "<input disabled ", 1)}</span>'
         return f'<span style="{mid}">{realtick(p, on, f"{a}: may get work", 18)}</span><span style="{mid}">{second}</span>'
-    rule = {GEMINI: f'<div style="padding: 0 14px 11px 15px">{companyrule(p, *GOOGLE)}</div>'}
-    rows = "".join(f'<li style="border-top: 1px solid var(--line)"><div style="{cols}; padding: 7px 0 8px 15px"><span style="line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{to}</span></span>{two(a, on, private)}</div>{rule.get(a, "")}</li>' for a, to, on, private in MAY)
+    rows = "".join(f'<li style="{cols}; padding: 7px 0 8px 15px; border-top: 1px solid var(--line)"><span style="line-height: 1.4"><span style="font-size: 15px; {B}">{a}</span><span style="display: block; {SMALL}; {MUT}">{to}</span></span>{two(a, on, private)}</li>' for a, to, on, private in MAY)
     list_ = f'<div style="border: 1px solid var(--line); border-radius: 10px; overflow: hidden"><div style="{cols}; min-height: 34px; padding-left: 15px; background: var(--well); --ko: var(--well); {SMALL}; {B}"><span></span><span style="{mid}; margin-left: 20px">{named("May get work")}</span><span style="{mid}; margin-left: 8px">{named("Private projects too")}</span></div><ul style="{UL}">{rows}</ul></div>'
-    share = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Share work between your two Claude accounts</span><span style="display: block; {SMALL}; margin-top: 2px; {MUT}">While this is off, every agent stays on its own account.</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(False, "Share work between your two Claude accounts")}</span></div>{companyrule(p, *CLAUDE)}'
-    body = f'<div style="padding: 13px 20px 17px; display: flex; flex-direction: column; gap: 12px">{list_}{share}</div>'
+    share = f'<div style="display: flex; align-items: flex-start; gap: 12px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="{B}">Share work between your two Claude accounts</span><span style="display: block; {SMALL}; margin-top: 2px; {MUT}">While this is off, every agent stays on its own account.</span></span><span style="flex: none; margin: -5px -8px 0 0">{flip(False, "Share work between your two Claude accounts")}</span></div>'
+    body = f'<div style="padding: 14px 20px 19px; display: flex; flex-direction: column; gap: 16px">{list_}{share}</div>'
     d = dialog(f"May {LEAD} pick for the rest?", 640, title(f"May {LEAD} pick for the rest?", "What you write can then go to every company that you tick here.") + body + footer("You can change this at any time.", "Cancel", f'<button style="{PRIM}">Let {LEAD} pick among these {n}</button>'))
-    return page("Before the main agent picks for the first time", p, jobspage(p, on="mine") + veil(d, 16), extra_css=TICKS)
+    return page("Before the main agent picks for the first time", p, jobspage(p, on="mine") + veil(d, 94), extra_css=TICKS)
 
 # ------------------------------------------------ Why?
 # How many of their issues passed the first check, of how many. Below 10 it is too early to say.

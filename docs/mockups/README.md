@@ -30,7 +30,7 @@ The approved look, and the scripts that draw it.
 - `rooms.py`: stages 5 and 6: rooms, who is on shift, stopping everything, and the orchestrator: giving a project one, its chat, a goal that becomes a plan, the plan while it runs
 - `routing.py`: stages 6c and 6d: the page Who does what, choosing the main agent, handing work on in its chat and why, a chat that picks its model itself; the page Ways of working, one way step by step, rules in one's own words, one box for every wish, and an issue on its way; the page Instructions, what one agent really gets, and revising what a company wrote; the little i
 - `tools.py`: tools and skills, the part of stage 9e that moves forward: what the accounts have already and on which of them it works, one tool opened, one sign-in for all accounts, a key that is made by hand, three suggestions and one of them before it is added; skills at the first look, the library, and the skills that one issue got
-- `company.py`: a company's rule, said beside the choice that it is about: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and at a key
+- `company.py`: a company's rule, said only where an account is at risk and only when the choice is picked that brings the risk: one part for every company (`companyrule`), while an account is added, at the switch for changing accounts, and a key, where there is none
 - `together.py`: stage 9f, working together, for any number of people: a page and a canvas with several people in them, how much each person gets, and people in rooms
 - `canvas.py`, `canvas_states.py`: stage 8, the canvas: sketching with the agents, marking a spot and writing a note, talking beside it, versions, what changed, issues, "Try it"; and a note whose spot has changed or is gone, everything as a list
 - `workbench.py`, `workbench_more.py`: stage 11, the workbench: the code of an issue, notes on lines, writing by hand, the terminal, the running app, tests, several agents at work, what changed in words and pictures; before a command runs, the main copy, a review, code on the phone
@@ -260,7 +260,7 @@ The owner said yes to all of these on 2026-12-26. They are on the canvas page "L
 
 - "Crew and accounts" gets three more tabs, "Who does what", "Ways of working" and "Instructions". The older drawings of that page don't show them yet.
 - Every account can be the main agent (`MainAgent`), and so can a model of one's own. What to know about one stands at it, as a fact, and the owner chooses. Choosing a model of one's own turns on "It works alone" for it, and the line says so.
-- `JobsTurnOn` has the company's rule beside the tick for Google's plan and beside the switch for two Claude accounts, and `HandedWhy` gives the owner's own choice as the reason ("You haven't ticked Gemini").
+- `JobsTurnOn` says no rule of a company: nothing is ticked or turned on there that puts an account at risk. `HandedWhy` gives the owner's own choice as the reason ("You haven't ticked Gemini").
 - In these drawings Codex has just begun its 30 days (12% used), as in Chats. In the drawings of several accounts it is at 91%, and then nothing would be handed to it.
 - The model stands beside the text box now, in one button with the effort ("Opus 5.6, High"), and at the top of a chat only who it is. `HandedOn`, `HandedWhy` and `ChatAutomatic` show it. It counts for every chat, and the older drawings of Chats still have it at the top.
 - The little i stands only beside an option, a word or a number that stands alone and that somebody new could wonder about. Where a sentence stands beside or under it, that sentence stays and there is no i. Its texts are all in `INFO` in `routing.py`, and those of the tools and skills are added to it in `tools.py`, each at most 240 characters. Warnings and money never hide in it.
@@ -313,20 +313,22 @@ The owner hasn't said yes to these yet. They change the approved `Preferences`, 
 
 ### A company's rule (for every stage that has a choice with one)
 
-The owner hasn't said yes to these yet.
+The owner has seen the first form and changed it: a rule of a company is said only where an account could be limited, suspended or closed, and only when somebody picks the choice that brings that risk.
 
 | What | Drawings |
 |---|---|
-| While an account is added: the rule, what can happen, where to read it, then the choice | `RuleKimi`, `RuleKimiDark` |
-| At the switch for changing the account by itself, on the page of the accounts | `RuleSwitch` |
-| At a key: public projects only, or private ones too | `RulePrivate`, `RulePrivateSmall` |
+| While an account is added: the careful choice is set, and no word about a rule is there. The other choice picked: one sentence right under it | `RuleKimi`, `RuleKimiPicked`, `RuleKimiDark` |
+| The switch for changing the account by itself: off, and nothing is said. Turned on: one sentence | `RuleSwitch`, `RuleSwitchOn` |
+| A key, public projects only or private ones too: no rule, because no account is at risk. The second choice says what it means in its own line | `RulePrivate`, `RulePrivateSmall` |
 
-- Nonlinear takes nothing away because of a company's rule. It says the rule and what can happen, and the owner chooses, for each account or key.
-- The part is `companyrule` in `company.py`, and it looks the same everywhere. It begins in one of three ways: "Kimi's rule:", "Not clear at Anthropic:", "What Moonshot does:". Then what can happen, a link to the company's page, and the day on which it was read.
-- It always stands beside the choice, also while an account is added. Never behind a press or the little i, never in red, and it never says "you may not".
-- The choice that keeps the rule is set at first. One press changes it, and no second question comes.
-- `AccountsSuggest` and `AccountsAuto` keep their two choices and have the same part under them now. `RuleSwitch` shows it as one switch, off at first. Both stand for the same choice, at every company where the owner has two accounts: pick one form when it is built.
-- The words of each rule are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
+- Nonlinear takes nothing away because of a company's rule. The owner chooses, for each account or key.
+- The part is `companyrule` in `company.py`: one quiet sentence right under the choice that was picked, and "Read it at Kimi". No box, no day, no second question, and never "you may not". While the first choice stands, it gives nothing.
+- The table `COMPANIES` says for each company whether the choice puts the account at risk: "yes", "unclear" or "no". Only the first two ever reach the screen.
+- What a company does with what it gets is no rule. Where a choice can't be understood without it, the choice says it in its own second line: "Moonshot may use what you send to improve its services."
+- The careful choice is set at first. One press changes it.
+- `AccountsAuto` has the sentence under "Move them by itself", which is picked there. `AccountsSuggest` and `JobsTurnOn` have none, because nothing is picked there that brings a risk. `RuleSwitch` shows the same choice as one switch: pick one form when it is built.
+- Not rules, and still there: where what you write goes ("Goes to Google"), and what a program or a service can't do ("Google keeps one sign-in for the whole Mac", "Figma only lets in chosen apps").
+- The words of each sentence are short forms of what was read. Read the company's page once more before a sentence goes onto a real screen.
 
 ### Working together (stage 9f)
 

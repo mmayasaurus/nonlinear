@@ -146,20 +146,20 @@ def CrewMove(small=False):
 # ------------------------------------------------ When a Claude account is nearly used up: the setting
 def setting(p, itself, small=False):
     """`itself`: they move by themselves. At first Nonlinear only suggests."""
-    from company import CLAUDE, companyrule  # here, because that file draws on this one
+    from company import companyrule  # here, because that file draws on this one
     lead = lambda ic: p.ic(ic, 22, "color: var(--acc)")
     first = choice(p, lead("waiting"), "Suggest who could move, and wait for my yes", "You find the suggestion at that account, here and under Usage and stats.", not itself)
-    then = choice(p, lead("start"), "Move them by itself", "Only to an account that has room. Your Inbox tells you each time, and you can undo it.", itself)
+    then = choice(p, lead("start"), "Move them by itself", "Only to an account that has room. Your Inbox tells you each time, and you can undo it." + companyrule(p, "Anthropic", itself, small=False), itself)
     one = lambda a: f'<label style="display: flex; align-items: center; gap: 11px; min-height: {30 if small else 34}px; font-size: 15px; font-weight: 500">{realtick(p, True, size=18)}{a}</label>'
     where = f'<fieldset style="margin: {10 if small else 14}px 0 0; padding: 0 0 0 18px; border: 0; border-left: 2px solid var(--line)"><legend style="float: left; width: 100%; margin-bottom: 3px; padding: 0; font-size: 15px; font-weight: 700">Agents may be moved here</legend><div style="clear: both">{one(ONE)}{one(TWO)}</div><p style="margin: 3px 0 0; {MUT}">An account without a tick is left alone.</p></fieldset>' if itself else ""
-    return f'<section aria-label="When a Claude account is nearly used up" style="margin-top: {22 if small else 28}px"><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">When a Claude account is nearly used up</h2><p style="margin: 3px 0 {10 if small else 13}px"><span style="{MUT}">That is when {NEARLY}% of one of its limits is used.</span> Every company where you have two accounts has this choice.</p><div role="group" style="display: flex; flex-direction: column; gap: 8px">{first}{then}{companyrule(p, *CLAUDE)}</div>{where}</section>'
+    return f'<section aria-label="When a Claude account is nearly used up" style="margin-top: {22 if small else 28}px"><h2 style="margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700">When a Claude account is nearly used up</h2><p style="margin: 3px 0 {10 if small else 13}px"><span style="{MUT}">That is when {NEARLY}% of one of its limits is used.</span> Every company where you have two accounts has this choice.</p><div role="group" style="display: flex; flex-direction: column; gap: 8px">{first}{then}</div>{where}</section>'
 def AccountsSuggest():
     """As it is at first. The suggestion that it speaks of stands at Claude, account 1."""
     p = Page()
-    return page("When a Claude account is nearly used up: Nonlinear suggests", p, accounts(p, late=True, below=setting(p, False), up=150) + thumb(190, 660))
+    return page("When a Claude account is nearly used up: Nonlinear suggests", p, accounts(p, late=True, below=setting(p, False), up=70) + thumb(140, 700))
 def AccountsAuto(small=False, mode="Light"):
     p = Page()
-    return page("When a Claude account is nearly used up: agents move by themselves", p, accounts(p, small, below=setting(p, True, small), up=500 if small else 240) + (thumb(350, 260) if small else thumb(230, 630)), small, extra_css=TICKS, mode=mode)
+    return page("When a Claude account is nearly used up: agents move by themselves", p, accounts(p, small, below=setting(p, True, small), up=410 if small else 153) + (thumb(330, 280) if small else thumb(200, 660)), small, extra_css=TICKS, mode=mode)
 
 # ------------------------------------------------ Usage and stats
 def plans(p, small=False, late=False):
