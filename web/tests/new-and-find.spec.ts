@@ -295,8 +295,9 @@ test('CommandFind: issues, and what to do if it isn’t there', async ({ page })
   await page.keyboard.press('Enter')
   await expect(menu(page)).toHaveCount(0)
   await expect(page.getByText(/^This would open TST-/)).toBeVisible()
-  // Its words become the title.
-  await press(page, 'Find or do something')
+  // Its words become the title. The pointer still rests on the button, which has just come
+  // back from under the menu, so a press there would be held back.
+  await enter(page, 'Find or do something')
   await page.keyboard.type('something new')
   await line(page, 'New issue called “something new”').click()
   await expect(menu(page)).toHaveCount(0)
@@ -313,6 +314,8 @@ test('a press counts for the line on which it began, or for none', async ({ page
     const box = await second.boundingBox()
     if (!box) throw new Error('The line isn’t there.')
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    // From somewhere else each time: what comes up under a pointer that rests takes no press.
+    await page.mouse.move(8, 8)
     await page.mouse.move(at.x, at.y)
     await page.mouse.down()
     return at

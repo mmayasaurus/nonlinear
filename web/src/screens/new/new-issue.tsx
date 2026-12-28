@@ -252,6 +252,8 @@ function Writing({
         <Button
           look="quiet"
           icon={isPreview ? 'write' : 'text'}
+          // There and back: whoever presses it a second time means that.
+          again
           onPress={() => {
             setIsPreview(!isPreview)
           }}
