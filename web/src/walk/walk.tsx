@@ -26,7 +26,7 @@ export function Walk(props: WalkProps) {
   const box = useRef<HTMLDivElement>(null)
   const end = atTheEnd(walk)
   const step = page.on === 'step' ? steps.find(({ id }) => id === page.step) : undefined
-  const here = page.on === 'half' ? steps.find(({ id }) => id === props.stopped?.step) : page.on === 'done' ? end.find((one) => howIs(one, props) === 'todo') : step
+  const here = page.on === 'half' ? steps.find(({ id }) => id === props.stopped?.step) : page.on === 'done' ? steps.find((one) => !isDone(howIs(one, props))) : step
   const name = step ? `step ${step.id}` : page.on
 
   // A step that has worked goes on to the next one by itself, and so does the sheet to its end.

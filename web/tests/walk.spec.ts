@@ -572,6 +572,7 @@ test('what doesn’t work any more is never shown as connected', async ({ page }
   await expect(head(page, 'Not all of it works: Set up Example Cloud')).toBeVisible()
   await expect(page.getByText('is connected')).toHaveCount(0)
   await expect(page.getByRole('listitem').filter({ hasText: 'Not there now' })).toHaveCount(1)
+  await expect(rung(page, 'Put it up')).toHaveAttribute('aria-current', 'step')
   await press(page, 'Go to step 4')
   await expect(head(page, 'Put it up')).toBeFocused()
   // No answer isn’t the same as a no.
