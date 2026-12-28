@@ -40,6 +40,7 @@ struct Four<'s, 't> {
     parts: [Vec<usize>; TEXTS],
     /// Where each key stands in each text.
     places: Vec<[Vec<usize>; TEXTS]>,
+    numbers: HashMap<Key<'t>, usize>,
 }
 
 /// All that is wrong with a joined text. Nothing, if it is right.
@@ -78,6 +79,7 @@ impl<'s, 't> Four<'s, 't> {
             sides,
             parts,
             places,
+            numbers,
         }
     }
 
@@ -167,21 +169,16 @@ impl<'s, 't> Four<'s, 't> {
         let Some(ticked) = tick(part.kind) else {
             return 0;
         };
-        let words = says(part);
-        let boxes = self.sides[BASE].parts.iter();
-        boxes
-            .filter(|other| tick(other.kind) == Some(!ticked) && says(other) == words)
-            .count()
+        let other = self.numbers.get(&(says(part), Some(!ticked)));
+        other.map_or(0, |&other| self.places[other][BASE].len())
     }
 
     /// Whether somebody wrote a box with these words and another tick.
     fn is_known(&self, part: &Part<'t>, ticked: bool) -> bool {
-        let words = says(part);
-        [BASE, FIRST, SECOND].into_iter().any(|text| {
-            self.sides[text]
-                .parts
-                .iter()
-                .any(|other| tick(other.kind) == Some(!ticked) && says(other) == words)
+        let other = self.numbers.get(&(says(part), Some(!ticked)));
+        other.is_some_and(|&other| {
+            let written = &self.places[other][..NOW];
+            written.iter().any(|at| !at.is_empty())
         })
     }
 
@@ -429,10 +426,11 @@ impl Named {
         if joined.places.is_empty() {
             return named;
         }
-        // What a place says is made of whole parts, so each is found by its first line.
-        let mut by_line: HashMap<String, Vec<(Cow<str>, usize)>> = HashMap::new();
-        for (key, at) in four.places.iter().enumerate() {
-            for text in [FIRST, SECOND] {
+        for (text, counts) in [(FIRST, &mut named.first), (SECOND, &mut named.second)] {
+            // What a place says is made of whole parts of that side, so each is found by its
+            // first line.
+            let mut by_line: HashMap<String, Vec<(Cow<str>, usize)>> = HashMap::new();
+            for (key, at) in four.places.iter().enumerate() {
                 for &at in &at[text] {
                     let words = plain_ends(four.sides[text].parts[at].words);
                     let line = words.lines().next().unwrap_or_default().to_owned();
@@ -442,17 +440,17 @@ impl Named {
                     }
                 }
             }
-        }
-        for known in by_line.values_mut() {
-            known.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
-        }
-        for place in &joined.places {
-            for (text, counts) in [
-                (&place.first, &mut named.first),
-                (&place.second, &mut named.second),
-            ] {
-                let text = text.as_deref().map(plain_ends).unwrap_or_default();
-                let mut rest = text.as_ref();
+            for known in by_line.values_mut() {
+                known.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
+            }
+            for place in &joined.places {
+                let said = if text == FIRST {
+                    &place.first
+                } else {
+                    &place.second
+                };
+                let said = said.as_deref().map(plain_ends).unwrap_or_default();
+                let mut rest = said.as_ref();
                 while !rest.is_empty() {
                     let line = rest.lines().next().unwrap_or_default();
                     let known = by_line.get(line).into_iter().flatten();

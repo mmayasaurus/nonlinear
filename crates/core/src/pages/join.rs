@@ -6,7 +6,8 @@
 //! it, or is in it twice, or has become something else, what the second one did there isn't done
 //! but named. Here it is decided what happens with each change; `draft` writes the text.
 
-use std::collections::{BTreeSet, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::check::{self, Wrong};
 use super::compare::{
@@ -301,6 +302,7 @@ impl<'a, 't> Work<'a, 't> {
                 _ => {}
             }
         }
+        let boxes = [&self.sides.base, &self.sides.first, &self.sides.second].map(boxes_of);
         for (_, group) in groups.all() {
             let is_unsure = group.iter().any(|change| unsure.contains(change));
             let (a, b): (Vec<usize>, Vec<usize>) =
@@ -321,7 +323,9 @@ impl<'a, 't> Work<'a, 't> {
             base.sort_unstable();
             base.dedup();
             let verdict = match self.verdict(&base) {
-                Verdict::Mixed(_) if is_unsure => Verdict::Clash,
+                Verdict::Mixed(_) if is_unsure || self.is_elsewhere(&base, &boxes) => {
+                    Verdict::Clash
+                }
                 Verdict::Done if b.iter().any(|&change| self.only_second_moved(change)) => {
                     Verdict::Do
                 }
@@ -335,6 +339,20 @@ impl<'a, 't> Work<'a, 't> {
                 self.verdicts[change] = verdict.clone();
             }
         }
+    }
+
+    /// Whether the box that one of them wrote other words into still stands in its text, as often
+    /// as before. Then it was only moved, and another one stands in its place. The tick isn't for
+    /// that one.
+    fn is_elsewhere(&self, base: &[usize], boxes: &[Boxes; 3]) -> bool {
+        let Some([was, first, second]) = self.boxes(base) else {
+            return false;
+        };
+        let words = says(was);
+        let count = |text: usize| boxes[text].get(&words).copied().unwrap_or(0);
+        [(1, first), (2, second)]
+            .into_iter()
+            .any(|(text, part)| says(part) != words && count(text) >= count(0))
     }
 
     /// Whether both made the same of one part, and only the second one also moved it.
@@ -408,6 +426,17 @@ impl<'a, 't> Work<'a, 't> {
         let at = *version(&self.by_first, base).first()?;
         Some((at, with_tick(first.words, ticked)))
     }
+}
+
+/// How often each box is in a text, whether it is ticked or not.
+type Boxes<'t> = HashMap<Cow<'t, str>, usize>;
+
+fn boxes_of<'t>(side: &Side<'t>) -> Boxes<'t> {
+    let mut boxes = Boxes::new();
+    for part in side.parts.iter().filter(|part| tick(part.kind).is_some()) {
+        *boxes.entry(says(part)).or_default() += 1;
+    }
+    boxes
 }
 
 /// What a side has instead of these parts of the base, in its own numbers.

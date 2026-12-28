@@ -826,6 +826,122 @@ fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
     assert_eq!(joined.places.len(), 1, "{joined:?}");
 }
 
+/// The second one moved a short line and wrote something else where it stood. Nobody else
+/// touched the list, so it is as the second one has it.
+#[test]
+fn a_short_line_that_was_moved_stays_where_it_was_put() {
+    let page = |lines: &[&str], end: &str| {
+        let lines: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        format!("# Today\n\n{lines}\n{end}\n")
+    };
+    let (bank, rent) = ("- Call the bank today", "- Pay the rent for January");
+    let heating = "- Write to the landlord about the heating";
+    let head = [
+        "| What | State |\n|---|---|",
+        "| Call the bank today | open |",
+    ];
+    let (key, lamp) = ("| Key | - |", "| Buy a lamp for the hall | open |");
+    let lists: [[Vec<&str>; 2]; 4] = [
+        [
+            vec![bank, "- Milk", rent],
+            vec![bank, heating, rent, "- Milk"],
+        ],
+        [
+            vec![bank, "- Milk", rent],
+            vec!["- Milk", bank, rent, heating],
+        ],
+        [
+            vec![bank, "- Milk", rent, "- Milk"],
+            vec!["- Milk", bank, heating, rent, "- Milk"],
+        ],
+        [
+            vec![head[0], head[1], key],
+            vec![head[0], key, head[1], lamp],
+        ],
+    ];
+    let (end, other) = ("The end of it all.", "The end of it all, for now.");
+    for [was, now] in lists {
+        let [base, first] = [end, other].map(|end| page(&was, end));
+        let [second, both] = [end, other].map(|end| page(&now, end));
+        joins(&base, &first, &second, &both);
+        joins(&base, &second, &first, &both);
+    }
+}
+
+/// One sorts the list and the other ticks it. A place or two at the list are fine. But what was
+/// changed elsewhere has nothing to do with it.
+#[test]
+fn a_list_that_is_sorted_here_and_ticked_there_keeps_the_rest_joined() {
+    let page = |day: &str, list: &str, costs: &str| {
+        format!(
+            "# Week\n\nWe go on {day}, all of us.\n\n## Shopping\n\n{list}\n\
+             ## Costs\n\nAbout {costs} for the week.\n"
+        )
+    };
+    let base = "- [ ] Milk\n- [x] Bread\n- [ ] Eggs\n- [x] Apples\n- [ ] Cheese\n";
+    let ticked = "- [x] Milk\n- [ ] Eggs\n- [ ] Cheese\n";
+    let sorted = "- [x] Apples\n- [x] Bread\n- [ ] Cheese\n- [ ] Eggs\n- [ ] Milk\n- [ ] Tea\n";
+    let only_milk = base.replacen("[ ]", "[x]", 1);
+    let around = "- [ ] Cheese\n- [x] Apples\n- [ ] Eggs\n- [x] Bread\n- [ ] Milk\n";
+    for [first, second] in [[ticked, sorted], [&only_milk, around], [&only_milk, sorted]] {
+        let base = page("Saturday", base, "80");
+        let (here, there) = (page("Saturday", first, "80"), page("Sunday", second, "95"));
+        for joined in [join(&base, &here, &there), join(&base, &there, &here)] {
+            assert!(
+                joined.text.contains("We go on Sunday, all of us."),
+                "{joined:?}"
+            );
+            assert!(joined.text.contains("About 95 for the week."), "{joined:?}");
+            assert!(joined.places.len() <= 3, "{joined:?}");
+            let named = joined
+                .places
+                .iter()
+                .filter_map(|place| place.second.as_deref());
+            let all = named.fold(joined.text.clone(), |all, words| all + words);
+            for name in ["Milk", "Eggs", "Cheese"] {
+                assert!(all.contains(name), "{name}: {joined:?}");
+            }
+            // Nobody ticked these.
+            for name in ["Eggs", "Cheese", "Tea"] {
+                assert!(!joined.text.contains(&format!("[x] {name}")), "{joined:?}");
+            }
+        }
+    }
+}
+
+/// Both cut a point in the same way, and the second one wrote something between the halves.
+#[test]
+fn a_point_that_both_cut_doesnt_give_up_the_page() {
+    let page = |day: &str, middle: &str, costs: &str| {
+        format!(
+            "# Week\n\nWe go on {day}, all of us.\n\n- a point with words\n{middle}  \
+             that go on here\n\n## Costs\n\nAbout {costs} for the week.\n"
+        )
+    };
+    let base = page("Saturday", "", "80");
+    let cut = page("Saturday", "\n", "80");
+    let more = page("Sunday", "\nsomething new\n\n", "95");
+    for joined in [join(&base, &cut, &more), join(&base, &more, &cut)] {
+        assert!(
+            joined.text.contains("We go on Sunday, all of us."),
+            "{joined:?}"
+        );
+        assert!(joined.text.contains("About 95 for the week."), "{joined:?}");
+        let named = joined
+            .places
+            .iter()
+            .filter_map(|place| place.second.as_deref());
+        let named: Vec<_> = named.collect();
+        let is_there = |words: &str| {
+            joined.text.contains(words) || named.iter().any(|place| place.contains(words))
+        };
+        assert!(
+            is_there("something new") && is_there("that go on here"),
+            "{joined:?}"
+        );
+    }
+}
+
 /// Both ticked it, and one of them also moved it to the top.
 #[test]
 fn a_move_counts_though_both_changed_the_same() {
@@ -948,6 +1064,12 @@ fn one_ticks_while_the_other_rewords() {
     assert_eq!(joined.second, [0]);
     let joined = joins(base, reworded, ticked, text);
     assert_eq!(joined.second, [0]);
+    // The same with a whole sentence in the box.
+    let long = "- [ ] ask everybody who was there about the door\n";
+    let (ticked, reworded) = (long.replace("[ ]", "[x]"), long.replace("door", "window"));
+    let text = ticked.replace("door", "window");
+    joins(long, &ticked, &reworded, &text);
+    joins(long, &reworded, &ticked, &text);
     // Both changed the words, and one of them ticked it: the words are a place, the tick isn't.
     asks(
         [base, "- [ ] one 1\n", "- [x] one 2\n"],
@@ -1356,6 +1478,25 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
         format!("| a | b |\n|---|---|\n{rows}"),
         format!("words\n{rows}"),
     );
+    let boxes = lines(&|i| format!("- [ ] box {i} of a long list\n"));
+    let more = boxes.replace("a long", "another long");
+    let equal = lines(&|_| "- [ ] the same box\n".to_owned());
+    let third = |rest: usize| {
+        let line = |i: usize| {
+            if i % 3 == rest {
+                "- [x] the same box\n"
+            } else {
+                "- [ ] the same box\n"
+            }
+        };
+        lines(&|i| line(i).to_owned())
+    };
+    let anew = format!(
+        "{}\n",
+        (0..20_000)
+            .map(|i| format!("new {i}\n\n"))
+            .collect::<String>()
+    );
     for [base, first, second] in [
         ["", &same, &same.replace("same", "other")],
         [&same, "a\n", &same.replace("same\n- the", "same\n- a")],
@@ -1363,6 +1504,13 @@ fn pages_that_are_hard_to_compare_dont_take_long() {
         [&numbers, &reworded, &turned],
         ["", &numbers, &turned],
         [&numbers, &numbers.replace("many", "all"), &reworded],
+        [&boxes, &boxes.replace("[ ]", "[x]"), &more],
+        [&equal, &third(0), &third(1)],
+        [
+            "# A\n\nThe end.\n",
+            "# A\n\nThe very end.\n",
+            &format!("# A\n\n{anew}The end.\n"),
+        ],
         [&table, &words, &table.replace("9 |", "ten |")],
     ] {
         let start = Instant::now();

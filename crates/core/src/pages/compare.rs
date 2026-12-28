@@ -643,6 +643,10 @@ impl Compared {
             let old_words = Look::of(&old.parts[was], was, 0).words;
             let new_words = Look::of(&new.parts[now], now, 0).words;
             for at in new_ones {
+                // With all of the old words it is no half. It is the piece itself, moved.
+                if says(&new.parts[at]) == says(&old.parts[was]) {
+                    continue;
+                }
                 let half = Look::of(&new.parts[at], at, 0).words;
                 if is_half(&half, &old_words, &new_words) {
                     self.origins[at] = Origin::Changed(i);
@@ -650,6 +654,9 @@ impl Compared {
                 }
             }
             for at in open_ones {
+                if says(&old.parts[at]) == says(&new.parts[now]) {
+                    continue;
+                }
                 let half = Look::of(&old.parts[at], at, 0).words;
                 if is_half(&half, &new_words, &old_words) {
                     self.fates[at] = Fate::Changed(i);

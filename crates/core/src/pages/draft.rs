@@ -86,7 +86,7 @@ impl<'a> Chain<'a> {
     }
 }
 
-/// Two that say the same are nothing to ask about.
+/// For what is left out: two that say the same are nothing to ask about.
 fn ask(places: &mut Vec<DraftPlace>, place: DraftPlace) {
     let plain =
         |words: &Option<String>| words.as_deref().map(|words| plain_ends(words).into_owned());
@@ -124,15 +124,14 @@ impl<'a, 't> Work<'a, 't> {
                 node.words = Cow::Borrowed(words);
                 node.from_second = true;
             }
-            ask(
-                &mut places,
-                DraftPlace {
-                    node: first.first().map(|&part| chain.of_first[part]),
-                    was: spoken(&self.sides.base, &clash.base),
-                    first: spoken(&self.sides.first, &first),
-                    second: spoken(&self.sides.second, &second),
-                },
-            );
+            // Even if both read the same: one can be a point of two paragraphs, and the other two
+            // pieces with something between them.
+            places.push(DraftPlace {
+                node: first.first().map(|&part| chain.of_first[part]),
+                was: spoken(&self.sides.base, &clash.base),
+                first: spoken(&self.sides.first, &first),
+                second: spoken(&self.sides.second, &second),
+            });
         }
         let of_second = self.do_changes(&mut chain, left_out, &mut places);
         self.put_new_ones(&mut chain, of_second, left_out, &mut places);
@@ -261,6 +260,7 @@ impl<'a, 't> Work<'a, 't> {
                     && !is_left_out
                 {
                     let node = &mut chain.nodes[stood];
+                    node.deed = Some(deed);
                     if node.words != *words {
                         node.words = self.in_our_ends(words);
                         node.from_second = true;
@@ -341,6 +341,7 @@ impl<'a, 't> Work<'a, 't> {
         left_out: &BTreeSet<Deed>,
         places: &mut Vec<DraftPlace>,
     ) {
+        let without_heading = self.without_heading();
         let mut twins = Twins::of(self, chain);
         twins.take_out(self, chain, &of_second, left_out);
         let mut last = START;
@@ -369,7 +370,7 @@ impl<'a, 't> Work<'a, 't> {
                 }
                 Origin::New => {
                     let node = self.node_of_second(now, deed);
-                    let is_left_out = left_out.contains(&deed) || self.lost_its_heading(now);
+                    let is_left_out = left_out.contains(&deed) || without_heading[now];
                     if !is_left_out && let Some(twin) = twins.find(self, now, twins.tables[last]) {
                         let twin = chain.of_first[twin];
                         chain.nodes[twin].second = Some(now);
@@ -438,11 +439,12 @@ fn spoken(side: &Side, parts: &[usize]) -> Option<String> {
 }
 
 impl Work<'_, '_> {
-    /// Whether the first one took out the heading above something new, and what it hangs on too.
-    /// It would stand under another heading then, where nobody wrote it.
-    fn lost_its_heading(&self, now: usize) -> bool {
-        let is_gone = |at: usize| {
-            let was = match self.by_second.origins[at] {
+    /// For each part of the second text, whether the first one took out the heading above it, and
+    /// what it hangs on too. Something new would stand under another heading then, where nobody
+    /// wrote it.
+    fn without_heading(&self) -> Vec<bool> {
+        let is_gone = |origin: &Origin| {
+            let was = match *origin {
                 Origin::Same(was) | Origin::Moved(was) => was,
                 Origin::Changed(change) => self.by_second.changes[change].was[0],
                 Origin::New => return None,
@@ -452,14 +454,18 @@ impl Work<'_, '_> {
                 Fate::Same(_) | Fate::Moved(_) => false,
             })
         };
-        let hook = (0..now).rev().find_map(is_gone);
-        if hook != Some(true) {
-            return false;
-        }
-        let is_heading =
-            |at: &usize| matches!(self.sides.second.parts[*at].kind, PieceKind::Heading(_));
-        let heading = (0..now).rev().find(is_heading);
-        heading.and_then(is_gone) == Some(true)
+        let (mut hook, mut heading) = (None, None);
+        let parts = self.sides.second.parts.iter();
+        let each = parts.zip(&self.by_second.origins).map(|(part, origin)| {
+            let is_lost = hook == Some(true) && heading == Some(true);
+            let own = is_gone(origin);
+            hook = own.or(hook);
+            if matches!(part.kind, PieceKind::Heading(_)) {
+                heading = own;
+            }
+            is_lost
+        });
+        each.collect()
     }
 }
 
@@ -927,7 +933,11 @@ impl Work<'_, '_> {
         for node in there {
             let origin = node.second.map(|now| self.by_second.origins[now]);
             let is_new = match origin {
-                Some(Origin::Changed(change)) => !self.only_second_moved(change),
+                Some(Origin::Changed(change)) => {
+                    // One ticked it and the other wrote other words: both meant the same box.
+                    let is_mixed = matches!(self.verdicts[change], Verdict::Mixed(_));
+                    !is_mixed && !self.only_second_moved(change)
+                }
                 other => other == Some(Origin::New),
             };
             if let Some(deed) = node.deed.filter(|_| node.from_second && is_new) {

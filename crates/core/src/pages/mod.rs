@@ -28,4 +28,6 @@ mod random_tests;
 #[cfg(test)]
 mod samples;
 #[cfg(test)]
+mod sections_tests;
+#[cfg(test)]
 mod spelling_tests;

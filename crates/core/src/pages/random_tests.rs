@@ -41,7 +41,7 @@ impl Dice {
         (self.next() % end.max(1) as u64) as usize
     }
 
-    fn one_in(&mut self, many: usize) -> bool {
+    pub fn one_in(&mut self, many: usize) -> bool {
         self.below(many) == 0
     }
 
@@ -501,7 +501,7 @@ fn nothing_is_ever_lost_or_doubled() {
     );
 }
 
-const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
+pub(super) const SHORT: [&str; 6] = ["done", "yes", "no", "to do", "open", "dropped"];
 
 /// The words of a line and its tick.
 type Short = (String, bool);
