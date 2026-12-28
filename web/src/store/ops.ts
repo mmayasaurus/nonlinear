@@ -208,7 +208,9 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
-  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
+  const things = changesOf(op).map(({ what }) => what)
+  if (things.some((what) => 'fact' in what)) return 'brain'
+  return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 
 /** Each field that it changes, with what it expects to find there. A card that is dragged is a

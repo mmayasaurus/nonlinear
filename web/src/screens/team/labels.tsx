@@ -265,7 +265,7 @@ function Adding({ team, groups, isGroup, off, onClose, useSend, useDrafts }: Lab
           onChange={(to) => { write(COLOR, to) }}
         />
         {!isGroup && groups.some((one) => one.name !== null) && (
-          <div>
+          <div className="team-new-pick">
             <p className="project-label">Group</p>
             <Picker
               label="Group"

@@ -48,7 +48,9 @@ test.describe('My issues', () => {
     await away(page)
     await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(1)
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(page.getByText('1 of 2 issues')).toBeVisible()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
     const another = await openWindow({ path: '/mine' })
@@ -221,6 +223,36 @@ test.describe('projects', () => {
     await message(page, 'Look and feel is in the trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByRole('link', { name: 'Look and feel' })).toBeVisible()
     expect((await nonlinear.call({ view: { id: issue } })).project).toBe(id)
+  })
+
+  test('its page has only its own issues, leads to its shared brain and back, and its trash leaves the page', async ({ nonlinear, openWindow }) => {
+    const id = await project(nonlinear, 'Look and feel')
+    const own = await file(nonlinear.call, 'Dye the wool', { project: id })
+    await file(nonlinear.call, 'Sweep the floor')
+    const page = await openWindow({ path: '/mine', mayComplain: true })
+    await page.getByRole('link', { name: 'Look and feel' }).click()
+    await expect(heading(page, 'Look and feel')).toBeVisible()
+    await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
+    await expect(page.locator('[data-issue]')).toHaveCount(1)
+    // What an agent files in it comes by itself, and what goes somewhere else goes from here.
+    const agent = await nonlinear.asAgent('agent-a')
+    await file(agent.call, 'Card the fleece', { project: id })
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    await page.getByRole('link', { name: 'Shared brain' }).click()
+    await expect(page.getByText('How to work here')).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe(`/project/${String(id)}/brain`)
+    await page.getByRole('link', { name: 'Issues', exact: true }).click()
+    await expect(page.locator('[data-issue]')).toHaveCount(2)
+    await heading(page, 'Look and feel').getByRole('button').click()
+    await inMenu(page, 'Put it in the trash…').click()
+    const ask = page.getByRole('dialog', { name: 'Put Look and feel in the trash?' })
+    await expect(ask).toContainText('2 issues: open')
+    await away(page)
+    await ask.getByRole('button', { name: 'Put it in the trash' }).click()
+    await expect(ask).toHaveCount(0)
+    await expect(heading(page, 'Look and feel')).toHaveCount(0)
+    expect(new URL(page.url()).pathname).not.toContain('/project/')
+    expect((await basics(nonlinear)).projects).toHaveLength(0)
   })
 })
 
@@ -478,6 +510,7 @@ test.describe('teams', () => {
     await expect(button(page, 'Test garden, go to another team')).toBeVisible()
     expect(new URL(page.url()).pathname).toContain('/team/GAR/')
     expect(await team(nonlinear, 'GAR')).toMatchObject({ name: 'Test garden' })
+    await expect(heading(page, 'All issues')).toBeVisible()
     // The switcher says what each team has, and leads back.
     await file(nonlinear.call, 'Dye the wool')
     await away(page)
@@ -536,6 +569,8 @@ test.describe('teams', () => {
     await page.keyboard.press('Tab')
     await expect(button(page, 'Move Canceled')).toBeFocused()
     await page.keyboard.press('Enter')
+    // It is in the hand from the next frame on, and shows where it would go.
+    await expect(page.locator('.team-list [data-drop-target]')).toHaveCount(1)
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Enter')
@@ -693,7 +728,8 @@ test.describe('how they look', () => {
     test(`a project, its settings and its shared brain: ${name}`, async ({ nonlinear, openWindow }) => {
       const id = await project(nonlinear, 'Look and feel')
       await nonlinear.call({ learn: { kind: 'rule', text: 'Keep it calm.', source: null, project: id } })
-      for (const [path, sees] of [['', 'Settings of Look and feel'], ['brain', 'Keep it calm.'], ['new', 'What it is for']] as const) {
+      await file(nonlinear.call, 'Dye the wool', { project: id })
+      for (const [path, sees] of [['', 'Settings of Look and feel'], ['issues', 'Dye the wool'], ['brain', 'Keep it calm.'], ['new', 'What it is for']] as const) {
         const page = await openWindow({ path: path === 'new' ? '/projects/new' : `/project/${String(id)}/${path || 'settings'}`, ...look })
         await expect(page.getByText(sees).first()).toBeVisible()
         await (path.endsWith('new') ? expectOverWellMade(page) : expectWellMade(page))

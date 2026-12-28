@@ -88,8 +88,9 @@
   }
   .team-line-name .button,
   .team-label-name .button {
-    max-width: calc(100% + 9px);
-    margin-left: -9px;
+    /* Its words stand where those of a line without a button do. */
+    max-width: calc(100% + 13px);
+    margin-left: -13px;
   }
   .in-place {
     margin-left: -9px;
@@ -228,6 +229,11 @@
   .team-looking {
     padding: 38px 40px;
     color: var(--mut);
+  }
+  .team-new-pick {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
   }
   .team-repos {
     margin: 0;

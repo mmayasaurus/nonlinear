@@ -9,7 +9,7 @@ import { Refused } from '../../parts/refused.tsx'
 import type { Op } from '../../wire/Op.ts'
 import type { FromStore } from '../panes/store.ts'
 import { isPrefix, prefixFrom } from '../welcome/prefix.ts'
-import './team.css'
+import './settings.css'
 
 export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts'> {
   /** The prefixes that other teams have. */

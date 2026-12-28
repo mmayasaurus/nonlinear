@@ -117,6 +117,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             at: 2,
             what: word.into(),
         }),
+        WindowOp::InSettings { team: "TST".into() },
     ]
 }
 
@@ -166,6 +167,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::AsText { .. } => 35,
         WindowOp::Brain { .. } => 36,
         WindowOp::HasEvent(_) => 37,
+        WindowOp::InSettings { .. } => 38,
     }
 }
 

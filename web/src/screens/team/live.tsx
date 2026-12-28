@@ -21,7 +21,7 @@ import { TeamNew } from './new.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
-import './team.css'
+import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
 

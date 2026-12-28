@@ -3897,6 +3897,17 @@ test.each([
   await until('the new list', () => store.unsaved().length === 0)
 })
 
+test('new words for a line of the shared brain have it asked for again at once, and not first when the change is told', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers = { brain: () => ({ lines: [], more: false }), edit: () => [1] }
+  const brain = { window: { brain: { project: 1, before: null, limit: 10 } } }
+  store.watch(brain, { parts: ['brain'] })
+  await until('the lines', () => !!store.answered(brain).answer)
+  await store.edit([{ what: { fact: 7 }, changes: [{ field: 'text', from: 'Old.', to: 'New.' }] }])
+  await until('the lines once more', () => server.names().filter((name) => name === 'brain').length === 2)
+})
+
 test('Undo cannot bring a refused setting back after the last choice loaded', async () => {
   const server = one()
   const store = await open(server)

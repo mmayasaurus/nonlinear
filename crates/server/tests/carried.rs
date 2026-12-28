@@ -20,11 +20,12 @@ use nonlinear_wire::{
     Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, BrainPage,
     Change, ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit,
     Emptied, Field, Filed, GhState, GitHubNow, Had, HeldIssue, HistoryBy, HistoryLine, Hit,
-    HookChange, HookDoes, HookPlace, IssueRow, IssueView, Joining, ListFilter, MacShows, Me,
-    MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject,
-    Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
-    RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign,
-    SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
+    HookChange, HookDoes, HookPlace, HowMany, InSettings, IssueRow, IssueView, Joining, ListFilter,
+    MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue,
+    NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part,
+    ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved,
+    ShownInTrash, Sign, SignInTo, Spent, Start, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -101,7 +102,8 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
             | WindowOp::TimeSpent { .. }
-            | WindowOp::AsText { .. } => what_the_screens_read,
+            | WindowOp::AsText { .. }
+            | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
             WindowOp::PickFolder { .. }
@@ -1946,8 +1948,15 @@ async fn what_the_screens_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let agent = s.agent("agent-a").await;
     let mut ids = Vec::new();
-    for title in ["Fix the login page", "Fix the login page on phones"] {
-        let issue = plain(title);
+    let owner_looks = vec!["I want to see it".to_owned()];
+    for (title, labels) in [
+        ("Fix the login page", Vec::new()),
+        ("Fix the login page on phones", owner_looks),
+    ] {
+        let issue = NewIssue {
+            labels,
+            ..plain(title)
+        };
         let anyway = true;
         let create = Op::Create {
             issue,
@@ -1996,6 +2005,27 @@ async fn what_the_screens_read() {
     let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
     assert!(text.starts_with(&expected), "{text}");
     assert!(text.contains("\n> Fix the login page\n"), "{text}");
+
+    // How many issues each status and each label of a team has, and which labels mean something.
+    let look = |team: &str| Op::Window(WindowOp::InSettings { team: team.into() });
+    let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+    let status = |name: &str| -> i64 {
+        let statuses = &basics.teams[0].statuses;
+        statuses.iter().find(|one| one.name == name).unwrap().id
+    };
+    let mut statuses = [(status("To do"), 1), (status("In progress"), 1)];
+    statuses.sort_unstable();
+    let label = basics.labels[0].id;
+    let has = |(id, issues)| HowMany { id, issues };
+    let mut there: InSettings = ask(&s, &window, look("TST")).await;
+    there.statuses.sort_unstable_by_key(|one| one.id);
+    assert_eq!(there.statuses, statuses.map(has));
+    assert_eq!(there.labels, [has((label, 1))]);
+    assert_eq!(there.owner_checks, [label]);
+    let why = s
+        .call(&window, serde_json::to_value(look("NIX")).unwrap())
+        .await;
+    assert!(why.refused(404).contains("NIX"));
 
     // The shared brain of a project, a page at a time.
     let project = OwnerOp::AddProject(NewProject {
@@ -2058,6 +2088,7 @@ async fn what_the_screens_read() {
         },
         WindowOp::TimeSpent { id: id() },
         WindowOp::AsText { id: id() },
+        WindowOp::InSettings { team: "TST".into() },
         WindowOp::History {
             issue: None,
             before: None,

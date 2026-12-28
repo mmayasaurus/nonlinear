@@ -1,3 +1,4 @@
+import { TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
 import type { Line } from './shell/screen.ts'
@@ -24,7 +25,7 @@ export const screens: readonly Line[] = [
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
   // The team that the window shows, and its projects.
-  { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all' },
+  { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
