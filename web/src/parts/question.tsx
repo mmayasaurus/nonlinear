@@ -60,7 +60,7 @@ export interface QuestionProps {
   /** The answer that is on its way, as the store knows it: `answerOnItsWay(useUnsaved(), ask.id)`.
       `sending` forgets it when somebody looks at something else and comes back. Then the
       question would look as if nothing had been sent, and a second answer would go out. */
-  onItsWay?: AnswerOnItsWay | undefined
+  onItsWay: AnswerOnItsWay | undefined
   /** Sends the answer, with the `send` of the same `useSend()`:
       `(answer, then) => send({ owner: { answer: { ask: ask.id, answer } } }, then)`.
       `then` has to be called once the server has it, and not before. It puts away what was

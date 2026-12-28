@@ -132,6 +132,7 @@ const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
     ask={{ ...asked, ...ask }}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused: undefined }}
+    onItsWay={undefined}
     onAnswer={nothing}
     {...more}
   />
@@ -142,6 +143,7 @@ const verdict = (refused: string | undefined, names = {}) => (
     finishedAt={1_766_000_000_000}
     writing={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }}
     sending={{ isSaving: false, refused }}
+    onItsWay={undefined}
     names={names}
     onAccept={nothing}
     onSendBack={nothing}

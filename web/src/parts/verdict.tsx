@@ -65,7 +65,7 @@ export interface VerdictProps {
   /** What the owner said and is on its way, as the store knows it:
       `checkOnItsWay(useUnsaved(), issue.id)`. `sending` forgets it when somebody looks at
       something else and comes back. */
-  onItsWay?: CheckOnItsWay | undefined
+  onItsWay: CheckOnItsWay | undefined
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
       words of the owner's the text is "Accepted.", because the server asks for one. `then` has
       to be called once the server has it, and not before. */

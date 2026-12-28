@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
 import { answerOnItsWay, checkOnItsWay, isOnItsWay } from './on-its-way.ts'
+import type { QuestionProps } from './question.tsx'
+import type { VerdictProps } from './verdict.tsx'
 
 const goes = (op: Op) => ({ op, needsYou: false })
 const refused = (op: Op) => ({ op, needsYou: true })
@@ -29,4 +31,12 @@ test('what the server refused isn’t on its way any more', () => {
   expect(answerOnItsWay([refused(answer)], 15)).toBeUndefined()
   expect(checkOnItsWay([refused(check)], 'TST-6')).toBeUndefined()
   expect(isOnItsWay([refused(comment('Hello'))], comment('Hello'))).toBe(false)
+})
+
+test('the compiler asks every box what is on its way', () => {
+  // @ts-expect-error: a question that can't know it would take a second answer.
+  const question: Pick<QuestionProps, 'onItsWay'> = {}
+  // @ts-expect-error: and so would a check.
+  const check: Pick<VerdictProps, 'onItsWay'> = {}
+  expect([question, check]).toEqual([{}, {}])
 })
