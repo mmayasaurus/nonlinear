@@ -578,7 +578,7 @@ function Past({ all = false, loading = false, agents = false }: { all?: boolean;
         }
         lines={lines}
         {...(all && { issueOf: (id: string) => issues[id] })}
-        ownerName="Fred"
+        ownerName="Owner"
         faceOf={nobodysFace}
         statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
         togetherOf={() => {
@@ -654,7 +654,7 @@ function Changed({ since }: { since: ChangedSince[] }) {
           isOpen={isOpen}
           since={shown.since}
           shown={shown.mark}
-          ownerName="Fred"
+          ownerName="Owner"
           faceOf={nobodysFace}
           onKeep={() => {
             note('keep')
@@ -827,7 +827,7 @@ function General({ mac: first }: { mac: MacNotices }) {
     }
   }, [])
   // As the store keeps a field: what is written is a draft until the server has taken it.
-  const [name, setName] = useState('Fred')
+  const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
   const save = () => {

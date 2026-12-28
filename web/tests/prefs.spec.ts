@@ -134,7 +134,7 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   await name.press('Enter')
   expect(await asked(page)).toEqual([])
   await name.press('Escape')
-  await expect(name).toHaveValue('Fred')
+  await expect(name).toHaveValue('Owner')
   await expect(saved).toHaveText('Everything is saved')
 
   // The Enter that takes a word of an input method saves no half name, and its Esc throws nothing away.
@@ -146,19 +146,19 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   expect(await asked(page)).toEqual([])
 
   // Enter saves, and so does leaving the field.
-  await name.fill('Fred B')
+  await name.fill('Owner B')
   await name.press('Enter')
   await expect(saved).toHaveText('Everything is saved')
-  await name.fill('Fred C')
+  await name.fill('Owner C')
   await name.press('Tab')
-  await expect(name).toHaveValue('Fred C')
-  expect(await asked(page)).toEqual(['name "Fred B"', 'name "Fred C"'])
+  await expect(name).toHaveValue('Owner C')
+  expect(await asked(page)).toEqual(['name "Owner B"', 'name "Owner C"'])
 
   // Nonlinear goes away while somebody types: what was typed stays, and nothing says "saved".
-  await name.fill('Fred D')
+  await name.fill('Owner D')
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await name.press('Tab')
-  await expect(name).toHaveValue('Fred D')
+  await expect(name).toHaveValue('Owner D')
   await expect(saved).toHaveText('Your name isn’t saved yet')
 
   // The server says no: the name that was typed is still there, with the server's words.
@@ -738,9 +738,9 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await expect(page.getByRole('button', { name: 'Do this later' })).toHaveCount(0)
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual([])
-  await page.keyboard.type(' Fred ')
+  await page.keyboard.type(' Owner ')
   await page.keyboard.press('Enter')
-  expect(await asked(page)).toEqual(['go "Fred"'])
+  expect(await asked(page)).toEqual(['go "Owner"'])
   for (const show of ['StartTeam', 'StartBackup', 'StartAgent']) {
     await open(page, show)
     await page.getByRole('button', { name: 'Do this later' }).click()
@@ -751,18 +751,18 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   // what is typed then would go with the step, and nobody would see it go.
   await openStill(page, 'Start', { wait: '200' })
   const name = page.getByRole('textbox', { name: 'What should your agents call you?' })
-  await page.keyboard.type('Fre')
+  await page.keyboard.type('Own')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
-  await page.keyboard.type('d')
-  await expect(name).toHaveValue('Fre')
+  await page.keyboard.type('er')
+  await expect(name).toHaveValue('Own')
   // Whatever else sends the form meanwhile sends nothing either.
   await page.locator('form').evaluate((form: HTMLFormElement) => {
     form.requestSubmit()
   })
   await expect(name).toHaveAttribute('aria-describedby', /.+/)
   await page.clock.runFor(210)
-  expect(await asked(page)).toEqual(['you "Fre"'])
+  expect(await asked(page)).toEqual(['you "Own"'])
   // The step for a second folder has no field. The page has the focus there, not nothing.
   await page.keyboard.type('Recipes')
   await page.keyboard.press('Enter')
@@ -889,7 +889,7 @@ test('what somebody changed in the copies of a backup is named before its window
 for (const gap of gaps) {
   test(`in the first start the second of two presses does nothing, ${String(gap)} ms later`, async ({ page }) => {
     await openStill(page, 'Start', { wait: '100' })
-    await page.keyboard.type('Fred')
+    await page.keyboard.type('Owner')
     await page.keyboard.press('Enter')
     await page.clock.runFor(110)
     await page.keyboard.type('Recipes')
@@ -898,7 +898,7 @@ for (const gap of gaps) {
     await twice(page, gap)
     await page.clock.runFor(110)
     await expect(heading(page, 'A second backup folder')).toBeVisible()
-    expect(await asked(page)).toEqual(['you "Fred"', 'team {"name":"Recipes","prefix":"REC"}'])
+    expect(await asked(page)).toEqual(['you "Owner"', 'team {"name":"Recipes","prefix":"REC"}'])
 
     // The next step has "Do this later" too, under the right end of this one.
     await pointAtEnd(page, 'Do this later', 'right')
@@ -914,14 +914,14 @@ for (const gap of gaps) {
 
     // Under its left end lies the button of the next step that turns something on.
     await openStill(page, 'Start', { wait: '100' })
-    await page.keyboard.type('Fred')
+    await page.keyboard.type('Owner')
     await page.keyboard.press('Enter')
     await page.clock.runFor(110)
     await pointAtEnd(page, 'Do this later', 'left')
     await twice(page, gap)
     await page.clock.runFor(110)
     await expect(heading(page, 'A second backup folder')).toBeVisible()
-    expect(await asked(page)).toEqual(['you "Fred"', 'no team'])
+    expect(await asked(page)).toEqual(['you "Owner"', 'no team'])
   })
 }
 
