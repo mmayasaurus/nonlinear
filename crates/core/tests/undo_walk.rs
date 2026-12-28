@@ -1224,6 +1224,9 @@ enum OfOne {
     Status(usize),
     /// The label "I want to see it" on or off.
     Look(bool),
+    /// That label of the team that it is in goes into the trash. Then, if none shows, the owner
+    /// says that an agent is enough.
+    LookGone(bool),
     /// Takes back any line there is, and says yes if there is a question.
     TakeBack(Index),
 }
@@ -1231,8 +1234,8 @@ enum OfOne {
 proptest! {
     #![proptest_config(worlds(12))]
 
-    /// The label for the owner's own look and the owner's level always go together, as long as
-    /// nobody sets a level by hand. And when somebody has finished the issue by hand, no undo of
+    /// Whenever the label for the owner's own look shows, the level is the owner's. As long as no
+    /// such label went into the trash, it is so only then. And when somebody has finished the issue by hand, no undo of
     /// an older line makes something else of that without a question.
     #[test]
     fn an_end_and_the_owners_look_last_through_moves_and_undos(
@@ -1241,6 +1244,7 @@ proptest! {
                 2 => (0..3_usize).prop_map(OfOne::Move),
                 3 => (0..5_usize).prop_map(OfOne::Status),
                 2 => any::<bool>().prop_map(OfOne::Look),
+                1 => any::<bool>().prop_map(OfOne::LookGone),
                 5 => any::<Index>().prop_map(OfOne::TakeBack),
             ],
             8..30,
@@ -1260,6 +1264,7 @@ proptest! {
         };
         // The last end that somebody gave it by hand: after which event, and when.
         let mut end = None;
+        let mut one_is_gone = false;
         for step in &steps {
             b.clock.advance(1000);
             let at = newest_event(&b);
@@ -1283,9 +1288,27 @@ proptest! {
                     // There is no such label to take off yet.
                     let _ = set(&b, &id, Field::Labels, json!(null), what);
                 }
+                OfOne::LookGone(and_level) => {
+                    let label = format!(
+                        "SELECT CAST(labels.id AS TEXT) FROM labels JOIN teams ON teams.id = team_id
+                         WHERE labels.name = 'I want to see it' AND labels.trashed_at IS NULL
+                             AND prefix = '{}'",
+                        row(&b, &id).team
+                    );
+                    if let Some(label) = texts(&b, &label).first() {
+                        b.store.trash(&owner_ctx(), TrashKind::Label, label).unwrap();
+                        one_is_gone = true;
+                    }
+                    let (_, _, look, level) = now();
+                    if *and_level && !look {
+                        set(&b, &id, Field::ProofLevel, json!(level), json!("agent")).unwrap();
+                    }
+                }
                 OfOne::TakeBack(which) => {
                     let lines = lines_after(&b, 0);
-                    let can: Vec<_> = lines.iter().filter(|line| line.can_undo).collect();
+                    // The label itself doesn't bring the level out of the trash yet.
+                    let can = |line: &&HistoryLine| line.can_undo && line.what != "label.trash";
+                    let can: Vec<_> = lines.iter().filter(can).collect();
                     let Some(line) = one_of(&can, which) else {
                         continue;
                     };
@@ -1305,7 +1328,9 @@ proptest! {
                 }
             }
             let (_, _, look, level) = now();
-            prop_assert_eq!(look, level.as_deref() == Some("owner"), "{:?}", step);
+            let of_the_owner = level.as_deref() == Some("owner");
+            prop_assert!(of_the_owner || !look, "{:?}", step);
+            prop_assert!(look || !of_the_owner || one_is_gone, "{:?}", step);
         }
     }
 }
