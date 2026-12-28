@@ -19,6 +19,8 @@ Each stage ends with something the owner can use. The order in the design still 
 | [10, cloud agents](2026-12-26-stage-10-cloud-agents.md) | planned |
 | [11, the workbench](2026-12-26-stage-11-the-workbench.md) | drawn and approved, planned; its first part can come right after stage 3 |
 | [12, chats](2026-12-26-stage-12-chats.md) | drawn and approved, planned. Its first part comes right after 1b and doesn't wait for 1c; the second needs a yes of its own |
+| [Where it runs](2026-12-27-where-it-runs.md), added on 2026-12-27 | planned and decided. How things get to the phone and to other people: Cloudflare, Supabase, a server of one's own, straight to the Mac; later a home on a server |
+| [Where work is saved](2026-12-27-where-work-is-saved.md), added on 2026-12-27 | planned and decided. Places in a cloud, backups there, a copy in one's own database |
 
 **Planned doesn't mean decided.** Each plan has a part "What only the owner can decide", or names such points at the task that needs them, with a recommendation. The drawings that are approved, and what the owner decided with them, are in [the guide to the drawings](../../mockups/README.md).
 
@@ -38,7 +40,9 @@ lane C     the canvas, first part, after 1b's 3 to 6, 8, 14 and 18 (its tables c
 first      12a, chats: just talk, after 1b ▸ 12b, chats that work in a project (moves 11c forward)
 lane D     3, GitHub in full
 lane E     4, make it yours
-lane F     2, the phone
+lane F     "Where it runs" 1 to 3 ▸ 2, the phone, with "Where it runs" 4 between its 6 and 10c ▸ "Where it runs" 1b, 4b to 9
+lane H     "Where work is saved": 10a and 10 after 1b;  11 after 1b's 17 and 2's 5;  then 11b ▸ 11c ▸ 11d ▸ 11e;  12 after 9e
+           (only the walks of 11, 11d and 12 wait for 2's 10b)
 lane G     11a, watching agents work, after 3 ▸ 11b, working by hand ▸ 11d, knowing the code
 later      5 ▸ 6a, and the canvas, second part;  7;  9a to 9f beside each other;  10
 ```
