@@ -73,7 +73,7 @@
 
 ### What it uses of your plan
 
-A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review doesn't begin when more than 80% of that plan's limit is used, which is the number "Share of a plan" of stage 6. It goes on with money only where the account's "Paid credits" says so, or on a key that you set for it.
+A guess can't be made honestly before the trial (Task 1), so no number stands here. The page says before each press what will be sent, in words ("9 files, about 14 pages"), and after it what was used, from "Usage and stats". At first a review doesn't begin when more than 80% of an allowance covering the chosen model is used (stage 1b's `Allowance`, tightest first and never an average), which is the number "Share of a plan" of stage 6. It goes on with money only where the account's "Paid credits" says so, or on a key that you set for it.
 
 ### What can be set
 

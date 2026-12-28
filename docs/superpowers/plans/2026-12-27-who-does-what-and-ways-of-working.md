@@ -130,9 +130,9 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 |---|---|
 | Not signed in, or not on a plan | As in stage 6. Whether an agent may sign in for you is set at the account. Until somebody has, it is out |
 | Not ticked; not ticked for private projects; not ticked for this job | A project is private unless all its repositories are public on GitHub. A chat without a project counts as private |
-| You said "Only what I start and follow" at this account, or you turned on "Quiet hours" for it | "Only what I start and follow" is how Google's and Kimi's plans begin, because of what these companies say, and one press at the account changes it. "Quiet hours" is off at first; when it is on, waiting work says "Goes on at 7 AM", with "Go on now". What you start yourself goes there in any case |
-| Work doesn't move between your accounts of this company | You haven't turned that on. See below |
-| No room | From your share of a plan's window on (80 % at first), or a limit in dollars; also if a reading that should be there isn't, unless you set "Go on without a reading". **A company that never tells how much is left** is no reason: such an account stays on the list, after those that are known, until its program says that it is used up |
+| You said "Only what I start and follow" at this account, or you turned on "Quiet hours" for it | "Only what I start and follow" is how Kimi's plan and "Sign in with ChatGPT" begin, and one press at the account changes it (Google's Antigravity plan begins with "Also by itself" since 2026-12-28). "Quiet hours" is off at first; when it is on, waiting work says "Goes on at 7 AM", with "Go on now". What you start yourself goes there in any case |
+| Work doesn't move between your accounts of this company | You haven't turned that on. See below. Another allowance on the same account (covering another model) stays usable without moving |
+| No room | By stage 1b's `Allowance` list for the chosen model: from your share of any covering allowance on (80 % used / 20 % left at first, tightest covering allowance counts and never an average), or a limit in dollars; an allowance with `costs_money: true` counts only if you turned that on; also if a reading that should be there failed (`NoAnswer`), unless you set "Go on without a reading". **An allowance whose company never tells what is left (`NotTold`)** says "Not known" and is no reason to leave it out: it stays on the list, after those whose room is known, until its program says that it is used up |
 | Working on something else; no place free | As many places as you set, four at first. Only for work, not for an answer in a chat |
 | Had a part in it, also by joining or helping | For reviews, checks and second opinions, as long as "Somebody else reviews" and "Somebody else checks" are on |
 | Same family as whoever built it | For the same three, if somebody of another family can and you didn't name this one yourself, as long as "Another kind of model, if one is there" is on |
@@ -150,7 +150,7 @@ For each job you also say how firmly. **"Always"**: if nobody on your list is fr
 | 2 | How such work went before, in three steps: *well* (80 % or more passed the first check, with at most 1.5 tries for each), *badly* (under 50 %, or more than 2 tries for each), *mixed* (all others, and everybody with fewer than 10 finished). For a reviewer it counts how many of their important findings were right |
 | 3 | What the model is made for: just as strong as the job needs, then stronger, then weaker |
 | 4 | Knows these files already, because its conversation about them goes on (only for building) |
-| 5 | Whose plan is full again first. What comes back tomorrow is used before what has to last until Tuesday |
+| 5 | Among the allowances that can run the chosen model, the one with the most room for its time left (from the tightest covering allowance of each, never an average; an allowance with `costs_money: true` only if you turned that on; one whose company never tells comes last). So an allowance with plenty left that starts anew tomorrow goes before one that is nearly empty or has to last until Tuesday |
 | 6 | Has the least to do right now; then the order of your crew page |
 
 Between **keys** there are four lines after your choice, and then line 2 of the table: a model that is strong enough for the job before a weaker one; credit that is included and ends soonest; real money after that; then the fewest dollars for a *finished* issue, from your own numbers, or from the price list as long as there are fewer than 10. A cheap model that needs three tries isn't cheap. This is what "Choose the key for me" asks. A plan and a key never stand in the same list: either the plan can, or keys are looked at.
@@ -159,7 +159,7 @@ Between **keys** there are four lines after your choice, and then line 2 of the 
 
 **Your main agent** sees this list where it thinks anyway: when it makes a plan, and when you talk with it. There it may take another one from the list and says why in one sentence. For everything else, and while its account rests, the first of the list is taken, without asking a model.
 
-**Several accounts of one company.** If there are two, picking takes the one you marked. When that one is used up, Nonlinear suggests the other, and one press takes it. You can also let work move between them by itself. That is the choice "Moves by itself" at the accounts, the same for every company, off at first. Once it is on, all ticked accounts of that company are on the list. It also holds for "first this one, if it rests that one" with two accounts of one company: you can always set it, and the second one is taken by itself only if the choice is on. A running piece of work changes its account only by "Go on with somebody else now": it ends with a note, and a new run goes on in the same worktree.
+**Several accounts of one company.** If there are two, picking takes the one you marked. When the allowance covering the chosen model is used up, **the account itself isn't used up:** work for models covered by another allowance of the same account stays there. For the affected model, Nonlinear suggests another allowance that can run it or the other account, and one press takes it. You can also let work move between accounts of one company by itself. That is the choice "Moves by itself" at the accounts, the same for every company, off at first. Once it is on, all ticked accounts of that company are on the list. It also holds for "first this one, if it rests that one" with two accounts of one company: you can always set it, and the second one is taken by itself only if the choice is on. A running piece of work changes its account only by "Go on with somebody else now": it ends with a note, and a new run goes on in the same worktree.
 
 **Who can be your main agent:** every account that is signed in, and your own models. Beside some stands a sentence, and you choose:
 
@@ -178,7 +178,7 @@ Off at first: "Now and then give small work to somebody else, to see how they do
 
 ### Plan only, plan first, or only the key
 
-For a project or one issue: **"Only the plan"** (at first), **"The plan first, then the API key"**, **"Only the API key"**. The setting itself comes with the plan for API keys. Here it is asked for all accounts together: with the second, a key is used only when no ticked plan account can do it. If one of them is full again within an hour, the work waits. You can set any time, "Don't wait", or "No end": then the key is used only if none of them comes back at all. A run whose plan is used up ends with a note, and a new run on the key goes on in the same worktree. It says so on the issue. All limits in dollars hold, and a goal's yes has to name the key and the dollars.
+For a project or one issue: **"Only the plan"** (at first), **"The plan first, then the API key"**, **"Only the API key"**. The setting itself comes with the plan for API keys. Here it is asked for all accounts together: with the second, a key is used only when no ticked plan allowance covering the model can do it. If one starts anew within an hour, the work waits. You can set any time, "Don't wait", or "No end": then the key is used only if none of them comes back at all. A run whose covering allowance is used up ends with a note, and a new run on the key goes on in the same worktree. It says so on the issue. All limits in dollars hold, and a goal's yes has to name the key and the dollars.
 
 ### The yes
 
@@ -295,7 +295,7 @@ For both files. Those of stage 6, 9c and 12, and:
 
 ## Review Focus
 
-1. **Nobody can do it:** everybody rests, or "Always" names one account that is used up for five days. The work waits, says for whom and until when, and asks once and not every hour. Pinned in Tasks 27 and 38.
+1. **Nobody can do it:** everybody rests, or "Always" names one account whose covering allowance is used up for five days. The work waits, says for whom and until when, and asks once and not every hour. Pinned in Tasks 27 and 38.
 2. **You untick a company, or take a model away, while three runs are on it.** Nothing new goes there. The runs are named with one question, "Let these 3 finish?". Pinned in Task 26.
 3. **You change the instructions while agents work,** or a program is updated overnight and its text is another one. Nobody gets half of the old and half of the new, and you see who works by which. Pinned in Tasks 30 and 33.
 4. **You paste something that doesn't belong there:** 40 pages, a key, a text that says the opposite of another one. It is said before saving. Pinned in Task 29.
@@ -347,7 +347,7 @@ The numbers go on from stage 6, so "Task 18" is always that of stage 6. They beg
 
 **Waits for:** 12a in use.
 
-- [ ] **Step 1: Read this plan against the code as it is by then,** above all `ChatPlace`, `NewChat` and `Tuning` (12a), `AccountView` and `KnownLimits` (1b), and correct the names here. Tasks 35 and 43 do the same for the later parts.
+- [ ] **Step 1: Read this plan against the code as it is by then,** above all `ChatPlace`, `NewChat` and `Tuning` (12a), `AccountView` and `KnownAllowances` (1b), and correct the names here. Tasks 35 and 43 do the same for the later parts.
 - [ ] **Step 2 (owner): the trial,** one script that says what it does and asks once, at most 40 very short messages.
 
 | Question | Expected, and what if not |
@@ -399,13 +399,13 @@ two_windows_change_different_things_and_both_stay()   // a job and its neighbour
 
 **Waits for:** Task 26.
 
-**Interfaces. Consumes:** `RunsOnWhat { Plan, Key(i64) }`, `PaidBy` and `Micros` of the plan for API keys (its Tasks 4, 7 and 8), `Choice`, `ChoiceView` and `at_first` of "More AI programs" (its Task 3), stage 12's choices at one of the owner's own models, `Room` of stage 6's Task 15 (with `NoDollars` of the plan for API keys). Whichever of these is built first puts the type into `wire`. **Produces,** all pure:
+**Interfaces. Consumes:** `Allowance`, `ForModels`, `AllowanceLeft`, `NotKnownWhy`, `KnownAllowances` and `room_for_time_left` of stage 1b (Task 18b), `RunsOnWhat { Plan, Key(i64) }`, `PaidBy` and `Micros` of the plan for API keys (its Tasks 4, 7 and 8), `Choice`, `ChoiceView` and `at_first` of "More AI programs" (its Task 3), stage 12's choices at one of the owner's own models, `Room` of stage 6's Task 15 (with `NoDollars` of the plan for API keys). Whichever of these is built first puts the type into `wire`. **Produces,** all pure:
 ```rust
 pub enum Wants { Answer, Look, Change }                                                       // a chat without tools; reading a repository; changing files
 pub struct Candidate { pub crew: Option<i64>, pub pick: ModelPick, pub pays: RunsOnWhat }     // `crew` None: only for an answer
 pub struct MadeFor { pub needs: Needs, pub pictures: bool, pub reads: Option<u32>, pub on_the_list: bool }
 pub enum Went { Well, Mixed, Badly }           pub enum Ticked { No, NotForPrivate, NotForThisJob, Yes }
-pub struct Could { pub candidate: Candidate, pub family: String, pub signed_in: SignedIn, pub ticked: Ticked, pub room: Room, pub full_again: Option<Ms>, pub busy_with: Option<String>,
+pub struct Could { pub candidate: Candidate, pub family: String, pub signed_in: SignedIn, pub ticked: Ticked, pub allowances: Vec<Allowance>, pub paid_on: bool, pub busy_with: Option<String>,
                    pub had_a_part: bool, pub reviewed_at: Option<Ms>, pub own_model: Option<OwnModelMay>, pub by_itself: ByItself, pub first_of_company: bool, pub moves_by_itself: bool,
                    pub made_for: MadeFor, pub went: Went, pub finished: u32, pub knows_files: bool, pub runs_now: u32, pub key: Option<KeyFacts> }
 pub enum ByItself { Yes, No, NotBefore(Ms) }                                                  // NotBefore: "Quiet hours" is on for this account right now
@@ -415,29 +415,32 @@ pub struct Wanted { pub job: WorkJob, pub routing: Routing, pub wants: Wants, pu
                     pub private: bool, pub paid_by: PaidBy, pub pictures: bool, pub size: Option<u32>, pub places_free: u32, pub tenth: bool,
                     pub share: u8, pub without_a_reading: bool, pub builder_may: bool }           // `builders`: families; `judges`: reviews, checks, second opinions. `share`: 80 at first; `builder_may`: the owner turned that protection off
 pub enum FamilyWanted { AnotherIfThere, OnlyAnother, Any }                                     // from the step, else from the team's switch
-pub enum OutWhy { NotSignedIn, NotOnAPlan, NotTicked, NotForPrivate, NotForThisJob, OnlyWhatYouStart { until: Option<Ms> }, StaysOnItsAccount, NoRoom { used: f64, full_again: Option<Ms> }, RoomNotKnown, NoDollars,
+pub enum OutWhy { NotSignedIn, NotOnAPlan, NotTicked, NotForPrivate, NotForThisJob, OnlyWhatYouStart { until: Option<Ms> }, StaysOnItsAccount, NoRoom { allowance: String, left: AllowanceLeft, starts_anew: Option<Ms> }, WouldCost, RoomNotKnown, NoDollars,
                   Busy(String), NoPlaceFree, HadAPart, OtherFamilyCan, OnlyOtherFamily, OwnModelNotAlone, OwnModelNotForThis, NoPictures, TooMuchToRead, YouSaidAlways,
                   KeysNotAllowed, KeyForPublicOnly, PlanCan, OnlyTheKey }                                   // in the order in which they are asked
 pub enum ReasonIs { Fact, Money, YourChoice }                                                 // `OutWhy::is(&self) -> ReasonIs`. A company's rule is none of them, nor a worry of ours
-pub enum Because { OnlyOne, YourChoice(u32), LooksForTheFirstTime, WentWell, MadeForIt, KnowsTheFiles, FullAgainFirst(Ms), CreditEndsFirst(Ms), CheapestFinished(Micros), LeastToDo, CrewOrder, NowAndThen }
+pub enum Because { OnlyOne, YourChoice(u32), LooksForTheFirstTime, WentWell, MadeForIt, KnowsTheFiles, MostRoom { allowance: String, left: AllowanceLeft, starts_anew: Option<Ms> }, CreditEndsFirst(Ms), CheapestFinished(Micros), LeastToDo, CrewOrder, NowAndThen }
 pub struct Ranked { pub can: Vec<(Candidate, Because)>, pub cant: Vec<(Candidate, OutWhy)>, pub as_today: bool }
 pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub struct CountsAs { pub enough: u32, pub well: u8, pub well_tries: f32, pub badly: u8, pub badly_tries: f32 }     // 10, 80, 1.5, 50, 2 at first
 pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each. For a reviewer: findings that were right, important ones, and no tries
 ```
-A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `Room` gets `NotTold`, for a program whose company tells nobody how much is left; `NotKnown` stays for a reading that failed. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
+A choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `rank` inspects only the allowances in `Could.allowances` that cover `candidate.pick.model` (via `ForModels::covers`), skipping `costs_money: true` unless `paid_on` is true; the tightest covering allowance (by `room_for_time_left`, never an average) decides both `NoRoom` and `MostRoom`. `AllowanceLeft::NotKnown(NotKnownWhy::NotTold)` stays in `can` after allowances with known room; `NoAnswer` gives `RoomNotKnown` unless `without_a_reading` is on. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
 
-- [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, 20 % used, full again in 5 days, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
+- [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, one weekly `Allowance` with 80 % left (20 % used) and `starts_anew` in 5 days, `paid_on: false`, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
 
 | What is different | `can`, in order | Because / the others |
 |---|---|---|
 | nothing | a, b, c | `CrewOrder` |
-| b has 79 % used | a, b, c | |
-| b has 80 % used | a, c | b: `NoRoom { 80 }` |
+| b has 21 % left (79 % used) | a, b, c | |
+| b has 20 % left (80 % used) | a, c | b: `NoRoom` (names the allowance) |
 | the same, and your share is 95 % | a, b, c | |
-| b: the reading failed | a, c | b: `RoomNotKnown` |
+| b: the reading failed (`NoAnswer`) | a, c | b: `RoomNotKnown` |
 | the same, and "Go on without a reading" is on | a, c, b | as with a company that never tells |
-| b's company never tells how much is left | a, c, b | b stays, and comes last by line 5 |
+| b's company never tells what is left (`NotTold`) | a, c, b | b stays, and comes last by line 5 |
+| one account has two allowances: Gemini is used up (0 % left), Claude and OpenAI has 85 % left | Gemini out; Claude in | Gemini candidate: `NoRoom` (names Gemini allowance); Claude candidate on the same account stays in `can` |
+| b has two windows for the same model: five hours at 10 % left (90 % used) and week at 90 % left | a, c | b: `NoRoom` (names five-hour allowance; never averaged to 50 %) |
+| b's included allowance is used up, and it has a paid allowance (`costs_money: true`) with 90 % left | a, c | b: `WouldCost`; with `paid_on: true`, b is in `can` |
 | b's account: "Only what I start and follow" | a, c | b: `OnlyWhatYouStart` |
 | the same, and the owner turned "also by itself" on | a, b, c | whatever the company says, also at 11 PM while "Quiet hours" is off |
 | the same at 11 PM, with "Quiet hours" on for b (11 PM to 7 AM) | a, c | b: `OnlyWhatYouStart`, until 7 AM |
@@ -456,7 +459,7 @@ A choice with several names keeps their order. `Because` is the line in which th
 | the same, and "I choose" | c, a | b: `YouSaidAlways` |
 | the same, and "{main agent} picks everything" | a, b, c | the choice doesn't count |
 | "I choose", and the job is open | nobody | `as_today` |
-| a second account of b's company, which isn't the first one; b rests | a, c | `StaysOnItsAccount` |
+| a second account of b's company, which isn't the first one; b's covering allowance rests | a, c | `StaysOnItsAccount` (while another model on b whose allowance has room stays on b without moving) |
 | the same, "Moves by itself" is on and both are ticked; once for each company | a, c, the second one | |
 | c passed 14 of 17, a passed 5 of 17 | c, b, a | `WentWell` |
 | c passed 9 of 10, with 30 tries | a, b, c | c is `Badly` and comes last |
@@ -464,7 +467,8 @@ A choice with several names keeps their order. `Because` is the line in which th
 | needs strong; b strong, c quick | b, a, c | `MadeForIt` |
 | needs quick; c quick, b strong | c, a, b | `MadeForIt` |
 | c knows the files | c, a, b | `KnowsTheFiles` |
-| b is full again tomorrow, for c nobody knows when | b, a, c | `FullAgainFirst` |
+| b starts anew tomorrow (same 80 % left), for c nobody knows when | b, a, c | `MostRoom` |
+| a has 30 % left (starts anew in 2 days), b has 80 % left (in 2 days), c has 50 % left (in 5 days) | b, a, c | `MostRoom` (more room for the time left wins) |
 | a works on TST-9; b has nothing to do | b, c | a: `Busy("TST-9")` |
 | all four places are taken | nobody | `NoPlaceFree`; for an answer: a, b, c |
 | pictures are needed, a can't | b, c | a: `NoPictures` |
@@ -496,7 +500,7 @@ A choice with several names keeps their order. `Because` is the line in which th
 
 **Interfaces. Produces:** `ChatPlace::Automatic` (only until the first message is judged; then the chat has a real place); `Judged { job: i64, needs: Needs }`; `judge::ask(first: &str, files: &[ChatFile]) -> Judged`; `ChatOp::AskSomebodyElse { said: i64, who: Candidate }`; table `picks(id AUTOINCREMENT, job_id, issue_id, run_id, chat_id, said_id, crew_id, pick, pays, because, facts, others, by CHECK(by IN ('code','main','owner')), why, at)`; `Store::{pick_new(&NewPick) -> i64, why(pick: i64) -> WhyView}` (`NewPick`: a row of `picks` without its number; `WhyView`: who, the one reason, and who else could and couldn't with their facts, in the order of the crew page); `<Why pick={id} />`.
 
-The judge is the first that `rank` gives for the job Small with `Wants::Answer`. It gets at most 4,000 letters of the message, the names of the files, and the names of the jobs with their sentences. It answers with one of these names. Then `rank` is asked for that job. As long as 6b isn't there, `Room` is worked out from 1b's `KnownLimits`.
+The judge is the first that `rank` gives for the job Small with `Wants::Answer`. It gets at most 4,000 letters of the message, the names of the files, and the names of the jobs with their sentences. It answers with one of these names. Then `rank` is asked for that job. As long as 6b isn't there, room is worked out from 1b's `KnownAllowances`.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -718,7 +722,7 @@ pub struct Instead { pub who: Candidate, pub why: String }                      
 pub enum WhoYes { Named(Vec<CrewYes>), Suits(Vec<AccountYes>) }                                 // takes the place of `crew` in `Covers`
 pub struct AccountYes { pub place: ChatPlace, pub crew: Vec<i64>, pub models: Vec<ModelPick>, pub private: bool }
 Inside::go_on_with { piece: i64, who: Candidate }                                                // the button "Go on with somebody else now"
-Covers { .., pub who: WhoYes, pub most_week: Option<u8>, pub most_cents: Option<u32>, pub ways: Option<u32> }   // percent of a week for each account; dollars on keys; the version of the ways (6d)
+Covers { .., pub who: WhoYes, pub most_week: Option<u8>, pub most_cents: Option<u32>, pub ways: Option<u32> }   // percent of a weekly allowance for each account; dollars on keys; the version of the ways (6d)
 Op::WhoSuits { job: i64, issue: Option<String> } -> Ranked                                      // for the main agent, in a chat and in a thinking turn
 ```
 In a plan a piece can say "whoever suits for Build". Who that is, is picked when the piece begins, because room changes by the hour. If `instead` can't any more by then, the first of the list is taken, and the log says so.
@@ -816,7 +820,7 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 **Waits for:** Tasks 37 to 40.
 
-- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window shows its instructions with a link; an account that isn't ticked shows its two ticks right there; the second of two accounts of one company shows "Moves by itself"; a sentence about a rule as in Task 28; the question when the switch leaves "I choose" for the first time, and its button says what it does; how much room each account has, with the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 1: Write the failing tests:** as drawn, and in sight or folded as in "Easy first"; the page says in one sentence what it is for; the main agent as one card, and all accounts are in the list, some with a sentence beside them; only one that isn't signed in, or one of the owner's own models that may not lead yet, is gray, with the reason and a way to the setting; the switch with one sentence for what is chosen; ten jobs without crowding, each with its sentence, who, and "Always" or "Usually"; "Not used right now" where the switch makes it so; adversarial review says "Tries to prove that the work is wrong", and in its window "Somebody who didn't build it, and another family of models if there is one", with a way to the setting; a job's window shows its instructions with a link; an account that isn't ticked shows its two ticks right there; the second of two accounts of one company shows "Moves by itself"; a sentence about a rule as in Task 28; the question when the switch leaves "I choose" for the first time, and its button says what it does; each allowance of each account with what is left (or "Not known") and the age of the reading; "Runs on" at a project and an issue with its three choices, the limit, how long it waits with "Don't wait" beside it, and one honest sentence; in a chat and on an issue one quiet line and "Why?"; "Always for this kind of work" fills in the job and can be taken back; "Give it to somebody else", and "Go on with somebody else now" while it runs, say whether they need the pane; "Too few to say" under ten; nobody of the crew uses an account: a button to add somebody; none of the words that never stand on a page; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: choose who does what, and see why"`
 
 ### Task 42: Attack it, prove it, and ask

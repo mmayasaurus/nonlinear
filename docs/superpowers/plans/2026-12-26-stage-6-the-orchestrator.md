@@ -23,7 +23,7 @@
 | **The driver** (our code, no model) | What comes next. Starting, resting, ending, counting tries, merging by the rule, writing each step down |
 | **The core** | Whether any of that is allowed, in the same transaction that does it |
 
-So a model that is wrong, or was talked into something by a text it read, can waste time and usage. It can't get past the yes. And when the orchestrator's own plan is used up, what needs no judgment goes on.
+So a model that is wrong, or was talked into something by a text it read, can waste time and usage. It can't get past the yes. And when the orchestrator's own allowance is used up, what needs no judgment goes on.
 
 **Words used here.** *Piece*: one issue of a plan. *Run*: one program that works on one piece. *Try*: from the start of a piece until it is proven or comes back. *The yes*: the owner's approval of exactly one plan. *Thinking turn*: one question from the driver to the orchestrator, with one answer.
 
@@ -73,9 +73,9 @@ The numbers here are how it is at first. Each is a setting, and each time also h
 
 | What | What Nonlinear does | Is it a failed try? |
 |---|---|---|
-| **A plan's limit is close** | From 80 % on nothing new starts on that account. At 95 % what runs there is asked to save its work and rests | No |
-| **The limit is reached** | The run rests: its program ends, the claim holds, the worktree and the conversation stay. A few minutes after the reset it goes on in the same conversation. Agents on other accounts carry on. No other account is taken for it by itself, unless you turned on "Move them by itself" for that company's accounts | No |
-| **The orchestrator's own account rests** | What is approved goes on. What needs judgment waits, and the page says so | No |
+| **An allowance is close** | From 80 % used (20 % left) on an allowance covering the chosen model, nothing new starts on that allowance. At 95 % used (5 % left) what runs on that allowance is asked to save its work and rests. Other allowances on the same account (for other models) carry on | No |
+| **The allowance is used up** | The run rests: its program ends, the claim holds, the worktree and the conversation stay. A few minutes after that allowance starts anew it goes on in the same conversation. Agents on other allowances of the same account, or on other accounts, carry on. No other account is taken for it by itself, unless you turned on "Move them by itself" for that company's accounts | No |
+| **The orchestrator's own allowance rests** | What is approved goes on. What needs judgment waits, and the page says so | No |
 | **The Mac sleeps** | No clock runs. After waking it looks at everything first, and only then starts something | No |
 | **You quit Nonlinear** | It asks: "3 agents are working. If you quit, they stop, and go on when you open Nonlinear again." | No |
 | **Nonlinear or the Mac crashes** | At the next start: what still runs is ended, then each piece goes on by its conversation. If that happens twice within an hour, it waits for a press, because the work may be the cause | No |
@@ -105,9 +105,9 @@ Three is the number at first, and you can set another. A try fails when the work
 ### Nothing costs money, unless you turned it on
 
 1. Accounts whose own program says "signed in with a plan" (1b), and a key where you set one for this project ([the plan for API keys](2026-12-27-api-keys-and-cloud-agents.md), and 6c, Task 39). Other paid keys are taken out of the environment, and the first line of each run must say so too (12b). A plan that works with a key of its own (GLM) counts as a plan if you marked it so in 1b; if its use can't be read, 3 holds.
-2. **Money beyond the plan is stopped before it can begin,** as long as "Paid credits of this account" says "Never", as it does at first (stage 12). With "Ask me each time" the run rests and one question comes; with "Yes" it goes on. Claude's stream says on a warning whether usage credits are on (`overageEnabled`), and then the run ends at the warning. Codex can draw on credits that somebody has bought (`help.openai.com`, article 12642688), and I found no switch against it, so at 95 % its runs end.
-3. Unknown isn't fine, at first. If an account doesn't say how much is used, nothing new starts there. The other choice: "Go on without a number".
-4. **A share for you.** A goal starts nothing once 80 % of a window is used, the short one or the week. The rest is for your own work. You can set any share, also all of it.
+2. **Money beyond the plan is stopped before it can begin,** as long as "Paid credits of this account" says "Never", as it does at first (stage 12). Every allowance with `costs_money: true` (stage 1b's `Allowance`, such as Claude's usage credits or fast mode, Codex's credits and Google's AI credits) is skipped while that says "Never". With "Ask me each time" the run rests and one question comes; with "Yes" it goes on. Claude's stream says on a warning whether usage credits are on (`overageEnabled`), and then the run ends at the warning. Codex can draw on credits that somebody has bought (`help.openai.com`, article 12642688), and I found no switch against it, so at 95 % used (5 % left) its runs end.
+3. Unknown isn't fine, at first. If an allowance's `left` is `NotKnown(NoAnswer)` (asking failed or stale), nothing new starts there. The other choice: "Go on without a number". When a company doesn't tell (`NotKnown(NotTold)`), the page says "Not known" and never guesses.
+4. **A share for you.** A goal starts nothing on an allowance once 80 % of it is used (20 % left), whether five hours, a week or one model's own allowance; the tightest covering allowance counts, never an average. Another allowance on the same account (for another model) can still start work. The rest is for your own work. You can set any share, also all of it.
 5. Before the yes the page says what similar pieces used so far, as a share of the week. Agents that work in groups use about 15 times what a chat uses (`anthropic.com/engineering/multi-agent-research-system`).
 6. Your own models have no plan, so these rules don't fit them. What counts there stands under "Your own models" below.
 
@@ -146,7 +146,7 @@ The first choice is in bold. Money and rights are in sight, on or off; the rest 
 | Files that start programs by themselves | **Ask me before the merge** / Merge them too | "The next agent runs what is in them." | Team, GitHub, "Merging", in sight. Task 19 |
 | Past a rule of GitHub's, if my account may | **No** / Yes | "The rule was made to stop exactly this." | The same place, in sight. Task 19 |
 | The branch after a merge | **Stays** / Goes | | Made in stage 3, read by Task 19 |
-| Works by itself; quiet hours; when an account is nearly used up | As set at the account, and under "More options" ("Quiet hours" is off at first) | One sentence if the account is at risk, when it is picked | At each account, and under "More options", by [More AI programs](2026-12-27-more-ai-programs.md), Task 3 |
+| Works by itself; quiet hours; when an allowance is nearly used up | As set at the account, and under "More options" ("Quiet hours" is off at first) | One sentence if the account is at risk, when it is picked | At each account, and under "More options", by [More AI programs](2026-12-27-more-ai-programs.md), Task 3 |
 | May use my tools, too | **No** / Yes | "What a tool sends out is out." | Made in [Tools and skills](2026-12-27-tools-and-skills.md), Task 9 |
 | Awake while a goal runs | **Only plugged in** / also on battery / no | "The battery runs down while nobody looks." | The plan's "Permissions", folded. Task 14 |
 | All numbers | Those named in this plan. No highest one of ours | Beside each | "What protects you" in the plan for ways of working, and this project's "Permissions". Task 10 makes those that this plan reads, Task 6 the one for notes |
@@ -200,7 +200,7 @@ Read on 2026-12-26.
 2. **How much of your plans a goal may use.** *I recommend 80 % of each window, so that 20 % stays for you.* It is a number that you can change any day. *If you say nothing:* that.
 3. **Merging by itself.** The drawing says "When clean and proven". *I recommend that, but for the first three goals you press each merge.* To be clean, a pull request needs its review comments answered, and that is written in your name, for everybody to see in a public repository. *I recommend yes for comments by programs, marked "Written by an agent". Those by people wait for you.* *If you say nothing:* you press each merge, and every comment waits for you.
 4. **Keeping the Mac awake while a goal runs.** *I recommend yes, only while it is plugged in.* The screen may still go dark. Closing the lid still puts it to sleep, as far as I know. *If you say nothing:* it sleeps, and the work goes on afterward.
-5. ~~Gemini in goals.~~ **Answered on 2026-12-27:** a choice at each account, "Works by itself". Gemini's and Kimi's plans begin with "Only what I start and follow", and then no goal uses them, neither as a worker nor for a second opinion. The choices and their sentences stand in [More AI programs](2026-12-27-more-ai-programs.md).
+5. ~~Gemini in goals.~~ **Answered on 2026-12-27:** a choice at each account, "Works by itself". Gemini's and Kimi's plans begin with "Only what I start and follow", and then no goal uses them, neither as a worker nor for a second opinion. The choices and their sentences stand in [More AI programs](2026-12-27-more-ai-programs.md). **Changed on 2026-12-28:** Google's FAQ (`antigravity.google/docs/faq`) and section 6 of its terms (`antigravity.google/terms`) say in plain words that running unchanged Antigravity without a window, calling it as a tool or subagent from another harness too, is permitted. So Google's plan in goals, as a worker, a reviewer or a second opinion now begins with "Also by itself" and has no warning. Kimi's plan and "Sign in with ChatGPT" still begin with "Only what I start and follow".
 6. ~~Your plan and Anthropic's wording.~~ **Answered on 2026-12-27:** the choice "Also at night" at each account, and "When is night?" beside it, there too. For an account where it is off, goals start nothing at night. **Changed on 2026-12-28:** "no pause but optional setting for quiet hours". Every account now works at any hour; "Quiet hours" is one optional setting under "More options", off at first, with Anthropic's sentence only behind its little "i" (in [More AI programs](2026-12-27-more-ai-programs.md)).
 7. ~~Starting from the phone.~~ **Answered on 2026-12-27:** what a phone may do is set at each phone (stage 2). At first it can stop, pause and answer. With "Also allow and start agents" it can say yes to a plan.
 8. **6b at all,** after the attack (Task 23), as with the pane. *If you say nothing:* the orchestrator only talks.
@@ -562,23 +562,23 @@ A round runs when something happened, and every 10 seconds. There is one driver,
 
 ### Task 15: Limits, and no money unless it was turned on
 
-**Files:** Create: `crates/server/src/goals/limits.rs`. Modify: `usage/limits.rs`, `talk/{claude,codex}.rs`. Test: `crates/server/tests/limits.rs`
+**Files:** Create: `crates/server/src/goals/limits.rs`. Modify: `usage/allowances.rs`, `talk/{claude,codex}.rs`. Test: `crates/server/tests/limits.rs`
 
-**Waits for:** Task 14, and stage 5's Task 8. **Consumes:** its `plan_left`, `rest_claims` and `Shift::Resting`; 1b's `limits::ask`, `SignedIn::Plan`; Claude's `rate_limit_event` (`status`, `utilization`, `resetsAt`, `overageEnabled`; `/agent-sdk/typescript`); Codex's `account/rateLimits/updated` and `usageLimitExceeded` (`/codex/app-server`).
+**Waits for:** Task 14, and stage 5's Task 8. **Consumes:** its `plan_left`, `rest_claims` and `Shift::Resting`; 1b's `Allowance`, `ForModels`, `AllowanceLeft`, `NotKnownWhy`, `KnownAllowances`, `room_for_time_left`, `allowances::ask` and `SignedIn::Plan`; Claude's `rate_limit_event` (`status`, `utilization`, `resetsAt`, `overageEnabled`; `/agent-sdk/typescript`); Codex's `account/rateLimits/updated` and `usageLimitExceeded` (`/codex/app-server`); Antigravity's `agy usage --output-format json` (`antigravity.google/docs/plans`).
 
-**Interfaces — Produces:** `room(account, now) -> Room` with `enum Room { Yes, Close { used: f64 }, Full { until: Option<Ms> }, NotKnown, NoPlan(String), WouldCost }`. Stage 5 warns at 90 %, for everybody. The lines at 80 and 95 % are for goals only.
+**Interfaces — Produces:** `room(allowances: &[Allowance], model: &str, family: &str, paid_on: bool, share: u8, now: Ms) -> Room` (pure, in `wire` once 6c reads it) with `enum Room { Yes { tightest: Allowance }, Close { allowance: String, left: AllowanceLeft }, Full { allowance: String, starts_anew: Option<Ms> }, NotKnown, NotTold, NoPlan(String), WouldCost }`. Stage 5 warns at 90 % used (10 % left), for everybody. The lines at 80 and 95 % used are for goals only.
 
 - [ ] **Step 1: Write the failing tests:**
-  - 79, 80, 94, 95 and 100 percent, for the short window and for the week, each account by itself;
-  - a reading is at most 10 minutes old before a start; what a running program says counts at once; no answer: nothing starts, and it is said after 30 minutes;
-  - at 95 % a run is asked to commit and leave a handoff, and has 2 minutes for that;
-  - resting: the program is ended, the claim holds until 30 minutes after the reset, the agent shows as "Resting", the place is free for somebody on another account;
-  - after the reset they begin one after another, 1 to 5 minutes apart, in the plan's order; the time isn't known: a look every 30 minutes; the owner pressed a reset: seen within 10 minutes, or at once by "Look again";
-  - **nothing goes to another account by itself,** but between accounts where the owner turned "Move them by itself" on. If the reset is more than 5 hours away, the orchestrator may hand the piece to somebody else in the yes;
+  - 79, 80, 94, 95 and 100 percent used (21, 20, 6, 5 and 0 percent left), for each covering allowance (five hours, week, single-model, and separate model-family allowances as in Antigravity): the tightest covering allowance decides (never an average), and one used-up allowance on an account doesn't stop another allowance on the same account;
+  - a reading is at most 10 minutes old before a start; what a running program says counts at once; no answer: `NotKnown`, nothing starts, and it is said after 30 minutes; a company that never tells: `NotTold` ("Not known", never a guess);
+  - at 95 % used (5 % left) a run on that allowance is asked to commit and leave a handoff, and has 2 minutes for that;
+  - resting: the program is ended, the claim holds until 30 minutes after that allowance starts anew, the agent shows as "Resting", the place is free for somebody on another allowance or account;
+  - after the allowance starts anew they begin one after another, 1 to 5 minutes apart, in the plan's order; the time isn't known: a look every 30 minutes; the owner pressed a reset: seen within 10 minutes, or at once by "Look again";
+  - **nothing goes to another account by itself,** but between accounts where the owner turned "Move them by itself" on (work for another model covered by another allowance of the same account stays on the same account without moving). If the allowance starts anew more than 5 hours away, the orchestrator may hand the piece to somebody else in the yes;
   - three limits, a sleep over the reset and a crash together: no failed try, nobody starts twice;
-  - `overageEnabled: true`, or credits at Codex, with "Paid credits" at "Never": the run ends at the warning or at 95 %, and the page says why and where to turn it off; with "Ask me each time" it rests until the press; with "Yes" it goes on and the page says so all the time; `credits_required` is never answered; a run whose first line shows a paid key ends before its first step;
-  - the orchestrator's account rests: pieces that are approved go on, and `Think` waits;
-  - what a piece used is kept as the difference of two readings, and says "about" if others used that account too.
+  - an allowance with `costs_money: true`, `overageEnabled: true`, or credits at Codex, with "Paid credits" at "Never": skipped (`WouldCost` if nothing included has room), the run ends at the warning or at 95 % used, and the page says why and where to turn it off; with "Ask me each time" it rests until the press; with "Yes" it goes on and the page says so all the time; `credits_required` is never answered; a run whose first line shows a paid key ends before its first step;
+  - the orchestrator's own allowance rests: pieces that are approved go on, and `Think` waits;
+  - what a piece used is kept as the difference of two readings of its allowance, and says "about" if others used that allowance too.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "server: rest at a limit, go on after it, and pay only where the owner said so"`
 
 ### Task 16: Hanging, and three tries
@@ -652,7 +652,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
   - a check that doesn't pass is a `SentBack` with its reasons;
   - design 2.7 says that Nonlinear never starts an agent just to check. In a goal it does, because the yes names the checks. Outside of goals it stays as it is, and a test holds that;
   - a second opinion gets the question and the facts, and nothing of the first one's opinion; it reads and can't write: `--tools "Read"` or a sandbox that only reads;
-  - only one family is signed in: none, and it is said, unless the team's "Who checks" says "Anybody who didn't do it"; an account whose "Works by itself" is off is asked for none (Gemini's, at first);
+  - only one family is signed in: none, and it is said, unless the team's "Who checks" says "Anybody who didn't do it"; an account whose "Works by itself" is off is asked for none (Kimi's and "Sign in with ChatGPT" at first; Google's Antigravity plan begins with "Also by itself" since 2026-12-28);
   - it comes to the next try as "Another model found", with what can be checked first; `NothingFound` is a good answer and is shown;
   - one for each piece at first (`opinions`), and one before the last try. Two are never counted against each other.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "core, server: somebody else checks each piece, and another family is asked when it fails"`
@@ -714,7 +714,7 @@ Op::Changes { piece: i64, path: Option<String> }                       // what a
 
 **Waits for:** Tasks 12 and 15 to 20.
 
-- [ ] **Step 1: Write the failing tests:** as drawn: the goal at the top, "Working now", "Next", "Done", each piece with who, on which model, why them, and one line that says what it does or waits for; a press on a running piece opens its chat; every state of a run and a goal in words and a mark, never by color alone; "Rests until 3:45 PM", "Tried twice", "Waits for your merge", "Your orchestrator's plan is used up. What you approved goes on."; what the goal has used so far; a plan that waits shows "Look at it and start", which brings up the pane; "Change the plan" writes into the chat; the Log says when, what, who decided and why, and each line opens what it is about; Permissions as in the table above; stricter at once, freer in the pane; "Pause" and "Stop all agents" are always in the same place, also while the page loads, and stopping asks nothing first; a crew that is too small says how many can work at once and offers to add somebody; one goal's end shows each line of its "Done means" with its proof, and "Close the goal" is the owner's; the Inbox gets one line for a finished goal and not one for each step; two windows show the same within a second; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 1: Write the failing tests:** as drawn: the goal at the top, "Working now", "Next", "Done", each piece with who, on which model, why them, and one line that says what it does or waits for; a press on a running piece opens its chat; every state of a run and a goal in words and a mark, never by color alone; "Rests until 3:45 PM", "Tried twice", "Waits for your merge", "Your orchestrator's allowance is used up. What you approved goes on."; what the goal has used so far; a plan that waits shows "Look at it and start", which brings up the pane; "Change the plan" writes into the chat; the Log says when, what, who decided and why, and each line opens what it is about; Permissions as in the table above; stricter at once, freer in the pane; "Pause" and "Stop all agents" are always in the same place, also while the page loads, and stopping asks nothing first; a crew that is too small says how many can work at once and offers to add somebody; one goal's end shows each line of its "Done means" with its proof, and "Close the goal" is the owner's; the Inbox gets one line for a finished goal and not one for each step; two windows show the same within a second; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 2: Run, implement, run. Step 3: Commit.** `git commit -m "web: see a goal being worked on, and why"`
 
 ### Task 23: Attack it, prove it, and ask
