@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::history::one;
 use crate::issues::known_issue;
 use crate::pull_ids::named_in;
-use crate::pull_moves::{Changed, Counts, follow, is_its_branch, is_off_its_list};
+use crate::pull_moves::{Changed, Counts, follow, is_its_branch, moves_issues_of};
 use crate::store::SYSTEM;
 use crate::things::Thing;
 use crate::{CoreError, Field, Ms, Store, Tx, What};
@@ -737,7 +737,7 @@ impl Pull<'_> {
         // the team has it again later.
         let is_merged = now.state == PullState::Merged;
         for (issue, _) in self.ties.stay.iter().filter(|_| is_merged) {
-            if is_off_its_list(conn, *issue, repo)? {
+            if !moves_issues_of(conn, repo, *issue)? {
                 conn.execute(
                     "UPDATE issue_pulls SET kind = 'related'
                      WHERE issue_id = ?1 AND pull_id = ?2 AND kind = 'finishes'",
@@ -816,7 +816,7 @@ impl Pull<'_> {
             }
         }
         for (issue, was, is) in changes {
-            if is_off_its_list(tx.conn, issue, repo)? {
+            if !moves_issues_of(tx.conn, repo, issue)? {
                 continue;
             }
             // One of a stranger or a program is only shown, until it is merged. And one that was

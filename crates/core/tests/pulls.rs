@@ -2515,6 +2515,49 @@ fn what_is_open_in_a_repository_that_was_taken_off_holds_up_nothing() {
     }
 }
 
+/// Nobody looks at its repositories as long as it is there. When it comes back, all is as before.
+#[test]
+fn what_is_open_in_a_repository_of_a_team_in_the_trash_holds_up_nothing() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &["a/b"]);
+    let other = seen_as("a/b", Some(facts(8, "a/b")));
+    let old = pull(1, "tst-1", 1);
+    let ids = [1, 2].map(|_| with_lines(&b, "chore", 0, 0));
+    look(&b, &[old.clone(), pull(2, &ids[1], 1)]);
+    let moved = b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap();
+    let ids = [0, 1].map(|at| moved.issues[at].to.clone());
+    let of_the_new = |number: u32, id: &str| SeenPull {
+        from: Some("a/b".into()),
+        ..pull(number, id, later(&b))
+    };
+    let all = [of_the_new(1, &ids[0]), of_the_new(2, &ids[1])];
+    b.store.saw_pulls(&other, &all).unwrap();
+    trash(&b, TrashKind::Team, "TST");
+    let asked: Vec<String> = b
+        .store
+        .repos_to_ask()
+        .unwrap()
+        .into_iter()
+        .map(|one| one.name)
+        .collect();
+    assert_eq!(asked, ["a/b"]);
+    let done = [followed(&ids[0], 1, "review", "done")];
+    let merged = now(&all[0], Merged, later(&b));
+    until(&b, merged.updated_at + AHEAD + 500);
+    assert_eq!(b.store.saw_pulls(&other, &[merged]).unwrap(), done);
+    // It is still shown.
+    assert_eq!(shown(&b, &ids[0]).len(), 2);
+
+    put_back(&b, TrashKind::Team, "TST");
+    let merged = now(&all[1], Merged, later(&b));
+    until(&b, merged.updated_at + AHEAD + 500);
+    assert_eq!(b.store.saw_pulls(&other, &[merged]).unwrap(), []);
+    assert_eq!(status(&b, &ids[1]), "review", "one of the old team is open");
+    let last = now(&pull(2, "tst-2", 1), Merged, later(&b));
+    assert_eq!(look(&b, &[last]), [followed(&ids[1], 2, "review", "done")]);
+}
+
 /// Somebody else has the name now, and the team links that one. The old one says nothing about it.
 #[test]
 fn another_repository_under_the_name_of_one_that_was_taken_off_is_known_after_a_look() {

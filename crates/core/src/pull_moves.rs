@@ -57,12 +57,16 @@ pub(crate) fn is_its_branch(
     }
 }
 
-/// Whether the issue's team had the repository and took it off its list. Another team can still
-/// have it. A team that never had it is another matter: its issue came from one that has.
-pub(crate) fn is_off_its_list(conn: &Connection, issue: i64, repo: i64) -> Result<bool, CoreError> {
-    let sql = "SELECT EXISTS(SELECT 1 FROM repo_teams JOIN issues USING(team_id)
-                   WHERE issues.id = ?1 AND repo_id = ?2 AND linked_at IS NULL)";
-    Ok(conn.query_row(sql, [issue, repo], |r| r.get(0))?)
+/// Whether what happens in a repository moves an issue. It does if a team has the repository that
+/// isn't in the trash: those are the ones that `repos_to_ask` asks for, and about any other nobody
+/// knows how it is by now. And it doesn't if the issue's own team took it off its list. A team
+/// that never had it is another matter: its issue came from one that has.
+pub(crate) fn moves_issues_of(conn: &Connection, repo: i64, issue: i64) -> Result<bool, CoreError> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM repo_teams JOIN teams ON teams.id = team_id
+                   WHERE repo_id = ?1 AND linked_at IS NOT NULL AND teams.trashed_at IS NULL)
+               AND NOT EXISTS(SELECT 1 FROM repo_teams JOIN issues USING(team_id)
+                   WHERE repo_id = ?1 AND linked_at IS NULL AND issues.id = ?2)";
+    Ok(conn.query_row(sql, [repo, issue], |r| r.get(0))?)
 }
 
 /// What changed about the pull requests of one issue since the last look.
@@ -192,7 +196,7 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<Option<Ms>, CoreError>
 }
 
 /// How each pull request that finishes an issue counts, and its number, in the repositories that
-/// somebody still looks at, apart from those that the issue's own team took off its list.
+/// move it.
 ///
 /// A merge into the main branch only counts if it is newer than what somebody did by hand. An
 /// older one has had its effect, or came too late for it. And none can finish an issue that was
@@ -207,8 +211,6 @@ fn those_that_count(
              branch, pull_requests.repo_id
          FROM issue_pulls JOIN pull_requests ON pull_requests.id = pull_id
          WHERE issue_id = ?1 AND kind = 'finishes'
-             AND EXISTS(SELECT 1 FROM repo_teams
-                 WHERE repo_teams.repo_id = pull_requests.repo_id AND linked_at IS NOT NULL)
              AND (pull_requests.state <> 'merged' OR NOT into_default
                  OR merged_at > max(coalesce(?2, 0),
                      (SELECT created_at FROM issues WHERE issues.id = ?1)))",
@@ -216,7 +218,7 @@ fn those_that_count(
     let mut rows = statement.query(params![issue, by_hand])?;
     let mut all = Vec::new();
     while let Some(row) = rows.next()? {
-        if is_off_its_list(conn, issue, row.get(6)?)? {
+        if !moves_issues_of(conn, row.get(6)?, issue)? {
             continue;
         }
         let state = crate::pulls::state_of(&row.get::<_, String>(0)?)?;
