@@ -1,6 +1,7 @@
 import { createContext, use, useMemo, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { AnyWords } from './any-words.tsx'
+import './press.ts'
 import './link.css'
 
 /** What everything that leads somewhere needs from the window around it. */
@@ -56,19 +57,23 @@ export interface Leading {
   href: string
 }
 
+interface LeadsProps extends Leading {
+  label?: string | undefined
+  className: string
+  children: ReactNode
+  /** It leads to the page that is open now: one of several tabs, or a line of the sidebar.
+      VoiceOver says so, and a style finds it as `[data-current]`. */
+  current?: boolean
+}
+
 /** Whatever leads somewhere. If it can't lead there, only its words are left. */
-export function Leads({
-  href,
-  label,
-  className,
-  children,
-}: Leading & { label?: string | undefined; className: string; children: ReactNode }) {
+export function Leads({ href, label, className, children, current = false }: LeadsProps) {
   const around = useLinks()
   const { page, outside } = whereTo(href)
   const words = <AnyWords>{children}</AnyWords>
   if (page !== undefined) {
     return (
-      <Link className={className} href={page} aria-label={label}>
+      <Link className={className} href={page} aria-label={label} {...(current && { 'aria-current': 'page' as const })}>
         {words}
       </Link>
     )

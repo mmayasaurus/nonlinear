@@ -1,0 +1,53 @@
+// What somebody has written and the server doesn't have yet, as the parts take it. The store
+// of the window gives exactly this: `useDrafts(about)` is a `Drafting`, and `useSend()` is a
+// `Sending`. So a screen hands both on as they are.
+
+/** A text that isn't sent yet. */
+export interface Draft {
+  /** What stood there when the writing began. A change says it as its `from`, so that the
+      server can tell if somebody else has changed it meanwhile. */
+  from: string
+  text: string
+}
+
+/** Whether the server has a draft: the store keeps drafts there too. */
+export type DraftState = { state: 'saved' | 'saving' } | { state: 'only_here' | 'refused'; says: string }
+
+/** The drafts of one thing, such as an issue, each by the name of its place. */
+export interface Drafting {
+  drafts: Readonly<Record<string, Draft>>
+  states?: Readonly<Record<string, DraftState>>
+  /** Keeps what somebody writes. With each letter. */
+  write: (name: string, text: string) => void
+  /** Puts a draft away once the text that it had was sent and saved: for the `then` of the
+      call that sent it, with the text as it stood in the field then. The draft stays if
+      somebody has written on since. */
+  putAway: (name: string, sent: string) => void
+  /** Throws a draft away, whatever it says. */
+  throwAway: (name: string) => void
+}
+
+/** How far the one thing has come that a form sends. */
+export interface Sending {
+  isSaving: boolean
+  /** Why the server said no, in its own words. */
+  refused: string | undefined
+}
+
+/** The rule behind `putAway`, for whatever keeps drafts itself: what a draft is once the
+    server has what was sent.
+
+    A draft goes only if its text is still the one that was sent. Whoever has written on
+    meanwhile keeps that, with what was sent as its new `from`: it is what stands there now.
+
+    `sent` is the text of the draft as it was when it was sent, before anything was cut off its
+    ends. `now` has to be the draft as it is when the answer comes, not as it was at the press. */
+export function draftAfter(now: Draft | undefined, sent: string): Draft | null {
+  if (!now || now.text === sent) return null
+  return { from: sent, text: now.text }
+}
+
+/** What a field shows: the draft, or what stands there. */
+export function textOf({ drafts }: Pick<Drafting, 'drafts'>, name: string, shown = ''): string {
+  return drafts[name]?.text ?? shown
+}

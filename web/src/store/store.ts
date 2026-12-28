@@ -19,7 +19,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
-import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
+import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
@@ -999,7 +999,7 @@ export class Store {
     const key = `${DRAFT}${this.#calledNow(about)}.${name}`
     const there = this.#draftNow(key)
     if (!there || there.text.trim() === '') this.#setDraft(key, draft)
-    else if (!there.text.includes(draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
+    else if (!isKeptIn(there.text, draft.text)) this.#setDraft(key, { from: there.from, text: bothTexts(there.text, draft.text, name) })
   }
 
   /** Somebody answered the question about two texts of a field. The text that was asked about
@@ -1017,7 +1017,7 @@ export class Store {
     if (!kept) return
     if (there && !hasNewer) this.#putAway(key)
     // Still in the field, as a part of what was written since.
-    if (hasNewer && there.text.includes(asked)) return
+    if (hasNewer && isKeptIn(there.text, asked)) return
     const undo = () => {
       this.#thereNow(what, field, shown).then(
         (now) => {
@@ -1239,8 +1239,8 @@ export class Store {
     const [here, theirs] = [asDraft(typing ? typing.value : mine), asDraft(now)]
     const both = (): Draft | undefined => {
       if (!here || !theirs || theirs.text.trim() === '') return here
-      if (theirs.text.includes(here.text)) return undefined
-      if (here.text.includes(theirs.text)) return here
+      if (isKeptIn(theirs.text, here.text)) return undefined
+      if (isKeptIn(here.text, theirs.text)) return here
       return { from: theirs.from, text: bothTexts(theirs.text, here.text, draftPlace(key).name) }
     }
     const kept = both()

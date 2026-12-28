@@ -16,7 +16,8 @@
     min-height: 24px;
     border-radius: 6px;
 
-    &[data-focus-visible] {
+    &[data-focus-visible],
+    &[data-press-held] {
       outline: 2px solid var(--acc);
       outline-offset: 2px;
     }

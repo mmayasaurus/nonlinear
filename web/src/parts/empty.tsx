@@ -12,6 +12,8 @@ interface EmptyProps {
   children?: ReactNode
   /** With an icon it stands alone on the page. Without one it is a small piece of it. */
   icon?: IconName
+  /** The color of the icon, by its job: `done` for "Nothing waits for you". */
+  color?: 'acc' | 'done' | 'mut'
   /** What can be done about it, as `Button`s. */
   actions?: ReactNode
   /** Smaller, at the very end. */
@@ -19,7 +21,7 @@ interface EmptyProps {
 }
 
 /** What a place says while it has nothing to show. */
-export function Empty({ title, children, icon, actions, note }: EmptyProps) {
+export function Empty({ title, children, icon, color = 'acc', actions, note }: EmptyProps) {
   if (!icon) {
     return (
       <div className="nothing">
@@ -31,7 +33,7 @@ export function Empty({ title, children, icon, actions, note }: EmptyProps) {
   }
   return (
     <div className="empty">
-      <Icon name={icon} size={34} color="acc" />
+      <Icon name={icon} size={34} color={color} />
       <h2><Words>{title}</Words></h2>
       {children && <div className="empty-words"><AnyWords>{children}</AnyWords></div>}
       {actions && <div className="empty-actions"><AnyWords inRow>{actions}</AnyWords></div>}
