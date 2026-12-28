@@ -8,7 +8,7 @@ import { Ask } from '../../parts/popup.tsx'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { called } from './happened.ts'
-import { Face, type People } from './pieces.tsx'
+import { Face, useOwnDoing, type People } from './pieces.tsx'
 import type { Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -59,8 +59,9 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   const box = useRef<HTMLDivElement>(null)
   /** The whole box. It stays whoever has the issue, and gets the focus when its buttons go. */
   const holder = useRef<HTMLElement>(null)
-  /** It was ended or given from here. Then nobody is surprised that the buttons change. */
-  const asked = useRef(false)
+  /** Whether it was ended or given from here. Then nobody is surprised that the buttons change. */
+  const { did, isMine } = useOwnDoing(writing)
+  const which = claim ? `${claim.crew} ${String(claim.since)}` : ''
   const close = () => {
     setAsks(null)
   }
@@ -86,7 +87,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
                 // Whoever has it would lose it. So that is asked first.
                 if (claim) setAsks({ crew: claim.crew, since: claim.since, to: one.name })
                 else {
-                  asked.current = true
+                  did('claim', which)
                   onGive(one.name, null)
                 }
               }}
@@ -109,7 +110,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
         </div>
       </div>
       {acts && (
-        <Acts key={claim ? `${claim.crew} ${String(claim.since)}` : ''} at={box} returnTo={() => holder.current} isOwn={() => asked.current}>
+        <Acts key={which} at={box} returnTo={() => holder.current} isOwn={() => isMine(which)}>
           {acts}
         </Acts>
       )}
@@ -164,7 +165,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
                 look="primary"
                 onPress={() => {
                   close()
-                  asked.current = true
+                  did('claim', which)
                   if (to === null) onEndClaim(crew)
                   else onGive(to, crew)
                 }}

@@ -16,8 +16,10 @@ import type { StatusView } from '../../wire/StatusView.ts'
 
     A field of the issue has its own name: `title`, `description`, `status`. Then there are
     `comment` for a new one, `claim`, `ties`, `files` and `trash`, and by number `line 3`,
-    `tick 3`, `comment 3` and `answer 3`. A check is `checkPlace(checkedSince(issue))`. A new line of "Done means" is `new line`,
-    and the next one that is written while that is on its way is `new line 2`. */
+    `tick 3`, `comment 3` and `answer 3`. `tick 3` is for all that says whether line 3 is
+    shown: a tick with words or without, and "It has to be shown again". A check is
+    `checkPlace(checkedSince(issue))`. A new line of "Done means" is `new line`, and the next
+    one that is written while that is on its way is `new line 2`. */
 export type Place = string
 
 /** The place of one line or one comment. A question has `answerDraft` of the parts. */

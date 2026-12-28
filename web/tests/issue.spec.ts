@@ -47,6 +47,8 @@ interface MadeUp {
   change: (by: (now: Issue) => Partial<Issue>) => void
   answers: (how: 'yes' | 'saving' | 'only_here' | 'refused') => void
   lands: () => void
+  refuse: () => void
+  quiet: () => void
   off: (why: string | null) => void
   show: (sample: string | null) => void
   drafts: () => Record<string, { from: string; text: string }>
@@ -83,6 +85,11 @@ const answers = (page: Page, how: 'yes' | 'saving' | 'only_here' | 'refused') =>
 const lands = (page: Page) =>
   page.evaluate(() => {
     window.madeUp.lands()
+  })
+/** Whatever is on its way arrives, and the server says no. */
+const refuse = (page: Page) =>
+  page.evaluate(() => {
+    window.madeUp.refuse()
   })
 /** One press as a hand does it: it takes a moment, and the page can move meanwhile. */
 const handPress = async (page: Page, one: Locator) => {
@@ -1239,6 +1246,62 @@ test('after something is done by the keys, the focus stays near it', async ({ pa
   await button(page, 'Give it to…').press('Enter')
   await page.getByRole('menuitem', { name: /agent-b/ }).press('Enter')
   await expect(part(page, 'agent-b has this')).toBeFocused()
+})
+
+test('after a no, what an agent does later counts as the agent’s doing, and the keys rest', async ({ page }) => {
+  await open(page, 'page', { save: 'saving' })
+  await noteKeys(page)
+  /** Keys that come right after somebody else took something away. */
+  const rest = async (change: () => Promise<unknown>) => {
+    await reached(page)
+    await change()
+    await page.keyboard.type('cd')
+    expect(await reached(page)).toEqual([])
+    // The pause after which the keys are heard again.
+    await expect(async () => {
+      await page.keyboard.press('Shift')
+      expect(await reached(page)).toEqual(['Shift'])
+    }).toPass({ intervals: [450] })
+  }
+  // The end of a claim.
+  await button(page, 'End claim').press('Enter')
+  await button(page, 'End the claim').press('Enter')
+  await refuse(page)
+  await expect(button(page, 'End claim')).toBeFocused()
+  await rest(() =>
+    page.evaluate(() => {
+      window.madeUp.change(({ claim }) => ({ claim: claim && { ...claim, crew: 'agent-b' } }))
+    }),
+  )
+  // A tick.
+  await button(page, 'Line 3 isn’t shown yet. Tick it').press('Enter')
+  await button(page, 'Tick it without proof').press('Enter')
+  await refuse(page)
+  await expect(button(page, 'Line 3 isn’t shown yet. Tick it')).toBeFocused()
+  await rest(() =>
+    page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: Date.now(), by: 'agent-a' } : one)) }))
+    }),
+  )
+  // A line, and a comment.
+  await button(page, 'More about line 2').press('Enter')
+  await page.getByRole('menuitem', { name: 'Take it away' }).press('Enter')
+  await refuse(page)
+  await expect(button(page, 'More about line 2')).toBeFocused()
+  await rest(() =>
+    page.evaluate(() => {
+      window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.filter(({ id }) => id !== 2) }))
+    }),
+  )
+  await button(page, 'More about your comment').press('Enter')
+  await page.getByRole('menuitem', { name: 'Put it in the trash' }).press('Enter')
+  await refuse(page)
+  await expect(button(page, 'More about your comment')).toBeFocused()
+  await rest(() =>
+    page.evaluate(() => {
+      window.madeUp.change(({ comments }) => ({ comments: comments.filter(({ id }) => id !== 2) }))
+    }),
+  )
 })
 
 test('what is open on a line closes when the line goes out of sight, and takes no key there', async ({ page }) => {

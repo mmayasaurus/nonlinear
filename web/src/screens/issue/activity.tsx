@@ -15,7 +15,7 @@ import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
-import { Attach, Face, Part, type People } from './pieces.tsx'
+import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { placeOf, type IssuePageProps, type To, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -30,11 +30,11 @@ interface ActivityProps extends Pick<IssuePageProps, 'onComment' | 'onEditCommen
 /** What happened, the newest at the end, and what you have to say about it. */
 export function Activity({ days, isMore, people, to, writing, ...does }: ActivityProps) {
   // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
-  /** The comment that was put in the trash from here. */
-  const trashed = useRef<string | null>(null)
-  const list = useNextLine((key) => trashed.current === key)
+  /** Whether a comment was put in the trash from here. */
+  const { did, isMine } = useOwnDoing(writing)
+  const list = useNextLine(isMine)
   const onTrashComment = (id: number) => {
-    trashed.current = placeOf('comment', id)
+    did(placeOf('comment', id), placeOf('comment', id))
     does.onTrashComment(id)
   }
   return (

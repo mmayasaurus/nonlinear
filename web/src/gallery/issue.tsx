@@ -25,10 +25,11 @@ const from = new URLSearchParams(window.location.search)
 const began = Date.now()
 const refusal = 'agent-a changed the priority just before you. Look at it again.'
 const AWAY = 'Not while Nonlinear doesn’t answer'
+const refused: Saving = { state: 'refused', says: refusal }
 const stays: Record<string, Saving> = {
   saving: { state: 'saving' },
   only_here: { state: 'only_here', says: 'Not saved yet. It is kept on this Mac, and saved as soon as Nonlinear answers.' },
-  refused: { state: 'refused', says: refusal },
+  refused,
 }
 type How = 'yes' | 'saving' | 'only_here' | 'refused'
 const first = from.get('show') ?? 'page'
@@ -43,6 +44,10 @@ export interface MadeUp {
   answers: (how: How) => void
   /** Whatever is on its way arrives, and the server takes it. */
   lands: () => void
+  /** Whatever is on its way arrives, and the server says no. */
+  refuse: () => void
+  /** The moment for which "Saved" shows is over. */
+  quiet: () => void
   /** Why nothing can be changed now, or `null`: it can. */
   off: (why: string | null) => void
   /** Another one of the made-up issues shows, or with `null` nothing at all. */
@@ -120,6 +125,12 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
         const all = [...waiting.current.values()]
         waiting.current.clear()
         for (const land of all) land()
+      },
+      refuse: () => {
+        setSaving((now) => Object.fromEntries(Object.entries(now).map(([place, one]) => [place, one.state === 'saving' || one.state === 'only_here' ? refused : one])))
+      },
+      quiet: () => {
+        setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
       off: (why) => {
         setOff(why ?? undefined)
@@ -224,7 +235,7 @@ function One({ onLook }: { onLook: (look: Look) => void }) {
     },
     onMeans: (change, then) => {
       note('means', change.do === 'show' ? { ...change, file: change.file?.name ?? null } : change)
-      const place: Place = change.do === 'add' ? change.place : change.do === 'reword' ? placeOf('line', change.id) : change.do === 'show' ? placeOf('tick', change.id) : 'done_means'
+      const place: Place = change.do === 'add' ? change.place : change.do === 'reword' ? placeOf('line', change.id) : ['show', 'tick', 'untick'].includes(change.do) ? placeOf('tick', change.id) : 'done_means'
       does(place, (now) => ({ done_means: withLines(now, change) }), then)
     },
     onAnswer: (id, answer, then) => {

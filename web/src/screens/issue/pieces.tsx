@@ -1,11 +1,11 @@
-import { useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { called } from './happened.ts'
-import type { CrewNow } from './props.ts'
+import type { CrewNow, Place, Writing } from './props.ts'
 
 /** The name of a part of the page, how far it is, and what can be added to it. */
 export function Part({ name, count, add, children }: { name: string; count?: ReactNode; add?: ReactNode; children: ReactNode }) {
@@ -86,6 +86,27 @@ export function useNeighbor() {
       if (to.tabIndex < 0 && !to.hasAttribute('tabindex')) to.tabIndex = -1
       return to
     },
+  }
+}
+
+/** Whose doing it is when something goes away. `did` at the press that asks for it: `what` goes,
+    and `place` says how far that is. `isMine` when it goes. After a no from the server it isn't
+    ours any more: if an agent does the same later, that is the agent's doing. */
+export function useOwnDoing({ saving }: Pick<Writing, 'saving'>) {
+  const asked = useRef<{ place: Place; what: string; isSpokenOf: boolean } | null>(null)
+  // After what goes has gone, which asks `isMine` before this.
+  useLayoutEffect(() => {
+    if (!asked.current) return
+    const state = saving[asked.current.place]?.state
+    // It is over as well once "Saved" has gone.
+    if (state === 'refused' || (state === undefined && asked.current.isSpokenOf)) asked.current = null
+    else if (state !== undefined) asked.current.isSpokenOf = true
+  })
+  return {
+    did: (place: Place, what: string) => {
+      asked.current = { place, what, isSpokenOf: false }
+    },
+    isMine: (what: string) => asked.current?.what === what,
   }
 }
 

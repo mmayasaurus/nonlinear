@@ -17,7 +17,7 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { called } from './happened.ts'
 import { useAfterMenu, useInPlace } from './in-place.tsx'
-import { Attach, Goes, Part, quotedText, useNeighbor } from './pieces.tsx'
+import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
 import { newLine, newLineOf, placeOf, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
@@ -39,9 +39,9 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const met = lines.filter(({ met_at }) => met_at !== null).length
   const isAtWork = met > 0 && !['needs_check', 'done', 'canceled', 'duplicate'].includes(kind)
   // A line can go while somebody writes in it: the next one gets the focus, and the keys rest.
-  /** The line that was taken away from here. Then nobody is surprised that it goes. */
-  const took = useRef<Place | null>(null)
-  const list = useNextLine((key) => took.current === key)
+  /** Whether a line was taken away from here. Then nobody is surprised that it goes. */
+  const { did, isMine } = useOwnDoing(writing)
+  const list = useNextLine(isMine)
   const adds = useRef<HTMLButtonElement>(null)
   const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
 
@@ -108,7 +108,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
               writing={writing}
               onMeans={onMeans}
               onTake={() => {
-                took.current = placeOf('line', line.id)
+                did('done_means', placeOf('line', line.id))
               }}
             />
           ))}
@@ -174,8 +174,9 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   const place = placeOf('line', id)
   const box = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLLIElement>(null)
-  /** Somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
-  const ticked = useRef(false)
+  /** Whether somebody ticked it here. Its ring goes then, and the line itself gets the focus. */
+  const { did, isMine } = useOwnDoing(writing)
+  const tick = placeOf('tick', id)
   const neighbor = useNeighbor()
   const [isTicking, setTicking] = useState(false)
   /** Its new words wait for an answer: does what was shown still count? */
@@ -222,13 +223,13 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
   return (
     <li ref={row} data-key={place} tabIndex={-1} className="issue-line">
       {metAt === null ? (
-        <Goes returnTo={() => row.current} isOwn={() => ticked.current}>
+        <Goes returnTo={() => row.current} isOwn={() => isMine(tick)}>
           <Show
             line={line}
             at={at}
             writing={writing}
             onMeans={(change, then) => {
-              ticked.current = true
+              did(tick, tick)
               onMeans(change, then)
             }}
             anchor={row}
