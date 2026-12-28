@@ -10,6 +10,8 @@ export const themes: readonly [Theme, ...Theme[]] = [
   { id: 'black-sheep', name: 'Black Sheep' },
   { id: 'indigo', name: 'Indigo' },
   { id: 'madder', name: 'Madder' },
+  { id: 'marigold', name: 'Marigold' },
+  { id: 'sea-glass', name: 'Sea Glass' },
 ]
 
 /** The names of the colors, by their job. Each block in themes.css has them all. */
