@@ -23,7 +23,7 @@ INFO.update({  # only added at the end, because each one is numbered by its plac
  "Handed over": "Google Drive’s own app carries the file up, at its own pace. The Mac doesn’t say when it has arrived there. The file stays on this Mac.",
  "Save to": "Counts for what agents make for this issue. The agent is told the place, so it needn’t ask. You can also say it in words: “put it in my Drive”.",
  "Keep conversations": "Nonlinear makes a copy of its own when a conversation ends. So it stays when the program, the account or its folder is gone. You find them in Chats, and can go on from there.",
- "As the company does": "Nonlinear makes no copy then and changes nothing. Each program keeps its conversations for as long as its maker set it.",
+ "As each program does": "Nonlinear makes no copy then and changes nothing. Each program keeps its conversations for as long as its maker set it.",
 })
 assert all(len(t) <= 240 for t in INFO.values()), [k for k, t in INFO.items() if len(t) > 240]
 
@@ -118,10 +118,10 @@ def FileWhere():
     FINDER, THERE = "Show in Finder", "Open there"
     def where(state):
         if state == "mac": return f'<span style="display: flex; {MUT}">{p.ic("mac", 15)}</span><span style="{MUT}">On this Mac</span>'
-        if state == "up": return f'<span style="display: flex; {MUT}">{p.ic("cloud", 15)}</span><span style="{MUT}">Going up</span>{gauge(42, "56px")}'
+        if state == "up": return f'<span style="display: flex; {MUT}">{p.ic("cloud", 15)}</span><span style="{MUT}">Going up to {DRIVE}</span>{gauge(42, "56px")}'
         if state == "handed": return f'<span style="display: flex; {MUT}">{p.ic("cloud", 15)}</span><span style="display: inline-flex; align-items: center; gap: 1px; {MUT}">Handed to {DRIVE}{info("Handed over")}</span>'
         if state == "there": return f'<span style="display: flex; color: var(--done)">{p.ic("check", 15)}</span><span style="{MUT}">In {DRIVE}</span>'
-        return f'<span style="display: flex; color: var(--stuck)">{p.ic("cloud", 15)}</span><span style="font-weight: 600; color: var(--stuck)">Couldn’t go up: the storage is full</span>'
+        return f'<span style="display: flex; color: var(--stuck)">{p.ic("cloud", 15)}</span><span style="font-weight: 600; color: var(--stuck)">Couldn’t go up: {DRIVE} is full</span>'
     def one(i, ic, name, note, state, *acts):
         return f'<li style="display: flex; gap: 11px; padding: 8px 14px 8px 11px; {"border-top: 1px solid var(--line)" if i else ""}"><span style="flex: none; display: flex; padding-top: 2px; color: var(--acc)">{p.ic(ic, 22)}</span><div style="flex: 1; min-width: 0; line-height: 1.35"><div><span style="font-weight: 600">{name}</span> <span style="{SMALL}; {MUT}">{note}</span></div><div role="status" style="display: flex; align-items: center; gap: 6px; min-height: 22px; {SMALL}">{where(state)}<span style="flex: 1"></span>{"".join(act(a) for a in acts)}</div></div></li>'
     rows = [("proof", "who-has-it.png", "Version 2, You, 1 hr ago", "mac", FINDER), ("film", "app-closes-mid-claim.mov", "Merino, 6 min ago", "up", FINDER), ("text", "claim-notes.md", "Merino, 9 min ago", "handed", FINDER, THERE),
@@ -130,11 +130,11 @@ def FileWhere():
     return page("Where each file is", p, issue14(p, has_files=files, start=4))
 
 # ------------------------------------------------ How long conversations are kept
-KEEP = ["For good", "1 year", "90 days", "30 days", "… days", "As the company does"]
-KEPT = [(ONE, "", "0.9 GB"), (TWO, KEEP[-1], ""), (CODEX, "", "0.3 GB")]
+KEEP = ["For good", "1 year", "90 days", "30 days", "… days", "As each program does"]
+KEPT = [(ONE, "", "0.9 GB"), (TWO, "As Claude Code does", ""), (CODEX, "", "0.3 GB")]  # at one account the choice names its program
 SINCE = "1.2 GB since March, on this Mac"
 def KeepConversations():
-    """One setting for all accounts, "For good" at first, and one line at each account. What the company does is said where somebody picks that."""
+    """One setting for all accounts, "For good" at first, and one line at each account. What a program does is said where somebody picks that."""
     p = Page()
     step = f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span>'
     way = f'<div style="display: flex; align-items: center; gap: 9px; margin-bottom: 16px"><a href="Accounts.dc.html" style="{MUT}">AI accounts</a>{step}<h2 style="margin: 0; font-size: 17px; font-weight: 700">Conversations</h2></div>'
@@ -142,7 +142,7 @@ def KeepConversations():
     more = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", "4", "Where they are kept, and taking old ones away. You don’t need these.")}</li>'
     all_ = f'<ul aria-label="For all accounts" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{keep}{more}</ul>'
     def one(i, name, own, size):
-        if own: says = f'<span style="display: inline-flex; align-items: center; gap: 1px">Conversations: as the company does{info("As the company does")}</span><span style="display: block; color: var(--ink)">Claude Code takes them away after 30 days.</span>'
+        if own: says = f'<span style="display: inline-flex; align-items: center; gap: 1px">Conversations: as Claude Code does{info("As each program does")}</span><span style="display: block; color: var(--ink)">Claude Code takes them away after 30 days.</span>'
         else: says = f"Conversations: kept for good, {size}"
         pick = select(p, own or KEEP[0], sub="" if own else "As for all accounts:", label=f"{name}: {own or 'As for all accounts: ' + KEEP[0]}")
         return f'<li style="display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 7px 12px 8px 16px; {"border-top: 1px solid var(--line)" if i else ""}"><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: block; font-size: 15px; font-weight: 700">{name}</span><span style="display: block; {SMALL}; {MUT}">{says}</span></span>{pick}</li>'
