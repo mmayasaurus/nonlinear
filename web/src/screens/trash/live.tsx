@@ -1,9 +1,11 @@
 import { useLayoutEffect, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { Unsaved } from '../../store/store.ts'
+import type { CrewName } from '../../wire/CrewName.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
 import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
@@ -21,6 +23,9 @@ function putBackBy({ op, before }: Unsaved): readonly TrashId[] | undefined {
 }
 const wasRefused = (one: Unsaved) => one.needsYou && putBackBy(one) !== undefined
 const isOnItsWay = (one: Unsaved) => !one.needsYou && putBackBy(one) !== undefined
+/** Their account was removed meanwhile, so the owner has to choose one. */
+const needsAccount = (who: readonly CrewName[]) =>
+  who.length === 0 ? undefined : `${listed(who.map(({ name }) => name))} ${who.length === 1 ? 'has' : 'have'} no AI account. Choose one under Crew and accounts.`
 const isSame = (one: TrashId, other: TrashId) => one.kind === other.kind && one.id === other.id
 
 export function TrashScreen() {
@@ -49,9 +54,10 @@ export function TrashScreen() {
     if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((one) => keyOf(one) === keyOf(item))) return
     for (const one of refused) if (putBackBy(one)?.some(isIt)) one.drop()
     const { kind, id } = item
-    store.send({ owner: { put_back: [{ kind, id }] } }, (events) => {
-      isBack.note(item, events?.[0])
-      undoing.changed(`${calledInTrash(item)} is back.`, events ?? [])
+    store.send({ owner: { put_back: [{ kind, id }] } }, (back) => {
+      const events = back?.events ?? []
+      isBack.note(item, events[0])
+      undoing.changed(`${calledInTrash(item)} is back.`, events, needsAccount(back?.needs_account ?? []))
     }).answer.catch(() => {
       // It is in the store, and said from there.
     })

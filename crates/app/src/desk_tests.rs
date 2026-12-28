@@ -45,6 +45,10 @@ impl Outside for Noted {
         self.note(format!("inside {}", folder.display()));
         Ok(())
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.note(format!("trash {}", folder.display()));
+        Ok(())
+    }
     fn open_notice_settings(&self) -> Result<(), String> {
         self.note("notice settings");
         Ok(())
@@ -212,6 +216,35 @@ fn signing_in_runs_one_of_four_fixed_commands() {
 }
 
 #[test]
+fn a_terminal_sign_in_holds_the_folder_and_never_recreates_it() {
+    let dir = TempDir::new().unwrap();
+    let folder = dir.path().join("account");
+    fs::create_dir(&folder).unwrap();
+    let to = SignInTo::Ai {
+        program: AiProgram::Codex,
+        account: Some(1),
+    };
+    let words = r#"#!/bin/sh
+echo started
+/usr/bin/lockf -kns -t 0 "$CODEX_HOME" /usr/bin/true || echo held"#;
+    let script = super::in_its_folder(to, words, &folder).unwrap();
+    let run = || {
+        Command::new("/bin/sh")
+            .env_clear()
+            .args(["-c", &script])
+            .output()
+            .unwrap()
+    };
+    assert_eq!(run().stdout, b"started\nheld\n");
+    let removal = fs::File::open(&folder).unwrap();
+    removal.try_lock().unwrap();
+    assert!(!run().status.success());
+    fs::rename(&folder, dir.path().join("elsewhere")).unwrap();
+    assert!(!run().status.success());
+    assert!(!folder.exists());
+}
+
+#[test]
 fn a_second_account_signs_in_in_its_own_folder() {
     let folder = Path::new("/a home/it's $(id)/claude-1");
     let to = |program| SignInTo::Ai {
@@ -243,7 +276,7 @@ fn a_second_account_signs_in_in_its_own_folder() {
         assert_eq!(lines[1], export);
         // A token of the owner's shell would sign in to the account that it is from.
         assert_eq!(lines[2], unset);
-        assert_eq!(*lines.last().unwrap(), format!("exec {line}"));
+        assert!(text.contains(&format!("\nexec {line}\n")));
         // Whatever is in the path, the shell gives back the same. Only the first two lines
         // are run, and those start nothing.
         let said = Command::new("/bin/sh")

@@ -14,13 +14,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_wire::{
-    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, before_the_folder, is_readable_line, paid,
-    quoted,
+    ACCOUNTS_FOLDER, AiProgram, Op, PAID, Place, RunsOn, SettingsOf, before_the_folder,
+    is_readable_line, paid, quoted,
 };
 use uuid::Uuid;
 
 use crate::args;
-use crate::client::{Client, ClientError, SignedIn, home, shaped};
+use crate::client::{Client, ClientError, home, shaped};
 use crate::ending::{Ending, Failed};
 use crate::follow::Follow;
 use crate::hook::{longest, within};
@@ -211,19 +211,23 @@ impl Run<'_> {
             settings: None,
             ..here
         };
-        let runs_on = match sign_on(&home, &named, &place) {
-            Ok(runs_on) => Some(runs_on),
+        let (runs_on, key) = match sign_on(&home, &named, &place) {
+            Ok((runs_on, key)) => (Some(runs_on), key),
             Err(Trouble::Stop(stopped)) => return Err(stopped),
             Err(Trouble::Later(why)) => {
                 self.say(&format!(
                     "{why}\nThe program starts all the same, on its usual sign-in. If this agent \
                      has an account with a folder of its own, this run isn't on it."
                 ));
-                None
+                // The old name may belong to somebody else by the time the server is back.
+                let mut client = Client::hurried(home.clone(), LONGEST);
+                let name = named.name.clone();
+                let key = within(PAUSE, move || client.local_crew_key(&name)).flatten();
+                (None, key)
             }
         };
         let signed_on = runs_on.is_some();
-        let follow = Follow::new(&named.name, &place, signed_on);
+        let follow = Follow::new(&named.name, &place, signed_on, key);
         if !follow.start(process::id(), &home) {
             // Then nothing will be heard of this run by itself, and it mustn't look as if.
             follow.say_that_it_is_over(&home);
@@ -321,7 +325,7 @@ enum Trouble {
 /// What came of asking to come on shift.
 enum Came {
     /// On shift, and this is the account that the program is to run on.
-    On(RunsOn),
+    On(RunsOn, Option<String>),
     /// The server's word about the account can't be read.
     Unreadable,
     /// The crew has nobody by that name. With a name: the owner retired whoever had it.
@@ -329,37 +333,46 @@ enum Came {
 }
 
 /// Signs on, and gives back which account the program is to run on.
-fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<RunsOn, Trouble> {
+fn sign_on(home: &Path, named: &Named, place: &Place) -> Result<(RunsOn, Option<String>), Trouble> {
     let most = longest(LONGEST, "NON_TEST_LONGEST");
     let until = Instant::now() + longest(BEFORE, "NON_TEST_BEFORE");
     loop {
-        let (mut client, name, place) = (
+        let (mut client, name, mut place) = (
             Client::hurried(home.into(), most),
             named.name.clone(),
             place.clone(),
         );
         let asked = within(most, move || {
-            let signed_in = client.sign_in(Some(&name), Duration::ZERO)?;
-            if signed_in != SignedIn::Crew {
+            let mut key = None;
+            if !client.for_run(&name, &mut key, Duration::ZERO)? {
                 // The name of somebody who was retired is in no file any more.
                 return Ok(Came::Nobody(client.retired(&place, &name)));
             }
             // First, because without its account nobody comes on shift. Also not if the answer
             // isn't known: then nothing is started, and a sign-on would keep the next run out.
             let runs_on = client.call(&place, Op::RunsOn, Duration::ZERO)?;
-            let Some(runs_on) = shaped(&runs_on.ok) else {
+            let Some(runs_on) = shaped::<RunsOn>(&runs_on.ok) else {
                 return Ok(Came::Unreadable);
             };
+            // The agent may have been moved since we were told where to start. The folder helps
+            // only the account's own program: any other is on its usual sign-in.
+            let folder = runs_on.folder.as_ref();
+            place.settings = Some(
+                match folder.filter(|_| for_another(&runs_on, &place.program).is_none()) {
+                    Some(folder) => SettingsOf::Folder(folder.clone()),
+                    None => SettingsOf::Usual,
+                },
+            );
             let on = Op::SignOn {
                 hooked: false,
                 wrapped: true,
                 take_over: false,
             };
             client.call(&place, on, Duration::ZERO)?;
-            Ok(Came::On(runs_on))
+            Ok(Came::On(runs_on, key))
         });
         let error = match asked {
-            Some(Ok(Came::On(runs_on))) => return Ok(runs_on),
+            Some(Ok(Came::On(runs_on, key))) => return Ok((runs_on, key)),
             Some(Ok(Came::Unreadable)) => {
                 let why = "Nonlinear answered in a way that this `non` doesn't know, so it can't \
                            tell which account this agent runs on. Both have to be from the same \
@@ -462,22 +475,29 @@ fn folders(
     changes
 }
 
-/// What there is to know if the agent's account is for another program than this one. Of a
-/// program that nobody knows, such as a script that starts one, nothing can be said.
+/// Which program the account is for, if that is known to be another than this one.
+fn for_another(runs_on: &RunsOn, program: &str) -> Option<AiProgram> {
+    let started = AiProgram::from_command(program)?;
+    runs_on.program.filter(|of| *of != started)
+}
+
+/// What there is to know if the agent has no account, or if that is for another program than this
+/// one. Of a program that nobody knows, such as a script that starts one, nothing can be said.
 fn not_for(runs_on: &RunsOn, program: &str) -> Option<String> {
-    let started = match program {
-        "claude" => AiProgram::Claude,
-        "codex" => AiProgram::Codex,
-        "agy" => AiProgram::Antigravity,
-        _ => return None,
-    };
-    let of = runs_on.program.filter(|of| *of != started)?;
-    let of = match of {
+    let started = AiProgram::from_command(program)?;
+    let named = |program| match program {
         AiProgram::Claude => "Claude",
         AiProgram::Codex => "Codex",
         AiProgram::Antigravity => "Antigravity",
     };
-    let label = runs_on.label.as_deref()?;
+    let Some(label) = runs_on.label.as_deref() else {
+        return Some(format!(
+            "This agent has no AI account, so {program} starts on the usual sign-in of {}. The owner \
+             can choose an account for it on the page of the crew.",
+            named(started)
+        ));
+    };
+    let of = named(for_another(runs_on, program)?);
     Some(format!(
         "The account of this agent, \"{label}\", is one for {of}. So {program} starts on its usual \
          sign-in."

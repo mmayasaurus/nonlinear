@@ -145,6 +145,9 @@ impl Outside for Settings {
     fn show_inside(&self, _: &Path) -> Result<(), String> {
         unreachable!()
     }
+    fn to_the_trash(&self, _: &Path) -> Result<(), String> {
+        unreachable!()
+    }
     fn open_notice_settings(&self) -> Result<(), String> {
         *self.0.lock().unwrap() += 1;
         Ok(())

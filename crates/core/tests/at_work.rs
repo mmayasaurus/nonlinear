@@ -638,6 +638,7 @@ fn new(label: &str, program: AiProgram, own_key: bool) -> NewAccount {
         label: label.into(),
         program,
         own_key,
+        usual: false,
     }
 }
 
@@ -659,9 +660,15 @@ fn the_usual_sign_ins_are_always_there_and_others_come_after() {
             .add_account(&owner_ctx(), &new(label, program, own_key), folder)
     };
     let at = newest_event(&b);
-    assert_eq!(add(" Second ", AiProgram::Claude, false, "x1").unwrap(), 1);
-    assert_eq!(add("Codex 2", AiProgram::Codex, false, "x2").unwrap(), 2);
-    assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), 3);
+    assert_eq!(
+        add(" Second ", AiProgram::Claude, false, "x1").unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        add("Codex 2", AiProgram::Codex, false, "x2").unwrap(),
+        Some(2)
+    );
+    assert_eq!(add("GLM", AiProgram::Claude, true, "x3").unwrap(), Some(3));
     let more = labels();
     assert_eq!(more[..3], usual);
     assert_eq!(more[3], (Some(1), "Second".into()));

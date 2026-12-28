@@ -781,9 +781,13 @@ fn account(b: &Bench, program: AiProgram, label: &str) -> i64 {
     let new = NewAccount {
         label: label.into(),
         program,
+        usual: false,
         own_key: false,
     };
-    b.store.add_account(&owner_ctx(), &new, label).unwrap()
+    b.store
+        .add_account(&owner_ctx(), &new, label)
+        .unwrap()
+        .unwrap()
 }
 
 /// Saves what stands in a file of this folder. Gives back how many came too late.

@@ -45,6 +45,11 @@ pub trait Desk: Send + Sync {
     /// kind. It is marked as downloaded already, so the Mac asks before it runs something.
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
 
+    /// Puts a folder into the Mac's Trash, by the Mac's own call for that. It is one of
+    /// Nonlinear's own, of an account that was removed. If that can't be done, the folder stays
+    /// where it is: it is never deleted.
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String>;
+
     /// Tells the owner that something happened: with a notice on the Mac, or in the page if
     /// one of our windows is in front. Says what became of it. Call it once for each thing.
     ///
@@ -241,6 +246,8 @@ pub struct Answers {
     pub folder: Option<PathBuf>,
     /// Whether the app starts when the owner logs in.
     pub at_login: bool,
+    /// The folder that stands for the Mac's Trash. Without one there is no Trash.
+    pub trash: Option<PathBuf>,
     /// What the Mac says about notices.
     pub mac_shows: MacShows,
     /// What went wrong, for everything that can go wrong.
@@ -252,6 +259,7 @@ impl Default for Answers {
         Answers {
             folder: None,
             at_login: false,
+            trash: None,
             mac_shows: MacShows::Unasked,
             fails: None,
         }
@@ -277,6 +285,9 @@ pub enum AskedOfMac {
     },
     ShowInFinder {
         path: PathBuf,
+    },
+    ToTheTrash {
+        folder: PathBuf,
     },
     Tell(MacNotice),
     NoticesThere,
@@ -385,6 +396,20 @@ impl Desk for StandIn {
 
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.done(AskedOfMac::ShowInFinder { path: path.into() })
+    }
+
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        let asked = AskedOfMac::ToTheTrash {
+            folder: folder.into(),
+        };
+        let answers = self.note(asked);
+        if let Some(why) = answers.fails {
+            return Err(why);
+        }
+        let trash = answers.trash.ok_or("This Mac has no Trash.")?;
+        let name = folder.file_name().ok_or("It has no name.")?;
+        let moved = fs::create_dir_all(&trash).and_then(|()| fs::rename(folder, trash.join(name)));
+        moved.map_err(|error| error.to_string())
     }
 
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {

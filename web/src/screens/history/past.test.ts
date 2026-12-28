@@ -17,6 +17,8 @@ describe('what happened, in words', () => {
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
     expect(says('account.add', { by: 'owner', after: 'Second' })).toBe('You added an AI account')
+    expect(says('account.rename', { by: 'owner', before: 'Second', after: 'Work' })).toBe('You gave an AI account another name')
+    expect(says('account.remove', { by: 'owner', before: 'Work' })).toBe('You removed an AI account')
     expect(says('hooks.add', { by: 'owner', after: 'Claude' })).toBe('You added the hooks')
     expect(says('hooks.take_away', { by: 'owner', before: 'Claude' })).toBe('You took away the hooks')
   })
@@ -166,8 +168,9 @@ test('why something can’t be undone is said once for all that have it, and not
     'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.',
     'What is new can’t be undone. Put it in the trash instead.',
   ])
-  expect(whyNotUndone([line('account.add'), line('hooks.add'), line('hooks.take_away')])).toEqual([
-    'A new account can’t be undone. It stays in the list of AI accounts.',
+  expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
+    'A new account can’t be undone. Remove it on the page “AI accounts” instead.',
+    'A removed account can’t be undone. Add it again on the page “AI accounts”.',
     'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])

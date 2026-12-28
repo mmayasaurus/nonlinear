@@ -2,6 +2,7 @@
 //! and everything the server writes down.
 #![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 
+pub mod ai;
 pub mod open;
 pub mod window_ops;
 

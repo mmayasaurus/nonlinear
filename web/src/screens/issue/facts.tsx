@@ -169,7 +169,8 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit }: Fa
           }))}
           value={own}
           onChange={(now) => {
-            onEdit({ field: 'labels', from: null, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
+            // What was shown goes along: a label of the same group that came meanwhile is asked about.
+            onEdit({ field: 'labels', from: { add: own, remove: [] }, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
           }}
           foot={
             <>
