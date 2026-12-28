@@ -47,7 +47,8 @@ export function GoBack({ isOpen, to, since, keptAs, working, state, onClose, onG
       onClose={() => {
         if (!isGoing) onClose()
       }}
-      stays={isGoing}
+      // A press beside it is no answer to this.
+      stays
       note={isGoing ? 'Nonlinear starts again in a moment.' : 'Nonlinear then starts again.'}
       actions={
         <>

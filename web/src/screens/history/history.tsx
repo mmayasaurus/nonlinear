@@ -105,7 +105,7 @@ export function History({
           )}
           {hasMore && (
             <div>
-              <Button onPress={onMore} isPending={isLoading}>
+              <Button onPress={onMore} isPending={isLoading} again>
                 Show earlier ones
               </Button>
             </div>
@@ -160,7 +160,7 @@ function Past({ line, issue, ownerName, face, statusKind, onUndo, isUndoing, off
   const long = isLong(line)
   const has = !long && (before !== null || after !== null)
   return (
-    <li className="past-line">
+    <li className="past-line" data-key={line.event}>
       {by === 'system' ? (
         <OurPortrait size={26} silent />
       ) : (

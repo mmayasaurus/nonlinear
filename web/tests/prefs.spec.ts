@@ -1,20 +1,25 @@
 import { expect, test, type Page } from '@playwright/test'
 import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, heldIn, palettes, sayHeld } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice } from './gallery.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
     complains about. A press that was held back is printed, so that nobody looks for long why
     a click did nothing. */
 async function open(page: Page, show: string, more: Record<string, string> = {}): Promise<string[]> {
-  const said: string[] = []
-  if (!listening.has(page)) await sayHeld(page)
-  listening.add(page)
-  page.on('console', (message) => {
-    const line = `${message.type()}: ${message.text()}`
-    if (heldIn([line]).length > 0) console.log(`    ${message.text()}`)
-    else said.push(line)
-  })
-  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  let said = listening.get(page)
+  if (!said) {
+    const heard: string[] = []
+    said = heard
+    listening.set(page, heard)
+    await sayHeld(page)
+    page.on('console', (message) => {
+      const line = `${message.type()}: ${message.text()}`
+      if (heldIn([line]).length === 0) heard.push(line)
+      else if (!quiet.has(page)) console.log(`    ${message.text()}`)
+    })
+    page.on('pageerror', (error) => heard.push(`error: ${error.message}`))
+  }
+  said.length = 0
   const query = new URLSearchParams({ only: 'prefs', mode: 'light', show, ...more })
   await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
   await expect(page.getByRole('main').or(page.getByRole('dialog')).first()).toBeVisible()
@@ -22,7 +27,36 @@ async function open(page: Page, show: string, more: Record<string, string> = {})
   return said
 }
 
-const listening = new WeakSet<Page>()
+/** What each page has complained about since it opened something. */
+const listening = new WeakMap<Page, string[]>()
+/** Where presses are held back on purpose, nobody has to read each one. */
+const quiet = new WeakSet<Page>()
+
+/** The same, and then the clock of the page stands still. It only goes on by
+    `page.clock.runFor`, so the times of a test are those of the page, however busy the Mac is. */
+async function openStill(page: Page, show: string, more: Record<string, string> = {}): Promise<string[]> {
+  quiet.add(page)
+  await page.clock.install()
+  const said = await open(page, show, more)
+  await page.clock.pauseAt(Date.now() + 60_000)
+  return said
+}
+
+/** What the screen asked for so far, in order. */
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: string[] }).asked)
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+
+/** The pointer goes to one end of something: two buttons of two steps can lie over each other
+    only in part. */
+async function pointAtEnd(page: Page, name: string, end: 'left' | 'right') {
+  const box = await button(page, name).boundingBox()
+  if (!box) throw new Error(`"${name}" is not on the page.`)
+  await page.mouse.move(end === 'left' ? box.x + 6 : box.x + box.width - 6, box.y + box.height / 2)
+}
+
+/** Two presses of one hand, this far apart in milliseconds. The server takes less and more. */
+const gaps = [30, 300, 700, 1400]
 
 /** Nothing of this kind was asked for. It looks at once: a toast goes away by itself, so whoever
     waits for that sees nothing wrong. */
@@ -60,7 +94,6 @@ for (const { theme, mode } of looks) {
           )
           expect(wide).toBe(0)
           expect(said).toEqual([])
-          page.removeAllListeners()
         })
       }
     }
@@ -159,9 +192,12 @@ test('the history has an Undo only for what can be taken back, and says why not 
   await expect(page.getByText('can’t be undone, because an agent went on from there.')).toBeVisible()
   await expect(page.getByText('What is new can’t be undone. Put it in the trash instead.')).toBeVisible()
 
+  // Taking it back writes a line of its own on top, so the line is looked up by its number.
+  const key = (await line('You changed the priority').first().getAttribute('data-key')) ?? ''
   await line('You changed the priority').first().getByRole('button', { name: 'Undo: You changed the priority' }).focus()
   await page.keyboard.press('Enter')
-  await expect(line('You changed the priority').first()).toContainText('Taken back')
+  await expect(page.locator(`.past-line[data-key="${key}"]`)).toContainText('Taken back')
+  expect(await asked(page)).toEqual([`undo ${key}`])
 })
 
 test('the history of everything names the issue of each line, and shows whose lines are asked for', async ({ page }) => {
@@ -277,4 +313,126 @@ test('what somebody changed in the copies of a backup is named before its window
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
   await expectNotSaid(page, 'This window would close.')
+})
+
+for (const gap of gaps) {
+  test(`in the first start the second of two presses does nothing, ${String(gap)} ms later`, async ({ page }) => {
+    await openStill(page, 'Start', { wait: '100' })
+    await page.keyboard.type('Fred')
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(110)
+    await page.keyboard.type('Recipes')
+    // The buttons of the next step lie nearly where these are.
+    await pointAt(page, button(page, 'Continue'))
+    await twice(page, gap)
+    await page.clock.runFor(110)
+    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    expect(await asked(page)).toEqual(['you "Fred"', 'team {"name":"Recipes","prefix":"REC"}'])
+
+    // The next step has "Do this later" too, under the right end of this one.
+    await pointAtEnd(page, 'Do this later', 'right')
+    await twice(page, gap)
+    await page.clock.runFor(110)
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    expect((await asked(page)).slice(2)).toEqual(['no backup'])
+
+    // Whoever has moved the pointer means what it is on now.
+    await pointAt(page, button(page, 'Do this later'))
+    await press(page)
+    expect((await asked(page)).slice(3)).toEqual(['no agent'])
+
+    // Under its left end lies the button of the next step that turns something on.
+    await openStill(page, 'Start', { wait: '100' })
+    await page.keyboard.type('Fred')
+    await page.keyboard.press('Enter')
+    await page.clock.runFor(110)
+    await pointAtEnd(page, 'Do this later', 'left')
+    await twice(page, gap)
+    await page.clock.runFor(110)
+    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    expect(await asked(page)).toEqual(['you "Fred"', 'no team'])
+  })
+}
+
+test('of two presses on Undo and on Put back only the first one counts, whatever comes under the pointer', async ({ page }) => {
+  for (const show of ['History', 'HistoryAll']) {
+    await openStill(page, show, { wait: '50' })
+    const undos = page.getByRole('button', { name: /^Undo: / })
+    for (const gap of gaps) {
+      // The second one that can be taken back. What is taken back writes a line on top, so
+      // the line above lies under the pointer then.
+      const line = page.locator('.past-line').filter({ has: undos }).nth(1)
+      const key = await line.getAttribute('data-key')
+      const before = (await asked(page)).length
+      await pointAt(page, line.getByRole('button'))
+      await twice(page, gap)
+      await page.clock.runFor(60)
+      expect((await asked(page)).slice(before), `${show}, ${String(gap)} ms apart`).toEqual([`undo ${key ?? ''}`])
+      await expect(page.locator(`.past-line[data-key="${key ?? ''}"]`)).toContainText('Taken back')
+      await page.mouse.move(5, 5)
+    }
+  }
+
+  await openStill(page, 'Trash', { wait: '50' })
+  const lines = page.locator('.thrown-line')
+  for (const [i, gap] of gaps.entries()) {
+    // The second line. When it goes, the next one comes up under the pointer.
+    const key = await lines.nth(1).getAttribute('data-key')
+    const before = (await asked(page)).length
+    await pointAt(page, lines.nth(1).getByRole('button'))
+    await twice(page, gap)
+    await page.clock.runFor(60)
+    expect((await asked(page)).slice(before), `${String(gap)} ms apart`).toHaveLength(1)
+    await expect(page.locator(`.thrown-line[data-key="${key ?? ''}"]`)).toHaveCount(0)
+    await expect(lines).toHaveCount(5 - i)
+    await page.mouse.move(5, 5)
+  }
+  // Whoever has seen for a moment and a half what lies there now means it.
+  await pointAt(page, lines.nth(0).getByRole('button'))
+  await twice(page, 700)
+  await page.clock.runFor(1500)
+  await press(page)
+  await page.clock.runFor(60)
+  await expect(lines).toHaveCount(0)
+  expect(await asked(page)).toHaveLength(gaps.length + 2)
+})
+
+test('a second press closes no question again, sends nothing twice, and ticks nothing that has just come', async ({ page }) => {
+  await openStill(page, 'LookInside', { wait: '200' })
+  const back = page.getByRole('dialog', { name: /^Go back to / })
+  for (const gap of [30, 200, 500]) {
+    await pointAt(page, button(page, 'Go back to this backup…'))
+    await twice(page, gap)
+    await expect(back, `${String(gap)} ms apart`).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(back).toHaveCount(0)
+    await page.mouse.move(5, 5)
+  }
+  await pointAt(page, button(page, 'Go back to this backup…'))
+  await press(page)
+  // The page hears only 200 ms later that it has begun.
+  await pointAt(page, back.getByRole('button', { name: /^Go back to / }))
+  await twice(page, 30)
+  await page.clock.runFor(250)
+  await expect(back.getByRole('button', { name: 'Going back…' })).toBeVisible()
+  expect(await asked(page)).toEqual(['go back'])
+
+  await openStill(page, 'TrashEmpty', { wait: '200' })
+  const empty = page.getByRole('dialog', { name: 'Remove these for good?' })
+  const lines = empty.locator('.empty-line')
+  const ticked = empty.getByRole('checkbox', { checked: true })
+  // Something is thrown away in another window, and the list moves under the pointer.
+  await pointAt(page, lines.nth(1).locator('.tick'))
+  await page.evaluate(() => window.dispatchEvent(new Event('thrown-elsewhere')))
+  await expect(lines).toHaveCount(7)
+  await press(page)
+  await expect(ticked).toHaveCount(0)
+  await pointAt(page, lines.nth(2).locator('.tick'))
+  await press(page)
+  await expect(empty.getByRole('checkbox', { name: /^old-claim-test\.csv/ })).toBeChecked()
+  await empty.getByRole('textbox', { name: 'Type remove to go on' }).fill('remove')
+  await pointAt(page, empty.getByRole('button', { name: 'Remove 1 thing for good' }))
+  await twice(page, 30)
+  await page.clock.runFor(250)
+  expect(await asked(page)).toEqual([`remove file 3 [${String(-208 * 60_000)}]`])
 })

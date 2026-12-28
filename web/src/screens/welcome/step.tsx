@@ -55,6 +55,9 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
       <main tabIndex={-1}>
         <Scroller label={head} className="start-scroll">
           <form
+            // Each step is new on the page, whoever draws it: its buttons say the same as
+            // those of the step before, and mean something else.
+            key={at}
             className="start-step"
             onSubmit={(event) => {
               event.preventDefault()

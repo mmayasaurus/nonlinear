@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
@@ -40,6 +40,19 @@ const pages: PreferencesPages = {
 const off = asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
 const say = (text: string) => () => {
   toast({ text })
+}
+
+/** What the screens asked for, in order. The tests read it as `window.asked`. */
+const calls: string[] = []
+;(window as unknown as { asked: string[] }).asked = calls
+const note = (what: string, more?: unknown) => {
+  calls.push(more === undefined ? what : `${what} ${JSON.stringify(more)}`)
+}
+/** So long the made-up server takes, in milliseconds: `&wait=100`. */
+const wait = Number(asked.get('wait') ?? '0')
+const server = (then: () => void) => {
+  if (wait > 0) window.setTimeout(then, wait)
+  else then()
 }
 
 const MINUTE = 60_000
@@ -118,7 +131,7 @@ const quiet = { isGoing: false, error: null }
 const goesOn = (what: unknown) => {
   say(`It would go on with ${JSON.stringify(what)}`)()
 }
-const later = say('It would go on without this.')
+const leaves = say('It would go on without this.')
 
 const screens: Record<string, () => ReactElement> = {
   Preferences: () => <General mac="allowed" />,
@@ -159,7 +172,7 @@ const screens: Record<string, () => ReactElement> = {
     />
   ),
   BackupsNone: () => <Kept snapshots={[]} bytes={0} second={null} />,
-  LookInside: () => <Copy copy={{ backup: { of: looked } }} />,
+  LookInside: () => <Back since={{ issues: 2, comments: 9, others: 31 }} closed />,
   GoBack: () => <Back since={{ issues: 2, comments: 9, others: 31 }} />,
   GoBackCounting: () => <Back since={null} />,
   GoBackFailed: () => (
@@ -212,20 +225,21 @@ const screens: Record<string, () => ReactElement> = {
   Trash: () => <Bin />,
   TrashNothing: () => <Bin nothing />,
   TrashEmpty: () => <Bin emptying />,
+  Start: () => <Start />,
   StartYou: () => <StartYou {...quiet} onGo={goesOn} />,
-  StartTeam: () => <StartTeam {...quiet} onGo={goesOn} onLater={later} />,
+  StartTeam: () => <StartTeam {...quiet} onGo={goesOn} onLater={leaves} />,
   StartTeamRefused: () => (
     <StartTeam
       isGoing={false}
       error="There is a team called that already. Take another name."
       onGo={goesOn}
-      onLater={later}
+      onLater={leaves}
     />
   ),
   StartBackup: () => <Second cloud="on" />,
   StartBackupFolder: () => <Second cloud="unknown" />,
-  StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={later} />,
-  StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={later} />,
+  StartAgent: () => <StartAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
+  StartNon: () => <StartAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
   BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
 }
@@ -319,15 +333,54 @@ function Second({ cloud }: { cloud: 'on' | 'unknown' }) {
         setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: true })
       }}
       onGo={goesOn}
-      onLater={later}
+      onLater={leaves}
     />
   )
+}
+
+/** All four steps, one after the other, as the window shows them. */
+function Start() {
+  const [step, setStep] = useState(0)
+  const [isGoing, setIsGoing] = useState(false)
+  const [folder, setFolder] = useState<ChosenFolder | null>(null)
+  const go = (what: string) => (more?: unknown) => {
+    note(what, more)
+    setIsGoing(true)
+    server(() => {
+      setIsGoing(false)
+      setStep((at) => at + 1)
+    })
+  }
+  // A button hands over its press, which is nothing to write down.
+  const later = (what: string) => () => {
+    go(what)()
+  }
+  const all = { isGoing, error: null }
+  if (step === 0) return <StartYou {...all} onGo={go('you')} />
+  if (step === 1) return <StartTeam {...all} onGo={go('team')} onLater={later('no team')} />
+  if (step === 2) {
+    return (
+      <StartBackup
+        {...all}
+        cloud="on"
+        folder={folder}
+        onChooseFolder={() => {
+          setFolder({ path: '/Volumes/Copies/Nonlinear', isSameDisk: false })
+        }}
+        onGo={go('backup')}
+        onLater={later('no backup')}
+      />
+    )
+  }
+  if (step === 3) return <StartAgent {...all} programs={programs} nonAt={null} onGo={go('agent')} onLater={later('no agent')} />
+  return <Around />
 }
 
 const nobodysFace = (name: string) => (name === 'agent-a' ? 'sheep-white' : null)
 
 function Past({ all = false }: { all?: boolean }) {
   const [lines, setLines] = useState(all ? everything : history)
+  const [undoing, setUndoing] = useState<number | null>(null)
   return (
     <Around>
       <History
@@ -342,10 +395,19 @@ function Past({ all = false }: { all?: boolean }) {
         faceOf={nobodysFace}
         statusKind={(name) => ({ 'In progress': 'progress', 'To do': 'todo' })[name]}
         onUndo={(line) => {
-          setLines(lines.map((one) => (one === line ? { ...one, can_undo: false, undone: true } : one)))
-          toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
+          note(`undo ${String(line.event)}`)
+          setUndoing(line.event)
+          server(() => {
+            setUndoing(null)
+            // As the core does it: taking something back is a change of its own, and comes on top.
+            setLines((now) => [
+              { ...line, event: Math.max(...now.map(({ event }) => event)) + 1, by: 'owner', before: line.after, after: line.before },
+              ...now.map((one) => (one.event === line.event ? { ...one, can_undo: false, undone: true } : one)),
+            ])
+            toast({ text: 'That is as it was before.', action: { name: 'Undo that', icon: 'undo', onPress: () => undefined } })
+          })
         }}
-        undoing={null}
+        undoing={undoing}
         hasMore={all}
         onMore={say('Earlier ones would come.')}
         off={off}
@@ -377,15 +439,37 @@ function Changed({ since }: { since: ChangedSince[] }) {
 function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptying?: boolean }) {
   const [items, setItems] = useState(nothing ? [] : inTrash.items)
   const [isOpen, setIsOpen] = useState(emptying)
+  const [puttingBack, setPuttingBack] = useState<TrashItem | null>(null)
+  const [isRemoving, setIsRemoving] = useState(false)
+  // Something that somebody throws away in another window meanwhile. A test says when:
+  // `window.dispatchEvent(new Event('thrown-elsewhere'))`.
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener(
+      'thrown-elsewhere',
+      () => {
+        setItems((there) => [thrown('issue', 'TST-30', 'Thrown away in another window', now, {}), ...there])
+      },
+      listening,
+    )
+    return () => {
+      listening.abort()
+    }
+  }, [])
   return (
     <>
       <Around>
         <Trash
           trash={{ ...inTrash, items, unfinished: nothing }}
           onPutBack={(item) => {
-            setItems(items.filter((one) => one !== item))
+            note(`put back ${item.kind} ${item.id}`)
+            setPuttingBack(item)
+            server(() => {
+              setPuttingBack(null)
+              setItems((now) => now.filter((one) => one !== item))
+            })
           }}
-          puttingBack={null}
+          puttingBack={puttingBack}
           onEmpty={() => {
             setIsOpen(true)
           }}
@@ -399,10 +483,15 @@ function Bin({ nothing = false, emptying = false }: { nothing?: boolean; emptyin
           setIsOpen(false)
         }}
         onRemove={(these) => {
-          setIsOpen(false)
-          toast({ text: `These would go: ${these.map(({ kind, id }) => `${kind} ${id}`).join(', ')}` })
+          const what = these.map(({ kind, id }) => `${kind} ${id}`).join(', ')
+          note(`remove ${what}`, these.map(({ at }) => at - now))
+          server(() => {
+            if (wait > 0) setIsRemoving(true)
+            else setIsOpen(false)
+            toast({ text: `These would go: ${what}` })
+          })
         }}
-        isRemoving={false}
+        isRemoving={isRemoving}
         off={off}
       />
     </>
@@ -419,21 +508,37 @@ function Copy({ copy }: { copy: CopyKind }) {
   )
 }
 
-function Back(props: Pick<GoBackProps, 'since'> & Partial<GoBackProps>) {
-  const [isOpen, setIsOpen] = useState(true)
+function Back({ closed = false, ...props }: Pick<GoBackProps, 'since'> & Partial<GoBackProps> & { closed?: boolean }) {
+  const [isOpen, setIsOpen] = useState(!closed)
+  const [state, setState] = useState<GoBackProps['state']>('asks')
   return (
     <>
-      <Copy copy={{ backup: { of: looked } }} />
+      <div className="around-copy">
+        <CopyBar
+          copy={{ backup: { of: looked } }}
+          onGoBack={() => {
+            setIsOpen(true)
+          }}
+          onClose={say('This window would close.')}
+          off={off}
+        />
+        <Around />
+      </div>
       <GoBack
         isOpen={isOpen}
         to={looked}
         keptAs="Nonlinear before December 26"
         working={7}
-        state="asks"
+        state={state}
         onClose={() => {
           setIsOpen(false)
         }}
-        onGoBack={say('It would go back now.')}
+        onGoBack={() => {
+          note('go back')
+          say('It would go back now.')()
+          // The page hears only a moment later that it has begun.
+          if (wait > 0) server(() => { setState('goes') })
+        }}
         off={off}
         {...props}
       />

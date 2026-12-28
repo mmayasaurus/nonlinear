@@ -64,7 +64,7 @@ export function Trash({ trash: { items, unfinished }, onPutBack, puttingBack, on
         <Scroller label="What is in the trash" className="thrown-scroll">
           <ul>
             {items.map((item) => (
-              <li key={keyOf(item)} className="thrown-line">
+              <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
                 <Mark kind={item.kind} />
                 <div>
                   <strong>
@@ -210,7 +210,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, off }: TrashEmptyProps
           {items.map((item) => {
             const key = keyOf(item)
             return (
-              <li key={key} className="empty-line" data-goes={ticked.has(key) || undefined}>
+              <li key={key} data-key={key} className="empty-line" data-goes={ticked.has(key) || undefined}>
                 <Tick
                   label={`${calledInTrash(item)}. ${heldInWords(item)}`}
                   hideLabel
