@@ -24,6 +24,25 @@ async function open(page: Page, only: string, look: Record<string, string> = {})
   return said
 }
 
+/** The list at the left places its lines itself, and measures each one once it is drawn. Until
+    they stand still, one can lie over another, and nobody can say what is behind its words. */
+async function standsStill(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let [before, same] = ['', 0]
+        const look = () => {
+          const now = [...document.querySelectorAll('.pane-list [role=option]')].map((one) => Math.round(one.getBoundingClientRect().top)).join()
+          same = now === before ? same + 1 : 0
+          before = now
+          if (same >= 3) done()
+          else requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+  )
+}
+
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true })
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
 const option = (page: Page, name: RegExp) => page.getByRole('option', { name })
@@ -54,6 +73,7 @@ for (const { theme, mode } of palettes) {
     test.slow()
     for (const only of isUsual ? all : colorful) {
       const said = await open(page, only, { theme, mode })
+      await standsStill(page)
       await expectNoBarriers(page)
       expect(said, only).toEqual([])
     }
