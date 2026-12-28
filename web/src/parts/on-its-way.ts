@@ -44,12 +44,23 @@ export function checkOnItsWay(unsaved: readonly UnsavedOp[], issue: string): Che
 
 /** The field takes more letters while the first comment waits for an answer. */
 export function commentOnItsWay(unsaved: readonly UnsavedOp[], issue: string): boolean {
-  return going(unsaved).some((op) => typeof op === 'object' && 'comment' in op && op.comment.id === issue)
+  return isOnItsWay(unsaved, { comment: { id: issue, body: '' } })
 }
 
-/** A comment goes by its issue. Other calls, such as adding a rule, go by what was sent. */
+/** Which field something new was written in. The field takes letters while it is on its way, so
+    the words can be others by the time that somebody comes back to it. */
+function fieldOf(op: Op): string {
+  if (typeof op === 'object') {
+    if ('comment' in op) return `comment ${op.comment.id}`
+    if ('learn' in op) return `${op.learn.kind} ${String(op.learn.project)}`
+    if ('owner' in op && typeof op.owner === 'object' && 'add_project' in op.owner) return `project ${op.owner.add_project.team}`
+  }
+  return JSON.stringify(op)
+}
+
+/** Whether something from the same field is on its way: a comment, a rule, a new project. For a
+    call that comes from no such field, whether this very call is. */
 export function isOnItsWay(unsaved: readonly UnsavedOp[], op: Op): boolean {
-  if (typeof op === 'object' && 'comment' in op) return commentOnItsWay(unsaved, op.comment.id)
-  const named = JSON.stringify(op)
-  return going(unsaved).some((one) => JSON.stringify(one) === named)
+  const field = fieldOf(op)
+  return going(unsaved).some((one) => fieldOf(one) === field)
 }

@@ -20,6 +20,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+/** What the web view gives along with a paste. */
+const copied = (files: File[], ...words: string[]) => ({
+  files,
+  items: files.map((file) => ({ kind: 'file', getAsFile: () => file, webkitGetAsEntry: () => null })),
+  types: ['Files', ...words],
+})
+
 test('a field on the issue keeps a paste of words and a picture', () => {
   class Field extends EventTarget {
     closest(selector: string) {
@@ -32,16 +39,15 @@ test('a field on the issue keeps a paste of words and a picture', () => {
   renderToStaticMarkup(<IssuePage {...props} />)
   const preventDefault = vi.fn()
   const picture = new File(['x'], 'image.png', { type: 'image/png' })
-  const event = { target: new Field(), preventDefault, clipboardData: { files: [picture], types: ['Files', 'text/plain'] } }
+  const event = { target: new Field(), preventDefault, clipboardData: copied([picture], 'text/plain') }
   paste(event as unknown as Parameters<typeof paste>[0])
   expect(preventDefault).not.toHaveBeenCalled()
   expect(onAttach).not.toHaveBeenCalled()
-  event.clipboardData.types = ['Files']
   vi.useFakeTimers()
   vi.setSystemTime(new Date(2026, 11, 26, 14, 46, 5))
-  event.clipboardData.files.push(picture, new File(['1'], 'notes.txt'))
+  event.clipboardData = copied([picture, picture, new File(['1'], 'notes.txt')])
   paste(event as unknown as Parameters<typeof paste>[0])
-  event.clipboardData.files = [picture]
+  event.clipboardData = copied([picture])
   paste(event as unknown as Parameters<typeof paste>[0])
   expect(onAttach.mock.calls.map(([files]) => files.map(({ name }) => name))).toEqual([
     ['Pasted 2026-12-26 at 14.46.05.png', 'Pasted 2026-12-26 at 14.46.05 (2).png', 'notes.txt'],

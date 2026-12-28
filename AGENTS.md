@@ -511,8 +511,10 @@ else wrote meanwhile may be written over without a question.
   write('comment', text)
   ```
   **After a send, put the draft away with the text that was sent.** It stays if somebody has
-  written on since. Until the server has it the words are still in the field, so the button
-  waits, or a second press makes a second comment. `throwAway` is only for "Cancel". What was
+  written on since; in a comment only what follows the sent words does. A rule is one sentence, so whoever
+  goes on with it keeps all of it. Until the server has it the words are still in the field, so
+  the button waits, or a second press makes a second comment. It waits by the field (`isOnItsWay`
+  in `parts/on-its-way.ts`), whatever is written there by then. `throwAway` is only for "Cancel". What was
   refused stands in `refused`, and only this screen says it: `<NotSaved />` leaves it out.
   ```tsx
   const { send, isSaving, refused } = useSend()
@@ -701,6 +703,10 @@ What the window does for a screen, and what the screen does itself:
 - The server writes the owner's theme and font into `<html>`, so that no other colors flash up
   first. It writes only names that it knows. So a new theme or font goes into
   `crates/server/src/look.rs` too, and a test says so if you forget it.
+- What has to be readable on what is one list, `web/src/theme/rules.ts`. The tests of the
+  themes go by it, and so does what mends a person's own colors. If you put words or marks on a
+  ground where none stood before, or mix two colors, add a rule there. Otherwise nobody
+  notices when they can't be read in another theme.
 - For something to press or to write in, take one of the parts. WebKit's Tab key
   passes by a plain `<button>` and `<a>`. `check` refuses those too.
 - Put a new part into the gallery, `web/src/gallery/`. The tests in

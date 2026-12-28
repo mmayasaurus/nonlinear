@@ -15,7 +15,7 @@ import { OnlyYou, Verdict } from '../../parts/verdict.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FileView } from '../../wire/FileView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { isTextPaste, pastedFiles } from '../files/drop.tsx'
+import { isTextPaste, pastedFiles, sayNoFolder, taken } from '../files/drop.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { finished } from '../waiting/sort.ts'
 import { Activity, OneFile } from './activity.tsx'
@@ -76,23 +76,29 @@ function OneIssue(props: IssuePageProps) {
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
-  const attach = (files: File[]) => {
-    if (off === undefined) props.onAttach(files)
-    else toast({ text: files.length === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })
+  const attach = (files: File[], folders = 0) => {
+    if (off !== undefined) {
+      toast({ text: files.length + folders === 1 ? 'The file wasn’t added' : 'The files weren’t added', note: off, wrong: true })
+      return
+    }
+    if (folders > 0) sayNoFolder()
+    if (files.length > 0) props.onAttach(files)
   }
   const dropped = {
     onDragOver: (event: DragEvent) => {
       if (event.dataTransfer.types.includes('Files')) event.preventDefault()
     },
     onDrop: (event: DragEvent) => {
-      if (event.dataTransfer.files.length === 0) return
+      const { files, folders } = taken(event.dataTransfer)
+      if (files.length + folders === 0) return
       event.preventDefault()
-      attach([...event.dataTransfer.files])
+      attach(files, folders)
     },
     onPaste: (event: ClipboardEvent) => {
-      if (event.clipboardData.files.length === 0 || isTextPaste(event.target, event.clipboardData)) return
+      const { files, folders } = taken(event.clipboardData)
+      if (files.length + folders === 0 || isTextPaste(event.target, event.clipboardData)) return
       event.preventDefault()
-      attach(pastedFiles([...event.clipboardData.files]))
+      attach(pastedFiles(files), folders)
     },
   }
 
