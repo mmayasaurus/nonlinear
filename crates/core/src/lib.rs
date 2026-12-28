@@ -52,6 +52,7 @@ mod moved_issues;
 mod next;
 mod notices;
 mod overlaps;
+mod pages;
 mod people;
 mod prefs;
 mod project_lines;

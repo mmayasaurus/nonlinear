@@ -1,0 +1,469 @@
+//! Many random pages, each changed by two sides. New ones at each run. The seed is printed if
+//! something fails. `PAGES_SEED=…` runs that one again, and `PAGES_ROUNDS=100000` runs more.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_possible_truncation
+)]
+
+use std::collections::{HashMap, HashSet};
+
+use super::join::{Joined, join};
+use super::pieces::{PieceKind, pieces};
+use super::samples::SAMPLES;
+use super::spelling::{keep_spelling, means};
+
+pub(super) fn rounds(usual: u64) -> u64 {
+    std::env::var("PAGES_ROUNDS").map_or(usual, |number| number.parse().unwrap())
+}
+
+/// Numbers that look random, and are the same again for the same seed.
+pub(super) struct Dice(u64);
+
+impl Dice {
+    pub fn new(test: &str) -> Self {
+        let seed = std::env::var("PAGES_SEED")
+            .map_or_else(|_| rand::random(), |number| number.parse().unwrap());
+        println!("{test}: PAGES_SEED={seed}");
+        Dice(seed)
+    }
+
+    fn next(&mut self) -> u64 {
+        // SplitMix64.
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut one = self.0;
+        one = (one ^ (one >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        one = (one ^ (one >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        one ^ (one >> 31)
+    }
+
+    pub fn below(&mut self, end: usize) -> usize {
+        (self.next() % end.max(1) as u64) as usize
+    }
+
+    fn one_in(&mut self, many: usize) -> bool {
+        self.below(many) == 0
+    }
+
+    fn pick<'a, T: ?Sized>(&mut self, of: &[&'a T]) -> &'a T {
+        of[self.below(of.len())]
+    }
+
+    /// A place between two letters.
+    fn place_in(&mut self, text: &str) -> usize {
+        let all: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        all.get(self.below(all.len())).copied().unwrap_or(0)
+    }
+
+    /// Bits of Markdown in any order, mostly nonsense.
+    pub fn scribble(&mut self) -> String {
+        const BITS: &[&str] = &[
+            "a",
+            "word",
+            "日本",
+            "ا",
+            "👩‍👧",
+            " ",
+            "  ",
+            "    ",
+            "\t",
+            "\n",
+            "\n",
+            "\n",
+            "\n\n",
+            "\r\n",
+            "\r",
+            "- ",
+            "* ",
+            "1. ",
+            "[ ] ",
+            "[x] ",
+            "> ",
+            ">",
+            "# ",
+            "## ",
+            "---",
+            "===",
+            "```",
+            "~~~",
+            "`",
+            "|",
+            "| a | b |\n|---|---|\n",
+            "<div>",
+            "</div>",
+            "<!--",
+            "-->",
+            "[^1]: ",
+            "[a]: /b",
+            "[!note] ",
+            "\\",
+            "&amp;",
+            "key: v",
+            "*",
+            "_",
+            "[",
+            "]",
+            "(",
+            ")",
+            "\u{0}",
+            "\u{feff}",
+            "$$",
+            "%%",
+        ];
+        let len = self.below(40);
+        (0..len).map(|_| self.pick(BITS)).collect()
+    }
+}
+
+/// A piece of a page that the test wrote, so that it knows what became of it. Each has a word
+/// that is nowhere else.
+#[derive(Debug, Clone, PartialEq)]
+struct Line {
+    /// Of the piece it was at first.
+    id: usize,
+    /// Its newest word that is nowhere else.
+    mark: String,
+    text: String,
+}
+
+struct Writer<'d> {
+    dice: &'d mut Dice,
+    words: usize,
+}
+
+const WORDS: &[&str] = &[
+    "claim",
+    "agent",
+    "page",
+    "ends",
+    "after",
+    "quiet",
+    "minutes",
+    "the",
+    "owner",
+    "says",
+    "so",
+    "it",
+    "waits",
+    "until",
+    "everybody",
+    "has",
+    "read",
+    "what",
+    "was",
+    "there",
+    "before",
+    "一",
+    "二",
+    "請求",
+    "نص",
+    "👍🏽",
+];
+
+impl Writer<'_> {
+    /// A word that nobody has yet.
+    fn mark(&mut self) -> String {
+        self.words += 1;
+        format!("w{}w", self.words)
+    }
+
+    fn sentence(&mut self) -> String {
+        let len = 4 + self.dice.below(9);
+        let mut words: Vec<String> = (0..len).map(|_| self.dice.pick(WORDS).to_owned()).collect();
+        let at = self.dice.below(len + 1);
+        words.insert(at, self.mark());
+        words.join(" ")
+    }
+
+    fn line(&mut self) -> Line {
+        let words = self.sentence();
+        let id = self.words;
+        let mark = format!("w{id}w");
+        let text = match self.dice.below(20) {
+            0..=6 => words,
+            7..=8 => format!("## {words}"),
+            9..=12 => format!("- {words}"),
+            13..=14 => format!("- [{}] {words}", self.dice.pick(&[" ", "x"])),
+            15 => format!("```\n{words}\n\n---\n```"),
+            16 => format!("> {words}"),
+            17 => format!("<div>\n{words}\n</div>"),
+            18 => format!("{words}\n{}", self.sentence()),
+            _ => format!("| {words} | b |\n|---|---|"),
+        };
+        Line { id, mark, text }
+    }
+
+    fn page(&mut self) -> Vec<Line> {
+        (0..self.dice.below(14)).map(|_| self.line()).collect()
+    }
+
+    /// Up to eight changes. Gives back which pieces of the page it touched.
+    fn change(&mut self, page: &mut Vec<Line>) -> HashSet<usize> {
+        let mut touched = HashSet::new();
+        if self.dice.one_in(15) {
+            // Everything anew.
+            touched.extend(page.iter().map(|line| line.id));
+            *page = self.page();
+            return touched;
+        }
+        for _ in 0..self.dice.below(9) {
+            let at = self.dice.below(page.len());
+            match self.dice.below(10) {
+                0..=2 => {
+                    let line = self.line();
+                    page.insert(self.dice.below(page.len() + 1), line);
+                }
+                _ if page.is_empty() => {}
+                3..=5 => {
+                    touched.insert(page[at].id);
+                    let mark = self.mark();
+                    let line = &mut page[at];
+                    let both = format!("{} {mark}", line.mark);
+                    line.text = line.text.replacen(&line.mark, &both, 1);
+                    line.mark = mark;
+                }
+                6 => {
+                    let id = page[at].id;
+                    touched.insert(id);
+                    page[at] = Line { id, ..self.line() };
+                }
+                7 => {
+                    touched.insert(page.remove(at).id);
+                }
+                8 => {
+                    let line = page.remove(at);
+                    touched.insert(line.id);
+                    page.insert(self.dice.below(page.len() + 1), line);
+                }
+                _ => {
+                    let line = &mut page[at];
+                    if let Some(rest) = line.text.strip_prefix("- [ ] ") {
+                        touched.insert(line.id);
+                        line.text = format!("- [x] {rest}");
+                    }
+                }
+            }
+        }
+        touched
+    }
+}
+
+fn write(page: &[Line]) -> String {
+    let mut text = String::new();
+    for (i, line) in page.iter().enumerate() {
+        if i > 0 {
+            let is_list = line.text.starts_with("- ") && page[i - 1].text.starts_with("- ");
+            text.push_str(if is_list { "\n" } else { "\n\n" });
+        }
+        text.push_str(&line.text);
+    }
+    if !page.is_empty() {
+        text.push('\n');
+    }
+    text
+}
+
+/// The words that are there once only, and how often each is in a text.
+fn marks(text: &str) -> HashMap<&str, usize> {
+    let mut all = HashMap::new();
+    for word in text.split(|letter: char| !letter.is_ascii_alphanumeric()) {
+        if word.len() > 2 && word.starts_with('w') && word.as_bytes()[1].is_ascii_digit() {
+            *all.entry(word).or_default() += 1;
+        }
+    }
+    all
+}
+
+fn beside(joined: &Joined) -> String {
+    let mut text = String::new();
+    for place in &joined.places {
+        for words in [&place.first, &place.second].into_iter().flatten() {
+            text += words;
+            text += "\n\n";
+        }
+    }
+    text
+}
+
+fn without_ticks(text: &str) -> String {
+    text.trim_end().replacen("[x]", "[ ]", 1)
+}
+
+/// Every piece of `text` by its words.
+fn written(text: &str) -> HashSet<String> {
+    let all = pieces(text).into_iter();
+    all.map(|piece| without_ticks(&text[piece.from..piece.to]))
+        .collect()
+}
+
+/// What has to be true of every join, seen from the texts alone.
+fn nothing_lost_doubled_or_mixed(base: &str, first: &str, second: &str, joined: &Joined) {
+    let say = || format!("base {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}");
+    let there = marks(&joined.text);
+    let beside = beside(joined);
+    let beside = marks(&beside);
+    let (was, a, b) = (marks(base), marks(first), marks(second));
+    for (word, count) in &there {
+        assert_eq!(*count, 1, "{word} is there twice\n{}", say());
+    }
+    for word in a.keys().chain(b.keys()) {
+        let is_kept = there.contains_key(word) || beside.contains_key(word);
+        let is_new = !was.contains_key(word);
+        let is_in_both = a.contains_key(word) && b.contains_key(word);
+        assert!(
+            is_kept || !(is_new || is_in_both),
+            "{word} is lost\n{}",
+            say()
+        );
+    }
+    // Each piece is one that somebody wrote, and not half of each.
+    let (ours, theirs) = (written(first), written(second));
+    for piece in written(&joined.text) {
+        // How far two pieces are apart is nobody's words.
+        if piece.trim_matches(['>', ' ', '\n']).is_empty() {
+            continue;
+        }
+        assert!(
+            ours.contains(&piece) || theirs.contains(&piece),
+            "{piece:?} is a mixture\n{}",
+            say()
+        );
+    }
+}
+
+#[test]
+fn nothing_is_ever_lost_or_doubled() {
+    let mut dice = Dice::new("nothing_is_ever_lost_or_doubled");
+    let all = rounds(10_000);
+    // How often nothing was joined, and how often a place was named though the two had touched
+    // different pieces.
+    let (mut given_up, mut needless) = (0, 0);
+    for _ in 0..all {
+        let mut writer = Writer {
+            dice: &mut dice,
+            words: 0,
+        };
+        let page = writer.page();
+        let (mut first, mut second) = (page.clone(), page.clone());
+        let touched = writer.change(&mut first);
+        let also = writer.change(&mut second);
+        let (page, first, second) = (write(&page), write(&first), write(&second));
+        let joined = join(&page, &first, &second);
+        nothing_lost_doubled_or_mixed(&page, &first, &second, &joined);
+        let is_whole = joined.places.len() == 1
+            && joined.places[0].second.as_deref() == Some(second.as_str())
+            && joined.places[0].first.as_deref() == Some(first.as_str());
+        given_up += u64::from(is_whole && !page.is_empty());
+        if touched.is_disjoint(&also) && !joined.places.is_empty() {
+            needless += 1;
+            println!(
+                "without need:\n{page:?}\n{first:?}\n{second:?}\n{:?}\n",
+                joined.places
+            );
+        }
+    }
+    println!("{all} rounds, {given_up} given up, {needless} asked without need");
+    assert!(given_up * 1_000 <= all, "{given_up} of {all} given up");
+    assert!(
+        needless * 1_000 <= all,
+        "{needless} of {all} asked without need"
+    );
+}
+
+/// Texts that make no sense, where a piece of one can swallow what the other wrote.
+#[test]
+fn nonsense_is_never_lost_either() {
+    let mut dice = Dice::new("nonsense_is_never_lost_either");
+    for _ in 0..rounds(3_000) {
+        let base = if dice.one_in(3) {
+            dice.scribble()
+        } else {
+            dice.pick(SAMPLES).to_owned()
+        };
+        let mut side = || {
+            let mut text = base.clone();
+            for _ in 0..dice.below(4) {
+                let at = dice.place_in(&text);
+                if dice.one_in(3) {
+                    text = text[..at].to_owned();
+                } else {
+                    text.insert_str(at, &dice.scribble());
+                }
+            }
+            text
+        };
+        let (first, second) = (side(), side());
+        let joined = join(&base, &first, &second);
+        // Each line that one of them wrote is somewhere, with its letters. The letter in a box
+        // and the number of a point can come from the other side.
+        let letters = |line: &str| {
+            let only = line.chars().filter(|letter| letter.is_alphanumeric());
+            only.collect::<String>()
+                .trim_start_matches(|letter: char| letter.is_ascii_digit() || letter == 'x')
+                .to_owned()
+        };
+        let lines =
+            |text: &str| -> HashSet<String> { text.split(['\n', '\r']).map(letters).collect() };
+        let (had, there) = (lines(&base), lines(&joined.text));
+        let beside = lines(&beside(&joined));
+        for line in lines(&first).union(&lines(&second)) {
+            assert!(
+                had.contains(line) || there.contains(line) || beside.contains(line),
+                "{line:?} is lost\nbase {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_old_spelling_never_changes_the_meaning() {
+    let mut dice = Dice::new("the_old_spelling_never_changes_the_meaning");
+    for _ in 0..rounds(1_500) {
+        let old = if dice.one_in(3) {
+            dice.scribble()
+        } else {
+            dice.pick(SAMPLES).to_owned()
+        };
+        let mut new = old
+            .replace("\n- ", "\n* ")
+            .replace("\n  - ", "\n    - ")
+            .replace("---|", " :-- |");
+        if dice.one_in(2) {
+            let at = dice.place_in(&new);
+            new.insert_str(at, &dice.scribble());
+        }
+        let kept = keep_spelling(&old, &new);
+        assert_eq!(
+            means(&kept),
+            means(&new),
+            "old {old:?}\nnew {new:?}\n{kept:?}"
+        );
+    }
+}
+
+#[test]
+fn every_kind_of_piece_was_in_the_random_pages() {
+    let mut dice = Dice::new("every_kind_of_piece_was_in_the_random_pages");
+    let mut writer = Writer {
+        dice: &mut dice,
+        words: 0,
+    };
+    let mut kinds = HashSet::new();
+    for _ in 0..200 {
+        let page = write(&writer.page());
+        let all = pieces(&page).into_iter();
+        kinds.extend(all.map(|piece| std::mem::discriminant(&piece.kind)));
+    }
+    let tick = None;
+    for kind in [
+        PieceKind::Heading(2),
+        PieceKind::Text,
+        PieceKind::Item { depth: 0, tick },
+        PieceKind::Row,
+        PieceKind::Code,
+        PieceKind::Html,
+        PieceKind::Gap,
+    ] {
+        assert!(kinds.contains(&std::mem::discriminant(&kind)), "{kind:?}");
+    }
+}
