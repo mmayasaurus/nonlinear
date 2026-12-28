@@ -603,7 +603,7 @@ Every chat can also have instructions of its own. What is set counts for that ch
 - **What helps.** Tauri, which makes the window, also runs on Windows. Our pages should need little there, but Windows shows them with the engine of Edge, so they are tested on it too. GitHub lends Windows computers for the tests of a public project for free. Getting the core onto Linux ("Where it runs", Task 13) separates much of what only a Mac has, so it comes first.
 - **What has to be made anew for Windows:** where keys lie (the Mac's Keychain), notices, the menu bar, how programs are started and stopped, how two folders change places in one step, and the hooks of the AI programs there. By a rough count on 2026-12-28 about one file in five of our Rust code had something in it that only a Mac or its relatives know.
 - **What costs money.** Without a bought signature Windows warns before the first start, and with "Smart App Control" on it doesn't start such an app at all. So the first version is for people who know that, until the owner decides otherwise.
-- **What nobody can replace:** somebody who uses it for a while on a real Windows PC.
+- **What nobody can replace:** somebody who uses it for a while on a real Windows PC. You have one, and will try it there.
 - **Until then:** new code takes the way that works on every system, where that costs nothing more. Nothing is built for Windows ahead of time.
 
 ## 2.14 Try these before relying on them
