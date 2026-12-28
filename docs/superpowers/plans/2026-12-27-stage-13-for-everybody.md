@@ -337,7 +337,7 @@ pub enum Connection { AiAccount(AiProgram), GitHub, Phone, OnlineCopy }     // e
 //   12: ModelsHere(EngineKind), Computer, OldTalks(BroughtFrom)    tools: Tool    Where it runs: Carrier(CarrierKind) in place of OnlineCopy, PhoneApp    Where work is saved: BackupPlace, Place(PlaceKind), DatabaseCopy
 //   More AI programs: ChatGpt, PlanKey(Company)    API keys: Key(CompanyId), CompanysCloud(Company)    OpenRouter: OtherService(i64), OtherProgram(i64)
 pub enum Chapter { You, AiAccounts, Agents, MayDo, FirstJob, IfWrong, Projects, OldThings, HowWork, Tools, ModelsHere, Tells, MacAsks,
-  Phone, People, Saved, Backups, Leaves, Money, WhereThings }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
+  Phone, People, Saved, Backups, Leaves, Money, WhereThings, Finding }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
 pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
 pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.", "walk.": each with one sentence why it isn't a setting
 
@@ -709,6 +709,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
+| **Finding things** | | "Get it ready", so that searches also find what is said in other words | How much agents get, where it works, code by meaning | A question in other words, and the page that answers it | The model, if the Mac's own isn't enough ([Finding things](2026-12-27-finding-things.md)) |
 | **What it tells you** | | The three notices, quiet hours | All kinds, following | A notice on the Mac | |
 | **What the Mac asks** | | Each question of the Mac's that hasn't come yet: why, and what happens with a no. It is one list of what stands before each question anyway, at the place where it comes | | | |
 | **Your phone** | | Connect one | How much goes along | A notice on the phone | The phone, Cloudflare and the other ways |
