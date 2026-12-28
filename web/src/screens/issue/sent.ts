@@ -1,8 +1,9 @@
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AnswerTo } from '../../store/calls.ts'
 import type { Beside, Store, Unsaved } from '../../store/store.ts'
 import type { Op } from '../../wire/Op.ts'
+import { noteWords, takeOutSaved } from './after-load.ts'
 import type { Place, Saving } from './props.ts'
 
 // What the pages of issues have sent, by the place that it was written in, so that each place
@@ -181,6 +182,9 @@ export function useSendsFrom(issue: string): SendsFrom {
       pages.delete(page)
     }
   }, [store, issue])
+  useEffect(() => {
+    takeOutSaved(store, issue)
+  }, [store, issue])
   const saving = useMemo(
     () => Object.fromEntries(sent.filter(isOf(store, issue)).flatMap((one) => {
       const its = savingOf(one, unsaved)
@@ -190,12 +194,14 @@ export function useSendsFrom(issue: string): SendsFrom {
   )
   const send = useCallback<SendsFrom['send']>((place, words, op, then) => {
     const note = noteSent(store, { issue, place, words })
+    const isOver = noteWords(issue, place, words)
     const { key, answer } = store.send(op, (said) => {
+      isOver()
       note({ is: 'saved' })
       then?.(said)
     })
     note({ is: 'sent', key })
-    answer.catch(() => undefined)
+    answer.catch(isOver)
     return { answer }
   }, [store, issue])
   const at = (place: Place) => all.find(isAt(store, issue, place))

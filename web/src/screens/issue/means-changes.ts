@@ -4,6 +4,7 @@ import type { Change } from '../../wire/Change.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { ProofFile } from '../../wire/ProofFile.ts'
+import { noteWords } from './after-load.ts'
 import { placeOf, type MeansChange, type Place } from './props.ts'
 import { isOnScreen, noteSent, saysOnce } from './sent.ts'
 
@@ -135,6 +136,7 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { 
       go({ ...of, shown: [] }, change, known, then)
     },
   })
+  const isSaid = noteWords(issue, placeOfMeans(change), 'text' in change ? change.text : null)
   const linesNow = async () => (await store.call({ view: { id: issue } })).done_means
   /** `undefined`: the lines were others by then. A no goes out of the store's line at once: only
       this knows what was meant, and does it anew. */
@@ -169,10 +171,12 @@ function go(of: MeansOf, change: MeansChange, seen: Seen | null, then: Then): { 
     throw new Error('The lines changed again and again meanwhile.')
   }
   const done = (before ?? Promise.resolve()).then(doIt).then((events) => {
+    isSaid()
     note({ is: 'saved' })
     then(events)
   })
   const mine = done.catch((why: unknown) => {
+    isSaid()
     if (why instanceof Outdated) known = why.now
     const says = why instanceof Error ? why.message : String(why)
     if (!(why instanceof Outdated && why.asks)) {
