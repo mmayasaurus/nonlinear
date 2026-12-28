@@ -1,0 +1,9 @@
+query ExternalUsers($first: Int!, $after: String) {
+  externalUsers(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name displayName avatarUrl
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

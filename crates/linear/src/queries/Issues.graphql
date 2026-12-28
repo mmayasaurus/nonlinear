@@ -1,0 +1,35 @@
+query Issues($first: Int!, $after: String, $team: ID!) {
+  issues(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      identifier number previousIdentifiers title description url trashed
+      priority estimate sortOrder boardOrder subIssueSortOrder dueDate labelIds reactionData
+      startedAt completedAt canceledAt autoArchivedAt autoClosedAt snoozedUntilAt triagedAt
+      team { id } state { id } project { id } projectMilestone { id } cycle { id } parent { id }
+      assignee { id } delegate { id } creator { id } externalUserCreator { id }
+      botActor { id type subType name userDisplayName }
+      relations(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          type issue { id identifier title url } relatedIssue { id identifier title url }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+      inverseRelations(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          type issue { id identifier title url } relatedIssue { id identifier title url }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+      attachments(first: 10, includeArchived: true) {
+        nodes {
+          id createdAt updatedAt archivedAt
+          title subtitle url metadata source sourceType bodyData issue { id } creator { id } externalUserCreator { id }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

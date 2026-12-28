@@ -1,0 +1,17 @@
+query Projects($first: Int!, $after: String, $teams: [ID!]!) {
+  projects(first: $first, after: $after, includeArchived: true, filter: { accessibleTeams: { some: { id: { in: $teams } } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name description content startDate targetDate startDateResolution targetDateResolution
+      priority sortOrder color icon url slugId labelIds trashed startedAt completedAt canceledAt
+      creator { id } lead { id } status { id type }
+      teams(first: 10, includeArchived: true) {
+        nodes {
+          id
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

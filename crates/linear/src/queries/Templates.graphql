@@ -1,0 +1,6 @@
+query Templates {
+  templates {
+    id createdAt updatedAt archivedAt
+    name description content templateData type color icon sortOrder team { id } creator { id }
+  }
+}

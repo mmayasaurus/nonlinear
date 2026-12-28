@@ -1,0 +1,11 @@
+query Links($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    attachments(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt archivedAt
+        title subtitle url metadata source sourceType bodyData issue { id } creator { id } externalUserCreator { id }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

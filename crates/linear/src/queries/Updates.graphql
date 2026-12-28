@@ -1,0 +1,9 @@
+query Updates($first: Int!, $after: String, $teams: [ID!]!) {
+  projectUpdates(first: $first, after: $after, includeArchived: true, filter: { project: { accessibleTeams: { some: { id: { in: $teams } } } } }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      body reactionData health diff diffMarkdown editedAt url project { id } user { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

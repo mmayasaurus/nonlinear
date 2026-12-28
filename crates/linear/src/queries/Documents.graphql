@@ -1,0 +1,10 @@
+query Documents($first: Int!, $after: String, $teams: [ID!]!) {
+  documents(first: $first, after: $after, includeArchived: true, filter: { or: [{ team: { id: { in: $teams } } }, { issue: { team: { id: { in: $teams } } } }, { project: { accessibleTeams: { some: { id: { in: $teams } } } } }, { isWorkspaceLevel: { eq: true } }] }) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      title content url slugId color icon sortOrder trashed isWorkspaceLevel parentDocument { id }
+      creator { id } updatedBy { id } team { id } issue { id } project { id } initiative { id } cycle { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

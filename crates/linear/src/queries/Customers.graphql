@@ -1,0 +1,9 @@
+query Customers($first: Int!, $after: String) {
+  customers(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name domains externalIds revenue size logoUrl url status { id name } tier { id name } owner { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

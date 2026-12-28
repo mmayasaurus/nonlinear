@@ -1,0 +1,10 @@
+query Initiatives($first: Int!, $after: String) {
+  initiatives(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      name description content status priority targetDate targetDateResolution labelIds trashed
+      color icon url slugId sortOrder owner { id } creator { id } parentInitiative { id } leadTeam { id }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

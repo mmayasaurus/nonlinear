@@ -1,0 +1,10 @@
+query Who($first: Int!, $after: String) {
+  viewer { id name }
+  teams(first: $first, after: $after, includeArchived: true) {
+    nodes {
+      id createdAt updatedAt archivedAt
+      key name description color icon timezone parent { id } private issueEstimationType
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}
