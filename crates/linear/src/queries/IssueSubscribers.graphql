@@ -1,0 +1,8 @@
+query IssueSubscribers($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    subscribers(first: $first, after: $after, includeArchived: true, includeDisabled: true) {
+      nodes { id }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

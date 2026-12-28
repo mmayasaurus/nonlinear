@@ -1,0 +1,8 @@
+query ProjectMembers($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    members(first: $first, after: $after, includeArchived: true, includeDisabled: true) {
+      nodes { id }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
