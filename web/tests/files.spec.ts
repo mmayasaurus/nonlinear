@@ -274,6 +274,14 @@ test('what happens by itself to files on their way never changes what a key or a
   await until(page, () => expect(button(page, 'Stop all of them')).toBeFocused({ timeout: 100 }))
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual(['onAttach a.png'])
+  // VoiceOver presses with a click alone, without a pointer or a key. That one counts.
+  await page.clock.runFor(500)
+  await button(page, 'Stop all of them').evaluate((one: HTMLElement) => { one.click() })
+  expect(await called(page)).toEqual(['onAttach a.png', 'onStopAll 0'])
+  await open(page, 'Files', { hold: '1' })
+  await button(page, 'Attach').focus()
+  await paste(page, ['a.png'])
+  await until(page, () => expect(button(page, 'Stop all of them')).toBeFocused({ timeout: 100 }))
   // The other way round: all of them are there, in the middle of a press of "Stop all of them".
   await goOn(page)
   await until(page, () => expect(lines).toHaveAttribute('data-state', 'going', { timeout: 100 }))
