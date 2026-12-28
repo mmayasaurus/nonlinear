@@ -345,7 +345,7 @@ The owner hasn't said yes to these yet. They are for any number of people. No dr
 | A conversation in a shared project that stays with you | `OnlyMe` |
 
 - **A person or an agent.** A person's face is the first letter of their name on a color of their own (`face`). An agent's face is a picture. So the two can't be mixed up at any size, and not without color either.
-- **A person's color** is also the color of their line in the text, of what they have selected, of their pointer and of the frame around what they hold on a canvas (`hue`). It is mixed with the ink of the theme, so the name on it can be read in light and in dark. None of the colors is the color of a status.
+- **A person's color** is also the color of their line in the text, of what they have selected, of their pointer and of the frame around what they hold on a canvas (`hue`). It is mixed with the ink of the theme, so the name on it can be read in light and in dark. None is red, amber, blue, purple or green, as the colors of a status are, and each is measurably away from those and from the accent, in light and in dark. Measure again before a color is added or changed.
 - **Somebody else's agent** has its picture, and the small face of its person on the corner (`theirs`). Its line says "an agent of Nora".
 - **A name covers no words.** It stands above the line, in the space before a paragraph, or beside the thing. Keep the place where somebody writes on the first line of its paragraph, or the name falls onto the line above.
 - **What an agent changed** is one line at the top ("Shetland changed 3 places"), with "Show them" and "Take them back". The places have a quiet ground and no name.
@@ -362,11 +362,11 @@ The owner hasn't said yes to these yet.
 
 | What | Drawings |
 |---|---|
-| In the list: the last column says how long | `WaitingLine` |
+| In the list: the last column says how long | `WaitingLine`, `WaitingLineSmall` |
 | On the board: beside the number of the card, and the switch under Display | `WaitingCard` |
 
 - It counts from when the issue came into its status: "Today", "1 day", "3 days", "2 weeks". A small clock stands before it, and it is never a color.
-- In the list it stands where the day stood, and the first group says once what the column is: "In this status for".
+- In the list it stands where the day stood, and the first group says once what the column is: "In this status for". The smallest window has no day in a row, so there it stands after the face.
 - Under Display it is one more of "Show on each card": "How long it has waited". The sentence under them says from when it counts.
 - The words are in `WAITED` in `waited.py`, one for each issue, so the list and the board say the same.
 

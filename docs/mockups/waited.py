@@ -20,6 +20,12 @@ def WaitingLine():
     rows, n = re.subn(r"(<h2 [^>]*>(?:(?!</h2>).)*)</h2>", lambda m: m[1] + f'<span style="margin-left: auto; font-size: 13px; font-weight: 400; {MUT}">In this status for</span></h2>', rows, count=1, flags=re.S)
     assert n == 1
     return page("How long an issue has waited, in the list", p, sidebar(p, "board") + main(projhead(p, "issues") + viewbar(p, "list") + rows))
+def WaitingLineSmall():
+    """The smallest window. A row has no day there, so the time stands after the face."""
+    p = Page()
+    rows, n = re.subn(r'(<span style="width: 58px; font-size: 13px; [^"]*">NON-(\d+)</span>(?:(?!</a>).)*?<span style="display: flex; justify-content: flex-end; width: 20px">(?:(?!</span>).)*</span>)', lambda m: m[1] + wait(p, int(m[2]), True), listbody(p, True), flags=re.S)
+    assert n == len(WAITED), f"Every row of the list says how long its issue has waited, and {n} of {len(WAITED)} do."
+    return page("How long an issue has waited, in the list, small window", p, sidebar(p, "board", True) + main(projhead(p, "issues", True) + viewbar(p, "list") + rows), True)
 def WaitingCard():
     """The board, with Display open: there it is turned on and off."""
     p = Page()
@@ -32,4 +38,4 @@ def WaitingCard():
     return page("How long an issue has waited, on the board", p, sidebar(p, "board") + main(projhead(p, "issues") + viewbar(p, "board", ("display", menu)) + board))
 
 # name: (title on the canvas, how it is drawn, small)
-Q = [[("WaitingLine", "How long an issue has waited, in the list", WaitingLine, False), ("WaitingCard", "How long an issue has waited, on the board", WaitingCard, False)]]
+Q = [[("WaitingLine", "How long an issue has waited, in the list", WaitingLine, False), ("WaitingLineSmall", "How long an issue has waited, in the list, small window", WaitingLineSmall, True), ("WaitingCard", "How long an issue has waited, on the board", WaitingCard, False)]]

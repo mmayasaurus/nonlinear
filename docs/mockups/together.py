@@ -18,7 +18,9 @@ from screens import H2, MUT
 # the crew in kit.py, and the guard for sample names doesn't know them.
 # How a person is told from an agent, everywhere: a person's face is their first letter on a ground of their own color. An agent's face is a
 # picture. The same color is the person's cursor, pointer and frame. An agent that somebody else brings has that person's small face on its own.
-HUES = ["#B0307A", "#0B7A80", "#C2501F", "#6B5BB8", "#7A5A2E", "#66701A", "#4F6480", "#7D5470"]  # none of them is the color of a status
+# Each is far from every color of a status and from the accent, and from the other seven, in light and in dark,
+# and none is red, amber, blue, purple or green as a status is. Measured, not judged by eye.
+HUES = ["#D31763", "#29B7C2", "#97B814", "#7535D4", "#707619", "#E723BF", "#2E5D60", "#8A425A"]
 assert len(HUES) >= 8, "Everybody in the drawings has a color of their own."
 PEOPLE = ["Fred", "Nora", "Tomas", "Ines", "Ravi", "Emeka", "Yuki", "Luca", "Hana"]
 assert len({n[0] for n in PEOPLE}) == len(PEOPLE), "Every person has a first letter of their own."

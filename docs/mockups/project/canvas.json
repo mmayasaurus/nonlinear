@@ -540,8 +540,18 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "WaitingCard.dc.html": {
+  "WaitingLineSmall.dc.html": {
    "x": 1520,
+   "y": 7910,
+   "w": 960,
+   "h": 640,
+   "title": "How long an issue has waited, in the list, small window",
+   "page": "new",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WaitingCard.dc.html": {
+   "x": 2560,
    "y": 7910,
    "w": 1440,
    "h": 900,
@@ -5397,6 +5407,7 @@
   "BothDark.dc.html",
   "BothSmall.dc.html",
   "WaitingLine.dc.html",
+  "WaitingLineSmall.dc.html",
   "WaitingCard.dc.html",
   "Inbox.dc.html",
   "InboxDark.dc.html",
