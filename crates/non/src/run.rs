@@ -61,7 +61,8 @@ pub(crate) fn help() -> String {
          The program gets the terminal, or else nothing on standard input. With --stdin it\n\
          gets what comes there.\n\n\
          The exit code is the program's own. If it can't be started: 127 it isn't there,\n\
-         126 it can't be run, 2 you are at work already in another run, 1 anything else.\n\n\
+         126 it can't be run, 2 you are retired or already at work in another run,\n\
+         1 anything else.\n\n\
          So that nobody pays by accident, these variables are taken out of the program's\n\
          environment. It uses the sign-in of the plan instead. To keep one: --keep-env NAME\n",
     );
