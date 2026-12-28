@@ -22,6 +22,28 @@
     font-size: 13px;
   }
 
+  /* The number stays beside a title of two lines. */
+  .command-issue {
+    display: flex;
+    align-items: baseline;
+  }
+
+  .command .pop-line[data-focused] .flag {
+    /* On the mark of the line, only the sign of a flag keeps its color: the word has to be
+       read. The part sets its color itself, so this has to go before that. */
+    color: var(--ink) !important;
+  }
+
+  /* A long title of an issue doesn't push the lines out of sight. */
+  .command .pop-title > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
   .command-foot {
     display: flex;
     align-items: center;

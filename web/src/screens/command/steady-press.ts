@@ -34,10 +34,12 @@ export function useSteadyPress(isThere: (id: string) => boolean, act: (id: strin
     },
     /** By keyboard or by VoiceOver no press has begun, and any line may. */
     mayDo: (id: string) => began.current === undefined || began.current.id === id,
+    /** A press of the pointer began on this line, and isn't over yet. */
+    isOn: (id: string) => began.current?.id === id,
   }
 }
 
 /** React Aria writes the `id` of a line there. */
-function lineAt(target: EventTarget): string | undefined {
+export function lineAt(target: EventTarget): string | undefined {
   return target instanceof Element ? target.closest<HTMLElement>('[role=menuitem]')?.dataset['key'] : undefined
 }

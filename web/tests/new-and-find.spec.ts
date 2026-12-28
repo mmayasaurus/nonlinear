@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, palettes } from './gallery.ts'
 
 const BIG = { width: 1440, height: 900 }
 const SMALL = { width: 960, height: 640 }
@@ -257,9 +257,11 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
   test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
-    // By keyboard. After a click the line under the mouse is the one that it is at.
     await enter(page, 'Find or do something')
     await expect(menu(page).getByRole('searchbox')).toBeFocused()
+    // The first line only opens a choice, so it is the one that Enter does.
+    await expect(marked(page)).toHaveText(/^Change the status/)
+    await expect(menu(page).getByRole('group').first().getByRole('presentation').first()).toHaveText('TST-14, Two agents can’t claim the same issue')
     for (const words of ['Change the status', 'Show the history', 'Put it in the trash', 'New issue', 'Trash', 'Inbox']) {
       await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
     }
@@ -272,11 +274,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
     await expect(line(page, /^Change the status/)).toBeInViewport({ ratio: 0.95 })
     await expect(line(page, /^Change the status/)).toHaveAttribute('data-focused', 'true')
     await expect(menu(page).getByRole('button', { name: 'All shortcuts' })).toBeInViewport({ ratio: 1 })
-    // axe wants Tab to get to whatever scrolls, and can't know of those keys. So it looks
-    // while there is room for all.
-    await page.setViewportSize({ width: size.width, height: 1200 })
     await expectNoBarriers(page, '.dialog-frame')
-    await page.setViewportSize(size)
     expect(said).toEqual([])
     await picture(page, name)
   })
@@ -302,6 +300,115 @@ test('CommandFind: issues, and what to do if it isn’t there', async ({ page })
   await line(page, 'New issue called “something new”').click()
   await expect(menu(page)).toHaveCount(0)
   await expect(titleOf(page)).toHaveValue('something new')
+})
+
+/** Says what a test asks of the gallery: see `Tried` there. */
+const tryThis = (page: Page, detail: object) => page.evaluate((it) => window.dispatchEvent(new CustomEvent('gallery-try', { detail: it })), detail)
+const marked = (page: Page) => menu(page).locator('[role=menuitem][data-focused]')
+const did = (page: Page) => page.getByText(/^It would do this|^This would open/)
+
+test('the command menu never does what nobody chose', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await openGallery(page)
+  await press(page, 'Let shortcuts count')
+  // The pointer was used last, and rests where the trash will be.
+  await page.getByRole('button', { name: 'Shortcuts count here' }).focus()
+  await page.keyboard.press('Meta+k')
+  const trash = await middle(line(page, 'Put it in the trash'))
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+  await page.mouse.move(trash.x - 40, trash.y - 30)
+  await page.mouse.move(trash.x, trash.y)
+  await page.mouse.down()
+  await page.mouse.up()
+
+  await page.keyboard.press('Meta+k')
+  await expect(marked(page)).toHaveText(/^Change the status/)
+  await expect(line(page, 'Put it in the trash')).not.toHaveAttribute('data-focused')
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText(['It would do this with TST-14: status'])
+  // No shortcut counts until it has closed.
+  await expect(menu(page)).toHaveCount(0)
+
+  // What is typed never leads to a line that changes something at once. An arrow does.
+  for (const [typed, words, done] of [
+    ['claim', /^End agent-a’s claim/, 'It would do this with TST-14: end-claim of agent-a'],
+    ['undo', /^Undo the last change/, 'It would do this: undo'],
+  ] as const) {
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type(typed)
+    await expect(menu(page).getByRole('menuitem').first()).toHaveText(words)
+    await expect(marked(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(menu(page)).toBeVisible()
+    await expect(page.getByText(done)).toHaveCount(0)
+    await page.keyboard.press('ArrowDown')
+    await expect(marked(page)).toHaveText(words)
+    await page.keyboard.press('Enter')
+    await expect(page.getByText(done)).toBeVisible()
+    await expect(menu(page)).toHaveCount(0)
+  }
+  // "trash" is the place, and not what puts the issue there.
+  await page.keyboard.press('Meta+k')
+  await page.keyboard.type('trash')
+  await expect(marked(page)).toHaveText('Trash')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('It would do this: trash')).toBeVisible()
+  await expect(page.getByText('It would do this with TST-14: trash')).toHaveCount(0)
+  await expect(menu(page)).toHaveCount(0)
+
+  // The pointer goes to a line: now it is chosen, and a press on it counts at once.
+  await page.keyboard.press('Meta+k')
+  await page.mouse.move(trash.x - 40, trash.y - 70)
+  await page.mouse.move(trash.x - 20, trash.y - 34)
+  await page.mouse.move(trash.x, trash.y)
+  await expect(marked(page)).toHaveText(/^Put it in the trash/)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.getByText('It would do this with TST-14: trash')).toBeVisible()
+})
+
+test('a line that means something else by now is gone, and several issues have their own lines', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await openGallery(page)
+  const other = { crew: 'agent-b', kind: 'work', since: 0, last_heard: 0, running_quiet: false }
+  // agent-b takes over while the press is on "End agent-a's claim".
+  await enter(page, 'Find or do something')
+  const { x, y } = await middle(line(page, /^End agent-a’s claim/))
+  await page.mouse.move(x - 30, y - 60)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await tryThis(page, { row: { claim: other } })
+  await expect(line(page, /^End agent/)).toHaveCount(0)
+  await page.mouse.up()
+  await expect(menu(page)).toBeVisible()
+  await expect(did(page)).toHaveCount(0)
+  // The flag is put on in another window while its line is marked.
+  await page.keyboard.type('flag')
+  await page.keyboard.press('ArrowDown')
+  await expect(marked(page)).toHaveText(/^Put your flag on it/)
+  await tryThis(page, { row: { claim: other, flags: ['flagged'] } })
+  await expect(line(page, /your flag/)).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveCount(0)
+  // The page behind shows another issue now.
+  await page.keyboard.press('Meta+a')
+  await page.keyboard.press('Backspace')
+  await expect(line(page, 'Put it in the trash')).toHaveCount(1)
+  await tryThis(page, { row: { id: 'TST-99', title: 'Another one' } })
+  await expect(line(page, 'Put it in the trash')).toHaveCount(0)
+  await expect(line(page, /^Inbox/)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+
+  // Three issues are selected.
+  await tryThis(page, { row: {}, several: true })
+  await enter(page, 'Find or do something')
+  await expect(menu(page).getByText('3 issues selected: TST-14, TST-21 and TST-34')).toBeVisible()
+  await expect(line(page, /^Put them in the trash/)).toContainText('agent-a has TST-14 and TST-34 and agent-b has TST-21. You’re asked before a claim ends.')
+  await page.keyboard.type('put them')
+  await expect(marked(page)).toHaveText(/^Put them in the trash/)
+  await page.keyboard.press('Enter')
+  await expect(did(page)).toHaveText(['It would do this with TST-14, TST-21, TST-34: trash'])
 })
 
 test('a press counts for the line on which it began, or for none', async ({ page }) => {

@@ -4,7 +4,7 @@ import { Button } from '../parts/button.tsx'
 import { MenuItem } from '../parts/menu.tsx'
 import { toast } from '../parts/toast.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
-import { anywhere, hasWords, onIssue } from '../screens/command/commands.tsx'
+import { anywhere, hasWords, onIssue, onSeveral } from '../screens/command/commands.tsx'
 import { titleOf } from '../screens/find/hits.ts'
 import { Search } from '../screens/find/search.tsx'
 import { emptyDraft, isEmpty, type DraftLine, type IssueDraft } from '../screens/new/draft.ts'
@@ -94,8 +94,31 @@ function useFound() {
   return { found, ask: setAsked }
 }
 
+/** What a test asks for: `gallery-try`, with some of this. */
+interface Tried {
+  /** The issue of the command menu is like this now: another one has it, say. */
+  row?: Partial<IssueRow>
+  /** Three issues are selected, and the command menu is about them. */
+  several?: boolean
+}
+
+function useTried(): Tried {
+  const [tried, setTried] = useState<Tried>({})
+  useEffect(() => {
+    const change = (event: Event) => {
+      setTried((now) => ({ ...now, ...(event as CustomEvent<Tried>).detail }))
+    }
+    window.addEventListener('gallery-try', change)
+    return () => {
+      window.removeEventListener('gallery-try', change)
+    }
+  }, [])
+  return tried
+}
+
 /** New issue, the command menu, search, and the list of shortcuts, with made-up issues. */
 export function NewAndFind() {
+  const tried = useTried()
   const [open, setOpen] = useState<Open>(null)
   const [last, setLast] = useState<Does | null>(null)
   const [isAway, setIsAway] = useState(false)
@@ -215,13 +238,20 @@ export function NewAndFind() {
         isOpen={open === 'command'}
         onClose={close}
         groups={[
-          ...rows
-            .filter(({ id }) => id === 'TST-14')
-            .map((issue) =>
-              onIssue(issue, basics.crew, (what) => {
-                toast({ text: `It would do this with ${issue.id}: ${what}` })
-              }, off),
-            ),
+          ...(tried.several
+            ? [
+                onSeveral(rows.slice(1, 4), (what, ids) => {
+                  toast({ text: `It would do this with ${ids.join(', ')}: ${what}` })
+                }, off),
+              ]
+            : rows
+                .filter(({ id }) => id === 'TST-14')
+                .map((issue) =>
+                  onIssue({ ...issue, ...tried.row }, basics.crew, (does) => {
+                    const more = does.what === 'end-claim' ? ` of ${does.whose}` : does.what === 'flag' ? (does.on ? ' on' : ' off') : ''
+                    toast({ text: `It would do this with ${does.issue}: ${does.what}${more}` })
+                  }, off),
+                )),
           ...anywhere((what) => {
             if (what === 'new') setOpen('new')
             else toast({ text: `It would do this: ${what}` })
