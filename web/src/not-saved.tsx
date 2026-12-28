@@ -184,8 +184,20 @@ function Clash({ one, onClose, until, byItself }: { one: Clashing; onClose: () =
   return what && 'issue' in what ? (
     <ClashOnIssue one={one} id={what.issue} onClose={onClose} until={until} byItself={byItself} />
   ) : (
-    <BothOf one={one} now={one.both.now} sub={`${one.both.about}.`} onClose={onClose} />
+    <ClashElsewhere one={one} onClose={onClose} />
   )
+}
+
+/** Of anything but an issue the store says itself what is there now, and nobody knows who it was. */
+function ClashElsewhere({ one, onClose }: { one: Clashing; onClose: () => void }) {
+  const { about, now } = one.both
+  const [first] = useState(now)
+  const sub = (
+    <>
+      {about}.{!same(first, now) && <> {words.changedAgain}</>}
+    </>
+  )
+  return <BothOf one={one} now={now} sub={sub} onClose={onClose} />
 }
 
 /** What is there, who put it there and when, all as one load brought them. */

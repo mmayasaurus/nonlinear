@@ -5,7 +5,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
-import { Listed, row, type Held } from './listed.ts'
+import { fewBasics, Listed, row, type Held } from './listed.ts'
 import { asKept } from './ops.ts'
 import { same } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
@@ -286,6 +286,51 @@ test('which thing a conflict is about is what the server says, in the words of t
     { what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: 0, to: 2 }] },
   ]
   expect(await refusedWith(mixed, { what: 'TST-2', field: 'priority', now: 3, changed: { issue: 'TST-2' } })).toMatchObject({ what: { issue: 'TST-2' }, mine: 2 })
+})
+
+test('a conflict about a project, a team or a comment shows what is there now, and not only what was there at the refusal', async () => {
+  const project = { id: 7, team: 'TST', name: 'Seven', goal: 'Old', color: null, state: 'planned', priority: 0, labels: [], lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null }
+  const team = fewBasics.teams[0]
+  if (!team) throw new Error('There is no team.')
+  const cases = [
+    { what: { project: 7 }, field: 'goal', part: 'projects', now: (goal: string) => ({ projects: [{ ...project, goal }] }) },
+    { what: { team: 'TST' }, field: 'name', part: 'teams', now: (name: string) => ({ teams: [{ ...team, name }] }) },
+  ] as const
+  for (const { what, field, part, now } of cases) {
+    const server = new Listed([row('TST-1')], now('Old'))
+    const store = await open(server)
+    server.byHand.add('edit')
+    const saved = outcome(store.edit([{ what, changes: [{ field, from: 'Old', to: 'Mine' }] }]))
+    server.changePart(part, now('First'))
+    held(server).refuse(409, 'Another one by now.', { what: 'it', field, now: 'First', changed: what })
+    await saved
+    expect(store.unsaved()[0]?.both).toMatchObject({ what, now: 'First', mine: 'Mine' })
+    server.changePart(part, now('Latest'))
+    await until('the latest to be known', () => store.unsaved()[0]?.both?.now === 'Latest')
+    // "Mine" expects what is there, so it isn't refused a second time for that.
+    server.byHand.clear()
+    server.answers = { edit: () => [1] }
+    store.unsaved()[0]?.answer('mine', store.unsaved()[0]?.both?.now)
+    await until('it to be saved', () => store.unsaved().length === 0)
+    const last = server.sent.flatMap(({ op }) => (typeof op === 'object' && 'edit' in op ? [op.edit] : [])).at(-1)
+    expect(last).toEqual([{ what, changes: [{ field, from: 'Latest', to: 'Mine' }] }])
+  }
+
+  // A comment is on the page of its issue, if a screen shows that.
+  const server = new Listed([row('TST-1')])
+  let body = 'Old'
+  server.answers = { view: () => ({ id: 'TST-1', title: 'The issue TST-1', comments: [{ id: 5, body }] }) }
+  const store = await open(server)
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  server.byHand.add('edit')
+  const saved = outcome(store.edit([{ what: { comment: 5 }, changes: [{ field: 'body', from: 'Old', to: 'Mine' }] }]))
+  body = 'First'
+  held(server).refuse(409, 'Another one by now.', { what: 'the comment', field: 'body', now: 'First', changed: { comment: 5 } })
+  await saved
+  expect(store.unsaved()[0]?.both).toMatchObject({ now: 'First', mine: 'Mine' })
+  body = 'Latest'
+  server.change('TST-1', {})
+  await until('the latest to be known', () => store.unsaved()[0]?.both?.now === 'Latest')
 })
 
 test('of two edits to one field the last one counts, also if the first is slow or refused', async () => {

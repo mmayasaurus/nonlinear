@@ -606,6 +606,27 @@ test('a question shows what is there now also where that is nothing, and for wha
   await expect(bar(page)).toHaveCount(0)
 })
 
+test('a question about a project shows what is there now, also if that changes while it is open', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const project = { team: 'TST', name: 'A project', goal: 'Old', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null }
+  const id = await nonlinear.call({ owner: { add_project: project } })
+  const goal = (from: string, to: string): Edit[] => [{ what: { project: id }, changes: [{ field: 'goal', from, to }] }]
+  await nonlinear.call({ edit: goal('Old', 'First') })
+  await edit(page, goal('Old', 'Mine'))
+  const both = page.getByRole('alertdialog')
+  await expect(both).toContainText('First')
+  await expect(both).not.toContainText('while you were looking')
+  await nonlinear.call({ edit: goal('First', 'Latest') })
+  await expect(both).toContainText('Latest')
+  await expect(both).not.toContainText('First')
+  await expect(both).toContainText('It was changed again while you were looking.')
+  await both.getByRole('button', { name: 'Use mine' }).click()
+  // It goes by what was shown, so nobody is asked a second time.
+  await expect(bar(page)).toHaveCount(0)
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === id)?.goal).toBe('Mine')
+})
+
 test('no question comes up over something else that is open', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true })
   await here(page)

@@ -21,7 +21,7 @@ import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Unsaved } from './line.ts'
 import { bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, issuesOf, keeps, moreOf, prefOf, textOf } from './ops.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
-import { plain, same } from './shown.ts'
+import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
 
 export type { Unsaved, Winner } from './line.ts'
@@ -927,10 +927,27 @@ export class Store {
   readonly valueNow = (what: What, field: Field): JsonValue | undefined => this.#valueNow(what, field)
 
   readonly #valueNow = (what: What, field: Field): JsonValue | undefined => {
-    const row = 'issue' in what ? this.#rows.get(what.issue) : undefined
+    if (!('issue' in what)) return this.#valueBeside(what, field)
+    const row = this.#rows.get(what.issue)
     if (!row) return undefined
     if (field === 'status' || field === 'order') return row[field]
     return field in plain ? row[plain[field as keyof typeof plain]] : undefined
+  }
+
+  /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
+      that. Not of a list: an edit names what comes and goes of it. */
+  #valueBeside(what: Exclude<What, { issue: string }>, field: Field): JsonValue | undefined {
+    if ('comment' in what) {
+      for (const { op, said } of this.#asked.values()) {
+        const view = isView(op) ? (said.answer as unknown as Partial<IssueView> | undefined) : undefined
+        const comment = view?.comments?.find(({ id }) => id === what.comment)
+        if (comment && field === 'body') return comment.body
+      }
+      return undefined
+    }
+    const thing = this.#basics && thingOf(this.#basics, what)
+    const value = thing && field in thing ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    return typeof value === 'object' && value !== null ? undefined : value
   }
 
   /** The lines of a list as they are on the server now, in the form in which an edit expects

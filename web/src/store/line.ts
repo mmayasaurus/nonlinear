@@ -631,6 +631,9 @@ export class Line {
   #asUnsaved(one: Waiting): Unsaved {
     const { key, op, clash } = one
     const mine = this.#mineIn(one)
+    // What somebody has changed again since, once the window has loaded it after the refusal. Of
+    // an issue the question loads that by itself, together with who it was.
+    const now = clash?.what && !('issue' in clash.what) && one.untilLoad === 0 ? this.#around.valueNow(clash.what, clash.field) : undefined
     return {
       key,
       op,
@@ -638,7 +641,7 @@ export class Line {
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
       mayBeDone: one.unsure || one.mayBeDone === true,
-      ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
+      ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around
         const changes = changesOf(op)

@@ -5,6 +5,7 @@ import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
+import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 
 // What an issue looks like with a change that the server doesn't have yet. What isn't known
@@ -148,6 +149,16 @@ export function rowWith(row: IssueRow, op: Op, rows: Rows, basics: Named, now: n
     return inStatus(row, status, below(after, status, row.id, rows), basics, now)
   }
   return row
+}
+
+/** What an edit names, as basics has it. */
+export function thingOf({ projects, crew, labels, teams }: Basics, what: What): object | undefined {
+  if ('project' in what) return projects.find(({ id }) => id === what.project)
+  if ('crew' in what) return crew.find(({ id }) => id === what.crew)
+  if ('team' in what) return teams.find(({ prefix }) => prefix === what.team)
+  if ('label' in what) return labels.find(({ id }) => id === what.label)
+  if ('status' in what) return teams.flatMap(({ statuses }) => statuses).find(({ id }) => id === what.status)
+  return undefined
 }
 
 // The same edits that the server will put into basics. Leave the server's copy untouched
