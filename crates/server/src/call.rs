@@ -128,6 +128,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SetDraft { .. }) => ("set draft", Sets),
         Op::Window(WindowOp::Drafts) => ("drafts", Shows),
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
+        Op::Window(WindowOp::GitHub) => ("github", Shows),
+        Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),
@@ -315,10 +317,15 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        // Saying something on an issue needs no claim. So an agent that lost the issue
-        // would go on without ever hearing of it.
+        // Saying something on an issue needs no claim, and neither does speaking for work that
+        // waits for a check. So an agent that lost the issue would go on without ever hearing
+        // of it.
         let said_on = match &op {
-            Op::Comment { id, .. } => Some(id.clone()),
+            Op::Comment { id, .. }
+            | Op::Handoff { id, .. }
+            | Op::Prove { id, .. }
+            | Op::Resolve { id, .. }
+            | Op::Attach { issue: id, .. } => Some(id.clone()),
             _ => None,
         };
         let mut newest = None;

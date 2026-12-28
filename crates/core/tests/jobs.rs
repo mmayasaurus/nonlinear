@@ -88,7 +88,7 @@ fn only_whoever_asked_has_an_answer() {
 
 // ---- Trouble ----
 
-const ALL: [Trouble; 7] = [
+const ALL: [Trouble; 9] = [
     Trouble::LateBackup,
     Trouble::Backup,
     Trouble::Housekeeping,
@@ -96,6 +96,8 @@ const ALL: [Trouble; 7] = [
     Trouble::AgentKeys,
     Trouble::Watching,
     Trouble::Emptying,
+    Trouble::GitHubSignIn,
+    Trouble::GitHubProgram,
 ];
 
 #[test]

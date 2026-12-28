@@ -23,8 +23,8 @@ export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
   return {
     id, team: id.replace(/-\d+$/, ''), title: `The issue ${id}`, status: 1, status_kind: 'todo',
     priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
-    claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, due_on: null,
-    order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
+    claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
+    comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_at: 0, updated_at: 0,
     finished_at: null, ...more,
   }
 }

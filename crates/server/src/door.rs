@@ -32,6 +32,7 @@ use crate::auth::{self, Address, Caller, No, Source, judge};
 use crate::call::{Arrived, allowed, can_change};
 use crate::copies::{Copies, When};
 use crate::desk::Busy;
+use crate::github::{Asking, GitHub};
 use crate::keyring::KeyRing;
 use crate::listen::Link;
 use crate::live::Live;
@@ -81,6 +82,8 @@ pub struct Settings {
     pub watching: Watching,
     /// Nonlinear's own window. Without one there is no page, and no key for it.
     pub window: Option<Window>,
+    /// How GitHub is asked. Usually nobody asks it.
+    pub github: Asking,
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
@@ -101,6 +104,7 @@ impl Default for Settings {
             look_up: Spot::look_up,
             watching: Watching::default(),
             window: None,
+            github: Asking::default(),
             places: None,
         }
     }
@@ -133,6 +137,8 @@ pub struct App {
     pub(crate) busy: Busy,
     /// Copies of attachments, for other programs.
     pub(crate) copies: Copies,
+    /// The link to GitHub.
+    pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
 }
@@ -168,6 +174,7 @@ impl App {
         let live = Arc::new(Live::new()?);
         live.hear(&store);
         Ok(App {
+            github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
             store,
             settings,

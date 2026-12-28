@@ -3,9 +3,10 @@
 
 use nonlinear_wire::{
     AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, DraftView, Emptied,
-    ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow,
-    NextKind, Op, Outcome, OwnerOp, Part, Place, Reply, Rows, ServerFile, ShownInTrash, Sign,
-    SignedIn, ToTrash, Trash, TrashId, TrashKind, Undone, WindowOp, hook_command, is_hook_command,
+    ErrorBody, Flag, FolderId, GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange,
+    HookPlace, IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
+    Undone, WindowOp, hook_command, is_hook_command,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -248,7 +249,9 @@ fn rows_and_what_they_come_with_look_like_this() {
                    { "blocked": { "by": ["TST-2"] } }, { "same_files": { "with": ["TST-3"] } },
                    "flagged" ],
         "done_means": [1, 3], "children": [0, 2], "files": 1, "comments": 4,
-        "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
+        "pulls": [{ "repo": "somebody/something", "number": 7, "state": "draft",
+                    "from_outside": false }],
+        "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
         "updated_at": 2, "finished_at": null,
     });
     let read: IssueRow = from_value(row.clone()).unwrap();
@@ -304,7 +307,9 @@ fn rows_and_what_they_come_with_look_like_this() {
 #[test]
 fn what_the_page_about_the_crew_gets_looks_like_this() {
     let work = json!({
-        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "has": [], "checks": [], "owns": [], "lately": [],
+        "pulls": [{ "repo": "somebody/something", "number": 7, "state": "open", "from_outside": false }],
+        "pulls_in_all": 1, "waiting_on_you": 2,
         "held_by": [["TST-1", "a session"]], "all": 30,
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
@@ -412,6 +417,44 @@ fn a_hook_of_nonlinear_is_known_by_its_command() {
     ] {
         assert!(!is_hook_command(claude, other), "{other}");
     }
+}
+
+#[test]
+fn what_is_said_about_github_looks_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(one: Value) {
+        let read: T = from_value(one.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), one);
+    }
+    same::<WindowOp>(json!("github"));
+    same::<WindowOp>(json!("repos_to_choose"));
+    same::<PullView>(json!({
+        "repo": "somebody/something", "number": 7, "state": "open", "from_outside": true,
+        "title": "Say hello", "branch": "tst-12",
+        "url": "https://github.com/somebody/something/pull/7",
+    }));
+    for state in PullState::ALL {
+        assert_eq!(to_value(state).unwrap(), state.word());
+    }
+    let states = [
+        GhState::Fine,
+        GhState::NotThere,
+        GhState::NotSignedIn,
+        GhState::Away { since: 1 },
+        GhState::Waits { until: 2 },
+        GhState::Off,
+    ];
+    assert_eq!(
+        to_value(states).unwrap(),
+        json!([
+            "fine", "not_there", "not_signed_in", { "away": { "since": 1 } },
+            { "waits": { "until": 2 } }, "off"
+        ])
+    );
+    same::<GitHubNow>(json!({
+        "gh": "fine",
+        "repos": [{ "name": "somebody/something", "looked_at": null, "gone": true, "trouble": null }],
+    }));
+    same::<RepoChoice>(json!({ "name": "somebody/something", "private": true, "pushed_at": 5 }));
 }
 
 #[test]

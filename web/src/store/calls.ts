@@ -233,6 +233,8 @@ const windowKinds = {
   new_window: 'once',
   sign_in: 'once',
   at_login: 'once',
+  github: 'looks',
+  repos_to_choose: 'looks',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',

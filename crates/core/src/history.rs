@@ -16,6 +16,7 @@ use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
 use crate::issues::{OUTSIDE, breaks_line, find_issue};
 use crate::label_names::in_group;
+use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::Verdict;
 use crate::views::{Text, file_is_outside, shown};
@@ -215,10 +216,13 @@ fn words(
         }
         "account.add" | "project.add" | "status.add" | "crew.add" => text("name"),
         "hooks.add" | "hooks.take_away" => text("place"),
-        "issue.status" => text("status").map(|status| match stuck(side) {
-            Some(why) => format!("{status}, stuck: {why}"),
-            None => status,
+        "issue.status" => text("status").map(|status| match (stuck(side), number("pull")) {
+            (Some(why), _) => format!("{status}, stuck: {why}"),
+            (None, Some(pull)) => format!("{status}, because of pull request {pull}"),
+            (None, None) => status,
         }),
+        "pull.change" | "pull.new" => about_a_pull(conn, side)?,
+        "repo.name" => text("name"),
         // The level that applied, which isn't always one of its own.
         "issue.proof_level" => text("proof_level"),
         "issue.relate" | "issue.unrelate" => relation(side),
@@ -430,6 +434,7 @@ fn ending(reason: &str, said: Option<String>) -> String {
         "owner" => "The owner ended it",
         "moved" => "The owner gave the issue to someone else",
         "finished" => "It was done",
+        "merged" => "A pull request was merged",
         "waiting" => "Took something else while this waited for an answer",
         "checked" => "The check was over",
         "new status" => "It was given another status",

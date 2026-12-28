@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
-use nonlinear_core::{CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, What};
+use nonlinear_core::{
+    CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts, RepoSeen,
+    SeenPull, What,
+};
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::types::Value;
@@ -170,6 +173,56 @@ pub fn led_by(b: &Bench, crew: i64) {
     seed(b, "seed", &project);
 }
 
+// ---- GitHub ----
+
+/// Links repositories to a team that has none.
+pub fn link(b: &Bench, team: &str, repos: &[&str]) {
+    let team = What::Team(team.into());
+    edits::change_it(b, team, Field::Repos, json!([]), json!(repos)).unwrap();
+}
+
+/// What is told at 2000 by GitHub's clock happened after everything else until now.
+fn seen_as(b: &Bench, repo: &str, name: &str) -> RepoSeen {
+    RepoSeen {
+        linked_as: repo.into(),
+        answered_at: 1000,
+        ahead: Some(b.store.now() - 1999),
+        last_look: None,
+        whole: true,
+        facts: Some(RepoFacts {
+            github_id: 5,
+            name: name.into(),
+            private: false,
+            default_branch: "main".into(),
+        }),
+    }
+}
+
+/// GitHub says that the pull request of this branch is in this state now.
+pub fn see_a_pull(b: &Bench, repo: &str, number: u32, branch: &str, state: PullState) {
+    let pull = SeenPull {
+        number,
+        title: "A title".into(),
+        body: String::new(),
+        branch: branch.into(),
+        base: "main".into(),
+        commit: "1234567".into(),
+        state,
+        from: Some(repo.into()),
+        by_a_person: true,
+        created_at: 2000,
+        merged_at: (state == PullState::Merged).then_some(2000),
+        closed_at: matches!(state, PullState::Merged | PullState::Closed).then_some(2000),
+        updated_at: 2000,
+    };
+    b.store.saw_pulls(&seen_as(b, repo, repo), &[pull]).unwrap();
+}
+
+/// GitHub says that a repository has another name now.
+pub fn see_a_new_name(b: &Bench, repo: &str, name: &str) {
+    b.store.saw_pulls(&seen_as(b, repo, name), &[]).unwrap();
+}
+
 // ---- What can happen ----
 
 /// One thing that somebody does. Issues and agents go by their places, and one
@@ -207,6 +260,8 @@ pub enum Step {
     Unrelate(usize, usize),
     MoveToTeam(usize, bool),
     Rename(usize),
+    /// GitHub says how a pull request is: which one, the issue that it names, and its state.
+    Pull(u32, usize, usize),
     /// So many times two minutes, in which nobody says anything.
     Pass(i64),
     /// What no call does yet.
@@ -260,6 +315,8 @@ pub fn step() -> impl Strategy<Value = Step> {
         1 => (issue(), issue()).prop_map(|(a, b)| Step::Unrelate(a, b)),
         1 => (issue(), any::<bool>()).prop_map(|(at, team)| Step::MoveToTeam(at, team)),
         1 => agent().prop_map(Step::Rename),
+        3 => (1..4_u32, issue(), 0..PullState::ALL.len())
+            .prop_map(|(number, at, state)| Step::Pull(number, at, state)),
         2 => (1..25_i64).prop_map(Step::Pass),
     ]
 }
@@ -494,6 +551,17 @@ impl World {
                 self.renamed += 1;
                 let name = format!("agent-{}", self.renamed);
                 let _ = store.rename_crew(&owner, self.agents[*who].id, &name);
+            }
+            Step::Pull(number, at, state) => {
+                let teams = edits::basics(&self.b).teams;
+                if teams
+                    .iter()
+                    .any(|one| one.prefix == "TST" && one.repos.is_empty())
+                {
+                    link(&self.b, "TST", &["a/b"]);
+                }
+                let state = PullState::ALL[*state];
+                see_a_pull(&self.b, "a/b", *number, &self.issue(*at), state);
             }
             Step::Pass(times) => {
                 for _ in 0..*times {
