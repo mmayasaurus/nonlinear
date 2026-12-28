@@ -81,7 +81,7 @@ Each stage ends with something you can use. Nothing you asked for is dropped; se
 | 13. For everybody | A download that opens on any Mac, new versions, settings that show the few things first, and a setup that leads through all of it. The settings come early, the setup last |
 | 14. Add-ons | *An extra, after everything else, and nothing waits for it.* You build your own pieces for Nonlinear, or an agent builds them from your words, and people can share them |
 
-Some plans stand beside the stages, because they belong to several of them: [tools and skills](../plans/2026-12-27-tools-and-skills.md) for your agents, [more AI programs](../plans/2026-12-27-more-ai-programs.md), [API keys](../plans/2026-12-27-api-keys-and-cloud-agents.md), [OpenRouter](../plans/2026-12-27-openrouter-and-other-services.md), [where it runs](../plans/2026-12-27-where-it-runs.md) and [where work is saved](../plans/2026-12-27-where-work-is-saved.md). [The list of plans](../plans/README.md) says when each comes.
+Some plans stand beside the stages, because they belong to several of them: [tools and skills](../plans/2026-12-27-tools-and-skills.md) for your agents, [more AI programs](../plans/2026-12-27-more-ai-programs.md), [API keys](../plans/2026-12-27-api-keys-and-cloud-agents.md), [OpenRouter](../plans/2026-12-27-openrouter-and-other-services.md), [where it runs](../plans/2026-12-27-where-it-runs.md), [where work is saved](../plans/2026-12-27-where-work-is-saved.md) and [finding things](../plans/2026-12-27-finding-things.md) by words, by meaning and by a map. [The list of plans](../plans/README.md) says when each comes.
 
 ## 1.6 Limits you should know about
 
@@ -170,6 +170,7 @@ Some plans stand beside the stages, because they belong to several of them: [too
 | File attachments | Add, view and download in 1; edit in 7 |
 | Open, view and edit files in the app | Stage 7 |
 | Pages and project wikis, like Notion | Stage 7 |
+| Agents find what they need in pages, documents and code, also when it is said in other words, and get around by a map *(2026-12-27)* | `2026-12-27-finding-things.md`: issues and decisions after 1b, pages with stage 7, code after the first part of stage 11. All on this Mac. By meaning only if a trial shows that it finds more |
 | Mockups made in the app | Stage 8 |
 | A canvas to sketch on with agents, talking as you go and marking spots | Stage 8. The first part can follow right after stage 1; talking beside it needs stages 5 and 6 |
 | A coding environment of our own, next to the rooms | Stage 11, in four parts |
