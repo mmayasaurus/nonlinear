@@ -184,7 +184,12 @@ impl Carrier for OverHttp {
     }
 
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
-        json(&self.send(Method::GET, "about", key, Vec::new(), 0)?)
+        let body = self.send(Method::GET, "about", key, Vec::new(), 0)?;
+        let about: About = json(&body)?;
+        if about.limits.allowance.len() > nonlinear_wire::carry::ALLOWANCES_MOST {
+            return Err(strange(200, &body));
+        }
+        Ok(about)
     }
 
     fn place(

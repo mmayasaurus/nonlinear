@@ -231,7 +231,9 @@ An answer to `about` can have the same wrong date. Keep a count even when
 it disappears from the list. Drop it only when both clocks are at least a
 day past its end. The Rust client keeps 4,096 separate counts per carrier
 unless the home sets another number with `Used::with_limit`. If dates keep
-changing and no more fit, it treats the extra allowances as spent.
+changing and no more fit, it treats the extra allowances as spent for at
+most two days at a time. Give at most 100 allowances in `about`, including
+the daily request limit. The home keeps its previous limits if it gets more.
 
 Where you can, still let the home call
 `about`, `PUT` and `DELETE` and count them as usual. That way it can find the busy place
@@ -393,8 +395,11 @@ makes it safe to give somebody old text. The home seals the right history for th
 Upgrade **GET `/v1/line`** to WebSocket version 13 with the usual response headers
 for `carry/1`. In the 101 reply add one `Nonlinear-Message` header. Give the
 seconds allowed for a message as a positive whole number, or `none`. Rust
-takes this from `CARRIER_MESSAGE`. The client assumes 3,600 seconds if an
-older carrier omits it.
+takes this from `CARRIER_MESSAGE`. Give the largest piece in bytes in one
+`Nonlinear-Piece` header. With no piece limit give 67,108,864 (64 MiB).
+For a missing, repeated or unreadable header the client assumes 3,600 seconds
+or 614,400 bytes, respectively. The kit requires both headers.
+Send no WebSocket bytes before the 101 reply.
 
 No query, key, cookie or subprotocol is needed. Send no place or key
 in the address or headers. The first message is a JSON **text** array, at most
@@ -425,12 +430,13 @@ normally ends a line after 90 seconds without a byte. The Rust carrier
 uses 90 seconds unless `CARRIER_QUIET` says otherwise. Remove the line from `looking`
 as soon as it ends. WebSocket pings and pongs still work. A page needs none.
 
-While a piece goes out, `here` may have to wait behind it. From the start
-of the write until the last receipt, the client waits `Nonlinear-Message`
-seconds for a sign of life. A step from another place isn't a receipt.
-After the last receipt the wait is 90 seconds again. With `none`, silence
-alone cannot end a pending upload. A broken socket or the deadline of a
-blocked send still ends the line.
+Only mail waits for a receipt. Answer each mail in order with `posted` or
+`full`. A live bundle or a look never extends the wait. While the oldest mail
+awaits its receipt, allow 90 seconds of silence plus `Nonlinear-Message`
+seconds times the bytes of its frame divided by `Nonlinear-Piece`. With
+`none`, silence alone cannot end that wait. A broken socket or the deadline
+of a blocked send still ends the line. After the last receipt allow 90
+seconds again.
 
 Every incoming byte counts on both sides. A slow piece may take more than
 90 seconds. The first list still has to arrive within `CARRIER_PATIENCE`.
@@ -492,10 +498,11 @@ after the line ends.
 Read and write at the same time. Bound the replies waiting to go out.
 Rust reserves room for a receipt before taking mail. It leaves stored
 steps in place until the writer can take them. The client keeps reading
-during a send. It can hold 512 answers and up to 64 MiB of frame data
-for the next receive calls. If the next answer won't fit, the client ends
-the line. After the waiting answers it reports `NotThere`. Reconnect at the
-saved mark. Don't increase the wait after each such break while catching up.
+during a send. Up to 512 mails can wait for receipts. The client can hold
+512 answers and up to 64 MiB of frame data for the next receive calls.
+If a mail or answer won't fit, the client ends the line. After the waiting
+answers it reports `NotThere`. Reconnect at the saved mark. Don't increase
+the wait after each such break while catching up.
 Give each call one deadline. A trickle of bytes never extends it.
 
 Let an idle line sleep. A revoked door must end the **whole** line within one second,

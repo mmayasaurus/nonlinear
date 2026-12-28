@@ -248,6 +248,15 @@ pub(crate) async fn door(State(app): State<Arc<App>>, request: Request) -> Respo
                 )
             });
         headers.insert(nonlinear_wire::carry::MESSAGE_HEADER, seconds);
+        let piece = app
+            .settings
+            .limits
+            .piece
+            .unwrap_or(nonlinear_wire::carry::ANSWER_MOST);
+        headers.insert(
+            nonlinear_wire::carry::PIECE_HEADER,
+            HeaderValue::from(piece),
+        );
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
         return reply;
     }

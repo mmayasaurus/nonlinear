@@ -40,6 +40,7 @@ enum Fault {
     LateSend,
     WakeOne,
     LeakCount,
+    TooManyAllowances,
     SlowMissing,
 }
 
@@ -76,6 +77,18 @@ impl Carrier for Broken {
         let mut about = self.carrier.about(key)?;
         if self.fault == Fault::LeakCount {
             about.live_today.insert(PlaceId::random().unwrap(), 1);
+        }
+        if self.fault == Fault::TooManyAllowances {
+            use nonlinear_wire::carry::{Allowance, Of};
+            about.limits.allowance = vec![
+                Allowance {
+                    of: Of::Requests,
+                    most: 10,
+                    used: None,
+                    ends_at: 1,
+                };
+                101
+            ];
         }
         Ok(about)
     }
@@ -469,5 +482,17 @@ fn the_kit_counts_refused_lines_as_strangers() {
     assert!(
         matches!(&seen, Err(Stop::Wrong(why)) if why.contains("strangers")),
         "{seen:?}"
+    );
+}
+
+#[test]
+fn the_kit_refuses_a_hundred_and_one_allowances() {
+    let result = try_fault(
+        Fault::TooManyAllowances,
+        "it_keeps_to_the_limits_that_it_names",
+    );
+    assert!(
+        matches!(result, Err(Stop::Wrong(ref why)) if why.contains("100 allowances")),
+        "{result:?}"
     );
 }

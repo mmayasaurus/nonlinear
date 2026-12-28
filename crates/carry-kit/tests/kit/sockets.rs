@@ -295,3 +295,21 @@ fn a_line_names_the_message_time_even_without_a_limit() {
         );
     }
 }
+
+#[test]
+fn the_upgrade_names_the_largest_piece_for_the_mail_clock() {
+    for piece in [Some(4096), None] {
+        let ours = Ours::with_limits(None, |s| s.limits.piece = piece);
+        let host = ours.address.strip_prefix("http://").unwrap();
+        let stream = TcpStream::connect(host).unwrap();
+        let (_, reply) = tungstenite::client(format!("ws://{host}/v1/line"), stream).unwrap();
+        assert_eq!(
+            reply
+                .headers()
+                .get("nonlinear-piece")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|n| n.parse().ok()),
+            Some(piece.unwrap_or(nonlinear_wire::carry::ANSWER_MOST))
+        );
+    }
+}

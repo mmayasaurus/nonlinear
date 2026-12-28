@@ -18,7 +18,8 @@ fn failed<T>(_: T) -> Stop {
 }
 
 fn connect(kit: &Kit) -> Result<Socket, Stop> {
-    if !kit.has(CarrierPart::Line)? {
+    let about = kit.carrier.about(&kit.home)?;
+    if !about.parts.contains(&CarrierPart::Line) {
         return not_looked_at("it has no lines");
     }
     let host = kit.web()?.host;
@@ -51,6 +52,23 @@ fn connect(kit: &Kit) -> Result<Socket, Stop> {
         || times.next().is_some()
     {
         return wrong("the upgrade needs one message time in seconds or none");
+    }
+    let piece = about
+        .limits
+        .piece
+        .unwrap_or(nonlinear_wire::carry::ANSWER_MOST);
+    let mut sizes = reply
+        .headers()
+        .get_all(nonlinear_wire::carry::PIECE_HEADER)
+        .iter();
+    if sizes
+        .next()
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        != Some(piece)
+        || sizes.next().is_some()
+    {
+        return wrong("the upgrade needs the largest piece in bytes");
     }
     Ok(socket)
 }

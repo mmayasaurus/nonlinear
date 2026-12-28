@@ -51,6 +51,9 @@ pub(crate) fn a_removed_closed_box_gives_back_its_bytes(kit: &Kit) -> Seen {
 
 pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
     let limits = kit.carrier.about(&kit.home)?.limits;
+    if limits.allowance.len() > nonlinear_wire::carry::ALLOWANCES_MOST {
+        return wrong("give at most 100 allowances in about");
+    }
     let room = limits.stored.unwrap_or(u64::MAX);
     let batch = limits.frame_limit().min(4);
     let put = |one: &Opened, n, bytes| {

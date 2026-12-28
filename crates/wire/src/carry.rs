@@ -21,6 +21,10 @@ pub const CARRY_HEADER: &str = "nonlinear";
 /// Seconds allowed for one message, sent with the WebSocket upgrade.
 pub const MESSAGE_HEADER: &str = "nonlinear-message";
 pub const MESSAGE_SECONDS: u64 = 3600;
+/// Largest piece in bytes, for the wait while mail goes out.
+pub const PIECE_HEADER: &str = "nonlinear-piece";
+pub const PIECE_BYTES: u64 = 600 * 1024;
+pub const ALLOWANCES_MOST: usize = 100;
 
 /// An unlimited upload still ends on a socket error.
 pub fn message_time(value: &str) -> Option<std::time::Duration> {

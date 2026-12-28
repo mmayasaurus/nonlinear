@@ -2,11 +2,12 @@
 use super::{CarryError, Line, over_http::response};
 use futures_util::{SinkExt, StreamExt};
 use nonlinear_wire::carry::{
-    ANSWER_MOST, AtDoor, Frame, MESSAGE_HEADER, MESSAGE_SECONDS, News, Say, bundle, message_time,
-    unbundle,
+    ANSWER_MOST, AtDoor, Frame, MESSAGE_HEADER, MESSAGE_SECONDS, News, PIECE_BYTES, PIECE_HEADER,
+    Say, bundle, message_time, unbundle,
 };
+use std::collections::VecDeque;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
@@ -26,7 +27,8 @@ use tokio_tungstenite::{
 };
 
 type Packet = (News, Vec<Frame>);
-type Out = (Message, bool, mpsc::SyncSender<()>);
+type Out = (Message, Option<u64>, mpsc::SyncSender<()>);
+const WAITING: usize = 512;
 
 struct Connection {
     stop: Arc<Notify>,
@@ -67,7 +69,7 @@ pub(super) fn open(
 
     let first = serde_json::to_string(doors).map_err(gone)?;
     let (send, out) = queue::channel(1);
-    let (answer, incoming) = mpsc::sync_channel(512);
+    let (answer, incoming) = mpsc::sync_channel(WAITING);
     let stop = Arc::new(Notify::new());
     let bytes = Arc::new(AtomicUsize::new(0));
     let mut line = Connection {
@@ -115,19 +117,23 @@ pub(super) fn open(
                             Err(_) => return Err(CarryError::NotThere),
                         };
                     response(101, reply.headers(), Vec::new(), true)?;
-                    let mut times = reply.headers().get_all(MESSAGE_HEADER).iter();
-                    let limit = match times.next() {
-                        Some(h) if times.next().is_none() => h
+                    let single = |name: &'static str| {
+                        let mut values = reply.headers().get_all(name).iter();
+                        values
+                            .next()
+                            .filter(|_| values.next().is_none())?
                             .to_str()
                             .ok()
-                            .and_then(message_time)
-                            .ok_or(CarryError::NotThere)?,
-                        // Earlier carriers used an hour without naming it.
-                        None => Duration::from_secs(MESSAGE_SECONDS),
-                        _ => return Err(CarryError::NotThere),
                     };
+                    let limit = single(MESSAGE_HEADER)
+                        .and_then(message_time)
+                        .unwrap_or(Duration::from_secs(MESSAGE_SECONDS));
+                    let piece = single(PIECE_HEADER)
+                        .and_then(|v| v.parse().ok())
+                        .filter(|&n| n > 0)
+                        .unwrap_or(PIECE_BYTES);
                     socket.send(Message::text(first)).await.map_err(gone)?;
-                    serve(socket, out, &answer, &bytes, &heard, limit).await
+                    serve(socket, out, &answer, &bytes, &heard, limit, piece).await
                 };
                 tokio::select! {
                     _ = stop.notified() => (),
@@ -165,17 +171,32 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     bytes: &AtomicUsize,
     heard: &Notify,
     limit: Duration,
+    piece: u64,
 ) -> Result<(), CarryError> {
-    let pending = AtomicUsize::new(0);
+    const QUIET: Duration = Duration::from_secs(90);
+    // Receipts come in order. Later writes mustn't keep a silent line alive.
+    let pending = Mutex::new(VecDeque::new());
     let (mut writer, mut reader) = socket.split();
     let sending = async {
         loop {
             tokio::select! {
-                Some((message, piece, sent)) = out.recv() => {
+                Some((message, mail, sent)) = out.recv() => {
                     // The next "here" has to wait behind this write. Finishing
                     // the write only tells us the local system took the bytes.
-                    if piece && pending.fetch_add(1, Ordering::Relaxed) == 0 {
-                        heard.notify_one();
+                    if let Some(size) = mail {
+                        let mut waits = pending.lock().map_err(gone)?;
+                        if waits.len() == WAITING {
+                            return Err(CarryError::NotThere);
+                        }
+                        if waits.is_empty() {
+                            heard.notify_one();
+                        }
+                        waits.push_back(if limit == Duration::MAX {
+                            Duration::MAX
+                        } else {
+                            let share = size.min(piece) as f64 / piece as f64;
+                            QUIET + Duration::from_secs_f64(limit.as_secs_f64() * share)
+                        });
                     }
                     writer.send(message).await.map_err(gone)?;
                     sent.send(()).map_err(gone)?;
@@ -202,16 +223,8 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                     if let News::UsedUp { until } = news {
                         return Err(CarryError::UsedUp { until: Some(until) });
                     }
-                    if matches!(
-                        news,
-                        News::Posted(_)
-                            | News::Full
-                            | News::Pace { .. }
-                            | News::Wait { .. }
-                            | News::TooBig { .. }
-                    ) && pending.load(Ordering::Relaxed) > 0
-                        && pending.fetch_sub(1, Ordering::Relaxed) == 1
-                    {
+                    if matches!(news, News::Posted(_) | News::Full) {
+                        pending.lock().map_err(gone)?.pop_front();
                         heard.notify_one();
                     }
                     let size = frames.iter().map(|f| f.0.len()).sum::<usize>();
@@ -235,11 +248,12 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     };
     let silence = async {
         loop {
-            let wait = if pending.load(Ordering::Relaxed) == 0 {
-                Duration::from_secs(90)
-            } else {
-                limit
-            };
+            let wait = pending
+                .lock()
+                .map_err(gone)?
+                .front()
+                .copied()
+                .unwrap_or(QUIET);
             if timeout(wait, heard.notified()).await.is_err() {
                 return Err(CarryError::NotThere);
             }
@@ -291,8 +305,9 @@ impl Line for Connection {
         let bytes =
             bundle(what, frame.map(std::slice::from_ref).unwrap_or_default()).map_err(gone)?;
         let (done, ack) = mpsc::sync_channel(1);
+        let mail = frame.filter(|_| *what == Say::Mail).map(Frame::len);
         self.send
-            .try_send((Message::binary(bytes), frame.is_some(), done))
+            .try_send((Message::binary(bytes), mail, done))
             .map_err(gone)?;
         match self.patience {
             Some(t) => ack
@@ -330,7 +345,16 @@ mod tests {
             let heard = Notify::new();
             let socket =
                 WebSocketStream::from_raw_socket(watch_reads(a, &heard), Role::Client, None).await;
-            serve(socket, recv, &tx, &AtomicUsize::new(0), &heard, limit).await
+            serve(
+                socket,
+                recv,
+                &tx,
+                &AtomicUsize::new(0),
+                &heard,
+                limit,
+                PIECE_BYTES,
+            )
+            .await
         });
         TestLine {
             peer,
@@ -338,6 +362,84 @@ mod tests {
             answers,
             run,
         }
+    }
+
+    impl TestLine {
+        async fn send(&mut self, what: Say, size: usize) {
+            let send = self.send.clone();
+            let sent = tokio::task::spawn_blocking(move || {
+                let mut line = Connection {
+                    stop: Arc::new(Notify::new()),
+                    send,
+                    incoming: mpsc::sync_channel(1).1,
+                    bytes: Arc::new(AtomicUsize::new(0)),
+                    patience: None,
+                };
+                line.send(&what, Some(&Frame(vec![0; size])))
+            });
+            assert!(matches!(
+                self.peer.next().await,
+                Some(Ok(Message::Binary(_)))
+            ));
+            sent.await.unwrap().unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn live_and_look_without_a_pace_end_after_ninety_seconds() {
+        for what in [Say::Live, Say::Look] {
+            let mut line = connected("none").await;
+            line.send(what, 200).await;
+            let start = tokio::time::Instant::now();
+            let end = timeout(Duration::from_secs(91), line.run).await.unwrap();
+            assert_eq!(end.unwrap(), Err(CarryError::NotThere));
+            assert_eq!(start.elapsed().as_secs(), 90);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pace_cannot_take_the_place_of_a_mail_receipt() {
+        let mut line = connected("none").await;
+        line.send(Say::Mail, 200).await;
+        let pace = News::Pace {
+            ms: 100,
+            accepted: true,
+        };
+        line.peer
+            .send(Message::binary(bundle(&pace, &[]).unwrap()))
+            .await
+            .unwrap();
+        sleep(Duration::from_secs(91)).await;
+        assert!(!line.run.is_finished());
+        line.peer
+            .send(Message::binary(bundle(&News::Full, &[]).unwrap()))
+            .await
+            .unwrap();
+        let start = tokio::time::Instant::now();
+        assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
+        assert_eq!(start.elapsed().as_secs(), 90);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_small_mail_gets_its_share_of_the_message_time() {
+        let mut line = connected("3600").await;
+        line.send(Say::Mail, 200).await;
+        let start = tokio::time::Instant::now();
+        assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
+        assert!(
+            (91_171..=91_174).contains(&start.elapsed().as_millis()),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_short_message_time_still_allows_ninety_seconds() {
+        let mut line = connected("1").await;
+        line.send(Say::Mail, 600 * 1024).await;
+        let start = tokio::time::Instant::now();
+        assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
+        assert_eq!(start.elapsed().as_secs(), 91);
     }
 
     #[tokio::test(start_paused = true)]
@@ -377,7 +479,10 @@ mod tests {
         let mut line = connected("3600").await;
         let (done, _sent) = mpsc::sync_channel(1);
         let piece = Message::binary(vec![1; 8192]);
-        line.send.send((piece.clone(), true, done)).await.unwrap();
+        line.send
+            .send((piece.clone(), Some(8192), done))
+            .await
+            .unwrap();
         sleep(Duration::from_secs(100)).await;
         assert!(!line.run.is_finished(), "the upload is still in progress");
         assert_eq!(line.peer.next().await.unwrap().unwrap(), piece);
@@ -404,28 +509,17 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn an_unanswered_piece_gets_the_carriers_message_time() {
-        for seconds in ["124", "none"] {
+        for (seconds, expected) in [("124", 214), ("3600", 3690), ("none", 7200)] {
             let mut line = connected(seconds).await;
-            let (done, _sent) = mpsc::sync_channel(1);
+            line.send(Say::Mail, 600 * 1024).await;
             let start = tokio::time::Instant::now();
-            line.send
-                .send((Message::binary(vec![1]), true, done))
-                .await
-                .unwrap();
-            assert!(matches!(
-                line.peer.next().await,
-                Some(Ok(Message::Binary(_)))
-            ));
             if seconds == "none" {
                 sleep(Duration::from_secs(7200)).await;
                 assert!(!line.run.is_finished());
                 drop(line.peer);
             }
             assert_eq!(line.run.await.unwrap(), Err(CarryError::NotThere));
-            assert_eq!(
-                start.elapsed().as_secs(),
-                if seconds == "none" { 7200 } else { 124 }
-            );
+            assert_eq!(start.elapsed().as_secs(), expected);
         }
     }
 

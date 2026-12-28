@@ -21,6 +21,7 @@ pub struct Listening(pub TcpListener);
 pub struct Stream {
     tcp: TcpStream,
     progress: Progress,
+    before_upgrade: Option<[u8; 4]>,
     header: Vec<u8>,
     left: u64,
     fragmented: bool,
@@ -45,6 +46,7 @@ impl Listener for Listening {
         (
             Stream {
                 tcp,
+                before_upgrade: Some([0; 4]),
                 header: Vec::new(),
                 left: 0,
                 fragmented: false,
@@ -114,11 +116,24 @@ impl AsyncRead for Stream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        // If HTTP already read part of a frame, we can't time it from its start.
+        if self.progress.heard.borrow().is_some()
+            && self
+                .before_upgrade
+                .take()
+                .is_some_and(|end| &end != b"\r\n\r\n")
+        {
+            return Poll::Ready(Err(io::ErrorKind::InvalidData.into()));
+        }
         let before = buf.filled().len();
         let result = Pin::new(&mut self.tcp).poll_read(cx, buf);
-        // Only the WebSocket upgrade starts the clock.
-        if buf.filled().len() > before && self.progress.heard.borrow().is_some() {
-            self.incoming(&buf.filled()[before..])?;
+        let data = &buf.filled()[before..];
+        if let Some(end) = &mut self.before_upgrade {
+            let n = data.len().min(4);
+            end.rotate_left(n);
+            end[4 - n..].copy_from_slice(&data[data.len() - n..]);
+        } else if !data.is_empty() {
+            self.incoming(data)?;
         }
         result
     }

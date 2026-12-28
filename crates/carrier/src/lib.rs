@@ -44,7 +44,7 @@ impl Settings {
         Settings {
             homes,
             limits: CarrierLimits {
-                piece: Some(600 * 1024),
+                piece: Some(nonlinear_wire::carry::PIECE_BYTES),
                 waiting: Some(6 * 1024 * 1024),
                 frames: Some(nonlinear_wire::carry::FRAMES_MOST),
                 places: Some(1000),
@@ -73,6 +73,14 @@ pub async fn serve(
     settings: Settings,
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
+    if settings.limits.allowance.len() + usize::from(settings.requests_a_day.is_some())
+        > nonlinear_wire::carry::ALLOWANCES_MOST
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Give at most 100 allowances, including the daily request limit.",
+        ));
+    }
     if settings.queue == 0 || settings.queue > tokio::sync::Semaphore::MAX_PERMITS {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -88,4 +96,24 @@ pub async fn serve(
     // An upgraded connection lives outside the HTTP server.
     app.stopped.send_replace(true);
     result
+}
+
+#[tokio::test]
+async fn a_daily_request_limit_counts_towards_the_hundred_allowances() -> io::Result<()> {
+    use nonlinear_wire::carry::{Allowance, Of};
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let mut settings = Settings::new(vec![]);
+    settings.requests_a_day = Some(1);
+    settings.limits.allowance = vec![
+        Allowance {
+            of: Of::Requests,
+            most: 10,
+            used: None,
+            ends_at: 1,
+        };
+        100
+    ];
+    let result = serve(listener, settings, async {}).await;
+    assert!(result.is_err_and(|e| e.kind() == io::ErrorKind::InvalidInput));
+    Ok(())
 }

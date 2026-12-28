@@ -448,3 +448,22 @@ fn a_day_is_forgotten_only_when_both_clocks_are_a_day_past_it() {
     used.count(Of::Messages, 1, &limits, &reply_at(end + 86_400_000));
     assert_eq!(used.fill_in(&limits).allowance[0].used, Some(0));
 }
+
+#[test]
+fn too_many_allowances_keep_the_previous_limits() {
+    let home = DoorKey::random().unwrap();
+    let mut limits = month(None);
+    let before = limits.clone();
+    let mut new = limits.clone();
+    new.allowance.resize(100, limits.allowance[0].clone());
+    assert_eq!(about_with(&new).about(&home).unwrap().limits, new);
+    new.allowance.push(limits.allowance[0].clone());
+    let result = Used::default().refresh(
+        &about_with(&new),
+        &home,
+        &mut limits,
+        &reply_at(NOW + MONTH),
+    );
+    assert!(matches!(result, Err(CarryError::NotACarrier(_))));
+    assert_eq!(limits, before);
+}

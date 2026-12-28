@@ -83,9 +83,14 @@ impl Used {
     /// leaves out until both clocks are a day past their end.
     pub fn count(&mut self, of: Of, how_many: u64, limits: &CarrierLimits, reply: &Down) {
         let earlier = reply.now.min(SystemClock.now());
-        let recent = |end| earlier.saturating_sub(end) < 86_400_000;
+        const DAY: Ms = 86_400_000;
+        let recent = |end| earlier.saturating_sub(end) < DAY;
+        let latest = earlier.saturating_add(2 * DAY);
         self.counts.retain(|((_, _, _, end), _)| recent(*end));
-        self.full_until = self.full_until.filter(|end| recent(*end));
+        self.full_until = self
+            .full_until
+            .filter(|end| *end > earlier)
+            .map(|end| end.min(latest));
         for (at, allowance) in limits.allowance.iter().enumerate() {
             if allowance.of != of || !recent(allowance.ends_at) {
                 continue;
@@ -96,7 +101,7 @@ impl Used {
             } else if self.counts.len() >= self.most || self.full_until >= Some(key.3) {
                 // A carrier can invent endless dates. Treat any we can't
                 // count separately as spent, without losing an older count.
-                self.full_until = self.full_until.max(Some(key.3));
+                self.full_until = self.full_until.max(Some(key.3.min(latest)));
             } else {
                 self.counts.push((key, how_many));
             }
@@ -109,7 +114,10 @@ impl Used {
         for (at, allowance) in filled.allowance.iter_mut().enumerate() {
             let key = self.period(limits, at);
             let ours = self.counts.iter().find(|it| it.0 == key);
-            let missing = if self.full_until >= Some(key.3) {
+            let missing = if self
+                .full_until
+                .is_some_and(|end| key.3 <= end || self.counts.len() >= self.most)
+            {
                 allowance.most
             } else {
                 0
@@ -125,6 +133,40 @@ impl Used {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_extra_allowance_cannot_mark_years_as_spent() {
+        let mut used = Used::with_limit(0);
+        let mut limits = CarrierLimits::default();
+        limits.allowance.push(Allowance {
+            of: Of::Messages,
+            most: 100,
+            used: None,
+            ends_at: Ms::MAX,
+        });
+        let now = 1_000_000;
+        used.count(
+            Of::Messages,
+            1,
+            &limits,
+            &Down {
+                now,
+                ..Down::default()
+            },
+        );
+        let later = now + 2 * 86_400_000;
+        assert_eq!(used.full_until, Some(later));
+        used.count(
+            Of::Messages,
+            1,
+            &CarrierLimits::default(),
+            &Down {
+                now: later,
+                ..Down::default()
+            },
+        );
+        assert_eq!(used.full_until, None);
+    }
 
     #[test]
     fn changing_the_end_forever_cannot_grow_the_counts_forever() {
