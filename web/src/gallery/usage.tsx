@@ -3,7 +3,7 @@ import { dayAt } from '../parts/days.ts'
 import { TextLink } from '../parts/link.tsx'
 import { Toasts } from '../parts/toast.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
-import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkStats } from '../screens/usage-and-files.ts'
+import type { Agent, Behind, Limit, NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from '../screens/usage-and-files.ts'
 import { Usage } from '../screens/usage/usage.tsx'
 import { UsageWork } from '../screens/usage/work.tsx'
 import { called, ServerAway } from './called.ts'
@@ -192,7 +192,7 @@ function Plans({ of, with: counted, asking = [] }: { of: PlanAccount[]; with: To
   )
 }
 
-function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
+function Work({ of, waiting, stuck }: { of: WorkStats | null; waiting: number; stuck?: WorkNow['stuck'] }) {
   const [span, setSpan] = useState<Span>('30')
   const [now, setNow] = useState(of)
   // As for the tokens: the numbers of another span come a moment later, or when a test says so.
@@ -208,7 +208,7 @@ function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
   }, [come])
   return (
     <UsageWork
-      now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : [] }}
+      now={{ waiting, oldest: waiting > 0 ? clock(-1, 16) : null, stuck: stuck ?? (waiting > 0 ? [{ agent: 'agent-e', issue: 'TST-21' }] : []) }}
       stats={now}
       span={span}
       onSpan={(to) => { setSpan(to); if (!holds) setTimeout(come, 300) }}
@@ -221,6 +221,28 @@ function Work({ of, waiting }: { of: WorkStats | null; waiting: number }) {
   )
 }
 
+/** As long as the core lets a name be, without a place to break it. */
+const longName = (begin: string) => begin + 'n'.repeat(100 - begin.length)
+const longCrew = crew.slice(0, 3).map((agent, i) => ({ ...agent, name: longName(`agent-${String(i)}-`) }))
+const longAccounts: PlanAccount[] = [
+  { ...plan('1', longName('Account-'), longName('Program-'), longCrew, [limit(longName('Limit-'), 100, clock(3, 19)), limit('5 hours', 91, START + 2 * HOUR, START + HOUR)]),
+    working: { agents: longCrew.map(({ name }) => name), issues: ['TST-14'] } },
+  { ...plan('2', longName('Other-'), longName('Program-'), longCrew.slice(0, 1), []), answer: { kind: 'used_model', at: ASKED, shows: '/usage', last: null } },
+]
+const longTokens: Tokens = {
+  ...tokens,
+  agents: longCrew.map((agent) => ({ ...agent, model: longName('Model-'), counts: counts(2900, 520, 38, 22) })),
+  programs: [{ name: longName('Program-'), counts: counts(10_700, 2160, 144, 99) }],
+  models: [{ name: longName('Model-'), counts: counts(8000, 1610, 109, 68) }],
+  counted_programs: [longName('Program-')],
+  paid_in_span: [longName('Program-')],
+}
+const longStats: WorkStats = {
+  ...stats,
+  agents: stats.agents.slice(0, 3).map((agent, i) => ({ ...agent, name: longCrew[i]?.name ?? '' })),
+  projects: stats.projects.slice(0, 1).map((project) => ({ ...project, name: longName('Project-') })),
+}
+
 /** By the names of the drawings. Those with others have no drawing. */
 const states: Record<string, ReactNode> = {
   Usage: <Plans of={accounts} with={tokens} />,
@@ -230,6 +252,8 @@ const states: Record<string, ReactNode> = {
   UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, would_have_cost: null }} />,
   UsageNobody: <Plans of={[]} with={null} />,
   UsageMixed: <Plans of={mixed} with={tokens} asking={['2']} />,
+  UsageNames: <Plans of={longAccounts} with={longTokens} />,
+  UsageWorkNames: <Work of={longStats} waiting={4} stuck={longCrew.map(({ name }, i) => ({ agent: name, issue: `TST-${String(21 + i)}` }))} />,
   UsageWork: <Work of={stats} waiting={4} />,
   UsageWorkNothing: <Work of={noStats} waiting={0} />,
   ...fileStates,

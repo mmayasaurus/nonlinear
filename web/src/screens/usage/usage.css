@@ -22,6 +22,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* A name can have 100 letters and no place to break. It never makes the page wider. */
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 22px;
@@ -40,7 +42,11 @@
 
     > p {
       flex: 1;
+      min-width: 0;
       font-size: 16px;
+    }
+    > .button {
+      flex: none;
     }
   }
 
@@ -262,6 +268,12 @@
 
     strong {
       font-weight: 600;
+    }
+    /* A long name ends with three dots inside its cell. */
+    th > strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   }
 
@@ -487,7 +499,8 @@
       font-size: 20px;
       font-weight: 700;
     }
-    span {
+    /* Only what says which bars it is: the words of the button below are in a span too. */
+    span[data-side] {
       display: flex;
       align-items: center;
       gap: 6px;

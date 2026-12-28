@@ -325,6 +325,29 @@ test('every number can be pressed easily, and reached with Tab', async ({ page }
   await expect(said(page)).toContainText('Checked by agent-a')
 })
 
+test('names as long as the core allows stay inside the smallest window', async ({ page }) => {
+  await page.setViewportSize(small)
+  /** How far anything stands out at the right of the page, in pixels. */
+  const out = () => page.locator('.usage-body').evaluate((box) => {
+    const edge = box.getBoundingClientRect().right
+    const inScroller = (one: Element) => one.closest('.by-day-table') !== null
+    return Math.round(Math.max(box.scrollWidth - box.clientWidth, ...[...box.querySelectorAll('*')].filter((one) => !inScroller(one)).map((one) => one.getBoundingClientRect().right - edge)))
+  })
+  await open(page, 'UsageNames')
+  expect(await out()).toBeLessThanOrEqual(0)
+  // The name of a limit ends before its bar begins.
+  const limit = page.locator('.limit').first()
+  const [name, bar] = [await limit.locator('.limit-name').boundingBox(), await limit.locator('.limit-bar').boundingBox()]
+  expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual(bar?.x ?? 0)
+  for (const way of ['By program', 'By model', 'By agent']) {
+    await page.getByRole('radio', { name: way }).click()
+    expect(await out(), way).toBeLessThanOrEqual(0)
+  }
+  await open(page, 'UsageWorkNames')
+  expect(await out()).toBeLessThanOrEqual(0)
+  await expect(page.getByRole('link', { name: 'Answer them' })).toBeInViewport({ ratio: 1 })
+})
+
 test('nothing done yet says so in words, not with empty charts', async ({ page }) => {
   await open(page, 'UsageWorkNothing')
   await expect(page.locator('.usage-now')).toContainText('Nothing waits for you.')
