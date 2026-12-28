@@ -53,6 +53,7 @@ const line = (id: number, text: string, isShown: boolean): DoneMeans => ({
   proof: null,
   by: isShown ? 'agent-a' : null,
   attachment: null,
+  gone_file: null,
 })
 const means = [line(1, 'Two agents can’t claim the same issue', true), line(2, 'A claim ends by itself', true), line(3, 'The board says who has it', false)]
 const files = ['notes.md', 'board.png', 'claims.rs', 'film.mov']

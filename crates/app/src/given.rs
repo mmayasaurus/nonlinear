@@ -7,6 +7,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{self, PathBuf};
 
 use nonlinear_core::{CoreError, Home};
+use nonlinear_server::Places;
 use nonlinear_wire::CopyKind;
 
 /// Where the server listens, unless something else does already.
@@ -130,6 +131,17 @@ impl Data {
         self.kind() == CopyKind::Everyday
     }
 
+    /// Where the owner's AI programs and their settings are, for the one that opens the
+    /// everyday folder. A trial that only calls itself everyday doesn't get them: it would
+    /// start the owner's programs.
+    pub fn places(&self) -> Option<Places> {
+        match self {
+            #[cfg(feature = "everyday")]
+            Data::Everyday => Places::of_this_mac(),
+            Data::Test(_) => None,
+        }
+    }
+
     /// The name that the Mac knows this app by. A second start of the same app only shows the
     /// window of the first one, and goes by this. So a copy for tests has another one for each
     /// folder.
@@ -137,13 +149,22 @@ impl Data {
         match self {
             #[cfg(feature = "everyday")]
             Data::Everyday => app.into(),
+            Data::Test(_) => format!("{app}.test-{}", self.sign()),
+        }
+    }
+
+    /// Stands for the folder wherever the copies of the app share something.
+    pub fn sign(&self) -> String {
+        match self {
+            #[cfg(feature = "everyday")]
+            Data::Everyday => "everyday".into(),
             Data::Test(folder) => {
                 let whole = path::absolute(folder).unwrap_or_else(|_| folder.clone());
                 let folder = Home::place(folder).unwrap_or(whole);
                 let mut hash = DefaultHasher::new();
                 // By its parts, so that a slash more makes no difference.
                 folder.components().collect::<PathBuf>().hash(&mut hash);
-                format!("{app}.test-{:016x}", hash.finish())
+                format!("{:016x}", hash.finish())
             }
         }
     }

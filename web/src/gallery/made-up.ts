@@ -38,7 +38,7 @@ export const known: Known = {
     ['Bug', 'stuck', 'Kind'], ['Idea', 'rev', 'Kind'], ['Screens', 'check', null], ['Database', 'done', null],
   ] as const).map(([name, color, group], i) => ({ id: i + 1, team: null, group, pick_one: group !== null, name, color })),
   crew: crew.map(([name, portrait], i) => ({
-    id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [],
+    id: i + 1, name, family: 'model', portrait, strengths: '', account: null, teams: [], teams_in_trash: [],
   })),
 }
 

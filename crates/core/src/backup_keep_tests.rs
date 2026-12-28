@@ -8,7 +8,8 @@ use std::process::Command;
 use tempfile::TempDir;
 
 use super::{
-    name_of, read_name, snapshots_in, take_away, take_away_emptied, take_away_old, take_file,
+    DAY, HOUR, all_gone_by, month, name_of, no_longer_needed, read_name, snapshots_in, take_away,
+    take_away_emptied, take_away_old, take_file,
 };
 use crate::Ms;
 
@@ -143,4 +144,35 @@ fn a_folder_with_something_else_in_it_stays_whole() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     take_away(&dir, &["nonlinear.db", "nonlinear.db-wal"]).unwrap();
     assert!(!dir.exists());
+}
+
+/// What is said is never too early, whether the next one is made in an hour or not before
+/// the next month. And in the second case it isn't much too late either.
+#[test]
+fn whatever_is_there_now_is_gone_by_the_day_that_is_said() {
+    assert_eq!(all_gone_by(&[], NOON), None);
+    let next_month = month(NOON).unwrap() + 1;
+    for (every, first) in [(HOUR, 3), (DAY, 40), (31 * DAY, 11), (HOUR, 0)] {
+        let there: Vec<Ms> = (0..=first).map(|n| NOON - n * every).collect();
+        let by = all_gone_by(&there, NOON).unwrap();
+        let seen_until = |waits: bool| {
+            let mut left = there.clone();
+            let mut seen = NOON;
+            for now in (1..).map(|n| NOON + n * HOUR).take_while(|now| *now <= by) {
+                if waits && month(now).unwrap() < next_month {
+                    continue;
+                }
+                left.push(now);
+                let gone = no_longer_needed(&left, now);
+                left.retain(|at| !gone.contains(at));
+                if there.iter().any(|at| left.contains(at)) {
+                    seen = now;
+                }
+            }
+            seen
+        };
+        assert!(seen_until(false) < by, "every {every}");
+        let seen = seen_until(true);
+        assert!(seen < by && by - seen <= 2 * DAY, "{}", (by - seen) / HOUR);
+    }
 }

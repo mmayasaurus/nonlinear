@@ -331,6 +331,10 @@ fn only_one_file_reaches_other_programs() {
         ("open_link", "open_url(url, None::<&str>)"),
         ("open_file", "open_path(path, None::<&str>)"),
         ("show_in_finder", "reveal_item_in_dir(path)"),
+        (
+            "open_notice_settings",
+            "open_url(bundle::notice_settings(), None::<&str>)",
+        ),
         ("run_in_terminal", "open_path(program, Some(\"Terminal\"))"),
         ("at_login", "login::at_login(&self.app, on)"),
         ("ask", "mac::ask(question)"),
@@ -469,10 +473,30 @@ fn packing_adds_only_what_goes_along() {
 }
 
 #[test]
-fn only_two_files_talk_to_the_mac_itself() {
+fn only_three_files_talk_to_the_mac_itself() {
     let unsafe_code = with("unsafe ");
     let names: Vec<&str> = unsafe_code.keys().map(String::as_str).collect();
-    assert_eq!(names, ["mac.rs", "trial.rs"]);
+    assert_eq!(names, ["mac.rs", "notice_center.rs", "trial.rs"]);
+}
+
+/// A test or a try that got there would ask whoever sits at that Mac, and what they answer stays.
+#[test]
+fn apples_notices_are_in_one_file_that_no_try_has() {
+    let names: Vec<String> = with("objc2_user_notifications").into_keys().collect();
+    assert_eq!(names, ["notice_center.rs"]);
+    only_in("currentNotificationCenter", &[("notice_center.rs", 1)]);
+    let main = &sources()["main.rs"];
+    let left_out = "#[cfg(not(feature = \"trial\"))]\nmod notice_center;";
+    assert!(main.contains(left_out), "{main}");
+    // Whoever starts it looks first whether this is an app, or the Mac ends the program.
+    let center = &sources()["notice_center.rs"];
+    let (_, new) = center.split_once("pub fn new(").unwrap();
+    let (first, _) = new.split_once("guarded(").unwrap();
+    assert!(first.contains("may_ask_apple()?;"), "{first}");
+    let (_, look) = center.split_once("fn may_ask_apple(").unwrap();
+    let (look, _) = look.split_once("impl NoticeCenter").unwrap();
+    assert!(look.contains("bundle::identifier().ok_or("), "{look}");
+    assert!(look.contains("NSBundle::mainBundle().bundleIdentifier()"));
 }
 
 /// There is one way out that asks nobody, and it is for when nobody is there.
@@ -679,7 +703,10 @@ fn ci_runs_the_tries_about_what_a_page_can_reach() {
             "the_page_about_a_problem_can_call_nothing_either",
             "the_page_gets_the_key_once_for_each_load_and_it_works",
             "the_page_gets_the_region_as_it_gets_the_key",
+            "the_page_offers_notices_and_hears_when_the_mac_allows_them",
             "trying_again_while_the_data_is_away_begins_nothing_new",
+            "what_the_page_in_front_doesnt_take_comes_as_a_notice",
+            "while_a_window_is_in_front_the_page_says_it",
             "without_the_list_a_window_comes_all_the_same",
         ]
     );

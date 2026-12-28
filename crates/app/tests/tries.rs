@@ -1339,6 +1339,25 @@ fn quitting_asks_first_while_agents_work() {
     assert!(app.log().contains("stopping"), "{}", app.log());
 }
 
+/// Whoever works at this Mac meanwhile, or another try, can take the front at any moment. The Mac
+/// tells that to the question, and it lets go of Return. This looks at the driver, not at the app.
+#[test]
+fn return_gets_to_a_question_although_another_program_was_in_front() {
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        let agent = bench.agent("agent-a", "one");
+        let issue = bench.issue("one");
+        bench.store.claim(&agent.ctx(), &issue, false, &[]).unwrap();
+    });
+    let app = mac.start();
+    app.page();
+    app.tell(&json!({ "do": "quit" }));
+    app.alert();
+    assert_eq!(app.does("the_front_goes"), true);
+    assert_eq!(app.does("return"), true);
+    until("no question", || app.does("alert").is_null().then_some(()));
+}
+
 /// Its first moments count too: it doesn't know yet who is at work.
 #[test]
 fn quitting_while_it_starts_asks_as_well() {
@@ -2632,7 +2651,8 @@ fn beginning_anew_takes_a_second_yes() {
         assert!(texts.contains("look there first"), "{texts}");
         // Return presses neither of them. The Mac gives a button of this name Escape instead.
         assert_eq!(alert["return_presses"], Value::Null, "{alert}");
-        assert_eq!(app.does("return"), false);
+        let pressed = app.does("return");
+        assert_eq!(pressed, "no button of the question has that key");
         // Nothing happens before the answer.
         thread::sleep(A_MOMENT);
         assert!(app.does("alert").is_object());
@@ -2963,6 +2983,355 @@ fn a_copy_for_tests_never_starts_at_login() {
     let now = app.call(&page, &json!({ "window": { "at_login": { "on": null } } }));
     assert_eq!(now["body"]["ok"], false, "{now}");
     assert!(app.asked_nothing("at_login"));
+}
+
+// ---- Notices on the Mac ----
+//
+// The Mac is made up here: see `Center` in `src/trial.rs`. No real notice is ever shown, and nobody
+// is asked for anything.
+
+/// One about the issue with this number, as the server says it.
+fn notice(line: u32, kind: &str) -> Value {
+    json!({
+        "line": line, "at": 1_000, "kind": kind, "by": "agent-a", "issue": format!("TST-{line}"),
+        "title": "Some issue",
+    })
+}
+
+/// A Mac on which some time goes by ten times as fast, with two issues in the data folder.
+fn with_notices(at_login: bool) -> (Mac, App) {
+    let mac = Mac::new();
+    mac.fill(|bench| {
+        bench.issue("one");
+        bench.issue("two");
+    });
+    let mut command = mac.command();
+    command.env("NONLINEAR_TRIAL_SOONER", "10");
+    if at_login {
+        command.arg("--at-login");
+    }
+    let app = App::start(command);
+    (mac, app)
+}
+
+/// Its page, although it isn't in sight.
+fn unseen_page(app: &App) -> String {
+    let page = until("a window with our page", || {
+        let all = app.windows();
+        let mut labels = all.as_object()?.keys();
+        labels.find(|label| label.starts_with("page-")).cloned()
+    });
+    app.loaded(&page);
+    assert_eq!(app.windows()[&page]["visible"], false);
+    page
+}
+
+/// Keeps what the page hears by an event, and takes it.
+fn listen(app: &App, page: &str) {
+    app.js(
+        page,
+        "window.went = [];
+         for (const name of ['go', 'notices', 'told', 'offer-notices'])
+           window.addEventListener('nonlinear:' + name, (event) => {
+             window.went.push([name, event.detail]); event.preventDefault() }); 1",
+    );
+}
+
+/// Waits until this is the last of its kind that the page has heard. One of another kind can come
+/// after it at any time: what the Mac says about notices is looked up on a thread of its own.
+fn hears(app: &App, page: &str, what: &Value) {
+    let last = format!(
+        "window.went.findLast((one) => Array.isArray(one) && one[0] === {}) ?? window.went.at(-1) \
+         ?? null",
+        what[0]
+    );
+    if within(*LONG, || (app.js(page, &last) == *what).then_some(())).is_none() {
+        let went = app.js(page, "window.went");
+        panic!("waited too long for {what} in the page, which has heard {went}");
+    }
+}
+
+fn mac_says(app: &App, says: &str, owner: &str) {
+    app.send(json!({ "answers": { "mac_shows": says, "owner_says": owner } }));
+}
+
+#[test]
+fn a_notice_comes_while_nobody_looks_and_several_are_one() {
+    let (_mac, app) = with_notices(true);
+    unseen_page(&app);
+    // As on a Mac where nobody has allowed anything.
+    assert_eq!(
+        app.send(json!({ "tell": notice(1, "stuck") }))["Ok"],
+        "unable"
+    );
+    assert!(app.asked_nothing("notice"));
+    mac_says(&app, "allowed", "allowed");
+    let told = |line, kind| app.send(json!({ "tell": notice(line, kind) }))["Ok"].clone();
+    assert_eq!(told(1, "stuck"), "shown");
+    let one = app.asked("notice");
+    assert!(
+        one["name"].as_str().unwrap().ends_with("-1-1-2090836278"),
+        "{one}"
+    );
+    assert_eq!(
+        one,
+        json!({
+            "name": one["name"], "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
+            "text": "TST-1, Some issue", "address": "/issues/TST-1",
+        })
+    );
+    assert_eq!(told(2, "asked"), "with_others");
+    let one = app.hear("one for both", |line| {
+        let notice = &line["asked"]["notice"];
+        (notice["lines"] == json!([1, 2])).then(|| notice.clone())
+    });
+    assert_eq!(one["title"], "2 things need you");
+    assert_eq!(app.send(json!({ "over": [1] })), json!([1, 2]));
+    assert_eq!(app.send(json!({ "over": [1, 2] })), json!([]));
+}
+
+#[test]
+fn a_click_on_a_notice_opens_the_window_at_that_place() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    let unseen = |how: &str| {
+        app.with(&page, how);
+        until("a window out of sight", || {
+            (app.windows()[&page]["visible"] == false).then_some(())
+        });
+    };
+    let click = |address: Value| app.send(json!({ "click_notice": address }));
+    for (before, address, opens) in [
+        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("red", json!("/issues/TST-2"), "/issues/TST-2"),
+        ("minimize", json!("/inbox"), "/inbox"),
+        // Gone, never there, and nothing that we ever wrote into a notice.
+        ("red", json!("/issues/TST-99"), "/waiting"),
+        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("in sight", json!("https://example.com/"), "/waiting"),
+        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("in sight", json!("/issues/../v1/call"), "/waiting"),
+        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("in sight", Value::Null, "/waiting"),
+    ] {
+        if before != "in sight" {
+            unseen(before);
+        }
+        click(address);
+        hears(&app, &page, &json!(["go", opens]));
+        assert_eq!(app.window("page-"), page, "{before}");
+    }
+    // A page that doesn't know the event is sent there.
+    app.js(&page, "location.reload()");
+    until("the page again", || {
+        (app.js(&page, "typeof window.went") == "undefined").then_some(())
+    });
+    app.loaded(&page);
+    click(json!("/issues/TST-2"));
+    until("the issue", || {
+        (app.js(&page, "location.pathname") == "/issues/TST-2").then_some(())
+    });
+}
+
+/// Each click asks the disk first, and one of an issue takes longer than the others or shorter.
+#[test]
+fn of_two_clicks_the_last_one_counts() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    let both = ["/issues/TST-1", "/waiting"];
+    for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(5) {
+        app.tell(&json!({ "click_notice": first }));
+        app.send(json!({ "click_notice": last }));
+        hears(&app, &page, &json!(["go", last]));
+        // Whatever comes too late would be there after that.
+        thread::sleep(Duration::from_millis(100));
+        hears(&app, &page, &json!(["go", last]));
+    }
+}
+
+/// The window changes on the main thread, a moment after the look at which click was the last one.
+#[test]
+fn a_click_that_comes_in_that_moment_counts() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    hears(&app, &page, &json!(["go", "/waiting"]));
+    // The first one would have been there before it.
+    assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
+}
+
+/// Another notice may be on its way just then, and the Mac takes its time with it.
+#[test]
+fn a_click_doesnt_wait_for_a_mac_that_hangs() {
+    let (_mac, app) = with_notices(true);
+    let page = unseen_page(&app);
+    listen(&app, &page);
+    mac_says(&app, "allowed", "allowed");
+    app.send(json!({ "mac_hangs": true }));
+    app.send(json!({ "tell": notice(1, "stuck"), "dont_wait": true }));
+    app.asked("a_mac_that_hangs");
+    app.send(json!({ "click_notice": "/issues/TST-2" }));
+    hears(&app, &page, &json!(["go", "/issues/TST-2"]));
+    assert!(app.asked_nothing("notice"));
+    app.send(json!({ "mac_hangs": false }));
+    assert_eq!(app.asked("notice")["lines"], json!([1]));
+}
+
+/// The Mac starts the app for a click, and says so before the server runs.
+#[test]
+fn a_click_that_starts_the_app_opens_that_place_too() {
+    for (clicked, opens) in [
+        ("/issues/TST-2", "/issues/TST-2"),
+        ("/issues/TST-99", "/waiting"),
+    ] {
+        let mac = Mac::new();
+        mac.fill(|bench| {
+            bench.issue("one");
+            bench.issue("two");
+        });
+        // Whoever holds the folder keeps it from starting for a second.
+        let held = Home::open(&mac.data()).unwrap();
+        let app = at_login(&mac);
+        app.send(json!({ "click_notice": clicked }));
+        drop(held);
+        let page = app.page();
+        assert_eq!(app.js(&page, "location.pathname"), opens);
+    }
+}
+
+#[test]
+fn while_a_window_is_in_front_the_page_says_it() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    listen(&app, &page);
+    mac_says(&app, "allowed", "allowed");
+    app.keys(&page, &["a"]);
+    let told = app.send(json!({ "tell": notice(1, "needs_your_check") }));
+    assert_eq!(told["Ok"], "in_the_page");
+    let words = json!({
+        "title": "Something needs your check", "text": "TST-1, Some issue",
+        "address": "/issues/TST-1",
+    });
+    hears(&app, &page, &json!(["told", words]));
+    assert!(app.asked_nothing("notice"));
+    // Nobody sits there any more.
+    app.send(json!({ "do": "nobody_was_here_for", "seconds": 300 }));
+    assert_eq!(
+        app.send(json!({ "tell": notice(2, "stuck") }))["Ok"],
+        "shown"
+    );
+    assert_eq!(app.asked("notice")["lines"], json!([2]));
+}
+
+/// A page that is only just there, or that doesn't know the event.
+#[test]
+fn what_the_page_in_front_doesnt_take_comes_as_a_notice() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    mac_says(&app, "allowed", "allowed");
+    app.keys(&page, &["a"]);
+    let told = app.send(json!({ "tell": notice(1, "stuck") }));
+    assert_eq!(told["Ok"], "shown");
+    assert_eq!(app.asked("notice")["title"], "agent-a is stuck");
+}
+
+/// The Mac never gets them then.
+#[test]
+fn what_still_waited_when_the_app_ends_is_in_the_log() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    // It waits for half a minute here, and the app ends before that.
+    let mut app = at_login(&mac);
+    unseen_page(&app);
+    mac_says(&app, "allowed", "allowed");
+    let told = |line| app.send(json!({ "tell": notice(line, "stuck") }))["Ok"].clone();
+    assert_eq!((told(1), told(2)), (json!("shown"), json!("with_others")));
+    assert!(app.shut_down());
+    assert!(app.ended().success(), "{}", app.log());
+    until("the end of the log", || {
+        app.log().contains("so 1 thing stands only").then_some(())
+    });
+}
+
+/// From the first notice that nobody was told, to the switch in the Mac's settings.
+#[test]
+fn the_page_offers_notices_and_hears_when_the_mac_allows_them() {
+    let (_mac, app) = with_notices(true);
+    let page = unseen_page(&app);
+    listen(&app, &page);
+    mac_says(&app, "unasked", "off");
+    let ask = |op: &str| app.call(&page, &json!({ "window": op }))["body"]["ok"].clone();
+    assert_eq!(ask("mac_shows"), "unasked");
+    let told = app.send(json!({ "tell": notice(1, "stuck") }));
+    assert_eq!(told["Ok"], "unasked");
+    app.menu("Window", "Open Nonlinear");
+    app.window("page-");
+    app.keys(&page, &["a"]);
+    let missed = json!({ "what": "stuck", "by": "agent-a", "at": 1_000 });
+    hears(&app, &page, &json!(["offer-notices", missed]));
+    assert!(app.asked_nothing("ask_for_notices"));
+    // The owner clicks the Mac's question itself. That is a no, and there is a switch.
+    assert_eq!(ask("ask_for_notices"), "off");
+    hears(&app, &page, &json!(["notices", "off"]));
+    app.asked("ask_for_notices");
+    assert_eq!(ask("open_notice_settings"), Value::Null);
+    let opened = app.asked("open_notice_settings");
+    let opened = opened.as_str().unwrap();
+    assert!(opened.contains("Notifications-Settings"), "{opened}");
+    mac_says(&app, "allowed", "off");
+    hears(&app, &page, &json!(["notices", "allowed"]));
+}
+
+/// A page that doesn't know of notices, or that isn't there yet, isn't an owner who said "Not now".
+#[test]
+fn notices_are_offered_until_a_page_takes_it_and_then_never_again() {
+    let mac = Mac::new();
+    mac.fill(|_| ());
+    let note = || {
+        let find = Command::new("/usr/bin/find")
+            .arg(mac.dir.path().join("home"))
+            .args(["-name", "offered-notices.txt"])
+            .output()
+            .unwrap();
+        !find.stdout.is_empty()
+    };
+    for takes in [false, true] {
+        let app = at_login(&mac);
+        let page = unseen_page(&app);
+        app.js(
+            &page,
+            &format!(
+                "window.went = [];
+                 window.addEventListener('nonlinear:offer-notices', (event) => {{
+                   window.went.push('offered'); if ({takes}) event.preventDefault() }}); 1"
+            ),
+        );
+        mac_says(&app, "unasked", "off");
+        app.send(json!({ "tell": notice(1, "stuck") }));
+        app.menu("Window", "Open Nonlinear");
+        app.window("page-");
+        app.keys(&page, &["a"]);
+        hears(&app, &page, &json!("offered"));
+        if takes {
+            until("the note", || note().then_some(()));
+        } else {
+            thread::sleep(A_MOMENT);
+            assert!(!note());
+        }
+    }
+    let app = at_login(&mac);
+    let page = unseen_page(&app);
+    listen(&app, &page);
+    mac_says(&app, "unasked", "off");
+    app.send(json!({ "tell": notice(1, "stuck") }));
+    app.menu("Window", "Open Nonlinear");
+    app.window("page-");
+    app.keys(&page, &["a"]);
+    thread::sleep(A_MOMENT);
+    assert_eq!(app.js(&page, "window.went"), json!([]));
 }
 
 // ---- Menus, the icon, the keys ----

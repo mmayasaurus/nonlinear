@@ -22,6 +22,9 @@ in here that was created before that, if it is newer. If it was nonlinear.db-wal
 that was written over, try nonlinear.db from the right folder in here too,
 alone. Take whichever has more.
 
+If you want to begin in a new folder with a backup, as on another Mac, go to IN
+A NEW FOLDER at the end.
+
 
 WHAT IS IN HERE
 
@@ -105,8 +108,50 @@ If you took nonlinear.db from a folder in here, do that only if the folder
 is: it may have newer files that no backup has. What is missing then may still
 be in "backups". Leave that there too: Nonlinear can't put the two together yet.
 
+Don't empty the trash in Nonlinear until you know that you stay with what you
+see there now. The attached files are all in the one folder "files", whichever
+nonlinear.db is beside it. One that you remove for good now can be missing
+later, if you go back to what you moved out.
+
 To try another folder, begin again at 1. Keep what you moved out, each time. To
-undo this, do the same steps with the files that you moved out first.
+undo this, do the same steps with the files that you moved out first. If you
+moved out the folder "files" too, change it back in the same way.
 
 Apart from that, leave everything else in the data folder where it is. If an
 agent is turned away after that, its new key is in keys.json there.
+
+
+IN A NEW FOLDER
+
+This is for another Mac, or for when the data folder is gone. It takes nothing
+but a backup, so what was done after that isn't in it.
+
+The backups are in the folder "backups" of the data folder, and in the second
+backup folder, in the folder whose name begins with nonlinear-backup-. If there
+is more than one of those, each has the time in its name at which it was made,
+and one without a time is older. Take the newest one that has a backup in it.
+
+Each backup is a folder that is named after its time. When they are sorted by
+name, the newest is the last one whose name begins with a year. Leave out any
+whose name ends in .partial: it was cut off.
+
+1. Quit Nonlinear, if it runs. Click its icon in the menu bar, which looks like
+   an N, choose "Quit Nonlinear", and wait until the icon is gone. If it runs in
+   a Terminal window, press Control-C there, and wait until it has ended.
+2. The data folder of the app is called Nonlinear. To see where it belongs,
+   press Shift-Command-G in the Finder and enter:
+   ~/Library/Application Support
+   If there is a folder Nonlinear there already, give it another name and keep
+   it. Then make a new, empty folder that is called Nonlinear.
+3. Copy nonlinear.db from the newest backup into the new folder. Nothing else
+   from that backup is needed.
+4. Copy the whole folder "files" too, which is beside the backups. It has the
+   attached files, under names that only Nonlinear knows.
+5. Start Nonlinear, and look whether your issues are there. If they aren't, do
+   this again with the backup before, or with an older folder: somebody may have
+   begun with an empty database first. Open an attached file. If one is missing,
+   stop Nonlinear and do step 4 again.
+6. If Nonlinear says that there is no second backup folder, choose it again.
+   That makes a new folder beside the old one.
+
+Leave the backups where they are. Each agent gets a new key by itself.

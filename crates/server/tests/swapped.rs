@@ -765,10 +765,13 @@ fn a_start_that_cant_save_all_the_keys_it_makes_saves_none() {
 
     let (code, said) = Running::begin(top).ends();
     assert_eq!(code, Some(1), "{said}");
-    assert!(
-        said.contains("breaks one of the database's rules"),
-        "{said}"
+    let what_to_do = format!(
+        "The database in the folder below has a rule that refuses what every start saves, so \
+         Nonlinear doesn't start. Put back a backup from a time when it still started, or ask \
+         whoever gave you this folder.\n> {}",
+        data.canonicalize().unwrap().display()
     );
+    assert!(said.contains(&what_to_do), "{said}");
     assert!(fs::read(&db).unwrap() == before, "the database");
     let copy = top.join("copy");
     copy_folder(&data, &copy);

@@ -192,7 +192,7 @@ pub enum For { Look, Write }   pub struct Fenced { /* private */ }              
 pub enum Not { OtherFolder, MainCopy, Hidden, StartsPrograms, Outside, Git, Link }      // Hidden: usually holds passwords
 impl Store { pub fn fence(&self, folder: &Path, path: &str, what: For) -> Result<Fenced, Not>; }
 pub fn holds_passwords(path: &str, first: &[u8]) -> bool;   pub fn starts_programs(path: &str) -> bool;      // both pure
-PinnedTo::Lines { /* added to stage 8's PinnedTo */ clone: i64, branch: String, path: String, side: Side, from: u32, to: u32, quote: Quote, seen: Option<Quote>, commit: String }
+PinnedTo::Lines { /* added to stage 8's PinnedTo */ repo: Option<String>, clone: i64, branch: String, path: String, side: Side, from: u32, to: u32, quote: Quote, seen: Option<Quote>, commit: String }
 pub enum Side { Before, Now }   pub struct Quote { pub lines: String, pub above: String, pub below: String }   // three lines each; `lines` at most 200
 pub fn find_lines(first: &Quote, seen: Option<&Quote>, text: &str, near: u32) -> (Option<(u32, u32)>, Found);      // pure
 impl Store { pub fn lines_moved(&self, clone: i64, branch: &str, path: &str, now: Option<&str>, renamed_to: Option<&str>) -> Result<Vec<i64>, CoreError>; }
@@ -216,7 +216,7 @@ a_note_goes_with_a_renamed_file()                // and with the branch into ano
 a_note_on_a_removed_line_stays_on_the_old_side()   a_note_on_a_password_file_is_refused()
 a_brief_quotes_the_lines_with_the_note()         // file, lines, the words as somebody's words; at most 20 lines each
 ```
-- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core --test fence --test line_notes`. Expected: they don't compile. **Step 3: Implement.** The fence opens the file without following links and then asks the Mac for the true path of what it opened (`rustix::fs::getpath`), so a link that is swapped in between gains nothing. `pin_ref` is `<clone>:<branch>:<path>`. **Step 4: Run them.** Expected: 6 and 8 passed. **Step 5: Commit.** `git commit -m "core: fence off the files, and keep notes on their lines"`
+- [ ] **Step 2: Run them.** `cargo test -p nonlinear-core --test fence --test line_notes`. Expected: they don't compile. **Step 3: Implement.** The fence opens the file without following links and then asks the Mac for the true path of what it opened (`rustix::fs::getpath`), so a link that is swapped in between gains nothing. `pin_ref` is `<clone>:<branch>:<path>`. `repo` is the repository as GitHub names it, so somebody else who has it can place the note (9f). **Step 4: Run them.** Expected: 6 and 8 passed. **Step 5: Commit.** `git commit -m "core: fence off the files, and keep notes on their lines"`
 
 ### Task 4: Server: what changed, live
 **Files:** Create: `crates/server/src/code/{git,look,live}.rs`. Modify: `watch.rs`, `call.rs`. Test: `crates/server/tests/code.rs`, in throwaway repositories
@@ -391,4 +391,4 @@ A language server is a program that knows a language and tells an editor about e
 - [ ] **Step 2: Implement, commit.** `git commit -m "web: review pull requests with GitHub's threads"` The parity row "Reading and reviewing changes in the app, review queue" is done with this. Guided reviews, a review agent, stacked pull requests, and merging from the phone stay in 9c.
 
 ## What this plan leaves for later
-A debugger and extensions. Marking a spot in the *running* app, as on the canvas (its notes could take it: one more `PinnedTo`). An agent that uses the running app by itself, and pictures of it as proof (6b). Orchestrators that start conversations (6b; Google's own answers on that differ, so ask again then). Programs of agents in the cloud (10). Asking the whole code a question (6a). Committing and pushing with buttons. Editing on the phone. A shared look for terminal colors (4).
+**Together with somebody else, after 9g:** looking at the running app, as pictures over the live room, only while a bar says "Person B is watching". Typing in one's terminal is a task of its own with an attack and a yes, off: "Whoever types there can do on this Mac everything that you can." A debugger and extensions. Marking a spot in the *running* app, as on the canvas (its notes could take it: one more `PinnedTo`). An agent that uses the running app by itself, and pictures of it as proof (6b). Orchestrators that start conversations (6b; Google's own answers on that differ, so ask again then). Programs of agents in the cloud (10). Asking the whole code a question (6a). Committing and pushing with buttons. Editing on the phone. A shared look for terminal colors (4).

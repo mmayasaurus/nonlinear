@@ -18,8 +18,10 @@ use common::open::{Line, Open, files_in, got, holds, names, open, until, until_i
 use common::window_ops::{window_ops, window_place};
 use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
 
-use nonlinear_server::{Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Window};
-use nonlinear_wire::{AiProgram, CopyKind, SignInTo};
+use nonlinear_server::{
+    Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Told, Window,
+};
+use nonlinear_wire::{AiProgram, CopyKind, MacShows, SignInTo};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -1006,6 +1008,9 @@ fn the_owner_chooses_folders_and_where_copies_go() {
         json!({ "sign_in": { "to": "github" } }),
         json!({ "at_login": {} }),
         json!({ "new_window": { "address": "/" } }),
+        json!("mac_shows"),
+        json!("ask_for_notices"),
+        json!("open_notice_settings"),
     ] {
         assert_eq!(Some(s.asks(&op).refused(502)), fails, "{op}");
     }
@@ -1083,8 +1088,25 @@ impl Desk for Waiting {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.desk.show_in_finder(path)
     }
-    fn tell(&self, notice: &MacNotice) -> Result<(), String> {
+    fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.desk.tell(notice)
+    }
+    fn notices_there(&self) -> Vec<i64> {
+        self.desk.notices_there()
+    }
+    fn notices_over(&self, lines: &[i64]) {
+        self.desk.notices_over(lines);
+    }
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        self.desk.mac_shows()
+    }
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        let says = self.desk.ask_for_notices();
+        self.wait();
+        says
+    }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.desk.open_notice_settings()
     }
     fn badge(&self, waiting: u32) {
         self.desk.badge(waiting);
@@ -1092,8 +1114,8 @@ impl Desk for Waiting {
     fn new_window(&self, address: &str) -> Result<(), String> {
         self.desk.new_window(address)
     }
-    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
-        self.desk.sign_in(to)
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
+        self.desk.sign_in(to, folder)
     }
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
         self.desk.at_login(on)
@@ -1223,7 +1245,23 @@ impl Desk for Held {
         self.take();
         Ok(())
     }
-    fn tell(&self, _: &MacNotice) -> Result<(), String> {
+    fn tell(&self, _: &MacNotice) -> Result<Told, String> {
+        Ok(Told::Shown)
+    }
+    fn notices_there(&self) -> Vec<i64> {
+        Vec::new()
+    }
+    fn notices_over(&self, _: &[i64]) {}
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        self.take();
+        Ok(MacShows::Unasked)
+    }
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        self.take();
+        Ok(MacShows::Off)
+    }
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.take();
         Ok(())
     }
     fn badge(&self, _: u32) {}
@@ -1231,7 +1269,7 @@ impl Desk for Held {
         self.take();
         Ok(())
     }
-    fn sign_in(&self, _: SignInTo) -> Result<(), String> {
+    fn sign_in(&self, _: SignInTo, _: Option<&Path>) -> Result<(), String> {
         self.take();
         Ok(())
     }
@@ -1259,6 +1297,8 @@ fn only_what_shows_a_dialog_speaks_of_one() {
         (json!({ "new_window": { "address": "/" } }), false),
         (json!({ "sign_in": { "to": "github" } }), false),
         (json!({ "at_login": { "on": true } }), false),
+        (json!("ask_for_notices"), true),
+        (json!("open_notice_settings"), false),
     ] {
         hold(true);
         thread::scope(|scope| {
@@ -1275,18 +1315,23 @@ fn only_what_shows_a_dialog_speaks_of_one() {
     // Whoever only looks waits for a moment, because several windows may do that at once. The
     // Mac is still asked by one after the other.
     let look = json!({ "at_login": {} });
-    hold(true);
-    desk.now.lock().unwrap().1 = 0;
-    thread::scope(|scope| {
-        let all = [(); 6].map(|()| scope.spawn(|| s.asks(&look)));
-        until("the Mac to be busy", || desk.is_busy());
-        thread::sleep(Duration::from_millis(100));
-        hold(false);
-        for one in all {
-            assert_eq!(one.join().unwrap().ok(), json!(false));
-        }
-    });
-    assert_eq!(desk.now.lock().unwrap().1, 1);
+    for (look, says) in [
+        (&look, json!(false)),
+        (&json!("mac_shows"), json!("unasked")),
+    ] {
+        hold(true);
+        desk.now.lock().unwrap().1 = 0;
+        thread::scope(|scope| {
+            let all = [(); 6].map(|()| scope.spawn(|| s.asks(look)));
+            until("the Mac to be busy", || desk.is_busy());
+            thread::sleep(Duration::from_millis(100));
+            hold(false);
+            for one in all {
+                assert_eq!(one.join().unwrap().ok(), says);
+            }
+        });
+        assert_eq!(desk.now.lock().unwrap().1, 1);
+    }
 
     // Not for ever, or a Mac that hangs would have more and more of them wait.
     hold(true);
@@ -1328,22 +1373,23 @@ fn a_mac_that_crashes_takes_nothing_along() {
 fn what_goes_to_the_terminal_is_one_of_a_few_things_and_a_number() {
     let s = open();
     let sign_in = |to: Value| s.asks(&json!({ "sign_in": { "to": to } }));
+    let ai = |program: &str, account: Value| {
+        sign_in(json!({ "ai": { "program": program, "account": account } }))
+    };
     for program in ["claude", "codex", "antigravity"] {
-        for account in [Value::Null, json!(7)] {
-            let ai = json!({ "ai": { "program": program, "account": account } });
-            sign_in(ai).ok();
-        }
+        ai(program, Value::Null).ok();
+        // A number that nobody knows. `tests/programs.rs` has some that are known.
+        ai(program, json!(7)).refused(404);
     }
     sign_in(json!("github")).ok();
-    let ai = |program, account| AskedOfMac::SignIn {
-        to: SignInTo::Ai { program, account },
-    };
-    let all: Vec<_> = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity]
+    let all: Vec<_> = AiProgram::ALL
         .into_iter()
-        .flat_map(|program| [ai(program, None), ai(program, Some(7))])
-        .chain([AskedOfMac::SignIn {
-            to: SignInTo::GitHub,
-        }])
+        .map(|program| SignInTo::Ai {
+            program,
+            account: None,
+        })
+        .chain([SignInTo::GitHub])
+        .map(|to| AskedOfMac::SignIn { to, folder: None })
         .collect();
     assert_eq!(s.desk.asked(), all);
     // Nothing else can even be written.

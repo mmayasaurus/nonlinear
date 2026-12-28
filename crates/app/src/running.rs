@@ -139,6 +139,7 @@ pub fn begin(
     let is_new = matches!(find(&home.dir), Found::NoDatabase(_));
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
     let window = Window::new(desk(store.dir()), given.data.kind())?;
+    let places = given.data.places();
     let runtime = Runtime::new().map_err(failed)?;
     let listener = runtime.block_on(find_a_port(given.port))?;
     let port = listener.local_addr().map_err(failed)?.port();
@@ -157,6 +158,7 @@ pub fn begin(
     let settings = Settings {
         log,
         window: Some(window),
+        places,
         ..Settings::default()
     };
     let mine = Arc::clone(&store);
@@ -240,6 +242,25 @@ pub fn at_work(store: &Weak<Store>) -> AtWork {
         Ok(Ok(count)) => AtWork::Agents(count),
         _ => AtWork::Unknown,
     }
+}
+
+/// Whether there is an issue with this ID that isn't in the trash. Nothing if nobody can say that
+/// in time.
+pub fn has_issue(store: &Weak<Store>, id: &str) -> Option<bool> {
+    let store = store.upgrade()?;
+    let (say, said) = mpsc::channel();
+    let id = id.to_owned();
+    thread::spawn(move || {
+        let found = store.view_issue(&id);
+        drop(store);
+        let _ = say.send(match found {
+            Ok(_) => Some(true),
+            // Or it was never the ID of one.
+            Err(CoreError::NotFound(_) | CoreError::Invalid(_)) => Some(false),
+            Err(_) => None,
+        });
+    });
+    said.recv_timeout(TO_LOOK).ok()?
 }
 
 /// The usual port, or a free one if somebody has it. Programs find it through `server.json`.

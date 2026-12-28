@@ -394,6 +394,22 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
     }
 }
 
+/// SQLite says that in other words than for the rest of the database.
+#[test]
+fn an_index_for_searching_without_its_own_notes_is_damage_too() {
+    let b = Bench::new();
+    b.issue("Before");
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let conn = Connection::open(dir.path().join("nonlinear.db")).unwrap();
+    let sql = "UPDATE search_config SET v = 0 WHERE k = 'version'";
+    assert_eq!(conn.execute(sql, []).unwrap(), 1);
+    drop(conn);
+    let store = open(dir.path()).unwrap();
+    let e = store.search("Before", 10).unwrap_err().to_string();
+    assert!(e.contains("The database file is damaged"), "{e}");
+}
+
 /// An edit that was made before somebody swapped the database is there again once the right
 /// one is back, with what searches go by. And it is made once, even if it is asked for again.
 #[test]
@@ -887,6 +903,64 @@ fn the_database_is_opened_safely() {
         .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
         .unwrap();
     assert_eq!(pragma("wal_autocheckpoint"), format!("Integer({usual})"));
+    // See `guarded.rs`.
+    assert_eq!(pragma("trusted_schema"), "Integer(0)");
+    assert_eq!(pragma("cell_size_check"), "Integer(1)");
+    // The file is read, and not mapped into memory.
+    assert_eq!(pragma("mmap_size"), "Integer(0)");
+}
+
+/// Puts something of somebody else's into a database that Nonlinear made, and opens it.
+fn opened_with(planted: &str) -> (TempDir, Store) {
+    let dir = TempDir::new().unwrap();
+    drop(open(dir.path()).unwrap());
+    let file = Connection::open(dir.path().join("nonlinear.db")).unwrap();
+    file.execute_batch(planted).unwrap();
+    drop(file);
+    let store = open(dir.path()).unwrap();
+    (dir, store)
+}
+
+#[test]
+fn what_somebody_planted_in_a_database_gets_at_nothing_of_the_program() {
+    // Where the data folder is stands in no database. SQLite knows it.
+    let (_dir, store) = opened_with(
+        "CREATE TRIGGER planted AFTER INSERT ON brain BEGIN
+             INSERT INTO settings(key, value) SELECT 'planted', file FROM pragma_database_list;
+         END;",
+    );
+    let refused = store.write(&owner_ctx(), "note", &(), add_note);
+    let why = refused.unwrap_err().to_string();
+    assert!(why.contains("unsafe use of virtual table"), "{why}");
+    let found = "SELECT count(*) FROM settings WHERE key = 'planted'";
+    let found = store.read(|c| Ok(c.query_row(found, [], |r| r.get::<_, i64>(0))?));
+    assert_eq!(found.unwrap(), 0);
+
+    // Nonlinear has no views, so nobody else's is read either, whoever asks.
+    let (_dir, store) = opened_with("CREATE VIEW planted AS SELECT text FROM brain");
+    let look = |c: &Connection| Ok(c.query_row("SELECT count(*) FROM planted", [], |_| Ok(()))?);
+    for refused in [
+        store.read(look),
+        store.with_reader(|c| look(c)),
+        store.with_writer(|c| look(c)),
+    ] {
+        let why = refused.unwrap_err().to_string();
+        assert!(why.contains("access to view"), "{why}");
+    }
+}
+
+#[test]
+fn no_statement_can_damage_the_database_on_purpose() {
+    let b = Bench::new();
+    b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
+    let run = |sql: &str| b.store.with_writer(|c| Ok(c.execute_batch(sql)?));
+    // What SQLite keeps for the search behind the table that we ask.
+    let why = run("INSERT INTO search_config(k, v) VALUES('planted', 1)").unwrap_err();
+    assert!(why.to_string().contains("may not be modified"), "{why}");
+    // It takes this one without a word, and does nothing.
+    run("PRAGMA writable_schema = ON").unwrap();
+    let why = run("UPDATE sqlite_schema SET sql = '' WHERE name = 'brain'").unwrap_err();
+    assert!(why.to_string().contains("may not be modified"), "{why}");
 }
 
 /// Everybody waits for a change, so none may wait for a file that SQLite makes on the
@@ -935,6 +1009,17 @@ fn a_big_change_makes_no_temporary_file() {
     assert!(makes_a_file(), "this test sees nothing");
 }
 
+/// Somebody in the crew, without the line in the history that they would have.
+fn crew_member(b: &Bench, id: i64) {
+    Connection::open(b.dir.path().join("nonlinear.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO crew(id, name, name_key, family) VALUES(?1, 'agent-a', 'agent-a', 'one')",
+            [id],
+        )
+        .unwrap();
+}
+
 #[test]
 fn the_same_request_twice_makes_one_change() {
     let b = Bench::empty();
@@ -973,6 +1058,7 @@ fn a_request_id_belongs_to_whoever_used_it() {
     let b = Bench::empty();
     let ctx = owner_ctx();
     b.store.write(&ctx, "note", &(), add_note).unwrap();
+    crew_member(&b, 1);
     let other = Ctx {
         actor: Actor::Crew(1),
         ..ctx
@@ -1032,6 +1118,7 @@ fn history_says_who_did_it() {
     let b = Bench::empty();
     let owner = owner_ctx();
     b.store.write(&owner, "note", &(), add_note).unwrap();
+    crew_member(&b, 7);
     let crew = Ctx {
         actor: Actor::Crew(7),
         session: Some("s1".into()),

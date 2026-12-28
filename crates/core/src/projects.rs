@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use crate::crew::readable_name;
-use crate::edit::nobody_knows;
+use crate::edit::{Purpose, nobody_knows};
 use crate::edit_forms::{Diff, Side, fits, object};
 use crate::edit_rules::{Kind, Rule};
 use crate::issues::{fits_priority, optional};
@@ -157,7 +157,13 @@ pub(crate) fn in_this_team(
 }
 
 /// Makes one change to a project.
-pub(crate) fn set(tx: &Tx, project: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
+pub(crate) fn set(
+    tx: &Tx,
+    project: &Thing,
+    rule: &Rule,
+    change: &Change,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     if let Some((column, value)) = column_of(*field, to)? {
         project.set_column(tx, rule.event, *field, column, value)?;
@@ -168,14 +174,14 @@ pub(crate) fn set(tx: &Tx, project: &Thing, rule: &Rule, change: &Change) -> Res
             let there = project.column(tx.conn, LEAD)?;
             let lead = crew_or_nobody(tx.conn, to)?;
             let lead = match lead {
-                Some(lead) if json!(lead.crew) != there => Some(lead.can_be_chosen()?),
+                Some(lead) if json!(lead.crew) != there => Some(lead.chosen_for(purpose)?),
                 lead => lead,
             };
             let lead = json!(lead.and_then(|lead| lead.crew));
             project.set_column(tx, rule.event, *field, LEAD, lead)?;
             Ok(())
         }
-        Field::Orchestrator => set_orchestrator(tx, project, rule, to),
+        Field::Orchestrator => set_orchestrator(tx, project, rule, to, purpose),
         Field::ShownName => set_shown_name(tx, project, rule, to.as_str()),
         Field::Labels => set_labels(tx, project, rule, to),
         _ => Err(nobody_knows(project, *field)),
@@ -194,14 +200,20 @@ fn orchestrator(
 }
 
 /// Somebody else isn't called by the name that the one before had here.
-fn set_orchestrator(tx: &Tx, project: &Thing, rule: &Rule, to: &Value) -> Result<(), CoreError> {
+fn set_orchestrator(
+    tx: &Tx,
+    project: &Thing,
+    rule: &Rule,
+    to: &Value,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     let before = orchestrator(tx.conn, project)?;
     let was = before.as_ref().map(|(crew, _)| *crew);
     let after = crew_or_nobody(tx.conn, to)?;
     if after.as_ref().and_then(|person| person.crew) == was {
         return Ok(());
     }
-    let after = after.map(Person::can_be_chosen).transpose()?;
+    let after = after.map(|person| person.chosen_for(purpose)).transpose()?;
     let after = after.and_then(|person| person.crew);
     tx.conn.execute(
         "DELETE FROM project_roles WHERE project_id = ?1 AND role = 'orchestrator'",

@@ -1,10 +1,12 @@
 //! What `non` says of what came of a command, and which command helps.
 
-use nonlinear_wire::{AskView, ClaimReply, HeldIssue, Me, Outcome, Role, quoted, quoted_from};
+use nonlinear_wire::{
+    AskView, CRASHED, ClaimReply, HeldIssue, Me, Outcome, Role, for_a_shell, quoted, quoted_from,
+};
 use serde_json::Value;
 
 use crate::args::Command;
-use crate::client::{ClientError, PATIENCE};
+use crate::client::ClientError;
 use crate::commands::changes;
 use crate::ending::Failed;
 use crate::identity::{Named, Source};
@@ -54,16 +56,6 @@ pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>)
     }
 }
 
-/// A word as a shell has to get it, so that it stays one word and nothing else.
-pub(crate) fn for_a_shell(word: &str) -> String {
-    let plain = |c: char| c.is_alphanumeric() || "-_./:@".contains(c);
-    if !word.is_empty() && word.chars().all(plain) {
-        word.into()
-    } else {
-        format!("'{}'", word.replace('\'', r"'\''"))
-    }
-}
-
 pub(crate) fn whoami(show: &Show, me: Me) -> String {
     let Some(name) = me.name.filter(|_| me.role == Role::Crew) else {
         return format!(
@@ -76,9 +68,14 @@ pub(crate) fn whoami(show: &Show, me: Me) -> String {
     if let Some(family) = me.family {
         lines.push(format!("Your model family:\n{}", quoted("", &family)));
     }
-    lines.push(match me.teams.as_slice() {
-        [] => "You can work in every team.".into(),
-        teams => format!("You can work in: {}.", teams.join(", ")),
+    lines.push(match (me.teams.as_slice(), me.teams_in_trash.as_slice()) {
+        ([], []) => "You can work in every team.".into(),
+        ([], gone) => format!(
+            "You can't work anywhere now: {} is in the trash, and you are in no other team. Ask \
+             the owner for one.",
+            gone.join(", ")
+        ),
+        (teams, _) => format!("You can work in: {}.", teams.join(", ")),
     });
     lines.push(match me.session {
         None => "You aren't on shift. To start: non sign-on".into(),
@@ -354,6 +351,15 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
+        // Nobody can claim it there.
+        ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
+        // The server says so if claiming it again helps. It doesn't for work that is done,
+        // which nobody checks for themselves.
+        ("claim_ended", Command::Edit { id, .. })
+            if !failed.message.contains("claim it again first") =>
+        {
+            format!("To say what should change: non comment {id} TEXT\n{others}")
+        }
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),
@@ -374,10 +380,31 @@ pub(crate) fn id_of(command: &Command) -> Option<&str> {
         | Command::Handoff { id, .. }
         | Command::Attach { id, .. }
         | Command::Prove { id, .. }
-        | Command::Check { id, .. } => Some(id),
+        | Command::Check { id, .. }
+        | Command::Edit { id, .. } => Some(id),
         Command::Claim { ids, .. } => ids.first().map(String::as_str),
         _ => None,
     }
+}
+
+/// That a report which was refused is nowhere, if that is known. It can be long, and whoever
+/// wrote it may not have it any more once it has gone on.
+pub(crate) fn not_saved(error: &ClientError, command: &Command) -> Option<String> {
+    let (ClientError::Refused(body), Command::Done { id, text }) = (error, command) else {
+        return None;
+    };
+    if body.message == CRASHED || text.iter().all(|word| word.trim().is_empty()) {
+        return None;
+    }
+    // Whoever lost the issue can still comment on it, but not in the trash.
+    let can_comment = matches!(body.stand_down.as_deref(), Some("claimed" | "claim_ended"))
+        && body.detail["in_the_trash"] != true;
+    Some(match can_comment {
+        true => format!(
+            "Your report wasn't saved. To put it on the issue as a comment: non comment {id} TEXT"
+        ),
+        false => "Your report wasn't saved, so keep it.".into(),
+    })
 }
 
 /// Says why there is no answer, and what that means for what was asked for.
@@ -396,12 +423,13 @@ pub(crate) fn failed(error: ClientError, command: &Command) -> Failed {
         ClientError::NotRunning => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } if !changes => Failed::new(NOT_RUNNING),
         ClientError::Lost { running: false } => Failed::new(format!("{NOT_RUNNING}\n{}", unsure())),
-        ClientError::Lost { running: true } | ClientError::Late => {
+        ClientError::Lost { running: true } | ClientError::Late(_) => {
             let what = match error {
-                ClientError::Late => format!(
-                    "Nonlinear hasn't answered for {} seconds.",
-                    PATIENCE.as_secs()
-                ),
+                ClientError::Late(patience) => {
+                    let seconds = patience.as_secs_f64().round();
+                    let s = if seconds == 1.0 { "" } else { "s" };
+                    format!("Nonlinear hasn't answered for {seconds} second{s}.")
+                }
                 _ => {
                     "The connection to Nonlinear broke each time before there was an answer.".into()
                 }

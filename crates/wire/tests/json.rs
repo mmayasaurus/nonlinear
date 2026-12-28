@@ -2,9 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    Call, CopyKind, ErrorBody, Flag, FolderId, Health, HistoryLine, IssueRow, NextKind, Op,
-    Outcome, OwnerOp, Part, Reply, Rows, ServerFile, Sign,
+    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, Emptied, ErrorBody,
+    Flag, FolderId, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NextKind, Op,
+    Outcome, OwnerOp, Part, Place, Reply, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash,
+    Trash, TrashId, TrashKind, Undone, WindowOp, hook_command, is_hook_command,
 };
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, from_value, json, to_value};
 
 fn call(op: Value) -> Value {
@@ -32,9 +36,17 @@ fn a_call_reads_as_it_is_written() {
             ] },
             { "what": { "project": 4 }, "changes": [] },
         ] }),
+        json!({ "edit_issue": {
+            "id": "TST-1",
+            "changes": [{ "field": "project", "from": null, "to": 3 }],
+            "blocked_by": ["TST-2"],
+            "not_blocked_by": [],
+        } }),
         json!({ "relate": { "from": "TST-1", "kind": "blocks", "to": "TST-2" } }),
         json!({ "owner": { "place": { "id": "TST-1", "from": 2, "status": 3, "after": null } } }),
         json!({ "owner": { "move_to_team": { "ids": ["TST-1"], "team": "OTH" } } }),
+        json!({ "owner": { "undo": { "event": 5 } } }),
+        json!({ "owner": { "undo": { "event": 5, "anyway": "0a1b2c3d4e5f6071" } } }),
     ] {
         let read: Call = from_value(call(op.clone())).unwrap();
         assert_eq!(to_value(&read).unwrap(), call(op));
@@ -49,12 +61,34 @@ fn what_can_be_left_out_means_no() {
     };
     assert!(!anyway && with.is_empty());
     let create = json!({ "create": { "issue": { "title": "Only a title" } } });
-    let Op::Create { issue, anyway } = from_value(create).unwrap() else {
+    let Op::Create {
+        issue,
+        anyway,
+        blocked_by,
+    } = from_value(create).unwrap()
+    else {
         panic!("an issue");
     };
-    assert!(!anyway && !issue.outside && issue.team.is_none());
+    assert!(!anyway && !issue.outside && issue.team.is_none() && blocked_by.is_empty());
     let crew = json!({ "add_crew": { "name": "agent-a", "family": "one" } });
     assert!(from_value::<OwnerOp>(crew).is_ok());
+    // A yes that doesn't say to what is no yes. Then the owner is asked, as if there were none.
+    for undo in [
+        json!({ "event": 5 }),
+        json!({ "event": 5, "anyway": null }),
+        json!({ "event": 5, "anyway": false }),
+        json!({ "event": 5, "anyway": true }),
+    ] {
+        let read = from_value(json!({ "undo": undo })).unwrap();
+        assert!(matches!(
+            read,
+            OwnerOp::Undo {
+                event: 5,
+                anyway: None
+            }
+        ));
+    }
+    assert!(from_value::<OwnerOp>(json!({ "undo": { "event": 5, "anyway": 1 } })).is_err());
     // How much to give back is never guessed.
     assert!(from_value::<Op>(json!({ "search": { "words": "x" } })).is_err());
 }
@@ -73,10 +107,14 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "end_claim": { "id": "TST-1", "move_to": 3, "to": 3 } } }),
         json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [], "anyway": true }] }),
         json!({ "edit": [{ "what": { "nobody": 1 }, "changes": [] }] }),
+        json!({ "edit_issue": { "id": "TST-1", "changes": [], "blocks": ["TST-2"] } }),
         json!({ "edit": [{ "what": { "issue": "TST-1" }, "changes": [
             { "field": "colour", "from": null, "to": null }
         ] }] }),
         json!({ "owner": { "add_project": { "team": "TST", "name": "x", "due": "x" } } }),
+        json!({ "owner": { "undo": { "event": 5, "force": true } } }),
+        json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
+        json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "at": 1 }] } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -125,7 +163,7 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
     let health = |proof: Option<&str>| Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: there.pid,
+        pid: Some(there.pid),
         proof: proof.map(str::to_owned),
     };
     assert!(there.is_from(&health(Some(proof)), &hex(32)));
@@ -225,8 +263,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert!(from_value::<Rows>(unknown).is_err());
 
     let line = json!({
-        "event": 9, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "outside": true,
+        "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
+        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
     });
     let read: HistoryLine = from_value(line.clone()).unwrap();
     assert_eq!(to_value(&read).unwrap(), line);
@@ -244,7 +282,198 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs"
+            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
+            "trash"
         ])
+    );
+}
+
+/// The window's page about the crew, its accounts and hooks is written to these.
+#[test]
+fn what_the_page_about_the_crew_gets_looks_like_this() {
+    let work = json!({
+        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "held_by": [["TST-1", "a session"]], "all": 30,
+    });
+    let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
+                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [] });
+    let member = json!({ "crew": crew, "on_shift": true, "working": false, "last_heard": 5,
+                         "work": work });
+    let read: CrewMember = from_value(member.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), member);
+    let became = [
+        Became::Done,
+        Became::LetGo,
+        Became::Checked,
+        Became::SentBack,
+    ];
+    let words = json!(["done", "let_go", "checked", "sent_back"]);
+    assert_eq!(to_value(became).unwrap(), words);
+
+    let signed_in = [
+        SignedIn::Plan,
+        SignedIn::PaidKey,
+        SignedIn::No,
+        SignedIn::Unknown("Why.".into()),
+    ];
+    let words = json!(["plan", "paid_key", "no", { "unknown": "Why." }]);
+    assert_eq!(to_value(signed_in).unwrap(), words);
+    let account = json!({
+        "id": null, "label": "Claude", "program": "claude", "family": "Claude",
+        "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
+        "own_key": false, "guide": null,
+    });
+    let read: AccountView = from_value(account.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), account);
+
+    let place = json!({
+        "id": "codex-app", "name": "Codex, the app", "program": "codex", "in": "app",
+        "file": "~/.codex/hooks.json", "added": true, "outdated": false, "last_sign": null,
+        "trouble": null,
+    });
+    let read: HookPlace = from_value(place.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), place);
+    let change = json!({ "file": "~/.codex/hooks.json", "lines": ["x"], "moves": 2, "seen": "y" });
+    let read: HookChange = from_value(change.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), change);
+    let does = json!({ "change_hooks": { "place": "claude", "does": "take_away", "seen": "x" } });
+    let read: WindowOp = from_value(does.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), does);
+}
+
+/// Only a hook says which settings its program read. An older `non` says nothing about it.
+#[test]
+fn a_place_says_which_settings_a_hook_is_from() {
+    let mut place =
+        json!({ "program": "claude", "folder": "/x", "worktree": null, "session": null });
+    let read: Place = from_value(place.clone()).unwrap();
+    assert_eq!(read.settings, None);
+    assert_eq!(to_value(&read).unwrap(), place);
+    for settings in [json!("usual"), json!({ "folder": "/y" })] {
+        place["settings"] = settings;
+        let read: Place = from_value(place.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), place);
+    }
+}
+
+/// Whatever `non` and data folder they are of. Nobody else's command may pass for one: it
+/// would be taken out of the owner's settings.
+#[test]
+fn a_hook_of_nonlinear_is_known_by_its_command() {
+    let claude = AiProgram::Claude;
+    let odd = "/a;b/$(c) 'd' && e/non";
+    for non in ["non", "/a/non", "/a folder/it's/non", "/ü/non", odd] {
+        for home in [
+            None,
+            Some("/data"),
+            Some("/some data"),
+            Some("/it's; /non hook"),
+        ] {
+            let command = hook_command(claude, non, home);
+            assert!(is_hook_command(claude, &command), "{command}");
+            assert!(!is_hook_command(AiProgram::Codex, &command), "{command}");
+        }
+    }
+    for other in [
+        "",
+        "non hook --program claude",
+        "/a/canon hook --program claude 2>/dev/null || true",
+        "echo hook --program claude 2>/dev/null || true",
+        "echo non hook --program claude 2>/dev/null || true",
+        "say hi; /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data echo /a/non hook --program claude 2>/dev/null || true",
+        "/a/non run --program claude 2>/dev/null || true",
+        "/a/non hook --program claude 2>/dev/null || true; say hi",
+        // A shell needs no space before the next command.
+        "./audit.sh;/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh|/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh\n/a/non hook --program claude 2>/dev/null || true",
+        "'./audit.sh';'/a/non' hook --program claude 2>/dev/null || true",
+        "$(./audit.sh)/non hook --program claude 2>/dev/null || true",
+        "`./audit.sh`/non hook --program claude 2>/dev/null || true",
+        ">/a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data;./audit.sh /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=$(./audit.sh) /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME= /a/non hook --program claude 2>/dev/null || true",
+    ] {
+        assert!(!is_hook_command(claude, other), "{other}");
+    }
+}
+
+#[test]
+fn the_trash_and_an_undo_look_like_this() {
+    fn same<T: Serialize + DeserializeOwned>(all: Value) {
+        for one in all.as_array().unwrap() {
+            let read: T = from_value(one.clone()).unwrap();
+            assert_eq!(&to_value(&read).unwrap(), one);
+        }
+    }
+    assert_eq!(
+        to_value(TrashKind::ALL).unwrap(),
+        json!([
+            "issue", "comment", "file", "project", "label", "fact", "crew", "team"
+        ])
+    );
+    let holds = json!({
+        "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
+        "versions": 6, "comments": 7, "facts": 8,
+    });
+    same::<Trash>(json!([
+        {
+            "items": [], "in_backups_until": null, "other_copies": 0, "unfinished": false,
+            "files_that_stay": { "sent_again": 0, "maybe_of_a_newer_copy": 0 },
+        },
+        {
+            "items": [{
+                "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1,
+                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "project": null, "outside": true,
+            }],
+            "in_backups_until": 5, "other_copies": 3, "unfinished": true,
+            "files_that_stay": { "sent_again": 1, "maybe_of_a_newer_copy": 2 },
+        },
+    ]));
+    same::<BeforeTrash>(json!([{
+        "kind": "team", "id": "TST", "title": "Test", "holds": holds,
+        "held": [{
+            "id": "TST-1", "title": "An issue", "outside": true, "crew": "agent-a", "check": false,
+        }],
+        "nowhere": ["agent-b"], "decisions": [{ "id": 5, "text": "Blue." }], "answer_on": "TST-2",
+    }]));
+    same::<Emptied>(json!([{ "removed": 3, "finished": true, "changed_copies": 1 }]));
+    let unknown = json!({ "kind": "issue", "id": "TST-1", "and": "more" });
+    assert!(from_value::<TrashId>(unknown.clone()).is_err());
+    // Who has it only stands there if the owner was shown that somebody does.
+    same::<ToTrash>(json!([
+        { "kind": "issue", "id": "TST-1" },
+        { "kind": "issue", "id": "TST-1", "held_by": "agent-a" },
+    ]));
+    assert!(from_value::<ToTrash>(unknown).is_err());
+    same::<ShownInTrash>(json!([{ "kind": "file", "id": "4", "at": 5 }]));
+    // Whoever doesn't say what they saw removes nothing.
+    let unseen = json!({ "kind": "file", "id": "4" });
+    assert!(from_value::<ShownInTrash>(unseen).is_err());
+
+    same::<Undone>(json!([{
+        "events": [7, 8],
+        "message": "TST-1 is back in In progress.",
+        "over": [{
+            "what": "TST-1", "field": "status", "called": "status", "now": "Done",
+            "back": "In progress", "by": "agent-a", "at": 1, "also": null,
+        }],
+        "had": [{ "issue": "TST-1", "status": "In progress", "crew": "agent-a" }],
+        "moved": [{ "from": "OTH-1", "to": "TST-1", "left_project": null, "left_labels": [],
+                    "hidden_status": null }],
+    }]));
+    let file = |removed| GoneFile { id: 3, removed };
+    assert_eq!(
+        file(false).to_string(),
+        "It came with file number 3, which is in the trash now."
+    );
+    assert_eq!(
+        file(true).to_string(),
+        "It came with file number 3, which was removed for good."
     );
 }

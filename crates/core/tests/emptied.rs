@@ -1,0 +1,1637 @@
+//! What goes when something is removed from the trash for good, and what stays: exactly what
+//! was chosen, and every copy that Nonlinear made of it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::env;
+use std::fs::{self, File, Permissions};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use common::bin::{
+    attach, copy_folder, empty, files, open, put_back, reads_on, these, trash, trashed,
+};
+use common::edits::{
+    agent_in, basics, change_it, edit, events_after, new_project, nothing_changes, row, set, status,
+};
+use common::{DAY, create, new_issue, newest_event, question, row_number};
+use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx, shown};
+use nonlinear_core::{
+    CoreError, Ctx, DecisionStays, DoneMeans, Field, FilesThatStay, Home, Limits, NewHandoff,
+    NewLabel, Report, ShownInTrash, SignOn, Spot, Start, Store, ToTrash, TrashId, TrashKind,
+    Trouble, What,
+};
+use nonlinear_wire::Place;
+use rusqlite::Connection;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+/// Somebody confirms a list that is older than what is in the trash now.
+#[test]
+fn what_went_there_again_since_it_was_shown_is_looked_at_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = ["One", "Two", "Three"].map(|title| b.issue(title));
+    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
+    let all = ids
+        .each_ref()
+        .map(|id| (TrashKind::Issue, id as &dyn ToString));
+    let seen = shown(&b.store, &these(&all));
+    for id in &ids[..2] {
+        put_back(&b, TrashKind::Issue, id);
+        b.clock.advance(1000);
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        b.store.comment(&a.ctx(), id, "An hour of work.").unwrap();
+        b.store.unclaim(&a.ctx(), id, None).unwrap();
+        trash(&b, TrashKind::Issue, id);
+    }
+    let e = nothing_changes(&b, &owner_ctx(), |ctx| b.store.empty_trash(ctx, &seen));
+    assert_eq!(
+        e.to_string(),
+        "Nothing was removed, because there can be more on something by now than you have seen: \
+         TST-1, TST-2. Since you looked, somebody put that back, and it went to the trash again. \
+         Look at the trash again, then choose what goes."
+    );
+    // The one that was there all the time, and what the list says now.
+    b.store.empty_trash(&owner_ctx(), &seen[2..]).unwrap();
+    empty(&b, &all[..2]);
+}
+
+/// So the time at which it went there says all: whoever has seen it since then has seen all
+/// that is on it.
+#[test]
+fn nothing_comes_to_what_is_in_the_trash() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let (id, other) = (b.issue("One"), b.issue("Other"));
+    let a = b.agent("agent-a", "one");
+    let limited = agent_in(&b, "agent-t", &["TST"]);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let ask = asks(&b, &a, &id, "Which one?");
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"1"[..]).unwrap();
+    let own = owner_ctx;
+    let to_a_project = |ctx: &Ctx| {
+        let mut new = new_issue("Another one");
+        new.project = Some(project);
+        let into = edit(
+            What::Issue(other.clone()),
+            Field::Project,
+            json!(null),
+            json!(project),
+        );
+        [
+            b.store
+                .learn(ctx, "rule", "Be kind.", None, Some(project))
+                .err(),
+            b.store.create_issue(ctx, new, true).err(),
+            b.store.edit(ctx, &[into]).err(),
+        ]
+    };
+    let to_an_issue = |ctx: &Ctx| {
+        let mut new = new_issue("Below it");
+        new.parent = Some(id.clone());
+        [
+            b.store.comment(ctx, &id, "More.").err(),
+            b.store.attach(ctx, &id, "a.csv", &sha).err(),
+            b.store.answer(ctx, ask, "Blue").err(),
+            b.store
+                .report_answer(&a.ctx(), &ask.to_string(), Some("Blue"))
+                .err(),
+            b.store.resolve(ctx, &id, "So.").err(),
+            b.store.stuck(ctx, &id, Some("Why")).err(),
+            b.store.add_label(ctx, &id, "Red").err(),
+            b.store.create_issue(ctx, new, true).err(),
+            b.store.done(ctx, &id, "Done.").err(),
+            b.store.set_status(ctx, &id, "done").err(),
+        ]
+    };
+    let to_a_team = |ctx: &Ctx| {
+        let label = NewLabel {
+            team: Some("TST".into()),
+            group: None,
+            name: "Red".into(),
+            color: None,
+        };
+        [
+            b.store
+                .create_issue(ctx, new_issue("Another one"), true)
+                .err(),
+            b.store.add_project(ctx, new_project("Q")).err(),
+            b.store.add_label_to_team(ctx, label).err(),
+            b.store.add_status(ctx, "TST", "Soon", "todo").err(),
+            // This agent works nowhere else, so what it learns would be the team's.
+            b.store
+                .learn(&limited.ctx(), "learned", "It is slow.", None, None)
+                .err(),
+        ]
+    };
+    let refused = |what: &[Option<CoreError>]| {
+        for (at, one) in what.iter().enumerate() {
+            assert!(one.is_some(), "number {at} went");
+        }
+    };
+    trash(&b, TrashKind::Issue, &id);
+    refused(&to_an_issue(&own()));
+    trash(&b, TrashKind::Project, project);
+    refused(&to_a_project(&own()));
+    put_back(&b, TrashKind::Issue, &id);
+    trash(&b, TrashKind::Team, "TST");
+    refused(&to_an_issue(&own()));
+    refused(&to_a_project(&own()));
+    refused(&to_a_team(&own()));
+    let learned = b
+        .store
+        .learn(&limited.ctx(), "learned", "It is slow.", None, None);
+    assert_eq!(
+        learned.unwrap_err().to_string(),
+        "The team that you work in is in the trash, so nothing can be saved for it. Ask the owner \
+         where you should work."
+    );
+}
+
+/// The same words again and again, as agents write them.
+const SAID: &str = "It works.";
+const NEXT: &str = "Run the tests";
+
+fn by_hand(works: &str, next: &str) -> NewHandoff {
+    NewHandoff {
+        tried: "Read the parser".into(),
+        works: works.into(),
+        next: next.into(),
+        branch: None,
+    }
+}
+
+/// What each handoff of an issue says, the oldest first: what was tried, what works, what
+/// comes next, and why the agent let go.
+fn handoffs(b: &Bench, id: &str) -> Vec<[String; 4]> {
+    let sql = "SELECT tried, works, next, coalesce(reason, '-') FROM handoffs
+               WHERE issue_id = ?1 ORDER BY id";
+    let read = b.store.read(|conn| {
+        let mut statement = conn.prepare(sql)?;
+        let found = statement.query_map([row_number(b, id)], |r| {
+            Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+        })?;
+        Ok(found.collect::<Result<_, _>>()?)
+    });
+    read.unwrap()
+}
+
+/// The owner finds that an agent's work on an issue isn't done, in these words. Gives back the
+/// number of the comment that says them.
+fn fails(b: &Bench, worker: &Agent, id: &str, words: &str) -> i64 {
+    b.store.claim(&worker.ctx(), id, false, &[]).unwrap();
+    b.store.done(&worker.ctx(), id, "Done.").unwrap();
+    b.store.check(&owner_ctx(), id, false, words).unwrap();
+    let comments = b.store.view_issue(id).unwrap().comments;
+    comments.iter().rfind(|one| one.body == words).unwrap().id
+}
+
+/// Whoever wrote it, and whatever a comment that goes says.
+#[test]
+fn only_what_nonlinear_copied_itself_goes_out_of_a_handoff() {
+    let b = Bench::quick();
+    let (a, c) = (b.agent("agent-a", "one"), b.agent("agent-c", "two"));
+    let id = b.issue("An issue");
+    let next = format!("{NEXT}\nThen look at the log");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store
+        .handoff(&a.ctx(), &id, by_hand(SAID, &next))
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &id, Some(SAID)).unwrap();
+    // This one writes none, so Nonlinear quotes what it said last. Why it stops it says itself.
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+    let say = |words: &str| b.store.comment(&c.ctx(), &id, words).unwrap();
+    let longer = format!("First.\n{SAID}\nLast.");
+    let [one, stays, _] = [SAID, SAID, &*longer].map(say);
+    b.store.unclaim(&c.ctx(), &id, Some(SAID)).unwrap();
+    let before = handoffs(&b, &id);
+    assert_eq!(before[1][0], format!("{SAID}\n{SAID}\n{longer}"));
+
+    trash(&b, TrashKind::Comment, one);
+    empty(&b, &[(TrashKind::Comment, &one)]);
+    let mut wanted = before.clone();
+    wanted[1][0] = format!("{SAID}\n{longer}");
+    assert_eq!(handoffs(&b, &id), wanted);
+
+    trash(&b, TrashKind::Comment, stays);
+    empty(&b, &[(TrashKind::Comment, &stays)]);
+    wanted[1][0] = longer;
+    assert_eq!(handoffs(&b, &id), wanted);
+}
+
+/// The handoff of a check that failed says the same as its comment, and that is all it says.
+#[test]
+fn the_words_of_a_check_that_failed_go_with_its_comment_only() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = [b.issue("One"), b.issue("Two")];
+    let comments = [0, 1].map(|at| fails(&b, &a, &ids[at], NEXT));
+    // The next one writes the same by hand.
+    b.store.claim(&a.ctx(), &ids[0], false, &[]).unwrap();
+    b.store
+        .handoff(&a.ctx(), &ids[0], by_hand(SAID, NEXT))
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &ids[0], None).unwrap();
+    let before = ids.each_ref().map(|id| handoffs(&b, id));
+    let its = before[0].iter().position(|one| one[2] == NEXT).unwrap();
+
+    // Also if it says something else by now.
+    let what = What::Comment(comments[0]);
+    change_it(&b, what, Field::Body, json!(NEXT), json!("Hm.")).unwrap();
+    trash(&b, TrashKind::Comment, comments[0]);
+    empty(&b, &[(TrashKind::Comment, &comments[0])]);
+    let mut wanted = before.clone();
+    wanted[0][its][2] = String::new();
+    assert_eq!(ids.each_ref().map(|id| handoffs(&b, id)), wanted);
+}
+
+/// A check that passed puts its words under each line that wasn't met. They go with the
+/// comment, and so do the copies of them in the history. What somebody proved in the same
+/// words stays.
+#[test]
+fn the_words_of_a_check_that_passed_go_from_the_lines_too() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let make = |title: &str| {
+        let mut new = new_issue(title);
+        new.done_means = ["One", "Two", "Three", "Four"].map(Into::into).into();
+        let id = create(&b, new);
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.prove(&a.ctx(), &id, Some(2), SAID, None).unwrap();
+        b.store.done(&a.ctx(), &id, "Done.").unwrap();
+        b.store.check(&owner_ctx(), &id, true, SAID).unwrap();
+        id
+    };
+    let ids = ["An issue", "Another"].map(make);
+    let proofs = |id: &str| -> Vec<Option<String>> {
+        let lines = b.store.view_issue(id).unwrap().done_means;
+        assert!(lines.iter().all(|line| line.met_at.is_some()));
+        lines.into_iter().map(|line| line.proof).collect()
+    };
+    let said = || Some(SAID.to_owned());
+    assert_eq!(proofs(&ids[0]), [said(), said(), said(), said()]);
+    let id = &ids[0];
+    let comment = |id: &str| {
+        let comments = b.store.view_issue(id).unwrap().comments;
+        comments.iter().find(|one| one.body == SAID).unwrap().id
+    };
+    let comment = comment(id);
+
+    // The first line is taken away, so only the history has it. The third one is proven anew,
+    // and its event has what was there before. So is the fourth one, by the same person and
+    // with the same words, later. Those are no copy, and neither is the second one.
+    let lines = b.store.view_issue(id).unwrap().done_means;
+    let given = |lines: &[DoneMeans]| -> Value {
+        lines.iter().map(|line| json!({ "id": line.id })).collect()
+    };
+    let todo = status(&b, "TST", "todo");
+    set(
+        &b,
+        id,
+        Field::Status,
+        json!(row(&b, id).status),
+        json!(todo),
+    )
+    .unwrap();
+    let away = newest_event(&b);
+    set(&b, id, Field::DoneMeans, given(&lines), given(&lines[1..])).unwrap();
+    b.store
+        .prove(&owner_ctx(), id, Some(2), "Look again.", None)
+        .unwrap();
+    b.clock.advance(1);
+    b.store
+        .prove(&owner_ctx(), id, Some(3), SAID, None)
+        .unwrap();
+    let moved = given(&[lines[2].clone(), lines[1].clone(), lines[3].clone()]);
+    set(&b, id, Field::DoneMeans, given(&lines[1..]), moved).unwrap();
+    // And it says something else by now.
+    let what = What::Comment(comment);
+    change_it(&b, what, Field::Body, json!(SAID), json!("Hm.")).unwrap();
+    let before = events_after(&b, 0);
+    let other = proofs(&ids[1]);
+
+    trash(&b, TrashKind::Comment, comment);
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert_eq!(proofs(id), [Some("Look again.".into()), said(), said()]);
+    assert_eq!(proofs(&ids[1]), other);
+    let after = events_after(&b, 0);
+    let mut blank: Vec<_> = before
+        .iter()
+        .zip(&after)
+        .filter(|(before, after)| before.before != after.before || before.after != after.after)
+        .map(|(before, after)| {
+            assert_eq!(after.before, json!({ "removed": true }));
+            (&*before.kind, before.id > away)
+        })
+        .collect();
+    blank.sort_unstable();
+    let gone = [
+        ("check.pass", false),
+        ("comment.add", false),
+        ("comment.body", true),
+        // The one that took the first line away. The one that only moved two says nothing of
+        // what is under them.
+        ("issue.done_means", true),
+        // Both have what was under their line before.
+        ("proof.add", true),
+        ("proof.add", true),
+    ];
+    assert_eq!(blank, gone);
+}
+
+/// Everything that is left of a word in the database: the table, the column and the text. For
+/// an event it is the kind and the side.
+fn left_of(b: &Bench, word: &str) -> Vec<String> {
+    let read = b.store.read(|conn| {
+        let mut statement = conn.prepare(
+            "SELECT t.name, c.name FROM sqlite_schema t, pragma_table_info(t.name) c
+             WHERE t.type = 'table' AND t.name NOT LIKE 'search%' AND c.type = 'TEXT'",
+        )?;
+        let columns = statement
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, _>>()?;
+        let mut left = Vec::new();
+        for (table, column) in columns {
+            let of = match &*table {
+                "events" => "events.kind".into(),
+                _ => format!("'{table}'"),
+            };
+            let sql = format!(
+                "SELECT {of} || '.{column}' FROM {table} WHERE instr(lower({column}), lower(?1))"
+            );
+            let mut statement = conn.prepare(&sql)?;
+            let found = statement.query_map([word], |r| r.get(0))?;
+            left.extend(found.collect::<Result<Vec<String>, _>>()?);
+        }
+        Ok(left)
+    });
+    let mut left = read.unwrap();
+    left.sort_unstable();
+    left
+}
+
+const WORD: &str = "zyrkonflux";
+
+/// The question that an agent asks on an issue, and what it is given as the answer.
+fn asks(b: &Bench, a: &Agent, id: &str, words: &str) -> i64 {
+    let mut ask = question(id);
+    ask.question = words.into();
+    b.store.ask(&a.ctx(), ask).unwrap()
+}
+
+/// "I never said that." So it isn't kept as something that was said.
+#[test]
+fn an_answer_that_the_owner_rejected_goes_with_its_decision() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let ids = [b.issue("One"), b.issue("Two")];
+    let questions = ids.each_ref().map(|id| {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+        let ask = asks(&b, &a, id, "Which one?");
+        b.store.report_answer(&a.ctx(), id, Some(WORD)).unwrap();
+        ask
+    });
+    b.store.reject_report(&owner_ctx(), questions[0]).unwrap();
+    // The decision goes to the trash by itself then.
+    let decision = b.store.trashed().unwrap().items.remove(0).id;
+    let all = left_of(&b, WORD);
+    let its = |what: &str| all.iter().filter(|one| *one == what).count();
+    assert_eq!((its("ask.report.after"), its("ask.reopen.before")), (2, 1));
+
+    empty(&b, &[(TrashKind::Fact, &decision)]);
+    // What was said about the other one, and accepted, is still there.
+    assert_eq!(
+        left_of(&b, WORD),
+        ["ask.report.after", "asks.answer", "brain.text"]
+    );
+    let other = b.store.view_issue(&ids[1]).unwrap().asks.remove(0);
+    assert_eq!(other.answer.as_deref(), Some(WORD));
+}
+
+/// Two things have the same words, and each of them can go without the other. Whoever puts
+/// one in the trash is told that the other stays.
+#[test]
+fn a_decision_and_the_question_it_was_made_on_are_told_of_each_other() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let project = b.store.add_project(&owner_ctx(), new_project("P")).unwrap();
+    let made = |title: &str, project: Option<i64>, answer: &str| {
+        let mut new = new_issue(title);
+        new.project = project;
+        let id = create(&b, new);
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let ask = asks(&b, &a, &id, "Which one?");
+        b.store.answer(&owner_ctx(), ask, answer).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        id
+    };
+    let (alone, inside) = (
+        made("Alone", None, "Blue"),
+        made("Inside", Some(project), "Red"),
+    );
+    // This one came into the project later, so its decision isn't the project's.
+    let later = made("Later", None, WORD);
+    set(&b, &later, Field::Project, json!(null), json!(project)).unwrap();
+    let before = |kind, id: &dyn ToString| b.store.before_trash(kind, &id.to_string()).unwrap();
+    let stays = |id: i64, answer: &str| DecisionStays {
+        id,
+        text: format!("{answer} The question was: > Which one?"),
+    };
+    let issue = |id: &str| before(TrashKind::Issue, &id).decisions;
+    assert_eq!(issue(&alone), [stays(1, "Blue")]);
+    assert_eq!(issue(&inside), [stays(2, "Red")]);
+    let of_the_project = before(TrashKind::Project, &project);
+    assert_eq!(of_the_project.decisions, [stays(3, WORD)]);
+    // All of them are the team's.
+    assert_eq!(before(TrashKind::Team, &"TST").decisions, []);
+    for (decision, id) in [(1, &alone), (2, &inside), (3, &later)] {
+        let fact = before(TrashKind::Fact, &decision);
+        assert_eq!(
+            (fact.answer_on.as_ref(), fact.decisions.len()),
+            (Some(id), 0)
+        );
+    }
+    let rule = b
+        .store
+        .learn(&owner_ctx(), "rule", "Be kind.", None, None)
+        .unwrap();
+    assert_eq!(before(TrashKind::Fact, &rule).answer_on, None);
+
+    // And so it is.
+    trash(&b, TrashKind::Project, project);
+    empty(&b, &[(TrashKind::Project, &project)]);
+    assert_eq!(left_of(&b, WORD), ["brain.text"]);
+    assert_eq!(before(TrashKind::Fact, &3).answer_on, None);
+    trash(&b, TrashKind::Fact, 1);
+    empty(&b, &[(TrashKind::Fact, &1)]);
+    assert_eq!(left_of(&b, "Blue"), ["ask.answer.after", "asks.answer"]);
+}
+
+/// Where agents work, in a test.
+fn at_work(b: &Bench, folder: &str) -> PathBuf {
+    let folder = b.dir.path().join("work").join(folder);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+/// Nobody has signed on yet, or the hooks speak.
+fn nowhere(agent: &Agent) -> Ctx {
+    Ctx {
+        session: None,
+        ..agent.ctx()
+    }
+}
+
+/// Signs on in this folder, or goes there.
+fn signs_on_in(b: &Bench, agent: Agent, folder: &str, worktree: Option<&str>) -> Agent {
+    let on = SignOn {
+        program: "test".into(),
+        folder: at_work(b, folder),
+        worktree: worktree.map(|worktree| at_work(b, worktree)),
+        external_id: Some("run-1".into()),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    let session = b.store.sign_on(&nowhere(&agent), on).unwrap();
+    Agent { session, ..agent }
+}
+
+/// A new agent that is at work in this folder and nowhere else.
+fn works_in(b: &Bench, name: &str, folder: &str, worktree: Option<&str>) -> Agent {
+    let agent = agent_in(b, name, &[]);
+    b.store.sign_off(&agent.ctx()).unwrap();
+    signs_on_in(b, agent, folder, worktree)
+}
+
+/// From where the hooks of that agent speak.
+fn place(b: &Bench, folder: &str) -> Spot {
+    let place = Place {
+        folder: at_work(b, folder),
+        session: Some("run-1".into()),
+        program: "test".into(),
+        worktree: None,
+        program_run: None,
+        settings: None,
+    };
+    Spot::look_up(&place).unwrap()
+}
+
+/// Nonlinear proposes a name for the branch, and that has the title in it. Agents call the
+/// folder of their work like that.
+#[test]
+fn a_folder_that_is_called_like_the_branch_goes_once_nobody_is_there() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = |id: &str| b.store.view_issue(id).unwrap().branch_name;
+    let first = branch(&id);
+    assert_eq!(first, "tst-1-find-the-zyrkonflux");
+    let title = |from: &str, to: &str| {
+        set(&b, &id, Field::Title, json!(from), json!(to)).unwrap();
+    };
+    title("Find the zyrkonflux", "Mend the zyrkonflux");
+    let second = branch(&id);
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    b.store
+        .move_to_team(&owner_ctx(), std::slice::from_ref(&id), "OTH")
+        .unwrap();
+    let third = branch("OTH-1");
+    assert_eq!(third, "oth-1-mend-the-zyrkonflux");
+    let other = b.issue("Another zyrkonflux");
+    let its = branch(&other);
+
+    let signs_on =
+        |name: &str, folder: &str, worktree: Option<&str>| works_in(&b, name, folder, worktree);
+    let goes = [
+        (&*first, None),
+        (&*format!("repo.{second}/src"), None),
+        (&*format!("{}/crates", third.to_uppercase()), Some(&*third)),
+    ];
+    let stays = [
+        // Another issue's, also if it only begins the same, and only a part of a name.
+        (&*its, None),
+        (&*format!("x{first}"), None),
+        (&*format!("{first}es"), None),
+        ("zyrkonflux", None),
+    ];
+    for (at, (folder, worktree)) in goes.iter().chain(&stays).enumerate() {
+        let agent = signs_on(&format!("agent-{at}"), folder, *worktree);
+        b.store.sign_off(&agent.ctx()).unwrap();
+    }
+    // Two worked elsewhere, and their conversations were cleared there. One of them is still at
+    // work, and goes by that when it goes on.
+    let clears_there = |name: &str| {
+        let moved = signs_on(name, "elsewhere", None);
+        let said = b.store.report(
+            &nowhere(&moved),
+            "test",
+            &place(&b, &first),
+            Report::Cleared,
+        );
+        assert!(said.unwrap().known);
+        moved
+    };
+    b.store.sign_off(&clears_there("agent-c").ctx()).unwrap();
+    clears_there("agent-d");
+    let cleared_there = || -> i64 {
+        let sql = "SELECT count(*) FROM sessions WHERE cleared_in LIKE '%zyrkonflux%'";
+        let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+        read.unwrap()
+    };
+    assert_eq!(cleared_there(), 2);
+    // Somebody is still there, so that one stays.
+    signs_on("agent-x", &first, None);
+
+    let folders = || -> Vec<(String, Option<String>, String)> {
+        let read = b.store.read(|conn| {
+            let sql = "SELECT folder, worktree, after FROM sessions JOIN events
+                       ON kind = 'session.start' AND after ->> 'session' = sessions.id
+                       WHERE folder LIKE '%/work/%' ORDER BY events.id";
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(found.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let before = folders();
+    assert_eq!(before.len(), goes.len() + stays.len() + 3);
+    trash(&b, TrashKind::Issue, "OTH-1");
+    empty(&b, &[(TrashKind::Issue, &"OTH-1")]);
+    assert_eq!(folders(), before[goes.len()..]);
+    assert_eq!(cleared_there(), 1);
+    let lines = b.store.history(None, None, 1000).unwrap();
+    let ended = lines.iter().filter(|line| line.what == "session.end");
+    let words = "test in a folder whose name was removed";
+    let nameless = ended.filter(|line| line.before.as_deref() == Some(words));
+    assert_eq!(nameless.count(), goes.len());
+    let gone: i64 = b
+        .store
+        .read(|conn| {
+            let sql =
+                "SELECT (SELECT count(*) FROM sessions WHERE folder = '' AND worktree IS NULL)
+                           * 10 + (SELECT count(*) FROM events WHERE kind = 'session.start'
+                               AND after = '{\"removed\":true}')";
+            Ok(conn.query_row(sql, [], |r| r.get(0))?)
+        })
+        .unwrap();
+    assert_eq!(gone, 33);
+}
+
+/// The history keeps where a file was that somebody took from elsewhere. That can be the
+/// folder of another issue, and is called like it.
+#[test]
+fn where_a_file_was_goes_with_the_issue_that_the_folder_is_called_like() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let gone = b.issue("Find the zyrkonflux");
+    let stays = b.issue("Another one");
+    let branch = b.store.view_issue(&gone).unwrap().branch_name;
+    for (name, folder) in [("a.png", &*branch), ("b.png", "elsewhere")] {
+        let (sha, _) = b.store.save_blob(&a.ctx(), name.as_bytes()).unwrap();
+        let from = format!("/work/{folder}/{name}");
+        let from = Some(&*from);
+        b.store
+            .attach_from(&a.ctx(), &stays, name, &sha, from)
+            .unwrap();
+    }
+    let said = || -> Vec<Option<String>> {
+        let lines = b
+            .store
+            .history(Some(&stays), None, 100)
+            .unwrap()
+            .into_iter();
+        let lines = lines.filter(|line| line.what == "attachment.add");
+        lines.map(|line| line.after).collect()
+    };
+    let other = Some("b.png (from /work/elsewhere/b.png)".to_owned());
+    let its = Some(format!("a.png (from /work/{branch}/a.png)"));
+    assert_eq!(said(), [other.clone(), its]);
+    trash(&b, TrashKind::Issue, &gone);
+    empty(&b, &[(TrashKind::Issue, &gone)]);
+    // Who added something and when is still there, and so are both files.
+    assert_eq!(said(), [other, None]);
+    assert_eq!(b.store.view_issue(&stays).unwrap().attachments.len(), 2);
+}
+
+/// The owner was told "for good". An agent can be at work in a folder that is called like the
+/// issue, and what it says next is about that folder. So the name stays until that agent has
+/// signed off, and goes then, although nobody empties anything any more.
+#[test]
+fn the_name_of_a_folder_goes_once_its_agent_has_signed_off() {
+    let ways = [
+        "it signed on there",
+        "it signed on there, and nothing stays",
+        "its hooks said so",
+        "it went elsewhere",
+        "its conversation was cleared there",
+    ];
+    for way in ways {
+        let b = Bench::quick();
+        let id = b.issue(&format!("Find the {WORD}"));
+        let folder = b.store.view_issue(&id).unwrap().branch_name;
+        let agent = match way {
+            "its hooks said so" => {
+                let agent = agent_in(&b, "agent-a", &[]);
+                b.store.sign_off(&agent.ctx()).unwrap();
+                let started = Report::Started(Start::New);
+                let who = nowhere(&agent);
+                b.store
+                    .report(&who, "test", &place(&b, &folder), started)
+                    .unwrap();
+                let sql = "SELECT id FROM sessions WHERE ended_at IS NULL";
+                let read = b.store.read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?));
+                Agent {
+                    session: read.unwrap(),
+                    ..agent
+                }
+            }
+            "it went elsewhere" => {
+                let agent = works_in(&b, "agent-a", &folder, Some(&folder));
+                signs_on_in(&b, agent, "elsewhere", None)
+            }
+            "its conversation was cleared there" => {
+                let agent = works_in(&b, "agent-a", "elsewhere", None);
+                let there = place(&b, &folder);
+                let said = b
+                    .store
+                    .report(&nowhere(&agent), "test", &there, Report::Cleared);
+                assert!(said.unwrap().known);
+                agent
+            }
+            _ => works_in(&b, "agent-a", &folder, Some(&folder)),
+        };
+        b.store.claim(&agent.ctx(), &id, false, &[]).unwrap();
+        let goes = ToTrash {
+            kind: TrashKind::Issue,
+            id: id.clone(),
+            held_by: Some("agent-a".into()),
+        };
+        b.store.trash_all(&owner_ctx(), &[goes]).unwrap();
+        let heard = written_anew(&b, || ());
+        // There is nothing that the owner could still do.
+        empty(&b, &[(TrashKind::Issue, &id)]);
+        assert!(!b.store.trashed().unwrap().unfinished, "{way}");
+        let last_line = || {
+            let mut lines = b.store.history(None, None, 1000).unwrap().into_iter();
+            let line = lines.find(|line| line.what == "trash.finished");
+            line.unwrap().after.unwrap()
+        };
+        let still = "Nothing of it is left but in the name of a folder where an agent is still \
+                     at work";
+        assert_eq!(last_line(), still, "{way}");
+        let left = left_of(&b, WORD);
+        let of_it = |place: &String| place.starts_with("session");
+        assert!(
+            !left.is_empty() && left.iter().all(of_it),
+            "{way}: {left:?}"
+        );
+
+        // Only that is looked at from time to time, and it costs nothing.
+        let at = newest_event(&b);
+        for _ in 0..3 {
+            assert!(b.store.has_traces().unwrap(), "{way}");
+            assert!(b.store.finish_emptying().unwrap(), "{way}");
+        }
+        assert_eq!((newest_event(&b), heard.load(Ordering::SeqCst)), (at, 1));
+        // Another emptying in between forgets nothing of it.
+        let other = b.issue("Another one");
+        trash(&b, TrashKind::Issue, &other);
+        empty(&b, &[(TrashKind::Issue, &other)]);
+        assert_eq!(left_of(&b, WORD), left, "{way}");
+
+        // A file that stays has nothing to do with it.
+        if way == "it signed on there" {
+            let other = b.issue("One more");
+            let file = attach(&b, &owner_ctx(), &other, "a.csv", b"Stays");
+            b.store.save_blob(&owner_ctx(), &b"Stays"[..]).unwrap();
+            trash(&b, TrashKind::File, file);
+            let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+            assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+            b.store.sign_off(&agent.ctx()).unwrap();
+            assert!(!b.store.finish_emptying().unwrap());
+            assert_eq!((left_of(&b, WORD), has_the_word(&b)), (vec![], false));
+            continue;
+        }
+        b.store.sign_off(&agent.ctx()).unwrap();
+        // It goes from the files as well, and that waits as always.
+        let reader = reads_on(&b);
+        assert!(!b.store.finish_emptying().unwrap(), "{way}");
+        assert_eq!(left_of(&b, WORD), [""; 0], "{way}");
+        assert!(b.store.trashed().unwrap().unfinished, "{way}");
+        drop(reader);
+        assert!(b.store.finish_emptying().unwrap(), "{way}");
+        assert!(!has_the_word(&b), "{way}");
+        assert!(!b.store.has_traces().unwrap(), "{way}");
+        assert_eq!(last_line(), "Nothing of it is left", "{way}");
+        let mut lines = b.store.history(None, None, 1000).unwrap().into_iter();
+        let ended = lines.find(|line| line.what == "session.end").unwrap();
+        let nameless = "test in a folder whose name was removed";
+        assert_eq!(ended.before.as_deref(), Some(nameless), "{way}");
+    }
+}
+
+/// Several agents can be at work in folders that are called like the issue. The history says
+/// once that such a name is left, and once more when the last of them has gone. When one of
+/// them leaves before that, nothing is different for the owner, so nothing is said again.
+#[test]
+fn the_history_says_once_that_agents_are_still_at_work_in_such_folders() {
+    let b = Bench::quick();
+    let id = b.issue(&format!("Find the {WORD}"));
+    let folder = b.store.view_issue(&id).unwrap().branch_name;
+    let [a, c, d, e] = ["agent-a", "agent-c", "agent-d", "agent-e"].map(|name| {
+        let there = format!("{name}/{folder}");
+        works_in(&b, name, &there, Some(&there))
+    });
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let goes = ToTrash {
+        kind: TrashKind::Issue,
+        id: id.clone(),
+        held_by: Some("agent-a".into()),
+    };
+    b.store.trash_all(&owner_ctx(), &[goes]).unwrap();
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    let said = || {
+        let lines = b.store.history(None, None, 1000).unwrap().into_iter();
+        let about_it = lines.filter(|line| line.what == "trash.finished");
+        let mut said: Vec<String> = about_it.filter_map(|line| line.after).collect();
+        said.reverse();
+        said
+    };
+    let still = "Nothing of it is left but in the name of a folder where an agent is still at \
+                 work";
+    assert_eq!(said(), [still]);
+    let unfinished = || b.store.trashed().unwrap().unfinished;
+    let of_whom = || {
+        let sql = "SELECT count(*) FROM sessions WHERE instr(lower(folder), ?1)";
+        let read = b
+            .store
+            .read(|c| Ok(c.query_row(sql, [WORD], |r| r.get(0))?));
+        read.unwrap()
+    };
+    assert_eq!((of_whom(), unfinished()), (4, false));
+
+    // One of them leaves, then another, and one more before that is cleared away. Their folders
+    // go from the rows and from the files, as always. The owner was told what is so, and it
+    // still is.
+    for (leaves, left) in [(&a, 3), (&c, 2), (&d, 1)] {
+        b.store.sign_off(&leaves.ctx()).unwrap();
+        let at = newest_event(&b);
+        let reader = reads_on(&b);
+        assert!(!b.store.finish_emptying().unwrap());
+        assert_eq!((of_whom(), unfinished()), (left, false));
+        if left == 3 {
+            drop(reader);
+            assert!(b.store.finish_emptying().unwrap());
+            assert!(b.store.finish_emptying().unwrap());
+        }
+        assert_eq!((said(), newest_event(&b)), (vec![still.to_owned()], at));
+        assert_eq!((unfinished(), b.store.has_traces().unwrap()), (false, true));
+    }
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(said(), [still]);
+
+    // Something else that is removed meanwhile is an emptying of its own, with its own line.
+    let other = b.issue("Another one");
+    trash(&b, TrashKind::Issue, &other);
+    empty(&b, &[(TrashKind::Issue, &other)]);
+    assert_eq!((said(), unfinished()), (vec![still.to_owned(); 2], false));
+
+    // The last one leaves. Now there is something to finish, and something to say.
+    b.store.sign_off(&e.ctx()).unwrap();
+    let reader = reads_on(&b);
+    assert!(!b.store.finish_emptying().unwrap());
+    assert_eq!((of_whom(), unfinished()), (0, true));
+    drop(reader);
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(said(), [still, still, "Nothing of it is left"]);
+    assert!(!has_the_word(&b));
+    assert_eq!(
+        (unfinished(), b.store.has_traces().unwrap()),
+        (false, false)
+    );
+}
+
+// ---- Names that have to be the only one ----
+
+/// What is removed gives its name away, one row after the other. Somebody can have called one
+/// thing by the number of another: a status "11" beside the one with the number 11. Neither on
+/// the way nor in the end may a new name meet one that is there.
+#[test]
+fn whatever_is_called_by_the_number_of_another_can_be_removed() {
+    // Things of one kind, by their numbers, and how each gets the name that it is called by.
+    type Rename<'a> = &'a dyn Fn(&Bench, i64, &str);
+    let renamed = |what: fn(i64) -> What| {
+        move |b: &Bench, id: i64, to: &str| {
+            let was = match what(id) {
+                What::Status(_) => {
+                    let teams = basics(b).teams.into_iter();
+                    let mut all = teams.flat_map(|team| team.statuses);
+                    all.find(|status| status.id == id).unwrap().name
+                }
+                _ => format!("Number {id}"),
+            };
+            change_it(b, what(id), Field::Name, json!(was), json!(to)).unwrap();
+        }
+    };
+    let (status, label, project) = (
+        renamed(What::Status),
+        renamed(What::Label),
+        renamed(What::Project),
+    );
+    let label_of = |b: &Bench, team: &str, group: Option<&str>, name: &str| {
+        let new = NewLabel {
+            team: Some(team.into()),
+            group: group.map(Into::into),
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner_ctx(), new)
+    };
+    let project_of = |b: &Bench, name: &str| {
+        let mut new = new_project(name);
+        new.team = "OTH".into();
+        b.store.add_project(&owner_ctx(), new).unwrap()
+    };
+    let name_of = |b: &Bench, table: &str, id: i64| -> String {
+        let sql = format!("SELECT name FROM {table} WHERE id = ?1");
+        let read = b.store.read(|c| Ok(c.query_row(&sql, [id], |r| r.get(0))?));
+        read.unwrap()
+    };
+    // Once with the team that they are in, and once by themselves, as far as they can go so.
+    for with_the_team in [true, false] {
+        for (kind, table, rename) in [
+            (TrashKind::Team, "statuses", &status as Rename),
+            (TrashKind::Label, "labels", &label),
+            (TrashKind::Project, "projects", &project),
+        ] {
+            if kind == TrashKind::Team && !with_the_team {
+                continue;
+            }
+            let b = Bench::quick();
+            b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+            let ids: Vec<i64> = match kind {
+                TrashKind::Team => {
+                    let teams = basics(&b).teams;
+                    let team = teams.into_iter().find(|team| team.prefix == "OTH");
+                    let all = team.unwrap().statuses.into_iter();
+                    all.map(|status| status.id).collect()
+                }
+                TrashKind::Label => (1..=3)
+                    .map(|n| {
+                        let name = format!("Number {n}");
+                        let id = label_of(&b, "OTH", Some("7"), &name).unwrap();
+                        assert_eq!(id, n);
+                        id
+                    })
+                    .collect(),
+                _ => (1..=3)
+                    .map(|n| {
+                        let id = project_of(&b, &format!("Number {n}"));
+                        assert_eq!(id, n);
+                        id
+                    })
+                    .collect(),
+            };
+            // The first by the number of the last, and all others by that of the one before.
+            let last = ids.last().unwrap();
+            let before = [last].into_iter().chain(&ids);
+            for (id, other) in ids.iter().zip(before) {
+                rename(&b, *id, &other.to_string());
+            }
+            let goes: Vec<(TrashKind, &dyn ToString)> = if with_the_team {
+                vec![(TrashKind::Team, &"OTH")]
+            } else {
+                ids.iter().map(|id| (kind, id as &dyn ToString)).collect()
+            };
+            for (kind, id) in &goes {
+                trash(&b, *kind, id.to_string());
+            }
+            empty(&b, &goes);
+            // By now each has a name that nobody can give: a name has something in it that can
+            // be read, and no space before that.
+            for id in &ids {
+                let name = name_of(&b, table, *id);
+                assert!(
+                    name.is_empty() || name == format!(" {id}"),
+                    "{table}: {name:?}"
+                );
+            }
+            if !with_the_team {
+                // And whoever wants one of the old names can have it.
+                for id in &ids {
+                    match kind {
+                        TrashKind::Label => {
+                            let new = label_of(&b, "OTH", Some("7"), &id.to_string());
+                            assert!(new.is_ok(), "{new:?}");
+                        }
+                        _ => assert!(project_of(&b, &id.to_string()) > *last),
+                    }
+                }
+            }
+        }
+    }
+
+    // A team by the number of another. Its prefix stays taken for good, and its name doesn't.
+    let b = Bench::quick();
+    for (prefix, name) in [("AAA", "3"), ("BBB", "2")] {
+        b.store.add_team(&owner_ctx(), prefix, name).unwrap();
+    }
+    let both: [(TrashKind, &dyn ToString); 2] =
+        [(TrashKind::Team, &"AAA"), (TrashKind::Team, &"BBB")];
+    both.iter()
+        .for_each(|(_, team)| trash(&b, TrashKind::Team, team.to_string()));
+    empty(&b, &both);
+    b.store.add_team(&owner_ctx(), "CCC", "3").unwrap();
+}
+
+// ---- Files ----
+
+/// An agent has sent a file and is about to attach it. The owner removes one with the same
+/// content in between.
+#[test]
+fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
+    let b = Bench::quick();
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let removed = attach(&b, &owner_ctx(), &one, "a.csv", b"The same");
+    trash(&b, TrashKind::File, removed);
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"The same"[..]).unwrap();
+    // What is in it is still there, so it isn't gone yet.
+    let removes = |file: i64| {
+        let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    };
+    removes(removed);
+    let stay = b.store.trashed().unwrap().files_that_stay;
+    assert_eq!((stay.sent_again, stay.maybe_of_a_newer_copy), (1, 0));
+    b.store.attach(&owner_ctx(), &two, "b.csv", &sha).unwrap();
+    assert!(b.store.finish_emptying().unwrap());
+    // It is attached now, so it is no longer one that was only sent.
+    b.clock.advance(3 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["The same"]);
+
+    // The other way round it goes a day later, although nobody empties anything then.
+    let removed = attach(&b, &owner_ctx(), &one, "c.csv", b"Another");
+    trash(&b, TrashKind::File, removed);
+    b.store.save_blob(&owner_ctx(), &b"Another"[..]).unwrap();
+    removes(removed);
+    b.clock.advance(DAY - 1);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Another", "The same"]);
+    assert!(!b.store.finish_emptying().unwrap());
+    b.clock.advance(1);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["The same"]);
+    assert!(b.store.finish_emptying().unwrap());
+}
+
+/// One can stay for good. Nothing else of what was removed is remembered for as long, and no
+/// change takes longer because of it.
+#[test]
+fn a_file_that_stays_costs_nothing_but_a_look() {
+    let b = Bench::quick();
+    let remove = |ctx: &Ctx, title: &str, all: &[&str]| {
+        let id = b.issue(title);
+        for words in all {
+            attach(&b, &owner_ctx(), &id, "a.csv", words.as_bytes());
+        }
+        // Somebody sends this one again, and hasn't attached it yet.
+        let (stays, _) = b.store.save_blob(&owner_ctx(), &b"Stays"[..]).unwrap();
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let emptied = b.store.empty_trash(ctx, &one).unwrap();
+        assert!(!emptied.finished);
+        (one, stays)
+    };
+    // While it does, SQLite writes over whatever goes with any change.
+    let overwrites = || {
+        let pragma = |conn: &mut Connection| {
+            Ok(conn.query_row("PRAGMA secure_delete", [], |r| r.get::<_, i64>(0))?)
+        };
+        b.store.with_writer(pragma).unwrap()
+    };
+    let noted = || -> Vec<String> {
+        let sql = "SELECT file.key FROM settings, json_each(settings.value, '$.files') file
+                   WHERE settings.key = 'emptying'";
+        let read = b.store.read(|conn| {
+            let mut statement = conn.prepare(sql)?;
+            let found = statement.query_map([], |r| r.get(0))?;
+            Ok(found.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let request = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let (first, stays) = remove(&request, "One", &["1", "2", "Stays"]);
+    assert_eq!((overwrites(), noted()), (0, vec![stays.clone()]));
+    remove(&owner_ctx(), "Two", &["3"]);
+    assert_eq!((overwrites(), noted()), (0, vec![stays.clone()]));
+    // Nothing goes with either of these: nobody chose anything, or it was done before.
+    b.store.empty_trash(&owner_ctx(), &[]).unwrap();
+    assert_eq!(overwrites(), 0);
+    let again = b.store.empty_trash(&request, &first).unwrap();
+    assert_eq!((again.removed, overwrites()), (1, 0));
+
+    // Once it goes too, the history says how many there were.
+    b.clock.advance(2 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert!(b.store.finish_emptying().unwrap());
+    let sql = "SELECT after ->> 'files' FROM events WHERE kind = 'trash.finished'";
+    let files: i64 = b
+        .store
+        .read(|conn| Ok(conn.query_row(sql, [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!((files, noted()), (4, vec![]));
+}
+
+/// Backups and older copies of the database keep the words for as long as they are there.
+#[test]
+fn the_history_says_whether_backups_still_have_what_was_removed() {
+    let b = Bench::quick();
+    let removes = |title: &str, meanwhile: &dyn Fn()| {
+        let id = b.issue(title);
+        trash(&b, TrashKind::Issue, &id);
+        let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+        let reader = reads_on(&b);
+        assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+        b.clock.advance(1000);
+        meanwhile();
+        drop(reader);
+        assert!(b.store.finish_emptying().unwrap());
+        let lines = b.store.history(None, None, 10).unwrap();
+        let line = lines.into_iter().find(|line| line.what == "trash.finished");
+        line.unwrap().after.unwrap()
+    };
+    let nothing = "Nothing of it is left";
+    assert_eq!(removes("One", &|| ()), nothing);
+    // One that is made after that has nothing of it.
+    let back_up = || drop(b.store.back_up().unwrap());
+    assert_eq!(removes("Two", &back_up), nothing);
+    // The next one was there when that backup was made.
+    let backed_up = "Nothing of it is left but in backups";
+    assert_eq!(removes("Three", &|| ()), backed_up);
+
+    fs::remove_dir_all(b.dir.path().join("backups")).unwrap();
+    assert_eq!(removes("Four", &|| ()), nothing);
+    fs::write(b.dir.path().join("before-upgrade-1.db"), "").unwrap();
+    assert_eq!(removes("Five", &|| ()), backed_up);
+}
+
+/// The folder was copied by something that gives each file a new time, while an emptying
+/// waited. Or a newer copy of the data has the same file, and its database isn't here just now.
+/// Nobody can tell those two apart, so it stays, and the owner is told why.
+#[test]
+fn a_file_with_another_time_stays_and_that_is_said() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"The file");
+    let path = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let folder = path.parent().unwrap();
+    let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let nothing = FilesThatStay::default();
+    let stays = |store: &Store| {
+        let trash = store.trashed().unwrap();
+        assert!(trash.unfinished);
+        trash.files_that_stay
+    };
+    lock(0o500);
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    // This one goes as soon as it can, and a notice tells of it.
+    assert_eq!(stays(&b.store), nothing);
+    lock(0o700);
+    let copied = File::options().write(true).open(&path).unwrap();
+    copied.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+
+    // From here on only the files are looked at, however often. The words are gone.
+    let maybe_newer = FilesThatStay {
+        maybe_of_a_newer_copy: 1,
+        ..nothing
+    };
+    let looks_at_the_file_only = |store: &Store, clock: &TestClock| {
+        let heard = heard_by_the_writer(store);
+        for _ in 0..3 {
+            clock.advance(DAY);
+            store.forget_unattached().unwrap();
+            assert!(!store.finish_emptying().unwrap());
+        }
+        assert_eq!(stays(store), maybe_newer);
+        assert_eq!(files(store.dir()), ["The file"]);
+        let heard = heard.lock().unwrap();
+        let long = ["VACUUM", "wal_checkpoint", "secure_delete"];
+        let long = |sql: &&String| long.iter().any(|word| sql.contains(word));
+        assert_eq!(heard.iter().filter(long).count(), 0, "{heard:?}");
+    };
+    looks_at_the_file_only(&b.store, &b.clock);
+    assert!(!has_the_word(&b));
+    let Bench {
+        store, dir, clock, ..
+    } = b;
+    drop(store);
+    // At the next start too.
+    let store = open(dir.path());
+    looks_at_the_file_only(&store, &clock);
+
+    // Something else is removed. That is done from the beginning, and the file still stays.
+    let mut new = new_issue("Another");
+    new.team = Some("TST".into());
+    let id = store.create_issue(&owner_ctx(), new, true).unwrap();
+    store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let one = shown(&store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = heard_by_the_writer(&store);
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    let anew = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|sql| *sql == "VACUUM")
+        .count();
+    assert_eq!((anew, stays(&store)), (1, maybe_newer));
+
+    // Whoever takes it away by hand, or attaches it, has all of it finished.
+    fs::remove_file(&path).unwrap();
+    assert!(store.finish_emptying().unwrap());
+    let trash = store.trashed().unwrap();
+    assert_eq!((trash.unfinished, trash.files_that_stay), (false, nothing));
+}
+
+/// What the writer is asked from now on.
+fn heard_by_the_writer(store: &Store) -> Arc<Mutex<Vec<String>>> {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&heard);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event {
+            list.lock().unwrap().push(statement.sql().into_owned());
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    heard
+}
+
+/// An agent sends its log again and attaches it under the same name. It is the newest version
+/// already, so nothing changes, but it isn't one that was only sent.
+#[test]
+fn a_file_that_is_attached_twice_goes_with_its_issue() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let first = attach(&b, &owner_ctx(), &id, "a.txt", b"The log");
+    let again = attach(&b, &owner_ctx(), &id, "a.txt", b"The log");
+    assert_eq!(first, again);
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(files(b.dir.path()), [""; 0]);
+
+    // Somebody asks again for what was done long ago. That says nothing about a file that
+    // was sent since.
+    let (id, ctx) = (b.issue("Two"), owner_ctx());
+    let (sha, _) = b.store.save_blob(&ctx, &b"The log"[..]).unwrap();
+    b.store.attach(&ctx, &id, "a.txt", &sha).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    b.store.save_blob(&owner_ctx(), &b"The log"[..]).unwrap();
+    let _ = b.store.attach(&ctx, &id, "a.txt", &sha);
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), [""; 0]);
+}
+
+/// Whoever can't attach it has sent it already, and nothing shows it anywhere.
+#[test]
+fn a_file_that_couldnt_be_attached_goes_a_day_later() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    trash(&b, TrashKind::Issue, &id);
+    let send = |words: &str| {
+        let (sha, _) = b.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
+        b.store
+            .attach(&owner_ctx(), &id, "a.csv", &sha)
+            .unwrap_err();
+        b.store.blob_path(&sha).unwrap()
+    };
+    // Somebody takes this one out of the folder, so the next one is another file.
+    fs::remove_file(send("One")).unwrap();
+    send("One");
+    send("Two");
+    b.clock.advance(DAY / 2);
+    // Sent once more, it has a new day.
+    send("Two");
+    send("Three");
+    let again = b.issue("Another");
+    b.clock.advance(DAY / 2);
+    assert_eq!(files(b.dir.path()), ["One", "Three", "Two"]);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Three", "Two"]);
+    attach(&b, &owner_ctx(), &again, "b.csv", b"Two");
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Two"]);
+    let left: i64 = b
+        .store
+        .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sent_files", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// The text beside the copies from before a start tells people to put an older database back,
+/// and maybe the newer one again. The older one knows nothing of what was attached since.
+#[test]
+fn an_older_database_takes_no_file_of_the_newer_one() {
+    let b = Bench::quick();
+    let (id, goes) = (b.issue("One"), b.issue("Goes"));
+    // Half of an emptying is in the older one too, with a file that comes back later.
+    attach(&b, &owner_ctx(), &goes, "a.csv", b"Sent once more");
+    trash(&b, TrashKind::Issue, &goes);
+    b.store.save_blob(&owner_ctx(), &b"Sent twice"[..]).unwrap();
+    let reader = reads_on(&b);
+    let these = shown(&b.store, &these(&[(TrashKind::Issue, &goes)]));
+    let held_up = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+    assert!(!held_up.finished);
+    drop(reader);
+    b.store.fold_in_the_log().unwrap();
+    let database = b.dir.path().join("nonlinear.db");
+    let older = fs::read(&database).unwrap();
+
+    b.store.finish_emptying().unwrap();
+    for (name, words) in [
+        ("a.csv", "Sent once more"),
+        ("b.csv", "Sent twice"),
+        ("c.csv", "New"),
+    ] {
+        attach(&b, &owner_ctx(), &id, name, words.as_bytes());
+    }
+    let all = files(b.dir.path());
+    assert_eq!(all, ["New", "Sent once more", "Sent twice"]);
+    let Bench { store, dir, .. } = b;
+    store.fold_in_the_log().unwrap();
+    drop(store);
+    let newer = fs::read(&database).unwrap();
+    let put = |bytes: &[u8]| {
+        for beside in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+            let _ = fs::remove_file(dir.path().join(beside));
+        }
+        fs::write(&database, bytes).unwrap();
+    };
+
+    // The owner goes back to the older one, works with it for days, and empties the trash.
+    put(&older);
+    let clock = Arc::new(TestClock::new());
+    let store = Store::open(Home::open(dir.path()).unwrap(), clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    store.trash(&owner_ctx(), TrashKind::Issue, &id).unwrap();
+    let one = [TrashId {
+        kind: TrashKind::Issue,
+        id: id.clone(),
+    }];
+    let one = shown(&store, &one);
+    // The one that was to go stays too. It is another file by now, and the owner is told so.
+    assert!(!store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    for _ in 0..3 {
+        clock.advance(DAY);
+        store.forget_unattached().unwrap();
+        assert!(!store.finish_emptying().unwrap());
+    }
+    let stay = store.trashed().unwrap().files_that_stay;
+    assert_eq!((stay.sent_again, stay.maybe_of_a_newer_copy), (0, 1));
+    store.fold_in_the_log().unwrap();
+    drop(store);
+    assert_eq!(files(dir.path()), all);
+    put(&newer);
+    let store = open(dir.path());
+    for file in store.view_issue(&id).unwrap().attachments {
+        let sha = store.attached_file(file.id, None).unwrap().sha;
+        store.blob_path(&sha).unwrap();
+    }
+}
+
+fn file_of(b: &Bench, attachment: i64) -> String {
+    let sql = "SELECT sha FROM attachment_versions WHERE attachment_id = ?1";
+    let sha = b
+        .store
+        .read(|conn| Ok(conn.query_row(sql, [attachment], |r| r.get(0))?));
+    sha.unwrap()
+}
+
+fn modified(path: &Path) -> SystemTime {
+    fs::metadata(path).unwrap().modified().unwrap()
+}
+
+/// Cut off before the files went. By the next start the folder is on another disk, where each
+/// file is another one, but as old as it was.
+#[test]
+fn an_emptying_that_was_cut_off_finds_its_files_on_another_disk() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "a.csv", b"These words");
+    trash(&b, TrashKind::Issue, &id);
+    let at = b.store.blob_path(&file_of(&b, file)).unwrap();
+    let (words, written) = (fs::read(&at).unwrap(), modified(&at));
+    let place = at.strip_prefix(b.store.dir()).unwrap().to_owned();
+    let reader = reads_on(&b);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    drop(reader);
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    let elsewhere = TempDir::new().unwrap();
+    copy_folder(dir.path(), elsewhere.path());
+    let copy = elsewhere.path().join(place);
+    fs::write(&copy, words).unwrap();
+    let copied = File::options().write(true).open(&copy).unwrap();
+    copied.set_modified(written).unwrap();
+    let store = open(elsewhere.path());
+    assert!(store.finish_emptying().unwrap());
+    assert_eq!(files(elsewhere.path()), [""; 0]);
+}
+
+/// The rest goes all the same: the other files, and the words in the database.
+#[test]
+fn a_file_that_cant_be_removed_holds_nothing_else_up() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    let all = ["1", "2", "3", "4"].map(|n| {
+        let file = attach(&b, &owner_ctx(), &id, &format!("{n}.csv"), n.as_bytes());
+        b.store.blob_path(&file_of(&b, file)).unwrap()
+    });
+    // Each is in a folder of its own.
+    let folder = all[1].parent().unwrap();
+    let lock = |mode| fs::set_permissions(folder, Permissions::from_mode(mode)).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let heard = written_anew(&b, || ());
+    lock(0o500);
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert_eq!((emptied.removed, emptied.finished), (1, false));
+    assert_eq!(files(b.dir.path()), ["2"]);
+    b.store.fold_in_the_log().unwrap();
+    let raw = fs::read(b.dir.path().join("nonlinear.db")).unwrap();
+    let raw = raw.to_ascii_lowercase();
+    assert!(!raw.windows(WORD.len()).any(|it| it == WORD.as_bytes()));
+    // Only the file is tried again. The rest is done, and it takes long.
+    for _ in 0..3 {
+        let e = b.store.finish_emptying().unwrap_err();
+        assert!(matches!(e, CoreError::Internal(_)), "{e}");
+    }
+    assert!(b.store.trashed().unwrap().unfinished);
+    lock(0o700);
+    assert!(b.store.finish_emptying().unwrap());
+    assert_eq!(files(b.dir.path()), [""; 0]);
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
+}
+
+/// Counts how often the store begins to write its database anew. `then` is called each time.
+fn written_anew(b: &Bench, then: impl Fn() + Send + 'static) -> Arc<AtomicUsize> {
+    let heard = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&heard);
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql() == "VACUUM"
+        {
+            count.fetch_add(1, Ordering::SeqCst);
+            then();
+        }
+    };
+    b.store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    heard
+}
+
+/// How large the log is.
+fn log_of(b: &Bench) -> u64 {
+    let log = b.dir.path().join("nonlinear.db-wal");
+    fs::metadata(log).map_or(0, |log| log.len())
+}
+
+/// Whether the word is still in the database or its log.
+fn has_the_word(b: &Bench) -> bool {
+    ["nonlinear.db", "nonlinear.db-wal"].iter().any(|name| {
+        let raw = fs::read(b.dir.path().join(name)).unwrap_or_default();
+        let raw = raw.to_ascii_lowercase();
+        raw.windows(WORD.len()).any(|it| it == WORD.as_bytes())
+    })
+}
+
+/// Stops the store and opens it again. This much of the disk has to stay free.
+fn again(b: Bench, keep_free: u64) -> Bench {
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let limits = Limits {
+        keep_free,
+        ..Limits::default()
+    };
+    let home = Home::open(dir.path()).unwrap();
+    let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+    store.start_worked().unwrap();
+    Bench { store, clock, dir }
+}
+
+/// It takes more than twice as much as the database has. Other programs would find the disk
+/// full on the way.
+#[test]
+fn without_enough_room_nothing_is_begun() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    // No disk has as much as this.
+    let b = again(b, 3_000_000_000_000_000);
+    let heard = written_anew(&b, || ());
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert_eq!((emptied.removed, emptied.finished), (1, false));
+    let e = b.store.finish_emptying().unwrap_err().to_string();
+    let needs = "To write its database anew, Nonlinear needs about 4000 TB of free space on the \
+                 disk with Nonlinear's data folder, and there is only ";
+    assert!(e.starts_with(needs), "{e}");
+    assert_eq!((heard.load(Ordering::SeqCst), log_of(&b)), (0, 0));
+    assert!(b.store.has_traces().unwrap());
+
+    b.store.tell_trouble(Trouble::Emptying, true).unwrap();
+    let told = b.store.open_asks().unwrap().remove(0);
+    assert_eq!(
+        told.question,
+        "What you removed from the trash is gone for everybody, but Nonlinear couldn't clear \
+         away all traces of it on the disk yet. Free up space on the disk with Nonlinear's data \
+         folder, until about 4000 TB there is free. It is tried again by itself, at least once \
+         an hour."
+    );
+
+    let b = again(b, 0);
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!b.store.has_traces().unwrap() && !has_the_word(&b));
+}
+
+/// Set when a test runs itself again, in a process where no file may get as large as the log
+/// would have to be. As on a full disk, most of it is written by then.
+const SMALL_FILES: &str = "NONLINEAR_TEST_SMALL_FILES";
+
+#[test]
+fn an_attempt_that_fails_on_the_way_leaves_nothing_large_behind() {
+    if let Some(folder) = env::var_os(SMALL_FILES) {
+        return fails_on_the_way(Path::new(&folder));
+    }
+    let b = Bench::quick();
+    // Written anew once, so that nothing in it is free.
+    let ids = [WORD; 3].map(|title| b.issue(title));
+    ids.iter().for_each(|id| trash(&b, TrashKind::Issue, id));
+    empty(&b, &[(TrashKind::Issue, &ids[0])]);
+    b.store.fold_in_the_log().unwrap();
+    let Bench { store, dir, .. } = b;
+    drop(store);
+    // The new database itself fits. In the log each page of it has a few bytes more. The Mac's
+    // `sh` counts in 1024 bytes.
+    let size = fs::metadata(dir.path().join("nonlinear.db")).unwrap().len();
+    let limited = format!("trap '' XFSZ; ulimit -f {}; exec \"$@\"", size / 1024 + 1);
+    let run = Command::new("/bin/sh")
+        .args(["-c", &limited, "sh"])
+        .arg(env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "an_attempt_that_fails_on_the_way_leaves_nothing_large_behind",
+        ])
+        .env(SMALL_FILES, dir.path())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    assert!(run.status.success(), "{said}");
+
+    // Nothing is lost, and with more room it is done.
+    let store = open(dir.path());
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.has_traces().unwrap());
+}
+
+fn fails_on_the_way(folder: &Path) {
+    let store = open(folder);
+    let clock = Arc::new(TestClock::new());
+    let b = Bench {
+        store,
+        clock,
+        dir: TempDir::new().unwrap(),
+    };
+    let log = || fs::metadata(folder.join("nonlinear.db-wal")).unwrap().len();
+    let size = fs::metadata(folder.join("nonlinear.db")).unwrap().len();
+    let heard = written_anew(&b, || ());
+    let one = &b.store.trashed().unwrap().items[0];
+    let one = [ShownInTrash {
+        kind: one.kind,
+        id: one.id.clone(),
+        at: one.at,
+    }];
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    assert_eq!((heard.load(Ordering::SeqCst), log()), (1, 0));
+    let e = b.store.finish_emptying().unwrap_err();
+    assert!(matches!(e, CoreError::Internal(_)), "{e}");
+    assert_eq!((heard.load(Ordering::SeqCst), log()), (2, 0));
+    assert_eq!(
+        fs::metadata(folder.join("nonlinear.db")).unwrap().len(),
+        size
+    );
+    // Temporary things are in memory again (sqlite.org: pragma.html, temp_store).
+    let pragma = |c: &mut Connection| Ok(c.query_row("PRAGMA temp_store", [], |r| r.get(0))?);
+    assert_eq!(b.store.with_writer::<i64>(pragma).unwrap(), 2);
+    // Everything else still works.
+    let new = b.issue("One more");
+    b.store.comment(&owner_ctx(), &new, "Hm.").unwrap();
+}
+
+/// It keeps the words in the log for as long as it reads. The database is written already.
+#[test]
+fn a_program_that_begins_to_read_meanwhile_doesnt_cost_all_of_it_again() {
+    let b = Bench::quick();
+    let id = b.issue(WORD);
+    trash(&b, TrashKind::Issue, &id);
+    let reader = Arc::new(Mutex::new(None));
+    let (begun, path) = (Arc::clone(&reader), b.dir.path().join("nonlinear.db"));
+    let heard = written_anew(&b, move || {
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN; SELECT * FROM teams;").unwrap();
+        *begun.lock().unwrap() = Some(other);
+    });
+    let one = shown(&b.store, &these(&[(TrashKind::Issue, &id)]));
+    assert!(!b.store.empty_trash(&owner_ctx(), &one).unwrap().finished);
+    for _ in 0..3 {
+        assert!(!b.store.finish_emptying().unwrap());
+        assert!(b.store.has_traces().unwrap());
+    }
+    drop(reader.lock().unwrap().take());
+    assert!(b.store.finish_emptying().unwrap());
+    assert!(!has_the_word(&b));
+    assert_eq!(heard.load(Ordering::SeqCst), 1);
+}
+
+/// A rejected answer is a fact in the trash. Its question goes with the issue, the fact stays.
+#[test]
+fn who_put_a_fact_in_the_trash_is_still_known_without_its_issue() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("asked");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let asked = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    b.store
+        .report_answer(&a.ctx(), &id, Some("Keep it."))
+        .unwrap();
+    b.store.reject_report(&owner_ctx(), asked).unwrap();
+    b.store.unclaim(&a.ctx(), &id, None).unwrap();
+    let by = || trashed(&b)[0].by.clone();
+    let before = by();
+    assert!(!before.is_empty());
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(trashed(&b).len(), 1);
+    assert_eq!(by(), before);
+}

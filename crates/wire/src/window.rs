@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::Rows;
+use crate::{HookDoes, NewAccount, Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -31,8 +31,34 @@ pub enum WindowOp {
     },
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
     ChangesSince { at: i64 },
+    /// Answers `Trash`.
+    Trash,
+    /// Answers `BeforeTrash`, for something that isn't in the trash.
+    BeforeTrash(TrashId),
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
+    /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
+    /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
+    Crew,
+    /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
+    WorkOf { crew: i64 },
+    /// Asks each AI program how it is signed in, four at a time. That can take a few seconds,
+    /// and longer with many accounts of a program that hangs. Answers `Accounts`.
+    Accounts,
+    /// Adds an account with a folder of its own. Answers its number.
+    AddAccount(NewAccount),
+    /// The files that hooks can be in. Answers a list of `HookPlace`.
+    Hooks,
+    /// Looks what would change in one of them. Answers a `HookChange`.
+    HookChange { place: String, does: HookDoes },
+    /// Changes it, after the owner has seen the lines and said yes. `seen` is that of the
+    /// `HookChange`. Ask for `Hooks` again after it worked too, and show what that says: a
+    /// program that read its settings before the change, and writes them after it, undoes it.
+    ChangeHooks {
+        place: String,
+        does: HookDoes,
+        seen: String,
+    },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder { why: String },
@@ -54,6 +80,46 @@ pub enum WindowOp {
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
+    /// Whether the Mac shows notices of Nonlinear. Answers `MacShows`, and asks nobody. The
+    /// app says it by itself whenever it changes, with the event `nonlinear:notices`.
+    MacShows,
+    /// Has the Mac ask the owner whether it may show them. Answers `MacShows` once the owner
+    /// has answered, and at once if the Mac wouldn't ask any more. It asks only once ever.
+    AskForNotices,
+    /// Opens the Mac's own settings, at the page of Nonlinear.
+    OpenNoticeSettings,
+}
+
+/// What the Mac says about notices of Nonlinear.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MacShows {
+    /// They are shown.
+    Allowed,
+    /// The Mac hasn't asked the owner yet.
+    Unasked,
+    /// The owner said no, or turned them off later. The Mac doesn't ask again.
+    Off,
+    /// This copy of Nonlinear can't have any, whatever the owner says. Only a build that
+    /// isn't a whole, signed app says so.
+    Unable,
+}
+
+/// Something that happened while the owner has this window in front, in the words that a notice
+/// on the Mac would have. It comes with the event `nonlinear:told`, in `detail`.
+///
+/// The page shows a toast, and a press on it leads to `address`. It has to call
+/// `preventDefault` on the event, or nobody has told the owner as far as the app knows. Then
+/// the Mac shows a notice too, so every toast would come with a banner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ToldInPage {
+    /// Anybody may have written some of this, and of `text`.
+    pub title: String,
+    pub text: String,
+    /// One of our own page, from the first `/` on.
+    pub address: String,
 }
 
 /// Which sign-in the Mac opens.
@@ -79,4 +145,27 @@ pub enum AiProgram {
     Claude,
     Codex,
     Antigravity,
+}
+
+impl AiProgram {
+    pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
+
+    /// As it is written in a call, and after `--program`.
+    pub fn word(self) -> &'static str {
+        match self {
+            AiProgram::Claude => "claude",
+            AiProgram::Codex => "codex",
+            AiProgram::Antigravity => "antigravity",
+        }
+    }
+
+    /// The variable that names a folder of settings and sign-in other than the usual one.
+    /// Antigravity keeps one sign-in for the whole Mac.
+    pub fn folder_variable(self) -> Option<&'static str> {
+        match self {
+            AiProgram::Claude => Some("CLAUDE_CONFIG_DIR"),
+            AiProgram::Codex => Some("CODEX_HOME"),
+            AiProgram::Antigravity => None,
+        }
+    }
 }

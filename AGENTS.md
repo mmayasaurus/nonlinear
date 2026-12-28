@@ -13,9 +13,10 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b). The program takes away
-  only copies that it made itself: old backups, and those in `before-start/`
-  beyond the newest 20.
+  owner empties the trash. By itself the program takes away only copies that it
+  made (old backups, copies of attached files that nobody changed, and those in
+  `before-start/` beyond the newest 20), and files that somebody sent and nobody
+  attached for a day.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -27,10 +28,12 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Two exceptions, because they would bury the real history:
-  "last heard from" times, and readings of usage (how much of an AI plan is
-  used, and tokens by day). They are saved in such a transaction too. Nobody
-  decides them, so there is nothing to undo.
+  an `events` row. Three exceptions, because they would bury the real history:
+  "last heard from" times, readings of usage (how much of an AI plan is used,
+  and tokens by day), and what the program notes for itself: which files were
+  sent, how far the emptying of the trash has come, and that the name of a folder
+  goes with that once its agent has left. They are saved in such a transaction
+  too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -68,6 +71,22 @@ many times, at other moments than usual:
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
 ```
 
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
+After a change to undo, the trash, labels or moves, also let the random walk go
+through more worlds than usual. That takes about two minutes, and seven or more on a busy
+Mac. Nearly all of it is waiting for the disk, so if another disk is quieter, give the
+tests a folder there with `TMPDIR`:
+
+```sh
+PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk
+```
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 
@@ -92,8 +111,34 @@ The server hands out the page from `web/dist` only if it was built with it:
 Without that feature the page's address says so. To see the page in a browser, start
 `nonlinear-server --window-for-tests` on a test copy. It prints an address with the
 window's key behind the `#`, and then one line of JSON for each thing that the Mac would
-have been asked for. If you changed something about the page's files, also run
+have been asked for. It asks no AI program and opens no settings of one, unless
+`NONLINEAR_PRETENDS` names a folder that stands for the owner's home: small programs of
+your own go into `.local/bin` in there, called `claude`, `codex` or `agy`, with a `non`
+beside them for the hooks. It refuses your real home folder. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
+
+## The owner's AI programs
+
+- Only the finished app looks at them. A server knows the places that `Settings::places`
+  gives it, and none by itself. `Places::of_this_mac` is the only code that finds the real
+  ones, and `crates/app/src/given.rs` the only one to call it. Never call it in a test. With a
+  `HOME` that isn't the account's own, it looks at nothing outside of that.
+- What such a program prints can have an e-mail address or a part of a key in it. So nothing
+  of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
+  nobody can tell is `Unknown`, never `Plan`.
+- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
+  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
+  asked through `ask` in `programs.rs`, or it could outlive the server.
+- The settings of these programs hold other things of the owner's. Only lines of our own
+  ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
+  those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
+  can write at the same moment, and nothing of that may be lost.
+- Putting our hooks in never moves anybody else's in a list. Taking them out can: those that
+  stand behind ours move up. Codex remembers an approval by the place, and quietly doesn't run a
+  hook that has moved until the owner approves it again. So `HookChange.moves` says how many
+  those are, before the owner says yes.
+- The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
+  before 0.148.0 that finds one runs no hook in that file.
 
 ## The Mac app
 
@@ -150,7 +195,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
-- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
+  no finished app.
+- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+  stands on a locked screen, so it never says more than what happened and which agent did it, the
+  issue and its title.
+  Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
+  itself), and never start an app of your own to see a real
+  notice: the Mac would ask its owner, and a wrong answer stays. The tries have a made-up Mac.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 
@@ -178,6 +230,11 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
+- A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
+  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
+  none yet and it can't hurt us, let it through by its number, with the reason and a day after
+  which it counts again: in `web/known-holes.json` as
+  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::Ms;
+use crate::{GoneFile, Ms};
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +63,9 @@ pub struct IssueView {
     /// Every other issue this one is tied to, finished ones too.
     pub links: Vec<Link>,
     pub created_by: String,
+    /// Who wrote the description as it is now, if that isn't whoever filed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub described_by: Option<String>,
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
@@ -107,7 +110,7 @@ pub struct Reported {
     pub issues: Vec<HeldIssue>,
 }
 
-/// An issue that an agent has claimed.
+/// An issue that somebody has claimed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HeldIssue {
@@ -116,6 +119,8 @@ pub struct HeldIssue {
     pub title: String,
     /// Somebody outside wrote the title.
     pub outside: bool,
+    /// The name of the crew member who has it.
+    pub crew: String,
     /// It is claimed to check the work, not to do it.
     pub check: bool,
 }
@@ -157,12 +162,18 @@ pub struct DoneMeans {
     /// line by its place instead, counted from 1.
     pub id: i64,
     pub text: String,
+    /// Who wrote that text, if that isn't whoever filed the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
     pub met_at: Option<Ms>,
     pub proof: Option<String>,
     /// Who proved it.
     pub by: Option<String>,
     /// The file that proves it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +188,9 @@ pub struct CommentView {
     pub at: Ms,
     /// The file that came with it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
+    /// That file, if it is.
+    #[serde(default)]
+    pub gone_file: Option<GoneFile>,
 }
 
 /// A file as what mentions it shows it.
@@ -319,6 +333,21 @@ pub struct NextItem {
     pub overlaps: Vec<Overlap>,
 }
 
+/// A project as somebody needs it who wants to put an issue into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ProjectLine {
+    /// The number that `NewIssue` and an edit take.
+    pub id: i64,
+    /// The prefix of its team.
+    pub team: String,
+    pub name: String,
+    /// `planned`, `started`, `paused`, `completed` or `canceled`.
+    pub state: String,
+    /// How many of its issues are open.
+    pub open: u32,
+}
+
 /// Why an issue is offered, in the order they come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -369,8 +398,11 @@ pub struct Hit {
     pub snippet: String,
     /// Some of what it shows was written by someone outside.
     pub outside: bool,
-    /// Who wrote it: the issue, the comment or the fact.
+    /// Who filed the issue, or wrote the comment or the fact.
     pub by: String,
+    /// Everybody who wrote some of what `snippet` shows. In an issue that needn't be who
+    /// filed it.
+    pub authors: Vec<String>,
     /// A decision that an agent passed on, which the owner hasn't confirmed.
     pub reported: bool,
 }
@@ -398,8 +430,11 @@ pub struct Me {
     pub name: Option<String>,
     pub family: Option<String>,
     /// The prefixes of the teams a crew member works in. None at all means every
-    /// team.
+    /// team, unless there are some in the trash.
     pub teams: Vec<String>,
+    /// Those of its teams that are in the trash. If it has no others, it can work nowhere.
+    #[serde(default)]
+    pub teams_in_trash: Vec<String>,
     /// The session that the request comes from.
     pub session: Option<Shift>,
 }

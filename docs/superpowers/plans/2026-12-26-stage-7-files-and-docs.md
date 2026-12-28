@@ -52,7 +52,7 @@
 | The same: both add a paragraph at the same place | A clash, though both could stay |
 | Joining by pieces, a rough version of the rules in Task 3: 30,000 random rounds with short pages and up to 8 changes | It asked in 5,910 rounds, and each time both had touched the same piece. In 1 round a piece was lost, in 5 one was in twice. So the join has to check its own result, and does (Task 3) |
 
-Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people ever write here (9f), this choice is looked at again. Pages stay Markdown, so nothing would have to be thrown away.
+Nothing here is a fault of these programs. A CRDT is right when several people type, offline too, and each key press is known. We have one person who types, and agents that send whole texts. There are three more reasons. It would be a second truth beside the Markdown. Milkdown's way of leaving untouched text alone is meant to stay off with it, or needs the same start in every window (its source, `markdown-source.ts`). And its history grows with each letter. If several people write at the same moment, stage 9g puts such a text beside the page for as long as they are there (its Task 3). The rules below stay for everything that arrives as a whole text. Pages stay Markdown, so nothing has to be thrown away.
 
 **The rules,** the same as for the canvas (stage 8):
 
@@ -130,7 +130,7 @@ Looked at on 2026-12-26: npm registry, the projects' own pages and sources. The 
 
 ### What it won't do
 - It is no spreadsheet: a grid holds texts and never works anything out. Excel, Word and PDF are looked at, not edited.
-- It doesn't show two cursors. You see who is reading or writing, and what they changed.
+- It doesn't show two cursors. You see who is reading or writing, and what they changed. Several people at the same moment, with their cursors, come with stage 9g (its Tasks 3 and 5).
 - It doesn't run Obsidian's add-ons, and shows their blocks as text. The folder `.obsidian` and everything with a dot in front is never shown and never written.
 - It doesn't rename links in your other notes when you rename a note. It says how many point there.
 - It can't keep an agent that runs outside a sandbox away from your folder. The switch for agents says what *Nonlinear* gives them.
@@ -155,7 +155,7 @@ Those of 1b, 8 and 11, and:
 - **The text is the truth.** No block has a number, a color or a state that isn't in the Markdown.
 - **Text on a page is somebody's words.** Agents get it quoted, with who wrote it. What came from outside is marked.
 - **A folder gets more rights only by a yes in a window of the Mac** (`Desk::ask`), not by the page alone: a script on our page could otherwise open private notes to agents.
-- **The window joins nothing.** It sends its text and where it started, and shows what comes back.
+- **The window joins nothing.** It sends its text and where it started, and shows what comes back. (Only while several people are in a page at the same moment does the live text of 9g, Task 3, join in the window.)
 - **Limits:** a page or note up to 1 MB and 20,000 pieces, a table up to 20,000 rows to edit, a folder up to 50,000 files. Above that it is shown in part and says so.
 - **Oldest git:** 2.36, as in stages 3 and 11, called only through `worktrees/git.rs`.
 - **Tables change only by new numbered files,** called `NNNN_….sql` below. The number is given when the pull request is merged.
@@ -316,6 +316,7 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
 **Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, Private, OnlyOwnerWrites}`; `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String } }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`.
+**The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still finds the page.
 - [ ] **Step 1: Write the failing tests:**
 ```rust
 a_page_cant_lie_inside_itself()                  // also over five steps, and when two moves meet
@@ -330,8 +331,10 @@ a_brief_names_pages_and_their_state()            // linked with the issue, at mo
 a_private_page_is_nowhere_for_an_agent()         // list, search, link title, brief, count, history, error: the same as if it didn't exist
 trash_takes_the_pages_inside_along_and_back()   emptying_removes_texts_that_nothing_else_names()
 search_finds_a_piece_and_names_its_heading()   five_thousand_pages_list_in_under_100_ms()
+one_word_of_the_name_and_one_of_the_text_find_the_page()   // each word may stand in either
+a_new_name_doesnt_index_the_text_again()        // a page of 1 MB is renamed as quickly as one of 1 KB
 ```
-- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 15 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
+- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 17 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
 
 ### Task 6: `non` and MCP: agents read and write pages
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
@@ -553,4 +556,4 @@ a_hard_stop_between_push_and_pull_request_is_finished_or_named()
 **Three places differ from the design,** and need its text changed after the owner's word: the editor (2.3 and 2.14 name BlockNote), a repository's file without a worktree (2.1, 6 asks for one for each piece of work: here no file on the disk changes, so there is nothing to keep apart), and embeds as cards. The design's "Which code editor" (2.15) is answered by stage 11: CodeMirror.
 
 ## What this plan leaves for later
-Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, two cursors, formulas, Excel files. A CRDT, if several people ever write here (9f).
+**Sharing a folder of notes** (after 9f, Task 7b): a note then counts as a page. It is a choice at the folder, "Not shared" at first, with "What they change is changed in the files on your Mac." Asking an agent from the slash menu, and rooms on a page (5, 6a). A canvas as a block (8). Sharing a page with somebody outside, templates and pages that change by themselves (9b, 9d). Databases with columns of one's own, as Notion has: when somebody misses them; own fields (4) and live issues may be enough. Bringing in an export from Notion, formulas, Excel files. Several people in one page at the same moment, with cursors: stage 9g, Task 3. There a live text (Yjs) stands beside the Markdown while they are in it.

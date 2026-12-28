@@ -9,10 +9,11 @@ use serde_json::{Value, json};
 use crate::edit::Purpose;
 use crate::edit_events::Said;
 use crate::edit_forms::{Diff, object};
-use crate::issues::Found;
-use crate::label_names::{Label, LabelKey, OWNER_CHECKS, label_key, parse_label};
+use crate::issues::{Found, issue_name};
+use crate::label_names::{Label, LabelKey, OWNER_CHECKS, in_group, label_key, parse_label};
 use crate::sizes::LABELS;
-use crate::{Actor, Change, CoreError, Field, Tx};
+use crate::things::{Thing, begin};
+use crate::{Actor, Change, CoreError, Field, Tx, What, given_back};
 
 /// The labels that a team's issues can have, and those that one issue or project has.
 /// Read once for however many labels it is given.
@@ -21,6 +22,8 @@ pub(crate) struct Labels {
     pub known: HashMap<LabelKey, i64>,
     /// How each of them is written, by its number. Two of them can be written the same.
     keys: HashMap<i64, LabelKey>,
+    /// Those that are in the trash, by their numbers, as a person reads them.
+    in_the_trash: HashMap<i64, String>,
     /// By the form it is compared in.
     groups: HashMap<String, Group>,
     /// The highest number that a label has. None is ever deleted, so each number up to this
@@ -46,6 +49,14 @@ impl On {
         match self {
             On::Issue(id) => ("issue_labels", "issue_id", id),
             On::Project(id) => ("project_labels", "project_id", id),
+        }
+    }
+
+    /// As a sentence begins with it.
+    pub(crate) fn called(self, conn: &Connection) -> Result<String, CoreError> {
+        match self {
+            On::Issue(id) => issue_name(conn, id),
+            On::Project(id) => Ok(begin(&Thing::find(conn, &What::Project(id))?.name)),
         }
     }
 }
@@ -118,6 +129,17 @@ fn worn(conn: &Connection, on: On) -> Result<Vec<Worn>, CoreError> {
     Ok(worn)
 }
 
+/// Why a label can't be put on by its number.
+fn cant_be_put_on(label: &Value, in_the_trash: &HashMap<i64, String>) -> CoreError {
+    match label.as_i64().and_then(|id| in_the_trash.get(&id)) {
+        Some(name) => CoreError::Invalid(format!(
+            "The label \"{}\" is in the trash. Put it back first.",
+            given_back(name)
+        )),
+        None => no_such_number(label),
+    }
+}
+
 fn no_such_number(label: &Value) -> CoreError {
     CoreError::Invalid(format!(
         "The labels name number {label}, and this team has no such label."
@@ -130,6 +152,18 @@ pub(crate) fn shown_now(conn: &Connection, on: On) -> Result<Value, CoreError> {
     let mut shown: Vec<i64> = worn.iter().filter(|w| w.shows).map(|w| w.id).collect();
     shown.sort_unstable();
     Ok(json!(shown))
+}
+
+/// Which of these labels aren't in the trash, the lowest first.
+pub(crate) fn those_that_show(conn: &Connection, labels: &[i64]) -> Result<Vec<i64>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id FROM labels WHERE id IN (SELECT value FROM json_each(?1))
+             AND trashed_at IS NULL ORDER BY id",
+    )?;
+    let shown = statement
+        .query_map([json!(labels).to_string()], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(shown)
 }
 
 /// Takes one label off, and nothing more.
@@ -182,15 +216,20 @@ impl Labels {
             ..Labels::default()
         };
         let mut statement = conn.prepare(
-            "SELECT id, grp, name, pick_one FROM labels
-             WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL
+            "SELECT id, grp, name, pick_one, trashed_at IS NOT NULL FROM labels
+             WHERE (team_id = ?1 OR team_id IS NULL) AND emptied_at IS NULL
              ORDER BY team_id IS NULL, id",
         )?;
         let mut rows = statement.query([team])?;
         while let Some(row) = rows.next()? {
             let (id, group, name): (i64, Option<String>, String) =
                 (row.get(0)?, row.get(1)?, row.get(2)?);
-            let pick_one: bool = row.get(3)?;
+            let (pick_one, in_the_trash): (bool, bool) = (row.get(3)?, row.get(4)?);
+            if in_the_trash {
+                let name = in_group(group.as_deref(), &name);
+                labels.in_the_trash.insert(id, name);
+                continue;
+            }
             let key = label_key(group.as_deref(), &name);
             labels.keys.insert(id, key.clone());
             if let (Some(name), Some(key)) = (group, &key.0) {
@@ -236,7 +275,8 @@ impl Labels {
                     let known = label
                         .as_i64()
                         .and_then(|id| Some((id, self.keys.get(&id)?)));
-                    let (id, key) = known.ok_or_else(|| no_such_number(label))?;
+                    let (id, key) =
+                        known.ok_or_else(|| cant_be_put_on(label, &self.in_the_trash))?;
                     Wanted {
                         id: Some(id),
                         key: key.clone(),
@@ -249,16 +289,19 @@ impl Labels {
     }
 
     /// Which of the labels that are on are meant. One that isn't on is as good as taken
-    /// off, but not one that nobody has heard of: that is a slip. A number can also be of
-    /// one that is in the trash or another team's by now, so that a change can still be taken
-    /// back.
+    /// off, but not one that nobody has heard of: that is a slip. A name is only ever of one
+    /// that shows. A number can also be of one that is in the trash or another team's by now,
+    /// so that a change can still be taken back.
     fn ones_meant(&self, label: &Value) -> Result<Vec<i64>, CoreError> {
         let Some(words) = label.as_str() else {
             let id = label.as_i64().filter(|id| *id <= self.newest);
             return Ok(vec![id.ok_or_else(|| no_such_number(label))?]);
         };
         let key = parse_label(words)?.key;
-        let on = self.worn.iter().filter(|worn| worn.key == key);
+        let on = self
+            .worn
+            .iter()
+            .filter(|worn| worn.shows && worn.key == key);
         let on: Vec<i64> = on.map(|worn| worn.id).collect();
         if on.is_empty() && !self.known.contains_key(&key) {
             return Err(CoreError::Invalid(format!(
@@ -282,7 +325,9 @@ impl Labels {
                 continue;
             }
             if self.one_at_most(&one.key) {
-                stay.retain(|worn| worn.key.0 != one.key.0);
+                // One in the trash is in nobody's way. Nobody sees it, so they would lose it
+                // without a word.
+                stay.retain(|worn| !worn.shows || worn.key.0 != one.key.0);
                 on.retain(|other| other.key.0 != one.key.0);
             }
             on.push(one);
@@ -313,14 +358,55 @@ impl Labels {
         })
     }
 
+    /// How the group of a label is written.
+    pub(crate) fn group_of(&self, label: i64) -> Option<&str> {
+        let key = self.keys.get(&label)?.0.as_ref()?;
+        self.groups.get(key).map(|group| &*group.name)
+    }
+
+    /// Which of these labels something can have side by side, in their order: of a group with
+    /// one at most the last one. And those for which there is no room.
+    pub(crate) fn with_room_for(&self, labels: &[i64]) -> (Vec<i64>, Vec<i64>) {
+        let mut taken: Vec<&LabelKey> = Vec::new();
+        let (mut stay, mut go) = (Vec::new(), Vec::new());
+        for id in labels.iter().rev() {
+            // One in the trash is in no group's way.
+            if let Some(key) = self.keys.get(id).filter(|key| self.one_at_most(key)) {
+                if taken.iter().any(|other| other.0 == key.0) {
+                    go.push(*id);
+                    continue;
+                }
+                taken.push(key);
+            }
+            stay.push(*id);
+        }
+        stay.reverse();
+        (stay, go)
+    }
+
     /// Whether an edit finds what it expects. Two who change different ones don't undo each
     /// other, so that is only about what would come off: all of it has to be spoken of, in
     /// the edit itself or in what it expects to find there.
-    pub(crate) fn as_seen(&self, change: &Change) -> Result<bool, CoreError> {
+    ///
+    /// On the way back all that came off has to come on again. By now two of them can be in a
+    /// group that allows only one.
+    pub(crate) fn as_seen(&self, change: &Change, purpose: Purpose) -> Result<bool, CoreError> {
         let (Some(seen), Some(diff)) = (object(&change.from), object(&change.to)) else {
             return Ok(true);
         };
-        Ok(!self.takes_more_off(&self.asked(&diff)?, &diff, &seen))
+        let swap = self.asked(&diff)?;
+        let all_come = match purpose {
+            Purpose::Change => true,
+            Purpose::TakeBack { .. } => self.all_come_on(&swap, &diff),
+        };
+        Ok(all_come && !self.takes_more_off(&swap, &diff, &seen))
+    }
+
+    fn all_come_on(&self, swap: &Swap, diff: &Diff) -> bool {
+        let stays = |id: i64| self.worn.iter().any(|worn| worn.id == id) && !swap.off.contains(&id);
+        let comes = |id: i64| swap.on.iter().any(|wanted| wanted.id == Some(id));
+        let mut wanted = diff.add.iter().filter_map(Value::as_i64);
+        wanted.all(|id| comes(id) || stays(id))
     }
 
     fn takes_more_off(&self, swap: &Swap, diff: &Diff, seen: &Diff) -> bool {
@@ -397,7 +483,7 @@ impl Labels {
         let sql = "SELECT proof_level FROM issues WHERE id = ?1";
         let own: Option<String> = tx.conn.query_row(sql, [issue.id], |r| r.get(0))?;
         let level = match own.as_deref() {
-            own if purpose != Purpose::Change => own,
+            own if matches!(purpose, Purpose::TakeBack { .. }) => own,
             _ if comes => Some("owner"),
             Some("owner") if goes => None,
             own => own,
