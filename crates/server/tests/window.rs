@@ -16,10 +16,12 @@ use std::time::Duration;
 
 use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
 use common::window_ops::{window_ops, window_place};
-use nonlinear_core::{Found, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into};
+use nonlinear_core::{
+    Found, GoingBack, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into,
+};
 
 use nonlinear_server::{
-    Answers, App, AskedOfMac, Desk, MacNotice, Settings, StandIn, Told, Window,
+    Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Told, Window,
 };
 use nonlinear_wire::{AiProgram, CopyKind, MacShows, SignInTo};
 use serde_json::{Value, json};
@@ -186,7 +188,8 @@ fn a_backup_that_is_looked_into_gets_no_keys() {
     let desk = Arc::new(StandIn::default());
     let s = Open::at(s.leave(), "back", copy, desk.clone(), desk, |_| ());
     assert_eq!(s.call(&reader, &json!("whoami")).status, 401);
-    assert_eq!(s.call(&crew, &json!("whoami")).status, 200);
+    // Nor an agent's, though the database there knows it: a backup is for the owner alone.
+    assert_eq!(s.call(&crew, &json!("whoami")).status, 401);
     for (file, words) in before {
         assert_eq!(fs::read_to_string(home.join(file)).unwrap(), words);
     }
@@ -625,10 +628,56 @@ fn a_page_whose_key_is_from_before_hears_what_to_do() {
     ];
     let got = s.send("POST /v1/call", &headers, &s.call_as_json(&json!("whoami")));
     let why = got.refused(401);
+    // In that order: whoever closes it first loses what is only in it.
+    let (copy, close) = (
+        why.find("Copy what isn’t saved"),
+        why.find("close the window"),
+    );
+    assert!(copy.is_some() && copy < close, "{why}");
     assert!(why.contains("open a new one"), "{why}");
 }
 
 // ---- What the window sees ----
+
+#[test]
+fn whatever_the_window_is_told_names_the_newest_event() {
+    let s = open();
+    let id = s.issue("one");
+    let line = |s: &Open| {
+        let lines = s
+            .asks(&json!({ "history": { "issue": null, "limit": 1 } }))
+            .ok();
+        let line = &lines[0];
+        json!({ "event": line["event"], "at": line["at"], "what": line["what"] })
+    };
+    let first = line(&s);
+    assert_eq!(
+        first["event"],
+        common::one::<i64>(&s.store, "SELECT max(id) FROM events")
+    );
+    // Whatever it asks, and what its stream says.
+    assert_eq!(s.window(&json!("whoami")).json()["newest"], first);
+    assert_eq!(s.asks(&json!("basics")).json()["newest"], first);
+    let mut following = s.follow(0);
+    assert_eq!(following.next().unwrap()["newest"], first);
+
+    // The answer to a change names the event of that change already.
+    let edit = json!({ "edit": [{ "what": { "issue": id }, "changes": [
+        { "field": "title", "from": "one", "to": "another" },
+    ] }] });
+    let answer = s.window(&edit).json();
+    let second = line(&s);
+    assert_ne!(second, first);
+    assert_eq!(second["what"], "issue.title");
+    assert_eq!(answer["newest"], second);
+    assert_eq!(following.next().unwrap()["newest"], second);
+
+    // A program hears nothing of it, and what is refused doesn't say it.
+    let program = s.call(&s.owner_key(), &json!("whoami")).json();
+    assert_eq!(program.get("newest"), None);
+    let refused = s.asks(&json!({ "history": { "issue": "TST-9", "limit": 5 } }));
+    assert_eq!((refused.status, refused.json().get("newest")), (404, None));
+}
 
 #[test]
 fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
@@ -665,6 +714,82 @@ fn whatever_the_window_asks_for_says_in_which_life_of_the_server_that_is() {
         s.asks(&json!("basics")).ok()["prefs"]["list"]["by"],
         "priority"
     );
+}
+
+/// Two windows with the same draft: the one that doesn't know of the other's text is told
+/// what is there, and nothing is written over.
+#[test]
+fn a_window_that_saves_a_draft_over_another_windows_text_is_told_what_is_there() {
+    let s = open();
+    let key = "draft.TST-1.comment";
+    let set = |there: Value, text: &str| {
+        let value = json!({ "from": "", "text": text });
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": value } }))
+    };
+    assert_eq!(set(json!(null), "Begun in one window").status, 200);
+    let refused = set(json!(null), "Begun in another");
+    assert_eq!(refused.status, 409, "{}", refused.json());
+    assert_eq!(
+        refused.json()["message"],
+        "That draft says something else by now, so nothing was saved. Look at what is there \
+         now, then decide."
+    );
+    assert_eq!(
+        refused.json()["detail"],
+        json!({ "draft": key, "now": { "from": "", "text": "Begun in one window" } })
+    );
+    // It is told with the life of the server, as every answer to the window.
+    assert!(refused.json()["life"].is_string(), "{}", refused.json());
+    assert_eq!(
+        set(json!("Begun in one window"), "Both of them").status,
+        200
+    );
+    assert_eq!(
+        s.asks(&json!("drafts")).ok()[0]["value"]["text"],
+        "Both of them"
+    );
+    // Putting it away says which text is meant, and a no means that it stays.
+    let away = |there: &str| {
+        s.asks(&json!({ "set_draft": { "key": key, "there": there, "value": null } }))
+    };
+    assert_eq!(
+        away("Begun in one window").json()["detail"]["now"]["text"],
+        "Both of them"
+    );
+    assert_eq!(away("Both of them").status, 200);
+    let late = set(json!("Both of them"), "Written on");
+    assert_eq!(late.json()["detail"], json!({ "draft": key, "now": null }));
+    // A draft isn't kept as a choice, where nobody would say what is there.
+    let unasked = json!({ "set_pref": { "key": key, "value": { "from": "", "text": "x" } } });
+    assert_eq!(s.asks(&unasked).status, 400);
+}
+
+#[test]
+fn putting_away_a_moved_draft_checks_the_copy_in_the_same_step() {
+    let s = open();
+    let old = "draft.TST-1.comment";
+    let new = "draft.OTH-1.comment";
+    let save = |key: &str, text: &str| {
+        s.asks(&json!({ "set_draft": {
+            "key": key, "there": null, "value": { "from": "", "text": text }
+        } }))
+        .ok();
+    };
+    save(old, "Mine");
+    let remove = |text: &str| {
+        s.asks(&json!({ "set_draft": {
+            "key": old, "there": "Mine", "value": null, "copied_to": [new, text]
+        } }))
+    };
+    // The issue may have come back while the request was on its way.
+    assert_eq!(remove("Mine").status, 409);
+    save(new, "Theirs\n\nMine");
+    assert_eq!(remove("Mine").status, 409);
+    assert_eq!(s.asks(&json!("drafts")).ok().as_array().unwrap().len(), 2);
+    remove("Theirs\n\nMine").ok();
+    let drafts = s.asks(&json!("drafts")).ok();
+    assert_eq!(drafts.as_array().unwrap().len(), 1);
+    assert_eq!(drafts[0]["key"], new);
 }
 
 #[test]
@@ -1088,6 +1213,9 @@ impl Desk for Waiting {
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {
         self.desk.show_in_finder(path)
     }
+    fn to_the_trash(&self, folder: &Path) -> Result<(), String> {
+        self.desk.to_the_trash(folder)
+    }
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.desk.tell(notice)
     }
@@ -1122,6 +1250,18 @@ impl Desk for Waiting {
     }
     fn quit(&self) {
         self.desk.quit();
+    }
+    fn look_inside(&self, copy: Opened) -> Result<(), String> {
+        self.desk.look_inside(copy)
+    }
+    fn close_copy(&self, port: u16) {
+        self.desk.close_copy(port);
+    }
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        self.desk.before_going_back()
+    }
+    fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String> {
+        self.desk.go_back(ready, silent)
     }
 }
 
@@ -1245,6 +1385,10 @@ impl Desk for Held {
         self.take();
         Ok(())
     }
+    fn to_the_trash(&self, _: &Path) -> Result<(), String> {
+        self.take();
+        Ok(())
+    }
     fn tell(&self, _: &MacNotice) -> Result<Told, String> {
         Ok(Told::Shown)
     }
@@ -1278,6 +1422,17 @@ impl Desk for Held {
         Ok(false)
     }
     fn quit(&self) {}
+    fn look_inside(&self, _: Opened) -> Result<(), String> {
+        Ok(())
+    }
+    fn close_copy(&self, _: u16) {}
+    fn before_going_back(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+    fn go_back(&self, ready: GoingBack, _: Vec<String>) -> Result<(), String> {
+        ready.give_up();
+        Ok(())
+    }
 }
 
 #[test]

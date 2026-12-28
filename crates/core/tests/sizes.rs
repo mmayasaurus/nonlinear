@@ -30,6 +30,10 @@ fn new_issue() -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -351,6 +355,13 @@ fn a_crew_member_holds_this_much_and_no_more() {
     for n in 0..101 {
         b.store.add_team(&owner_ctx(), &prefix(n), "Test").unwrap();
     }
+    let account = nonlinear_core::NewAccount {
+        label: long(100),
+        program: nonlinear_core::AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    b.store.add_account(&owner_ctx(), &account, "x").unwrap();
     for (turn, (limit, most, fill)) in limits.into_iter().enumerate() {
         let mut new = new_crew(&format!("agent-{turn}"));
         fill(&mut new, most + 1);

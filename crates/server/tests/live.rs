@@ -92,7 +92,7 @@ fn a_stream_says_where_it_is_at_once_also_if_nothing_changed() {
     let at = newest(&s.store);
     let mut following = s.follow(at);
     let nothing = json!({
-        "at": at, "issues": [], "parts": AT_THE_START, "too_many": false,
+        "at": at, "issues": [], "parts": AT_THE_START, "drafts": [], "too_many": false,
     });
     assert_eq!(following.changes(), nothing);
     assert!(is_quiet(&mut following));
@@ -264,7 +264,9 @@ fn a_finished_backup_is_told_without_an_event() {
     s.clock.advance(61_000);
     let back_up = json!({ "owner": "back_up_now" });
     s.window(&back_up).ok();
-    let told = json!({ "at": at, "issues": [], "parts": ["backups"], "too_many": false });
+    let told = json!({
+        "at": at, "issues": [], "parts": ["backups"], "drafts": [], "too_many": false,
+    });
     assert_eq!(following.changes(), told);
     // A page that wasn't there hears it when it comes back, and so does whoever asks.
     assert_eq!(s.follow(at).changes(), told);
@@ -283,6 +285,32 @@ fn a_finished_backup_is_told_without_an_event() {
         parts.extend(names(&following.changes(), "parts"));
     }
     assert!(is_quiet(&mut following));
+}
+
+#[test]
+fn the_trash_hears_when_a_backup_leaves_files_and_when_it_clears_the_warning() {
+    let s = open();
+    let mut following = s.follow(newest(&s.store));
+    assert_eq!(names(&following.changes(), "parts"), AT_THE_START);
+    let warnings = || s.asks(&json!("trash")).ok()["files_may_stay_longer"].clone();
+    assert_eq!(warnings(), json!([]));
+    let dir = s.store.dir().join("backups/files/00");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("0".repeat(64));
+    fs::write(&file, b"changed").unwrap();
+    for left in [true, false] {
+        if !left {
+            fs::remove_file(&file).unwrap();
+        }
+        s.clock.advance(61_000);
+        s.window(&json!({ "owner": "back_up_now" })).ok();
+        let mut parts = BTreeSet::new();
+        while !parts.contains("backups") {
+            parts.extend(names(&following.changes(), "parts"));
+        }
+        assert_eq!(!warnings().as_array().unwrap().is_empty(), left);
+        assert!(parts.contains("trash"), "{parts:?}");
+    }
 }
 
 #[test]

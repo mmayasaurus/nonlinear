@@ -417,7 +417,7 @@ fn a_job_that_fails_is_told_once_and_tried_again() {
 #[test]
 fn a_round_after_the_last_step_is_no_trouble() {
     let mut b = Bench::new();
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     assert!(b.round(), "a backup needs nothing to be saved");
     let lines = b.lines.all();
     assert!(
@@ -431,13 +431,17 @@ fn a_round_after_the_last_step_is_no_trouble() {
 fn old_replies_go_by_themselves() {
     let mut b = Bench::new();
     b.round();
-    let replies = |b: &Bench| common::one::<i64>(&b.store, "SELECT count(*) FROM requests");
+    let replies = |b: &Bench| common::one::<i64>(&b.store, "SELECT count(reply) FROM requests");
     assert_eq!(replies(&b), 2);
     for _ in 0..8 {
         b.clock.clock.advance(24 * HOUR);
         b.round();
     }
     assert_eq!(replies(&b), 0);
+    assert_eq!(
+        common::one::<i64>(&b.store, "SELECT count(*) FROM requests"),
+        2
+    );
 }
 
 #[test]
@@ -598,4 +602,71 @@ fn that_nonlinear_was_cut_off_is_told_until_it_has_worked_once() {
         !lines.iter().any(|line| line.contains("telling")),
         "{lines:?}"
     );
+}
+
+#[test]
+fn a_round_during_the_pause_leaves_old_replies_and_the_clock_alone() {
+    let mut b = Bench::new();
+    let backup = b.store.back_up().unwrap();
+    let ready = b.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let saved = || common::one::<i64>(&b.store, "SELECT count(reply) FROM requests");
+    let before = saved();
+    let tick = || {
+        common::one::<String>(
+            &b.store,
+            "SELECT value FROM settings WHERE key = 'last_tick'",
+        )
+    };
+    let then = tick();
+    b.clock.clock.advance(8 * 24 * HOUR);
+    assert_eq!(b.jobs.round(), Folder::InPlace);
+    assert_eq!(saved(), before);
+    assert_eq!(tick(), then);
+    assert!(b.jobs.last_backup().is_none());
+    ready.give_up();
+    b.round();
+    assert_eq!(
+        common::one::<i64>(&b.store, "SELECT count(reply) FROM requests"),
+        0
+    );
+}
+
+#[test]
+fn a_round_that_began_before_the_pause_stops_between_jobs() {
+    let mut b = Bench::new();
+    let backup = b.store.back_up().unwrap();
+    let (send, got) = mpsc::channel();
+    let store = Arc::downgrade(&b.store);
+    let once = Mutex::new(Some(send));
+    // The clock gap is saved by the first job of the round.
+    b.store.when_changed(Box::new(move |_| {
+        let send = once.lock().unwrap().take();
+        if let Some(send) = send {
+            let store = store.upgrade().unwrap();
+            send.send(store.get_ready_to_go_back(&backup.dir)).unwrap();
+        }
+    }));
+    b.clock.clock.advance(8 * 24 * HOUR);
+    assert_eq!(b.jobs.round(), Folder::InPlace);
+    let ready = got.try_recv().unwrap().unwrap();
+    assert_eq!(
+        common::one::<i64>(&b.store, "SELECT count(reply) FROM requests"),
+        2
+    );
+    assert!(b.jobs.last_backup().is_none());
+    ready.give_up();
+}
+
+#[test]
+fn a_daily_job_that_already_has_its_turn_cannot_forget_a_reply_in_the_pause() {
+    let b = Bench::new();
+    let backup = b.store.back_up().unwrap();
+    let ready = b.store.get_ready_to_go_back(&backup.dir).unwrap();
+    b.clock.clock.advance(8 * 24 * HOUR);
+    b.store.forget_old_replies().unwrap();
+    assert_eq!(
+        common::one::<i64>(&b.store, "SELECT count(reply) FROM requests"),
+        2
+    );
+    ready.give_up();
 }

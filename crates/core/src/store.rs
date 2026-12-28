@@ -20,7 +20,9 @@ use sha2::{Digest, Sha256};
 use crate::backup::Running;
 use crate::backup_make::DATABASE;
 use crate::changes::News;
-use crate::error::{about_path, disk_words, name_folder, while_reading};
+use crate::chat_says::Waiting;
+use crate::disk::{is_waited_for, wait_for_the_disk};
+use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::undo_rules::GONE;
@@ -44,7 +46,10 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
+const MIGRATIONS: &[M] = &[
+    M::up(include_str!("migrations/0001_init.sql")),
+    M::up(include_str!("migrations/0002_chats.sql")),
+];
 
 /// Who Nonlinear's own doings are recorded as.
 pub(crate) const SYSTEM: Ctx = Ctx {
@@ -68,15 +73,40 @@ pub struct Store {
     may_commit: Arc<AtomicBool>,
     /// Nothing is saved any more. Looked at by whoever has just got the writer.
     stopping: AtomicBool,
+    /// Nonlinear is going back to a backup, and takes no changes but its own. Looked at by
+    /// whoever has just got the writer, too.
+    no_changes: Arc<AtomicBool>,
     pub(crate) running: Running,
     pub(crate) news: News,
+    /// The words of answers in chats that aren't saved yet.
+    pub(crate) chat_words: Mutex<Waiting>,
+    /// Held by whoever saves such words, from before they are taken until they are saved or
+    /// back. Always taken before the writer, and let go before anybody is told of a change.
+    pub(crate) chat_saving: Mutex<()>,
     /// What the start found before it opened the database.
     pub(crate) found: Found,
     /// The owner has been told of that.
     pub(crate) told: AtomicBool,
     pub(crate) home: Home,
+    pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
     clock: Arc<dyn Clock>,
     limits: Limits,
+}
+
+/// While this is there, the store that gave it takes no changes. See
+/// `Store::take_no_changes`.
+pub(crate) struct NoChanges(Arc<AtomicBool>);
+
+impl Drop for NoChanges {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+impl std::fmt::Debug for NoChanges {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NoChanges")
+    }
 }
 
 /// What makes a request the one it was, so that a saved reply is only ever
@@ -119,6 +149,18 @@ impl<'a> Tx<'a> {
     }
 }
 
+/// A backup can predate the word. Never guess a replacement for a damaged one.
+pub(crate) fn word_in(conn: &Connection) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
+    let word: Option<String> = conn.query_row(sql, [], |row| row.get(0)).optional()?;
+    if let Some(word) = &word
+        && (word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        return Err(CoreError::Internal(WRONG_WORD.into()));
+    }
+    Ok(word)
+}
+
 impl Store {
     /// Whoever opens it calls `start_worked` once everything else has worked too.
     pub fn open(home: Home, clock: Arc<dyn Clock>) -> Result<Store, CoreError> {
@@ -143,6 +185,7 @@ impl Store {
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
+        let unchanged = crate::backup_opened::before_opening(&home.dir);
         let open = || {
             if found.is_none() {
                 found = Some(before_start::look(&home, migrations.len(), clock.now())?);
@@ -156,8 +199,12 @@ impl Store {
             Ok((writer, readers, key_reader))
         };
         let (writer, readers, key_reader) = files::opened_after_clearing(&home.dir, open)
-            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))?;
+            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))
+            .map_err(|e| crate::go_back::said_at_a_refused_start(e, &home.dir))?;
         home.database_is_open()?;
+        if unchanged {
+            crate::backup_opened::record_database(&home.dir);
+        }
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
         Ok(Store {
@@ -167,8 +214,12 @@ impl Store {
             naming: Mutex::default(),
             may_commit,
             stopping: AtomicBool::new(false),
+            no_changes: Arc::default(),
+            github_time: Arc::default(),
             running: Running::default(),
             news: News::since(newest),
+            chat_words: Mutex::default(),
+            chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
             home,
@@ -194,6 +245,29 @@ impl Store {
         &self.home.dir
     }
 
+    /// Whether this is the owner's own data, and not some for tests.
+    pub fn is_everyday(&self) -> bool {
+        self.home.is_everyday()
+    }
+
+    /// The random word that this database was made with. It goes into the names of what is kept
+    /// for it outside of its folder, so that another database never finds that. It is no secret.
+    ///
+    /// One from before there was such a word gets it now.
+    pub fn word_for_names(&self) -> Result<String, CoreError> {
+        if let Some(word) = self.read(word_in)? {
+            return Ok(word);
+        }
+        self.without_history(|tx| {
+            tx.conn.execute(
+                "INSERT OR IGNORE INTO settings
+                 VALUES('safe.word', lower(hex(randomblob(16))))",
+                [],
+            )?;
+            word_in(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
+        })
+    }
+
     /// Whether the data folder is still where it was when it was opened, and the
     /// database in it and its log still the same files.
     pub fn is_in_place(&self) -> bool {
@@ -211,9 +285,55 @@ impl Store {
     ///
     /// A save that is under way gets through first, so this waits for it. Those that wait
     /// for their turn are refused, as all that come later.
-    pub fn stop_saving(&self) {
+    /// Even if the last words of a chat couldn't be saved, still fold in the log.
+    pub fn stop_saving(&self) -> Result<(), CoreError> {
+        self.stop_chat_input();
+        let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
+        saved.map(drop)
+    }
+
+    /// From here on nothing that anybody asks for is saved, until what this gives back is
+    /// dropped. For going back to a backup: what somebody did after the backup of now was
+    /// made would be gone without a word. What Nonlinear notes by itself is still saved, and
+    /// everybody can still look.
+    ///
+    /// A save that is under way gets through first, so this waits for it. Refused if it is
+    /// so already.
+    pub(crate) fn take_no_changes(
+        &self,
+    ) -> Result<(NoChanges, crate::left_out::AsItIs), CoreError> {
+        let (no, yes) = (Ordering::SeqCst, Ordering::SeqCst);
+        if self
+            .no_changes
+            .compare_exchange(false, true, yes, no)
+            .is_err()
+        {
+            return Err(CoreError::GoingBack);
+        }
+        let taken = NoChanges(Arc::clone(&self.no_changes));
+        // An upload that has noted its file must finish giving it its name first.
+        let _naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        let writer = lock(&self.writer);
+        // Housekeeping can end a claim even during the pause. Read it while
+        // the last writer is done and the next one cannot start yet.
+        let current = crate::left_out::AsItIs::read(&writer, self.now()).unwrap_or_default();
+        Ok((taken, current))
+    }
+
+    /// Whether Nonlinear is going back to a backup at this moment, and so takes no changes.
+    pub fn is_going_back(&self) -> bool {
+        self.no_changes.load(Ordering::SeqCst)
+    }
+
+    /// Refuses while Nonlinear goes back to a backup. For what changes something without the
+    /// writer.
+    pub fn takes_changes(&self) -> Result<(), CoreError> {
+        match self.is_going_back() {
+            true => Err(CoreError::GoingBack),
+            false => Ok(()),
+        }
     }
 
     /// The writer, for a change.
@@ -325,11 +445,19 @@ impl Store {
             home,
             ..
         } = self;
+        let unchanged = in_place && crate::backup_opened::unchanged_database(&home.dir);
         drop((readers, key_reader, writer));
         // If the disk can't say, something may be left.
         let is_empty = matches!(home.size(LOG), Ok(None | Some(0)));
         // Once more, because closing can take a while.
-        (in_place && is_empty && home.has_its_database()).then_some(home)
+        if in_place && is_empty && home.has_its_database() {
+            if unchanged {
+                crate::backup_opened::record_database(&home.dir);
+            }
+            Some(home)
+        } else {
+            None
+        }
     }
 
     pub fn limits(&self) -> Limits {
@@ -361,6 +489,7 @@ impl Store {
     pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
         let run = || {
             let writer = self.to_save()?;
+            self.takes_changes()?;
             // SQLite builds the new one among its temporary things, and it is as large as the
             // old one.
             writer.pragma_update(None, "temp_store", "FILE")?;
@@ -383,6 +512,16 @@ impl Store {
     /// What the store's clock says.
     pub fn now(&self) -> Ms {
         self.clock.now()
+    }
+
+    /// Time awake and time including sleep. Neither clock can be set.
+    pub fn elapsed(&self) -> (Ms, Ms) {
+        self.clock.elapsed()
+    }
+
+    /// The store's clock, for another store that has to tell the same time.
+    pub(crate) fn clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
     }
 
     /// For looking only: changes go through `write`. Everything `f` asks sees
@@ -448,22 +587,41 @@ impl Store {
         input: &impl Serialize,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
-        let asked = Asked {
-            op,
-            // Refuses anyone who may only look.
-            actor: ctx.actor.author()?,
-            input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
-        };
-        let mut news = None;
-        let result = self.transact(ctx, &asked, f, &mut news);
+        let (result, news) = self.write_untold(ctx, op, input, f);
         // Here, where the writer is free again.
         self.news.tell(news);
-        result.map_err(|e| name_folder(e, &self.home.dir))
+        result
+    }
+
+    /// The same as `write`, but for the telling: whoever calls this gives what comes second
+    /// to `News::tell`, whatever comes first. For a caller that holds a lock of its own
+    /// around the change. Nobody who is told may have to wait for that one, so it is let go
+    /// first.
+    pub(crate) fn write_untold<T: Serialize + DeserializeOwned>(
+        &self,
+        ctx: &Ctx,
+        op: &str,
+        input: &impl Serialize,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> (Result<T, CoreError>, Option<i64>) {
+        let mut news = None;
+        let run = || {
+            let asked = Asked {
+                op,
+                // Refuses anyone who may only look.
+                actor: ctx.actor.author()?,
+                input_hash: Sha256::digest(serde_json::to_vec(input)?).to_vec(),
+            };
+            self.transact(ctx, &asked, f, &mut news)
+        };
+        let result = run().map_err(|e| name_folder(e, &self.home.dir));
+        (result, news)
     }
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
-        self.without_history(|_| Ok(()))
+        // With the words of answers in chats that still wait, if there are any.
+        self.save_words(true).map(drop)
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
@@ -474,6 +632,16 @@ impl Store {
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
+        let (value, news) = self.without_history_untold(f)?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
+    /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
+    pub(crate) fn without_history_untold<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<(T, Option<i64>), CoreError> {
         let run = || {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -483,9 +651,7 @@ impl Store {
             let news = self.commit(transaction)?;
             Ok((value, news))
         };
-        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
-        self.news.tell(news);
-        Ok(value)
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// The only way anything is saved. Gives back the number of the newest event, if
@@ -511,10 +677,14 @@ impl Store {
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Before anything of theirs is saved or answered.
         crew::still_here(&outer, ctx.actor)?;
-        if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
+        let now = self.now();
+        if let Some(reply) = earlier_reply(&outer, ctx, asked, now)? {
             return Ok(serde_json::from_str(&reply)?);
         }
-        let now = self.now();
+        // After that: whoever asks again for what was done hears what came of it.
+        if ctx.actor != Actor::System {
+            self.takes_changes()?;
+        }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         housekeeping(&Tx::new(&outer, &SYSTEM, now, self.limits))?;
         // Asking is a sign of life, whatever the answer turns out to be.
@@ -620,25 +790,35 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::end_quiet(tx)
 }
 
-fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<String>, CoreError> {
+fn earlier_reply(
+    conn: &Connection,
+    ctx: &Ctx,
+    asked: &Asked,
+    now: Ms,
+) -> Result<Option<String>, CoreError> {
     let Some(id) = ctx.request_id else {
         return Ok(None);
     };
-    let found: Option<(bool, String)> = conn
+    let found: Option<(bool, Option<String>, Ms)> = conn
         .query_row(
-            "SELECT op = ?2 AND actor = ?3 AND input_hash = ?4, reply FROM requests WHERE id = ?1",
+            "SELECT actor = ?3 AND (reply IS NULL OR (op = ?2 AND input_hash = ?4)), reply, at
+               FROM requests WHERE id = ?1",
             params![id.to_string(), asked.op, asked.actor, asked.input_hash],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     match found {
         None => Ok(None),
-        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+        Some((true, None, at)) => Err(CoreError::AlreadyDone(format!(
+            "That was done on {}. The answer is no longer kept. Look at what is there now.",
+            crate::from_when(at, now)
+        ))),
+        Some((true, Some(reply), _)) if reply == GONE => Err(CoreError::Invalid(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),
         )),
-        Some((true, reply)) => Ok(Some(reply)),
+        Some((true, Some(reply), _)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
         )),
@@ -795,8 +975,9 @@ pub(crate) fn fold_in_by_itself(conn: &Connection, may: bool) -> rusqlite::Resul
 
 /// Waits for the disk itself, so that a power cut can't undo what was saved.
 fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
-    conn.pragma_update(None, "synchronous", "FULL")?;
-    conn.pragma_update(None, "fullfsync", true)
+    let waits = is_waited_for();
+    conn.pragma_update(None, "synchronous", if waits { "FULL" } else { "OFF" })?;
+    conn.pragma_update(None, "fullfsync", waits)
 }
 
 /// Another connection, which can only look. Opened after the upgrade and the
@@ -822,14 +1003,17 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
             .dir
             .join(format!("{BEFORE_UPGRADE}-{version}-{number}.db"));
     }
-    // Written under another name first, so a half-made copy is never taken for a
-    // whole one. One left by an earlier failure is only ever half a copy.
-    let partial = home.dir.join(format!("{BEFORE_UPGRADE}.partial"));
-    if partial.try_exists().map_err(failed)? {
-        fs::remove_file(&partial).map_err(failed)?;
+    // A file left under the old temporary name may belong to somebody else.
+    let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
+    copy_database(conn, partial.path(), &home.dir)?;
+    partial
+        .persist_noclobber(&copy)
+        .map_err(|error| failed(error.error))?;
+    sync_folder(&home.dir).map_err(failed)?;
+    if let Some(name) = copy.file_name().and_then(|name| name.to_str()) {
+        crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }
-    copy_database(conn, &partial, &home.dir)?;
-    rename_in(&home.dir, &partial, &copy).map_err(failed)
+    Ok(())
 }
 
 /// How many such copies there are in a data folder. One that the owner made of a copy counts
@@ -859,7 +1043,7 @@ pub(crate) fn copy_database(conn: &Connection, to: &Path, dir: &Path) -> Result<
     conn.execute("VACUUM INTO ?1", [name])
         .map_err(|error| name_folder(error.into(), dir))?;
     File::open(to)
-        .and_then(|file| file.sync_all())
+        .and_then(|file| wait_for_the_disk(&file))
         .map_err(|error| CoreError::Internal(disk_words(dir, &error)))
 }
 
@@ -872,7 +1056,7 @@ pub(crate) fn rename_in(dir: &Path, from: &Path, to: &Path) -> io::Result<()> {
 
 /// Waits until the names in a folder are on the disk.
 pub(crate) fn sync_folder(dir: &Path) -> io::Result<()> {
-    File::open(dir)?.sync_all()
+    wait_for_the_disk(&File::open(dir)?)
 }
 
 /// The newest version a database can have here.

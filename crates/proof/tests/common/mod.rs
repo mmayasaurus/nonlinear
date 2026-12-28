@@ -1,4 +1,5 @@
-//! The finished programs, as somebody starts them. Nothing in here calls the core.
+//! The finished programs, as somebody starts them. Nothing in here asks anything of the core.
+//! Its tests' `built` only sees to a program's first start.
 //!
 //! The server and its data folder come from the server's own tests. The tests of `non` start it
 //! for a server that runs inside the test itself, and here both have to be programs of their
@@ -16,14 +17,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 
+use nonlinear_core::testing::built;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use running::{DATABASE, Place, Running, copy_folder};
 
-pub const NON: &str = env!("CARGO_BIN_EXE_proof-non");
-pub const SERVER: &str = env!("CARGO_BIN_EXE_proof-server");
+/// Where `non` is. Every test that starts it asks here, see [`built`].
+pub fn non_program() -> &'static str {
+    built(env!("CARGO_BIN_EXE_proof-non"))
+}
+
+/// The same for the server.
+pub fn server_program() -> &'static str {
+    built(env!("CARGO_BIN_EXE_proof-server"))
+}
 
 /// Somebody who types `non` in a folder of their own.
 #[derive(Clone)]
@@ -72,7 +81,7 @@ impl Agent {
 
     /// With an empty environment, so that nothing of whoever runs the tests has a say.
     pub fn command(&self, words: &[&str]) -> Command {
-        self.command_of(NON, words)
+        self.command_of(non_program(), words)
     }
 
     /// The same for another program that starts `non`.

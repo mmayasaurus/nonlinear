@@ -15,7 +15,9 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use uuid::Uuid;
 
-use crate::auth::{Caller, Source, unknown_key};
+use axum::http::StatusCode;
+
+use crate::auth::Caller;
 use crate::call::{Answered, Arrived, answer};
 use crate::refusal::Refusal;
 use crate::{App, Log, Settings};
@@ -171,9 +173,10 @@ async fn whoever_is_retired_while_a_call_waits_for_a_place_is_refused() {
     for call in calls {
         let answer = timeout(LONG, call).await.expect("an answer").unwrap();
         let refusal = answer.expect_err("nothing for whoever is retired");
-        let at_the_door = unknown_key(Source::Program);
-        assert_eq!(refusal.status, at_the_door.status);
-        assert_eq!(refusal.message, at_the_door.message);
+        // It is told why, and that it has to stop: its next call would say the same.
+        assert_eq!(refusal.status, StatusCode::CONFLICT);
+        assert_eq!(refusal.stand_down, Some("retired"));
+        assert_eq!(refusal.message, nonlinear_wire::retired("agent-a"));
     }
     assert_eq!(soon(other).await, 200);
     assert_eq!(s.comments(), 0);
@@ -212,4 +215,20 @@ async fn a_call_keeps_its_turn_and_its_place_until_it_is_done() {
     assert_eq!(soon(second).await, 200);
     assert_eq!(s.comments(), 2);
     assert_eq!(s.app.at_once.available_permits(), 100);
+}
+
+#[tokio::test]
+async fn the_pause_waits_for_the_earlier_try_before_saying_nothing_was_done() {
+    let s = Inside::new();
+    let backup = s.app.store.back_up().unwrap();
+    let turn = s.app.turns.wait_for(s.a).await;
+    let ready = s.app.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let call = tokio::spawn(s.call(s.a, comment()));
+    a_while().await;
+    assert!(!call.is_finished());
+    drop(turn);
+    let refusal = call.await.unwrap().unwrap_err();
+    assert_eq!(refusal.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(refusal.nothing_done);
+    ready.give_up();
 }

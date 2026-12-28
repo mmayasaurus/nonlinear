@@ -59,6 +59,8 @@ Read on 2026-12-26 at `docs.github.com` ("Rate limits and query limits for the G
 | **The hourly limit** (`GitHubLimit`): how much Nonlinear used and how much is left | `rateLimit { cost remaining resetAt }` in each question. Nonlinear adds up its own costs until the reset; the rest was somebody else | In memory |
 | Finished worktrees are the fourth tab of "Crew and accounts" (`Worktrees`) | | |
 
+**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Nobody has to check"` under `Who checks`.
+
 **What GitHub can't say as it is drawn.** These drawings change by a few words, in Task 1:
 
 1. *The name of an agent at a comment* (who began it, who answered). All agents write with the owner's sign-in, so GitHub has one name for all of them and for the owner. The page says "Answered 3 min ago from your account". A program shows as "A review program" (`Bot`), anybody else with their name on GitHub, as outside text. Who *takes care* of it is known, because that is who has the issue.
@@ -85,7 +87,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 
 Two choices stand where they are needed and are saved nowhere: **"Take it away anyway"** at a worktree that stays, with each file and commit that is only there (Task 7), and **"Move anyway"** at each thing that is missing in a move from Linear (Task 11).
 
-**What it won't do.** Merge, resolve a thread, run a check again or write on a pull request. Judge comments that aren't in a thread: the card says "4 other comments, newest 10 minutes ago", and somebody has to read them. Show what a review says: it shows how many threads are open, where, by whom, and a link. Remove a stash (work that git keeps on the side), or a branch or a worktree without a yes of yours, given once or for all. Write anything to Linear, on the way in or back.
+**What it won't do.** Merge outside of a goal (in a goal only where turned on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)), resolve a thread, run a check again or write on a pull request. Judge comments that aren't in a thread: the card says "4 other comments, newest 10 minutes ago", and somebody has to read them. Show what a review says: it shows how many threads are open, where, by whom, and a link. Remove a stash (work that git keeps on the side), or a branch or a worktree without a yes of yours, given once or for all. Write anything to Linear, on the way in or back.
 
 ## What only the owner can decide
 

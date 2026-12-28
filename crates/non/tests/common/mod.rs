@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_core::testing::{built, owner_ctx};
+use nonlinear_core::{CoreError, Home, Store, SystemClock};
 use nonlinear_server::{Log, Places, Settings, Window, listen, serve_until};
 use nonlinear_wire::{SERVER_FILE, ServerFile, name_key};
 use serde_json::{Value, json};
@@ -38,6 +38,22 @@ pub struct Server {
     dir: TempDir,
 }
 
+fn is_a_backup(window: &Window) -> bool {
+    matches!(window.copy, nonlinear_wire::CopyKind::Backup { .. })
+}
+
+/// Whether a server answers at this port.
+fn answers(port: u16) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut to) = std::net::TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = to.set_read_timeout(Some(Duration::from_secs(2)));
+    let ask =
+        format!("GET /v1/health HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\nconnection: close\r\n\r\n");
+    to.write_all(ask.as_bytes()).is_ok() && to.read(&mut [0; 1]).is_ok_and(|read| read == 1)
+}
+
 impl Server {
     pub fn start() -> Server {
         Server::on(TempDir::new().unwrap())
@@ -58,6 +74,9 @@ impl Server {
         let runtime = Runtime::new().unwrap();
         let (stop, stopped) = oneshot::channel();
         let (served, listener) = (Arc::clone(&store), runtime.block_on(listen(0)).unwrap());
+        let port = listener.local_addr().unwrap().port();
+        // A backup that is looked into says in no file where it listens.
+        let is_hidden = matches!(&window, Some(window) if is_a_backup(window));
         let settings = Settings {
             log: Log::new(|_| ()),
             window,
@@ -73,8 +92,13 @@ impl Server {
                 .await
                 .unwrap();
         });
-        while !home.join(SERVER_FILE).exists() {
+        let since = Instant::now();
+        while !(home.join(SERVER_FILE).exists() || is_hidden && answers(port)) {
             assert!(!serving.is_finished(), "it doesn't start");
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "it doesn't come up"
+            );
             std::thread::sleep(Duration::from_millis(2));
         }
         Server {
@@ -212,6 +236,17 @@ impl Team {
         real + rest
     }
 
+    /// The name of a run as this team's programs say it. Every test calls its runs "run-1"
+    /// and the like, and the server tells whose a run is by its name alone, whatever the
+    /// team. What is so already stays.
+    pub fn run(&self, name: &str) -> String {
+        let own = format!("@{}", self.number);
+        match name.ends_with(&own) {
+            true => name.into(),
+            false => format!("{name}{own}"),
+        }
+    }
+
     /// As the test calls it.
     pub fn plain(&self, text: &str) -> String {
         let mut text = text.to_owned();
@@ -275,6 +310,14 @@ impl Team {
     }
 }
 
+/// The variables in which a program says which run it is.
+const RUNS: [&str; 4] = [
+    "NONLINEAR_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_THREAD_ID",
+];
+
 /// Somebody in a folder who types `non`.
 #[derive(Clone)]
 pub struct Agent<'a> {
@@ -293,10 +336,30 @@ pub struct Said {
     pub err: String,
 }
 
+/// Does something that a backup of the server's own can be in the way of, until none is.
+/// The server makes one soon after its start.
+pub fn when_no_backup_runs<T>(mut work: impl FnMut() -> Result<T, CoreError>) -> T {
+    let since = Instant::now();
+    loop {
+        match work() {
+            Err(why) if why.to_string().contains("A backup is already running") => {
+                assert!(since.elapsed() < Duration::from_secs(60), "{why}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            other => return other.unwrap(),
+        }
+    }
+}
+
+/// Where `non` is. Every test that starts it asks here, see [`built`].
+pub fn program() -> &'static str {
+    built(env!("CARGO_BIN_EXE_non"))
+}
+
 /// `non` with an empty environment, so that nothing of whoever runs the tests has
 /// a say: no agent's name, no data folder and no proxy.
 pub fn non(home: &Path, folder: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_non"));
+    let mut command = Command::new(program());
     command
         .env_clear()
         .env("HOME", folder)
@@ -350,7 +413,12 @@ impl Agent<'_> {
         if let Some(name) = &self.name {
             command.env("NONLINEAR_AGENT", self.team.real(name));
         }
-        command.envs(self.vars.iter().map(|(name, value)| (name, value)));
+        for (name, value) in &self.vars {
+            match RUNS.contains(&name.as_str()) {
+                true => command.env(name, self.team.run(value)),
+                false => command.env(name, value),
+            };
+        }
         command.args(words.iter().map(|word| self.team.real(word)));
         command
     }
@@ -360,6 +428,15 @@ impl Agent<'_> {
     }
 
     pub fn non_with(&self, words: &[&str], input: Option<&[u8]>) -> Said {
+        // What a program says to its hook names the run too.
+        let event = input.filter(|_| words.first() == Some(&"hook"));
+        let event = event.and_then(|event| serde_json::from_slice::<Value>(event).ok());
+        let named = event.and_then(|mut event| {
+            let run = self.team.run(event.get("session_id")?.as_str()?);
+            event["session_id"] = json!(run);
+            Some(event.to_string().into_bytes())
+        });
+        let input = named.as_deref().or(input);
         let Said { code, out, err } = run(self.command(words), input);
         Said {
             code,
@@ -401,7 +478,7 @@ impl Agent<'_> {
 
     /// Types a line that `non` itself told somebody to type, in a shell.
     pub fn types(&self, line: &str) -> String {
-        let non = Path::new(env!("CARGO_BIN_EXE_non")).parent().unwrap();
+        let non = Path::new(program()).parent().unwrap();
         let mut shell = Command::new("/bin/sh");
         for (name, value) in self.command(&[]).get_envs() {
             if let Some(value) = value {

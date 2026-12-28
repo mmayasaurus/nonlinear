@@ -88,6 +88,11 @@ impl Live {
         links.values().for_each(Link::is_over);
     }
 
+    /// A backup runs on its own thread and can stop looking between files.
+    pub(crate) fn is_over(&self) -> bool {
+        self.news.borrow().over
+    }
+
     /// Waits until the server stops.
     pub(crate) async fn over(&self) {
         let mut news = self.news.subscribe();
@@ -227,10 +232,12 @@ impl Following {
         let (app, at) = (Arc::clone(&self.app), self.at);
         let changes = blocking(move || {
             app.in_place()?;
-            app.store.changes_since(at).map_err(Refusal::from)
+            let changes = app.store.changes_since(at).map_err(Refusal::from)?;
+            // After the changes, so it is never older than they are.
+            Ok((changes, app.store.newest().ok()))
         });
-        let mut changes = match changes.await {
-            Ok(Ok(changes)) => changes,
+        let (mut changes, newest) = match changes.await {
+            Ok(Ok(both)) => both,
             // The page asks again from the number it has, and hears why if it still
             // doesn't work.
             Ok(Err(why)) | Err(why) => {
@@ -247,6 +254,7 @@ impl Following {
             ok: serde_json::to_value(changes).ok()?,
             notice: None,
             life: Some(self.app.live.life.clone()),
+            newest,
         };
         Some(Event::default().data(serde_json::to_string(&message).ok()?))
     }

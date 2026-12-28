@@ -1,4 +1,5 @@
-//! An upgrade can't be reached from outside while there is only one step.
+//! What only the inside of the store can reach about an upgrade: opening with fewer steps than
+//! there are, or with one more. Nothing here counts on how many table files there are.
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -11,7 +12,11 @@ use rusqlite_migration::M;
 use tempfile::TempDir;
 
 use super::{MIGRATIONS, Store};
-use crate::{Home, LastLog, Limits, SystemClock, what_remains};
+use crate::testing::owner_ctx;
+use crate::{
+    AiProgram, ChatFind, ChatPlace, Home, LastLog, Limits, NewChat, NewIssue, SystemClock,
+    TrashKind, what_remains,
+};
 
 fn open(dir: &TempDir, steps: &[M]) -> Store {
     let home = Home::open(dir.path()).unwrap();
@@ -34,54 +39,70 @@ fn tables(file: &Path) -> (i64, i64) {
     (version, extra)
 }
 
-fn two_steps() -> [M<'static>; 2] {
-    [
-        MIGRATIONS[0].clone(),
-        M::up("CREATE TABLE extra(x TEXT) STRICT"),
-    ]
+/// Every step that there is, and one more.
+fn one_more() -> Vec<M<'static>> {
+    with(M::up("CREATE TABLE extra(x TEXT) STRICT"))
+}
+
+/// Every step that there is, and this one after them.
+fn with(step: M<'static>) -> Vec<M<'static>> {
+    let mut steps = MIGRATIONS.to_vec();
+    steps.push(step);
+    steps
+}
+
+/// The version of a database that has had every step there is.
+fn newest() -> i64 {
+    i64::try_from(MIGRATIONS.len()).unwrap()
+}
+
+/// What the copy from before the step after them is called.
+fn copy_of_newest() -> String {
+    format!("before-upgrade-{}.db", newest())
 }
 
 #[test]
 fn an_upgrade_keeps_a_copy_of_the_old_database() {
     let dir = TempDir::new().unwrap();
-    let steps = two_steps();
-    let copy = dir.path().join("before-upgrade-1.db");
+    let steps = one_more();
+    let copy = dir.path().join(copy_of_newest());
 
-    drop(open(&dir, &steps[..1]));
+    drop(open(&dir, MIGRATIONS));
     assert!(!copy.exists(), "a new database needs no copy");
 
     drop(open(&dir, &steps));
-    assert_eq!(tables(&copy), (1, 0));
-    assert_eq!(tables(&dir.path().join("nonlinear.db")), (2, 1));
+    assert_eq!(tables(&copy), (newest(), 0));
+    assert_eq!(tables(&dir.path().join("nonlinear.db")), (newest() + 1, 1));
 
     // That copy alone still says that there was a database, and is a way back to it.
     let alone = TempDir::new().unwrap();
     fs::copy(&copy, alone.path().join(copy.file_name().unwrap())).unwrap();
     let left = what_remains(alone.path());
     assert!(left.is_something);
-    assert_eq!(left.before_upgrade.as_deref(), Some("before-upgrade-1.db"));
+    assert_eq!(left.before_upgrade, Some(copy_of_newest()));
 }
 
 #[test]
 fn an_earlier_copy_is_never_written_over() {
     let dir = TempDir::new().unwrap();
-    let steps = two_steps();
-    drop(open(&dir, &steps[..1]));
-    fs::write(dir.path().join("before-upgrade-1.db"), "kept").unwrap();
+    let steps = one_more();
+    drop(open(&dir, MIGRATIONS));
+    fs::write(dir.path().join(copy_of_newest()), "kept").unwrap();
 
     drop(open(&dir, &steps));
     assert_eq!(
-        fs::read_to_string(dir.path().join("before-upgrade-1.db")).unwrap(),
+        fs::read_to_string(dir.path().join(copy_of_newest())).unwrap(),
         "kept"
     );
-    assert_eq!(tables(&dir.path().join("before-upgrade-1-2.db")), (1, 0));
+    let second = format!("before-upgrade-{}-2.db", newest());
+    assert_eq!(tables(&dir.path().join(second)), (newest(), 0));
 }
 
 /// A data folder as a hard stop leaves it, and what its database and its log hold.
 /// The setting `newest` is only in the log.
 fn cut_off() -> (TempDir, Vec<u8>, Vec<u8>) {
     let (was, dir) = (TempDir::new().unwrap(), TempDir::new().unwrap());
-    let store = open(&was, &two_steps()[..1]);
+    let store = open(&was, MIGRATIONS);
     store
         .without_history(|tx| {
             let add = "INSERT INTO settings(key, value) VALUES('newest', 'work')";
@@ -111,7 +132,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
     // then, after the rest.
     let ways: [(&str, u8, bool, Step); 5] = [
         ("the copy before an upgrade", 2, false, |folder, _| {
-            fs::create_dir(folder.join("before-upgrade.partial")).unwrap();
+            std::os::unix::fs::symlink("missing", folder.join(copy_of_newest())).unwrap();
             M::up(SECOND)
         }),
         ("the upgrade", 2, false, |_, _| M::up("CREATE TABLE")),
@@ -148,7 +169,7 @@ fn a_start_that_is_refused_folds_nothing_in() {
         let aside = elsewhere.path().join("aside");
         let step = step(dir.path().to_owned(), aside.clone());
         let home = Home::open(dir.path()).unwrap();
-        let steps = [MIGRATIONS[0].clone(), step];
+        let steps = with(step);
         let refused = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &steps);
         assert!(refused.is_err(), "{what}");
         if tries == 2 {
@@ -171,7 +192,7 @@ fn a_refusal_after_an_upgrade_forgets_nothing_that_has_to_be_told() {
     let (dir, _, _) = cut_off();
     fs::remove_file(dir.path().join("nonlinear.db-wal")).unwrap();
     fs::write(dir.path().join("server.json"), "{}").unwrap();
-    let steps = two_steps();
+    let steps = one_more();
     let found = open(&dir, &steps).found().clone();
     assert_eq!(found.log, LastLog::Gone);
     let store = open(&dir, &steps);
@@ -189,8 +210,8 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
         dir.path().join("nonlinear.db"),
         dir.path().join("nonlinear.db-wal"),
     );
-    let steps = two_steps();
-    let store = open(&dir, &steps[..1]);
+    let steps = one_more();
+    let store = open(&dir, MIGRATIONS);
     store.start_worked().unwrap();
     store
         .without_history(|tx| {
@@ -232,7 +253,176 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
     drop(ask);
     assert!(other.wait().unwrap().success());
     drop(open(&dir, &steps));
-    assert_eq!(tables(&database), (2, 1));
+    assert_eq!(tables(&database), (newest() + 1, 1));
+}
+
+/// A backup that an earlier version made is put back, and upgraded at its first start. What
+/// puts it back asks the backup's own database which files it needs, before anything upgrades
+/// it, so that question has to do without the tables that came later.
+///
+/// Whoever adds a table that names files, as `chat_files` does, has to look here: this fails
+/// until `files_in_use` asks whether that table is there.
+#[test]
+fn a_backup_of_each_earlier_version_is_put_back() {
+    for before in 1..MIGRATIONS.len() {
+        let root = TempDir::new().unwrap();
+        let dir = TempDir::new_in(root.path()).unwrap();
+        let old = open(&dir, &MIGRATIONS[..before]);
+        old.start_worked().unwrap();
+        old.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let new = NewIssue {
+            team: Some("TST".into()),
+            title: "From before".into(),
+            description: String::new(),
+            kind: None,
+            area: None,
+            priority: 0,
+            project: None,
+            parent: None,
+            labels: Vec::new(),
+            done_means: Vec::new(),
+            touches: Vec::new(),
+            outside: false,
+            status: None,
+            owners: vec![],
+            due_on: None,
+            files: vec![],
+        };
+        let issue = old.create_issue(&owner_ctx(), new, true).unwrap();
+        let (sha, _) = old.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
+        // The rows as that version wrote them. Attaching it with this code would ask the
+        // tables that came later.
+        old.without_history(|tx| {
+            tx.conn.execute_batch(&format!(
+                "INSERT INTO attachments(issue_id, name) SELECT min(id), 'kept.txt' FROM issues;
+                 INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+                 VALUES (last_insert_rowid(), 1, '{sha}', 4, 'owner', 0);"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+        let snapshot = old.back_up().unwrap();
+        drop(old);
+        assert_eq!(
+            tables(&snapshot.dir.join("nonlinear.db")).0,
+            i64::try_from(before).unwrap()
+        );
+
+        let elsewhere = TempDir::new().unwrap();
+        let home = elsewhere.path().join("restored");
+        let restored = crate::restore_into(&snapshot.dir, &home).unwrap();
+        assert_eq!(restored.missing, [""; 0], "{before}");
+        let home = Home::open(&home).unwrap();
+        let new = Store::open_with(home, Arc::new(SystemClock), Limits::default(), MIGRATIONS);
+        let new = new.unwrap();
+        new.start_worked().unwrap();
+        let view = new.view_issue(&issue).unwrap();
+        assert_eq!(view.title, "From before");
+        assert_eq!(view.attachments[0].name, "kept.txt");
+        assert_eq!(fs::read(new.blob_path(&sha).unwrap()).unwrap(), b"kept");
+        // And the next backup, of the newest version, has the file too.
+        new.back_up().unwrap();
+
+        // Go back in the running app too, with that earlier version's file set aside.
+        let top = dir.path().join("backups");
+        fs::create_dir(top.join("set-aside")).unwrap();
+        fs::rename(top.join("files"), top.join("set-aside/files")).unwrap();
+        let live = Arc::new(open(&dir, MIGRATIONS));
+        live.start_worked().unwrap();
+        let ready = live.get_ready_to_go_back(&snapshot.dir).unwrap();
+        assert!(ready.missing.is_empty() && ready.has_the_backups);
+        drop(live);
+        crate::go_back(ready, Home::open(dir.path()).unwrap()).unwrap();
+        let back = open(&dir, MIGRATIONS);
+        back.start_worked().unwrap();
+        back.after_going_back().unwrap().unwrap();
+        assert_eq!(fs::read(back.blob_path(&sha).unwrap()).unwrap(), b"kept");
+        let opened = back.open_backup(&snapshot.dir).unwrap();
+        assert!(opened.missing.is_empty());
+        crate::close_backup(&opened.folder).unwrap();
+    }
+}
+
+/// A database of each earlier version, with work in it, becomes the newest one. Nothing of the
+/// work is lost, what came later can be used at once, and the copy from before is there.
+#[test]
+fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
+    for before in 1..MIGRATIONS.len() {
+        let dir = TempDir::new().unwrap();
+        let old = open(&dir, &MIGRATIONS[..before]);
+        old.start_worked().unwrap();
+        // Only what the first version had: the tables that came later aren't there yet.
+        old.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let issue = |title: &str| NewIssue {
+            team: Some("TST".into()),
+            title: title.into(),
+            description: "Kept through an upgrade.".into(),
+            kind: None,
+            area: None,
+            priority: 0,
+            project: None,
+            parent: None,
+            labels: Vec::new(),
+            done_means: Vec::new(),
+            touches: Vec::new(),
+            outside: false,
+            status: None,
+            owners: vec![],
+            due_on: None,
+            files: vec![],
+        };
+        let stays = old
+            .create_issue(&owner_ctx(), issue("Stays"), true)
+            .unwrap();
+        let goes = old.create_issue(&owner_ctx(), issue("Goes"), true).unwrap();
+        old.comment(&owner_ctx(), &stays, "Said before.").unwrap();
+        old.trash(&owner_ctx(), TrashKind::Issue, &goes).unwrap();
+        let events = |store: &Store| -> Vec<(i64, String, String)> {
+            let read = store.read(|c| {
+                let mut all = c.prepare("SELECT id, kind, after FROM events ORDER BY id")?;
+                let all = all.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                Ok(all.collect::<Result<_, _>>()?)
+            });
+            read.unwrap()
+        };
+        let history = events(&old);
+        old.fold_in_the_log().unwrap();
+        drop(old);
+
+        let new = open(&dir, MIGRATIONS);
+        new.start_worked().unwrap();
+        let copy = dir.path().join(format!("before-upgrade-{before}.db"));
+        assert_eq!(tables(&copy).0, i64::try_from(before).unwrap());
+        assert_eq!(tables(&dir.path().join("nonlinear.db")).0, newest());
+        assert_eq!(events(&new), history, "{before}");
+        let view = new.view_issue(&stays).unwrap();
+        assert_eq!(view.comments[0].body, "Said before.");
+        assert_eq!(new.search("upgrade", 0).unwrap().len(), 1);
+        // Who put it in the trash is still found, by the index that was made anew.
+        let trash = new.trashed().unwrap().items;
+        assert_eq!(trash.len(), 1, "{before}");
+        assert_eq!((&*trash[0].id, &*trash[0].by), (&*goes, "owner"));
+        new.put_back(&owner_ctx(), TrashKind::Issue, &goes).unwrap();
+        // And chats can be kept in it.
+        let chat = NewChat {
+            place: ChatPlace::Account {
+                program: AiProgram::Codex,
+                account: None,
+            },
+            model: "model-a".into(),
+        };
+        let chat = new.chat_new(&owner_ctx(), &chat).unwrap();
+        new.chat_say(&owner_ctx(), chat, "Said after.", &[])
+            .unwrap();
+        let find = ChatFind {
+            words: "after".into(),
+            limit: 0,
+        };
+        assert_eq!(new.chats(&find).unwrap().chats[0].id, chat);
+        new.trash(&owner_ctx(), TrashKind::Chat, &chat.to_string())
+            .unwrap();
+        assert_eq!(new.trashed().unwrap().items[0].by, "owner");
+    }
 }
 
 /// A folder that somebody was given can have rules in it that aren't Nonlinear's.
@@ -258,4 +448,42 @@ fn an_upgrade_that_a_rule_refuses_says_what_to_do() {
     let what_to_do = "Put back a backup from a time when it still started, or ask whoever gave you \
                       this folder.\n> ";
     assert!(said.contains(what_to_do), "{said}");
+}
+
+#[test]
+fn only_an_unchanged_upgrade_copy_goes_when_the_window_closes() {
+    let dir = TempDir::new().unwrap();
+    let store = open(&dir, MIGRATIONS);
+    let snapshot = store.back_up().unwrap();
+    for changed in [false, true] {
+        let folder = store.open_backup(&snapshot.dir).unwrap().folder;
+        let copy = folder.join(copy_of_newest());
+        let home = Home::open(&folder).unwrap();
+        let opened =
+            Store::open_with(home, Arc::new(SystemClock), Limits::default(), &one_more()).unwrap();
+        opened.start_worked().unwrap();
+        assert!(opened.close().is_some());
+        assert!(copy.is_file());
+        if changed {
+            let mut bytes = fs::read(&copy).unwrap();
+            bytes[0] ^= 1;
+            fs::write(&copy, bytes).unwrap();
+        }
+        let count = crate::others_in_copy(&folder);
+        let stayed = crate::close_backup(&folder).unwrap();
+        assert_eq!(copy.exists(), changed);
+        assert_eq!(count, usize::from(changed));
+        assert_eq!(stayed.is_some(), changed);
+    }
+}
+
+#[test]
+fn an_upgrade_doesnt_throw_away_an_unknown_partial_file() {
+    let dir = TempDir::new().unwrap();
+    drop(open(&dir, MIGRATIONS));
+    let mine = dir.path().join("before-upgrade.partial");
+    fs::write(&mine, "mine").unwrap();
+    let home = Home::open(dir.path()).unwrap();
+    let _ = Store::open_with(home, Arc::new(SystemClock), Limits::default(), &one_more());
+    assert_eq!(fs::read(mine).unwrap(), b"mine");
 }

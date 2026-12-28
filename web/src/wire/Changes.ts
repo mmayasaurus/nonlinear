@@ -16,6 +16,12 @@ at: number,
  */
 issues: Array<string>, parts: Array<Part>, 
 /**
+ * The names of the drafts that changed, each once, also of one that was put away. A
+ * window asks for these with `WindowOp::DraftsNamed`. If `parts` names the drafts and
+ * this is empty, nobody can tell which, and all of them have to be asked for.
+ */
+drafts: Array<string>, 
+/**
  * More issues changed than are worth naming, or nobody can tell what did. `issues`
  * is empty then, and all rows have to be asked for anew. `parts` still says which
  * parts: all of them, if nobody can tell.

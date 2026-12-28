@@ -8,8 +8,48 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest run of each pull request. Give every push to main its own group,
+# even if its run ID matches a pull request number.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      papers: ${{ steps.changes.outputs.papers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Compare with the common ancestor. A move into docs must count the old path too.
+      - id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" -- > "$RUNNER_TEMP/changed"
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              docs/superpowers/*|docs/notes/*|docs/linear-parity.md) ;;
+              *) exit 0 ;;
+            esac
+          done < "$RUNNER_TEMP/changed"
+          if [ -s "$RUNNER_TEMP/changed" ]; then
+            echo 'papers=true' >> "$GITHUB_OUTPUT"
+          fi
+      - run: scripts/check-names.sh
+      # The real list stays off GitHub. The pre-push hook checks it locally.
+      - run: scripts/check-private.sh
+      - run: scripts/test-guards.sh
+
   checks:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -26,12 +66,10 @@ jobs:
       # crates/proof/tests/claims_race.rs.
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
-      # check-private.sh does not run here: its word list stays off GitHub.
-      # .githooks/pre-push runs it before a push, where that hook is turned on.
-      - run: scripts/check-names.sh
-      - run: scripts/test-guards.sh
 
   app:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     # The Mac app as the owner gets it. Whether its windows hold what they should is the next job.
     runs-on: macos-latest
     timeout-minutes: 60
@@ -76,6 +114,8 @@ jobs:
       - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
 
   page:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     # What a page can reach, in real windows. The other tries are only run by hand: see AGENTS.md.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -128,10 +168,16 @@ jobs:
             without_the_list_a_window_comes_all_the_same
 
   licenses:
+    needs: guards
+    # This Linux job is required. A skipped job would let a failed guard through,
+    # even when the only changes are to papers.
+    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true') }}
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - if: needs.guards.result != 'success'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -140,6 +186,8 @@ jobs:
           command: check licenses
 
   holes:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     # Known holes in packages, and packages from elsewhere. Apart from everything else, because
     # one can become known on any day, whatever is being worked on. deny.toml and
     # web/known-holes.json say how one is let through until it is mended. It needs no key: the
@@ -163,6 +211,8 @@ jobs:
         working-directory: web
 
   web:
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -188,20 +238,21 @@ jobs:
       - run: cargo test --package nonlinear-wire --features types --locked --lib
       - run: git add --intent-to-add src/wire && git diff --exit-code src/wire
 
+  # A job skipped before its matrix expands would lose the two check names.
   e2e:
+    name: e2e (1)
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
     # The window is a WebKit view on a Mac, so its tests run in WebKit on a Mac. One half of them on
     # each of two. No more than that: only five Macs run for us at once, and three have other jobs.
     runs-on: macos-latest
     timeout-minutes: 45
-    strategy:
-      # What one half finds says nothing about the other.
-      fail-fast: false
-      matrix:
-        half: [1, 2]
-    defaults:
+    env:
+      HALF: 1
+    defaults: &web_directory
       run:
         working-directory: web
-    steps:
+    steps: &browser_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -210,17 +261,29 @@ jobs:
           node-version-file: web/.node-version
           package-manager-cache: false
       - run: npm ci
-      # The server with the built page inside. The browser's tests still take the page from
-      # Vite, so this is what sees to it that the server hands out the same one. Once is enough.
-      - if: matrix.half == 1
+      # The browser's tests take the gallery from Vite, and the window from a server with the built
+      # page inside. `npm run e2e` builds both, so each half needs Rust.
+      - run: rustup toolchain install
+      # That the server hands out the same page. Once is enough.
+      - if: env.HALF == '1'
         run: |
-          rustup toolchain install
           npm run build
           cargo test --package nonlinear-server --features pages --locked --test pages
       - run: npx playwright install webkit
         id: webkit
       # Playwright cuts its list of tests once, in the middle. The tests of the look stand one after
       # the other there and take longest, so they are cut by themselves. Or one Mac had them all.
-      - run: npm run e2e -- look.spec --shard=${{ matrix.half }}/2
+      - run: npm run e2e -- look.spec --shard="$HALF/2"
       - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard=${{ matrix.half }}/2
+        run: npx playwright test --grep-invert look.spec --shard="$HALF/2"
+
+  e2e_other:
+    name: e2e (2)
+    needs: guards
+    if: needs.guards.outputs.papers != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      HALF: 2
+    defaults: *web_directory
+    steps: *browser_steps

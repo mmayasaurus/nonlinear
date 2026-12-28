@@ -16,7 +16,7 @@ import {
   statusKinds,
   statusName,
 } from '../icons/marks.tsx'
-import { faceName, faceNames, OurPortrait, Portrait } from '../icons/portraits.tsx'
+import { ElsewherePortrait, faceName, faceNames, OurPortrait, Portrait } from '../icons/portraits.tsx'
 import { Part, Row } from './part.tsx'
 
 const grounds = ['side', 'panel', 'card', 'well', 'sel', 'soft'] as const
@@ -106,6 +106,10 @@ export function Marks() {
         <Row name="Nonlinear itself">
           <OurPortrait size={32} />
           <OurPortrait size={52} />
+        </Row>
+        <Row name="The owner in another window, beside their own portrait for this one">
+          <ElsewherePortrait size={32} />
+          <Portrait name="You" owner size={32} silent />
         </Row>
       </Part>
     </>

@@ -5,8 +5,10 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use crate::backup_keep::{all_gone_by, snapshots_in};
+use crate::backup_let_go::ASIDE_FOR;
 use crate::backup_second::is_there;
 use crate::before_start::how_many;
+use crate::chats::copy_with;
 use crate::claims::{holding, team_prefix};
 use crate::crew_settings::teams;
 use crate::emptying::{files_that_stay, is_unfinished};
@@ -19,6 +21,8 @@ use crate::trash::{Binned, in_events, table};
 use crate::views::shown;
 use crate::{BeforeTrash, CoreError, DecisionStays, Holds, Ms, Store, Trash, TrashItem, TrashKind};
 
+/// Backups are made each hour.
+const HOUR: Ms = 60 * 60_000;
 /// How much is shown of a text that has no title.
 const BEGINNING: usize = 120;
 
@@ -48,6 +52,7 @@ impl Store {
                 other_copies: u32::try_from(other_copies).unwrap_or(u32::MAX),
                 unfinished: is_unfinished(conn)?,
                 files_that_stay: files_that_stay(conn, self.dir())?,
+                files_may_stay_longer: self.files_may_stay_longer(),
             })
         })
     }
@@ -64,9 +69,12 @@ impl Store {
         self.other_copies() > 0 || self.backups_made().map_or(true, is_from_before)
     }
 
-    /// The day on which the last backup goes that is there now.
+    /// When the last of it is gone that the backups have which are there now: the day on
+    /// which the last of them goes, and then the time for which a file that no backup needs
+    /// any more is set aside, until the backup of the hour after that takes it away.
     fn in_backups_until(&self) -> Result<Option<Ms>, CoreError> {
-        Ok(all_gone_by(&self.backups_made()?, self.now()))
+        let last = all_gone_by(&self.backups_made()?, self.now());
+        Ok(last.map(|gone| gone + ASIDE_FOR + HOUR))
     }
 
     /// When each backup was made that is there now. Those in a second folder count if its disk
@@ -104,8 +112,22 @@ impl Store {
                     TrashKind::Fact => answered_on(conn, one.id)?,
                     _ => None,
                 },
+                copy_with: its_copy(conn, kind, one.id)?,
             })
         })
+    }
+}
+
+/// The AI programs that keep a copy of their own of a chat. Those copies stay whatever happens
+/// to the chat here.
+fn its_copy(
+    conn: &Connection,
+    kind: TrashKind,
+    id: i64,
+) -> Result<Vec<nonlinear_wire::AiProgram>, CoreError> {
+    match kind {
+        TrashKind::Chat => copy_with(conn, id),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -133,6 +155,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
         conn.query_row(sql, [one.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -150,8 +173,8 @@ fn who_put_it_there(conn: &Connection) -> Result<ByWhom, CoreError> {
     // As the index has it, so that no other event is read.
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor FROM events
-         WHERE kind IN ('attachment.trash', 'brain.trash', 'comment.trash', 'issue.trash',
-             'label.trash', 'project.trash', 'team.trash')
+         WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
+             'issue.trash', 'label.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;
@@ -253,6 +276,7 @@ fn of_kind(conn: &Connection, kind: TrashKind, by: &ByWhom) -> Result<Vec<TrashI
             fact: one.fact,
             project: one.project,
             outside: one.outside,
+            copy_with: its_copy(conn, kind, one.id)?,
         });
     }
     Ok(items)
@@ -292,6 +316,18 @@ fn holds(
                 versions: conn.query_row(sql, [id], |r| r.get(0))?,
                 ..Holds::default()
             });
+        }
+        (None, TrashKind::Chat) => {
+            let sql = "SELECT count(*), (SELECT count(*) FROM chat_files WHERE said_id IN
+                           (SELECT id FROM chat_said WHERE chat_id = ?1))
+                       FROM chat_said WHERE chat_id = ?1";
+            return Ok(conn.query_row(sql, [id], |r| {
+                Ok(Holds {
+                    messages: r.get(0)?,
+                    files: r.get(1)?,
+                    ..Holds::default()
+                })
+            })?);
         }
         (None, _) => return Ok(Holds::default()),
     };
@@ -348,6 +384,7 @@ fn holds(
             versions: 0,
             comments: r.get(5)?,
             facts: r.get(6)?,
+            messages: 0,
         })
     })?;
     if kind == TrashKind::Issue {

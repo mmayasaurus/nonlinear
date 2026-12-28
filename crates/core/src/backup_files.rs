@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::backup_make::Order;
 use crate::backup_notices::{NOT_COPIED, over, raise, works_again};
 use crate::brief::shown_safely;
-use crate::files::{StoredFile, copy_kept, is_kept, is_whole};
+use crate::files::{StoredFile, copy_kept, file_of_chat, is_kept, is_whole};
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
@@ -69,6 +69,9 @@ pub(crate) struct Lacking {
     second: BTreeSet<String>,
     /// Those of them that the owner was last told of.
     told: BTreeSet<String>,
+    /// The second copy from just before going back, until its result is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pending: Option<(Ms, u32)>,
 }
 
 impl Lacking {
@@ -112,15 +115,41 @@ impl Lacking {
             };
             Ok((named, r.get(3)?))
         })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut names: Vec<(String, bool)> = rows.collect::<Result<_, _>>()?;
+        // A file of a chat is told of by its chat and never by its name: that is the owner's
+        // own, and a notice is read by others too.
+        let mut found = conn.prepare(
+            "SELECT DISTINCT s.chat_id FROM json_each(?1) lacking
+             JOIN chat_files f ON f.sha = lacking.value
+             JOIN chat_said s ON s.id = f.said_id ORDER BY s.chat_id",
+        )?;
+        let chats = found.query_map([serde_json::to_string(&self.told)?], |r| r.get(0))?;
+        for chat in chats {
+            names.push((file_of_chat(chat?), false));
+        }
+        Ok(names)
     }
 
-    fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
+    pub(crate) fn set_pending(tx: &Tx, pending: Option<(Ms, u32)>) -> Result<(), CoreError> {
+        let mut lacking = Self::of(tx.conn)?;
+        if lacking.pending != pending {
+            lacking.pending = pending;
+            lacking.keep(tx)?;
+        }
+        Ok(())
+    }
+
+    fn keep(&self, tx: &Tx) -> Result<(), CoreError> {
         tx.conn.execute(
             "INSERT INTO settings(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![SETTING, serde_json::to_string(self)?],
         )?;
+        Ok(())
+    }
+
+    fn save(&self, tx: &Tx, before: &Lacking) -> Result<(), CoreError> {
+        self.keep(tx)?;
         // How many is enough here. There can be thousands, and the history keeps
         // everything.
         let many = |it: &Lacking| {
@@ -144,6 +173,7 @@ pub(crate) fn tell_of_files(
 ) -> Result<(), CoreError> {
     let before = Lacking::of(tx.conn)?;
     let now = Lacking {
+        pending: before.pending,
         first: first.clone(),
         second: second.unwrap_or(&before.second).clone(),
         told: first

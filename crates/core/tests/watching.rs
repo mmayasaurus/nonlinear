@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, NewCrew, QUIET, QUIET_UNSEEN, Report,
-    Sign, SignOn, Spot, Start, What,
+    Actor, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Had, NewCrew, QUIET, QUIET_UNSEEN,
+    Report, Sign, SignOn, Spot, Start, What,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -121,9 +121,13 @@ const START: Report = Report::Started(Start::New);
 
 /// An agent whose program has hooks and is at work in a worktree, as the run "run-1".
 fn with_hooks(b: &Bench, name: &str, tree: &Path) -> Agent {
+    with_hooks_in(b, name, tree, "run-1")
+}
+
+fn with_hooks_in(b: &Bench, name: &str, tree: &Path, run: &str) -> Agent {
     let mut agent = in_worktree(b, name, tree);
     b.store.sign_off(&agent.ctx()).unwrap();
-    assert!(says(b, agent.crew, tree, ("run-1", None), START));
+    assert!(says(b, agent.crew, tree, (run, None), START));
     let newest = "SELECT id FROM sessions WHERE crew_id = ?1 ORDER BY rowid DESC LIMIT 1";
     agent.session = one(b, newest, [agent.crew]);
     agent
@@ -261,6 +265,15 @@ fn a_worktree_with_two_agents_in_it_is_not_watched() {
     );
 }
 
+/// Who has an issue, as its card says it.
+fn had(b: &Bench, id: &str) -> Option<Had> {
+    let claim = b.store.view_issue(id).unwrap().claim?;
+    Some(Had {
+        crew: claim.crew,
+        since: claim.since,
+    })
+}
+
 /// The files of an agent say nothing about an issue that it doesn't have any more, however
 /// the owner took it away.
 #[test]
@@ -271,10 +284,15 @@ fn work_that_an_edit_ended_is_not_watched() {
     };
     let ways: [fn(&Bench, i64, i64, &str); 3] = [
         |b, from, done, id| {
-            b.store.place(&owner_ctx(), id, from, done, None).unwrap();
+            let had = had(b, id);
+            let placed = b
+                .store
+                .place(&owner_ctx(), id, from, done, None, had.as_ref());
+            placed.unwrap();
         },
         |b, from, _, id| {
             let todo: i64 = one(b, "SELECT min(id) FROM statuses WHERE kind = 'todo'", []);
+            let from = json!({ "status": from, "had": had(b, id) });
             let change = change(What::Issue(id.into()), Field::Status, from, todo);
             b.store.edit(&owner_ctx(), &[change]).unwrap();
         },
@@ -283,7 +301,12 @@ fn work_that_an_edit_ended_is_not_watched() {
             let only = change(crew, Field::Teams, json!([]), json!(["TST"]));
             b.store.edit(&owner_ctx(), &[only]).unwrap();
             b.store
-                .move_to_team(&owner_ctx(), &[id.into()], "OTH")
+                .move_to_team(
+                    &owner_ctx(),
+                    &[id.into()],
+                    "OTH",
+                    &b.shown_all(&[id.into()]),
+                )
                 .unwrap();
         },
     ];
@@ -327,7 +350,14 @@ fn an_issue_that_goes_to_another_team_is_still_watched() {
     };
     let before = times();
     b.pass(MINUTE);
-    b.store.move_to_team(&owner_ctx(), &[id], "OTH").unwrap();
+    b.store
+        .move_to_team(
+            &owner_ctx(),
+            std::slice::from_ref(&id),
+            "OTH",
+            &b.shown_all(std::slice::from_ref(&id)),
+        )
+        .unwrap();
     assert_eq!(times(), before);
     assert_eq!(to_watch(&b), [tree.as_path()]);
     b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
@@ -548,7 +578,9 @@ fn an_agent_that_shows_itself_in_another_way_keeps_its_limit() {
         // was heard from the agent for a while.
         b.pass(20 * MINUTE);
         let id = b.issue("Another");
-        let given = b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+        let given = b
+            .store
+            .end_claim(&owner_ctx(), &id, Some(a.crew), b.shown(&id).as_ref());
         given.unwrap();
         b.store.note_watched(std::slice::from_ref(&tree)).unwrap();
         b.store.note_watched(&[]).unwrap();
@@ -728,7 +760,7 @@ fn files_keep_no_claim_of_a_run_that_has_ended() {
     let (id, _) = claim(&b, &a);
     assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
     b.pass(20 * MINUTE);
-    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    assert!(says(&b, a.crew, &tree, ("run-3", None), START));
     files_change(&b, &tree, 60);
     assert!(watched(&b, &a) && held(&b, &id));
 }
@@ -762,9 +794,14 @@ fn an_agent_whose_run_has_ended_isnt_on_shift() {
     let a = with_hooks(&b, "agent-a", &folder(&b, "a"));
     claim(&b, &a);
     let id = b.issue("Another");
-    let give = || b.store.end_claim(&owner_ctx(), &id, Some(a.crew));
+    let give = || {
+        b.store
+            .end_claim(&owner_ctx(), &id, Some(a.crew), b.shown(&id).as_ref())
+    };
     give().unwrap();
-    b.store.end_claim(&owner_ctx(), &id, None).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, None, b.shown(&id).as_ref())
+        .unwrap();
     let tree = folder(&b, "a");
     assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
     let Err(CoreError::Invalid(why)) = give() else {
@@ -1310,7 +1347,7 @@ fn nobody_moves_into_a_worktree_where_somebody_else_has_a_claim() {
         let b = &goes.b;
         let (main, tree) = (folder(b, "main"), folder(b, "tree"));
         let other = match other_has_hooks {
-            true => with_hooks(b, "agent-b", &tree),
+            true => with_hooks_in(b, "agent-b", &tree, "run-b"),
             false => in_worktree(b, "agent-b", &tree),
         };
         let (theirs, _) = claim(b, &other);
@@ -1354,7 +1391,7 @@ fn a_run_that_goes_on_from_somebody_elses_worktree_stays_where_it_is() {
             false => with_hooks(&b, "agent-a", &main),
         };
         let (mine, _) = claim(&b, &a);
-        let other = with_hooks(&b, "agent-b", &tree);
+        let other = with_hooks_in(&b, "agent-b", &tree, "run-b");
         let (theirs, _) = claim(&b, &other);
         b.store.note_watched(&to_watch(&b)).unwrap();
         assert!(watched(&b, &other) && watched(&b, &a), "{goes_on}");

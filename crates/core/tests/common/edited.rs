@@ -8,7 +8,7 @@ use nonlinear_core::testing::{Bench, owner_ctx, shown};
 use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
-use super::edits::{add, basics, change_it, drag, new_project, set, status};
+use super::edits::{add, basics, change_it, drag, new_project, row, set, status, status_from};
 use super::{create, new_issue, question, row_id, seed};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
@@ -171,7 +171,7 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
         ),
     ] {
         let from = match field {
-            Field::Order => json!(super::edits::row(b, &id).order),
+            Field::Order => json!(row(b, &id).order),
             _ => from,
         };
         says(
@@ -185,7 +185,7 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     );
     // Nobody works on it there.
     let backlog = json!(status(b, "TST", "backlog"));
-    let progress = json!(status(b, "TST", "progress"));
+    let progress = status_from(&row(b, &id));
     says(
         &|| drop(set(b, &id, Field::Status, progress.clone(), backlog.clone()).unwrap()),
         &[
@@ -368,7 +368,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         (Field::Portrait, null(), json!("cat"), "crew.portrait", "", "cat"),
         (Field::Family, json!("one"), json!("three"), "crew.family", "one", "three"),
         (Field::Strengths, json!(""), json!("Tests"), "crew.strengths", "", "Tests"),
-        (Field::Account, null(), json!("work"), "crew.account", "", "work"),
+        (Field::Account, null(), json!("Claude"), "crew.account", "", "Claude"),
         (Field::Teams, json!([]), json!(["TST"]), "crew.teams", "Every team", "TST"),
     ];
     change_each(b, &What::Crew(crew), member, says);
@@ -391,6 +391,40 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         "Aha.",
     );
     change_each(b, &What::Comment(comment), vec![body], says);
+
+    // What the agents call the owner.
+    let call = || drop(b.store.call_owner(&owner(), Some("Skipper")).unwrap());
+    says(&call, &[("owner", "owner.name", "", "Skipper")]);
+    // Two labels become one, and are two again.
+    let label = |name: &str| {
+        let new = NewLabel {
+            team: Some("TST".into()),
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        b.store.add_label_to_team(&owner(), new).unwrap()
+    };
+    let (red, rose) = (label("Red"), label("Rose"));
+    b.store.add_label(&owner(), &waits, "Red").unwrap();
+    let joined = Cell::new(0);
+    let join = || joined.set(b.store.join_labels(&owner(), red, rose, None).unwrap()[0]);
+    says(
+        &join,
+        &[
+            ("owner", "label.join", "Red", "Rose"),
+            ("owner", "issue.label", "Red", "Rose"),
+            ("owner", "label.trash", "Red", ""),
+        ],
+    );
+    says(
+        &|| drop(b.store.undo(&owner(), joined.get(), None).unwrap()),
+        &[
+            ("owner", "label.put_back", "", "Red"),
+            ("owner", "issue.label", "Rose", "Red"),
+            ("owner", "label.unjoin", "Red", "Rose"),
+        ],
+    );
 }
 
 /// One that others name in every way: as their parent, as what they wait for, in a
@@ -419,7 +453,11 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
     says(
         &|| {
             let ids = [id.clone()];
-            drop(b.store.move_to_team(&owner_ctx(), &ids, "OTH").unwrap());
+            drop(
+                b.store
+                    .move_to_team(&owner_ctx(), &ids, "OTH", &b.shown_all(&ids))
+                    .unwrap(),
+            );
         },
         &[("owner", "issue.team", &id, "OTH-1")],
     );
@@ -563,7 +601,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let place = store.read(|c| Ok(c.query_row(place, [&gone.session], |r| r.get(0))?));
     let place: String = place.unwrap();
     says(
-        &|| store.trash(&owner(), TrashKind::Crew, &id).unwrap(),
+        &|| super::bin::trash(b, TrashKind::Crew, &id),
         &[
             ("owner", "session.end", &place, ""),
             (

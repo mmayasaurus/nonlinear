@@ -16,7 +16,8 @@
     }
   }
 
-  .toast {
+  .toast,
+  .not-saved-bar {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -32,14 +33,16 @@
     --ko: var(--card);
   }
 
-  .toast-words {
+  .toast-words,
+  .not-saved-words {
     min-width: 0;
     padding-right: 6px;
     overflow-wrap: anywhere;
     line-height: 1.4;
   }
 
-  .toast-first {
+  .toast-first,
+  .not-saved-first {
     display: block;
     font-weight: 700;
   }
@@ -52,7 +55,8 @@
     font-weight: 700;
   }
 
-  .toast-note {
+  .toast-note,
+  .not-saved-note {
     display: block;
     color: var(--mut);
     font-size: 13px;

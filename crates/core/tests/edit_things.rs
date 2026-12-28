@@ -81,6 +81,13 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         .unwrap();
     let id = b.issue("An issue");
     let comment = b.store.comment(&owner(), &id, "Hm.").unwrap();
+    let work = nonlinear_core::NewAccount {
+        label: "work".into(),
+        program: nonlinear_core::AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    b.store.add_account(&owner(), &work, "work").unwrap();
     let backlog = status(&b, "TST", "backlog");
     let rules = json!({ "docs": "checks", "chore": "checks", "*": "agent" });
     let (project, team) = (|| What::Project(led), || What::Team("TST".into()));
@@ -245,7 +252,8 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
-        (Field::Teams | Field::Repos, _) => json!(["OTH"]),
+        (Field::Teams, _) => json!(["OTH"]),
+        (Field::Repos, _) => json!(["other/one"]),
         (Field::StartsOn | Field::DueOn | Field::CheckAgainOn, _) => json!("2030-01-01"),
         _ => json!("Something else"),
     }

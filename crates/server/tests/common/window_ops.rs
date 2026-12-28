@@ -5,9 +5,15 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WindowOp,
+    AiProgram, HookDoes, NewAccount, Rows, SignInTo, TrashId, TrashKind, WhichAccount, WindowOp,
 };
 use serde_json::json;
+
+/// The account that `AddAccount` adds.
+const SECOND: WhichAccount = WhichAccount {
+    program: AiProgram::Claude,
+    id: Some(1),
+};
 
 /// `word` is in every text that a call can carry, so that a test can see where it goes.
 /// Everything about a file is about the attachment with the number 1, and what could go to the
@@ -53,6 +59,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             label: word.into(),
             program: AiProgram::Claude,
             own_key: false,
+            usual: false,
         }),
         WindowOp::Hooks,
         WindowOp::HookChange {
@@ -81,9 +88,56 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             kind: TrashKind::Issue,
             id: "TST-1".into(),
         }),
+        WindowOp::GitHub,
+        WindowOp::ReposToChoose,
         WindowOp::MacShows,
         WindowOp::AskForNotices,
         WindowOp::OpenNoticeSettings,
+        WindowOp::Drafts,
+        WindowOp::DraftsNamed {
+            keys: vec!["draft.TST-1.comment".into()],
+        },
+        WindowOp::SetDraft {
+            key: format!("draft.{word}"),
+            copied_to: None,
+            there: None,
+            value: json!({ "from": word, "text": word }),
+        },
+        WindowOp::BeforeJoin { from: 1, into: 2 },
+        WindowOp::LookInside {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::KeptInCopies,
+        WindowOp::CloseCopy,
+        WindowOp::AskToGoBack,
+        WindowOp::Backups,
+        WindowOp::LookAtFolder {
+            folder: format!("/{word}").into(),
+        },
+        WindowOp::ShowBackups,
+        WindowOp::ShowFromBefore {
+            name: word.to_owned(),
+        },
+        WindowOp::TakeAwayLeftover,
+        WindowOp::BeforeGoingBack {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::GoBack {
+            backup: format!("/{word}").into(),
+        },
+        WindowOp::RenameAccount {
+            account: SECOND,
+            label: format!("Another {word}"),
+        },
+        WindowOp::MoveCrew {
+            crew: vec![1],
+            account: WhichAccount { id: None, ..SECOND },
+        },
+        // Last, when nobody needs it any more.
+        WindowOp::RemoveAccount {
+            account: SECOND,
+            moves: Vec::new(),
+        },
     ]
 }
 
@@ -119,9 +173,29 @@ pub fn window_place(op: &WindowOp) -> usize {
         } => 21,
         WindowOp::Trash => 22,
         WindowOp::BeforeTrash(_) => 23,
-        WindowOp::MacShows => 24,
-        WindowOp::AskForNotices => 25,
-        WindowOp::OpenNoticeSettings => 26,
+        WindowOp::GitHub => 24,
+        WindowOp::ReposToChoose => 25,
+        WindowOp::MacShows => 26,
+        WindowOp::AskForNotices => 27,
+        WindowOp::OpenNoticeSettings => 28,
+        WindowOp::Drafts => 29,
+        WindowOp::DraftsNamed { .. } => 30,
+        WindowOp::SetDraft { .. } => 31,
+        WindowOp::BeforeJoin { .. } => 32,
+        WindowOp::LookInside { .. } => 33,
+        WindowOp::KeptInCopies => 34,
+        WindowOp::CloseCopy => 35,
+        WindowOp::AskToGoBack => 36,
+        WindowOp::Backups => 37,
+        WindowOp::LookAtFolder { .. } => 38,
+        WindowOp::ShowBackups => 39,
+        WindowOp::ShowFromBefore { .. } => 40,
+        WindowOp::TakeAwayLeftover => 41,
+        WindowOp::BeforeGoingBack { .. } => 42,
+        WindowOp::GoBack { .. } => 43,
+        WindowOp::RenameAccount { .. } => 44,
+        WindowOp::MoveCrew { .. } => 45,
+        WindowOp::RemoveAccount { .. } => 46,
     }
 }
 

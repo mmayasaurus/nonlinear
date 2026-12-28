@@ -6,6 +6,7 @@ use std::borrow::Cow;
 use axum::body::to_bytes;
 
 use super::{asset_of, page_of};
+use crate::look::Look;
 
 fn files(name: &str) -> Option<Cow<'static, [u8]>> {
     let there = [
@@ -44,7 +45,22 @@ async fn a_file_is_what_its_ending_says() {
         assert_eq!(bytes, format!("assets/{name}"));
     }
     assert!(asset_of(files, "nothing.js").is_err());
-    let page = page_of(files);
+    let page = page_of(files, Look::default());
     assert_eq!(page.status(), 200);
     assert_eq!(page.headers()["content-type"], "text/html; charset=utf-8");
+}
+
+#[tokio::test]
+async fn the_page_says_first_how_it_looks() {
+    let page = |name: &str| {
+        let page: &[u8] = b"<!doctype html>\n<html lang=\"en\">\n<p>&lt;html</p></html>";
+        (name == "index.html").then_some(Cow::Borrowed(page))
+    };
+    let page = page_of(page, Look::default());
+    let bytes = to_bytes(page.into_body(), 1000).await.unwrap();
+    assert_eq!(
+        String::from_utf8(bytes.into()).unwrap(),
+        "<!doctype html>\n<html data-theme=\"fleece-light\" data-mode=\"mac\" \
+         data-font=\"atkinson\" lang=\"en\">\n<p>&lt;html</p></html>"
+    );
 }

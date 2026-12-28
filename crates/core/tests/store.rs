@@ -528,7 +528,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
         let log = fs::read(b.dir.path().join("nonlinear.db-wal")).unwrap();
         (writes, log)
     };
-    b.store.stop_saving();
+    b.store.stop_saving().unwrap();
     let before = seen();
 
     let crew = |name: &str| NewCrew {
@@ -612,7 +612,7 @@ fn a_save_that_is_under_way_gets_through_before_the_last_step() {
         });
         begun.recv().unwrap();
         s.spawn(move || {
-            store.stop_saving();
+            store.stop_saving().unwrap();
             said.send(()).unwrap();
         });
         let soon = Duration::from_millis(200);
@@ -880,9 +880,14 @@ fn what_was_saved_is_there_after_reopening() {
 
 #[test]
 fn the_database_is_opened_safely() {
-    let b = Bench::new();
+    let dir = TempDir::new().unwrap();
+    check_settings(&open(dir.path()).unwrap());
+    check_settings(&open(dir.path()).unwrap());
+}
+
+fn check_settings(store: &Store) {
     let pragma = |name: &str| -> String {
-        b.store
+        store
             .with_writer(|c| {
                 let value: rusqlite::types::Value =
                     c.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))?;
@@ -894,10 +899,13 @@ fn the_database_is_opened_safely() {
     assert_eq!(pragma("synchronous"), "Integer(2)");
     assert_eq!(pragma("fullfsync"), "Integer(1)");
     assert_eq!(pragma("foreign_keys"), "Integer(1)");
+    assert_eq!(pragma("recursive_triggers"), "Integer(1)");
     // In memory (sqlite.org: pragma.html, temp_store).
     assert_eq!(pragma("temp_store"), "Integer(2)");
     assert_eq!(pragma("busy_timeout"), "Integer(5000)");
-    // As every connection has it.
+    // Only after the start has worked may SQLite fold the log into the database.
+    assert_eq!(pragma("wal_autocheckpoint"), "Integer(0)");
+    store.start_worked().unwrap();
     let usual: i64 = Connection::open_in_memory()
         .unwrap()
         .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))

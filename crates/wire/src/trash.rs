@@ -1,10 +1,11 @@
 //! The trash: what is in it, what goes along, and what stands in the way.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HeldIssue, Ms};
+use crate::{AiProgram, CrewName, Had, HeldIssue, Ms};
 
 /// What can go into the trash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -24,10 +25,12 @@ pub enum TrashKind {
     Crew,
     /// Everything in it goes along.
     Team,
+    /// A chat with an AI model, with what was said in it and the files that went along.
+    Chat,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 8] = [
+    pub const ALL: [TrashKind; 9] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
@@ -36,6 +39,7 @@ impl TrashKind {
         TrashKind::Fact,
         TrashKind::Crew,
         TrashKind::Team,
+        TrashKind::Chat,
     ];
 }
 
@@ -57,12 +61,17 @@ pub struct ToTrash {
     pub kind: TrashKind,
     /// As in `TrashId`.
     pub id: String,
-    /// For an issue that somebody works on: the name that the owner was shown, from
-    /// `BeforeTrash::held`. The claim ends, if it is still that one's. Without a name, or if
-    /// somebody else has the issue by now, nothing goes into the trash. It counts for nothing
-    /// else: a project or a team goes only when nobody works there.
+    /// For an issue that somebody works on: who the owner was shown, from
+    /// `BeforeTrash::held`, by the name and when that claim began. The claim ends, if it is
+    /// still that very one. Without it, or if somebody else has the issue by now, or the same
+    /// agent with a later claim, nothing goes into the trash. It counts for nothing else: a
+    /// project or a team goes only when nobody works there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_by: Option<String>,
+    pub held_by: Option<Had>,
+    // For retirement, the claims in `BeforeTrash::held`, by issue ID. If another
+    // claim would end, look again before retiring this crew member.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub had: BTreeMap<String, Had>,
 }
 
 impl From<TrashId> for ToTrash {
@@ -71,6 +80,7 @@ impl From<TrashId> for ToTrash {
             kind,
             id,
             held_by: None,
+            had: BTreeMap::new(),
         }
     }
 }
@@ -101,6 +111,8 @@ pub struct Holds {
     pub comments: u32,
     /// Decisions, rules and what agents learned.
     pub facts: u32,
+    /// Of one chat: what was said in it. For everything else it is 0.
+    pub messages: u32,
 }
 
 /// Something in the trash. What only went along with it isn't a row of its own.
@@ -125,6 +137,10 @@ pub struct TrashItem {
     pub project: Option<String>,
     /// The title may be from somebody outside.
     pub outside: bool,
+    /// For a chat: the AI programs that keep a copy of their own of it, each on this Mac and
+    /// with its company. More than one, if another model went on with it. Those copies stay,
+    /// also when the chat is removed for good here. Nonlinear takes away only what it made.
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// The trash, the newest first.
@@ -132,17 +148,27 @@ pub struct TrashItem {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Trash {
     pub items: Vec<TrashItem>,
-    /// Until when some backup that is there now still has what is removed for good today.
-    /// `null` if there is no backup. No event tells that this is another day by now.
+    /// Until when the backups that are there now still have what is removed for good today,
+    /// including messages and files in chats. `null` if there is no backup. No event tells
+    /// that this is another day by now. A file that another chat or attachment still uses
+    /// stays. Copies a program keeps outside Nonlinear are not counted.
     ///
-    /// That goes for words. The contents of files stay in a backup folder for as long as
-    /// the folder is there.
+    /// The words go with the last backup that has them. What was in a file is set aside in
+    /// the backup folder then, for a day, and that day is counted in here. It goes with the
+    /// next backup after that. In a second backup folder whose disk isn't connected, all of
+    /// it stays until it is.
+    ///
+    /// Not counted: a backup that somebody keeps in a backup folder under a name of their
+    /// own. It never goes by itself, and neither do the files that it names. And while
+    /// `files_may_stay_longer` says something, files stay past this day.
     pub in_backups_until: Option<Ms>,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
-    /// there are and not by the day. The first ones are in `before-start` in the data folder,
-    /// beside a text that says what they are for. The others are beside the database, and are
-    /// called `before-upgrade-1.db` and so on.
+    /// there are and not by the day. A file that one of them names stays in the backup
+    /// folders for as long as that copy is there, whatever `in_backups_until` says. The first
+    /// ones are in `before-start` in the data folder, beside a text that says what they are
+    /// for. The others are beside the database, and are called `before-upgrade-1.db` and so
+    /// on.
     pub other_copies: u32,
     /// Something was removed for good, and traces of it can still be in Nonlinear's files,
     /// because something else was reading them, or because a file stays. It is tried again by
@@ -152,6 +178,14 @@ pub struct Trash {
     pub unfinished: bool,
     /// The files of it that are still there, although nothing that is left has them.
     pub files_that_stay: FilesThatStay,
+    /// Why files may stay in the backups past `in_backups_until`: each is what stood in the
+    /// way when a backup last looked at one of the two backup folders, by its name there, and
+    /// what to do about it. Or, if nothing stood in the way, which files stayed all the same:
+    /// those that are on the Mac only by name, those that couldn't be moved, and those that
+    /// aren't what their names say. It goes after "Files may stay longer:". Empty if nothing
+    /// of that is so, and after a start until the first backup has looked. A name in it can
+    /// be the owner's own words.
+    pub files_may_stay_longer: Vec<String>,
 }
 
 /// How many files of what was removed for good are still there, by what keeps them. One that
@@ -180,7 +214,7 @@ pub struct BeforeTrash {
     pub holds: Holds,
     /// Who works there. For a crew member these are the issues that go back to "To do". An
     /// issue can go all the same, if the owner says yes to that: the claim ends, and the agent
-    /// is told at its next step. `ToTrash::held_by` takes the name. In a project or a team they
+    /// is told at its next step. `ToTrash::held_by` takes who that is. In a project or a team they
     /// stand in the way: it can't go to the trash while there are some.
     ///
     /// If such an issue is removed for good while the agent is still at work in a folder that
@@ -196,6 +230,8 @@ pub struct BeforeTrash {
     /// For such a decision itself: the ID of the issue on which the question is. The answer
     /// stays there.
     pub answer_on: Option<String>,
+    /// As `TrashItem::copy_with`.
+    pub copy_with: Vec<AiProgram>,
 }
 
 /// A decision that is still there when the issue that it was made on is gone.
@@ -245,6 +281,17 @@ pub struct RetiredView {
     pub since: Ms,
     /// How many issues it finished in the last 30 days.
     pub finished: u32,
+}
+
+/// What `OwnerOp::PutBack` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CameBack {
+    /// The numbers of the events that can be taken back.
+    pub events: Vec<i64>,
+    /// Those who are back in the crew and have no AI account. The owner has to choose one: until
+    /// then their programs start on the usual sign-in.
+    pub needs_account: Vec<CrewName>,
 }
 
 /// A file that a proof or a comment came with and that isn't there to look at.

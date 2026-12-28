@@ -22,7 +22,9 @@ pub(crate) struct Done {
 /// What didn't.
 #[derive(Default)]
 pub(crate) struct Failed {
-    pub stand_down: Option<String>,
+    pub stand_down: Option<Box<str>>,
+    /// The server checked earlier tries of this request too.
+    pub nothing_done: bool,
     pub message: String,
     pub detail: Value,
     /// What `non` itself can add to what the server said: which command to type.

@@ -20,7 +20,7 @@ use crate::{CantUse, CoreError, Lacking, Odd};
 /// What to do about a refused data folder.
 const INSTEAD: &str = "Set NONLINEAR_HOME to a different folder.";
 /// The file that carries the lock.
-const LOCK: &str = "nonlinear.lock";
+pub(crate) const LOCK: &str = "nonlinear.lock";
 /// The files that are opened by name in a data folder: the lock, the database and
 /// what SQLite may keep beside it.
 const OPENED: [&str; 5] = [LOCK, DATABASE, LOG, INDEX, JOURNAL];
@@ -63,6 +63,8 @@ pub struct Home {
     log: Option<(u64, u64)>,
     /// Whether a database is made if there is none.
     may_begin: bool,
+    /// Whether it was opened as the owner's own.
+    everyday: bool,
 }
 
 impl Home {
@@ -97,7 +99,16 @@ impl Home {
             &resolved,
             "Move Nonlinear's folder to a shorter path.",
         )?;
-        Home::open_resolved(&real, resolved)
+        let home = Home::open_resolved(&real, resolved)?;
+        Ok(Home {
+            everyday: true,
+            ..home
+        })
+    }
+
+    /// Whether this is the owner's own. In a build that has no way to open that one, it never is.
+    pub fn is_everyday(&self) -> bool {
+        self.everyday
     }
 
     fn open_outside(dir: &Path, real: &Path) -> Result<Home, CoreError> {
@@ -135,6 +146,7 @@ impl Home {
                 database: None,
                 log: None,
                 may_begin: true,
+                everyday: false,
             }),
             Err(TryLockError::WouldBlock) => Err(CantUse::AlreadyOpen.because(about_path(
                 "Nonlinear is already open on the folder below. Close the other copy first.",
@@ -212,6 +224,15 @@ impl Home {
         }
         let log = self.is_the_one(LOG, self.log, |_| true);
         (!log).then_some(Moved::Log)
+    }
+
+    /// Whether the folder at a path is this one: the lock that is held is the file there.
+    /// Unlike `moved`, this says nothing about a database, so it also holds once that is
+    /// closed.
+    pub fn is_the_folder_at(&self, dir: &Path) -> bool {
+        let mine = self.lock.metadata().ok().map(|mine| number(&mine));
+        let there = fs::symlink_metadata(dir.join(LOCK)).ok();
+        mine.is_some() && mine == there.map(|there| number(&there))
     }
 
     /// Whether the database that was opened is still where it was, whatever has

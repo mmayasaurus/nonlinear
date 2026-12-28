@@ -27,6 +27,10 @@ fn new_issue(title: &str) -> NewIssue {
         done_means: Vec::new(),
         touches: Vec::new(),
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     }
 }
 
@@ -283,6 +287,10 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         done_means: vec![" second ".into(), "first".into()],
         touches: vec![" b.rs ".into(), "a.rs".into()],
         outside: false,
+        status: None,
+        owners: Vec::new(),
+        due_on: None,
+        files: Vec::new(),
     };
     let now = b.clock.now();
     let id = create(&b, new);
@@ -1173,6 +1181,8 @@ fn what_each_reply_looks_up_about_questions_uses_an_index() {
 /// The index for the one thing asked about claims that have ended, how a crew
 /// member's last claim on an issue went, used to look at that issue's only.
 const PAST: &str = "claims_by_issue (issue_id=?)";
+/// Of a program whose companion may still report.
+const COMPANIONS: &str = "open_companions";
 
 /// The indexes that hold only what hasn't ended.
 const LIVE: [&str; 4] = [
@@ -1240,7 +1250,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert!(b.store.claim(&z.ctx(), &id, false, &[]).is_err());
     b.store.heard(&a.session, Sign::Hook).unwrap();
-    b.store.end_claim(&owner_ctx(), &id, Some(z.id)).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &id, Some(z.id), b.shown(&id).as_ref())
+        .unwrap();
     // Asleep, a clock set back, and then a claim that runs out.
     b.sleep(GAP + 1);
     b.store.tick().unwrap();
@@ -1292,6 +1304,9 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             // What asks for live claims must not go through the ended ones too.
             let indexes = if sql.contains("ended_at IS NULL") {
                 &LIVE[..]
+            } else if sql.contains("companion_heard IS NOT NULL") {
+                // A companion can go on after its shift. This index holds only those.
+                &[COMPANIONS]
             } else {
                 &[PAST]
             };
@@ -1302,7 +1317,7 @@ fn no_write_tick_or_sign_reads_what_has_ended() {
             assert!(index.is_some() || one_row, "{step}\n{sql}");
         }
     }
-    let all = LIVE.iter().chain([&PAST]);
+    let all = LIVE.iter().chain([&PAST, &COMPANIONS]);
     assert_eq!(used, all.collect(), "all of them are needed");
     for index in LIVE {
         let made: String = b
@@ -2025,6 +2040,24 @@ fn without_a_team(b: &Bench, ctx: &Ctx) -> Result<String, CoreError> {
 fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     let b = Bench::empty();
     let anywhere = working_in(&b, &[]);
+    let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
+    assert!(none.contains("no team yet"), "{none}");
+    // One that is in the trash was there, and can come back.
+    b.store.add_team(&owner_ctx(), "OLD", "Old").unwrap();
+    b.store
+        .trash(&owner_ctx(), nonlinear_core::TrashKind::Team, "OLD")
+        .unwrap();
+    let in_the_trash = "Every team is in the trash. The owner has to put one back, or add one.";
+    for ctx in [&anywhere, &owner_ctx()] {
+        assert_eq!(invalid(without_a_team(&b, ctx).unwrap_err()), in_the_trash);
+    }
+    // One that was removed for good can't come back, so nothing is said of it.
+    let old = nonlinear_core::TrashId {
+        kind: nonlinear_core::TrashKind::Team,
+        id: "OLD".into(),
+    };
+    let seen = nonlinear_core::testing::shown(&b.store, &[old]);
+    assert!(b.store.empty_trash(&owner_ctx(), &seen).unwrap().finished);
     let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
     assert!(none.contains("no team yet"), "{none}");
 
