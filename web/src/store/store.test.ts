@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { Edit } from '../wire/Edit.ts'
 import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Listed, row, type Held } from './listed.ts'
@@ -1151,6 +1152,114 @@ async function learnsTheNewId(server: Listed, store: Store): Promise<() => void>
   await until('the issue to be shown', () => has)
   return close
 }
+
+const movedAway = { events: [9], issues: [{ from: 'TST-1', to: 'OTH-1', left_project: null, left_labels: [], hidden_status: null }] }
+const moveAway: Op = { owner: { move_to_team: { ids: ['TST-1'], team: 'OTH' } } }
+const heldViews = (server: Listed): Held[] => server.held.filter(({ name }) => name === 'view')
+const pageOf = (id: string): JsonValue => ({ id, title: `The page of ${id}`, comments: [] })
+
+test('an answer that was asked for before the window heard what an issue is called now changes no name', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('view')
+  // The page of the issue is asked for, and the answer takes its time.
+  store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the page to be asked for', () => heldViews(server).length === 1)
+  const [before] = heldViews(server)
+  // Meanwhile the owner moves the issue to another team, and the window hears its new ID.
+  server.answers['move_to_team'] = () => movedAway
+  await store.call(moveAway)
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.OTH-1.comment'))
+  // Now the answer from before the move comes.
+  before?.answer(pageOf('TST-1'))
+  await until('the answer to be here', () => store.answered({ view: { id: 'TST-1' } }).answer !== undefined)
+  // The field still has its draft.
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+  // The answer says another ID than the window knows, and nothing in it says which of the two
+  // is the newer one. So the window asks, and goes by what it knew until then.
+  await until('the window to ask', () => heldViews(server).length === 1)
+  store.write('TST-1', 'comment', 'Hello again')
+  await until('the longer draft', () => draftOn(server, 'draft.OTH-1.comment') === 'Hello again')
+  heldViews(server)[0]?.answer(pageOf('OTH-1'))
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello again')
+  expect(server.drafts.has('draft.TST-1.comment')).toBe(false)
+  expect(heldViews(server)).toHaveLength(0)
+})
+
+test('an answer from before an issue came back doesn’t send what is written for it to the ID that it had meanwhile', async () => {
+  const server = one()
+  const store = await open(server)
+  await learnsTheNewId(server, store)
+  server.byHand.add('view')
+  // Twice something happens to the issue, and each time the window asks what it is called.
+  server.change('OTH-1', { comments: 1 })
+  await until('the first question', () => heldViews(server).length === 1)
+  server.change('OTH-1', { comments: 2 })
+  await until('the second question', () => heldViews(server).length === 2)
+  const [first, second] = heldViews(server)
+  // Between the two the move was taken back. The later answer comes first.
+  second?.answer(pageOf('TST-1'))
+  await until('the window to know', () => store.unsaved().length === 0 && heldViews(server).length === 1)
+  first?.answer(pageOf('OTH-1'))
+  // That one says another ID than the window knows, so the window asks once more.
+  await until('the window to ask', () => heldViews(server).length === 1 && heldViews(server)[0] !== first)
+  heldViews(server)[0]?.answer(pageOf('TST-1'))
+  await until('no question to be open', () => heldViews(server).length === 0)
+  store.write('TST-1', 'comment', 'Under the ID that it has again')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+})
+
+test('the answer to a move that was sent a second time names nothing by itself: the window asks what the issue is called by then', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('move_to_team').add('view')
+  const sent = outcome(store.call(moveAway))
+  held(server).refuse(500, 'Nonlinear ran into a fault. Look whether what you asked for was done before you ask again.')
+  expect(await sent).toBeInstanceOf(Refused)
+  // It was done, and somebody took it back since. Then the owner says "Save it again": the
+  // server knows that request, and answers what it answered then.
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.length === 1)
+  held(server).answer(movedAway)
+  await until('the window to ask', () => heldViews(server).length === 1)
+  heldViews(server)[0]?.answer(pageOf('TST-1'))
+  await until('no question to be open', () => server.held.length === 0)
+  store.write('TST-1', 'comment', 'Hello')
+  await until('the draft to be saved', () => server.drafts.has('draft.TST-1.comment'))
+  expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
+})
+
+test('an answer from before Nonlinear came back with other data names nothing there', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('view')
+  const close = store.watch({ view: { id: 'TST-1' } }, { issues: ['TST-1'] })
+  await until('the page to be asked for', () => heldViews(server).length === 1)
+  const [before] = heldViews(server)
+  if (!before) throw new Error('nothing was asked')
+  // That answer is on its way, and takes its time. The screen that asked is closed meanwhile.
+  server.held = []
+  close()
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  server.comeBack('two', { rows: [row('TST-1', { title: 'Of the backup' })], at: 40 })
+  await until('the other data', () => store.standing().is === 'here' && store.row('TST-1')?.title === 'Of the backup')
+  // What the data of before said: there the issue had gone to another team.
+  before.answer(pageOf('OTH-1'))
+  // The window asks what it is called in this data.
+  await until('the window to ask', () => heldViews(server).length > 0)
+  // What is written for it is kept under the ID that it was written for.
+  store.write('TST-1', 'comment', 'Hello')
+  expect(store.drafts('OTH-1').drafts['comment']).toBeUndefined()
+  server.byHand.delete('view')
+  for (const one of heldViews(server)) one.answer(pageOf('TST-1'))
+  await until('the draft to be saved', () => server.drafts.size === 1)
+  expect([...server.drafts.keys()]).toEqual(['draft.TST-1.comment'])
+  expect(store.drafts('TST-1').drafts['comment']?.text).toBe('Hello')
+})
 
 test('what is written for an issue that has another ID by now is kept under that ID', async () => {
   const server = one()

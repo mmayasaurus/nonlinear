@@ -182,6 +182,16 @@ export class Store {
       now, each with the number of the last time that it asked. */
   readonly #unnamed = new Map<string, number>()
   #namings = 0
+  /** Counts what the window asks and what it hears about the ID of an issue, in the order in
+      which that happens. */
+  #moments = 0
+  /** When the window last heard what the issue of an ID is called, by that ID. */
+  readonly #namedAt = new Map<string, number>()
+  /** Nothing that was asked before this says what an issue is called: the data was another. */
+  #namesSince = 0
+  /** Moves that were sent and have no answer yet, by their request. One that is sent again is
+      answered as it was the first time, whenever that was. */
+  readonly #moves = new Set<string>()
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
   #showsWhatIsGone = false
   #lastHeard = Date.now()
@@ -599,6 +609,9 @@ export class Store {
       // The same ID can be another issue there.
       this.#renamed.clear()
       this.#unnamed.clear()
+      this.#namedAt.clear()
+      this.#moves.clear()
+      this.#namesSince = ++this.#moments
     }
     this.#life = life
     this.#at = at
@@ -738,10 +751,15 @@ export class Store {
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })
+    // What an answer says about the ID of an issue is no older than its call. Only a move that
+    // was sent before can have been answered long ago: then nobody knows how old it is.
+    const asked = this.#moves.has(id) ? undefined : ++this.#moments
+    if (isMove(op)) this.#moves.add(id)
     try {
       const reply = await this.#carrier.call({ request_id: id, place, op }, until.signal)
       this.#saw(reply)
-      this.#namesNow(op, reply.ok)
+      this.#moves.delete(id)
+      this.#namesNow(op, reply.ok, asked)
       return reply
     } finally {
       clearTimeout(timer)
@@ -968,12 +986,13 @@ export class Store {
   // ---- An issue that has another ID by now ----
 
   /** Takes from an answer which ID an issue has now: the page of an issue that was asked for
-      under an old one, and the answer to a move. */
-  #namesNow(op: Op, ok: JsonValue) {
+      under an old one, and the answer to a move. `asked`: when its call was sent, or nothing if
+      nobody knows how old the answer is. */
+  #namesNow(op: Op, ok: JsonValue, asked: number | undefined) {
     if (typeof op !== 'object') return
-    if ('view' in op && typeof ok === 'object' && ok !== null && 'id' in ok && typeof ok.id === 'string') this.#isCalled(op.view.id, ok.id)
-    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner && typeof ok === 'object' && ok !== null) {
-      for (const moved of (ok as unknown as Partial<MovedToTeam>).issues ?? []) this.#isCalled(moved.from, moved.to)
+    if ('view' in op && typeof ok === 'object' && ok !== null && 'id' in ok && typeof ok.id === 'string') this.#isCalled(op.view.id, ok.id, asked)
+    if (isMove(op) && typeof ok === 'object' && ok !== null) {
+      for (const moved of (ok as unknown as Partial<MovedToTeam>).issues ?? []) this.#isCalled(moved.from, moved.to, asked)
     }
   }
 
@@ -989,7 +1008,15 @@ export class Store {
     return now
   }
 
-  #isCalled(old: string, now: string) {
+  #isCalled(old: string, now: string, asked: number | undefined) {
+    // An answer that was asked for before the window heard what it knows can be the older one
+    // of the two: answers come in any order. So it changes no name. If it says another ID
+    // than the window knows, only a new question can tell which one holds.
+    if (asked === undefined || asked < (this.#namedAt.get(old) ?? this.#namesSince)) {
+      if (now !== (this.#renamed.get(old) ?? old)) this.#askWhatItIsCalled(old)
+      return
+    }
+    this.#namedAt.set(old, ++this.#moments)
     if (this.#renamed.get(old) === now) return
     // It is called as it was asked for. If the window knew another ID for it, it is back.
     if (old === now) {
@@ -1361,6 +1388,9 @@ const isSameList = (some: readonly Op[], others: readonly Op[]) =>
 const isCurrent = ({ finished_at }: IssueRow, now: number) => finished_at === null || finished_at >= now - LINGERS
 
 const basicParts: ReadonlySet<Part> = new Set<Part>(['teams', 'projects', 'labels', 'crew', 'prefs'])
+
+/** A call that gives issues another ID. */
+const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner
 
 function goesBy({ watchers }: Asked, issues: readonly string[], parts: readonly Part[]): boolean {
   return [...watchers].some(
