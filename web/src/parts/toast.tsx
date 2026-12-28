@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
+import { AnyWords } from './any-words.tsx'
 import { Button, IconButton, Lead } from './button.tsx'
 import { focusAfter } from './hanging.ts'
 import './toast.css'
@@ -18,9 +19,17 @@ export interface ToastWords {
   action?: { name: string; icon?: IconName; onPress: () => void }
   /** It stays until somebody closes it: something went wrong, and has to be read. */
   stays?: boolean
+  /** It has gone, however: its time was over, it was closed, or what it offers was pressed.
+      For whoever puts several things into one message, and has to know when to begin anew. */
+  onGone?: () => void
+  /** What it offers is nowhere else: words that were thrown away come back by this Undo or
+      not at all. Then nothing pushes it out, for its whole time. Whoever sets this shows
+      never more than one such message, and puts into it what comes after. The undo of a
+      change to an issue is in its history too, and doesn't need this. */
+  onlyWayBack?: boolean
 }
-/** `isHeld`: somebody is at it, with the pointer or the keyboard. */
-type Shown = ToastWords & { id: number; isHeld: boolean }
+/** `isHeld`: somebody is at it, with the pointer or the keyboard. `at`: when it came. */
+type Shown = ToastWords & { id: number; isHeld: boolean; at: number }
 
 /** How long one stays, in milliseconds. With more to read, or something to press, there is
     more time. */
@@ -28,6 +37,10 @@ const SHORT = 6_000
 const LONG = 12_000
 /** More than this would cover the page. */
 const MOST = 3
+/** In milliseconds. For so long nothing pushes out a message with something to press:
+    nobody has read it yet. After that it can go like any other, so six quick changes are
+    not six messages for twelve seconds. */
+const YOUNG = 5_000
 
 let shown: readonly Shown[] = []
 let last = 0
@@ -48,24 +61,50 @@ function staying(all: readonly Shown[]) {
     away again. */
 export function toast(words: ToastWords): () => void {
   const id = ++last
-  const passing = shown.filter(({ stays }) => !stays)
-  // Those that pass by share what is left. The oldest goes, but none that somebody is at.
-  // The new one always comes, or nobody would see that something worked.
-  const room = MOST - staying(shown).now.length
-  const goes = words.stays || passing.length < room ? undefined : passing.find(({ isHeld }) => !isHeld)
-  set([...shown.filter((one) => one !== goes), { ...words, id, isHeld: false }])
+  set([...shown, { ...words, id, isHeld: false, at: performance.now() }])
+  // One that stays pushes nothing out: it waits for its turn if there are too many.
+  if (!words.stays) makeRoom()
   return () => {
     close(id)
   }
 }
 
+let young: ReturnType<typeof setTimeout> | undefined
+
+/** Those that pass by share what those that stay leave of the three places. While there are
+    more, the oldest goes. But not one that somebody is at, not one with something to press
+    in its first five seconds, and never the only way back to something. And not the newest:
+    it always comes, or nobody would see that something worked. So there can be more than
+    three for a moment, and never for longer than five seconds. */
+function makeRoom() {
+  const now = performance.now()
+  const mayGo = ({ id, isHeld, action, onlyWayBack, at }: Shown) => id !== last && !isHeld && !onlyWayBack && (!action || now - at >= YOUNG)
+  for (;;) {
+    const passing = shown.filter(({ stays }) => !stays)
+    const room = Math.max(1, MOST - staying(shown).now.length)
+    const goes = passing.length > room ? passing.find(mayGo) : undefined
+    if (!goes) break
+    set(shown.filter((one) => one !== goes))
+    goes.onGone?.()
+  }
+  // Once more when the next one with something to press is old enough.
+  clearTimeout(young)
+  const next = shown.filter(({ stays, action, onlyWayBack, at }) => !stays && action && !onlyWayBack && now - at < YOUNG).map(({ at }) => at + YOUNG - now)
+  young = next.length > 0 ? setTimeout(makeRoom, Math.min(...next)) : undefined
+}
+
 function close(id: number) {
-  if (shown.some((one) => one.id === id)) set(shown.filter((one) => one.id !== id))
+  const goes = shown.find((one) => one.id === id)
+  if (!goes) return
+  set(shown.filter((one) => one !== goes))
+  goes.onGone?.()
 }
 
 function hold(id: number, isHeld: boolean) {
   if (shown.some((one) => one.id === id && one.isHeld !== isHeld)) {
     set(shown.map((one) => (one.id === id ? { ...one, isHeld } : one)))
+    // Nobody is at it any more: it may have been in the way of the others.
+    if (!isHeld) makeRoom()
   }
 }
 
@@ -150,8 +189,8 @@ function Toast({ id, isHeld, text, note, wrong = false, icon, action, stays = fa
     >
       <Lead icon={icon ?? <StatusMark kind={wrong ? 'stuck' : 'done'} silent />} size={18} />
       <span className="toast-words" data-wrong={wrong || undefined}>
-        <span className={note ? 'toast-text toast-first' : 'toast-text'}>{text}</span>
-        {note && <span className="toast-note">{note}</span>}
+        <span className={note ? 'toast-text toast-first' : 'toast-text'}><AnyWords>{text}</AnyWords></span>
+        {note && <span className="toast-note"><AnyWords>{note}</AnyWords></span>}
       </span>
       {action && (
         <Button

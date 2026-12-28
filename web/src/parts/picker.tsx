@@ -10,12 +10,14 @@ import { Popover } from 'react-aria-components/Popover'
 import { FieldError, Label, Select, SelectValue, Text } from 'react-aria-components/Select'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
+import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
-import { focusAfter, useHanging, type ReturnTo } from './hanging.ts'
+import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
 import { useOff, type CanBeOff } from './off.tsx'
 import { TickBox } from './tick.tsx'
+import './press.ts'
 import './pop.css'
 import './field.css'
 import './picker.css'
@@ -83,11 +85,12 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
   // The button itself has to tell. While its list is open, React Aria counts the picker as
   // focused, and says nothing when the focus comes back.
   const { onFocus, onBlur, ...whilePointed } = whileOff
-  const open = useHanging({
+  const { open, restoreFocus } = useHanging({
     on: () => button.current,
     isOpen,
     onOpenChange,
     isOff,
+    returnTo,
   })
   const ids: readonly K[] = props.several ? props.value : props.value === null ? [] : [props.value]
   const [first] = choices.filter(({ id }) => ids.includes(id))
@@ -142,7 +145,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           pick([now].flat())
         }}
       >
-        {showLabel && <Label className="field-label">{label}</Label>}
+        {showLabel && <Label className="field-label"><AnyWords>{label}</AnyWords></Label>}
         <Button
           ref={button}
           isPending={isOff}
@@ -162,7 +165,7 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           <Lead icon={first?.icon ?? icon} size={15} />
           {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
           <SelectValue className="picker-words">
-            {words}
+            {() => <AnyWords>{words()}</AnyWords>}
           </SelectValue>
           {(props.caret ?? look === 'field') && (
             <span className="picker-caret">
@@ -172,15 +175,15 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
         </Button>
         {hint && !error && (
           <Text slot="description" className="field-hint">
-            {hint}
+            <AnyWords>{hint}</AnyWords>
           </Text>
         )}
-        {error && <FieldError className="field-error">{error}</FieldError>}
+        {error && <FieldError className="field-error"><AnyWords inRow>{error}</AnyWords></FieldError>}
         <Popover
           className="pop"
           placement="bottom start"
           offset={6}
-          restoreFocus={focusAfter(returnTo)}
+          restoreFocus={restoreFocus}
           style={look === 'field' ? { minWidth: 'var(--trigger-width, 0px)' } : { width }}
         >
           <Searched
@@ -212,10 +215,10 @@ function Line<K extends string | number>({
           {several && <TickBox on={isSelected} />}
           <Lead icon={icon} />
           <span className="pop-words">
-            {name}
-            {note && <span className="pop-note">{note}</span>}
+            <AnyWords>{name}</AnyWords>
+            {note && <span className="pop-note"><AnyWords>{note}</AnyWords></span>}
           </span>
-          {right !== undefined && <span className="pop-right">{right}</span>}
+          {right !== undefined && <span className="pop-right"><AnyWords inRow>{right}</AnyWords></span>}
           {!several && isSelected && <Chosen />}
         </>
       )}

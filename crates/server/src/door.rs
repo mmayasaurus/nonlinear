@@ -136,8 +136,9 @@ struct Seen {
 
 /// What a request gets if it isn't refused.
 pub(crate) enum Good {
-    /// Goes into a `Reply`, which carries a notice for an agent.
-    Answer(Value),
+    /// Goes into a `Reply`, which carries a notice for an agent. With it, what else the
+    /// agent has to hear because of this answer.
+    Answer(Value, Option<String>),
     /// As it is.
     Whole(Response),
 }
@@ -313,7 +314,7 @@ impl App {
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let answer = call::answer(self, caller, call?, link).await;
-                answer.map(Good::Answer)
+                answer.map(|(ok, also)| Good::Answer(ok, also))
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
@@ -434,8 +435,8 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
-        Ok(Good::Answer(ok)) => {
-            let notice = app.notice(seen.caller).await;
+        Ok(Good::Answer(ok, also)) => {
+            let notice = and_also(also, app.notice(seen.caller).await);
             json(StatusCode::OK, &Reply { ok, notice, life })
         }
         Err(refusal) => {
@@ -459,6 +460,25 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
         started.elapsed().as_millis(),
     ));
     response
+}
+
+/// Puts what one answer has to say besides before what the agent hasn't heard yet. It is
+/// about nothing that could be marked as heard, so it comes again with the next such
+/// answer.
+fn and_also(also: Option<String>, notice: Option<Notice>) -> Option<Notice> {
+    let Some(also) = also else {
+        return notice;
+    };
+    let rest = notice.unwrap_or_else(|| Notice {
+        line: String::new(),
+        asks: Vec::new(),
+        moves: Vec::new(),
+    });
+    let line = match rest.line.is_empty() {
+        true => also,
+        false => format!("{also} {}", rest.line),
+    };
+    Some(Notice { line, ..rest })
 }
 
 /// Goes on taking what a refused sender is still sending, for a moment and into

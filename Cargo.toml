@@ -31,13 +31,14 @@ clap = { version = "4.6", default-features = false, features = [
 # Only ever talks to this Mac, so without TLS.
 ureq = { version = "3.6", default-features = false }
 notify = "9.0"
+# To hear from the system when another program ends.
+nix = { version = "0.31", default-features = false, features = ["event", "signal"] }
 # Comes with tempfile. Marks a file as downloaded, and says how many files a program may
 # have open, and what disk a folder is on.
 rustix = { version = "1.1", features = ["fs", "process"] }
 # The window's files, inside the program. In a debug build too, so that both hand out the
 # same, and neither ever looks for one on the disk.
 rust-embed = { version = "8.14", features = ["debug-embed"] }
-rmcp = { version = "3.17", features = ["server", "transport-io"] }
 
 # The Mac app. `custom-protocol` is what Tauri's own tool adds for a release. With it every
 # build takes the app's own pages from inside the program, and never from an address.
@@ -73,7 +74,6 @@ tempfile = "3.27"
 
 # For tests. tower comes with axum too.
 tower = { version = "0.5", default-features = false, features = ["util"] }
-assert_cmd = "2.2"
 proptest = "1.12"
 
 [workspace.lints.rust]

@@ -1,0 +1,295 @@
+import { createContext, use, useRef, useState, type ReactNode } from 'react'
+import { Button as Pressed } from 'react-aria-components/Button'
+import { Icon } from '../../icons/icon.tsx'
+import type { IconName } from '../../icons/icons.ts'
+import { Flag, FlagMark, FromOutside, LabelDot, PriorityMark, ProjectMark, StatusMark, type FlagKind } from '../../icons/marks.tsx'
+import { Day, Lasting, When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Found } from '../../parts/found.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Popup } from '../../parts/popup.tsx'
+import { TickBox } from '../../parts/tick.tsx'
+import { Title } from '../../parts/title.tsx'
+import type { Edit } from '../../wire/Edit.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
+import { toFlagged } from './edits.ts'
+import { flagsOf } from './flags.ts'
+import { marksIn } from './search.ts'
+import { nothingKnown, type Known, type Show } from './view.ts'
+import { Face, FlagWords, flagWhy, statusOf, whoName } from './words.tsx'
+
+/** What all rows and cards of a list have in common. It comes to them past the list, so a
+    change here draws only those that are in sight. */
+export interface RowsLook {
+  known: Known
+  /** Like "2026-12-26". */
+  today: string
+  show: readonly Show[]
+  /** Each row says its project: where the issues of several are together. */
+  showsProject?: boolean | undefined
+  /** What was searched for inside the view. It is marked in the titles. */
+  words?: string | undefined
+  /** Opens what an agent is working on. Without it a portrait is only a picture. */
+  onWho?: ((crew: string) => void) | undefined
+  /** Whose work is open beside it. */
+  whoIsOpen?: string | null | undefined
+  /** Why an issue has a flag, in the words of who put it there. Without it, or for `null`,
+      the row says what it knows. */
+  why?: ((row: IssueRow, flag: FlagKind) => ReactNode) | undefined
+  onEdit: (edits: Edit[]) => void
+  /** Why nothing can be changed now. */
+  off?: string | undefined
+  /** Where the focus goes after something that hung on a row, if the row is gone: from
+      `useLines`. */
+  returnTo?: ReturnTo | undefined
+}
+
+export const Look = createContext<RowsLook & { isChoosing: boolean }>({
+  known: nothingKnown, today: '', show: [], onEdit: () => undefined, isChoosing: false,
+})
+
+interface InsideProps {
+  row: IssueRow
+  isChosen: boolean
+}
+
+/** One issue in a list. */
+export function RowInside({ row, isChosen }: InsideProps) {
+  const { show, isChoosing, known, showsProject } = use(Look)
+  const project = known.projects.find(({ id }) => id === row.project)
+  return (
+    <>
+      {isChoosing && <TickBox on={isChosen} />}
+      {show.includes('priority') && <PriorityMark level={row.priority} />}
+      {show.includes('number') && <span className="issue-number"><Key row={row} /></span>}
+      <StatusMark kind={row.status_kind} name={statusOf(row, known)} />
+      <span className="issue-row-title">
+        <TitleOf row={row} />
+      </span>
+      <span className="issue-row-facts">
+        <Facts row={row} />
+        <Flags row={row} isTinted={isChosen} isRow />
+      </span>
+      {showsProject && (
+        <span className="issue-row-project">
+          {project && <><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></>}
+        </span>
+      )}
+      {show.includes('who') && (
+        <span className="issue-row-who">
+          {row.claim && <><Who row={row} size={20} /><span className="issue-row-name">{whoName(row.claim.crew)}</span></>}
+        </span>
+      )}
+      <span className="issue-row-when">
+        <When at={row.updated_at} form="day" />
+      </span>
+    </>
+  )
+}
+
+/** One issue on a board. */
+export function CardInside({ row, isChosen }: InsideProps) {
+  const { show, isChoosing, known, showsProject } = use(Look)
+  const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
+  return (
+    <>
+      {(isChoosing || show.includes('number') || show.includes('priority')) && (
+        <span className="issue-card-top">
+          {isChoosing && <TickBox on={isChosen} />}
+          <span className="issue-card-number">{show.includes('number') && <Key row={row} />}</span>
+          {show.includes('priority') && <PriorityMark level={row.priority} />}
+        </span>
+      )}
+      <span className="issue-card-title">
+        <TitleOf row={row} lines={3} />
+      </span>
+      {project && (
+        <span className="issue-fact"><ProjectMark color={project.color} size={15} /><span><Words>{project.name}</Words></span></span>
+      )}
+      {show.includes('who') && row.claim && (
+        <span className="issue-card-who">
+          <Who row={row} size={22} />
+          <strong>{whoName(row.claim.crew)}</strong>
+          <span className="issue-card-does"><Does row={row} /></span>
+        </span>
+      )}
+      <Facts row={row} isCard />
+      <Flags row={row} isTinted={isChosen} />
+    </>
+  )
+}
+
+/** At most two lines, or three on a card. */
+function TitleOf({ row: { title }, lines = 2 }: { row: IssueRow; lines?: 2 | 3 }) {
+  const { words = '' } = use(Look)
+  return (
+    <Title lines={lines} found={marksIn(title, words)}>
+      {title}
+    </Title>
+  )
+}
+
+/** The key, with what was searched for in it. */
+function Key({ row: { id } }: { row: IssueRow }) {
+  const { words = '' } = use(Look)
+  return <Found words={marksIn(id, words)}>{id}</Found>
+}
+
+/** The portrait of whoever has it. A press opens what that agent is working on. */
+function Who({ row: { claim }, size }: { row: IssueRow; size: number }) {
+  const { known, onWho, whoIsOpen } = use(Look)
+  if (!claim) return null
+  const { crew } = claim
+  const face = <Face name={crew} known={known} size={size} />
+  if (!onWho) return face
+  return (
+    <Pressed
+      className="issue-face"
+      aria-label={`What ${whoName(crew)} is working on`}
+      aria-pressed={whoIsOpen === crew}
+      onPress={() => {
+        onWho(crew)
+      }}
+    >
+      {face}
+    </Pressed>
+  )
+}
+
+/** "working, 12 min", and only the time where there is little room. It doesn't say
+    "working" if a flag says something else. */
+function Does({ row }: { row: IssueRow }) {
+  if (!row.claim) return null
+  if (row.claim.kind === 'check') return 'checking it'
+  const isIdle = row.flags.some((flag) => flag === 'stuck' || flag === 'waiting_on_you' || flag === 'running_quiet')
+  return (
+    <>
+      <span className="where-wide">{isIdle ? 'has it, ' : 'working, '}</span>
+      <Lasting since={row.claim.since} />
+    </>
+  )
+}
+
+/** As many labels show as flags do. The others are counted. */
+const LABELS = 2
+
+/** What the Display menu can add. */
+function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
+  const { show, known } = use(Look)
+  const count = (icon: IconName, much: string, said: string) => (
+    <span key={icon} className="issue-fact" title={said}>
+      <Icon name={icon} size={15} label={said} />
+      <span aria-hidden="true">{much}</span>
+    </span>
+  )
+  const [met, of] = row.done_means
+  const labels = show.includes('labels') ? row.labels.flatMap((id) => known.labels.find((one) => one.id === id) ?? []) : []
+  const others = labels.slice(LABELS)
+  const facts = [
+    ...labels.slice(0, LABELS).map(({ id, name, color }) => (
+      <span key={`label ${String(id)}`} className="issue-fact"><LabelDot color={color} /><span><Words>{name}</Words></span></span>
+    )),
+    others.length > 0 && (
+      <span key="labels" className="issue-fact" title={others.map(({ name }) => name).join(', ')}>
+        <span aria-hidden="true">+{others.length}</span>
+        <span className="unseen">{others.length === 1 ? 'and 1 more label' : `and ${String(others.length)} more labels`}</span>
+      </span>
+    ),
+    show.includes('due') && row.due_on !== null && (
+      <span key="due" className="issue-fact"><Icon name="calendar" size={15} label="Due" /><Day on={row.due_on} /></span>
+    ),
+    show.includes('done_means') && of > 0 && count('todo', `${String(met)}/${String(of)}`, `${String(met)} of ${String(of)} shown to work`),
+    show.includes('files') && row.files > 0 && count('clip', String(row.files), row.files === 1 ? '1 file' : `${String(row.files)} files`),
+    show.includes('comments') && row.comments > 0 && count('comment', String(row.comments), row.comments === 1 ? '1 comment' : `${String(row.comments)} comments`),
+    row.outside && <FromOutside key="outside" />,
+  ].filter(Boolean)
+  if (facts.length === 0) return null
+  return isCard ? <span className="issue-card-facts">{facts}</span> : facts
+}
+
+/** At most two flags, and one where a row has little room. The others are behind "+2", with
+    what each of them means. */
+function Flags({ row, isTinted, isRow = false }: { row: IssueRow; isTinted: boolean; isRow?: boolean }) {
+  const { today } = use(Look)
+  const flags = flagsOf(row, today)
+  if (flags.length === 0) return null
+  const [first, second] = flags
+  const line = (kind: FlagKind) => <Flag kind={kind} tinted={isTinted}><FlagWords kind={kind} row={row} /></Flag>
+  const more = flags.length - 2 > 0 && <MoreFlags row={row} flags={flags} hidden={flags.length - 2} />
+  if (isRow) {
+    return (
+      <>
+        {first && line(first)}
+        {second && <span className="where-wide">{line(second)}</span>}
+        {more && <span className="where-wide">{more}</span>}
+        {second && <span className="where-narrow"><MoreFlags row={row} flags={flags} hidden={flags.length - 1} /></span>}
+      </>
+    )
+  }
+  return (
+    <span className="issue-card-flags">
+      {first && line(first)}
+      {second && <span className="issue-card-second">{line(second)}{more}</span>}
+    </span>
+  )
+}
+
+function MoreFlags({ row, flags, hidden }: { row: IssueRow; flags: readonly FlagKind[]; hidden: number }) {
+  const { today, why, onEdit, off, returnTo } = use(Look)
+  const [isOpen, setIsOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  /** It stands beside a card, so that all of the card can still be read. */
+  const at = useRef<Element>(null)
+  return (
+    <>
+    <Button
+      ref={button}
+      size="tiny"
+      label={`${String(hidden)} more, show all`}
+      aria-expanded={isOpen}
+      onPress={() => {
+        at.current = button.current?.closest('.issue-card') ?? button.current
+        setIsOpen(!isOpen)
+      }}
+    >
+      +{hidden}
+    </Button>
+    <Popup
+      label={`Why ${row.id} needs a look`}
+      side="right"
+      width={330}
+      anchor={at}
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      returnTo={() => button.current ?? returnTo?.()}
+    >
+      <div className="issue-why">
+        <h3>Why {row.id} needs a look</h3>
+        <ul>
+          {flags.map((kind) => (
+            <li key={kind}>
+              <FlagMark kind={kind} size={18} silent />
+              <span className="issue-why-words">
+                <strong><FlagWords kind={kind} row={row} /></strong>
+                <span>{why?.(row, kind) ?? flagWhy(kind, row, today)}</span>
+              </span>
+              {kind === 'flagged' && (
+                <Button
+                  look="text"
+                  off={off}
+                  onPress={() => {
+                    onEdit(toFlagged([row], false))
+                  }}
+                >
+                  Take it off
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Popup>
+    </>
+  )
+}
