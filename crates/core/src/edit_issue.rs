@@ -14,7 +14,9 @@ use crate::issues::{
     issue_name, proof_level, same_issue, touch,
 };
 use crate::label_names::own_look;
-use crate::labels::{Labels, On, changed_in_trash, one_shows, own_level, own_looks, shown_now};
+use crate::labels::{
+    Labels, On, Worn, changed_in_trash, one_shows, own_level, own_looks, shown_now,
+};
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
@@ -231,8 +233,8 @@ pub(crate) fn set(
 }
 
 /// The history says which level counted before and which does now. Without one of its own
-/// that is what the team's rules say. It also says whether the label for the owner's own look
-/// was there to see, for whoever takes this back.
+/// that is what the team's rules say. It also says whether a label for the owner's own look was
+/// there to see, for whoever takes this back.
 pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
     let own = json!(own_level(tx.conn, issue)?);
     if own == *to {
@@ -245,10 +247,11 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
     )?;
     touch(tx, issue)?;
     let after = proof_level(tx.conn, issue)?;
-    let looks = json!(one_shows(&own_looks(tx.conn, issue)?));
+    let looks = own_looks(tx.conn, issue)?;
+    let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)
         .note("proof_level", json!(before), json!(after))
-        .note("own_look", looks.clone(), looks)
+        .note("own_look", json!(was_there), json!(one_shows(&looks)))
         .field(Field::ProofLevel, own, to.clone())
         .save(tx, "issue.proof_level")
 }
@@ -258,7 +261,8 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
 /// doesn't count.
 ///
 /// That goes by how it was when this line was written, and not by when the label came on: if one
-/// was there to see then, somebody had chosen the other level beside it, and gets that back.
+/// was there to see before that step, somebody had chosen the other level beside it, and gets
+/// that back.
 pub(crate) fn stays_for_the_owner(
     tx: &Tx,
     issue: i64,
@@ -293,8 +297,19 @@ pub(crate) fn stays_for_the_owner(
     // Those that come off again with the same step don't count.
     let mut looks = looks.iter().filter(|look| look.shows);
     let stays = looks.any(|look| !came.contains(&look.id));
-    let was_on = Event::read(tx.conn, event)?.before["own_look"] == true && came.is_empty();
-    Ok(stays && !was_on)
+    let was_there = Event::read(tx.conn, event)?.before["own_look"] == true;
+    Ok(stays && !was_there)
+}
+
+/// Whether one of these labels for the owner's own look was there to see before this step.
+pub(crate) fn one_was_there(tx: &Tx, issue: i64, looks: &[Worn]) -> Result<bool, CoreError> {
+    let came = match tx.call {
+        // A step has the number of its first event.
+        Some(call) => came_in_this_step(tx.conn, issue, call.step)?,
+        None => Vec::new(),
+    };
+    let mut looks = looks.iter().filter(|look| look.shows);
+    Ok(looks.any(|look| !came.contains(&look.id)))
 }
 
 /// The labels for the owner's own look that an issue got in the same step as this event.

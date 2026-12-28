@@ -2835,6 +2835,42 @@ fn the_level_stays_while_the_owners_label_is_on() {
     assert_eq!(pair(&b, &id), (true, Some("agent".into())));
 }
 
+/// One such label was on, and the owner had said beside it that an agent is enough. A second one
+/// that comes later brings the owner's level, by itself or in one step with a line of its own.
+/// Taking that back leaves the first label with what the owner had said beside it.
+#[test]
+fn a_second_label_for_the_owners_look_gives_back_what_was_chosen_beside_the_first() {
+    let level = change(Field::ProofLevel, json!("agent"), json!("owner"));
+    for (with_level, first) in [(false, false), (true, true), (true, false)] {
+        let b = Bench::quick();
+        let id = b.issue("An issue");
+        look(&b, &id, true);
+        let everywhere = NewLabel {
+            team: None,
+            group: None,
+            name: LOOK.into(),
+            color: None,
+        };
+        let everywhere = b.store.add_label_to_team(&owner_ctx(), everywhere).unwrap();
+        set(&b, &id, Field::ProofLevel, json!("owner"), json!("agent")).unwrap();
+
+        let label = change(Field::Labels, json!(null), add(json!([everywhere])));
+        let mut changes = vec![label];
+        if with_level {
+            changes.insert(usize::from(!first), level.clone());
+        }
+        let what = What::Issue(id.clone());
+        let edit = Edit { what, changes };
+        let events = b.store.edit(&owner_ctx(), &[edit]).unwrap();
+        assert_eq!(pair(&b, &id), by_the_owner());
+
+        undo(&b, events[0]).unwrap();
+        let so = format!("level: {with_level}, first: {first}");
+        assert_eq!(pair(&b, &id), (true, Some("agent".into())), "{so}");
+        assert_eq!(b.store.view_issue(&id).unwrap().labels, [LOOK], "{so}");
+    }
+}
+
 /// In another team it is another label with the same name. So an older undo doesn't find the one
 /// that it has put on, and leaves the label of the other team, with its level.
 #[test]
