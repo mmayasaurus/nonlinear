@@ -826,11 +826,14 @@ fn is_in_the_way(why: &str) -> bool {
         " is finished, so it can't be stuck.",
         // Two labels were joined, and the second one went on since.
         " Take that back first, then this.",
+        " in the trash again, then take that join back first.",
+        " in the trash again, then take this join back.",
         " Put it back first, then take this back.",
     ];
     has_the_name(why)
         || has_happened(why)
         || ends.iter().any(|end| why.ends_with(end))
+        || why.contains("\". Move the issue back to ")
         || why.contains("\" belongs to another team than ")
         || why.starts_with("That would make a circle: ")
         // Somebody works in a project or a team that would go there again.
@@ -1968,3 +1971,6 @@ proptest! {
         joined_walk(chain,three,&turns);
     }
 }
+
+#[path = "undo_walk/joins.rs"]
+mod joins;
