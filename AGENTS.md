@@ -13,9 +13,10 @@ Read these before you change anything. The project owner is "the owner".
   with exactly this message:
   `Nonlinear isn't running. Carry on with your work and try again later.`
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
-  owner empties the trash (that arrives in stage 1b). The program takes away
-  only copies that it made itself: old backups, and those in `before-start/`
-  beyond the newest 20.
+  owner empties the trash. By itself the program takes away only copies that it
+  made (old backups, copies of attached files that nobody changed, and those in
+  `before-start/` beyond the newest 20), and files that somebody sent and nobody
+  attached for a day.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -27,10 +28,12 @@ Read these before you change anything. The project owner is "the owner".
   `backup_notices.rs`, and the text.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Two exceptions, because they would bury the real history:
-  "last heard from" times, and readings of usage (how much of an AI plan is
-  used, and tokens by day). They are saved in such a transaction too. Nobody
-  decides them, so there is nothing to undo.
+  an `events` row. Three exceptions, because they would bury the real history:
+  "last heard from" times, readings of usage (how much of an AI plan is used,
+  and tokens by day), and what the program notes for itself: which files were
+  sent, how far the emptying of the trash has come, and that the name of a folder
+  goes with that once its agent has left. They are saved in such a transaction
+  too. Nobody decides them, so there is nothing to undo.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -68,6 +71,22 @@ many times, at other moments than usual:
 HARD_STOPS=500 CHANCE=2 cargo test -p nonlinear-server --test cut_off every_start
 ```
 
+After a change to claims, to how something is saved, or to how `non` and the server talk, also
+run the long proofs with the real programs. They take a few minutes:
+
+```sh
+cargo test --release -p nonlinear-proof --locked -- --ignored
+```
+
+After a change to undo, the trash, labels or moves, also let the random walk go
+through more worlds than usual. That takes about two minutes, and seven or more on a busy
+Mac. Nearly all of it is waiting for the disk, so if another disk is quieter, give the
+tests a folder there with `TMPDIR`:
+
+```sh
+PROPTEST_CASES=500 cargo test --release -p nonlinear-core --test undo_walk
+```
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 
@@ -92,8 +111,34 @@ The server hands out the page from `web/dist` only if it was built with it:
 Without that feature the page's address says so. To see the page in a browser, start
 `nonlinear-server --window-for-tests` on a test copy. It prints an address with the
 window's key behind the `#`, and then one line of JSON for each thing that the Mac would
-have been asked for. If you changed something about the page's files, also run
+have been asked for. It asks no AI program and opens no settings of one, unless
+`NONLINEAR_PRETENDS` names a folder that stands for the owner's home: small programs of
+your own go into `.local/bin` in there, called `claude`, `codex` or `agy`, with a `non`
+beside them for the hooks. It refuses your real home folder. If you changed something about the page's files, also run
 `cargo test -p nonlinear-server --features pages --test pages`.
+
+## The owner's AI programs
+
+- Only the finished app looks at them. A server knows the places that `Settings::places`
+  gives it, and none by itself. `Places::of_this_mac` is the only code that finds the real
+  ones, and `crates/app/src/given.rs` the only one to call it. Never call it in a test. With a
+  `HOME` that isn't the account's own, it looks at nothing outside of that.
+- What such a program prints can have an e-mail address or a part of a key in it. So nothing
+  of it leaves `crates/server/src/programs.rs` but one of a few answers and a version. What
+  nobody can tell is `Unknown`, never `Plan`.
+- Whoever starts one takes the names in `crates/wire/src/paid.rs` out of its environment: those
+  in `PAID` always, and those of `before_the_folder` if the account has a folder of its own. It is
+  asked through `ask` in `programs.rs`, or it could outlive the server.
+- The settings of these programs hold other things of the owner's. Only lines of our own
+  ever leave `crates/server/src/hooks.rs`, and nothing is written before the owner has seen
+  those lines and said yes. Only `crates/server/src/settings_file.rs` writes there: the program
+  can write at the same moment, and nothing of that may be lost.
+- Putting our hooks in never moves anybody else's in a list. Taking them out can: those that
+  stand behind ours move up. Codex remembers an approval by the place, and quietly doesn't run a
+  hook that has moved until the owner approves it again. So `HookChange.moves` says how many
+  those are, before the owner says yes.
+- The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
+  before 0.148.0 that finds one runs no hook in that file.
 
 ## The Mac app
 
@@ -151,7 +196,14 @@ their names: if you add or rename one of them, do the same in the job `page` in
   holds that too, as WebKit's source says. No try can see a name being looked up.
 - The icons are made by `scripts/make-icons.py` from the drawing in `docs/mockups/icon.py`.
   Change the drawing, not the files.
-- `unsafe` is only in `src/mac.rs`, and in `src/trial.rs`, which is in no finished app.
+- `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
+  no finished app.
+- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+  stands on a locked screen, so it never says more than what happened and which agent did it, the
+  issue and its title.
+  Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
+  itself), and never start an app of your own to see a real
+  notice: the Mac would ask its owner, and a wrong answer stays. The tries have a made-up Mac.
 - A new package needs the text of its license. `scripts/build-app.sh` stops if one is missing,
   and says what to do. `crates/app/licenses` keeps the few that come without one.
 
@@ -168,8 +220,9 @@ as `window.keptKey` and `window.keptRegion`, because by then nobody else can get
 **Before a window goes, the app asks its page.** At the red button, at ⌘W and at Quit the app
 runs a small script in the page (`crates/app/src/leaving.js`). The store answers it: `done`,
 `saving` or `needs_you`. Only a window that is `done` closes. One that needs somebody stays, in
-front. So does one that isn't done after two seconds. A second Quit within a minute goes through
-in any case, and the pages put what isn't saved into drafts first. `crates/app/src/leaving.rs`
+front. So does one that isn't done after two seconds. A second Quit within a minute goes
+through in any case: the pages are asked once more, and then put what still isn't saved into
+drafts. `crates/app/src/leaving.rs`
 says what was looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
@@ -190,6 +243,11 @@ way. Don't add Node's types to `web/tsconfig.page.json`.
 - Our own style sheets don't bring in one of a package with `@import`. Import it
   in a TypeScript file. `url()` and `new URL()` don't take a file of a package with
   `?inline`. `licenses` refuses both, because it can't see what comes in that way.
+- A known hole in a package fails the job `holes` in `.github/workflows/ci.yml`. For the window
+  that is `npm run holes`, which asks npm's registry. Take a version without the hole. If there is
+  none yet and it can't hurt us, let it through by its number, with the reason and a day after
+  which it counts again: in `web/known-holes.json` as
+  `{ "id": "GHSA-…", "reason": "…", "until": "2027-02-28" }`, for Rust in `deny.toml`.
 - `licenses` can't see what was copied into `web/` by hand. Look at its license
   yourself. If you copied something into a file of ours, such as numbers from a list, put
   the license into a folder of its own, as in `web/unicode/LICENSE.txt`, and name it like
@@ -227,12 +285,12 @@ for each type. Those files are made. Never change one by hand.
 ## What is behind the screens
 
 Everything goes to the server and comes from it through `web/src/store/`. A screen never
-calls the server itself, and `check` refuses `fetch` and its like anywhere else, and the
-browser's storage everywhere. The parts of a screen get all they need as props. What puts a screen together takes it from the hooks
-here. In a component, `const store = useStore()` gives the functions. They stay the same, so
-they can go into a list of dependencies.
+calls the server itself: `check` refuses `fetch` and its like anywhere else, and the browser's
+storage everywhere. The parts of a screen get all they need as props, and what puts a screen
+together takes it from the hooks here. `const store = useStore()` gives the functions. They
+stay the same, so they can go into a list of dependencies.
 
-**What is there** is current by itself. Nothing has to be asked for anew.
+**What is there** is current by itself.
 
 - `useRows`: every open issue and what was finished in the last 14 days, by team and number,
   with what was changed here a moment ago already in it. An issue that didn't change is the
@@ -261,15 +319,14 @@ they can go into a list of dependencies.
   const { teams, copy } = useBasics()
   ```
 
-**To change something.** Each of these gives a promise. It is kept once the server has it, also
-if that takes an hour because the server is away. If the server says no, it breaks with a
-`Refused`, and its `message` is the server's own sentence, made to be shown.
+**To change something.** Each of these gives a promise. It is kept once the server has it,
+however long the server is away. If the server says no, it breaks with a `Refused`, whose
+`message` is the server's own sentence, made to be shown.
 
 - `edit`: for what somebody picks: a priority, a status, an owner. It shows the new values at
   once, and takes them back if they are refused. `from` is what was shown when they picked.
   Several edits in one call are made together or not at all. It gives the numbers of the events
-  that can be taken back. **For words that somebody types, use `useField` below, never `edit`
-  with a `from` of your own.**
+  that can be taken back. **For words that somebody types, use `useField`, never `edit`.**
   ```tsx
   await store.edit([{ what: { issue: 'TST-14' }, changes: [{ field: 'priority', from: 2, to: 1 }] }])
   ```
@@ -278,14 +335,13 @@ if that takes an hour because the server is away. If the server says no, it brea
   await store.place({ id: 'TST-14', from: 3, status: 4, after: 'TST-9' })
   ```
 - `call`: anything else. TypeScript knows what each call answers. One call is never done twice,
-  however often the connection breaks. Two calls are two: a button takes `useSend`. What opens
-  something on the Mac is asked once only.
+  however often the connection breaks. What opens something on the Mac is asked once only.
   ```tsx
   const number = await store.call({ comment: { id: 'TST-14', body } })
   ```
-- `useSend`: the same for a form, with what its parts ask for. The function at the end runs once
-  the server has it, also if the form is gone by then. `forget` is for "Cancel" after a no. While
-  one is on its way, a second `send` does nothing, so Enter twice is one thing.
+- `useSend`: the same for a form or a button. The function at the end runs once the server has
+  it, also if the form is gone by then. `forget` is for "Cancel" after a no. While one is on its
+  way a second `send` does nothing. Two `call`s are two things.
   ```tsx
   const { send, isSaving, refused, forget } = useSend()
   send({ owner: { add_crew: agent } }, close)
@@ -297,9 +353,8 @@ if that takes an hour because the server is away. If the server says no, it brea
   await store.call({ attach: { issue: 'TST-14', name: file.name, sha } })
   const { blob, isWhole } = await store.fetchFile(sha, { first: 1024 * 1024 })
   ```
-- `usePref`: a choice of the owner's, kept in the database. Never use the browser's storage. What
-  is kept counts only if it is of the same kind as the fallback: a text, a number, a list. If
-  that isn't enough, give a third argument that says what it has to be.
+- `usePref`: a choice of the owner's, kept in the database. It counts only if it is of the same
+  kind as the fallback: a text, a number, a list. Else a third argument says what it has to be.
   ```tsx
   const [height, setHeight] = usePref('list.height', 'usual')
   ```
@@ -308,63 +363,66 @@ if that takes an hour because the server is away. If the server says no, it brea
 else wrote meanwhile may be written over without a question.
 
 - `useField`: a field of something that is there, such as a title or a description. Give it what
-  the server says is there, at every draw. The store notes what the field showed at the first
-  letter, and the edit expects to find that. So a screen never names `from` for words. What is
-  written is a draft until the server has it: it is still there after a new start. **Leaving
-  the field saves only what was typed in this window** (`saveTyped`), so a draft of yesterday
-  isn't saved by a click through its field. Enter or a button saves what the field shows.
+  the server says is there, at every draw, **and draw the field only once that is there:** the
+  store notes what the field showed at the first letter, and the edit expects to find that. So
+  a screen never names `from` for words. What is written is a draft until the server has it,
+  also after a new start. Leaving the field saves only what was typed in this window, so a
+  draft of yesterday isn't saved by a click through it. Enter saves what it shows.
   ```tsx
   const { value, onChange, saveTyped, saveShown, reset } = useField({ issue: id }, 'title', row.title)
-  const onKeyDown = ({ key }: React.KeyboardEvent) => (key === 'Enter' ? saveShown() : key === 'Escape' && reset())
+  const onKeyDown = ({ key }: React.KeyboardEvent) => {
+    if (key === 'Enter') saveShown()
+    if (key === 'Escape') reset()
+  }
   <Field label="Title" value={value} onChange={onChange} onBlur={saveTyped} onKeyDown={onKeyDown} />
   ```
 - `useDrafts`: texts for something that isn't there yet, such as a comment, by a name for each
-  place. Give `write` each letter. It is saved half a second after the last one, and at once when
-  somebody turns away: to another field or window, or with ⌘. `states` says for each whether the
-  server has it: `saved`, `saving`, or `only_here` with a sentence to show beside the text.
+  place. Never the name of a field of the same thing: `title` is that field's own draft. Give
+  `write` each letter. It is saved half a second after the last one, and at once when somebody
+  turns away. `states` says whether the server has each: `saved`, `saving`, or `only_here` with
+  a sentence to show.
   ```tsx
   const { drafts, states, write, putAway, throwAway } = useDrafts('TST-14')
   write('comment', text)
   ```
-  **After a send, put the draft away with the text that was sent,** once the server has it. It
-  stays if somebody has written on in the same field since. `throwAway` is only for "Cancel".
-  Until then the words are still in the field, so the button has to wait, or a second press
-  makes a second comment.
+  **After a send, put the draft away with the text that was sent.** It stays if somebody has
+  written on since. Until the server has it the words are still in the field, so the button
+  waits, or a second press makes a second comment. `throwAway` is only for "Cancel". What was
+  refused stands in `refused`, and only this screen says it: `<NotSaved />` leaves it out.
   ```tsx
-  const { send, isSaving } = useSend()
+  const { send, isSaving, refused } = useSend()
   <Button isPending={isSaving} onPress={() => send({ comment: { id, body } }, () => putAway('comment', body))}>Comment</Button>
+  <p role="alert">{refused}</p>
   ```
-  An issue that goes to another team gets another ID, and its drafts go with it. A screen that
-  still has the old ID gets the same drafts.
-- `useAllDrafts`: every draft there is, for a list of them, the one that was saved last first.
-  `about` and `name` are what it was written under. `at` is `null` while the server doesn't have it.
+  A draft goes with its issue to another team, and a screen with the old ID still gets it.
+- `useAllDrafts`: every draft there is, the one that was saved last first.
+  `at` is `null` while the server doesn't have it.
   ```tsx
   const drafts = useAllDrafts() // [{ about: 'TST-14', name: 'comment', from: '', text, at }]
   ```
-- **A screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
-  window, inside `Toasts`. It says a short value that was refused, in red, with the server's
+- **Else a screen needs to do nothing when something isn't saved.** `<NotSaved />` is once in the
+  window, inside `Toasts`. It says a short value that was refused, with the server's
   sentence, until somebody closes that. It asks which of two values stays, and shows what is
   there at that moment. As long as anything else isn't saved, or has no answer after 5 seconds,
   a bar at the bottom says so, with a list of all of it. So an `edit` can end in
   `.catch(() => {})`, with a word in it that says so. A dialog ends above the bar by itself. A
-  list that reaches the edge of the window has to leave room for it.
+  list that reaches the edge of the window has to leave room: `--stays-below` is how high it is.
 - `useUnsavedHere`: for a screen that shows all of this by itself for one thing. `<NotSaved />`
   leaves those out as long as the screen is there. **So show every one of them, not only the
-  first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()` and
-  `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself any more.
+  first,** or it is said nowhere. A change has a `state`, `says` in one sentence, `again()`, and
+  if it says `canDrop` a `drop()`, which gives back an undo. `needsYou`: it doesn't go by itself.
   ```tsx
   const unsaved = useUnsavedHere({ issue: 'TST-14' })
   ```
   If somebody else changed the field first it is `changed`, and `both.mine` is the owner's
-  value. **`both.now` is from the moment of the refusal and can be old. Show what is there now,**
-  from `useIssue` or `useRow`, **and hand it to the answer:** `answer('mine', shown)`,
-  `answer('theirs', shown)`, or for two texts `answer('both', shown)`: what is there, and mine
-  below it. The edit expects to find what was shown. With `theirs` the owner's text is put away
-  and the field shows what is there. `<NotSaved />` says so, with an Undo.
-- `useUnsaved`: the same, of one thing or of all, for whoever only wants to know. `<NotSaved />`
-  goes on showing them.
-- Sentences that the window says by itself about all this are in `web/src/store/words.ts`. Put
-  a new one there.
+  value. **`both.now` is from the moment of the refusal and can be old. Show what the server
+  has now** (`store.said(op)` of what `useIssue` asks, `store.valueNow`), **and hand it on:**
+  `answer('mine', shown)`, `answer('theirs', shown)`, or for two texts `answer('both', shown)`:
+  what is there, and mine below it. The edit expects to find what was shown. With `theirs` the
+  owner's text is put away, and `<NotSaved />` says so, with an Undo.
+- `useUnsaved`: the same, of one thing or of all, only to know. `<NotSaved />` still shows them.
+- What the window says by itself about all this is in `web/src/store/words.ts`. Put a new
+  sentence there.
 
 **When Nonlinear doesn't answer.**
 
@@ -381,13 +439,14 @@ else wrote meanwhile may be written over without a question.
 
 **To test a screen,** take `test` from `web/tests/nonlinear.ts` instead of Playwright's. Each
 test gets a real server with data of its own, and a window opens as in the app. That takes
-about a third of a second.
+about a third of a second. Until the window has its frame, a screen stands in `Dev` of
+`web/src/dev/main.tsx`, which calls `useChosenLook()` for the looks, and `shows: 'dev'` opens it.
 
 ```ts
-import { expect, picture, test } from './nonlinear.ts'
+import { expect, expectRefusalIsSaid, expectWellMade, looks, picture, test } from './nonlinear.ts'
 test.use({ issues: 40 }) // from the core's bench, 5 at least. Without it: the team TST, agent-a, agent-b
 test('an agent takes an issue', async ({ nonlinear, openWindow }, testInfo) => {
-  const page = await openWindow({ path: '/issues', size: 'least', colorScheme: 'dark' })
+  const page = await openWindow({ shows: 'dev', size: 'least', colorScheme: 'dark' })
   const agent = await nonlinear.asAgent('agent-a')
   await agent.call({ claim: { id: 'TST-14', anyway: false, with: [] } })
   await picture(page, testInfo.outputPath('taken.png'))
@@ -424,7 +483,7 @@ await expectRefusalIsSaid(page, () => page.getByRole('button', { name: 'Urgent' 
 ```ts
 for (const { name, ...look } of looks) {
   test(`the list: ${name}`, async ({ openWindow }) => {
-    const page = await openWindow({ path: '/issues', ...look })
+    const page = await openWindow({ shows: 'dev', ...look })
     await expect(page.getByRole('row').first()).toBeVisible()
     await expectWellMade(page)
     await expect(page.getByRole('main')).toMatchAriaSnapshot(`
@@ -436,8 +495,10 @@ for (const { name, ...look } of looks) {
 ```
 
 `npm run e2e` builds all of it. After a change, build again what you changed: `npm run build`
-for the page and then `npm run test-copy`, because the page is inside the server. For the store
-alone, without a browser, `web/src/store/listed.ts` answers by a list and does what goes wrong.
+for the page and then `npm run test-copy`, because the page is inside the server. One run may
+take ten minutes at most, and all the tests take longer on a busy Mac. So run them in two
+halves: `npm run e2e -- --shard=1/2`, then `npx playwright test --shard=2/2`. For the store alone, without a browser,
+`web/src/store/listed.ts` answers by a list and does what goes wrong.
 
 A new kind of call needs a line in `web/src/store/calls.ts`: what it answers, and whether it may
 be sent again when its answer got lost. It doesn't compile without one.

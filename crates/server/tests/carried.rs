@@ -11,15 +11,18 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Method;
+use common::window_ops::places;
 use common::{Agent, Server, request};
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_server::{Answers, AskedOfMac, StandIn, Window};
 use nonlinear_wire::{
-    AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, Change, Changes, ClaimReply,
-    CommentView, CopyKind, DraftView, Edit, Field, HeldIssue, HistoryLine, Hit, IssueView,
-    ListFilter, Me, Moved, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem,
-    NextKind, Notice, Op, Outcome, OwnerOp, Part, ProofFile, Report, Reported, Role, Rows,
-    RowsPage, Saved, Sign, SignInTo, Start, What, WindowOp,
+    Accounts, AiProgram, AskView, Attached, AttachedFile, BackedUp, Basics, BeforeTrash, Change,
+    ChangedSince, Changes, ClaimReply, CommentView, CopyKind, CrewMember, DraftView, Edit, Emptied,
+    Field, HeldIssue, HistoryLine, Hit, HookChange, HookDoes, HookPlace, IssueView, ListFilter,
+    MacShows, Me, MovedToTeam, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel,
+    NewProject, NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, ProjectLine, ProofFile,
+    Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, ShownInTrash, Sign, SignInTo, Start,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, What, WindowOp,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -32,8 +35,10 @@ use uuid::Uuid;
 fn seen_by(op: &Op) -> fn() {
     match op {
         Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } => who_and_where,
+        Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Projects => what_is_added_to_a_team,
         Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
@@ -50,6 +55,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::Edit(_) => what_is_changed,
+        Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
             OwnerOp::AddTeam { .. } | OwnerOp::AddCrew(_) | OwnerOp::RenameCrew { .. } => {
@@ -64,6 +70,8 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
+            OwnerOp::Undo { .. } => what_is_taken_back,
+            OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
             WindowOp::Rows(_)
@@ -74,6 +82,14 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
             | WindowOp::DraftsNamed { .. } => what_the_window_shows,
+            WindowOp::Crew
+            | WindowOp::WorkOf { .. }
+            | WindowOp::Accounts
+            | WindowOp::AddAccount(_)
+            | WindowOp::Hooks
+            | WindowOp::HookChange { .. }
+            | WindowOp::ChangeHooks { .. } => which_account_and_which_hooks,
+            WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -81,7 +97,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ShowInFinder { .. }
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
-            | WindowOp::AtLogin { .. } => what_the_window_asks_of_the_mac,
+            | WindowOp::AtLogin { .. }
+            | WindowOp::MacShows
+            | WindowOp::AskForNotices
+            | WindowOp::OpenNoticeSettings => what_the_window_asks_of_the_mac,
         },
     }
 }
@@ -161,8 +180,15 @@ fn plain(title: &str) -> NewIssue {
 }
 
 async fn create(s: &Server, issue: NewIssue) -> String {
-    let anyway = true;
-    ask(s, &s.owner(), Op::Create { issue, anyway }).await
+    ask(s, &s.owner(), file(issue, true, &[])).await
+}
+
+fn file(issue: NewIssue, anyway: bool, blocked_by: &[&str]) -> Op {
+    Op::Create {
+        issue,
+        anyway,
+        blocked_by: blocked_by.iter().map(|id| (*id).into()).collect(),
+    }
 }
 
 async fn add_team(s: &Server) -> i64 {
@@ -315,12 +341,12 @@ async fn a_new_issue() {
 
     // The same again is only made when somebody insists.
     let a = s.agent("agent-a").await;
-    let again = |anyway| Op::Create {
-        issue: NewIssue {
+    let again = |anyway| {
+        let issue = NewIssue {
             team: Some("OTH".into()),
             ..plain("The title")
-        },
-        anyway,
+        };
+        file(issue, anyway, &[])
     };
     assert_eq!(refused(&s, &a, again(false)).await, "likely_duplicate");
     let made: String = ask(&s, &a, again(true)).await;
@@ -584,7 +610,7 @@ async fn what_is_said_on_an_issue() {
         id: id.clone(),
         why: why.map(Into::into),
     };
-    let () = ask(&s, &a, stuck(Some("No ladder"))).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(Some("No ladder"))).await;
     let issue = view(&s, &id).await;
     assert_eq!(issue.stuck.as_deref(), Some("No ladder"));
     let said: Vec<_> = issue
@@ -601,7 +627,7 @@ async fn what_is_said_on_an_issue() {
     assert_eq!(left.works, "The socket");
     assert_eq!(left.next, "The wire");
     assert_eq!(left.branch.as_deref(), Some("lamp"));
-    let () = ask(&s, &a, stuck(None)).await;
+    let _: Vec<i64> = ask(&s, &a, stuck(None)).await;
     assert_eq!(view(&s, &id).await.stuck, None);
 }
 
@@ -633,6 +659,7 @@ async fn a_file_from_sending_it_to_showing_it() {
             issue: id.clone(),
             name: "lamp.png".into(),
             sha: sha.clone(),
+            from: None,
         };
         let attached: Attached = ask(&s, &a, attach).await;
         assert_eq!((attached.id, attached.version), (1, version));
@@ -740,6 +767,7 @@ async fn what_is_said_about_a_run() {
         id: id.into(),
         title: title.into(),
         outside,
+        crew: "agent-a".into(),
         check,
     };
     let to_check = held(&checked, "To check", false, true);
@@ -960,16 +988,57 @@ async fn what_is_changed() {
 }
 
 #[tokio::test]
+async fn an_issue_and_what_it_waits_for() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await;
+    let (one, two) = (s.issue("One").await, s.issue("Two").await);
+    let mine: String = ask(&s, &a, file(plain("Mine"), false, &[&one])).await;
+    assert_eq!(view(&s, &mine).await.blocked_by, [one.as_str()]);
+    let edit = |id: &str, on: &str, off: &str| Op::EditIssue {
+        id: id.into(),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(2),
+        }],
+        blocked_by: vec![on.into()],
+        not_blocked_by: vec![off.into()],
+    };
+    assert_eq!(refused(&s, &a, edit(&one, &two, &mine)).await, "403");
+    let events: Vec<i64> = ask(&s, &a, edit(&mine, &two, &one)).await;
+    assert_eq!(events.len(), 3);
+    let there = view(&s, &mine).await;
+    assert_eq!((there.priority, there.blocked_by), (2, vec![two.clone()]));
+    let events: Vec<i64> = ask(&s, &a, edit(&mine, &two, &one)).await;
+    assert_eq!(events, [0; 0]);
+}
+
+#[tokio::test]
 async fn how_issues_are_tied() {
     let s = Server::new();
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
     let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
+    let tied: Vec<i64> = ask(&s, &s.owner(), Op::Relate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
     let (from, kind, to) = tie(&one, &two);
-    let () = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
+    let freed: Vec<i64> = ask(&s, &s.owner(), Op::Unrelate { from, kind, to }).await;
     assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+    // The numbers are what `Undo` takes.
+    take_back(&s, &freed).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
+    take_back(&s, &tied).await;
+    assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+}
+
+/// Takes back a call by what it answered.
+async fn take_back(s: &Server, events: &[i64]) {
+    let undo = OwnerOp::Undo {
+        event: events[0],
+        anyway: None,
+    };
+    let undone: Undone = owner(s, undo).await;
+    assert_eq!(undone.events.len(), events.len());
 }
 
 #[tokio::test]
@@ -988,6 +1057,15 @@ async fn what_is_added_to_a_team() {
         due_on: Some("2027-01-31".into()),
     };
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
+    let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
+    let line = ProjectLine {
+        id: number,
+        team: "TST".into(),
+        name: "The project".into(),
+        state: "started".into(),
+        open: 0,
+    };
+    assert_eq!(there, [line]);
     let text = |column: &str| -> String {
         s.one(&format!(
             "SELECT {column} FROM projects WHERE id = {number}"
@@ -1062,15 +1140,23 @@ async fn issues_for_another_team() {
         ids: ids.clone(),
         team: "OTH".into(),
     };
-    let moved: Vec<Moved> = owner(&s, to).await;
-    let went = moved.iter().map(|one| (one.from.as_str(), one.to.as_str()));
+    let moved: MovedToTeam = owner(&s, to).await;
+    let went = moved
+        .issues
+        .iter()
+        .map(|one| (one.from.as_str(), one.to.as_str()));
     let went: Vec<_> = went.collect();
     assert_eq!(went, [(&*ids[0], "OTH-1"), (&*ids[1], "OTH-2")]);
     assert_eq!(
-        (&moved[0].left_project, moved[0].left_labels.len()),
+        (
+            &moved.issues[0].left_project,
+            moved.issues[0].left_labels.len()
+        ),
         (&None, 0)
     );
     assert_eq!(view(&s, &ids[1]).await.id, "OTH-2");
+    take_back(&s, &moved.events).await;
+    assert_eq!(view(&s, &ids[1]).await.id, ids[1]);
 }
 
 #[tokio::test]
@@ -1104,7 +1190,9 @@ async fn who_works_here() {
         id: number,
         name: "agent-c".into(),
     };
-    let () = owner(&s, rename).await;
+    let renamed: Vec<i64> = owner(&s, rename.clone()).await;
+    take_back(&s, &renamed).await;
+    let _: Vec<i64> = owner(&s, rename).await;
     let names: String = s.one("SELECT group_concat(name) FROM (SELECT name FROM crew ORDER BY id)");
     assert_eq!(names, "agent-c,agent-b");
     let key = s.key_of("agent-c");
@@ -1119,6 +1207,131 @@ async fn who_works_here() {
     let _: Vec<i64> = ask(&s, &s.owner(), edit).await;
     assert_eq!(s.key_of("agent-d"), key);
     assert_eq!(s.keys().len(), 2);
+}
+
+#[tokio::test]
+async fn what_is_taken_back() {
+    let s = Server::new();
+    let id = create(&s, plain("As it was")).await;
+    let change = async |from: &str, to: &str| -> i64 {
+        let what = What::Issue(id.clone());
+        let edit = one_change(what, Field::Title, json!(from), json!(to));
+        let events: Vec<i64> = ask(&s, &s.owner(), edit).await;
+        events[0]
+    };
+    let undo = |event, anyway| OwnerOp::Undo { event, anyway };
+    let first = change("As it was", "Better").await;
+    let undone: Undone = owner(&s, undo(first, None)).await;
+    let title = async || view(&s, &id).await.title;
+    assert_eq!(title().await, "As it was");
+    assert_eq!(
+        undone.message,
+        "Took back the change to the title of TST-1."
+    );
+    assert_eq!(undone.over, []);
+
+    // Something came after it, and that is only written over if somebody insists.
+    let first = change("As it was", "Better").await;
+    change("Better", "Best").await;
+    let refused = Op::Owner(undo(first, None));
+    let refused = s
+        .call(&s.owner(), serde_json::to_value(refused).unwrap())
+        .await;
+    assert_eq!(refused.status, 409);
+    let detail = refused.body["detail"].clone();
+    let changed: Vec<ChangedSince> = serde_json::from_value(detail["changed"].clone()).unwrap();
+    let words = |one: &ChangedSince| (one.now.clone().unwrap(), one.back.clone().unwrap());
+    assert_eq!(words(&changed[0]), ("Best".into(), "As it was".into()));
+    assert_eq!(title().await, "Best");
+
+    // A yes brings back the mark of what was shown. One without it, or with the mark of
+    // something else, is asked again.
+    let shown = detail["shown"].as_str().unwrap();
+    let say = async |yes: Value| {
+        let undo = json!({ "owner": { "undo": { "event": first, "anyway": yes } } });
+        s.call(&s.owner(), undo).await
+    };
+    for no_yes in [json!(true), json!("0a1b2c3d4e5f6071")] {
+        let again = say(no_yes).await;
+        assert_eq!((again.status, &again.body["detail"]), (409, &detail));
+    }
+    change("Best", "Best of all").await;
+    let late = say(json!(shown)).await;
+    assert_eq!(late.status, 409);
+    assert_eq!(late.body["detail"]["changed"][0]["now"], "Best of all");
+    change("Best of all", "Best").await;
+    let undone: Undone = owner(&s, undo(first, Some(shown.into()))).await;
+    let words_of = |over: &[ChangedSince]| over.iter().map(words).collect::<Vec<_>>();
+    assert_eq!(words_of(&undone.over), words_of(&changed));
+    assert_eq!(title().await, "As it was");
+}
+
+#[tokio::test]
+async fn what_goes_away() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let these = |ids: &[&str]| -> Vec<TrashId> {
+        let one = |id: &&str| TrashId {
+            kind: TrashKind::Issue,
+            id: (*id).into(),
+        };
+        ids.iter().map(one).collect()
+    };
+    let (one, two) = (&*s.issue("The first").await, &*s.issue("The second").await);
+    let a = s.agent("agent-a").await;
+    let _: ClaimReply = ask(&s, &a, claim(two)).await;
+    let before = async |id: &str| -> BeforeTrash {
+        let asked = WindowOp::BeforeTrash(these(&[id]).remove(0));
+        ask(&s, &window, Op::Window(asked)).await
+    };
+    assert_eq!(before(one).await.title, "The first");
+    let held = before(two).await.held;
+    assert_eq!((&*held[0].id, &*held[0].crew), (two, "agent-a"));
+
+    // Both or none, and the refusal says the same as the question did.
+    let to_trash = |held_by: Option<&str>| {
+        let mut both: Vec<ToTrash> = these(&[one, two]).into_iter().map(Into::into).collect();
+        both[1].held_by = held_by.map(Into::into);
+        Op::Owner(OwnerOp::Trash(both))
+    };
+    let op = to_trash(None);
+    let refused = s.call(&window, serde_json::to_value(op).unwrap()).await;
+    assert_eq!(refused.status, 409);
+    let said: Vec<HeldIssue> =
+        serde_json::from_value(refused.body["detail"]["held"].clone()).unwrap();
+    assert_eq!(said, held);
+
+    let there = async || -> Vec<String> {
+        let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+        trash.items.into_iter().map(|item| item.id).collect()
+    };
+    // With the name from there the claim ends, and the agent is told at its next step.
+    let events: Vec<i64> = ask(&s, &window, to_trash(Some(&held[0].crew))).await;
+    // The status that the second one lost with its claim can be taken back too.
+    assert_eq!(events.len(), 3);
+    assert_eq!(there().await.len(), 2);
+    let next = Op::Unclaim {
+        id: two.into(),
+        reason: None,
+    };
+    let next = s.call(&a, serde_json::to_value(next).unwrap()).await;
+    assert_eq!((next.status, next.stand_down()), (409, Some("claim_ended")));
+    let events: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::PutBack(these(&[one])))).await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(there().await, [two]);
+    // Exactly as the list has it.
+    let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+    let shown = |at| {
+        let TrashItem { kind, id, .. } = trash.items[0].clone();
+        Op::Owner(OwnerOp::EmptyTrash(vec![ShownInTrash { kind, id, at }]))
+    };
+    let at = trash.items[0].at;
+    let another_time = serde_json::to_value(shown(at - 1)).unwrap();
+    assert_eq!(s.call(&window, another_time).await.status, 400);
+    let emptied: Emptied = ask(&s, &window, shown(at)).await;
+    assert!(emptied.finished);
+    assert_eq!(emptied.removed, 1);
+    assert_eq!(there().await, [""; 0]);
+    assert_eq!(before(one).await.title, "The first");
 }
 
 #[tokio::test]
@@ -1144,9 +1357,8 @@ async fn where_backups_go() {
 }
 
 /// A server with a window, whoever sits at it, and the Mac that it asks.
-fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
+fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
     let desk = Arc::new(StandIn::default());
-    let of = CopyKind::Practice { since: 1234 };
     let window = Window::new(desk.clone(), of).unwrap();
     let key = window.key.clone();
     let s = Server::with(|settings| settings.window = Some(window));
@@ -1161,7 +1373,7 @@ fn with_a_window() -> (Server, Agent, Arc<StandIn>) {
 
 #[tokio::test]
 async fn what_the_window_shows() {
-    let (s, window, _) = with_a_window();
+    let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),
@@ -1173,8 +1385,7 @@ async fn what_the_window_shows() {
             team: Some(team.into()),
             ..plain(title)
         };
-        let anyway = true;
-        let id: String = ask(&s, &window, Op::Create { issue, anyway }).await;
+        let id: String = ask(&s, &window, file(issue, true, &[])).await;
         ids.push(id);
     }
     let rows = async |which: Rows| {
@@ -1263,23 +1474,15 @@ async fn what_the_window_shows() {
 
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
-    let (s, window, desk) = with_a_window();
+    let (s, window, desk) = with_a_window(CopyKind::Practice { since: 1234 });
     let chooses = |folder: &Path| {
         desk.prepare(Answers {
             folder: Some(folder.into()),
             at_login: true,
-            fails: None,
+            ..Answers::default()
         });
     };
-    let id: String = ask(
-        &s,
-        &window,
-        Op::Create {
-            issue: plain("one"),
-            anyway: true,
-        },
-    )
-    .await;
+    let id: String = ask(&s, &window, file(plain("one"), true, &[])).await;
     for words in ["the first", "the second"] {
         let (sha, _) = s.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap();
         s.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
@@ -1330,14 +1533,104 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(asks(op).await, (Value::Null, expected));
     let codex = SignInTo::Ai {
         program: AiProgram::Codex,
-        account: Some(5),
+        account: None,
     };
     for to in [codex, SignInTo::GitHub] {
-        let expected = AskedOfMac::SignIn { to };
+        let expected = AskedOfMac::SignIn { to, folder: None };
         assert_eq!(asks(WindowOp::SignIn { to }).await, (Value::Null, expected));
     }
     for (on, now) in [(None, true), (Some(false), false), (None, false)] {
         let expected = (json!(now), AskedOfMac::AtLogin { on });
         assert_eq!(asks(WindowOp::AtLogin { on }).await, expected);
     }
+    for says in [
+        MacShows::Allowed,
+        MacShows::Unasked,
+        MacShows::Off,
+        MacShows::Unable,
+    ] {
+        desk.prepare(Answers {
+            mac_shows: says,
+            ..Answers::default()
+        });
+        for (op, asked) in [
+            (WindowOp::MacShows, AskedOfMac::MacShows),
+            (WindowOp::AskForNotices, AskedOfMac::AskForNotices),
+        ] {
+            let ok = ask::<MacShows>(&s, &window, Op::Window(op)).await;
+            assert_eq!((ok, desk.asked().pop().unwrap()), (says, asked));
+        }
+    }
+    let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
+    assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+}
+
+/// What is in these is tried in `tests/programs.rs` and `tests/hooks.rs`.
+#[tokio::test]
+async fn which_account_and_which_hooks() {
+    let desk = Arc::new(StandIn::default());
+    let window = Window::new(desk, CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let (dir, clock) = (TempDir::new().unwrap(), Arc::new(TestClock::new()));
+    let home = dir.path().join("home");
+    let places = places(&home);
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(window);
+        settings.places = Some(places);
+    });
+    let window = Agent { key, ..s.owner() };
+    let new = NewAccount {
+        label: "Second".into(),
+        program: AiProgram::Claude,
+        own_key: true,
+    };
+    let id: i64 = ask(&s, &window, Op::Window(WindowOp::AddAccount(new))).await;
+    let accounts: Accounts = ask(&s, &window, Op::Window(WindowOp::Accounts)).await;
+    let second = accounts.accounts.last().unwrap();
+    assert_eq!(
+        (second.id, second.label.as_str(), second.own_key),
+        (Some(id), "Second", true)
+    );
+    assert!(accounts.asked_at <= s.store.now());
+
+    let new = NewCrew {
+        name: "agent-a".into(),
+        family: "one".into(),
+        portrait: None,
+        strengths: String::new(),
+        account_label: Some("Second".into()),
+        teams: Vec::new(),
+    };
+    let crew: i64 = owner(&s, OwnerOp::AddCrew(new)).await;
+    let a = Agent {
+        key: s.key_of("agent-a"),
+        ..s.owner()
+    };
+    let runs_on: RunsOn = ask(&s, &a, Op::RunsOn).await;
+    assert_eq!(runs_on.label.as_deref(), Some("Second"));
+    assert!(runs_on.folder.unwrap().starts_with(runs_on.all.unwrap()));
+
+    let all: Vec<CrewMember> = ask(&s, &window, Op::Window(WindowOp::Crew)).await;
+    let one: CrewMember = ask(&s, &window, Op::Window(WindowOp::WorkOf { crew })).await;
+    assert_eq!(all, [one]);
+
+    let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
+    let ids: Vec<&str> = list.iter().map(|one| one.id.as_str()).collect();
+    assert_eq!(ids, ["claude", "account-1"]);
+    let (place, does) = ("account-1".to_owned(), HookDoes::Add);
+    let look = WindowOp::HookChange {
+        place: place.clone(),
+        does,
+    };
+    let change: HookChange = ask(&s, &window, Op::Window(look)).await;
+    let seen = change.seen;
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ChangeHooks { place, does, seen }),
+    )
+    .await;
+    let list: Vec<HookPlace> = ask(&s, &window, Op::Window(WindowOp::Hooks)).await;
+    assert!(!list[0].added && list[1].added);
+    assert!(!home.join(".claude/settings.json").exists());
 }

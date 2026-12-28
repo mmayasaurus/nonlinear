@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ElsewherePortrait, OurPortrait, Portrait } from './icons/portraits.tsx'
 import { PriorityMark } from './icons/marks.tsx'
 import { Ago, useClock } from './parts/ago.tsx'
@@ -144,11 +144,15 @@ export function NotSaved() {
           what: nameOfChange(one.op, basics),
           says: one.says,
           texts: writtenIn(one.op).map(({ key, text }) => ({ name: nameOfKey(key), text })),
-          ...(one.needsYou && {
+          ...(one.canDrop && {
             // One press, and a while to take it back.
             onDrop: () => {
               const undo = one.drop()
-              toast({ text: words.wasLetGo(nameOfChange(one.op, basics)), action: { name: words.undo, icon: 'undo', onPress: undo } })
+              toast({
+                text: words.wasLetGo(nameOfChange(one.op, basics)),
+                note: one.mayBeDone ? words.mayBeSaved : words.wontBeSaved,
+                action: { name: words.undo, icon: 'undo', onPress: undo },
+              })
             },
           }),
           ...(one.needsYou && !isClashing(one) && store.standing().is !== 'over' && { onAgain: one.again }),
@@ -198,7 +202,10 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
   const store = useStore()
   const { field } = one.both
   const row = useRow(id)
-  const view = useAnswer({ view: { id } }, { issues: [id] })
+  const seen = useAnswer({ view: { id } }, { issues: [id] })
+  // As the server has it. What the owner has changed besides and what still waits would stand
+  // there under somebody else's name.
+  const view = useSyncExternalStore(store.subscribe, () => store.said({ view: { id } })) as typeof seen
   const lines = useAnswer({ window: { history: { issue: id, before: null, limit: 50 } } }, { issues: [id] })
   // The first one that was shown, and the one that is shown now.
   const [shown, setShown] = useState<{ first: Moment; now: Moment }>()
@@ -229,7 +236,7 @@ function ClashOnIssue({ one, id, onClose, until, byItself }: { one: Clashing; id
       setShown({ first: shown?.first ?? { now, last }, now: { now, last } })
     }
   }
-  const title = view.answer?.title ?? row?.title
+  const title = seen.answer?.title ?? row?.title
   const sub = (
     <>
       {id}

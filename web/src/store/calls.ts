@@ -1,23 +1,34 @@
+import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { Attached } from '../wire/Attached.ts'
 import type { AttachedFile } from '../wire/AttachedFile.ts'
 import type { BackedUp } from '../wire/BackedUp.ts'
 import type { Basics } from '../wire/Basics.ts'
+import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
+import type { Emptied } from '../wire/Emptied.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
+import type { HookChange } from '../wire/HookChange.ts'
+import type { HookPlace } from '../wire/HookPlace.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Me } from '../wire/Me.ts'
-import type { Moved } from '../wire/Moved.ts'
+import type { MacShows } from '../wire/MacShows.ts'
+import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
+import type { RunsOn } from '../wire/RunsOn.ts'
+import type { Trash } from '../wire/Trash.ts'
+import type { Undone } from '../wire/Undone.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
@@ -28,12 +39,15 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
   whoami: Me
+  /** Only an agent's program asks this. */
+  runs_on: RunsOn
   sign_on: string
   sign_off: null
   next: NextItem[]
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]
+  projects: ProjectLine[]
   mine: IssueView[]
   view: IssueView
   comments: CommentView[]
@@ -53,6 +67,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   stuck: null
   create: string
   edit: number[]
+  edit_issue: number[]
   relate: null
   unrelate: null
   resolve: null
@@ -70,13 +85,17 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_status: number
   add_label_to_team: number
   place: number[]
-  move_to_team: Moved[]
+  move_to_team: MovedToTeam
   add_crew: number
   rename_crew: null
   answer: null
   reject_report: null
   end_claim: null
   mark_done: Outcome
+  undo: Undone
+  trash: number[]
+  put_back: number[]
+  empty_trash: Emptied
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -86,10 +105,19 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   basics: Basics
   history: HistoryLine[]
   changes_since: Changes
+  trash: Trash
+  before_trash: BeforeTrash
   set_pref: null
   set_draft: null
   drafts: DraftView[]
   drafts_named: DraftView[]
+  crew: CrewMember[]
+  work_of: CrewMember
+  accounts: Accounts
+  add_account: number
+  hooks: HookPlace[]
+  hook_change: HookChange
+  change_hooks: null
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -98,6 +126,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   new_window: null
   sign_in: null
   at_login: boolean
+  mac_shows: MacShows
+  ask_for_notices: MacShows
+  open_notice_settings: null
 }
 
 /** What a call answers. */
@@ -117,11 +148,13 @@ export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
   whoami: 'looks',
+  runs_on: 'looks',
   sign_on: 'changes',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
   areas: 'looks',
+  projects: 'looks',
   mine: 'looks',
   view: 'looks',
   comments: 'looks',
@@ -141,6 +174,7 @@ const kinds: Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind> = {
   stuck: 'changes',
   create: 'changes',
   edit: 'changes',
+  edit_issue: 'changes',
   relate: 'changes',
   unrelate: 'changes',
   resolve: 'changes',
@@ -164,6 +198,10 @@ const ownerKinds: Record<Name<OwnerOp>, Kind> = {
   reject_report: 'changes',
   end_claim: 'changes',
   mark_done: 'changes',
+  undo: 'changes',
+  trash: 'changes',
+  put_back: 'changes',
+  empty_trash: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 }
@@ -173,10 +211,20 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   basics: 'looks',
   history: 'looks',
   changes_since: 'looks',
+  trash: 'looks',
+  before_trash: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',
   drafts: 'looks',
   drafts_named: 'looks',
+  crew: 'looks',
+  work_of: 'looks',
+  accounts: 'looks',
+  add_account: 'changes',
+  hooks: 'looks',
+  hook_change: 'looks',
+  // A second one finds the lines as they should be, and that counts as done.
+  change_hooks: 'changes',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',
@@ -185,6 +233,10 @@ const windowKinds: Record<Name<WindowOp>, Kind> = {
   new_window: 'once',
   sign_in: 'once',
   at_login: 'once',
+  mac_shows: 'looks',
+  // The Mac asks the owner, and opens its settings: a second one would do that twice.
+  ask_for_notices: 'once',
+  open_notice_settings: 'once',
 }
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */

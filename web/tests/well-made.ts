@@ -129,7 +129,11 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
 
     Try each thing that a screen can change with it. A screen that shows by itself what isn't
     saved (`useUnsavedHere`) and forgets one kind of it would be quiet otherwise, and nothing else
-    would notice. */
+    would notice.
+
+    Afterwards nothing of it is in the way of the next thing that a test does: the list is
+    closed, the refused change is let go, and a message that would stay is closed. Only what a
+    screen shows by itself stays there, for the screen to end. */
 export async function expectRefusalIsSaid(page: Page, change: () => Promise<unknown>, { timeout = 10_000 } = {}) {
   const says = `The test said no to this, to see who says so (${randomUUID().slice(0, 8)}).`
   let refused = 0
@@ -148,6 +152,19 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
     await expect(sentence.or(look).first(), 'nothing in the window says that this wasn’t saved').toBeVisible({ timeout })
     if (!(await sentence.isVisible())) await look.click()
     await expect(sentence, 'the window says that something isn’t saved, but not why').toBeVisible({ timeout })
+    // Wherever the sentence was read: if the change is in the window's list, it is let go there.
+    const list = page.getByRole('dialog', { name: 'Not saved' })
+    if (!(await list.isVisible()) && (await look.isVisible())) await look.click()
+    const line = list.getByRole('listitem').filter({ hasText: says })
+    if ((await line.count()) > 0) {
+      await line.getByRole('button', { name: 'Let it go' }).click()
+      await expect(line).toHaveCount(0)
+    }
+    // The list closes by itself with its last line. If others are left in it, they stay there.
+    await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+    await expect(list).toHaveCount(0)
+    const message = page.locator('.toast[data-stays]').filter({ hasText: says })
+    if ((await message.count()) > 0) await message.getByRole('button', { name: 'Close' }).click()
   } finally {
     await page.unroute('**/v1/call', refuse)
   }

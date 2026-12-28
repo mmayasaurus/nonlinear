@@ -95,3 +95,22 @@ fn only_the_server_that_runs_says_what_waits() {
     life.began(Err(problem("no")));
     assert!(!life.is_served_by(second));
 }
+
+/// A click on a notice can be what starts the app.
+#[test]
+fn a_page_that_is_wanted_while_it_starts_is_kept() {
+    let mut life = Life::new();
+    assert_eq!(life.take_wanted(), None);
+    life.start(false).unwrap();
+    assert_eq!(life.take_wanted(), None);
+    let Now::Starting { wanted, .. } = &mut life.now else {
+        panic!("it starts");
+    };
+    *wanted = Some("/waiting".into());
+    assert_eq!(life.take_wanted().as_deref(), Some("/waiting"));
+    assert_eq!(life.take_wanted(), None);
+    // The next start begins without one.
+    life.began(Err(problem("no")));
+    life.start(true).unwrap();
+    assert_eq!(life.take_wanted(), None);
+}

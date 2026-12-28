@@ -5,25 +5,27 @@ use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Op, Place, ProofFile, Reply, Saved, quoted,
+    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
+    NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
+    for_a_shell, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::args::{self, Asks, Command, Hooks, NotRead};
 use crate::client::{Client, ClientError, SignedIn, WAIT, home, shaped};
+use crate::edit::{number_of, was_read};
 use crate::ending::{Done, Ending, FAILED, Failed, STAND_DOWN, WORKED};
-use crate::identity::{self, Source};
+use crate::identity::{self, Named, Source};
 use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
 use crate::show::{Show, size};
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
+    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
     open_questions, summed_up, unknown, whoami, with_option,
 };
-use crate::{input, save};
+use crate::{from_where, input, mcp, save};
 
 /// Runs a command line and gives back the exit code.
 pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
@@ -66,13 +68,14 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         } => {
             let shown = program.show();
             let done = Done {
-                ok: json!({ "file": shown.file, "settings": shown.settings }),
+                ok: json!({ "file": shown.file, "settings": shown.settings, "mcp": shown.mcp }),
                 text: shown.text,
                 notice: None,
                 more: None,
             };
             return ending.end(Ok(done), None);
         }
+        Command::Mcp => return mcp::run(agent),
         _ => {}
     }
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json);
@@ -83,7 +86,18 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     if let Command::Claim { ids, anyway } = &command
         && ids.len() > 1
     {
-        return ready.claim_each(ids, *anyway, ending);
+        let mut ending = ending;
+        // Each as soon as it is known. In JSON it is one document, at the end.
+        let claims = ready.claim_each(ids, *anyway, |to, text| {
+            if !json {
+                ending.print(to, What::Text(text));
+            }
+        });
+        if json {
+            let document = json!({ "ok": claims.results, "notice": claims.notice });
+            ending.print(To::Output, What::Json(&document));
+        }
+        return ending.last_words(claims.code, claims.notice, Some(&ready));
     }
     let done = ready.carry_out(&command);
     ending.end(done, Some(&ready))
@@ -98,9 +112,11 @@ pub(crate) fn changes(command: &Command) -> bool {
         Command::Whoami
         | Command::Hooks { .. }
         | Command::Hook { .. }
+        | Command::Mcp
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Projects
         | Command::Mine
         | Command::View { .. }
         | Command::Comments { .. }
@@ -126,6 +142,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Create { .. }
+        | Command::Edit { .. }
         | Command::Learn { .. } => true,
     }
 }
@@ -137,6 +154,42 @@ fn is_about_me(command: &Command) -> bool {
         command,
         Command::Next { .. } | Command::Mine | Command::List { mine: true, .. }
     )
+}
+
+/// Who `--agent`, the environment or a file near the place says it is. A command that is
+/// somebody's own needs one.
+pub(crate) fn who(
+    command: &Command,
+    agent: Option<&str>,
+    place: &Place,
+) -> Result<Option<Named>, Failed> {
+    let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
+    if needs_somebody(command) && named.is_none() {
+        return Err(nobody());
+    }
+    Ok(named)
+}
+
+pub(crate) fn needs_somebody(command: &Command) -> bool {
+    changes(command) || is_about_me(command)
+}
+
+/// What came of a command, for whoever hands it on instead of printing it.
+pub(crate) struct Answer {
+    pub text: String,
+    /// The exit code that the command would have.
+    pub code: u8,
+    pub notice: Option<Notice>,
+    /// Another run has the name, so this one was kept out.
+    pub kept_out: bool,
+}
+
+/// What came of several claims.
+struct Claims {
+    results: Vec<Value>,
+    code: u8,
+    notice: Option<Notice>,
+    kept_out: bool,
 }
 
 /// Everything that a command needs to ask for something.
@@ -157,45 +210,55 @@ impl Ready {
     ) -> Result<Ready, Failed> {
         let home = home()?;
         let place = place::here()?;
-        let named = identity::find(agent, &place.folder).map_err(|why| why.to_string())?;
-        let needs_somebody = changes(command) || is_about_me(command);
-        if needs_somebody && named.is_none() {
-            return Err(nobody());
-        }
+        let named = who(command, agent, &place)?;
         // Before anything goes out.
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        input::fill(command, dash_is_text, json)?;
+        input::fill(command, &home, dash_is_text, json)?;
+        let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        if let Some(only_reads) = only_reads
+            && !json
+        {
+            print(To::Errors, What::Text(&only_reads));
+        }
+        Ok(ready)
+    }
 
-        let mut client = Client::new(home);
+    /// Finds the server and the key. If the crew has nobody by a name, a command that only
+    /// looks goes on without one, and there are words about that.
+    pub(crate) fn signed_in(
+        command: &Command,
+        mut client: Client,
+        place: Place,
+        named: Option<Named>,
+    ) -> Result<(Ready, Option<String>), Failed> {
         let name = named.as_ref().map(|named| named.name.as_str());
         let signed_in = client
             .sign_in(name, WAIT)
             .map_err(|error| failed(error, command))?;
+        let mut only_reads = None;
         if let (SignedIn::Unknown, Some(named)) = (signed_in, &named) {
             let who = unknown(named);
-            if needs_somebody {
+            if needs_somebody(command) {
                 return Err(Failed::new(format!("{WHO}\n{who}\n{SPELLING}")));
             }
             // It was said in so many words, so it isn't passed over.
             if named.source == Source::Option {
                 return Err(Failed::new(format!("{who}\n{SPELLING}")));
             }
-            if !json {
-                let only_reads = format!("{who}\nSo this only reads. {SPELLING}\n");
-                print(To::Errors, What::Text(&only_reads));
-            }
+            only_reads = Some(format!("{who}\nSo this only reads. {SPELLING}\n"));
         }
         let name = named
             .filter(|_| signed_in == SignedIn::Crew)
             .map(|named| named.name);
-        Ok(Ready {
+        let ready = Ready {
             client,
             place,
             show: Show::new(name.as_deref()),
             name,
-        })
+        };
+        Ok((ready, only_reads))
     }
 
     // ---- Each command ----
@@ -207,9 +270,45 @@ impl Ready {
         })
     }
 
-    fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
+    /// The same in the words that would be printed.
+    pub(crate) fn answer(&mut self, command: &Command) -> Answer {
+        if let Command::Claim { ids, anyway } = command
+            && ids.len() > 1
+        {
+            let mut texts = Vec::new();
+            let claims = self.claim_each(ids, *anyway, |_, text| texts.push(text.to_owned()));
+            return Answer {
+                text: texts.join("\n"),
+                code: claims.code,
+                notice: claims.notice,
+                kept_out: claims.kept_out,
+            };
+        }
+        match self.carry_out(command) {
+            Ok(done) => Answer {
+                text: done.text,
+                code: WORKED,
+                notice: done.notice,
+                kept_out: false,
+            },
+            Err(failed) => Answer {
+                text: failed.text(),
+                code: failed.code(),
+                kept_out: failed.is_kept_out(),
+                notice: failed.notice.map(|notice| *notice),
+            },
+        }
+    }
+
+    pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
-        reply.map_err(|error| failed(error, command))
+        reply.map_err(|error| {
+            let lost = not_saved(&error, command);
+            let mut failed = failed(error, command);
+            // Here and not in the hint, so that it is in the JSON too.
+            failed.message.extend(lost.map(|lost| format!("\n{lost}")));
+            failed
+        })
     }
 
     /// Asks for something that changes nothing, and shows what came.
@@ -266,7 +365,7 @@ impl Ready {
     }
 
     /// Asks for a change, and says what came of it.
-    fn change<T: DeserializeOwned>(
+    pub(crate) fn change<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -363,6 +462,18 @@ impl Ready {
                     )
                 })
             }
+            Command::Projects => {
+                self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
+                    if projects.is_empty() {
+                        return "There is no project in your teams. Only the owner adds one."
+                            .into();
+                    }
+                    format!(
+                        "{}\n\nTo put an issue into one: non edit ID --project NUMBER",
+                        show.projects(&projects)
+                    )
+                })
+            }
             Command::Mine => self.look(command, Op::Mine, |show, issues: Vec<IssueView>| {
                 if issues.is_empty() {
                     return "You have claimed nothing and own nothing. What you could do now: \
@@ -373,7 +484,13 @@ impl Ready {
             }),
             Command::View { id } => {
                 let op = Op::View { id: id.clone() };
-                self.look(command, op, |show, issue: IssueView| show.view(&issue))
+                let mut seen = 0;
+                let mut done = self.look(command, op, |show, issue: IssueView| {
+                    seen = number_of(&issue.title, &issue.description);
+                    show.view(&issue)
+                })?;
+                done.ok["seen"] = json!(seen);
+                Ok(done)
             }
             Command::Comments { id } => {
                 let op = Op::Comments { id: id.clone() };
@@ -465,7 +582,7 @@ impl Ready {
                     id: id.clone(),
                     why: (!clear).then(|| why.join(" ")),
                 };
-                self.change(command, op, |_, (): ()| {
+                self.change(command, op, |_, _: Vec<i64>| {
                     if *clear {
                         return format!("{id} isn't marked as stuck any more.");
                     }
@@ -499,7 +616,12 @@ impl Ready {
                     )
                 })
             }
-            Command::Attach { id, path, name } => self.attach(command, id, path, name.as_deref()),
+            Command::Attach {
+                id,
+                path,
+                name,
+                anyway,
+            } => self.attach(command, id, (path, *anyway), name.as_deref()),
             Command::Prove {
                 id,
                 text,
@@ -591,8 +713,9 @@ impl Ready {
                 })
             }
             Command::Create { .. } => self.create(command),
+            Command::Edit { id, edits } => self.edit(command, id, edits),
             // These need nobody to be signed in, and were done before.
-            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } => {
+            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } | Command::Mcp => {
                 Err(Failed::new("That isn't something to ask Nonlinear for."))
             }
             Command::Learn {
@@ -639,12 +762,15 @@ impl Ready {
             title,
             team,
             desc,
+            description_file,
             kind,
             area,
             platform,
             priority,
             labels,
             parent,
+            project,
+            blocked_by,
             done_means,
             touches,
             anyway,
@@ -652,6 +778,7 @@ impl Ready {
         else {
             return Err(Failed::new("That isn't a new issue."));
         };
+        was_read(description_file.as_deref())?;
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
@@ -663,7 +790,7 @@ impl Ready {
                 kind: kind.clone(),
                 area: area.clone(),
                 priority: priority.unwrap_or_default(),
-                project: None,
+                project: *project,
                 parent: parent.clone(),
                 labels,
                 done_means: done_means.clone(),
@@ -671,9 +798,15 @@ impl Ready {
                 outside: false,
             },
             anyway: *anyway,
+            blocked_by: blocked_by.clone(),
         };
         self.change(command, op, |_, id: String| {
-            format!("{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}")
+            if blocked_by.is_empty() {
+                return format!(
+                    "{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
+                );
+            }
+            format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
         })
     }
 
@@ -682,9 +815,28 @@ impl Ready {
         &mut self,
         command: &Command,
         id: &str,
-        path: &Path,
+        (path, anyway): (&Path, bool),
         name: Option<&str>,
     ) -> Result<Done, Failed> {
+        let all_the_same = || {
+            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
+            with_option(&mut all, "--name", name);
+            all + " --anyway"
+        };
+        // Where the shift is, and not where this was typed: whoever goes to another folder for
+        // one command still works in the first.
+        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let on_shift = me.session.is_some();
+        let (folder, worktree) = match me.session {
+            Some(shift) => (shift.folder, shift.worktree),
+            None => (self.place.folder.clone(), self.place.worktree.clone()),
+        };
+        let works = worktree.unwrap_or(folder);
+        let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
+        if !on_shift {
+            // Nobody knows where the agent works, so the history says where the file was.
+            file.from = Some(file.path.to_string_lossy().into_owned());
+        }
         let own = || path.file_name().map(|name| name.to_string_lossy());
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),
@@ -694,13 +846,14 @@ impl Ready {
                 ));
             }
         };
-        let sent = self.client.send_file(&self.place, path, WAIT);
+        let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
             sha,
+            from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;
@@ -756,19 +909,26 @@ impl Ready {
     }
 
     /// Claims several issues, one after the other, and says of each what came of it.
-    fn claim_each(&mut self, ids: &[String], anyway: bool, mut ending: Ending) -> u8 {
+    fn claim_each(
+        &mut self,
+        ids: &[String],
+        anyway: bool,
+        mut say: impl FnMut(To, &str),
+    ) -> Claims {
         let command = |id: &String| Command::Claim {
             ids: vec![id.clone()],
             anyway,
         };
         let (mut results, mut notice) = (Vec::new(), None);
-        let (mut stand_down, mut failures) = (false, false);
+        let (mut stand_down, mut failures, mut kept_out) = (false, false, false);
         let mut taken: Vec<&str> = Vec::new();
         // Those that it went out for, and nobody can tell what came of it.
         let mut unsure: Vec<&str> = Vec::new();
         let mut untried: Vec<&str> = Vec::new();
         let mut left = ids.iter();
-        for id in left.by_ref() {
+        while !self.client.is_out_of_time()
+            && let Some(id) = left.next()
+        {
             let command = command(id);
             let op = Op::Claim {
                 id: id.clone(),
@@ -793,9 +953,7 @@ impl Ready {
                         Some(claim) => claimed(&self.show, id, &claim),
                         None => format!("{id} is yours."),
                     };
-                    if !ending.json {
-                        ending.print(To::Output, What::Text(&text));
-                    }
+                    say(To::Output, &text);
                     results.push(json!({ "id": id, "ok": reply.ok }));
                     taken.push(id);
                     notice = reply.notice.or(notice);
@@ -803,11 +961,10 @@ impl Ready {
                 Err(error) => {
                     let mut failed = failed(error, &command);
                     failed.hint = failed.hint.take().or_else(|| hint(&failed, &command));
-                    if !ending.json {
-                        ending.print(To::Errors, What::Text(&failed.text()));
-                    }
+                    say(To::Errors, &failed.text());
                     results.push(json!({ "id": id, "error": failed.json() }));
                     stand_down |= failed.stand_down.is_some();
+                    kept_out |= failed.is_kept_out();
                     failures = true;
                     notice = failed.notice.take().map(|notice| *notice).or(notice);
                 }
@@ -820,27 +977,27 @@ impl Ready {
             let why = Failed::new("This one wasn't tried, because Nonlinear went away before.");
             results.push(json!({ "id": id, "error": why.json() }));
             untried.push(id);
+            failures = true;
         }
-        let answered = unsure.is_empty() && untried.is_empty();
-        if !ending.json && !answered {
-            let text = summed_up(&taken, &unsure, &untried);
-            ending.print(To::Errors, What::Text(&text));
-        }
-        if ending.json {
-            let document = json!({ "ok": results, "notice": notice });
-            ending.print(To::Output, What::Json(&document));
+        if !unsure.is_empty() || !untried.is_empty() {
+            say(To::Errors, &summed_up(&taken, &unsure, &untried));
         }
         let code = match (stand_down, failures) {
             (true, _) => STAND_DOWN,
             (false, true) => FAILED,
             (false, false) => WORKED,
         };
-        ending.last_words(code, notice, Some(self))
+        Claims {
+            results,
+            code,
+            notice,
+            kept_out,
+        }
     }
 }
 
 /// What an answer to a look holds.
-fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
+pub(crate) fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
     // Without the notice, which comes again then.
     shaped(ok).ok_or_else(|| {
         Failed::new(

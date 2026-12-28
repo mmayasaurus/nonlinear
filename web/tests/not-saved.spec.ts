@@ -476,16 +476,18 @@ test('a text that is written from right to left stands at the right, line by lin
   expect((await edges(text, hebrew)).right).toBeLessThan(3)
 })
 
-test('a choice that can’t be read any more is said once, and the window is there all the same', async ({ openWindow }) => {
+test('a choice that can’t be read any more is said once, and the window is there all the same', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ shows: 'dev', mayComplain: true, path: '/' })
   await here(page)
   // The server leaves such a one out and names it. Here the test names one for it.
+  let named = 0
   await page.route('**/v1/call', async (route) => {
     if (!JSON.stringify(route.request().postDataJSON()).includes('"window":"basics"')) return route.fallback()
     const answer = await route.fetch()
     const said = (await answer.json()) as { ok: { unread: string[] } }
     said.ok.unread = ['list.height']
     await route.fulfill({ response: answer, json: said })
+    named += 1
   })
   await page.reload()
   await here(page)
@@ -496,10 +498,16 @@ test('a choice that can’t be read any more is said once, and the window is the
   await expect(page.getByRole('row').first()).toBeVisible()
   // It stays until somebody has read it, and isn't said a second time when the basics come anew.
   await said.getByRole('button', { name: 'Close' }).click()
-  await page.evaluate(() => {
-    ;(window as unknown as { store: Store }).store.setPref('other', 1)
-  })
-  await expect.poll(() => page.evaluate(() => (window as unknown as { store: Store }).store.pref('other'))).toBe(1)
+  await expect(said).toHaveCount(0)
+  const before = named
+  const project = { team: 'TST', name: 'Made meanwhile', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null }
+  await nonlinear.call({ owner: { add_project: project } })
+  const isThere = () => (window as unknown as { store: Store }).store.basics()?.projects.some(({ name }) => name === 'Made meanwhile')
+  await expect.poll(() => page.evaluate(isThere)).toBe(true)
+  expect(named).toBeGreaterThan(before)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))))
+  // An answer that is still on its way when the test ends would count as a fault.
+  await page.unrouteAll({ behavior: 'wait' })
   await expect(said).toHaveCount(0)
 })
 
@@ -596,12 +604,21 @@ test('while Nonlinear is away the window says how much is only here', async ({ n
   await expect(page.getByText('away', { exact: true })).toBeVisible()
   await edit(page, change('title', title, 'Typed meanwhile'))
   await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
-  // What only waits can't be let go or sent again: it goes by itself.
+  // What only waits can't be sent again: it goes by itself. It can be let go, or a window
+  // could never be closed while Nonlinear is away.
+  const leave = () => page.evaluate(() => (window as unknown as { store: Store }).store.leave())
+  expect(await leave()).toBe('needs_you')
   await bar(page).getByRole('button', { name: 'Look at it' }).click()
   await expect(list(page).getByRole('heading', { name: 'The title of TST-3' })).toBeVisible()
-  await expect(list(page).getByRole('button', { name: 'Let it go' })).toHaveCount(0)
   await expect(list(page).getByRole('button', { name: 'Save it again' })).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await list(page).getByRole('button', { name: 'Let it go' }).click()
+  await expect(bar(page)).toHaveCount(0)
+  const said = page.locator('.toast')
+  await expect(said).toContainText('The title of TST-3 was let go.')
+  await expect(said.locator('.toast-note')).toHaveText('It isn’t saved, and won’t be.')
+  expect(await leave()).toBe('done')
+  await said.getByRole('button', { name: 'Undo' }).click()
+  await expect(bar(page)).toContainText('1 change is only in this window until Nonlinear answers')
   await nonlinear.startAgain()
   await expect(bar(page)).toHaveCount(0)
   // Now it is on its way.
@@ -815,3 +832,48 @@ test('a comment that is sent twice before the answer is there is one comment, an
   const comments = await nonlinear.call({ comments: { id: 'TST-1' } })
   expect(comments.filter(({ body }) => body === 'Said once')).toHaveLength(1)
 })
+
+test('a screen that shows what isn’t saved of its thing shows each of them, and the window says none of them twice', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title, description } = await nonlinear.call({ view: { id: 'TST-1' } })
+  // Two things of the first issue are refused. Its screen shows by itself what isn't saved of it.
+  await edit(page, [{ what: { issue: 'TST-1' }, changes: [{ field: 'title', from: title, to: 'Much too long. '.repeat(100) }] }])
+  await edit(page, [{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: `${description} and not this`, to: 'Another one.' }] }])
+  const shown = page.getByLabel('What isn’t saved of TST-1')
+  await expect(shown).toContainText('refused: ')
+  await expect(shown).toContainText('changed: ')
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('“There now” is what the server has, also while another change of the owner’s to that field waits', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ shows: 'dev', mayComplain: true })
+  await here(page)
+  const { title } = await issue(nonlinear)
+  await changedBy(nonlinear, 'agent-a', 'title', title, 'Written by agent-a.')
+  await edit(page, change('title', title, 'Mine.'))
+  const both = page.getByRole('alertdialog', { name: 'agent-a changed the title before you' })
+  const there = both.getByRole('region', { name: 'There now' })
+  await expect(there).toContainText('Written by agent-a.')
+  // The owner changes the same title once more from elsewhere in the window, and that gets no
+  // answer for now. The window shows it everywhere at once.
+  const held: Route[] = []
+  await page.route('**/v1/call', (route) => {
+    if (!JSON.stringify(route.request().postDataJSON()).includes('Mine, another way.')) return route.continue()
+    held.push(route)
+    return undefined
+  })
+  await edit(page, change('title', 'Written by agent-a.', 'Mine, another way.'))
+  await expect.poll(() => held.length).toBe(1)
+  await expect(page.getByRole('row', { name: free })).toContainText('Mine, another way.')
+  // Not as what is there: under the agent's name stands what the agent wrote.
+  await expect(there).toContainText('Written by agent-a.')
+  await expect(there).not.toContainText('Mine, another way.')
+  await expect(there.locator('h3 small')).toContainText('agent-a')
+  await expect(both).not.toContainText('It was changed again while you were looking.')
+  // Once the server has it, that is what is there.
+  await held[0]?.continue()
+  await expect(page.getByRole('alertdialog').getByRole('region', { name: 'There now' })).toContainText('Mine, another way.')
+})
+

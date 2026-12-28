@@ -8,7 +8,7 @@ import type { Field } from '../wire/Field.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
-import type { Moved } from '../wire/Moved.ts'
+import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { Newest } from '../wire/Newest.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
@@ -176,8 +176,12 @@ export class Store {
   /** The ID that an issue has now, by each one that it had before, as far as this window was
       told. What somebody writes for an issue is kept under the ID that it has now. */
   #renamed = new Map<string, string>()
-  /** IDs that an issue had, of which the window still has to hear what the issue is called now. */
-  readonly #unnamed = new Set<string>()
+  /** Files that are on their way to the server. */
+  #files = 0
+  /** IDs that an issue had, of which the window has to hear anew what the issue is called
+      now, each with the number of the last time that it asked. */
+  readonly #unnamed = new Map<string, number>()
+  #namings = 0
   /** Nonlinear has other data, and this window still shows what it had loaded before. */
   #showsWhatIsGone = false
   #lastHeard = Date.now()
@@ -517,7 +521,7 @@ export class Store {
       this.#isSure = true
       this.#set({ is: 'here' })
       this.#line.send()
-      for (const old of [...this.#unnamed]) this.#askWhatItIsCalled(old)
+      for (const old of [...this.#unnamed.keys()]) this.#askWhatItIsCalled(old)
     }
     let last = Promise.resolve()
     const breaks = (why: unknown) => {
@@ -798,6 +802,10 @@ export class Store {
 
   readonly answered = (op: Op): Answered<JsonValue> => this.#asked.get(JSON.stringify(op))?.seen ?? nothingYet
 
+  /** The same as the server gave it, without what waits in this window on top. For whoever
+      shows what is there beside what the owner wants in its place. */
+  readonly said = (op: Op): Answered<JsonValue> => this.#asked.get(JSON.stringify(op))?.said ?? nothingYet
+
   /** Any call. What changes something goes in line, and comes back only when the server has it. */
   readonly call = <O extends Op>(op: O): Promise<AnswerTo<O>> => {
     return this.send(op).answer
@@ -829,7 +837,14 @@ export class Store {
   readonly edit = (edits: Edit[]): Promise<number[]> => this.call({ edit: edits })
   readonly place = (to: Place): Promise<number[]> => this.call({ owner: { place: to } })
   readonly fetchFile: Carrier['file']['fetch'] = (sha, how) => this.#carrier.file.fetch(sha, how)
-  readonly sendFile: Carrier['file']['send'] = (file, how) => this.#carrier.file.send(file, how)
+  /** While a file is on its way, the window has something that isn't saved: whoever sent it
+      attaches it once it is there, and that never happens if the window goes before. */
+  readonly sendFile: Carrier['file']['send'] = (file, how) => {
+    this.#files += 1
+    return this.#carrier.file.send(file, how).finally(() => {
+      this.#files -= 1
+    })
+  }
 
   // ---- What the line of changes needs ----
 
@@ -956,8 +971,8 @@ export class Store {
   #namesNow(op: Op, ok: JsonValue) {
     if (typeof op !== 'object') return
     if ('view' in op && typeof ok === 'object' && ok !== null && 'id' in ok && typeof ok.id === 'string') this.#isCalled(op.view.id, ok.id)
-    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner && Array.isArray(ok)) {
-      for (const moved of ok as unknown as Moved[]) this.#isCalled(moved.from, moved.to)
+    if ('owner' in op && typeof op.owner === 'object' && 'move_to_team' in op.owner && typeof ok === 'object' && ok !== null) {
+      for (const moved of (ok as unknown as Partial<MovedToTeam>).issues ?? []) this.#isCalled(moved.from, moved.to)
     }
   }
 
@@ -988,30 +1003,36 @@ export class Store {
   }
 
   /** Something happened to these issues, and it may be that one of them has another ID again:
-      a move can be taken back. What the window knew of their IDs counts no more, until the
-      page of an issue says it anew. Else it would go on taking drafts along to an ID that
-      the issue no longer has. So the window asks at once: a screen that still has the old ID
-      goes by that one only, and no word of the stream would bring its page anew. */
+      a move can be taken back. So the window asks at once what each is called now: a screen
+      that still has the old ID goes by that one only, and no word of the stream would bring
+      its page anew. Until the answer is here the window goes on by what it knew, or a field
+      would lose its draft for a moment at each thing that happens to its issue. Only it takes
+      no draft along meanwhile: that would write to an ID that the issue may no longer have. */
   #mayBeCalledAnew(issues: readonly string[]) {
     for (const [old, now] of [...this.#renamed]) {
-      if (!issues.includes(old) && !issues.includes(now)) continue
-      this.#renamed.delete(old)
-      this.#askWhatItIsCalled(old)
+      if (issues.includes(old) || issues.includes(now)) this.#askWhatItIsCalled(old)
     }
   }
 
   /** Asks for the page of an issue by an ID that it had, to hear which one it has now. If
       Nonlinear doesn't answer, that is asked again when it is back. */
   #askWhatItIsCalled(old: string) {
-    this.#unnamed.add(old)
+    const number = ++this.#namings
+    this.#unnamed.set(old, number)
+    // Only the last answer counts: an older one is from before something else happened.
+    const isLast = () => this.#unnamed.get(old) === number
     this.#look({ view: { id: old } }).then(
       () => {
+        if (!isLast()) return
         this.#unnamed.delete(old)
+        this.#takeAlong()
         this.#draw()
       },
       (why: unknown) => {
-        // There is no such issue any more. Nothing is left to ask.
-        if (why instanceof Refused && why.status !== 503) this.#unnamed.delete(old)
+        // There is no such issue any more. Nothing is left to ask, or to go by.
+        if (!isLast() || !(why instanceof Refused) || why.status === 503 || why.status === 401) return
+        this.#unnamed.delete(old)
+        if (this.#renamed.delete(old)) this.#draw()
       },
     )
   }
@@ -1025,6 +1046,8 @@ export class Store {
       if (!isDraftKey(key)) return undefined
       const end = key.lastIndexOf('.')
       const [about, name] = [key.slice(DRAFT.length, end), key.slice(end + 1)]
+      // Not while the window isn't sure what it is called now.
+      if (this.#unnamed.has(about)) return undefined
       const now = this.#calledNow(about)
       return now === about ? undefined : { about: now, name }
     }
@@ -1260,7 +1283,7 @@ export class Store {
   readonly unshown = (): readonly Unsaved[] => this.#unshown
 
   /** Whether closing the window now would lose something, also a letter that was just typed. */
-  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#line.hasUnsaved()
+  readonly hasUnsaved = (): boolean => this.#typing.size > 0 || this.#files > 0 || this.#line.hasUnsaved()
 
   /** Why nothing can be changed now. */
   readonly notNow = (): string | undefined => {

@@ -32,8 +32,12 @@ export interface Unsaved {
   both?: { about: string; field: Field; now: JsonValue; mine: JsonValue }
   /** Sends it once more, for what is there now. Nothing happens while it goes by itself. */
   again: () => void
-  /** Lets it go. Not one that has been sent and may be done: wait for its answer. Gives back
-      what takes that back, for an "Undo". */
+  /** It can be let go now: somebody has to decide about it, or it only waits because
+      Nonlinear is away. Not while it is being sent, and not once the server has it. */
+  canDrop: boolean
+  /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
+  mayBeDone: boolean
+  /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
   drop: () => () => void
   /** Ends `changed`. With `theirs`, a text of the owner's is put away and the field shows what
       is there: the window says so, with an Undo. `both` is for two texts only: what is there
@@ -211,6 +215,15 @@ export class Line {
       this.#around.send(one.op, one.id).catch(() => {
         // Nobody is left to hear of it. If the window stays after all, it is sent as usual.
       })
+      // A draft that goes on top of a save without an answer says that it expects that text.
+      // If that save never got there, it would be refused, with nobody to hear of it. So it
+      // goes a second time, as a request of its own, over what the server surely has. Only one
+      // of the two fits what is there, and the other one changes nothing.
+      const pref = prefOf(one.op)
+      if (!pref || !('there' in pref)) continue
+      const surely = this.#around.believed(pref.key)
+      if (surely === pref.there) continue
+      this.#around.send(keeps(pref.key, pref.value, surely), crypto.randomUUID()).catch(() => undefined)
     }
   }
 
@@ -262,12 +275,14 @@ export class Line {
       this.#later = undefined
       this.#around.draw()
       this.#lookLater()
-    }, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now()))
+      // Never longer than the patience itself, whatever the clock says by now.
+    }, Math.min(this.#around.slow, Math.max(1, Math.min(...sent) + this.#around.slow - Date.now())))
   }
 
-  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. */
+  /** Nonlinear is asked, and hasn't said yes or no: after the first try, or for long. Also if
+      the Mac's clock was set back since it was sent: then nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || (one.state === 'sending' && Date.now() - one.sentAt >= this.#around.slow)
+    return one.unsure || one.isSlow === true || (one.state === 'sending' && Math.abs(Date.now() - one.sentAt) >= this.#around.slow)
   }
 
   /** The same, or it waits behind one of which that is so. */
@@ -402,10 +417,16 @@ export class Line {
     })
   }
 
+  /** Nothing goes that is being sent at this moment, or that the server has: its answer comes.
+      What goes by itself as soon as Nonlinear answers can go while it is away: else a window
+      with it could never be closed. */
+  #canDrop(one: Waiting): boolean {
+    if (!this.#all.includes(one) || one.state === 'said' || one.state === 'sending') return false
+    return !isOnItsWay(one) || !this.#around.isHere()
+  }
+
   #drop(one: Waiting): () => void {
-    // One that may have been done can't be taken back by forgetting it.
-    const isHere = this.#all.includes(one)
-    if (!isHere || one.state === 'said' || one.state === 'sending' || (isOnItsWay(one) && one.unsure)) return () => undefined
+    if (!this.#canDrop(one)) return () => undefined
     this.#take(one)
     for (const { broken } of one.tell.splice(0)) broken(new Lost(words.letGo))
     this.#around.draw()
@@ -549,6 +570,8 @@ export class Line {
       op,
       ...this.#stateOf(one),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
+      canDrop: this.#canDrop(one),
+      mayBeDone: one.unsure || one.mayBeDone === true,
       ...(clash && { both: { ...clash, mine: mine?.change.to ?? null } }),
       again: () => {
         const { valueNow, listNow } = this.#around

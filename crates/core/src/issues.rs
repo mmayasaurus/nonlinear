@@ -3,19 +3,19 @@
 
 use std::path::Path;
 
-use nonlinear_wire::{Hidden, hidden_in, name_key};
+use nonlinear_wire::{Hidden, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::access::may_change;
+use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
 use crate::duplicates::refuse_copy;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
-use crate::overlaps::plain;
 use crate::projects::in_this_team;
+use crate::relations::set_blockers;
 use crate::search;
 use crate::sizes::{ATTACH, DONE_MEANS, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any};
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
@@ -24,6 +24,7 @@ use crate::{Actor, CoreError, Ctx, NewIssue, Store, Tx};
 const TITLE_LIMIT: usize = 500;
 
 /// An issue that was looked up by its ID.
+#[derive(Clone)]
 pub(crate) struct Found {
     pub id: i64,
     pub team: i64,
@@ -40,10 +41,23 @@ impl Store {
         new: NewIssue,
         anyway: bool,
     ) -> Result<String, CoreError> {
+        self.file_issue(ctx, new, anyway, &[])
+    }
+
+    /// The same for one that waits for others from the start, in one step.
+    pub fn file_issue(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        anyway: bool,
+        blocked_by: &[String],
+    ) -> Result<String, CoreError> {
         // Before the change, which makes everyone else wait.
         let given = Given::read(&new);
-        self.write(ctx, "create_issue", &(&new, anyway), |tx| {
-            insert_issue(tx, &new, given?, anyway)
+        self.write(ctx, "create_issue", &(&new, anyway, blocked_by), |tx| {
+            let issue = insert_issue(tx, &new, given?, anyway)?;
+            set_blockers(tx, &issue, blocked_by, &[])?;
+            Ok(issue.name)
         })
     }
 
@@ -52,7 +66,7 @@ impl Store {
     /// come in with the GitHub import, which has to mark it as outside.
     pub fn comment(&self, ctx: &Ctx, id: &str, body: &str) -> Result<i64, CoreError> {
         self.write(ctx, "comment", &(id, body), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             if body.trim().is_empty() {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
@@ -64,7 +78,7 @@ impl Store {
     /// may on an issue that it may change.
     pub fn add_label(&self, ctx: &Ctx, id: &str, label: &str) -> Result<(), CoreError> {
         self.write(ctx, "add_label", &(id, label), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             may_change(tx, &issue)?;
             let label = parse_label(label)?;
             let mut labels = Labels::on(tx.conn, On::Issue(issue.id), issue.team)?;
@@ -84,7 +98,7 @@ impl Store {
             ));
         }
         self.write(ctx, "set_status", &(id, kind), |tx| {
-            let issue = find_issue(tx.conn, id)?;
+            let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
             by_hand(tx, issue.id, &to, Way::default())
@@ -117,6 +131,23 @@ pub(crate) fn shown_id(id: &str) -> Option<String> {
 /// Looks an issue up by its ID, in any capitals, also by one that it had in another
 /// team. One in the trash isn't given.
 pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError> {
+    let (found, shows) = known_issue(conn, id)?;
+    if shows {
+        return Ok(found);
+    }
+    let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
+    let removed: bool = conn.query_row(sql, [found.id], |r| r.get(0))?;
+    let what = if removed {
+        "was removed for good"
+    } else {
+        "is in the trash"
+    };
+    Err(CoreError::NotFound(format!("{} {what}.", found.name)))
+}
+
+/// The same with those in the trash and those that were removed from there. Says whether it
+/// shows.
+pub(crate) fn known_issue(conn: &Connection, id: &str) -> Result<(Found, bool), CoreError> {
     at_most(NAME, id, "An issue's ID", "An ID looks like ABC-12.")?;
     let (prefix, number) = halves(id).ok_or_else(|| {
         CoreError::Invalid(format!(
@@ -141,18 +172,26 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     let Some((issue, team, trashed)) = found else {
         // One that it had in another team means the same issue, by its ID of today.
         return match once_called(conn, &name)? {
-            Some(issue) => find_issue(conn, &issue_name(conn, issue)?),
+            Some(issue) => known_issue(conn, &issue_name(conn, issue)?),
             None => Err(unknown(&number.to_string())),
         };
     };
-    if trashed {
-        return Err(CoreError::NotFound(format!("{name} is in the trash.")));
-    }
-    Ok(Found {
+    let found = Found {
         id: issue,
         team,
         name,
-    })
+    };
+    Ok((found, !trashed))
+}
+
+/// Whether an issue isn't in the trash, by its number in the database.
+pub(crate) fn is_there(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT issues.trashed_at IS NULL AND teams.trashed_at IS NULL
+         FROM issues JOIN teams ON teams.id = team_id WHERE issues.id = ?1",
+        [issue],
+        |r| r.get(0),
+    )?)
 }
 
 /// Whether two IDs mean the same issue.
@@ -291,7 +330,7 @@ pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> 
     Ok(area.map(name_key).filter(|area| !area.is_empty()))
 }
 
-fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<String, CoreError> {
+fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<Found, CoreError> {
     let Given {
         title,
         kind,
@@ -396,7 +435,7 @@ fn insert_issue(tx: &Tx, new: &NewIssue, given: Given, anyway: bool) -> Result<S
     for label in labels {
         team_labels.put(tx, &issue, label)?;
     }
-    Ok(issue.name)
+    Ok(issue)
 }
 
 /// Adds a comment of a kind, by whoever asks, and gives back its id. The text

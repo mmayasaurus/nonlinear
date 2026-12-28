@@ -161,7 +161,7 @@ export class World {
 
   #fate(flight: Flight, fate: World['fates'][number]['fate'], says?: string) {
     if (kindOf(flight.call.op) !== 'changes') return
-    this.fates.push({ net: flight.net.name, op: flight.call.op, fate, at: clock.now(), ...(says !== undefined && { says }) })
+    this.fates.push({ net: flight.net.name, op: flight.call.op, fate, at: clock.passed(), ...(says !== undefined && { says }) })
   }
 
   /** The answer never gets back. `done`: the call did arrive, and was carried out. */

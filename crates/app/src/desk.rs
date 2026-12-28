@@ -8,10 +8,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use nonlinear_server::{Desk, MacNotice};
-use nonlinear_wire::{AiProgram, SignInTo};
+use nonlinear_server::{Desk, MacNotice, Told};
+use nonlinear_wire::{
+    AiProgram, MacShows, SignInTo, before_the_folder, for_a_shell, is_readable_line,
+};
 use tempfile::TempDir;
 
+use crate::notices::Notices;
 use crate::outside::Outside;
 use crate::saved;
 
@@ -28,6 +31,7 @@ pub trait Front: Send + Sync {
 pub struct Mac {
     pub outside: Arc<dyn Outside>,
     pub front: Arc<dyn Front>,
+    pub notices: Arc<Notices>,
     /// This is what the owner uses every day, and not a copy for tests.
     pub everyday: bool,
     /// The data folder.
@@ -69,6 +73,28 @@ fn sign_in(to: SignInTo) -> (&'static str, &'static str) {
         },
         SignInTo::GitHub => ("GitHub", include_str!("sign_in/github.sh")),
     }
+}
+
+/// The same program for an account that has a folder of its own. The path goes in as one word
+/// for a shell. Nobody but Nonlinear has named that folder, but the home folder is above it.
+fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, String> {
+    const NOT_OPENED: &str = "So nothing was opened.";
+    let (variable, before) = match to {
+        SignInTo::Ai { program, .. } => (program.folder_variable(), before_the_folder(program)),
+        SignInTo::GitHub => (None, &[][..]),
+    };
+    let variable =
+        variable.ok_or_else(|| format!("This program has only one sign-in. {NOT_OPENED}"))?;
+    let folder = folder.to_str().filter(|folder| is_readable_line(folder));
+    let folder = folder.ok_or_else(|| {
+        format!("The path of the account's folder can't stand in a command. {NOT_OPENED}")
+    })?;
+    let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
+    let folder = for_a_shell(folder);
+    let unset = before.join(" ");
+    Ok(format!(
+        "{first}\nexport {variable}={folder}\nunset {unset}\n{rest}"
+    ))
 }
 
 impl Desk for Mac {
@@ -117,8 +143,42 @@ impl Desk for Mac {
         })
     }
 
-    fn tell(&self, _: &MacNotice) -> Result<(), String> {
-        Err("This version of Nonlinear can't show notices on the Mac yet.".into())
+    fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
+        self.notices.tell(notice).map_err(|error| {
+            format!("The Mac couldn't show a notice. Nonlinear itself has it. Details: {error}")
+        })
+    }
+
+    fn notices_there(&self) -> Vec<i64> {
+        self.notices.there()
+    }
+
+    fn notices_over(&self, lines: &[i64]) {
+        self.notices.over(lines);
+    }
+
+    fn mac_shows(&self) -> Result<MacShows, String> {
+        self.notices.look().map_err(|error| {
+            format!("The Mac didn't say whether it shows notices. Try again. Details: {error}")
+        })
+    }
+
+    fn ask_for_notices(&self) -> Result<MacShows, String> {
+        self.notices.ask().map_err(|error| {
+            format!(
+                "The Mac couldn't ask you. Open System Settings, then Notifications, and turn \
+                 them on for Nonlinear there. Details: {error}"
+            )
+        })
+    }
+
+    fn open_notice_settings(&self) -> Result<(), String> {
+        self.notices.open_settings().map_err(|error| {
+            format!(
+                "System Settings couldn't be opened. Open them yourself, choose Notifications, \
+                 and then Nonlinear. Details: {error}"
+            )
+        })
     }
 
     fn badge(&self, waiting: u32) {
@@ -129,22 +189,13 @@ impl Desk for Mac {
         self.front.new_window(address)
     }
 
-    fn sign_in(&self, to: SignInTo) -> Result<(), String> {
-        if matches!(
-            to,
-            SignInTo::Ai {
-                account: Some(_),
-                ..
-            }
-        ) {
-            return Err(
-                "This version of Nonlinear can't sign in to a second account yet. Nothing was \
-                 opened."
-                    .into(),
-            );
-        }
+    fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let (name, words) = sign_in(to);
-        self.sign_in_with(name, words)
+        let words = match folder {
+            Some(folder) => in_its_folder(to, words, folder)?,
+            None => words.to_owned(),
+        };
+        self.sign_in_with(name, &words)
             .map_err(|error| error.to_string())
             .and_then(|program| self.outside.run_in_terminal(&program))
             .map_err(|error| format!("Terminal couldn't be opened. Try again. Details: {error}"))

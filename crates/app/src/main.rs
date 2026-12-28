@@ -25,6 +25,7 @@ mod no_inspector {
 
 mod address;
 mod app;
+mod bundle;
 mod desk;
 mod given;
 mod leaving;
@@ -34,7 +35,11 @@ mod login;
 mod mac;
 mod menu;
 mod note;
+#[cfg(not(feature = "trial"))]
+mod notice_center;
+mod notices;
 mod outside;
+mod pages;
 mod problem;
 mod quit;
 mod reasons;
@@ -46,6 +51,7 @@ mod start;
 mod trial;
 mod turn;
 mod windows;
+mod words;
 
 use std::process::ExitCode;
 

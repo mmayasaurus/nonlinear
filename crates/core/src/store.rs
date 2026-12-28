@@ -23,9 +23,10 @@ use crate::changes::News;
 use crate::error::{about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
+use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
-    files,
+    crew, files, guarded,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -36,6 +37,11 @@ const LOOKS: usize = 4;
 /// How many pages the log holds when SQLite puts it into the database by itself after a
 /// save. This is SQLite's usual number (sqlite.org: c3ref/wal_autocheckpoint.html).
 const LONG_LOG: i64 = 1000;
+
+/// Where SQLite has what it needs on the side, such as to go back within a change. It would
+/// otherwise go into a file as soon as it is over 64 KB, and everybody would wait for the
+/// disk.
+const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
 const MIGRATIONS: &[M] = &[M::up(include_str!("migrations/0001_init.sql"))];
@@ -54,6 +60,9 @@ pub struct Store {
     /// others from getting in.
     key_reader: Mutex<Connection>,
     writer: Mutex<Connection>,
+    /// Held from the note about a file that was sent until the file has its name. Always
+    /// taken before the writer, never after it.
+    pub(crate) naming: Mutex<()>,
     /// True only while `commit` is committing. SQLite can end a
     /// transaction by itself, and whatever ran next would be saved in pieces.
     may_commit: Arc<AtomicBool>,
@@ -78,12 +87,24 @@ struct Asked<'a> {
     input_hash: Vec<u8>,
 }
 
+/// The call that a change is made for, as its events have it.
+#[derive(Clone, Copy)]
+pub(crate) struct Call<'a> {
+    pub op: &'a str,
+    /// The number of its first event, whether or not there is one already.
+    pub step: i64,
+    /// The step that it takes back, if it does that.
+    pub undoes: Option<i64>,
+}
+
 /// One change in progress.
 pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
     pub limits: Limits,
+    /// None for the housekeeping, which nobody asked for.
+    pub(crate) call: Option<Call<'a>>,
 }
 
 impl<'a> Tx<'a> {
@@ -93,6 +114,7 @@ impl<'a> Tx<'a> {
             ctx,
             now,
             limits,
+            call: None,
         }
     }
 }
@@ -133,8 +155,8 @@ impl Store {
             let key_reader = open_reader(&home)?;
             Ok((writer, readers, key_reader))
         };
-        let (writer, readers, key_reader) =
-            files::opened_after_clearing(&home.dir, open).map_err(|e| name_folder(e, &home.dir))?;
+        let (writer, readers, key_reader) = files::opened_after_clearing(&home.dir, open)
+            .map_err(|e| name_folder(e, &home.dir).at_the_start(&home.dir))?;
         home.database_is_open()?;
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
@@ -142,6 +164,7 @@ impl Store {
             readers,
             key_reader: Mutex::new(key_reader),
             writer: Mutex::new(writer),
+            naming: Mutex::default(),
             may_commit,
             stopping: AtomicBool::new(false),
             running: Running::default(),
@@ -218,6 +241,22 @@ impl Store {
         if !self.home.has_its_database() {
             return Ok(false);
         }
+        let (in_use, all_there) = self.empty_the_log(BUSY_TIMEOUT)?;
+        if !all_there {
+            return Err(CoreError::Internal(about_path(
+                "Some of the newest changes are still only in nonlinear.db-wal, because \
+                 something else was still using the database in the folder below. If that was \
+                 another program, close it before Nonlinear is started again.",
+                &self.home.dir,
+            )));
+        }
+        Ok(in_use)
+    }
+
+    /// Puts what is in the log into the database and empties the log. Gives back whether
+    /// somebody still read it after this long, so that it isn't empty, and whether all of it
+    /// is in the database. Whoever wants to save something waits meanwhile.
+    fn empty_the_log(&self, patience: Duration) -> Result<(bool, bool), CoreError> {
         let run = || {
             let mut writer = lock(&self.writer);
             // By the clock. SQLite only adds up the pauses that it asks for, and a Mac that
@@ -226,7 +265,7 @@ impl Store {
             let since = Instant::now();
             writer.busy_handler(Some(move |_| {
                 thread::sleep(Duration::from_millis(20));
-                since.elapsed() < BUSY_TIMEOUT
+                since.elapsed() < patience
             }))?;
             let folded = writer.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                 let (held_up, in_log, in_database): (bool, i64, i64) =
@@ -239,18 +278,16 @@ impl Store {
             // However it ended: the time above is used up then, and whoever saves next
             // wouldn't wait at all.
             writer.busy_timeout(BUSY_TIMEOUT)?;
-            let (in_use, all_there) = folded?;
-            if !all_there {
-                return Err(CoreError::Internal(about_path(
-                    "Some of the newest changes are still only in nonlinear.db-wal, because \
-                     something else was still using the database in the folder below. If that was \
-                     another program, close it before Nonlinear is started again.",
-                    &self.home.dir,
-                )));
-            }
-            Ok(in_use)
+            Ok(folded?)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Whether nothing is left in the log. If somebody goes on reading it, that takes until
+    /// they are done, and nobody waits for that here.
+    pub(crate) fn log_is_empty(&self) -> Result<bool, CoreError> {
+        const MOMENT: Duration = Duration::from_millis(500);
+        Ok(!self.empty_the_log(MOMENT)?.0)
     }
 
     /// Puts what is in the log into the database as far as that goes without waiting for
@@ -297,6 +334,42 @@ impl Store {
 
     pub fn limits(&self) -> Limits {
         self.limits
+    }
+
+    /// Whether SQLite writes over what is taken out of the database, and doesn't only forget
+    /// where it was.
+    pub(crate) fn overwrite_what_goes(&self, on: bool) -> Result<(), CoreError> {
+        lock(&self.writer)
+            .pragma_update(None, "secure_delete", on)
+            .map_err(|e| name_folder(e.into(), &self.home.dir))
+    }
+
+    /// For what has to happen while nobody can change anything, and changes nothing in the
+    /// database itself.
+    pub(crate) fn while_nobody_writes<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        f(&*self.to_save()?).map_err(|e| name_folder(e, &self.home.dir))
+    }
+
+    /// Writes the whole database anew, so that nothing is left in it of what was taken out.
+    /// That goes into the log first, as every save does. Nobody can save meanwhile.
+    ///
+    /// SQLite changes nothing of what is in it (sqlite.org: lang_vacuum.html), so no history
+    /// is needed.
+    pub(crate) fn write_anew(&self) -> Result<(), CoreError> {
+        let run = || {
+            let writer = self.to_save()?;
+            // SQLite builds the new one among its temporary things, and it is as large as the
+            // old one.
+            writer.pragma_update(None, "temp_store", "FILE")?;
+            let done = writer.execute_batch("VACUUM");
+            // However it ended.
+            writer.pragma_update(None, "temp_store", TEMPORARY)?;
+            Ok(done?)
+        };
+        run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
     /// Another connection that can only read, for work that would keep the
@@ -394,8 +467,9 @@ impl Store {
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
-    /// says what it changed in the history, so this is only for signs of life,
-    /// which would bury the rest. Every other change goes through `write`.
+    /// says what it changed in the history, so this is only for signs of life, which
+    /// would bury the rest, and for notes that Nonlinear keeps for itself, such as which
+    /// files were sent. Every other change goes through `write`.
     pub(crate) fn without_history<T>(
         &self,
         f: impl FnOnce(&Tx) -> Result<T, CoreError>,
@@ -435,6 +509,8 @@ impl Store {
         let mut conn = self.to_save()?;
         // Dropping either of these without committing, as a crash does, rolls back.
         let mut outer = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Before anything of theirs is saved or answered.
+        crew::still_here(&outer, ctx.actor)?;
         if let Some(reply) = earlier_reply(&outer, ctx, asked)? {
             return Ok(serde_json::from_str(&reply)?);
         }
@@ -557,6 +633,11 @@ fn earlier_reply(conn: &Connection, ctx: &Ctx, asked: &Asked) -> Result<Option<S
         .optional()?;
     match found {
         None => Ok(None),
+        Some((true, reply)) if reply == GONE => Err(CoreError::Invalid(
+            "That was done already, and it isn't done again. What was said about it then was \
+             removed when the trash was emptied, so look at what is there now."
+                .into(),
+        )),
         Some((true, reply)) => Ok(Some(reply)),
         Some(_) => Err(CoreError::Invalid(
             "That request id was already used for a different request.".into(),
@@ -572,6 +653,15 @@ fn change<T: Serialize>(
 ) -> Result<T, CoreError> {
     let before = tx.conn.total_changes();
     let history = newest_event(tx.conn)?;
+    let call = Call {
+        op: asked.op,
+        step: history + 1,
+        undoes: None,
+    };
+    let tx = &Tx {
+        call: Some(call),
+        ..*tx
+    };
     let outcome = f(tx);
     // After a full disk or a failing one, SQLite may have dropped everything
     // itself. Nothing run since can be saved, so this is a failure either way.
@@ -635,7 +725,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
         // It may go away right now, and SQLite would make a new one.
         how.remove(OpenFlags::SQLITE_OPEN_CREATE);
     }
-    let mut conn = Connection::open_with_flags(database, how)?;
+    let mut conn = guarded::open(database, how)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
@@ -666,9 +756,7 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.pragma_update(None, "foreign_keys", true)?;
     // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
     conn.pragma_update(None, "recursive_triggers", true)?;
-    // What SQLite needs to go back within a change would otherwise go into a file as soon as
-    // it is over 64 KB, and everybody would wait for the disk.
-    conn.pragma_update(None, "temp_store", "MEMORY")?;
+    conn.pragma_update(None, "temp_store", TEMPORARY)?;
     // SQLite makes the log only when it first reads or writes with one. From here
     // on it is there, and `Home` can note which file it is.
     conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
@@ -714,7 +802,7 @@ fn write_safely(conn: &Connection) -> rusqlite::Result<()> {
 /// Another connection, which can only look. Opened after the upgrade and the
 /// switch to WAL.
 fn open_reader(home: &Home) -> Result<Connection, CoreError> {
-    let conn = Connection::open_with_flags(
+    let conn = guarded::open(
         home.database()?,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
@@ -742,6 +830,21 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     }
     copy_database(conn, &partial, &home.dir)?;
     rename_in(&home.dir, &partial, &copy).map_err(failed)
+}
+
+/// How many such copies there are in a data folder. One that the owner made of a copy counts
+/// too: it has the same in it.
+pub(crate) fn how_many_aside(dir: &Path) -> usize {
+    let is_one = |entry: &fs::DirEntry| {
+        let name = entry.file_name();
+        let name = name.to_str().is_some_and(|name| {
+            name.strip_prefix(BEFORE_UPGRADE)
+                .is_some_and(|rest| rest.starts_with('-') && rest.ends_with(".db"))
+        });
+        name && entry.file_type().is_ok_and(|kind| kind.is_file())
+    };
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    entries.filter(is_one).count()
 }
 
 /// Writes all of the database, as it is at one moment, into a file in `dir` that

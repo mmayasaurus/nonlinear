@@ -82,7 +82,13 @@ export function eachChange(op: Op, make: (change: Change, what: What) => Change)
       ? { owner: { place: { ...place, from: made.from, status: made.to } } }
       : op
   }
-  if (typeof op === 'string' || !('edit' in op)) return op
+  if (typeof op === 'string') return op
+  // One issue, together with what it waits for.
+  if ('edit_issue' in op) {
+    const { id, changes } = op.edit_issue
+    return { edit_issue: { ...op.edit_issue, changes: changes.map((one) => make(one, { issue: id })) } }
+  }
+  if (!('edit' in op)) return op
   return { edit: op.edit.map(({ what, changes }) => ({ what, changes: changes.map((one) => make(one, what)) })) }
 }
 
@@ -133,7 +139,7 @@ const alsoWritten: ReadonlySet<Field> = new Set<Field>(['name', 'shown_name', 'a
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key',
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'held_by', 'blocked_by', 'not_blocked_by',
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

@@ -4,8 +4,8 @@
 
 use std::cell::Cell;
 
-use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{Actor, Ctx, Field, NewLabel, What};
+use nonlinear_core::testing::{Bench, owner_ctx, shown};
+use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, What};
 use serde_json::{Value, json};
 
 use super::edits::{add, basics, change_it, drag, new_project, set, status};
@@ -201,15 +201,17 @@ pub fn issues_are_edited(b: &Bench, [one, other]: [&Ctx; 2], says: Says) {
     let ties = format!("{id} blocks {above}");
     let both = ("owner", "issue.relate", "", &*ties);
     says(
-        &|| b.store.relate(&owner_ctx(), &id, "blocks", &above).unwrap(),
+        &|| drop(b.store.relate(&owner_ctx(), &id, "blocks", &above).unwrap()),
         &[both, both],
     );
     let both = ("owner", "issue.unrelate", &*ties, "");
     says(
         &|| {
-            b.store
-                .unrelate(&owner_ctx(), &id, "blocks", &above)
-                .unwrap()
+            drop(
+                b.store
+                    .unrelate(&owner_ctx(), &id, "blocks", &above)
+                    .unwrap(),
+            )
         },
         &[both, both],
     );
@@ -434,4 +436,174 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
     b.store.answer(&owner_ctx(), ask, "Yes.").unwrap();
     b.store.unclaim(one, &id, None).unwrap();
     b.store.unclaim(other, &beside, None).unwrap();
+}
+
+/// Everything that can go into the trash, back out of it and away for good. `one` works in
+/// every team. What it does that is no edit is said here too.
+pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
+    let owner = owner_ctx;
+    let (store, there) = (&b.store, "There and back");
+    let above = b.issue("Has it below");
+    let mut new = new_issue(there);
+    new.parent = Some(above.clone());
+    new.labels = vec!["For the trash".into()];
+    let id = create(b, new);
+    let mut new = new_issue("Below that");
+    new.parent = Some(id.clone());
+    create(b, new);
+    let waits = b.issue("Waits for that");
+    store.relate(&owner(), &id, "blocks", &waits).unwrap();
+    store.claim(one, &id, false, &[]).unwrap();
+    let ask = store.ask(one, question(&id)).unwrap();
+    store.unclaim(one, &id, None).unwrap();
+    let comment = store.comment(&owner(), &id, "Hm.").unwrap();
+    let (sha, _) = store.save_blob(&owner(), &b"1"[..]).unwrap();
+    let file = store.attach(&owner(), &id, "a.csv", &sha).unwrap().id;
+    let fact = store.learn(&owner(), "rule", "Be quick.", None, None);
+    let labels = basics(b).labels;
+    let label = labels.iter().find(|one| one.name == "For the trash");
+    let label = label.unwrap().id;
+    let project = store.add_project(&owner(), new_project("With one issue"));
+    let project = project.unwrap();
+    let mut new = new_issue("In that project");
+    new.project = Some(project);
+    create(b, new);
+    store.add_team(&owner(), "BIN", "To go").unwrap();
+    let mut new = new_issue("In that team");
+    new.team = Some("BIN".into());
+    new.parent = Some(above);
+    let in_it = create(b, new);
+    // Issues of other teams show what it is to them.
+    let mut new = new_issue("Below the one in that team");
+    new.parent = Some(in_it.clone());
+    create(b, new);
+    let waits = b.issue("Waits for the one in that team");
+    store.relate(&owner(), &in_it, "blocks", &waits).unwrap();
+
+    let with_it = [("owner", "issue.trash", "In that project", "")];
+    let back_with_it = [("owner", "issue.put_back", "", "In that project")];
+    for (kind, id, name, [event, back], also) in [
+        (
+            TrashKind::Issue,
+            id.clone(),
+            there,
+            ["issue.trash", "issue.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Comment,
+            comment.to_string(),
+            "Hm.",
+            ["comment.trash", "comment.put_back"],
+            None,
+        ),
+        (
+            TrashKind::File,
+            file.to_string(),
+            "a.csv",
+            ["attachment.trash", "attachment.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Fact,
+            fact.unwrap().to_string(),
+            "Be quick.",
+            ["brain.trash", "brain.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Label,
+            label.to_string(),
+            "For the trash",
+            ["label.trash", "label.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Project,
+            project.to_string(),
+            "With one issue",
+            ["project.trash", "project.put_back"],
+            Some((&with_it, &back_with_it)),
+        ),
+        (
+            TrashKind::Team,
+            "BIN".into(),
+            "To go (BIN)",
+            ["team.trash", "team.put_back"],
+            None,
+        ),
+    ] {
+        // What a comment says isn't read while it is in the trash.
+        let before = if kind == TrashKind::Comment { "" } else { name };
+        let (gone, come) = also.map_or((&[][..], &[][..]), |(gone, come)| (gone, come));
+        says(
+            &|| store.trash(&owner(), kind, &id).unwrap(),
+            &[&[("owner", event, before, "")], gone].concat(),
+        );
+        says(
+            &|| store.put_back(&owner(), kind, &id).unwrap(),
+            &[&[("owner", back, "", name)], come].concat(),
+        );
+    }
+
+    // Somebody who has something and owns it.
+    let gone = b.agent("agent-r", "one");
+    let its = b.issue("Has to be let go");
+    store.claim(&gone.ctx(), &its, false, &[]).unwrap();
+    change_it(
+        b,
+        What::Issue(its),
+        Field::Owners,
+        json!(null),
+        add(json!(["agent-r"])),
+    )
+    .unwrap();
+    let id = gone.id.to_string();
+    let place = "SELECT program || ' in ' || folder FROM sessions WHERE id = ?1";
+    let place = store.read(|c| Ok(c.query_row(place, [&gone.session], |r| r.get(0))?));
+    let place: String = place.unwrap();
+    says(
+        &|| store.trash(&owner(), TrashKind::Crew, &id).unwrap(),
+        &[
+            ("owner", "session.end", &place, ""),
+            (
+                "owner",
+                "claim.end",
+                "agent-r",
+                "The owner retired its agent",
+            ),
+            ("owner", "issue.status", "In progress", "To do"),
+            ("owner", "issue.owners", "agent-r", ""),
+            ("owner", "crew.retire", "agent-r", ""),
+        ],
+    );
+    says(
+        &|| store.put_back(&owner(), TrashKind::Crew, &id).unwrap(),
+        &[("owner", "crew.bring_back", "", "agent-r")],
+    );
+
+    store.answer(&owner(), ask, "Yes.").unwrap();
+    let these = [
+        (TrashKind::File, file.to_string()),
+        (TrashKind::Label, label.to_string()),
+        (TrashKind::Team, "BIN".to_owned()),
+    ];
+    let these = these.map(|(kind, id)| TrashId { kind, id });
+    let to_trash: Vec<ToTrash> = these.iter().cloned().map(Into::into).collect();
+    store.trash_all(&owner(), &to_trash).unwrap();
+    let names = format!("File number {file}, Label number {label}, The team BIN");
+    says(
+        &|| {
+            assert!(
+                store
+                    .empty_trash(&owner(), &shown(store, &these))
+                    .unwrap()
+                    .finished
+            )
+        },
+        &[
+            ("owner", "trash.empty", "", &names),
+            ("system", "trash.finished", "", "Nothing of it is left"),
+        ],
+    );
 }

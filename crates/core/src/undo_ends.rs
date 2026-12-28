@@ -1,0 +1,252 @@
+//! What came about since a change, and what taking that change back would end: a claim, and that
+//! an issue is stuck. Or what would go along: what is in a project or a team by now that is to
+//! go into the trash again.
+//!
+//! None of it is a field that has another value now, so what takes something back doesn't
+//! notice by itself. An edit, for example, only finds a status that fits what it was.
+
+use rusqlite::{Connection, ToSql};
+use serde_json::json;
+
+use crate::edit_events::name_of;
+use crate::stuck::{Stuck, stuck_now};
+use crate::things::begin;
+use crate::trash::Binned;
+use crate::views::shown;
+use crate::{Actor, ChangedSince, CoreError, Field, TrashKind, given_back};
+
+/// What a sentence calls a claim. It has no field.
+const CLAIM: &str = "claim";
+
+/// The marks of the issues that a step is about, from before anything of it goes back.
+pub(crate) struct Marks(Vec<(i64, Stuck)>);
+
+impl Marks {
+    /// Without those that the step has put there itself. Taking them away is what is asked for.
+    pub(crate) fn of(conn: &Connection, step: &[i64]) -> Result<Marks, CoreError> {
+        let step = json!(step).to_string();
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT issue_id FROM events
+             WHERE id IN (SELECT value FROM json_each(?1)) AND issue_id IS NOT NULL",
+        )?;
+        let issues = statement
+            .query_map([&step], |r| r.get(0))?
+            .collect::<Result<Vec<i64>, _>>()?;
+        let mut its_own = conn.prepare(
+            "SELECT after -> 'fields' -> ?3 FROM events
+             WHERE id IN (SELECT value FROM json_each(?1)) AND issue_id = ?2
+               AND after -> 'fields' ->> ?3 IS NOT NULL",
+        )?;
+        let mut marks = Vec::new();
+        for issue in issues {
+            let Some(stuck) = stuck_now(conn, issue)? else {
+                continue;
+            };
+            let name = name_of(Field::NotStuck);
+            let own = its_own
+                .query_map((&step, issue, name), |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let is_it =
+                |own: &String| serde_json::from_str(own).is_ok_and(|own: Stuck| own == stuck);
+            if !own.iter().any(is_it) {
+                marks.push((issue, stuck));
+            }
+        }
+        Ok(Marks(marks))
+    }
+
+    /// Those that are gone now.
+    pub(crate) fn gone(
+        self,
+        conn: &Connection,
+        called: impl Fn(i64) -> Result<String, CoreError>,
+    ) -> Result<Vec<ChangedSince>, CoreError> {
+        let mut gone = Vec::new();
+        for (issue, stuck) in self.0 {
+            if stuck_now(conn, issue)?.is_some() {
+                continue;
+            }
+            let what = called(issue)?;
+            gone.push(ChangedSince {
+                also: Some(format!("{what} is stuck by now, and wouldn't be any more.")),
+                what,
+                field: Some(Field::NotStuck),
+                called: Field::NotStuck.called().into(),
+                now: Some(given_back(&stuck.reason)),
+                back: None,
+                by: Some(shown(conn, stuck.by)?),
+                at: Some(stuck.at),
+            });
+        }
+        Ok(gone)
+    }
+}
+
+/// A claim that has just ended.
+pub(crate) struct Ended {
+    pub issue: i64,
+    pub crew: i64,
+    pub said: ChangedSince,
+}
+
+/// The claims that ended after this event.
+pub(crate) fn claims_over(
+    conn: &Connection,
+    after: i64,
+    called: impl Fn(i64) -> Result<String, CoreError>,
+) -> Result<Vec<Ended>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT claims.issue_id, claims.crew_id, claims.kind = 'check', claims.started_at
+         FROM events JOIN claims ON claims.id = before ->> 'claim'
+         WHERE events.id > ?1 AND events.kind = 'claim.end' ORDER BY events.id",
+    )?;
+    let mut rows = statement.query([after])?;
+    let mut over = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (issue, crew, checks): (i64, i64, bool) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let name = shown(conn, Actor::Crew(crew).author()?)?;
+        let what = called(issue)?;
+        let (does, now) = match checks {
+            true => ("checks", format!("{name}, to check it")),
+            false => ("works on", name.clone()),
+        };
+        over.push(Ended {
+            issue,
+            crew,
+            said: ChangedSince {
+                also: Some(format!("{name} {does} {what} by now, and that would end.")),
+                what,
+                field: None,
+                called: CLAIM.into(),
+                now: Some(now),
+                back: None,
+                by: Some(name),
+                at: Some(row.get(3)?),
+            },
+        });
+    }
+    Ok(over)
+}
+
+/// Whether that is a claim that ended.
+pub(crate) fn is_a_claim(one: &ChangedSince) -> bool {
+    one.field.is_none() && one.called == CLAIM
+}
+
+/// What came into a project or a team since this step has put it back. `None` if nothing did.
+/// It would go into the trash with it, and whoever takes that back can't know. Also gives back
+/// a sentence for afterwards.
+pub(crate) fn came_in_since(
+    conn: &Connection,
+    one: &Binned,
+    step: &[i64],
+) -> Result<Option<(ChangedSince, String)>, CoreError> {
+    let new = "WITH since AS (SELECT * FROM events
+                   WHERE id > (SELECT max(value) FROM json_each(:step)))";
+    // The first thing that happened to something says whether it was there: one that went into
+    // the trash was, and one that came back from there, or that is new, wasn't.
+    let new_ones = |which: &str, name: &str, added: &str| {
+        format!(
+            "SELECT it FROM
+                 (SELECT {which} AS it, kind, min(id) FROM since
+                  WHERE kind IN ('{added}', '{name}.trash', '{name}.put_back') GROUP BY 1)
+             WHERE kind != '{name}.trash'"
+        )
+    };
+    let issues = match one.kind {
+        // Those that came back with it are in the step.
+        TrashKind::Project => "SELECT id FROM issues
+             WHERE project_id = :it AND trashed_at IS NULL AND id NOT IN
+                 (SELECT issue_id FROM events
+                  WHERE id IN (SELECT value FROM json_each(:step)) AND issue_id IS NOT NULL)"
+            .into(),
+        TrashKind::Team => format!(
+            "SELECT id FROM issues WHERE team_id = :it AND trashed_at IS NULL AND (id IN ({})
+                 OR id IN (SELECT issue_id FROM
+                     (SELECT issue_id, before ->> 'team' AS team, min(id) FROM since
+                      WHERE kind = 'issue.team' GROUP BY 1)
+                     WHERE team != :it))",
+            new_ones("issue_id", "issue", "issue.create")
+        ),
+        _ => return Ok(None),
+    };
+    let of_the_team = one.kind == TrashKind::Team;
+    let mut came = Vec::new();
+    for (kind, sql) in [
+        (TrashKind::Issue, issues),
+        (
+            TrashKind::Project,
+            format!(
+                "SELECT id FROM projects
+                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
+                new_ones("after ->> 'project'", "project", "project.add")
+            ),
+        ),
+        (
+            TrashKind::Label,
+            format!(
+                "SELECT id FROM labels
+                 WHERE :is_team AND team_id = :it AND trashed_at IS NULL AND id IN ({})",
+                new_ones("after ->> 'label'", "label", "label.create")
+            ),
+        ),
+        (
+            TrashKind::Fact,
+            format!(
+                "SELECT brain.id FROM brain LEFT JOIN projects ON projects.id = project_id
+                 WHERE iif(:is_team, :it IN (brain.team_id, projects.team_id), project_id = :it)
+                     AND brain.trashed_at IS NULL AND brain.id IN ({})",
+                new_ones(
+                    // One that went into the trash has its number only before.
+                    "coalesce(after ->> 'brain', before ->> 'brain')",
+                    "brain",
+                    "brain.add"
+                )
+            ),
+        ),
+    ] {
+        let mut statement = conn.prepare(&format!("{new} {sql} ORDER BY 1"))?;
+        let step = json!(step).to_string();
+        let values: [(&str, &dyn ToSql); 3] = [
+            (":step", &step),
+            (":it", &one.id),
+            (":is_team", &of_the_team),
+        ];
+        // Not each of them asks for whether it is a team.
+        for (name, value) in values {
+            if let Some(at) = statement.parameter_index(name)? {
+                statement.raw_bind_parameter(at, value)?;
+            }
+        }
+        let mut rows = statement.raw_query();
+        while let Some(row) = rows.next()? {
+            came.push(Binned::numbered(conn, kind, row.get(0)?)?.name);
+        }
+    }
+    if came.is_empty() {
+        return Ok(None);
+    }
+    let which = came.join(", ");
+    let (things, they) = match came.len() {
+        1 => ("thing", "it"),
+        _ => ("things", "they"),
+    };
+    let also = format!(
+        "{} has {} more {things} by now, and {they} would go with it: {which}.",
+        begin(&one.name),
+        came.len()
+    );
+    let after = format!(" With it went what came in since: {which}.");
+    let since = ChangedSince {
+        what: one.name.clone(),
+        field: None,
+        called: "contents".into(),
+        now: Some(which),
+        back: None,
+        // Nobody has changed the thing itself.
+        by: None,
+        at: None,
+        also: Some(also),
+    };
+    Ok(Some((since, after)))
+}

@@ -1,8 +1,9 @@
 //! Which issues that someone has now touch the same files.
 
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
+use nonlinear_wire::plain;
 use rusqlite::Connection;
 
 use crate::issues::Found;
@@ -110,25 +111,6 @@ pub(crate) fn with_the_same_files(
         found.extend(others.map(|other| other.issue));
     }
     Ok(found)
-}
-
-/// A path as its text reads it, without asking the disk: it belongs to an
-/// agent's worktree, not to the folder this program is in. `..` takes away the
-/// ordinary part before it and otherwise stays, but right after the root it
-/// means the root.
-pub(crate) fn plain(path: &Path) -> PathBuf {
-    let mut parts = Vec::new();
-    // Comparing by parts leaves a slash at the end out of it.
-    for part in path.components() {
-        match (part, parts.last()) {
-            (Component::CurDir, _) | (Component::ParentDir, Some(Component::RootDir)) => {}
-            (Component::ParentDir, Some(Component::Normal(_))) => {
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    parts.iter().collect()
 }
 
 /// The files that an issue touches, ready to be compared with another's. Two lists

@@ -25,7 +25,8 @@ fn two_teams() -> Bench {
 
 fn move_to(b: &Bench, ids: &[&str], team: &str) -> Result<Vec<MovedIssue>, CoreError> {
     let ids: Vec<String> = ids.iter().map(|id| (*id).into()).collect();
-    b.store.move_to_team(&owner_ctx(), &ids, team)
+    let moved = b.store.move_to_team(&owner_ctx(), &ids, team)?;
+    Ok(moved.issues)
 }
 
 /// Moves one and gives back its new ID.
@@ -632,6 +633,42 @@ fn drafts(b: &Bench) -> Vec<(String, serde_json::Value)> {
         .collect();
     all.sort_by(|one, other| one.0.cmp(&other.0));
     all
+}
+
+/// Taking a move back with undo is a move as well: the drafts are under the old ID again, and
+/// a window is told both names.
+#[test]
+fn what_the_owner_began_to_write_comes_back_with_an_issue_whose_move_is_undone() {
+    let b = two_teams();
+    b.issue("The first");
+    set_draft(&b, "draft.TST-1.comment", draft("", "About the first"));
+    let there = b
+        .store
+        .move_to_team(&owner_ctx(), &["TST-1".to_owned()], "OTH")
+        .unwrap();
+    let keys = || {
+        drafts(&b)
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(), ["draft.OTH-1.comment"]);
+    // Written there since.
+    set_draft(&b, "draft.OTH-1.description", draft("", "Begun over there"));
+    let at = newest_event(&b);
+    b.store.undo(&owner_ctx(), there.events[0], None).unwrap();
+    assert_eq!(keys(), ["draft.TST-1.comment", "draft.TST-1.description"]);
+    let mut named = b.store.changes_since(at).unwrap().drafts;
+    named.sort();
+    assert_eq!(
+        named,
+        [
+            "draft.OTH-1.comment",
+            "draft.OTH-1.description",
+            "draft.TST-1.comment",
+            "draft.TST-1.description",
+        ]
+    );
 }
 
 #[test]

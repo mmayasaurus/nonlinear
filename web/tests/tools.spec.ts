@@ -260,21 +260,27 @@ test('a change that is refused has to be said, and a screen that keeps it to its
   const { title, priority, description } = await nonlinear.call({ view: { id: 'TST-2' } })
   // Something short: a message says it.
   await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'priority', from: priority, to: 1 }] }]))
-  // Words that no screen shows: they are in the list behind the bar.
+  // Words that no screen shows: they are in the list behind the bar. Afterwards the list is
+  // closed and nothing of it is left, so the next one can come at once.
   await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Another title' }] }]))
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Not saved' })).toHaveCount(0)
+  await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+  await expect(page.locator('.toast[data-stays]')).toHaveCount(0)
+  await expectRefusalIsSaid(page, () => edit([{ what: { issue: 'TST-2' }, changes: [{ field: 'title', from: title, to: 'Yet another title' }] }]))
+  expect(await page.evaluate(() => (window as unknown as { store: Store }).store.unsaved().length)).toBe(0)
   // What a screen shows by itself, beside its field. The letters before that are only a draft.
   const field = page.getByRole('textbox', { name: 'The title of TST-1', exact: true })
   await expectRefusalIsSaid(page, async () => {
     await field.fill('Typed into the field')
     await field.press('Enter')
   })
-  // That screen shows only the first thing of its issue beside the field, and takes the others
-  // from the window's list all the same. Without the page's own list of everything, the second
-  // one is said nowhere.
-  await page.getByRole('list', { name: 'Not saved' }).evaluate((list: HTMLElement) => {
-    list.style.display = 'none'
-  })
+  // A screen that takes all of its issue from the window's list and then shows nothing of it:
+  // that one is said nowhere. Here the test hides what the page shows of it.
+  for (const shows of [page.getByRole('list', { name: 'Not saved' }), page.getByLabel('What isn’t saved of TST-1')]) {
+    await shows.evaluate((part: HTMLElement) => {
+      part.style.display = 'none'
+    })
+  }
   const second = () => edit([{ what: { issue: 'TST-1' }, changes: [{ field: 'description', from: description, to: 'Kept quiet' }] }])
   await expect(expectRefusalIsSaid(page, second, { timeout: 2_000 })).rejects.toThrow(/nothing in the window says/)
   // And what changes nothing is no change.

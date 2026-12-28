@@ -3,6 +3,7 @@ import type { CopyKind } from "./CopyKind.ts";
 import type { CrewView } from "./CrewView.ts";
 import type { LabelView } from "./LabelView.ts";
 import type { ProjectView } from "./ProjectView.ts";
+import type { RetiredView } from "./RetiredView.ts";
 import type { TeamView } from "./TeamView.ts";
 import type { JsonValue } from "./serde_json/JsonValue.ts";
 
@@ -18,6 +19,10 @@ teams: Array<TeamView>, projects: Array<ProjectView>, labels: Array<LabelView>,
  * By name.
  */
 crew: Array<CrewView>, 
+/**
+ * Those who aren't in the crew any more, whoever retired last first.
+ */
+retired: Array<RetiredView>, 
 /**
  * Without the drafts: see `WindowOp::Drafts`.
  */

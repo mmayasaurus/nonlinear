@@ -36,7 +36,7 @@ const statuses = (['todo', 'progress', 'review', 'done'] as const).map((kind, i)
 /** One team, `TST`, and nothing else. */
 export const fewBasics: Basics = {
   teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }],
-  projects: [], labels: [], crew: [], prefs: {}, unread: [], copy: 'test', at: 1,
+  projects: [], labels: [], crew: [], retired: [], prefs: {}, unread: [], copy: 'test', at: 1,
 }
 
 /** A call that waits for the test to answer it. */
@@ -315,7 +315,7 @@ export class Listed implements Carrier {
     const event = Math.min(this.at, (before ?? Infinity) - 1)
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      can_undo: false, outside: false,
+      can_undo: false, undone: false, step: null, outside: false,
     }
     return event < 1 ? [] : [line]
   }

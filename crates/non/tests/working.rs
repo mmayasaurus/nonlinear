@@ -389,6 +389,23 @@ fn a_refusal_says_which_command_helps() {
     team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": crew } } }));
     let why = a.fails(2, &["done", &id, "It works"]);
     assert!(why.contains("non next"), "{why}");
+    // What it wrote is on no issue, and it can still say it there.
+    let kept = "\nYour report wasn't saved. To put it on the issue as a comment: non comment TST-1 \
+                TEXT\n";
+    assert!(why.contains(kept), "{why}");
+    let (code, value) = a.json(&["done", &id, "It works"]);
+    let message = value["error"]["message"].as_str().unwrap();
+    assert!(code == 2 && message.ends_with(kept.trim_end()), "{value}");
+    assert_eq!(a.ok(&["comments", &id]), json!([]));
+    a.does(&["comment", &id, "It works"]);
+    // It doesn't stand there if nothing long was written, or if there is no such issue.
+    let why = a.fails(2, &["unclaim", &id]);
+    assert!(!why.contains("saved"), "{why}");
+    let why = a.fails(1, &["done", "TST-99", "It works"]);
+    assert_eq!(
+        why,
+        "There is no issue TST-99.\nYour report wasn't saved, so keep it.\n"
+    );
     a.does(&["sign-off"]);
     let why = a.fails(1, &["next"]);
     assert!(why.contains("Sign on first"), "{why}");
@@ -397,6 +414,37 @@ fn a_refusal_says_which_command_helps() {
     a.does(&["sign-on"]);
     let why = a.fails(1, &["claim", "TST-99"]);
     assert!(!why.contains("sign-on"), "{why}");
+}
+
+/// Nobody can claim it there, so that isn't what it is told to type.
+#[test]
+fn an_agent_whose_issue_went_into_the_trash_is_told_to_do_something_else() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let one = json!({ "kind": "issue", "id": id, "held_by": "agent-a" });
+    let events = team.owner(json!({ "owner": { "trash": [one] } }));
+    // Nobody can comment on it there either.
+    for (words, more) in [
+        (&["comment", &id, "Half of it."][..], ""),
+        (
+            &["done", &id, "It works"],
+            "\nYour report wasn't saved, so keep it.",
+        ),
+    ] {
+        assert_eq!(
+            a.fails(2, words),
+            format!(
+                "Your claim on TST-1 ended less than a minute ago: the owner put it in the trash. \
+                 Stop working on it.{more}\nWhat else there is: non next\n"
+            )
+        );
+    }
+    // Once it is back, somebody can.
+    team.owner(json!({ "owner": { "undo": { "event": events[0] } } }));
+    let why = a.fails(2, &["done", &id, "It works"]);
+    assert!(why.contains("\nTo claim it: non claim TST-1\n"), "{why}");
 }
 
 #[test]

@@ -770,8 +770,17 @@ fn a_name_that_cant_be_used_is_refused() {
             "{message}"
         );
     }
+    // Nor a path that no file on a Mac can have.
+    let from = |length: usize| format!("/{}", "a".repeat(length - 1));
+    let attach = |from: &str| {
+        let owner = owner_ctx();
+        b.store.attach_from(&owner, &id, "a.txt", &sha, Some(from))
+    };
+    let message = invalid(attach(&from(1025)));
+    assert!(message.contains("1,024 characters at most"), "{message}");
     assert_eq!(history(&b), before);
     assert_eq!(files(&b, &id), []);
+    attach(&from(1024)).unwrap();
     b.store
         .attach(&owner_ctx(), &id, &"a".repeat(255), &sha)
         .unwrap();
@@ -1005,15 +1014,30 @@ fn nonlinear_itself_cant_attach_either() {
     assert_eq!(history(&b), before);
 }
 
+/// Nobody waits for a file that arrives slowly. At the end one line says that it was sent, so
+/// that it can go if nobody attaches it, and nothing else changes.
 #[test]
-fn saving_a_file_changes_nothing_in_the_database() {
+fn saving_a_file_only_leaves_a_note_in_the_database() {
     let b = Bench::new();
     let agent = b.agent("agent-a", "family-x");
+    let before = history(&b);
     let written = listen(&b, true);
     for ctx in [owner_ctx(), agent.ctx()] {
         b.store.save_blob(&ctx, &b"abc"[..]).unwrap();
+        let mut asked = std::mem::take(&mut *written.lock().unwrap());
+        asked.retain(|sql| !sql.starts_with("SELECT"));
+        let begins = |sql: &str| sql.split('(').next().unwrap().to_owned();
+        let begins: Vec<_> = asked.iter().map(|sql| begins(sql)).collect();
+        // With the housekeeping that comes with any change.
+        let wanted = [
+            "BEGIN IMMEDIATE",
+            "INSERT INTO settings",
+            "INSERT INTO sent_files",
+            "COMMIT",
+        ];
+        assert_eq!(begins, wanted);
     }
-    assert_eq!(*written.lock().unwrap(), Vec::<String>::new());
+    assert_eq!(history(&b), before);
 }
 
 // ---- Who added each version ----

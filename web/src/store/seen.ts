@@ -79,13 +79,13 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
 
 function shared(basics: Basics | undefined, before: SharedBasics | undefined): SharedBasics | undefined {
   if (!basics) return undefined
-  const { teams, projects, labels, crew, copy, unread } = basics
-  const now = { teams, projects, labels, crew, copy, unread }
+  const { teams, projects, labels, crew, retired, copy, unread } = basics
+  const now = { teams, projects, labels, crew, retired, copy, unread }
   return before && same(before, now) ? before : now
 }
 
 function sayTheSame(some: readonly Unsaved[], others: readonly Unsaved[]): boolean {
-  const says = ({ key, op, state, says: words, both }: Unsaved) => ({ key, op, state, words, both })
+  const says = ({ key, op, state, says: words, both, canDrop, mayBeDone }: Unsaved) => ({ key, op, state, words, both, canDrop, mayBeDone })
   return some.length === others.length && same(some.map(says), others.map(says))
 }
 

@@ -392,13 +392,17 @@ impl Running {
     }
 
     /// Waits until everything that happened in a worktree so far was looked at. The
-    /// system says what happens there in its order, and git is asked about this file.
+    /// system says what happens there in its order, and git is asked about these files.
     fn has_seen_all(&self, place: &Place, tree: &Path) {
-        let name = format!("{}.log", Uuid::new_v4());
-        fs::write(tree.join(&name), "a mark").unwrap();
-        until("the mark to be seen", || {
-            place.asked().iter().any(|asked| asked.ends_with(&name))
-        });
+        // Once git is asked about the second one, it has answered about all before the first.
+        for _ in 0..2 {
+            let name = format!("{}.log", Uuid::new_v4());
+            // Saved again and again: while a sign waits to be noted, no file is kept.
+            until("the mark to be seen", || {
+                fs::write(tree.join(&name), "a mark").unwrap();
+                place.asked().iter().any(|asked| asked.ends_with(&name))
+            });
+        }
         self.rounds();
     }
 
@@ -973,6 +977,7 @@ fn what_changes_where_a_run_has_ended_is_somebody_elses_work() {
             worktree: Some(tree.clone()),
             session: Some("run-1".into()),
             program_run: None,
+            settings: None,
         });
         let said = s
             .store

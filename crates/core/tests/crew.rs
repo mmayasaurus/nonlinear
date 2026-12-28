@@ -79,6 +79,7 @@ fn at(folder: &Path, run: Option<&str>) -> Place {
         worktree: None,
         session: run.map(Into::into),
         program_run: None,
+        settings: None,
     }
 }
 
@@ -415,7 +416,7 @@ fn a_revoked_key_or_a_trashed_crew_member_is_refused() {
     trash(&b, other);
     assert_eq!(b.store.crew_for_key(&key_b).unwrap(), None);
     let signed = sign_on(&b, other, on(&folder(&b, "project")));
-    assert!(matches!(signed, Err(CoreError::Forbidden(_))));
+    assert!(matches!(signed, Err(CoreError::UnknownKey)));
     assert_eq!(count(&b, "sessions"), 0);
 }
 
@@ -428,7 +429,7 @@ fn only_a_crew_member_signs_on() {
         assert!(matches!(signed, Err(CoreError::Forbidden(_))), "{actor:?}");
     }
     let unknown = sign_on(&b, 999, on(&project));
-    assert!(matches!(unknown, Err(CoreError::Forbidden(_))));
+    assert!(matches!(unknown, Err(CoreError::UnknownKey)));
 }
 
 #[test]
@@ -1251,7 +1252,7 @@ fn a_taken_name_says_who_has_it() {
     }
     assert!(refusal("AG\u{cb}NT-A").contains("Capital letters"));
     trash(&b, id);
-    assert!(refusal("Ag\u{eb}nt-a").contains("trash"));
+    assert!(refusal("Ag\u{eb}nt-a").contains("retired"));
 }
 
 #[test]

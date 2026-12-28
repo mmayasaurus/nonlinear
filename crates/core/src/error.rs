@@ -10,7 +10,7 @@ use crate::backup_keep::{BACKUPS, snapshots_in};
 use crate::before_start::{has_a_copy, is_explained};
 use crate::issues::quoted;
 use crate::things::begin;
-use crate::{CantUse, Field};
+use crate::{CantUse, ChangedSince, Field, HeldIssue};
 
 /// Why an agent has to stand down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,10 @@ impl StandDownCode {
         }
     }
 }
+
+/// What whoever has a key that opens nothing is told.
+pub const UNKNOWN_KEY: &str = "That key doesn't work any more, or never did. The ones that do are \
+     in the files keys.json and read.key in Nonlinear's data folder.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -75,6 +79,24 @@ pub enum CoreError {
         /// and a flag has `flagged_at`.
         now: Value,
     },
+    /// What somebody wants to take back has changed again since then, so nothing was saved.
+    #[error("{}", since_words(.changed))]
+    ChangedSince {
+        changed: Vec<ChangedSince>,
+        /// A short mark of all that, for a yes to it: see `Store::undo`.
+        shown: String,
+    },
+    /// Somebody works on something that is to go into the trash, or in it.
+    #[error("{message}")]
+    Held {
+        message: String,
+        /// All of them.
+        held: Vec<HeldIssue>,
+    },
+    /// Whoever asked isn't in the crew any more. Their key opened something when they asked,
+    /// and since then the owner has retired them.
+    #[error("{}", UNKNOWN_KEY)]
+    UnknownKey,
     #[error("{0}")]
     Internal(String),
     /// The data folder can't be used as it is.
@@ -91,9 +113,37 @@ impl CoreError {
         let before_a_start = |why: &CantUse| *why == CantUse::Damaged;
         is_damaged(self) || matches!(self, CoreError::CantUse { why, .. } if before_a_start(why))
     }
+
+    /// The same for whoever starts Nonlinear, who has made no change. Nonlinear puts no rule into
+    /// a database that refuses a start, but somebody else can have.
+    pub fn at_the_start(self, dir: &Path) -> CoreError {
+        match self {
+            CoreError::Internal(message) if message == AGAINST_A_RULE => {
+                CoreError::Internal(about_path(
+                    "The database in the folder below has a rule that refuses what every start \
+                     saves, so Nonlinear doesn't start. Put back a backup from a time when it \
+                     still started, or ask whoever gave you this folder.",
+                    dir,
+                ))
+            }
+            other => other,
+        }
+    }
 }
 
 fn changed_words(what: &str, field: Field, now: &Value) -> String {
+    if let Some(losing) = losing_words(now) {
+        return format!("{losing} So nothing was saved yet. Say that you know it, then try again.");
+    }
+    format!(
+        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
+        begin(what),
+        field.called()
+    )
+}
+
+/// How many things would lose a label, if that is what `CoreError::Changed` is about.
+pub(crate) fn losing_words(now: &Value) -> Option<String> {
     // A change to a group of labels that would take some of them off. Somebody has to
     // know how many before they say yes.
     let losing = |of: &str| now[of].as_u64().unwrap_or(0);
@@ -117,16 +167,31 @@ fn changed_words(what: &str, field: Field, now: &Value) -> String {
         } else {
             "have"
         };
-        return format!(
+        return Some(format!(
             "{count} {have} several labels of that group, and would keep only the one that was \
-             put on last. So nothing was saved yet. Say that you know it, then try again."
-        );
+             put on last."
+        ));
     }
-    format!(
-        "{} has another {} by now, so nothing was saved. Look at what is there now, then decide.",
-        begin(what),
-        field.called()
-    )
+    None
+}
+
+/// Whether nobody has changed the thing itself, and it is only that something else hangs on it
+/// by now.
+pub(crate) fn nobody_changed(one: &ChangedSince) -> bool {
+    one.by.is_none() && one.also.is_some()
+}
+
+fn since_words(over: &[ChangedSince]) -> String {
+    let changed: Vec<_> = over.iter().filter(|one| !nobody_changed(one)).collect();
+    let what = match changed.as_slice() {
+        [] => "Taking this back would change more than that".into(),
+        [one] => format!("The {} of {} has changed since then", one.called, one.what),
+        several => format!("{} things have changed since then", several.len()),
+    };
+    let mut said = vec![format!("{what}, so nothing was saved.")];
+    said.extend(over.iter().filter_map(|one| one.also.clone()));
+    said.push("Look at what is there now, then decide.".into());
+    said.join(" ")
 }
 
 /// Every message about a failed change has this in it.
@@ -134,6 +199,10 @@ const NOT_SAVED: &str = ", so nothing was saved";
 
 pub(crate) const DISK_FULL: &str =
     "The disk is full, so nothing was saved. Free up some space and try again.";
+
+/// `CoreError::at_the_start` replaces it.
+const AGAINST_A_RULE: &str =
+    "That change breaks one of the database's rules, so nothing was saved.";
 
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
@@ -347,8 +416,14 @@ impl From<rusqlite::Error> for CoreError {
                 "The database is busy, so nothing was saved. Try again in a moment."
             }
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => DAMAGED,
-            Some(ErrorCode::ConstraintViolation) => {
-                "That change breaks one of the database's rules, so nothing was saved."
+            Some(ErrorCode::ConstraintViolation) => AGAINST_A_RULE,
+            // The index for searching has no code for it, only words: what it keeps about
+            // itself isn't there.
+            _ if error
+                .to_string()
+                .contains("invalid fts5 file format (found 0,") =>
+            {
+                DAMAGED
             }
             _ => return bug(error),
         };

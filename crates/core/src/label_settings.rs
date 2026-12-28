@@ -7,19 +7,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::name_key;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use crate::edit::nobody_knows;
+use crate::edit::{Purpose, nobody_knows};
 use crate::edit_events::Said;
 use crate::edit_forms::{GroupSeen, object};
-use crate::edit_rules::Rule;
+use crate::edit_rules::{Kind, Rule};
 use crate::issues::touch;
 use crate::label_names::{OWNER_CHECKS, clean_label, in_group, own_look};
-use crate::labels::{On, note_swap, take_off};
+use crate::labels::{Labels, On, note_swap, take_off};
 use crate::projects::clean_color;
 use crate::teams::team_id;
-use crate::things::Thing;
+use crate::things::{Thing, begin};
+use crate::undo::Event;
 use crate::{Actor, Change, CoreError, Ctx, Field, NewLabel, Store, Tx};
 
 impl Store {
@@ -182,24 +183,32 @@ impl Known {
     }
 
     /// How a group is written, and whether it allows one label at most, for a label that
-    /// comes into it. One that begins with it allows what the label comes with, and
-    /// otherwise one, whatever another team has under that name.
+    /// comes into it. It is written as the others write it, but what comes back is written as
+    /// it was. One that begins with this label allows what that comes with, and otherwise
+    /// one, whatever another team has under that name.
     /// One for every team doesn't decide for a team that has such a group already: it
     /// allows as many as that one.
     fn group(&self, group: &str, own: Option<i64>, comes: Comes) -> (String, bool) {
+        let comes_back = matches!(comes, Comes::Back { .. });
+        let as_written_by = |other: Option<&Label>| {
+            let other = other.filter(|_| !comes_back);
+            let written = other.and_then(|label| label.group.clone());
+            written.unwrap_or_else(|| group.into())
+        };
+        // In it already, and only written in another way: then it allows what it did.
+        let mut itself = self.all.iter().filter(|label| Some(label.id) == own);
+        let itself = itself.find(|label| label.is_in(group));
+        let has = itself.map(|label| label.pick_one);
         let beside = self.beside(group, own);
         if let Some(first) = beside.first() {
             let allows_one = beside.iter().any(|label| label.pick_one);
             let pick_one = match comes {
                 Comes::Back { itself, others } if others == Some(allows_one) => itself,
-                _ => allows_one,
+                _ => has.unwrap_or(allows_one),
             };
-            return (first.group.clone().unwrap_or_default(), pick_one);
+            return (as_written_by(Some(first)), pick_one);
         }
-        // Alone in it, and only written in another way: then it allows what it did.
-        let itself = self.all.iter().find(|label| Some(label.id) == own);
-        let itself = itself.filter(|label| label.is_in(group));
-        let begins = itself.map(|label| label.pick_one).or(match comes {
+        let begins = has.or(match comes {
             Comes::With(pick_one) => pick_one,
             Comes::Back { itself, .. } => Some(itself),
         });
@@ -212,10 +221,9 @@ impl Known {
         for label in self.all.iter().filter(others) {
             *teams.entry(label.team).or_default() |= label.pick_one;
         }
-        let written = self.all.iter().find(|label| others(label));
-        let written = written.and_then(|label| label.group.clone());
+        let written = as_written_by(self.all.iter().find(|label| others(label)));
         let pick_one = begins.unwrap_or_else(|| teams.values().all(|pick_one| *pick_one));
-        (written.unwrap_or_else(|| group.into()), pick_one)
+        (written, pick_one)
     }
 }
 
@@ -262,7 +270,7 @@ pub(crate) fn not_as_seen(
     let now = now(tx.conn, label, *field)?;
     let wanted = match (field, to.as_str()) {
         (Field::Group, Some(group)) => {
-            // It is spelled as the others in that group spell it.
+            // It can be spelled as the others in that group spell it.
             let known = Known::read(tx.conn, label.team)?;
             json!(known.group(group.trim(), Some(label.id), comes).0)
         }
@@ -406,6 +414,122 @@ fn lose(tx: &Tx, losing: Losing) -> Result<(), CoreError> {
     Ok(())
 }
 
+// ---- Out of the trash ----
+
+/// Fits a label that is about to come out of the trash to what is there by now: whether its
+/// group allows one label at most. Refuses it if something would lose a label then. The event
+/// of its return gets a note of what it had in the trash, see `lies_there_again`.
+pub(crate) fn comes_back(tx: &Tx, id: i64, said: Said) -> Result<Said, CoreError> {
+    let sql = "SELECT team_id, grp, name, pick_one FROM labels WHERE id = ?1";
+    let (team, group, name, own): (Option<i64>, Option<String>, String, bool) =
+        tx.conn.query_row(sql, [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+    let known = Known::read(tx.conn, team)?;
+    let written = in_group(group.as_deref(), &name);
+    if known.refuse_same(group.as_deref(), &name, None).is_err() {
+        return Err(CoreError::Invalid(format!(
+            "There is another label \"{written}\" by now, so this one can't come back. Give that \
+             one another name first, or put it into the trash."
+        )));
+    }
+    let Some(group) = group else {
+        return Ok(said);
+    };
+    let label = Thing {
+        kind: Kind::Label,
+        id,
+        team,
+        name: format!("the label \"{written}\""),
+        issue: None,
+    };
+    let others = allowed_when_it_went(tx.conn, id)?;
+    let comes = Comes::Back {
+        itself: own,
+        others,
+    };
+    let (_, pick_one) = known.group(&group, Some(id), comes);
+    let losing = losing(tx.conn, &label, &group, Because::Joins { pick_one })?;
+    if let Some(first) = losing.keys().next() {
+        let first = first.called(tx.conn)?;
+        let who = match losing.len() - 1 {
+            0 => format!("{first} has another label"),
+            more => format!("{first} and {more} more have another label"),
+        };
+        return Err(CoreError::Invalid(format!(
+            "{who} of the group \"{group}\" by now, and that allows only one, so nothing was \
+             put back. Let the group allow more than one first, or take the other label off."
+        )));
+    }
+    let said = said.note("itself", json!(own), json!(pick_one));
+    let said = said.note("others", json!(others), json!(others));
+    if pick_one == own {
+        return Ok(said);
+    }
+    label.store(tx, "pick_one", &json!(pick_one))?;
+    let has = |it: bool| json!(it.then_some(id).as_slice());
+    label
+        .said()
+        .note("itself", has(own), has(pick_one))
+        .field(Field::PickOne, json!(own), json!(pick_one))
+        .save(tx, "label.pick_one")?;
+    Ok(said)
+}
+
+/// Gives a label in the trash the setting again that it had there before it came back, by the
+/// note in the event of its return. Also gives back what the others in its group allowed when
+/// it went there first, because that is what counts when it comes back the next time. If
+/// somebody has changed the setting since, that is left as it is.
+pub(crate) fn lies_there_again(
+    conn: &Connection,
+    id: i64,
+    came_back: &Event,
+) -> Result<Option<bool>, CoreError> {
+    let (had, got) = (&came_back.before, &came_back.after);
+    let sql = "UPDATE labels SET pick_one = ?1 WHERE id = ?2 AND pick_one = ?3";
+    let setting = |side: &Value| side["itself"].as_bool();
+    if conn.execute(sql, params![setting(had), id, setting(got)])? == 0 {
+        return others_allow(conn, id);
+    }
+    Ok(had["others"].as_bool())
+}
+
+/// What the others in its group allow when a label goes into the trash. Its event says so,
+/// for when it comes back.
+pub(crate) fn others_allow(conn: &Connection, id: i64) -> Result<Option<bool>, CoreError> {
+    let sql = "SELECT team_id, grp FROM labels WHERE id = ?1";
+    let (team, group): (Option<i64>, Option<String>) =
+        conn.query_row(sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let known = Known::read(conn, team)?;
+    Ok(group.and_then(|group| known.others_allow_one(&group, id)))
+}
+
+fn allowed_when_it_went(conn: &Connection, id: i64) -> Result<Option<bool>, CoreError> {
+    let sql = "SELECT before ->> 'others' FROM events
+               WHERE kind = 'label.trash' AND before ->> 'label' = ?1 ORDER BY id DESC LIMIT 1";
+    Ok(conn
+        .query_row(sql, [id], |r| r.get(0))
+        .optional()?
+        .flatten())
+}
+
+/// Refuses that something of a team comes out of the trash if it has more than one label of a
+/// group that allows no more by now. It would lose one, and nobody has said which.
+pub(crate) fn one_of_each_group(conn: &Connection, team: i64, on: On) -> Result<(), CoreError> {
+    let labels = Labels::on(conn, on, team)?;
+    let shown = labels.worn.iter().filter(|worn| worn.shows);
+    let shown: Vec<i64> = shown.map(|worn| worn.id).collect();
+    let (_, no_room) = labels.with_room_for(&shown);
+    let Some(group) = no_room.first().and_then(|label| labels.group_of(*label)) else {
+        return Ok(());
+    };
+    Err(CoreError::Invalid(format!(
+        "{} has more than one label of the group \"{group}\", and by now that allows only one, \
+         so nothing was put back. Let the group allow more than one first.",
+        on.called(conn)?
+    )))
+}
+
 // ---- Changing it ----
 
 /// Makes one change to a label.
@@ -415,6 +539,7 @@ pub(crate) fn set(
     rule: &Rule,
     change: &Change,
     comes: Comes,
+    purpose: Purpose,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
     let to_text = to.as_str();
@@ -433,7 +558,7 @@ pub(crate) fn set(
             Ok(())
         }
         Field::Group => set_group(tx, label, rule, to_text, comes),
-        Field::PickOne => set_pick_one(tx, label, rule, *to == json!(true)),
+        Field::PickOne => set_pick_one(tx, label, rule, *to == json!(true), purpose),
         _ => Err(nobody_knows(label, *field)),
     }
 }
@@ -505,8 +630,15 @@ fn set_group(
         .save(tx, rule.event)
 }
 
-/// This holds for the group as a whole, so all of its labels get the setting.
-fn set_pick_one(tx: &Tx, label: &Thing, rule: &Rule, to: bool) -> Result<(), CoreError> {
+/// This holds for the group as a whole, so all of its labels get the setting. Before, only
+/// some of them may have had it. The event says which, and on the way back those get it again.
+fn set_pick_one(
+    tx: &Tx,
+    label: &Thing,
+    rule: &Rule,
+    to: bool,
+    purpose: Purpose,
+) -> Result<(), CoreError> {
     let before = now(tx.conn, label, Field::PickOne)?;
     if before == json!(to) {
         return Ok(());
@@ -533,12 +665,84 @@ fn set_pick_one(tx: &Tx, label: &Thing, rule: &Rule, to: bool) -> Result<(), Cor
             for_all.group.as_deref().unwrap_or_default()
         )));
     }
-    for one in known.own().filter(|one| one.is_in(group)) {
+    let its: Vec<&Label> = known.own().filter(|one| one.is_in(group)).collect();
+    let mut gets: BTreeSet<i64> = match purpose {
+        Purpose::TakeBack { event, .. } if to => had_it(tx.conn, event)?,
+        _ => BTreeSet::new(),
+    };
+    if to && !its.iter().any(|one| gets.contains(&one.id)) {
+        // Or if none of those is in it any more.
+        gets = its.iter().map(|one| one.id).collect();
+    }
+    let which = |has: &dyn Fn(&Label) -> bool| -> Value {
+        let have = its.iter().filter(|one| has(one));
+        have.map(|one| one.id).collect()
+    };
+    let said = label.said().note(
+        "itself",
+        which(&|one| one.pick_one),
+        which(&|one| gets.contains(&one.id)),
+    );
+    for one in &its {
         tx.conn.execute(
             "UPDATE labels SET pick_one = ?1 WHERE id = ?2",
-            params![to, one.id],
+            params![gets.contains(&one.id), one.id],
         )?;
     }
-    let said = label.said().field(Field::PickOne, before, json!(to));
-    said.save(tx, rule.event)
+    said.field(Field::PickOne, before, json!(to))
+        .save(tx, rule.event)
+}
+
+/// Refuses to take back what a group allows, by this event, once the label at which it was set
+/// is in another one. Else that other group would be changed, or nothing, and the owner would
+/// hear that all is as it was.
+///
+/// A whole group gets another name when its labels go to a new one. Then no label is left in the
+/// old one. If what holds for this one is what is wanted, `to`, there is nothing to take back
+/// here, and whatever else the same call did can go back.
+pub(crate) fn is_in_that_group(
+    conn: &Connection,
+    label: &Thing,
+    event: i64,
+    to: &Value,
+) -> Result<(), CoreError> {
+    // Where it was then says the first event after that in which it went elsewhere.
+    let sql = "SELECT before -> 'fields' ->> 'group' FROM events
+               WHERE id > ?1 AND kind = 'label.group' AND after ->> 'label' = ?2
+               ORDER BY id LIMIT 1";
+    let then: Option<Option<String>> = conn
+        .query_row(sql, [event, label.id], |r| r.get(0))
+        .optional()?;
+    let Some(then) = then.flatten() else {
+        return Ok(());
+    };
+    let now = label.column(conn, "grp")?;
+    if now.as_str().map(name_key) == Some(name_key(&then)) {
+        return Ok(());
+    }
+    let known = Known::read(conn, label.team)?;
+    if !known.own().any(|one| one.is_in(&then)) {
+        if self::now(conn, label, Field::PickOne)? == *to {
+            return Ok(());
+        }
+        return Err(CoreError::Invalid(format!(
+            "The group \"{then}\" has no labels any more, so this can't be taken back. What \
+             another group allows is set at any label that is in it."
+        )));
+    }
+    Err(CoreError::Invalid(format!(
+        "{} isn't in the group \"{then}\" any more, so this can't be taken back. What that group \
+         allows is set at any label that is in it.",
+        begin(&label.name)
+    )))
+}
+
+/// The labels that had the setting of their group themselves before this event.
+fn had_it(conn: &Connection, event: i64) -> Result<BTreeSet<i64>, CoreError> {
+    let sql = "SELECT before -> 'itself' FROM events WHERE id = ?1";
+    let had: Option<String> = conn.query_row(sql, [event], |r| r.get(0))?;
+    Ok(had
+        .map(|had| serde_json::from_str(&had))
+        .transpose()?
+        .unwrap_or_default())
 }

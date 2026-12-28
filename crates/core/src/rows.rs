@@ -23,11 +23,16 @@ use crate::teams::{finishes, open_condition, team_id};
 use crate::views::{needs_owner, owner_accepts};
 use crate::{
     Basics, ClaimView, CopyKind, CoreError, CrewView, Flag, IssueRow, LabelView, Ms, ProjectView,
-    Rows, RowsPage, StatusView, Store, TeamView,
+    RetiredView, Rows, RowsPage, StatusView, Store, TeamView,
 };
 
 /// How long a finished issue stays among the current ones.
 const LINGERS: Ms = 14 * 24 * 60 * 60_000;
+/// As long as it is told what somebody who is retired finished.
+const MONTH: Ms = 30 * 24 * 60 * 60_000;
+
+/// Holds for the issues `i` whose numbers are in the list `:these`.
+const LISTED: &str = "i.id IN (SELECT value FROM json_each(:these))";
 
 impl Store {
     /// The rows of these issues, as they all were at one moment.
@@ -70,8 +75,7 @@ impl Store {
                     }
                     let these = serde_json::to_string(&found)?;
                     let values = named_params! { ":these": these };
-                    let listed = "i.id IN (SELECT value FROM json_each(:these))";
-                    rows_where(conn, listed, values, quiet_before)?
+                    rows_where(conn, LISTED, values, quiet_before)?
                 }
                 Rows::Finished { before, limit } => {
                     let values = named_params! {
@@ -95,6 +99,7 @@ impl Store {
     /// What the rows go by, and what the owner chose, as it all was at one moment.
     /// `copy` is what whoever opened the store knows of it.
     pub fn basics(&self, copy: CopyKind) -> Result<Basics, CoreError> {
+        let now = self.now();
         self.read(|conn| {
             let (prefs, unread) = all_prefs(conn)?;
             Ok(Basics {
@@ -102,6 +107,7 @@ impl Store {
                 projects: projects(conn)?,
                 labels: labels(conn)?,
                 crew: crew(conn)?,
+                retired: retired(conn, now - MONTH)?,
                 prefs,
                 unread,
                 copy,
@@ -134,6 +140,33 @@ fn rows_where(
     values: impl Params,
     quiet_before: Ms,
 ) -> Result<Vec<IssueRow>, CoreError> {
+    let found = numbered_where(conn, condition, values, quiet_before)?;
+    Ok(found.into_iter().map(|(_, row)| row).collect())
+}
+
+/// The rows of the issues with these numbers in the database, by that number.
+pub(crate) fn rows_of(
+    conn: &Connection,
+    issues: &[i64],
+    quiet_before: Ms,
+) -> Result<HashMap<i64, IssueRow>, CoreError> {
+    let these = serde_json::to_string(issues)?;
+    let found = numbered_where(
+        conn,
+        LISTED,
+        named_params! { ":these": these },
+        quiet_before,
+    )?;
+    Ok(found.into_iter().collect())
+}
+
+/// The same, each with its issue's number in the database.
+fn numbered_where(
+    conn: &Connection,
+    condition: &str,
+    values: impl Params,
+    quiet_before: Ms,
+) -> Result<Vec<(i64, IssueRow)>, CoreError> {
     let child = "FROM issues c JOIN statuses cs ON cs.id = c.status_id
                  JOIN teams ct ON ct.id = c.team_id
                  WHERE c.parent_id = i.id AND c.trashed_at IS NULL AND ct.trashed_at IS NULL";
@@ -153,8 +186,8 @@ fn rows_where(
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
-         LEFT JOIN issues p ON p.id = i.parent_id
-         LEFT JOIN teams pt ON pt.id = p.team_id
+         LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
+         LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
     ))?;
@@ -178,7 +211,7 @@ fn rows_where(
         let by = blockers.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
         one.row.flags = flags(&one, by, with);
-        one.row
+        (id, one.row)
     });
     Ok(finished.collect())
 }
@@ -447,10 +480,15 @@ fn labels(conn: &Connection) -> Result<Vec<LabelView>, CoreError> {
     Ok(labels)
 }
 
-fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
-    let sql = "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
-               WHERE trashed_at IS NULL ORDER BY prefix";
-    let mut teams: Hangs<String> = gather(conn, sql, [])?;
+pub(crate) fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
+    let teams = |in_the_trash: &str| -> Result<Hangs<String>, CoreError> {
+        let sql = format!(
+            "SELECT crew_id, prefix FROM crew_teams JOIN teams ON teams.id = team_id
+             WHERE trashed_at IS {in_the_trash} ORDER BY prefix"
+        );
+        gather(conn, &sql, [])
+    };
+    let (mut shown, mut in_trash) = (teams("NULL")?, teams("NOT NULL")?);
     let mut statement = conn.prepare(
         "SELECT id, name, family, portrait, strengths, account_label FROM crew
          WHERE trashed_at IS NULL ORDER BY name_key",
@@ -465,9 +503,35 @@ fn crew(conn: &Connection) -> Result<Vec<CrewView>, CoreError> {
                 portrait: r.get(3)?,
                 strengths: r.get(4)?,
                 account: r.get(5)?,
-                teams: teams.remove(&id).unwrap_or_default(),
+                teams: shown.remove(&id).unwrap_or_default(),
+                teams_in_trash: in_trash.remove(&id).unwrap_or_default(),
             })
         })?
         .collect::<Result<_, _>>()?;
     Ok(crew)
+}
+
+/// Those who are retired, and how much each of them finished since then.
+fn retired(conn: &Connection, since: Ms) -> Result<Vec<RetiredView>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, family, portrait, trashed_at,
+             (SELECT count(DISTINCT issue_id)
+                 FROM issues CROSS JOIN claims ON claims.issue_id = issues.id
+                 WHERE finished_at >= ?1 AND issues.trashed_at IS NULL AND crew_id = crew.id
+                     AND claims.kind = 'work' AND end_reason = 'finished')
+         FROM crew WHERE trashed_at IS NOT NULL ORDER BY trashed_at DESC, name_key",
+    )?;
+    let retired = statement
+        .query_map([since], |r| {
+            Ok(RetiredView {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                family: r.get(2)?,
+                portrait: r.get(3)?,
+                since: r.get(4)?,
+                finished: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(retired)
 }

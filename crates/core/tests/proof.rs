@@ -435,7 +435,7 @@ fn only_the_one_who_has_it_may_act_on_it() {
         b.store.prove(&z.ctx(), &id, None, "x", None),
         b.store.done(&z.ctx(), &id, "x").map(drop),
         b.store.resolve(&z.ctx(), &id, "x"),
-        b.store.stuck(&z.ctx(), &id, Some("x")),
+        b.store.stuck(&z.ctx(), &id, Some("x")).map(|_| ()),
     ];
     for result in refused {
         assert_eq!(stood_down(result).0, StandDownCode::Claimed);
@@ -456,7 +456,7 @@ fn a_finished_issue_takes_nothing_but_the_owners_resolve() {
                 b.store.handoff(&ctx, &id, notes("x")),
                 b.store.prove(&ctx, &id, None, "x", None),
                 b.store.done(&ctx, &id, "x").map(drop),
-                b.store.stuck(&ctx, &id, Some("x")),
+                b.store.stuck(&ctx, &id, Some("x")).map(|_| ()),
             ];
             if ctx.actor != Actor::Owner {
                 refused.push(b.store.resolve(&ctx, &id, "x"));
@@ -919,6 +919,7 @@ fn run_ends(b: &Bench, agent: &Agent) {
         worktree: None,
         session: Some("a run".into()),
         program_run: None,
+        settings: None,
     });
     let spot = spot.unwrap();
     for report in [Report::Started(Start::New), Report::Ended] {
@@ -1090,8 +1091,8 @@ fn every_change_updates_the_issue() {
     step(&|| b.store.handoff(&a.ctx(), &id, notes("x")).unwrap());
     step(&|| b.store.prove(&a.ctx(), &id, None, "x", None).unwrap());
     step(&|| b.store.resolve(&a.ctx(), &id, "x").unwrap());
-    step(&|| b.store.stuck(&a.ctx(), &id, Some("x")).unwrap());
-    step(&|| b.store.stuck(&a.ctx(), &id, None).unwrap());
+    step(&|| drop(b.store.stuck(&a.ctx(), &id, Some("x")).unwrap()));
+    step(&|| drop(b.store.stuck(&a.ctx(), &id, None).unwrap()));
     step(&|| drop(b.store.done(&a.ctx(), &id, "x").unwrap()));
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     step(&|| drop(b.store.check(&z.ctx(), &id, false, "x").unwrap()));
@@ -1306,7 +1307,7 @@ fn an_agent_outside_the_team_cannot_change_its_issues() {
         b.store.prove(&away.ctx(), &id, None, "x", None),
         b.store.done(&away.ctx(), &id, "x").map(drop),
         b.store.resolve(&away.ctx(), &id, "x"),
-        b.store.stuck(&away.ctx(), &id, Some("x")),
+        b.store.stuck(&away.ctx(), &id, Some("x")).map(|_| ()),
     ];
     for result in refused {
         let (code, message) = stood_down(result);
