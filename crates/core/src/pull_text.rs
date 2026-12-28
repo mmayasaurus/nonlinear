@@ -284,7 +284,9 @@ impl<'a> Reader<'a> {
             false => other_half(&first_line(rest)[long..], long),
         };
         let Some(code) = half else {
+            // It stands there itself, so it doesn't join what is around it.
             self.ticks = true;
+            self.say(&rest[..long]);
             self.at += long;
             return Some(());
         };

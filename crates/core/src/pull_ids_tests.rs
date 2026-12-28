@@ -382,6 +382,10 @@ fn a_description_only_counts_where_it_is_in_sight() {
         ("code in HTML", "<pre>Fixes TST-1</pre>"),
         ("the same in a line", "Hello <code>Fixes TST-1</code> there"),
         ("code between both", "Fixes <code>a</code> TST-1"),
+        ("half a sign of code in the word", "Fi`xes TST-1"),
+        ("the same in the ID", "Fixes TST`-1"),
+        ("two in a row in it", "Fixes TS``T-1"),
+        ("a second one in the word", "a ` b\nFi`xes TST-1"),
         ("code that never ends", "Hello <code>a\n\nFixes TST-1"),
         (
             "an end in another cell",
