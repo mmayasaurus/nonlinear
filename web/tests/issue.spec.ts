@@ -1530,6 +1530,7 @@ test('what is on its way takes no second one', async ({ page }) => {
 })
 
 test('after a no, what an agent does later counts as the agent’s doing, and the keys rest', async ({ page }) => {
+  await page.clock.install()
   await open(page, 'page', { save: 'saving' })
   await noteKeys(page)
   /** Keys that come right after somebody else took something away. */
@@ -1539,10 +1540,9 @@ test('after a no, what an agent does later counts as the agent’s doing, and th
     await page.keyboard.type('cd')
     expect(await reached(page)).toEqual([])
     // The pause after which the keys are heard again.
-    await expect(async () => {
-      await page.keyboard.press('Shift')
-      expect(await reached(page)).toEqual(['Shift'])
-    }).toPass({ intervals: [450] })
+    await page.clock.runFor(500)
+    await page.keyboard.press('Shift')
+    expect(await reached(page)).toEqual(['Shift'])
   }
   // The end of a claim.
   await button(page, 'End claim').press('Enter')
