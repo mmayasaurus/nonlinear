@@ -49,6 +49,8 @@ const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' ORDER BY i
 /// The words of answers that have come and aren't saved yet.
 #[derive(Default)]
 pub(crate) struct Waiting {
+    /// Once the last save begins, no more words may wait for another one.
+    closing: bool,
     /// By the number of the answer.
     words: BTreeMap<i64, String>,
     /// When words were saved last, by the store's clock.
@@ -269,6 +271,9 @@ impl Store {
         let mut refused = BTreeSet::new();
         {
             let mut waiting = lock(&self.chat_words);
+            if waiting.closing {
+                return Err(CoreError::Stopping);
+            }
             for (said, words) in pieces {
                 if waiting.closed.contains(said) {
                     refused.insert(*said);
@@ -289,6 +294,11 @@ impl Store {
         }
         refused.extend(self.save_words(false)?);
         Ok(refused.into_iter().collect())
+    }
+
+    /// Close under the same lock that lets words in, so the last save misses none.
+    pub(crate) fn stop_chat_input(&self) {
+        lock(&self.chat_words).closing = true;
     }
 
     /// Saves the words that still wait, whatever the time, and does nothing if none do. The
@@ -552,7 +562,8 @@ pub(crate) fn first_words(conn: &Connection, chat: i64) -> Result<String, CoreEr
         let file: Option<String> = conn.query_row(sql, [said], |r| r.get(0)).optional()?;
         name = shown(&file.unwrap_or_default());
     }
-    Ok(cut(&name, NAME_SHOWN))
+    // The cut can take away the rest of a flag or the letter after a joiner.
+    Ok(shown(&cut(&name, NAME_SHOWN)))
 }
 
 /// Something was said in a chat just now.

@@ -299,6 +299,53 @@ fn words_that_wait_are_saved_by_the_housekeeping_and_before_a_stop() {
     assert_eq!(said(&b.store, chat)[1].1, "One two three");
 }
 
+/// Hold the save after it has taken the waiting words, until the caller lets it go on.
+fn hold_word_save(store: &Store) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (taken, is_taken) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel();
+    let listen = move |event: TraceEvent<'_>| {
+        if let TraceEvent::Stmt(statement, _) = event
+            && statement.sql().starts_with("UPDATE chat_said SET words")
+        {
+            // Only the first time somebody waits for it.
+            let _ = taken.send(());
+            let _ = may_go_on.recv_timeout(Duration::from_secs(60));
+        }
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
+        .unwrap();
+    (is_taken, go_on)
+}
+
+#[test]
+fn no_more_words_are_taken_once_the_last_save_begins() {
+    let b = Bench::new();
+    let chat = new_chat(&b);
+    let coming = take(&b, say(&b, chat, "Go."));
+    add(&b.store, &[(coming, "One")]);
+    add(&b.store, &[(coming, " two")]);
+
+    let (is_taken, go_on) = hold_word_save(&b.store);
+    let during = thread::scope(|scope| {
+        scope.spawn(|| b.store.stop_saving());
+        is_taken.recv_timeout(Duration::from_secs(60)).unwrap();
+        let during = b.store.chat_add(&[(coming, " three".into())]);
+        drop(go_on);
+        during
+    });
+    let after = b.store.chat_add(&[(coming, " four".into())]);
+    assert!(matches!(during, Err(CoreError::Stopping)), "{during:?}");
+    assert!(matches!(after, Err(CoreError::Stopping)), "{after:?}");
+    assert!(b.store.chat_save().unwrap().is_empty());
+
+    b.store.fold_in_the_log().unwrap();
+    drop(b.store);
+    let store = open(b.dir.path());
+    assert_eq!(store.chats_were_cut_off().unwrap(), 1);
+    assert_eq!(said(&store, chat)[1].1, "One two");
+}
+
 /// Nothing in the core runs by itself, so words that came within half a second after a save
 /// wait until somebody asks again. The server does, half a second later.
 #[test]
@@ -344,20 +391,7 @@ fn a_save_that_fails_loses_no_word_and_keeps_their_order() {
     let coming = take(&b, say(&b, chat, "Go."));
     add(&b.store, &[(coming, "One ")]);
     // While the next words are on their way into the database, more come.
-    let (taken, is_taken) = mpsc::channel();
-    let (added, is_added) = mpsc::channel::<()>();
-    let listen = move |event: TraceEvent<'_>| {
-        if let TraceEvent::Stmt(statement, _) = event
-            && statement.sql().starts_with("UPDATE chat_said SET words")
-        {
-            // Only the first time somebody waits for it.
-            let _ = taken.send(());
-            let _ = is_added.recv();
-        }
-    };
-    b.store
-        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(listen))?))
-        .unwrap();
+    let (is_taken, added) = hold_word_save(&b.store);
     no_room(&b.store, true);
     b.clock.advance(500);
     let two = "two ".repeat(100_000);
@@ -639,7 +673,7 @@ fn a_chats_own_name_has_nothing_that_a_name_refuses() {
         "a\u{200b}\u{fe0f}b",
         "line\u{2028}two\u{85}three\u{b}four",
     ];
-    for first in odd {
+    let can_be_typed = |first: &str| {
         let (chat, name) = name_after(first);
         assert!(!name.is_empty(), "{first:?}");
         let taken = b.store.chat_rename(&owner_ctx(), chat, &name);
@@ -647,6 +681,30 @@ fn a_chats_own_name_has_nothing_that_a_name_refuses() {
         assert_eq!(page(&b.store, chat).chat.name, name);
         let plain = |c: char| !c.is_control() && !nonlinear_wire::is_hidden(c);
         assert!(name.chars().all(plain), "{first:?} became {name:?}");
+    };
+    for first in odd {
+        can_be_typed(first);
+    }
+    // The cut can leave a tag without the rest of its flag, or a joiner without its letter.
+    let flag = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+    can_be_typed(&format!("{}\u{200d}ب", "a".repeat(59)));
+    can_be_typed(&format!("{}{flag}", "a".repeat(58)));
+    let across = [
+        flag,
+        "\u{200d}ب",
+        "\u{200c}ب",
+        "👩\u{200d}💻",
+        "1\u{fe0f}\u{20e3}",
+        "木\u{e0100}",
+        "\u{200b}\u{200d}ب",
+        "\u{fe01}\u{200d}ب",
+        " word ",
+        "\nnext",
+    ];
+    for length in 52..62 {
+        for middle in across {
+            can_be_typed(&format!("{}{middle} continues", "a".repeat(length)));
+        }
     }
     // Typed as it was, the first one is refused.
     let (chat, _) = name_after("Something else.");
