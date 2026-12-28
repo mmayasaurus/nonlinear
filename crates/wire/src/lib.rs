@@ -3,13 +3,17 @@
 
 mod asked;
 mod call;
+mod crew;
 mod edit;
+mod hooks;
+mod paid;
 mod path;
 mod quote;
 mod reads;
 mod rows;
 mod seen;
 mod server_file;
+mod shell;
 mod show;
 mod shown;
 mod text;
@@ -26,12 +30,20 @@ pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
 };
 pub use call::{
-    BackedUp, Call, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Op, OwnerOp, PLACE_HEADER, Place,
-    Reply, Saved, names_its_run,
+    BackedUp, CRASHED, Call, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Op, OwnerOp, PLACE_HEADER,
+    Place, Reply, Saved, SettingsOf, names_its_run,
+};
+pub use crew::{
+    AccountView, Accounts, AgentWork, Became, CrewMember, HookChange, HookDoes, HookPlace,
+    HookedPart, Lately, NewAccount, RunsOn, SignedIn,
 };
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
+pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
+pub use paid::{PAID, before_the_folder, paid};
 pub use path::plain;
-pub use quote::{OUTSIDE, breaks_line, quoted, quoted_from};
+pub use quote::{
+    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
+};
 pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, Flag, HistoryLine, IssueRow, LabelView, Part, ProjectView,
@@ -39,9 +51,10 @@ pub use rows::{
 };
 pub use seen::number_of;
 pub use server_file::{
-    CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer, OWNER_FILE,
-    READ_FILE, SERVER_FILE, ServerFile, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, EVERYDAY_FOLDER, FolderId, Health, NoServer,
+    OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, hex,
 };
+pub use shell::for_a_shell;
 pub use show::{Show, counted, size};
 pub use shown::{hides_in, is_plain, line_shown, text_shown};
 pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, is_readable_line, name_key};

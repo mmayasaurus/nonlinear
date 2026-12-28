@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::reads::HistoryBy;
-use crate::{Rows, TrashId};
+use crate::{HookDoes, NewAccount, Rows, TrashId};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -80,6 +80,28 @@ pub enum WindowOp {
     BeforeTrash(TrashId),
     /// Keeps what the owner chose.
     SetPref { key: String, value: Value },
+    /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
+    /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
+    Crew,
+    /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
+    WorkOf { crew: i64 },
+    /// Asks each AI program how it is signed in, four at a time. That can take a few seconds,
+    /// and longer with many accounts of a program that hangs. Answers `Accounts`.
+    Accounts,
+    /// Adds an account with a folder of its own. Answers its number.
+    AddAccount(NewAccount),
+    /// The files that hooks can be in. Answers a list of `HookPlace`.
+    Hooks,
+    /// Looks what would change in one of them. Answers a `HookChange`.
+    HookChange { place: String, does: HookDoes },
+    /// Changes it, after the owner has seen the lines and said yes. `seen` is that of the
+    /// `HookChange`. Ask for `Hooks` again after it worked too, and show what that says: a
+    /// program that read its settings before the change, and writes them after it, undoes it.
+    ChangeHooks {
+        place: String,
+        does: HookDoes,
+        seen: String,
+    },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder { why: String },
@@ -166,4 +188,27 @@ pub enum AiProgram {
     Claude,
     Codex,
     Antigravity,
+}
+
+impl AiProgram {
+    pub const ALL: [AiProgram; 3] = [AiProgram::Claude, AiProgram::Codex, AiProgram::Antigravity];
+
+    /// As it is written in a call, and after `--program`.
+    pub fn word(self) -> &'static str {
+        match self {
+            AiProgram::Claude => "claude",
+            AiProgram::Codex => "codex",
+            AiProgram::Antigravity => "antigravity",
+        }
+    }
+
+    /// The variable that names a folder of settings and sign-in other than the usual one.
+    /// Antigravity keeps one sign-in for the whole Mac.
+    pub fn folder_variable(self) -> Option<&'static str> {
+        match self {
+            AiProgram::Claude => Some("CLAUDE_CONFIG_DIR"),
+            AiProgram::Codex => Some("CODEX_HOME"),
+            AiProgram::Antigravity => None,
+        }
+    }
 }

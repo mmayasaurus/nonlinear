@@ -7,6 +7,7 @@ mod commands;
 mod edit;
 mod ending;
 mod follow;
+mod from_where;
 mod hook;
 mod hooks;
 mod identity;

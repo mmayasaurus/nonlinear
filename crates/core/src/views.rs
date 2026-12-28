@@ -171,12 +171,22 @@ pub(crate) fn issue_view(
                 branch_name: String::new(),
                 links: Vec::new(),
                 created_by: String::new(),
+                described_by: None,
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
             Ok((view, touches, created_by, r.get::<_, bool>(22)?))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
+    let another = |by: Option<String>| {
+        let another = by.filter(|by| *by != created_by);
+        another.map(|by| shown(conn, by)).transpose()
+    };
+    view.described_by = another(who_described(conn, issue)?)?;
+    view.done_means = done_means(conn, issue)?;
+    for line in &mut view.done_means {
+        line.written_by = another(line.written_by.take())?;
+    }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
@@ -189,7 +199,6 @@ pub(crate) fn issue_view(
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
     view.links = links(conn, issue)?;
-    view.done_means = done_means(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
@@ -472,13 +481,69 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     Ok(files)
 }
 
+/// Who changed the description to what it is now, if anybody has. Whoever takes a change back
+/// only brings an older text back, so then it is whoever had written that.
+pub(crate) fn who_described(conn: &Connection, issue: i64) -> Result<Option<String>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT actor, undoes FROM events
+         WHERE issue_id = ?1 AND kind = 'issue.description' AND id < ?2
+         ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut before = i64::MAX;
+    loop {
+        let last = statement
+            .query_row([issue, before], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        match last {
+            // A step has the number of its first event.
+            Some((_, Some(taken_back))) => before = taken_back,
+            Some((actor, None)) => return Ok(Some(actor)),
+            None => return Ok(None),
+        }
+    }
+}
+
+/// Whoever first gave a line the words that it has, or nothing if it had them when the issue
+/// was filed. Ticking it, moving it or bringing those words back makes nobody their author.
+const WHO_WROTE_A_LINE: &str = "
+    (SELECT CASE WHEN EXISTS(SELECT 1 FROM json_each(events.before, '$.fields.done_means') was
+                 WHERE was.value ->> 'id' = done_means.id
+                   AND was.value ->> 'text' = done_means.text)
+             THEN NULL ELSE events.actor END
+     FROM events WHERE events.issue_id = done_means.issue_id AND events.kind = 'issue.done_means'
+       AND EXISTS(SELECT 1 FROM (SELECT value FROM json_each(events.before, '$.fields.done_means')
+                     UNION ALL SELECT value FROM json_each(events.after, '$.fields.done_means'))
+                 WHERE value ->> 'id' = done_means.id AND value ->> 'text' = done_means.text)
+     ORDER BY events.id LIMIT 1)";
+
+/// What an issue is found by apart from its title, one text after the other as search has
+/// them, each with whoever wrote it as it is now.
+pub(crate) fn writings(conn: &Connection, issue: i64) -> Result<Vec<(String, String)>, CoreError> {
+    let (description, filed_by): (String, String) = conn.query_row(
+        "SELECT description, created_by FROM issues WHERE id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let described_by = who_described(conn, issue)?.unwrap_or_else(|| filed_by.clone());
+    let mut writings = vec![(description, described_by)];
+    let mut statement = conn.prepare(&format!(
+        "SELECT text, ifnull({WHO_WROTE_A_LINE}, ?2)
+         FROM done_means WHERE issue_id = ?1 ORDER BY position, id"
+    ))?;
+    let mut rows = statement.query(params![issue, filed_by])?;
+    while let Some(row) = rows.next()? {
+        writings.push((row.get(0)?, row.get(1)?));
+    }
+    Ok(writings)
+}
+
 fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT done_means.text, done_means.met_at, done_means.proof, done_means.author,
              attachments.id, attachments.name, done_means.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, done_means.id, gone.id, gone.emptied_at IS NOT NULL
+             {}, done_means.id, gone.id, gone.emptied_at IS NOT NULL, {WHO_WROTE_A_LINE}
          FROM done_means
          LEFT JOIN attachments
            ON attachments.id = done_means.attachment_id AND attachments.trashed_at IS NULL
@@ -498,6 +563,7 @@ fn done_means(conn: &Connection, issue: i64) -> Result<Vec<DoneMeans>, CoreError
                 by: r.get(3)?,
                 attachment: attached(r, 4)?,
                 gone_file: gone_file(r, 10)?,
+                written_by: r.get(12)?,
             })
         })?
         .collect::<Result<_, _>>()?;

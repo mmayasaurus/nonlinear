@@ -25,10 +25,15 @@ snippet: string,
  */
 outside: boolean, 
 /**
- * Who wrote it: the issue, the comment or the fact. For a file, who added its newest
- * version.
+ * Who filed the issue, or wrote the comment or the fact. For a file, who added its
+ * newest version.
  */
 by: string, 
+/**
+ * Everybody who wrote some of what `snippet` shows. In an issue that needn't be who
+ * filed it.
+ */
+authors: Array<string>, 
 /**
  * A decision that an agent passed on, which the owner hasn't confirmed.
  */

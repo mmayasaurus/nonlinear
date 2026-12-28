@@ -1132,6 +1132,7 @@ fn a_file_is_found_by_its_name() {
         snippet: "marker-test.csv".into(),
         outside: false,
         by: "owner".into(),
+        authors: vec!["owner".into()],
         reported: false,
         at: first,
         place: "file".into(),
@@ -1154,6 +1155,7 @@ fn a_file_is_found_by_its_name() {
         (Some(2), first + MINUTE, "agent-a")
     );
     assert_eq!(hit.snippet, "marker-test.csv", "as it was first spelled");
+    assert_eq!(hit.authors, ["owner"], "who gave the file that name");
     assert_eq!(rows_of_files(&b), 1);
 
     // The name of a file on an issue from outside is from outside too.

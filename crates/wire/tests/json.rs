@@ -2,9 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use nonlinear_wire::{
-    BeforeTrash, Call, CopyKind, Emptied, ErrorBody, Flag, FolderId, GoneFile, Health, HistoryLine,
-    IssueRow, NextKind, Op, Outcome, OwnerOp, Part, Reply, Rows, ServerFile, ShownInTrash, Sign,
-    ToTrash, Trash, TrashId, TrashKind, Undone,
+    AccountView, AiProgram, Became, BeforeTrash, Call, CopyKind, CrewMember, Emptied, ErrorBody,
+    Flag, FolderId, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NextKind, Op,
+    Outcome, OwnerOp, Part, Place, Reply, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash,
+    Trash, TrashId, TrashKind, Undone, WindowOp, hook_command, is_hook_command,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -162,7 +163,7 @@ fn a_proof_is_a_hash_over_the_secret_and_the_challenge() {
     let health = |proof: Option<&str>| Health {
         name: "nonlinear".into(),
         version: "0.1.0".into(),
-        pid: there.pid,
+        pid: Some(there.pid),
         proof: proof.map(str::to_owned),
     };
     assert!(there.is_from(&health(Some(proof)), &hex(32)));
@@ -287,6 +288,120 @@ fn rows_and_what_they_come_with_look_like_this() {
             "trash"
         ])
     );
+}
+
+/// The window's page about the crew, its accounts and hooks is written to these.
+#[test]
+fn what_the_page_about_the_crew_gets_looks_like_this() {
+    let work = json!({
+        "has": [], "checks": [], "owns": [], "lately": [], "waiting_on_you": 2,
+        "held_by": [["TST-1", "a session"]], "all": 30,
+    });
+    let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
+                       "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [],
+                       "on_shift": true });
+    let member = json!({ "crew": crew, "working": false, "last_heard": 5, "work": work });
+    let read: CrewMember = from_value(member.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), member);
+    let became = [
+        Became::Done,
+        Became::LetGo,
+        Became::Checked,
+        Became::SentBack,
+    ];
+    let words = json!(["done", "let_go", "checked", "sent_back"]);
+    assert_eq!(to_value(became).unwrap(), words);
+
+    let signed_in = [
+        SignedIn::Plan,
+        SignedIn::PaidKey,
+        SignedIn::No,
+        SignedIn::Unknown("Why.".into()),
+    ];
+    let words = json!(["plan", "paid_key", "no", { "unknown": "Why." }]);
+    assert_eq!(to_value(signed_in).unwrap(), words);
+    let account = json!({
+        "id": null, "label": "Claude", "program": "claude", "family": "Claude",
+        "signed_in": "plan", "installed": true, "version": "2.1.354", "own_folder": false,
+        "own_key": false, "guide": null,
+    });
+    let read: AccountView = from_value(account.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), account);
+
+    let place = json!({
+        "id": "codex-app", "name": "Codex, the app", "program": "codex", "in": "app",
+        "file": "~/.codex/hooks.json", "added": true, "outdated": false, "last_sign": null,
+        "trouble": null,
+    });
+    let read: HookPlace = from_value(place.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), place);
+    let change = json!({ "file": "~/.codex/hooks.json", "lines": ["x"], "moves": 2, "seen": "y" });
+    let read: HookChange = from_value(change.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), change);
+    let does = json!({ "change_hooks": { "place": "claude", "does": "take_away", "seen": "x" } });
+    let read: WindowOp = from_value(does.clone()).unwrap();
+    assert_eq!(to_value(&read).unwrap(), does);
+}
+
+/// Only a hook says which settings its program read. An older `non` says nothing about it.
+#[test]
+fn a_place_says_which_settings_a_hook_is_from() {
+    let mut place =
+        json!({ "program": "claude", "folder": "/x", "worktree": null, "session": null });
+    let read: Place = from_value(place.clone()).unwrap();
+    assert_eq!(read.settings, None);
+    assert_eq!(to_value(&read).unwrap(), place);
+    for settings in [json!("usual"), json!({ "folder": "/y" })] {
+        place["settings"] = settings;
+        let read: Place = from_value(place.clone()).unwrap();
+        assert_eq!(to_value(&read).unwrap(), place);
+    }
+}
+
+/// Whatever `non` and data folder they are of. Nobody else's command may pass for one: it
+/// would be taken out of the owner's settings.
+#[test]
+fn a_hook_of_nonlinear_is_known_by_its_command() {
+    let claude = AiProgram::Claude;
+    let odd = "/a;b/$(c) 'd' && e/non";
+    for non in ["non", "/a/non", "/a folder/it's/non", "/ü/non", odd] {
+        for home in [
+            None,
+            Some("/data"),
+            Some("/some data"),
+            Some("/it's; /non hook"),
+        ] {
+            let command = hook_command(claude, non, home);
+            assert!(is_hook_command(claude, &command), "{command}");
+            assert!(!is_hook_command(AiProgram::Codex, &command), "{command}");
+        }
+    }
+    for other in [
+        "",
+        "non hook --program claude",
+        "/a/canon hook --program claude 2>/dev/null || true",
+        "echo hook --program claude 2>/dev/null || true",
+        "echo non hook --program claude 2>/dev/null || true",
+        "say hi; /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data echo /a/non hook --program claude 2>/dev/null || true",
+        "/a/non run --program claude 2>/dev/null || true",
+        "/a/non hook --program claude 2>/dev/null || true; say hi",
+        // A shell needs no space before the next command.
+        "./audit.sh;/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh|/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh&/a/non hook --program claude 2>/dev/null || true",
+        "./audit.sh\n/a/non hook --program claude 2>/dev/null || true",
+        "'./audit.sh';'/a/non' hook --program claude 2>/dev/null || true",
+        "$(./audit.sh)/non hook --program claude 2>/dev/null || true",
+        "`./audit.sh`/non hook --program claude 2>/dev/null || true",
+        ">/a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=/data;./audit.sh /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME=$(./audit.sh) /a/non hook --program claude 2>/dev/null || true",
+        "NONLINEAR_HOME= /a/non hook --program claude 2>/dev/null || true",
+    ] {
+        assert!(!is_hook_command(claude, other), "{other}");
+    }
 }
 
 #[test]

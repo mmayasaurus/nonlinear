@@ -14,6 +14,7 @@
     "test": "vitest run",
     "build": "vite build",
     "licenses": "vite build && node scripts/check-licenses.ts",
+    "holes": "node scripts/check-holes.ts",
     "gallery": "vite --host 127.0.0.1 --open /gallery.html",
     "e2e": "vite build && vite build --mode gallery && playwright test"
   },

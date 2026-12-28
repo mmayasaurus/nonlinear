@@ -1,7 +1,28 @@
-# License check, run by cargo-deny in CI. Anything not listed here fails.
+# What cargo-deny checks in CI: the licenses, known holes, and where packages come from.
 
+# Only what goes into the two builds that people get, for a Mac with either chip. Packages that
+# another system alone would need are in Cargo.lock too, but nobody gets them from us.
+# Whoever makes a build for another system adds it here first: then its packages count too.
 [graph]
 all-features = true
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+
+# Known holes, by the list of https://rustsec.org. Take a version without the hole. If there is
+# none yet and it can't hurt us, let it through here by its number, with the reason and the day
+# after which it counts again:
+#
+#   { id = "RUSTSEC-2027-0001", reason = "We never open such a file.", expiry = "2027-02-28" },
+#
+# For the packages of the window that list is web/known-holes.json.
+[advisories]
+ignore = []
+
+# Only from crates.io. By itself cargo-deny would only warn.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+# Any license that isn't listed here fails.
 
 [licenses]
 include-dev = true
@@ -22,7 +43,4 @@ exceptions = [
     # `notify`, which watches files, can't do without this one. The Boost license is as free
     # as MIT and asks for nothing in a finished program.
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
-    # The Mac app brings it along. Only a build for Linux uses it, to find out which computer
-    # it builds for.
-    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
 ]

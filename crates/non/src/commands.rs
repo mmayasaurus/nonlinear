@@ -5,8 +5,9 @@ use std::io::Read;
 use std::path::Path;
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, NewAsk, NewHandoff,
-    NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved, quoted,
+    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NewAsk,
+    NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply, Saved,
+    for_a_shell, quoted,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -20,10 +21,10 @@ use crate::output::{To, What, print};
 use crate::place;
 use crate::run::Run;
 use crate::words::{
-    SPELLING, WHO, checked, claimed, failed, finished, for_a_shell, hint, nobody, nothing_next,
+    SPELLING, WHO, checked, claimed, failed, finished, hint, nobody, not_saved, nothing_next,
     open_questions, summed_up, unknown, whoami, with_option,
 };
-use crate::{input, mcp, save};
+use crate::{from_where, input, mcp, save};
 use nonlinear_wire::{Show, size};
 
 /// Runs a command line and gives back the exit code.
@@ -214,7 +215,7 @@ impl Ready {
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        input::fill(command, dash_is_text, json)?;
+        input::fill(command, &home, dash_is_text, json)?;
         let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
         if let Some(only_reads) = only_reads
             && !json
@@ -301,7 +302,13 @@ impl Ready {
 
     pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
-        reply.map_err(|error| failed(error, command))
+        reply.map_err(|error| {
+            let lost = not_saved(&error, command);
+            let mut failed = failed(error, command);
+            // Here and not in the hint, so that it is in the JSON too.
+            failed.message.extend(lost.map(|lost| format!("\n{lost}")));
+            failed
+        })
     }
 
     /// Asks for something that changes nothing, and shows what came.
@@ -609,7 +616,12 @@ impl Ready {
                     )
                 })
             }
-            Command::Attach { id, path, name } => self.attach(command, id, path, name.as_deref()),
+            Command::Attach {
+                id,
+                path,
+                name,
+                anyway,
+            } => self.attach(command, id, (path, *anyway), name.as_deref()),
             Command::Prove {
                 id,
                 text,
@@ -803,9 +815,28 @@ impl Ready {
         &mut self,
         command: &Command,
         id: &str,
-        path: &Path,
+        (path, anyway): (&Path, bool),
         name: Option<&str>,
     ) -> Result<Done, Failed> {
+        let all_the_same = || {
+            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
+            with_option(&mut all, "--name", name);
+            all + " --anyway"
+        };
+        // Where the shift is, and not where this was typed: whoever goes to another folder for
+        // one command still works in the first.
+        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let on_shift = me.session.is_some();
+        let (folder, worktree) = match me.session {
+            Some(shift) => (shift.folder, shift.worktree),
+            None => (self.place.folder.clone(), self.place.worktree.clone()),
+        };
+        let works = worktree.unwrap_or(folder);
+        let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
+        if !on_shift {
+            // Nobody knows where the agent works, so the history says where the file was.
+            file.from = Some(file.path.to_string_lossy().into_owned());
+        }
         let own = || path.file_name().map(|name| name.to_string_lossy());
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),
@@ -815,13 +846,14 @@ impl Ready {
                 ));
             }
         };
-        let sent = self.client.send_file(&self.place, path, WAIT);
+        let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
         let Saved { sha, .. } = found(&sent.ok)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
             sha,
+            from: file.from,
         };
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;

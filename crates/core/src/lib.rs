@@ -1,7 +1,9 @@
 //! Every rule, and the only code that touches the database.
 
 mod access;
+mod accounts;
 mod asks;
+mod at_work;
 mod backup;
 mod backup_files;
 mod backup_keep;
@@ -33,9 +35,11 @@ mod emptying;
 mod error;
 mod events;
 mod files;
+mod guarded;
 mod history;
 mod history_fields;
 mod home;
+mod hooks;
 mod issues;
 mod keys;
 mod label_names;
@@ -83,6 +87,7 @@ mod undo_ends;
 mod undo_rules;
 mod views;
 
+pub use accounts::Account;
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
 pub use cant_use::{CantUse, Lacking, Odd};
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
@@ -96,14 +101,15 @@ pub use keys::{key_hash, new_key, random_bytes, same_hash};
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AskView, Attached, AttachedFile, AttachmentView, Basics, BeforeTrash, Change, ChangedSince,
-    Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewView, DecisionStays, DoneMeans,
-    Edit, Emptied, Field, FileView, FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue,
-    HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView, Link, ListFilter, MAX_FILE, Me, Ms,
-    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice,
-    NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report,
-    Reported, RetiredView, Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start,
-    StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
+    AccountView, Accounts, AgentWork, AiProgram, AskView, Attached, AttachedFile, AttachmentView,
+    Basics, Became, BeforeTrash, Change, ChangedSince, Changes, ClaimReply, ClaimView, CommentView,
+    CopyKind, CrewMember, CrewView, DecisionStays, DoneMeans, Edit, Emptied, Field, FileView,
+    FilesThatStay, Flag, GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow,
+    IssueView, LabelView, Lately, Link, ListFilter, MAX_FILE, Me, Ms, NewAccount, NewAsk, NewCrew,
+    NewHandoff, NewIssue, NewLabel, NewProject, NextItem, NextKind, Notice, NoticeAsk, NoticeMove,
+    Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile, Report, Reported, RetiredView,
+    Role, Rows, RowsPage, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView,
+    ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, VersionView, What,
 };
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
