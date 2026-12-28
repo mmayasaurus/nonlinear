@@ -424,6 +424,8 @@ test('a comment that is sent takes only its own words out of the field', async (
   await expect(page.getByLabel('The draft')).toHaveText('saved')
   await expect(field).toHaveValue('Half of the second')
   // The second one goes, and then the field is empty.
+  // A press at the same place would count as the second half of a double one.
+  await page.mouse.move(5, 5)
   await page.getByRole('button', { name: 'Send the comment' }).click()
   await expect(field).toHaveValue('')
   await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
