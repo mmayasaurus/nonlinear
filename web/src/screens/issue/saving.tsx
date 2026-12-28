@@ -31,8 +31,9 @@ interface NoteProps {
   writing: Writing
   /** Somebody is writing there now. Then a draft is nothing to speak of yet. */
   isWriting?: boolean
-  /** What was written for this place shows somewhere else on the page now, with its own way to
-      throw it away. A no here is only about the change then. */
+  /** What was written for this place shows somewhere else on the page now, because somebody
+      else did here what the words were for. A no to those words is over then, and nothing is
+      said of it: "Try again" would write over what is there now. */
   isElsewhere?: boolean
   /** Saves what is only here. Without it the server gets it by itself. */
   onSave?: (() => void) | undefined
@@ -46,7 +47,8 @@ interface NoteProps {
 /** Says how far a change has come, right below it. Nothing that isn't saved is ever quiet. */
 export function SavingNote({ place, writing, isWriting = false, isElsewhere = false, onSave, onAgain, onGoOn }: NoteProps) {
   const off = use(AllOff)
-  const now = savingOf(writing, place, isWriting)
+  const isOver = isElsewhere && writing.saving[place]?.state === 'refused' && sentFrom(writing, place) !== null
+  const now = isOver ? undefined : savingOf(writing, place, isWriting)
   const isMine = writing.drafts[place] !== undefined
   const note = useRef<HTMLDivElement>(null)
   // The place for the words is always there, or VoiceOver wouldn't read them when they come.
@@ -101,7 +103,7 @@ export function SavingNote({ place, writing, isWriting = false, isElsewhere = fa
               Try again
             </Button>
             {/* If no words were sent, those that stand there are none of what was refused. */}
-            {isElsewhere || sentFrom(writing, place) === null ? <GiveUp place={place} writing={writing} /> : <Drop place={place} writing={writing} />}
+            {sentFrom(writing, place) === null ? <GiveUp place={place} writing={writing} /> : <Drop place={place} writing={writing} />}
           </Acts>
         </>
       )}

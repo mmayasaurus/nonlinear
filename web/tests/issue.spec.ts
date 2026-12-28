@@ -450,7 +450,9 @@ test.describe('its texts', () => {
     await hit(third.getByRole('button', { name: 'Leave it as it was' }))
     await expect(third.getByRole('status').filter({ hasText: 'Not saved' })).toHaveCount(0)
     await expect(part(page, 'You were writing')).toContainText('half a thought')
-    // Words that were refused as proof, and then an agent shows the line. They are there too.
+    // Words that were refused as proof, and then an agent shows the line: nothing is left to
+    // tick, and "Try again" would write over what the agent showed. So nobody is offered that.
+    // The words are there too.
     await page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: null, by: null } : one)) }))
     })
@@ -461,8 +463,10 @@ test.describe('its texts', () => {
     await page.evaluate(() => {
       window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: Date.now(), by: 'agent-a' } : one)) }))
     })
-    await hit(third.getByRole('button', { name: 'Leave it as it was' }))
     await expect(part(page, 'You were writing')).toContainText('half a thought')
+    await expect(third).toContainText('by agent-a')
+    await expect(third.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    await expect(third.getByRole('status').filter({ hasText: /./ })).toHaveCount(0)
     await expectCalls(page, ...all)
 
     // Your comment has new words that aren't sent, and doesn't get into the trash.
@@ -580,6 +584,43 @@ test.describe('its texts', () => {
     await expect(field(page, 'Comment')).toHaveValue('OLD')
     await field(page, 'Comment').press('Meta+Enter')
     await expectCalls(page, ['comment', 'OLD'], ['comment', 'NEW'], ['comment', 'OLD'])
+  })
+
+  test('words that were refused as proof never go over what an agent showed since, and those on their way say so', async ({ page }) => {
+    await open(page, 'page', { save: 'refused' })
+    const third = line(page, 'Done means', 2)
+    const ring = button(page, 'Line 3 isn’t shown yet. Tick it')
+    const shown = (isShown: boolean) =>
+      page.evaluate((is) => {
+        window.madeUp.change(({ done_means: lines }) => ({ done_means: lines.map((one) => (one.id === 3 ? { ...one, met_at: is ? Date.now() : null, by: is ? 'agent-a' : null } : one)) }))
+      }, isShown)
+    const old = ['means', { do: 'show', id: 3, line: 3, text: 'OLD', file: null }]
+    await ring.click()
+    await field(page, 'What you saw').fill('OLD')
+    await button(page, 'Tick it').click()
+    // Other words stand there by now, so "Try again" would send neither of the two rightly.
+    await ring.press('Enter')
+    await field(page, 'What you saw').fill('NEW')
+    await button(page, 'Cancel').click()
+    await expect(third.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await shown(true)
+    await expect(part(page, 'You were writing')).toContainText('NEW')
+    await expect(third.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    await expect(third.getByRole('status').filter({ hasText: /./ })).toHaveCount(0)
+    await expectCalls(page, old)
+    // Words that are still on their way can get there. That is said until they have.
+    await shown(false)
+    await answers(page, 'saving')
+    await page.mouse.move(5, 5)
+    await ring.click()
+    await button(page, 'Tick it').click()
+    await shown(true)
+    await expect(third).toContainText('by agent-a')
+    await expect(third.getByRole('status').filter({ hasText: 'Saving…' })).toBeVisible()
+    // The server says no: nothing is offered, and the words are still there.
+    await refuse(page)
+    await expect(third.getByRole('status').filter({ hasText: /./ })).toHaveCount(0)
+    await expect(part(page, 'You were writing')).toContainText('NEW')
   })
 
   test('what is written while the last change is on its way stays, and says what was sent before it', async ({ page }) => {

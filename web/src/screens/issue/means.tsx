@@ -318,9 +318,10 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
           isElsewhere={metAt !== null}
           onAgain={() => {
             const words = sentFrom(writing, tick)
-            // Without words it was a tick without proof. What stands in the field was kept back.
+            // Without words it was a tick without proof, or taking one back. What stands in the
+            // field was kept back.
             const isSent = words === null || (file === sentFile && words === seen.trim())
-            if (metAt !== null || isSent) writing.onAgain(tick)
+            if (isSent) writing.onAgain(tick)
             else show()
           }}
           onGoOn={() => {
