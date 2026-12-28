@@ -283,7 +283,9 @@ impl Before {
                 }
                 Some(MAIL)
             }
-            (&Method::POST, Some("place"), None) => {
+            (&Method::POST, Some("place"), None)
+                if place.is_some_and(|name| PlaceId::try_from(name.to_owned()).is_ok()) =>
+            {
                 let mut frames = vec![Frame(body.to_vec())];
                 self.liar.touch(None, &mut frames);
                 bodies = frames.into_iter().map(|frame| frame.0).collect();

@@ -5,6 +5,8 @@ use std::net::TcpStream;
 
 use crate::{Kit, LONG, Stop, not_looked_at};
 
+const ANSWER_MOST: u64 = 64 * 1024 * 1024;
+
 /// An answer, in small letters where that makes no difference.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Answer {
@@ -65,7 +67,15 @@ impl Web<'_> {
         stream.write_all(request.as_bytes()).map_err(failed)?;
         stream.write_all(body).map_err(failed)?;
         let mut all = Vec::new();
-        stream.read_to_end(&mut all).map_err(failed)?;
+        stream
+            .take(ANSWER_MOST + 1)
+            .read_to_end(&mut all)
+            .map_err(failed)?;
+        if all.len() as u64 > ANSWER_MOST {
+            return Err(Stop::Wrong(format!(
+                "The answer to {method} is too long. Limit it to 64 MiB."
+            )));
+        }
         read(&all).ok_or_else(|| Stop::Wrong(format!("The answer to {method} isn't HTTP.")))
     }
 }
@@ -87,7 +97,10 @@ fn read(all: &[u8]) -> Option<Answer> {
         headers,
         body: all[end + 4..].to_vec(),
     };
-    if answer.header("transfer-encoding") == Some("chunked") {
+    if answer
+        .header("transfer-encoding")
+        .is_some_and(|it| it.eq_ignore_ascii_case("chunked"))
+    {
         answer.body = in_one(&answer.body)?;
     }
     Some(answer)
@@ -103,7 +116,50 @@ fn in_one(mut chunks: &[u8]) -> Option<Vec<u8>> {
         if length == 0 {
             return Some(all);
         }
-        all.extend(chunks.get(end + 2..end + 2 + length)?);
-        chunks = chunks.get(end + 2 + length + 2..)?;
+        let (chunk, rest) = chunks[end + 2..].split_at_checked(length)?;
+        all.extend_from_slice(chunk);
+        chunks = rest.strip_prefix(b"\r\n")?;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunked_can_be_written_with_a_capital() {
+        let response = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+        assert_eq!(read(response).map(|it| it.body), Some(b"ok".to_vec()));
+    }
+
+    #[test]
+    fn a_chunk_too_long_for_the_answer_is_refused() {
+        let chunks = format!("{:x}\r\n", usize::MAX);
+        assert_eq!(in_one(chunks.as_bytes()), None);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_kit_stops_reading_a_long_answer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let sent = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.extend(byte);
+            }
+            stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+            for _ in 0..1024 {
+                if stream.write_all(&[0; 65536]).is_err() {
+                    break;
+                }
+            }
+        });
+        let answer = Web { host: &host }.send("GET", "/", &[], b"");
+        sent.join().unwrap();
+        assert!(matches!(answer, Err(Stop::Wrong(why)) if why.contains("too long")));
     }
 }

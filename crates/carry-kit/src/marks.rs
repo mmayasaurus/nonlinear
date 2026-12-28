@@ -11,13 +11,13 @@ use nonlinear_wire::carry::{
     Way, WhyNot,
 };
 
-use crate::limits::{FILL_MOST, of_size};
+use crate::limits::{FILL_MOST, available, of_size};
 use crate::{Kit, Opened, Seen, Stop, as_it_is, frame, not_looked_at, same, wrong};
 
 // The ordinary test frames have 300 sealed bytes and a head of less than 212.
 // These checks need to see several marks together, before taking any of them.
 pub(crate) fn room(kit: &Kit, mail: u64, steps: u64) -> Result<CarrierLimits, Stop> {
-    let limits = kit.carrier.about(&kit.home)?.limits;
+    let limits = available(kit)?;
     if limits.piece.is_some_and(|n| n < 512)
         || limits.waiting.is_some_and(|n| n < mail * 512)
         || limits.stored.is_some_and(|n| n < (mail + steps) * 512)
@@ -240,7 +240,7 @@ pub(crate) fn a_place_keeps_its_marks_until_it_is_closed(kit: &Kit) -> Seen {
 }
 
 pub(crate) fn a_full_place_still_knows_what_it_has(kit: &Kit) -> Seen {
-    let limits = kit.carrier.about(&kit.home)?.limits;
+    let limits = available(kit)?;
     let Some(waiting) = limits.waiting else {
         return not_looked_at("it names no limit for waiting mail");
     };
@@ -277,7 +277,7 @@ pub(crate) fn many_small_frames_all_come(kit: &Kit) -> Seen {
     // Cross a page of 100 even when a carrier keeps its boxes in a file.
     const COUNT: u64 = 101;
     const SIZE: u64 = 200;
-    let limits = kit.carrier.about(&kit.home)?.limits;
+    let limits = available(kit)?;
     if limits.piece.is_some_and(|n| n < SIZE)
         || limits.waiting.is_some_and(|n| n < COUNT * SIZE)
         || limits.stored.is_some_and(|n| n < 2 * COUNT * SIZE)
@@ -364,7 +364,7 @@ pub(crate) fn everybody_who_waits_hears_of_a_frame(kit: &Kit) -> Seen {
 
 pub(crate) fn half_a_frame_is_never_kept(kit: &Kit) -> Seen {
     let web = kit.web()?;
-    let limits = kit.carrier.about(&kit.home)?.limits;
+    let limits = available(kit)?;
     let size = [limits.piece, limits.waiting, limits.stored]
         .into_iter()
         .flatten()

@@ -487,3 +487,84 @@ fn the_new_checks_respect_small_boxes_and_short_answers() {
 
 #[path = "kit/breaks.rs"]
 mod breaks;
+
+#[test]
+fn a_missing_place_name_passes_through_the_liar() {
+    let ours = Ours::new();
+    let liar = Arc::new(Liar::new(&[Lie::Drop], 1.0, 7));
+    let (listener, at) = listen(&ours.runtime);
+    let address = ours.address.clone();
+    ours.runtime
+        .spawn(async move { stand_before(listener, &address, liar).await });
+    let http: ureq::Agent = ureq::Agent::config_builder().proxy(None).build().into();
+    for path in ["/v1/place", "/v1/place/", "/v1/place/bad"] {
+        let answer = http.post(format!("http://{at}{path}")).send("mail");
+        assert!(
+            matches!(answer, Err(ureq::Error::StatusCode(404))),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn the_limits_can_be_smaller_than_one_another() {
+    let mut failures = Vec::new();
+    for (waiting, stored, frames) in [
+        (4096, 16384, 1),
+        (4096, 16384, 3),
+        (512, 16384, 4),
+        (4096, 512, 4),
+        (4096, 4096, 4),
+        (8192, 8704, 4),
+        (4096, 10000, 4),
+    ] {
+        let ours = Ours::with_limits(None, |settings| {
+            settings.limits.piece = Some(1024);
+            settings.limits.waiting = Some(waiting);
+            settings.limits.stored = Some(stored);
+            settings.limits.frames = Some(frames);
+        });
+        let carrier = over_http(&ours.address);
+        let seen = ours.try_with(
+            &carrier,
+            &ours.address,
+            "it_keeps_to_the_limits_that_it_names",
+        );
+        let all_fit = waiting >= 4096 && stored >= 12 * 1024 + 512;
+        match seen {
+            Ok(()) if all_fit => (),
+            Err(Stop::NotLookedAt(_)) if !all_fit => (),
+            other => failures.push((waiting, stored, frames, other)),
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
+#[test]
+fn the_kit_leaves_room_for_its_own_last_frame() {
+    let mut failures = Vec::new();
+    for (piece, waiting, stored, check) in [
+        (1024, 4096, 3072, "a_mark_is_its_series_and_its_number"),
+        (1024, 4096, 4096, "a_full_place_still_knows_what_it_has"),
+        (1024, 4096, 5120, "a_full_place_still_knows_what_it_has"),
+        (1024, 40400, 40400, "many_small_frames_all_come"),
+        (4096, 4096, 4096, "half_a_frame_is_never_kept"),
+    ] {
+        let ours = Ours::with_limits(None, |settings| {
+            settings.limits.piece = Some(piece);
+            settings.limits.waiting = Some(waiting);
+            settings.limits.stored = Some(stored);
+        });
+        let carrier = over_http(&ours.address);
+        ours.try_with(
+            &carrier,
+            &ours.address,
+            "a_closed_place_gives_only_its_last_frame",
+        )
+        .unwrap();
+        if let Err(Stop::Wrong(why)) = ours.try_with(&carrier, &ours.address, check) {
+            failures.push((stored, check, why));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}

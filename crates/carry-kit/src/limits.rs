@@ -1,7 +1,7 @@
 //! What a carrier promises with numbers, and what it keeps when it is stopped.
 
 use nonlinear_server::carry::CarryError;
-use nonlinear_wire::carry::{Head, May, Of, Taken, Up, Way, WhyNot};
+use nonlinear_wire::carry::{CarrierLimits, Head, May, Of, Taken, Up, Way, WhyNot};
 
 use crate::{Kit, Opened, Seen, Stop, frame, misfit, not_looked_at, refused, same, until, wrong};
 
@@ -9,6 +9,13 @@ use crate::{Kit, Opened, Seen, Stop, frame, misfit, not_looked_at, refused, same
 pub(crate) const FILL_MOST: u64 = 64 * 1024 * 1024;
 const PLACES_MOST: u64 = 2000;
 const REQUESTS_MOST: u64 = 5000;
+
+/// The closed place from the earlier check can still hold its last frame for a minute.
+pub(crate) fn available(kit: &Kit) -> Result<CarrierLimits, Stop> {
+    let mut limits = kit.carrier.about(&kit.home)?.limits;
+    limits.stored = limits.stored.map(|n| n.saturating_sub(512));
+    Ok(limits)
+}
 
 /// A frame that has exactly so many bytes.
 pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::Frame, Stop> {
@@ -21,8 +28,9 @@ pub(crate) fn of_size(head: &Head, bytes: u64) -> Result<nonlinear_wire::carry::
 }
 
 pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
-    let limits = kit.carrier.about(&kit.home)?.limits;
-    let one = kit.open(May::Both)?;
+    let limits = available(kit)?;
+    let room = limits.stored.unwrap_or(u64::MAX);
+    let batch = limits.frame_limit().min(4);
     let put = |one: &Opened, n, bytes| {
         let mail = of_size(&one.head(Way::ToMac, 0, n), bytes)?;
         Ok::<_, Stop>(kit.carrier.put(&one.key, &one.name, &mail))
@@ -36,8 +44,13 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
     if limits.piece == Some(0) || limits.waiting == Some(0) || limits.frames == Some(0) {
         return wrong("a limit of zero leaves no room for a frame");
     }
-    match limits.piece.filter(|&piece| piece <= FILL_MOST) {
+    match limits.piece.filter(|&piece| {
+        (200..=FILL_MOST).contains(&piece)
+            && piece <= room
+            && limits.waiting.is_none_or(|w| w >= piece)
+    }) {
         Some(most) => {
+            let one = kit.open(May::Both)?;
             same(
                 "a piece of the full size",
                 &put(&one, 1, most)??,
@@ -46,7 +59,10 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
             let got = put(&one, 2, most + 1)?;
             refused("one byte more", got, &CarryError::TooBig { most })?;
             let step = |n, bytes| of_size(&one.head(Way::ToPhone, 1, n), bytes);
-            let frames = vec![step(1, most + 1)?, step(2, most)?];
+            let mut frames = vec![step(1, most + 1)?];
+            if batch >= 2 {
+                frames.push(step(2, most)?);
+            }
             let up = Up {
                 taken: one.taken(1),
                 frames,
@@ -55,11 +71,14 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
             let not_taken = kit.exchange(up)?.not_taken;
             let whys: Vec<_> = not_taken.iter().map(|it| (it.frame, it.why)).collect();
             same("in an exchange", &whys, &vec![(0, WhyNot::TooBig)])?;
-            if most <= FILL_MOST / 8 {
+            if batch == 1 {
+                kit.send(vec![step(2, most)?])?;
+            }
+            if most <= FILL_MOST / 8 && room >= 8 * most {
                 let steps: Vec<_> = (3..=9).map(|n| step(n, most)).collect::<Result<_, _>>()?;
                 let mut too_many = steps[..4].to_vec();
                 too_many[3].0.push(0);
-                let waiting = one.mail(2)?;
+                let waiting = of_size(&one.head(Way::ToMac, 0, 2), most)?;
                 kit.carrier.put(&one.key, &one.name, &waiting)?;
                 let got = kit.carrier.exchange(
                     &kit.home,
@@ -69,11 +88,14 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
                         ..Up::default()
                     },
                 );
-                refused(
-                    "four pieces and one byte",
-                    got,
-                    &CarryError::TooBig { most: 4 * most },
-                )?;
+                // When both limits are exceeded the carrier may notice either first.
+                if batch == 4 || !matches!(got, Err(CarryError::Refused(_))) {
+                    refused(
+                        "four pieces and one byte",
+                        got,
+                        &CarryError::TooBig { most: 4 * most },
+                    )?;
+                }
                 same(
                     "mail after a refused exchange",
                     &kit.mail(&one.name)?,
@@ -83,24 +105,31 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
                     taken: one.taken(2),
                     ..Up::default()
                 })?;
-                kit.send(steps[..4].to_vec())?;
-                kit.send(steps[4..].to_vec())?;
+                for some in steps.chunks(batch) {
+                    kit.send(some.to_vec())?;
+                }
                 let mut at = 0;
                 while at < steps.len() {
                     let got = one.after(1, 2 + at as u64)?;
                     let end = at + got.frames.len();
-                    if end <= at || end > steps.len() || end - at > 4 {
+                    if end <= at || end > steps.len() || end - at > batch {
                         return wrong("the next part of seven pieces has the wrong size");
                     }
                     same("the next pieces", &got.frames.as_slice(), &&steps[at..end])?;
                     same("more steps", &got.more, &(end < steps.len()))?;
                     at = end;
                 }
+            } else {
+                not_tried.push("seven steps");
             }
         }
         None => not_tried.push("piece"),
     }
-    match limits.waiting.filter(|&waiting| waiting <= FILL_MOST) {
+    match limits.waiting.filter(|&waiting| {
+        (200..=FILL_MOST).contains(&waiting)
+            && waiting <= room
+            && limits.piece.is_none_or(|p| p >= 200)
+    }) {
         Some(most) => {
             let piece = limits.piece.unwrap_or(most).min(most);
             let one = kit.open(May::Both)?;
@@ -131,7 +160,7 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
                     .filter(|it| it.head().is_some_and(|h| h.mailbox == one.name.as_str()))
                     .collect();
                 let end = at + mail.len();
-                if end <= at || end > waiting.len() || end - at > 4 {
+                if end <= at || end > waiting.len() || end - at > batch {
                     return wrong("the waiting mail didn't come in parts");
                 }
                 same("the mail after a 507", &mail.as_slice(), &&waiting[at..end])?;
@@ -168,17 +197,22 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
         }
         None => not_tried.push("waiting"),
     }
-    if let Some(piece) = limits
-        .piece
-        .filter(|&p| p <= FILL_MOST / 12 && limits.waiting.is_none_or(|w| w >= 4 * p))
-    {
-        turns(kit, 2, piece)?;
-        turns(kit, 3, piece)?;
+    for (count, what) in [(2, "turns with two places"), (3, "turns with three places")] {
+        let bytes = room.min(FILL_MOST) / (4 * count);
+        if let Some(piece) = limits.piece.filter(|&p| {
+            (200..=bytes).contains(&p)
+                && limits.waiting.is_none_or(|w| w >= 4 * p)
+                && limits.places.is_none_or(|n| n > count)
+        }) {
+            turns(kit, count as usize, piece, batch)?;
+        } else {
+            not_tried.push(what);
+        }
     }
     match limits.places.filter(|&places| places <= PLACES_MOST) {
         Some(most) => {
             // The kit's own, and there may be others already.
-            let mut open = vec![one];
+            let mut open = Vec::new();
             let full = loop {
                 if open.len() as u64 > most {
                     return wrong(format!("it opened more than its {most} places"));
@@ -192,8 +226,11 @@ pub(crate) fn it_keeps_to_the_limits_that_it_names(kit: &Kit) -> Seen {
         }
         None => not_tried.push("places"),
     }
-    if not_tried.len() == 3 {
-        return not_looked_at("it names no limit that is small enough to try");
+    if !not_tried.is_empty() {
+        return not_looked_at(format!(
+            "the carrier's limits leave these checks out: {}",
+            not_tried.join(", ")
+        ));
     }
     Ok(())
 }
@@ -295,7 +332,7 @@ pub(crate) fn a_day_that_is_used_up_is_said_with_its_end(kit: &Kit) -> Seen {
     wrong(format!("it took more than its {} requests", day.most))
 }
 
-fn turns(kit: &Kit, count: usize, piece: u64) -> Seen {
+fn turns(kit: &Kit, count: usize, piece: u64, batch: usize) -> Seen {
     let places: Vec<_> = (0..count)
         .map(|_| kit.open(May::Both))
         .collect::<Result<_, _>>()?;
@@ -308,7 +345,7 @@ fn turns(kit: &Kit, count: usize, piece: u64) -> Seen {
     let mut order = Vec::new();
     for _ in 0..count {
         let down = kit.exchange(Up::default())?;
-        same("four full pieces", &down.mail.len(), &4)?;
+        same("full pieces in a turn", &down.mail.len(), &batch)?;
         same("more waiting mail", &down.more, &true)?;
         let mut next = vec![1; count];
         for frame in down.mail {
